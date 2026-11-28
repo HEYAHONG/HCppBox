@@ -9,11 +9,6 @@
 #ifndef __HSIMULATOR_H__
 #define __HSIMULATOR_H__
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "hsimulator/common/hs_common.h"
 #include "hsimulator/rp_pio_sm/rp_pio.h"
 #include "hsimulator/mcs_51/mcs_51.h"
@@ -23,6 +18,12 @@ extern "C"
 #include "hsimulator/moxie/moxie_moxiebox_common.h"
 #include "hsimulator/moxie/moxie_moxiebox.h"
 #include "hsimulator/moxie/moxie_moxiebox_el.h"
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
+
 
 #ifdef __cplusplus
 }
