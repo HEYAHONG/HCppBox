@@ -9,16 +9,6 @@
 #ifndef __H3RDPARTY_PORT_PRINTF_H_INCLUDE__
 #define __H3RDPARTY_PORT_PRINTF_H_INCLUDE__
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "hprintf.h"
-
-#ifdef __cplusplus
-}
-#endif // __cplusplus
-
 
 #endif // __H3RDPARTY_PORT_PRINTF_H_INCLUDE__

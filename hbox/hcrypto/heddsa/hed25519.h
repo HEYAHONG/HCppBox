@@ -10,11 +10,6 @@
 #define __HED25519_H__
 
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "hed25519/hed25519_getrandom.h"
 #include "hed25519/hed25519_sha512.h"
 #include "hed25519/hed25519_fprime.h"
@@ -22,10 +17,5 @@ extern "C"
 #include "hed25519/hed25519_ed25519.h"
 #include "hed25519/hed25519_edsign.h"
 #include "hed25519/hed25519_file.h"
-
-#ifdef __cplusplus
-}
-#endif // __cplusplus
-
 
 #endif // __HED25519_H__

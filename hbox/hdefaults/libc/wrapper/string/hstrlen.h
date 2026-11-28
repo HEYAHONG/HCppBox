@@ -9,13 +9,12 @@
 #ifndef __HSTRLEN_H__
 #define __HSTRLEN_H__
 
+#include "string.h"
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif // __cplusplus
-
-#include "string.h"
-
 
 /** \brief 获取字符串长度
  *
@@ -28,6 +27,5 @@ size_t hstrlen(const char* str);
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HSTRLEN_H__

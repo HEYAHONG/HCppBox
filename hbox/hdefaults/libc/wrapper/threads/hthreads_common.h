@@ -9,12 +9,12 @@
 #ifndef __HTHREADS_COMMON_H__
 #define __HTHREADS_COMMON_H__
 
+#include "hdefaults/hdefaults_libc.h"
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif // __cplusplus
-
-#include "hdefaults/hdefaults_libc.h"
 
 /* Exit and error codes.  */
 enum
@@ -86,6 +86,5 @@ int hmtx_type_cstd(int wrapper_type);
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HTHREADS_COMMON_H__

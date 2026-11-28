@@ -9,13 +9,13 @@
 #ifndef __HATOMIC_FLAG_H__
 #define __HATOMIC_FLAG_H__
 
+#include "hstdatomic_common.h"
+#include "hdefaults/hdefaults_config.h"
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif // __cplusplus
-
-#include "hstdatomic_common.h"
-#include "hdefaults/hdefaults_config.h"
 
 /*
  * 定义hatomic_flag_t结构体与HATOMIC_FLAG_INIT宏
@@ -56,6 +56,5 @@ static __inline void hatomic_flag_clear(volatile hatomic_flag_t *__object)
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HATOMIC_FLAG_H__

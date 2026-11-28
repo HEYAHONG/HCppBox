@@ -9,13 +9,12 @@
 #ifndef __HSTRCMP_H__
 #define __HSTRCMP_H__
 
+#include "string.h"
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif // __cplusplus
-
-#include "string.h"
-
 
 /** \brief 字符串比较
  *
@@ -29,6 +28,5 @@ int hstrcmp(const char* lhs,const char* rhs);
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HSTRCMP_H__

@@ -16,15 +16,15 @@
     本文件通常用于事件回调函数场合,包含回调函数注册、回调函数取消注册、发送信号(调用回调函数)。
 */
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "stdint.h"
 #include "stdlib.h"
 #include "string.h"
 #include "stdbool.h"
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
 
 struct heventslots; /**< heventslots前置声明 */
 typedef struct heventslots heventslots_t; /**< heventslots_t定义 */
@@ -124,7 +124,6 @@ void heventslots_emit_signal(heventslots_t *slots,void *signal);
 
 uint32_t heventslots_register_slot(heventslots_t *slots,void *slot_usr,void (*slot)(void *,void *),void (*onfree)(void *));
 
-
 /** \brief 取消槽函数注册
  *
  * \param slots heventslots_t* heventslots_t指针
@@ -132,7 +131,6 @@ uint32_t heventslots_register_slot(heventslots_t *slots,void *slot_usr,void (*sl
  *
  */
 void heventslots_unregister_slot(heventslots_t *slots,uint32_t id);
-
 
 /** \brief 取消所有槽函数注册
  *
@@ -173,7 +171,6 @@ enum
  */
 heventslots_t *heventslots_get_slots_from_table(int id);
 
-
 /** \brief 将事件槽设置到表中
  *
  * \param id int 标识，见HEVENTSLOTS_SYSTEM_SLOTS_*或者用户自定义（使用HEVENTSLOTS_USER_SLOTS_START+偏移）
@@ -181,7 +178,6 @@ heventslots_t *heventslots_get_slots_from_table(int id);
  *
  */
 void heventslots_set_slots_to_table(int id,heventslots_t *slots);
-
 
 /** \brief 注册系统初始化槽函数,系统初始化时底层已初始化完成，当底层初始化需要将工作转移至初始化完成后运行时可使用初始化槽
  *
@@ -194,7 +190,6 @@ void heventslots_set_slots_to_table(int id,heventslots_t *slots);
 
 uint32_t heventslots_register_system_init_slot(void *slot_usr,void (*slot)(void *,void *),void (*onfree)(void *));
 
-
 /** \brief 取消槽系统初始化函数注册
  *
  * \param id uint32_t 注册id,由注册时返回
@@ -202,13 +197,11 @@ uint32_t heventslots_register_system_init_slot(void *slot_usr,void (*slot)(void 
  */
 void heventslots_unregister_system_init_slot(uint32_t id);
 
-
 /** \brief 清理系统初始化槽,可用于释放部分内存
  *
  *
  */
 void heventslots_system_init_cleanup(void);
-
 
 /** \brief 注册系统循环槽函数,系统循环槽可用于动态管理系统循环中运行的任务
  *
@@ -221,14 +214,12 @@ void heventslots_system_init_cleanup(void);
 
 uint32_t heventslots_register_system_loop_slot(void *slot_usr,void (*slot)(void *,void *),void (*onfree)(void *));
 
-
 /** \brief 取消槽系统循环函数注册
  *
  * \param id uint32_t 注册id,由注册时返回
  *
  */
 void heventslots_unregister_system_loop_slot(uint32_t id);
-
 
 #ifdef __cplusplus
 }

@@ -8,13 +8,13 @@
  **************************************************************/
 #ifndef __HERRNO_H__
 #define __HERRNO_H__
+#include "stdio.h"
+#include "errno.h"
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif // __cplusplus
-
-#include "stdio.h"
-#include "errno.h"
 
 typedef int herrno_t;
 
@@ -24,7 +24,6 @@ volatile herrno_t * herrno_get(void);
 
 const char *herrno_str(herrno_t error_number);
 const char *herrno_curstr(void);
-
 
 #ifdef  EOK
 #define HEOK                    EOK
@@ -802,10 +801,8 @@ const char *herrno_curstr(void);
 #define HEKEYREVOKED_DEFINED    1
 #endif
 
-
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HERRNO_H__

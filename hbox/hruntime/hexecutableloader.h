@@ -9,19 +9,9 @@
 #ifndef __HEXECUATABLELOADER_H__
 #define __HEXECUATABLELOADER_H__
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "hexecutableloader/hintelhex.h"
 #include "hexecutableloader/hsrecord.h"
 #include "hexecutableloader/hcoff.h"
 #include "hexecutableloader/helf.h"
-
-#ifdef __cplusplus
-}
-#endif // __cplusplus
-
 
 #endif // __HEXECUATABLELOADER_H__

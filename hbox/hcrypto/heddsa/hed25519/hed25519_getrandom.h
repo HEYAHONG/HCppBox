@@ -11,13 +11,16 @@
 #include "stdlib.h"
 #include "stdint.h"
 
+#ifndef HED25519_GETRANDOM
+#include "hdefaults.h"
+#endif
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif // __cplusplus
 
 #ifndef HED25519_GETRANDOM
-#include "hdefaults.h"
 #define HED25519_GETRANDOM(buffer,buffer_length,flags) hgetrandom(buffer,buffer_length,flags)
 #endif // HED25519_GETRANDOM
 
@@ -33,6 +36,5 @@ int hed25519_rand(void);
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HED25519_GETRANDOM_H__

@@ -9,16 +9,15 @@
 #ifndef __HS_RISC_V_COMMON_H__
 #define __HS_RISC_V_COMMON_H__
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "stdlib.h"
 #include "stdint.h"
 #include "stdbool.h"
 #include "string.h"
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
 
 /** \brief 获取指令长度,通常情况下，risc-v的指令长度为32位/16位，但risc-v也规定了指令长度（一般是16位的整倍数）的编码。
  *
@@ -80,7 +79,6 @@ typedef enum
  */
 int32_t hs_risc_v_common_sign_extend_uint12(uint16_t data);
 
-
 /** \brief 将32位数扩展为64位有符号数
  *
  * \param data uint16_t 32位数(以无符号数形式存储)
@@ -89,14 +87,12 @@ int32_t hs_risc_v_common_sign_extend_uint12(uint16_t data);
  */
 int64_t hs_risc_v_common_sign_extend_uint32(uint32_t data);
 
-
 typedef union
 {
     uint8_t bytes[1];
     uint8_t value;
     int8_t  s_value;
 }   hs_risc_v_common_memory_byte_t;         /**< 字节类型 */
-
 
 typedef union
 {
@@ -178,7 +174,6 @@ typedef enum
     //"D"扩展：双精度浮点，依赖"F"扩展
     HS_RISC_V_COMMON_INSTRUCTION_SET_RV32D= (1ULL << (8)),              /**< RV32D扩展指令集 */
     HS_RISC_V_COMMON_INSTRUCTION_SET_RV64D= (1ULL << (8)),              /**< RV64D扩展指令集 */
-
 
     //"Zicsr"扩展：控制状态寄存器
     HS_RISC_V_COMMON_INSTRUCTION_SET_RV32ZICSR= (1ULL << (26+1)),                 /**< RV32Zicsr扩展指令集 */
@@ -274,7 +269,6 @@ typedef enum
 
 } hs_risc_v_common_instruction_set_t;                                   /**< 指令集类型 */
 
-
 /** \brief RISC-V 32位通用指令集RV32G（包括IMAFDZicsr_Zifencei）
  *
  *
@@ -295,7 +289,6 @@ typedef enum
  *
  */
 bool hs_risc_v_common_instruction_set_sets_has_rv32g(uint32_t sets);
-
 
 /** \brief RISC-V 64位通用指令集RV64G（包括IMAFDZicsr_Zifencei）
  *
@@ -318,7 +311,6 @@ bool hs_risc_v_common_instruction_set_sets_has_rv32g(uint32_t sets);
  */
 bool hs_risc_v_common_instruction_set_sets_has_rv64g(uint32_t sets);
 
-
 /** \brief RISC-V 32位位操作指令集B（包括Zba/Zbb/Zbs）
  *
  *
@@ -337,7 +329,6 @@ bool hs_risc_v_common_instruction_set_sets_has_rv64g(uint32_t sets);
                                                  HS_RISC_V_COMMON_INSTRUCTION_SET_RV64ZBB |\
                                                  HS_RISC_V_COMMON_INSTRUCTION_SET_RV64ZBS )
 
-
 /** \brief 指令集集合中是否有某个指令集
  *
  * \param sets uint32_t 指令集集合
@@ -346,7 +337,6 @@ bool hs_risc_v_common_instruction_set_sets_has_rv64g(uint32_t sets);
  *
  */
 bool hs_risc_v_common_instruction_set_sets_has_set(uint32_t sets,hs_risc_v_common_instruction_set_t instruction_set);
-
 
 /** \brief 指令集集合格式化（去除其中不合理的值如不存在的基本指令集、添加某些指令集依赖（指一个指令集依赖另一个指令集））
  *

@@ -9,23 +9,6 @@
 #ifndef __HHDEFAULTS_SYSCALL_H__
 #define __HHDEFAULTS_SYSCALL_H__
 #include "hdefaults.h"
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
-
-typedef  intptr_t (*hdefaults_syscall_function_t)(uintptr_t number,va_list va_list_args);
-
-/** \brief 查找系统调用函数
- *
- * \param number uintptr_t 系统调用号
- * \return hdefaults_syscall_function_t 系统调用函数
- *
- */
-hdefaults_syscall_function_t hdefaults_syscall_function_find(uintptr_t number);
-
-
 
 /*
  * 系统调用包装
@@ -51,10 +34,6 @@ hdefaults_syscall_function_t hdefaults_syscall_function_find(uintptr_t number);
 #include "wrapper/hclock_gettime.h"
 #include "wrapper/hclock_settime.h"
 
-
-
-
-
 /*
  * hsyscall
  */
@@ -63,8 +42,22 @@ hdefaults_syscall_function_t hdefaults_syscall_function_find(uintptr_t number);
 #include "hsyscall/file/hsyscall_file.h"
 
 #ifdef __cplusplus
-}
+extern "C"
+{
 #endif // __cplusplus
 
+typedef  intptr_t (*hdefaults_syscall_function_t)(uintptr_t number,va_list va_list_args);
+
+/** \brief 查找系统调用函数
+ *
+ * \param number uintptr_t 系统调用号
+ * \return hdefaults_syscall_function_t 系统调用函数
+ *
+ */
+hdefaults_syscall_function_t hdefaults_syscall_function_find(uintptr_t number);
+
+#ifdef __cplusplus
+}
+#endif // __cplusplus
 
 #endif // __HHDEFAULTS_SYSCALL_H__

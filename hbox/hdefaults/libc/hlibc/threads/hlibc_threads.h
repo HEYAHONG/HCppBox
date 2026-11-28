@@ -8,14 +8,13 @@
  **************************************************************/
 #ifndef __HLIBC_THREADS_H__
 #define __HLIBC_THREADS_H__
+#include "../../wrapper/stdatomic/hatomic_flag.h"
+#include "../../wrapper/threads/hthrd.h"
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif // __cplusplus
-
-#include "../../wrapper/stdatomic/hatomic_flag.h"
-#include "../../wrapper/threads/hthrd.h"
-
 
 typedef hatomic_flag_t hlibc_once_flag_t;
 #define HLIBC_ONCE_FLAG_INIT HATOMIC_FLAG_INIT
@@ -27,6 +26,5 @@ void hlibc_call_once(hlibc_once_flag_t *flag,hlibc_call_once_func_t func);
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HLIBC_THREADS_H__

@@ -9,18 +9,8 @@
 #ifndef __HNET_H__
 #define __HNET_H__
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "fieldbus/hmodbus.h"
 #include "fieldbus/hdlt645.h"
 #include "tcpip/htcpip.h"
-
-#ifdef __cplusplus
-}
-#endif // __cplusplus
-
 
 #endif // __HNET_H__

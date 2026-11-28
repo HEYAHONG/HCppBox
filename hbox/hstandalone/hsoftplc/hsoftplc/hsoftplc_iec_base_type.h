@@ -9,11 +9,6 @@
 #ifndef __HSOFTPLC_IEC_BASE_TYPE_H_INCLUDE__
 #define __HSOFTPLC_IEC_BASE_TYPE_H_INCLUDE__
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "stdint.h"
 /*
  * 注意：本文件与matiec的C语言头文件不兼容，不可混用
@@ -75,11 +70,5 @@ extern "C"
 #ifndef IEC_LREAL
 #define IEC_LREAL    double
 #endif
-
-
-#ifdef __cplusplus
-}
-#endif // __cplusplus
-
 
 #endif // __HSOFTPLC_IEC_BASE_TYPE_H_INCLUDE__

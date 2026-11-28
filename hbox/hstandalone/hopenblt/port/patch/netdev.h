@@ -3,6 +3,10 @@
 
 #include "hdefaults.h"
 
+#if defined(HOPENBLT_NET_NO_IMPLEMENTATION) && !defined(HOPENBLT_NET_PATCH_HEADER)
+#include "netdev.h"
+#endif
+
 #ifdef __cplusplus
 extern "C"
 {
@@ -19,16 +23,11 @@ void         netdev_send(void);
 void dhcpc_init(unsigned char * mac,int len);
 void dhcpc_request(void);
 
-#else
-
-#include "netdev.h"
-
 #endif
 
 #ifdef __cplusplus
 }
 #endif
-
 
 #endif
 

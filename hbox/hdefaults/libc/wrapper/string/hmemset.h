@@ -9,14 +9,12 @@
 #ifndef __HMEMSET_H__
 #define __HMEMSET_H__
 
+#include "string.h"
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif // __cplusplus
-
-#include "string.h"
-
-
 
 /** \brief 填充内存
  *
@@ -31,6 +29,5 @@ void* hmemset(void* dest, int ch, size_t dest_count);
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HMEMSET_H__

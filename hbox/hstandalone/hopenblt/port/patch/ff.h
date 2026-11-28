@@ -3,6 +3,10 @@
 
 #include "hdefaults.h"
 
+#if defined(HOPENBLT_FILE_NO_IMPLEMENTATION)
+#include "ff.h"
+#endif
+
 #ifdef __cplusplus
 extern "C"
 {
@@ -76,16 +80,11 @@ int     f_error(FIL* fp);
 int     f_eof(FIL* fp);
 
 
-#else
-
-#include "ff.h"
-
 #endif
 
 #ifdef __cplusplus
 }
 #endif
-
 
 #endif
 

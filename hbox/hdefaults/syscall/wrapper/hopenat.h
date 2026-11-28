@@ -12,13 +12,12 @@
 #include "stdbool.h"
 #include "stdlib.h"
 #include "stdarg.h"
+#include "hopen.h"
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif // __cplusplus
-
-#include "hopen.h"
-
 
 /** \brief 打开文件
  *
@@ -39,6 +38,5 @@ int hopenat(int dirfd,const char * filename,int oflag,...);
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HOPENAT_H__

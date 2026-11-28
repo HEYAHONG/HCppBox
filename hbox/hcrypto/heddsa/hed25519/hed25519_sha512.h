@@ -9,13 +9,17 @@
 #ifndef __HED25519_SHA512_H__
 #define __HED25519_SHA512_H__
 #include "stdint.h"
+
+#ifndef HED25519_SHA512_CONTEXT_SIZE
+#include "../../hsha.h"
+#endif
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif // __cplusplus
 
 #ifndef HED25519_SHA512_CONTEXT_SIZE
-#include "../../hsha.h"
 #define HED25519_SHA512_CONTEXT_SIZE sizeof(hsha2_sha512_context_t)
 #endif
 
@@ -71,6 +75,5 @@ int hed25519_sha512_finish(const hed25519_sha512_config_t *cfg,hed25519_sha512_c
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HED25519_SHA512_H__

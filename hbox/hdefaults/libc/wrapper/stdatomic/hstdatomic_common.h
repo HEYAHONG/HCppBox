@@ -9,12 +9,12 @@
 #ifndef __HSTDATOMIC_COMMON_H__
 #define __HSTDATOMIC_COMMON_H__
 
+#include "hdefaults/hdefaults_libc.h"
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif // __cplusplus
-
-#include "hdefaults/hdefaults_libc.h"
 
 enum hmemory_order
 {
@@ -26,9 +26,7 @@ enum hmemory_order
         hmemory_order_seq_cst
 };
 
-
 typedef enum hmemory_order hmemory_order_t;
-
 
 /** \brief 获取C标准对应的memory_order值
  *
@@ -37,7 +35,6 @@ typedef enum hmemory_order hmemory_order_t;
  *
  */
 int hmemory_order_cstd(hmemory_order_t __order);
-
 
 /**
  * \brief 定义hatomic
@@ -64,6 +61,5 @@ int hmemory_order_cstd(hmemory_order_t __order);
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HSTDATOMIC_COMMON_H__

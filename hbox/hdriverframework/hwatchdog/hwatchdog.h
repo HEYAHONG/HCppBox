@@ -24,11 +24,6 @@
         -除了直接添加检查，还可使用软狗，软狗特性与硬件看门狗相似，软狗之间相互独立,每个软狗都需要执行自己的喂狗
 */
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "stdio.h"
 #include "stdlib.h"
 #include "string.h"
@@ -37,10 +32,14 @@ extern "C"
 #include "hcompiler.h"
 #include "hdefaults.h"
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
+
 /*
 定义系统节拍变量位宽，数据位宽越大，容许的超时越长，但需要注意的是，低位宽的看门狗可在高位宽的系统中运行，反之不能，如16位的看门狗系统节拍能在系统节拍为32位的系统中运行，反之不能。
 */
-
 
 //默认位宽由hdefaults组件定义
 #ifndef hwatchdog_tick_t
@@ -94,7 +93,6 @@ bool hwatchdog_is_valid(void);
  */
 void hwatchdog_feed(void);
 
-
 /** \brief 喂狗
  *
  *
@@ -132,7 +130,6 @@ typedef struct
     //标志位,在软狗喂狗时置为true,检查后清除为false.
     bool flag;
 } hwatchdog_softdog_t;
-
 
 /** \brief 获取软狗
  *

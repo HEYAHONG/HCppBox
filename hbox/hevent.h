@@ -9,18 +9,8 @@
 #ifndef __HEVENT_H__
 #define __HEVENT_H__
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "hevent/heventloop.h"
 #include "hevent/heventslots.h"
 #include "hevent/heventchain.h"
-
-#ifdef __cplusplus
-}
-#endif // __cplusplus
-
 
 #endif // __HEVENT_H__

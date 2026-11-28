@@ -5,6 +5,11 @@
 
 #include "boot.h"
 #include "net.h"
+
+#if defined(HOPENBLT_NET_NO_IMPLEMENTATION) && !defined(HOPENBLT_NET_PATCH_HEADER)
+#include "uip.h"
+#endif
+
 #ifdef __cplusplus
 extern "C"
 {
@@ -123,16 +128,11 @@ extern void *   uip_appdata;
 extern uint8_t  uip_buf[];
 extern uint16_t uip_len;
 
-#else
-
-#include "uip.h"
-
 #endif
 
 #ifdef __cplusplus
 }
 #endif
-
 
 #endif
 

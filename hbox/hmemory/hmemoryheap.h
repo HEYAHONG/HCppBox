@@ -17,15 +17,15 @@
     内存块由内存块结构体(头部)+实际分配空间构成。
 */
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "stdint.h"
 #include "stdlib.h"
 #include "string.h"
 #include "stdbool.h"
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
 
 /** \brief 内存对齐字节数大小
  *        必须是2的幂(如2,4,8,16)且为整数，否则将出现异常。
@@ -43,8 +43,6 @@ extern "C"
 
 struct hmemoryheap_pool; /**< hmemoryheap_pool前置声明 */
 typedef struct hmemoryheap_pool hmemoryheap_pool_t; /**< hmemoryheap_pool_t类型定义 */
-
-
 
 /** \brief 将数组格式化为hmemoryheap_pool_t
  *
@@ -99,7 +97,6 @@ typedef enum
  *
  */
 void  hmemoryheap_pool_set_exception(hmemoryheap_pool_t *pool,void (*onexception)(struct hmemoryheap_pool *pool,hmemoryheap_exception_type_t excetion));
-
 
 /** \brief 申请内存
  *
@@ -179,6 +176,5 @@ void hmemoryheap_free(void *ptr);
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // HMEMORYHEAP_H_INCLUDED

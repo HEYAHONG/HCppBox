@@ -9,15 +9,6 @@
 #ifndef __HMODBUS_H_INCLUDED__
 #define __HMODBUS_H_INCLUDED__
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "hmodbus/hmodbus.h"
-
-#ifdef __cplusplus
-}
-#endif // __cplusplus
 
 #endif // HMODBUS_H_INCLUDED

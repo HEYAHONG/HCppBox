@@ -12,10 +12,6 @@
 #include "stdbool.h"
 #include "stdlib.h"
 #include "stdarg.h"
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
 
 #if defined(HDEFAULTS_OS_UNIX) || defined(HAVE_UNISTD_H)
 #include "unistd.h"
@@ -23,6 +19,11 @@ extern "C"
 #if defined(HDEFAULTS_OS_UNIX) || defined(HAVE_SYS_IOCTL_H)
 #include "sys/ioctl.h"
 #endif
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
 
 /* ioctl command encoding: 32 bits total, command in lower 16 bits,
  * size of the parameter structure in the lower 14 bits of the
@@ -151,6 +152,5 @@ int hioctl(int fd, unsigned long op, ...);
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HIOCTL_H__

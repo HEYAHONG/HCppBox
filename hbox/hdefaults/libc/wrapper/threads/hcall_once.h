@@ -8,12 +8,12 @@
  **************************************************************/
 #ifndef __HCALL_ONCE_H__
 #define __HCALL_ONCE_H__
+#include "hthrd.h"
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif // __cplusplus
-
-#include "hthrd.h"
 
 #if !defined(HCALL_ONCE_SIZE)
 #define HCALL_ONCE_SIZE (1)
@@ -41,6 +41,5 @@ void hcall_once(honce_flag_t *flag,hcall_once_func_t func);
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HCALL_ONCE_H__

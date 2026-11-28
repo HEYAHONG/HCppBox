@@ -9,18 +9,8 @@
 #ifndef __HINTELHEX_H__
 #define __HINTELHEX_H__
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "hintelhex/hintelhex_common.h"
 #include "hintelhex/hintelhex_reader.h"
 #include "hintelhex/hintelhex_writer.h"
-
-#ifdef __cplusplus
-}
-#endif // __cplusplus
-
 
 #endif // __HINTELHEX_H__

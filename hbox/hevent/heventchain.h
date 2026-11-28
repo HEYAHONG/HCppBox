@@ -19,15 +19,15 @@
 
 */
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "stdint.h"
 #include "stdlib.h"
 #include "string.h"
 #include "stdbool.h"
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
 
 struct heventchain; /**< heventchain前置声明 */
 typedef struct heventchain heventchain_t; /**< heventchain_t定义 */
@@ -107,7 +107,6 @@ void * heventchain_get_usr_ptr(heventchain_t *chain);
  */
 void heventchain_free(heventchain_t *chain);
 
-
 /** \brief 启动事件链（依次调用钩子）
  *
  * \param chain heventchain_t* heventchain_t指针
@@ -137,7 +136,6 @@ uint32_t heventchain_install_hook(heventchain_t *chain,uint32_t priority,void *h
  *
  */
 void heventchain_uninstall_hook(heventchain_t *chain,uint32_t id);
-
 
 /** \brief 卸载所有钩子
  *
@@ -175,7 +173,6 @@ enum
  *
  */
 heventchain_t *heventchain_get_chain_from_table(int id);
-
 
 /** \brief 将事件链设置到表中
  *

@@ -12,6 +12,8 @@
 #include "stdbool.h"
 #include "stdint.h"
 #include "stdlib.h"
+#include "stdio.h"
+
 #ifdef __cplusplus
 extern "C"
 {
@@ -51,8 +53,6 @@ int hlz4_compress_hc(const char* src, char* dst, int src_length, int dst_length,
  */
 int hlz4_decompress(const char* src, char* dst, int src_length, int dst_length);
 
-
-#include "stdio.h"
 struct hlz4_readfile;
 typedef struct hlz4_readfile hlz4_readfile_t;
 int hlz4f_readopen(hlz4_readfile_t** lz4f, FILE* fp);
@@ -71,10 +71,8 @@ int hlz4f_writeopen(hlz4_writefile_t** lz4f, FILE* fp, const hlz4f_preferences_t
 size_t hlz4f_write(hlz4_writefile_t* lz4f, const void* buf, size_t length);
 int hlz4f_writeclose(hlz4_writefile_t* lz4f);
 
-
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HLZ4_H_INCLUDE__

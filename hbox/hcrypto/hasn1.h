@@ -9,16 +9,6 @@
 #ifndef __HASN1_H__
 #define __HASN1_H__
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "hasn1/hasn1_ber.h"
-
-#ifdef __cplusplus
-}
-#endif // __cplusplus
-
 
 #endif // __HASN1_H__

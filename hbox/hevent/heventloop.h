@@ -16,15 +16,15 @@
     本文件主要用于将一个事件转移到另一个线程中执行或者创建基于事件驱动的任务。
 */
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "stdint.h"
 #include "stdlib.h"
 #include "string.h"
 #include "stdbool.h"
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
 
 struct heventloop; /**< heventloop前置声明 */
 typedef struct heventloop heventloop_t; /**< heventloop_t类型定义 */
@@ -47,8 +47,6 @@ size_t heventloop_with_internal_heap_min_size(void);
  *
  */
 heventloop_t * heventloop_with_internal_heap_init(void *usr,void (*mutex_lock)(void *),void (*mutex_unlock)(void *),void *mem,size_t length);
-
-
 
 /** \brief 创建heventloop_t
  *
@@ -113,7 +111,6 @@ void heventloop_free(heventloop_t *loop);
  */
 bool heventloop_has_events(heventloop_t *loop);
 
-
 /** \brief  处理heventloop_t中的事件。通常在事件处理线程中循环调用
  *
  * \param loop heventloop_t* heventloop_t指针
@@ -131,7 +128,6 @@ void heventloop_process_event(heventloop_t *loop);
  *
  */
 bool heventloop_add_event(heventloop_t *loop,void *event_usr,void(*event_process)(void *),void(*event_onfree)(void *));
-
 
 /** \brief 添加事件到事件循环(扩展事件类型1),一般用于将事件处理通过heventloop_t转移到另外的线程中执行。
  *
@@ -198,7 +194,6 @@ enum
  *
  */
 heventloop_t *heventloop_get_loop_from_table(int id);
-
 
 /** \brief 将事件循环设置到表中
  *

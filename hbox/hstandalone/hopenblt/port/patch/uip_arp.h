@@ -4,6 +4,10 @@
 #include "hdefaults.h"
 #include "uip.h"
 
+#if defined(HOPENBLT_NET_NO_IMPLEMENTATION) && !defined(HOPENBLT_NET_PATCH_HEADER)
+#include "uip_arp.h"
+#endif
+
 #ifdef __cplusplus
 extern "C"
 {
@@ -36,16 +40,11 @@ void uip_arp_arpin(void);
 void uip_arp_out(void);
 void uip_arp_timer(void);
 
-#else
-
-#include "uip_arp.h"
-
 #endif
 
 #ifdef __cplusplus
 }
 #endif
-
 
 #endif
 

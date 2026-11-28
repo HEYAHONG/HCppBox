@@ -9,14 +9,14 @@
 #ifndef __HATOMIC_INT_H__
 #define __HATOMIC_INT_H__
 
+#include "../../stdatomic/hstdatomic_common.h"
+#include "../../stdatomic/hatomic_flag.h"
+#include "hdefaults/hdefaults_config.h"
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif // __cplusplus
-
-#include "../../stdatomic/hstdatomic_common.h"
-#include "../../stdatomic/hatomic_flag.h"
-#include "hdefaults/hdefaults_config.h"
 
 #if !defined(HDEFAULTS_LIBC_HAVE_STDATOMIC)
 typedef int         hatomic_int_t;
@@ -37,7 +37,6 @@ static inline int hatomic_int_load( const volatile hatomic_int_t* obj )
 {
     return hatomic_int_load_explicit(obj,hmemory_order_seq_cst);
 }
-
 
 int hatomic_int_exchange_explicit( volatile hatomic_int_t* obj, int desired, hmemory_order_t order);
 static inline int hatomic_int_exchange( volatile hatomic_int_t* obj, int desired )
@@ -90,6 +89,5 @@ static inline int hatomic_int_fetch_and( volatile hatomic_int_t* obj, int arg)
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HATOMIC_INT_H__

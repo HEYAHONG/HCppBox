@@ -12,10 +12,6 @@
 #include "stdbool.h"
 #include "stdlib.h"
 #include "stdarg.h"
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
 
 #include "hopen.h"
 
@@ -25,6 +21,11 @@ extern "C"
 #if defined(HDEFAULTS_OS_UNIX) || defined(HAVE_SYS_STAT_H)
 #include "sys/stat.h"
 #endif
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
 
 
 /** \brief 创建文件夹
@@ -40,6 +41,5 @@ int hmkdir(const char * pathname,unsigned long mode);
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HMKDIR_H__

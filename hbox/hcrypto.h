@@ -9,13 +9,7 @@
 #ifndef __HCRYPTO_H__
 #define __HCRYPTO_H__
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "hcrypto/hbignum.h"
-
 #include "hcrypto/hbase16.h"
 #include "hcrypto/hbase64.h"
 #include "hcrypto/hasn1.h"
@@ -37,11 +31,5 @@ extern "C"
 #include "hcrypto/heddsa.h"
 #include "hcrypto/hrsa.h"
 #include "hcrypto/hrng.h"
-
-
-#ifdef __cplusplus
-}
-#endif // __cplusplus
-
 
 #endif // __HCRYPTO_H__

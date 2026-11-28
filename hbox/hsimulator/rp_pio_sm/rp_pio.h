@@ -11,17 +11,8 @@
 #include "stdbool.h"
 #include "stdint.h"
 #include "stdlib.h"
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "rp_pio_sm.h"
 #include "rp_pio_rom.h"
-
-#ifdef __cplusplus
-}
-#endif // __cplusplus
 
 #endif // __HSIMLULATOR_RP_PIO_H__
 

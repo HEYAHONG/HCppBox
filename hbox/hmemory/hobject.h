@@ -17,15 +17,15 @@
 */
 
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "stdint.h"
 #include "stdlib.h"
 #include "string.h"
 #include "stdbool.h"
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
 
 typedef enum
 {
@@ -110,7 +110,6 @@ hobject_base_t * hobject_simple_ptr_base(hobject_simple_ptr_t *obj_ptr);
  */
 hobject_simple_ptr_t * hobject_simple_ptr(hobject_base_t *base);
 
-
 typedef struct
 {
     /** \brief 基类
@@ -185,7 +184,6 @@ typedef struct __hobject_managed_ptr
  *
  */
 void hobject_managed_ptr_init(hobject_managed_ptr_t *obj_ptr,uint16_t usr_type,void *ptr,void (*onfree)(hobject_managed_ptr_t *obj_ptr));
-
 
 /** \brief 清理hobject_managed_ptr_t对象
  *
@@ -661,7 +659,6 @@ typedef struct
  */
 size_t hobject_struct_get_size(size_t struct_size);
 
-
 /** \brief获取真正的结构体指针
  *
  * \param obj_ptr hobject_struct_t* hobject_struct_t对象指针
@@ -723,7 +720,6 @@ typedef struct __hobject_managed_struct
  */
 size_t hobject_managed_struct_get_size(size_t struct_size);
 
-
 /** \brief获取真正的结构体指针
  *
  * \param obj_ptr hobject_managed_struct_t* hobject_managed_struct_t对象指针
@@ -763,7 +759,6 @@ hobject_base_t * hobject_managed_struct_base(hobject_managed_struct_t *obj_ptr);
  *
  */
 hobject_managed_struct_t * hobject_managed_struct(hobject_base_t *base);
-
 
 /** \brief 获取结构体的某个成员的偏移
  *

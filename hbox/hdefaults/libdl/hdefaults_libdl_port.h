@@ -9,13 +9,16 @@
 #ifndef __HDEFAULTS_LIBDL_PORT_H__
 #define __HDEFAULTS_LIBDL_PORT_H__
 
+#ifdef HAVE_DLFCN_H
+#include "dlfcn.h"
+#endif
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif // __cplusplus
 
 #ifdef HAVE_DLFCN_H
-#include "dlfcn.h"
 #define HRTLD_NOW           RTLD_NOW
 
 #define HRTLD_LAZY          RTLD_LAZY
@@ -74,6 +77,5 @@ void *hdlsym(void *handle, const char *name);
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HDEFAULTS_LIBDL_PORT_H__

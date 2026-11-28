@@ -12,6 +12,12 @@
 #include "stdarg.h"
 #include "hdefaults.h"
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
+
+
 /** \brief 初始化第三方库
  *  注意：默认由hruntime组件调用
  *
@@ -23,6 +29,11 @@ void h3rdparty_init(void);
  *
  */
 void h3rdparty_loop(void);
+
+#ifdef __cplusplus
+}
+#endif // __cplusplus
+
 
 
 /*

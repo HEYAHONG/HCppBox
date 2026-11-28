@@ -8,12 +8,12 @@
  **************************************************************/
 #ifndef __HMTX_H__
 #define __HMTX_H__
+#include "hthrd.h"
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif // __cplusplus
-
-#include "hthrd.h"
 
 #if !defined(HMTX_SIZE)
 #define HMTX_SIZE (8)
@@ -63,7 +63,6 @@ int hmtx_timedlock(hmtx_t * __mutex,const htimespec_t * time_point);
 int hmtx_trylock(hmtx_t *__mutex);
 int hmtx_unlock( hmtx_t *__mutex);
 void hmtx_destroy(hmtx_t *__mutex );
-
 
 #ifdef __cplusplus
 }

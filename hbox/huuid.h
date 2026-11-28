@@ -9,17 +9,7 @@
 #ifndef __HUUID_H__
 #define __HUUID_H__
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "huuid/huuid.h"
 #include "huuid/huuid_short.h"
-
-#ifdef __cplusplus
-}
-#endif // __cplusplus
-
 
 #endif // __HUUID_H__

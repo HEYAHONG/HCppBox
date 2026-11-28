@@ -9,15 +9,15 @@
 #ifndef __HTHRD_H__
 #define __HTHRD_H__
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "hdefaults.h"
 #include "hthreads_common.h"
 #include "stdint.h"
 #include "../time/htime.h"
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
 
 /*
  * 定义hthrd_t大小，单位为指针大小的倍数
@@ -61,7 +61,6 @@ extern "C"
 #define HTHRD_SIZE HTHRD_SIZE_FORM_BYTES(sizeof(void*))
 #endif
 
-
 struct hthrd
 {
     /*
@@ -83,10 +82,8 @@ void hthrd_exit(int res);
 int hthrd_detach(hthrd_t thr);
 int hthrd_join(hthrd_t thr, int *res);
 
-
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HTHRD_H__

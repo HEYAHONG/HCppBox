@@ -9,16 +9,7 @@
 #ifndef __HGUI_H__
 #define __HGUI_H__
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "hgui/hgui_gui_gui.h"
-
-#ifdef __cplusplus
-}
-#endif // __cplusplus
 
 #endif // __HGUI_H__
 

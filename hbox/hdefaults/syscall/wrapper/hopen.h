@@ -12,10 +12,6 @@
 #include "stdbool.h"
 #include "stdlib.h"
 #include "stdarg.h"
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
 
 #if defined(HDEFAULTS_OS_UNIX) || defined(HAVE_UNISTD_H)
 #include "unistd.h"
@@ -23,6 +19,11 @@ extern "C"
 #if defined(HDEFAULTS_OS_UNIX) || defined(_UCRT)|| defined(HAVE_FCNTL_H)
 #include "fcntl.h"
 #endif
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
 
 
 
@@ -165,6 +166,5 @@ int hopen(const char * filename,int oflag,...);
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HOPEN_H__

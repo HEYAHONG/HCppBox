@@ -9,11 +9,6 @@
 #ifndef __HMEMORY_H__
 #define __HMEMORY_H__
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 #include "hmemory/hsoftwarevirtualmemory.h"
 #include "hmemory/hmemorystaticallocator.h"
 #include "hmemory/hmemoryheap.h"
@@ -23,11 +18,5 @@ extern "C"
 #include "hmemory/hdoublylinkedlist.h"
 #include "hmemory/hrbtree.h"
 #include "hmemory/hfiledescriptor.h"
-
-
-#ifdef __cplusplus
-}
-#endif // __cplusplus
-
 
 #endif // __HMEMORY_H__

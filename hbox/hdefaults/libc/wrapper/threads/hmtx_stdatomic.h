@@ -8,14 +8,13 @@
  **************************************************************/
 #ifndef __HMTX_STDATOMIC_H__
 #define __HMTX_STDATOMIC_H__
+#include "hthrd.h"
+#include "hmtx.h"
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif // __cplusplus
-
-#include "hthrd.h"
-
-#include "hmtx.h"
 
 /*
  * 非标实现
@@ -29,10 +28,8 @@ int hmtx_stdatomic_trylock(hmtx_t *__mutex);
 int hmtx_stdatomic_unlock( hmtx_t *__mutex);
 void hmtx_stdatomic_destroy(hmtx_t *__mutex );
 
-
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HMTX_STDATOMIC_H__

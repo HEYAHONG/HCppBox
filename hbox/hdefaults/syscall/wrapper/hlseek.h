@@ -11,14 +11,15 @@
 #include "stdint.h"
 #include "stdbool.h"
 #include "stdlib.h"
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
 
 #if defined(HDEFAULTS_OS_UNIX) || defined(HAVE_UNISTD_H)
 #include "unistd.h"
 #endif
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
 
 typedef int64_t hlseek_off_t;
 
@@ -51,6 +52,5 @@ hlseek_off_t hlseek(int fd,hlseek_off_t offset,int whence);
 #ifdef __cplusplus
 }
 #endif // __cplusplus
-
 
 #endif // __HLSEEK_H__

@@ -9,11 +9,6 @@
 #ifndef __HELF_H__
 #define __HELF_H__
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 /*
  * 加载器依赖 hmemory/hruntime。为保持仅解析/编辑场景可独立使用，
  * 仅在依赖头文件可用时编译加载器。
@@ -123,10 +118,5 @@ extern "C"
 #include "helf/helf_arch_xstormy16.h"
 #include "helf/helf_arch_xtensa.h"
 #include "helf/helf_arch_z80.h"
-
-#ifdef __cplusplus
-}
-#endif // __cplusplus
-
 
 #endif // __HELF_H__

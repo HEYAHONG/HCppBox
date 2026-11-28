@@ -9,11 +9,6 @@
 #ifndef __HDEFAULTS_LIBC_PORT_H__
 #define __HDEFAULTS_LIBC_PORT_H__
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif // __cplusplus
-
 /*
  * errno
  */
@@ -36,7 +31,6 @@ extern "C"
 #include "wrapper/stdio/hfflush.h"
 #include "wrapper/stdio/hfopen.h"
 #include "wrapper/stdio/hfseek.h"
-
 
 /*
  * stdlib
@@ -103,10 +97,5 @@ extern "C"
  */
 #include "wrapper/nonstandard/stdatomic/hatomic_int.h"
 #include "wrapper/nonstandard/endian/hendian.h"
-
-#ifdef __cplusplus
-}
-#endif // __cplusplus
-
 
 #endif // __HDEFAULTS_LIBC_PORT_H__
