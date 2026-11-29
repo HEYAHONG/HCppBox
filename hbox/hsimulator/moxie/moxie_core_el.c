@@ -27,6 +27,7 @@ struct hs_moxie_core_el
     uint32_t            interrupt_value;    /**< 等待处理的中断附带值 */
     uint32_t            fault_cause;        /**< 当前指令产生的异常原因 */
     uint32_t            fault_value;        /**< 当前指令产生的异常附带值 */
+    uint32_t            fault_access;       /**< MMU错误访问类型 */
     uint32_t            mem_access;         /**< 当前内存访问类型 */
     uint32_t            satp;               /**< Sv32页表基址缓存 */
     uint32_t            mstatus;            /**< 全局中断状态缓存 */
@@ -210,8 +211,12 @@ static bool hs_moxie_core_el_physical_write(hs_moxie_core_el_t *core,uint32_t ad
     return hs_moxie_core_el_io_call(core,(uint32_t)HS_MOXIE_CORE_EL_IO_MEMORY_WRITE,address,(uint8_t *)data,len);
 }
 
-static bool hs_moxie_core_el_mmu_fault(hs_moxie_core_el_t *core,uint32_t va)
+static bool hs_moxie_core_el_mmu_fault(hs_moxie_core_el_t *core,uint32_t va,uint32_t access)
 {
+    if(core!=NULL)
+    {
+        core->fault_access=access;
+    }
     hs_moxie_core_el_fault_set(core,HS_MOXIE_CORE_EL_EXCEPTION_MMU_MISS,va);
     return false;
 }
@@ -249,19 +254,19 @@ static bool hs_moxie_core_el_mmu_translate(hs_moxie_core_el_t *core,uint32_t va,
         uint64_t pte_address=table+((uint64_t)vpn*4);
         if(pte_address>0xFFFFFFFFULL)
         {
-            return hs_moxie_core_el_mmu_fault(core,va);
+            return hs_moxie_core_el_mmu_fault(core,va,access);
         }
 
         uint8_t pte_data[4];
         if(!hs_moxie_core_el_physical_read(core,(uint32_t)pte_address,pte_data,sizeof(pte_data)))
         {
-            return hs_moxie_core_el_mmu_fault(core,va);
+            return hs_moxie_core_el_mmu_fault(core,va,access);
         }
         uint32_t pte=hs_moxie_core_el_read_u32(core,pte_data);
         if((pte&HS_MOXIE_CORE_EL_PTE_V)==0 ||
            (((pte&HS_MOXIE_CORE_EL_PTE_R)==0)&&((pte&HS_MOXIE_CORE_EL_PTE_W)!=0)))
         {
-            return hs_moxie_core_el_mmu_fault(core,va);
+            return hs_moxie_core_el_mmu_fault(core,va,access);
         }
 
         if((pte&(HS_MOXIE_CORE_EL_PTE_R|HS_MOXIE_CORE_EL_PTE_X))!=0)
@@ -273,21 +278,21 @@ static bool hs_moxie_core_el_mmu_translate(hs_moxie_core_el_t *core,uint32_t va,
             {
                 if((pte&HS_MOXIE_CORE_EL_PTE_X)==0)
                 {
-                    return hs_moxie_core_el_mmu_fault(core,va);
+                    return hs_moxie_core_el_mmu_fault(core,va,access);
                 }
             }
             else if(access==HS_MOXIE_CORE_EL_MEM_ACCESS_LOAD)
             {
                 if((pte&HS_MOXIE_CORE_EL_PTE_R)==0)
                 {
-                    return hs_moxie_core_el_mmu_fault(core,va);
+                    return hs_moxie_core_el_mmu_fault(core,va,access);
                 }
             }
             else
             {
                 if((pte&HS_MOXIE_CORE_EL_PTE_W)==0)
                 {
-                    return hs_moxie_core_el_mmu_fault(core,va);
+                    return hs_moxie_core_el_mmu_fault(core,va,access);
                 }
             }
 
@@ -299,7 +304,7 @@ static bool hs_moxie_core_el_mmu_translate(hs_moxie_core_el_t *core,uint32_t va,
                  */
                 if((ppn&0x3FF)!=0)
                 {
-                    return hs_moxie_core_el_mmu_fault(core,va);
+                    return hs_moxie_core_el_mmu_fault(core,va,access);
                 }
                 ppn=(ppn&0xFFFFFC00UL)|vpn0;
             }
@@ -307,7 +312,7 @@ static bool hs_moxie_core_el_mmu_translate(hs_moxie_core_el_t *core,uint32_t va,
             uint64_t pa64=(ppn<<12)|offset;
             if(pa64>0xFFFFFFFFULL)
             {
-                return hs_moxie_core_el_mmu_fault(core,va);
+                return hs_moxie_core_el_mmu_fault(core,va,access);
             }
 
             /*
@@ -336,13 +341,13 @@ static bool hs_moxie_core_el_mmu_translate(hs_moxie_core_el_t *core,uint32_t va,
         {
             if(level==0)
             {
-                return hs_moxie_core_el_mmu_fault(core,va);
+                return hs_moxie_core_el_mmu_fault(core,va,access);
             }
             table=((uint64_t)((pte>>10)&0x3FFFFFUL))<<12;
         }
     }
 
-    return hs_moxie_core_el_mmu_fault(core,va);
+    return hs_moxie_core_el_mmu_fault(core,va,access);
 }
 
 static bool hs_moxie_core_el_memory_read(hs_moxie_core_el_t *core,uint32_t address,uint8_t *data,size_t len)
@@ -468,6 +473,15 @@ static void hs_moxie_core_el_exception_enter(hs_moxie_core_el_t *core,uint32_t c
         hs_moxie_core_el_sreg_write(core,HS_MOXIE_CORE_EL_SREG_SWI_NUMBER,value);
     }
     hs_moxie_core_el_sreg_write(core,HS_MOXIE_CORE_EL_SREG_EXCEPTION_PC,pc);
+    if(cause==HS_MOXIE_CORE_EL_EXCEPTION_MMU_MISS)
+    {
+        /*
+         * MMU错误时复用特殊寄存器6保存出错虚拟地址，
+         * 特殊寄存器8保存访问类型(取指/读取/写入)。
+         */
+        hs_moxie_core_el_sreg_write(core,HS_MOXIE_CORE_EL_SREG_FAULT_ADDR,value);
+        hs_moxie_core_el_sreg_write(core,HS_MOXIE_CORE_EL_SREG_FAULT_ACCESS,core->fault_access);
+    }
 
     uint32_t handler=hs_moxie_core_el_sreg_read(core,HS_MOXIE_CORE_EL_SREG_EXCEPTION_HANDLER);
     uint32_t status=hs_moxie_core_el_sreg_read(core,HS_MOXIE_CORE_EL_SREG_STATUS);

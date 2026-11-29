@@ -35,16 +35,18 @@ moxie定义16个寄存器。
 
 | 特殊寄存器 | 描述                                                         |
 | ---------- | ------------------------------------------------------------ |
-| 0          | status register                                              |
+| 0          | status register; bit0 enables interrupts and non-SWI exceptions |
 | 1          | a pointer to the Exception Handler routine (invoked by `swi`, IRQs, Divide by Zero and illegal instructions (`bad`)) |
 | 2          | upon invocation of the Excecption Handler .                  |
 | 3          | the `swi` or interrupt request number (by convention)        |
 | 4          | address of the supervisor mode stack on which exceptions are executed |
 | 5          | return address upon entering the exception handler           |
-| 6          | reserved                                                     |
+| 6          | simulator return address; on MMU fault, faulting virtual address |
 | 7          | reserved                                                     |
-| 8          | reserved                                                     |
+| 8          | on MMU fault, access type (0=fetch,1=load,2=store)           |
 | 9          | an optional non-zero pointer to the Device Tree blob describing this device |
+
+STATUS.bit0与mstatus.MIE在中断使能上重合；STATUS.bit0还控制非SWI异常是否进入异常处理程序。
 
 #### 特殊寄存器2
 

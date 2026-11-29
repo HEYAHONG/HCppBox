@@ -111,7 +111,8 @@ typedef bool (*hs_moxie_core_io_t)(hs_moxie_core_t *core,uint32_t opt,uint32_t a
 
 /*
  * mstatus寄存器位定义。
- * MIE用于全局中断使能，仅影响中断，不影响swi与其它异常。
+ * MIE用于全局中断使能，仅影响中断，不影响swi与其它异常；
+ * 中断使能还需STATUS.bit0同时为1。
  */
 #define HS_MOXIE_CORE_MSTATUS_MIE       (1UL << 3)
 #define HS_MOXIE_CORE_MSTATUS_MPIE      (1UL << 7)
@@ -133,6 +134,13 @@ typedef bool (*hs_moxie_core_io_t)(hs_moxie_core_t *core,uint32_t opt,uint32_t a
 /** \brief 外部中断附带值 */
 #define HS_MOXIE_CORE_INTERRUPT_EXTERNAL 11
 
+/*
+ * MMU错误访问类型。
+ */
+#define HS_MOXIE_CORE_FAULT_ACCESS_FETCH 0
+#define HS_MOXIE_CORE_FAULT_ACCESS_LOAD  1
+#define HS_MOXIE_CORE_FAULT_ACCESS_STORE 2
+
 /** \brief moxie异常原因
  *
  */
@@ -151,14 +159,16 @@ typedef enum
  */
 typedef enum
 {
-    HS_MOXIE_CORE_SREG_STATUS=0,                    /**< 状态寄存器，bit0为中断使能 */
+    HS_MOXIE_CORE_SREG_STATUS=0,                    /**< 状态寄存器，bit0为中断/非SWI异常总使能；中断还需mstatus.MIE */
     HS_MOXIE_CORE_SREG_EXCEPTION_HANDLER=1,         /**< 异常处理程序地址 */
     HS_MOXIE_CORE_SREG_EXCEPTION_CAUSE=2,           /**< 异常原因 */
     HS_MOXIE_CORE_SREG_SWI_NUMBER=3,                /**< swi中断号 */
     HS_MOXIE_CORE_SREG_SUPERVISOR_SP=4,             /**< 异常处理使用的栈指针 */
     HS_MOXIE_CORE_SREG_EXCEPTION_PC=5,              /**< 进入异常处理时的PC值 */
-    HS_MOXIE_CORE_SREG_SIM_RETURN_ADDR=6,           /**< 模拟器返回值地址(moxiebox扩展) */
+    HS_MOXIE_CORE_SREG_SIM_RETURN_ADDR=6,           /**< 模拟器返回值地址(moxiebox扩展); MMU错误时复用为出错虚拟地址 */
+    HS_MOXIE_CORE_SREG_FAULT_ADDR=6,                /**< MMU错误时的出错虚拟地址(复用6) */
     HS_MOXIE_CORE_SREG_SIM_RETURN_LEN=7,            /**< 模拟器返回值长度/初始栈地址(moxiebox扩展) */
+    HS_MOXIE_CORE_SREG_FAULT_ACCESS=8,              /**< MMU错误访问类型(0=取指,1=读取,2=写入) */
     HS_MOXIE_CORE_SREG_DEVICE_TREE=9,               /**< 设备树地址 */
     HS_MOXIE_CORE_SREG_SATP=10,                     /**< Sv32页表基址(satp) */
     HS_MOXIE_CORE_SREG_MIE=11,                      /**< 中断使能(mie) */
@@ -166,7 +176,7 @@ typedef enum
     HS_MOXIE_CORE_SREG_TIME_HI=13,                  /**< 定时器计数高32位 */
     HS_MOXIE_CORE_SREG_TIMECMP_LO=14,               /**< 定时器比较值低32位 */
     HS_MOXIE_CORE_SREG_TIMECMP_HI=15,               /**< 定时器比较值高32位 */
-    HS_MOXIE_CORE_SREG_MSTATUS=16,                  /**< 全局中断状态(mstatus) */
+    HS_MOXIE_CORE_SREG_MSTATUS=16,                  /**< 全局中断状态(mstatus)，MIE与STATUS.bit0共同使能中断 */
     HS_MOXIE_CORE_SREG_MIP=17,                      /**< 中断挂起(mip) */
     HS_MOXIE_CORE_SREG_CC=18,                       /**< 条件码(moxiebox扩展，供上下文切换保存) */
 } hs_moxie_core_sreg_t;                             /**< moxie特殊寄存器编号 */
