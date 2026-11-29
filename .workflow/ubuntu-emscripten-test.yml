@@ -1,0 +1,60 @@
+# 对应 .github/workflows/ubuntu-emscripten-test.yml
+# 遍历 test/emscripten 下包含 CMakeLists.txt 的子目录，使用 Emscripten 编译，
+# 通过 install 收集每个工程 build/wasm 下的文件，最终打包为
+# test-emscripten-snapshot.tar.gz。
+version: '1.0'
+name: ubuntu-emscripten-test
+displayName: ubuntu emscripten test
+triggers:
+  trigger: auto
+  # 仅在 testing 标签更新时触发，避免每次 Push/PR 都消耗构建额度。
+  push:
+    tags:
+      precise:
+        - testing
+stages:
+  - name: build
+    displayName: 构建
+    strategy: naturally
+    trigger: auto
+    executor: []
+    steps:
+      - step: execute@docker
+        name: build_emscripten
+        displayName: Emscripten 构建（Ubuntu 26.04）
+        certificate: ''
+        # Gitee Go 访问 Docker Hub 不稳定，使用 DaoCloud 公共镜像加速。
+        image: docker.m.daocloud.io/library/ubuntu:26.04
+        command:
+          - set -e
+          - bash .workflow/scripts/apt-install.sh emscripten cmake build-essential gcc g++ ca-certificates git
+          - bash .workflow/scripts/build-emscripten-projects.sh
+        artifacts:
+          - name: test-emscripten-snapshot
+            path:
+              - ./dist/test-emscripten-snapshot.tar.gz
+        caches: []
+        notify: []
+        strategy:
+          retry: '0'
+  - name: release
+    displayName: 发布
+    strategy: naturally
+    trigger: auto
+    executor: []
+    steps:
+      - step: release@gitee
+        name: release_emscripten
+        displayName: 发布 Emscripten 测试包到 Gitee Release
+        releaseName: testing
+        description: .workflow/release-notes.txt
+        tagName: testing
+        upstreamArtifact:
+          - test-emscripten-snapshot
+        assertFiles:
+          - ./dist/test-emscripten-snapshot.tar.gz
+        prerelease: true
+        allowUpdate: true
+        notify: []
+        strategy:
+          retry: '0'

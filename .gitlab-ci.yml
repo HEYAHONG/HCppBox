@@ -198,6 +198,24 @@ android-test:
     expire_in: never
 
 # ---------------------------------------------------------------------------
+# Emscripten (mirror of ubuntu-emscripten-test.yml)
+# ---------------------------------------------------------------------------
+emscripten-test:
+  stage: build
+  timeout: 1h
+  before_script:
+    - apt-get update
+    - >-
+      apt-get install -y -f --no-install-recommends
+      emscripten cmake build-essential gcc g++ ca-certificates
+  script:
+    - bash .workflow/scripts/build-emscripten-projects.sh
+  artifacts:
+    paths:
+      - dist/test-emscripten-snapshot.tar.gz
+    expire_in: never
+
+# ---------------------------------------------------------------------------
 # hplatformbox firmware (mirror of ubuntu-cmake-native-hplatformbox.yml)
 # ---------------------------------------------------------------------------
 cmake-native-hplatformbox:
@@ -686,4 +704,13 @@ release-android:
     ASSET_GLOB: "dist/*.apk"
   needs:
     - job: android-test
+      artifacts: true
+
+release-emscripten:
+  extends: .release-artifacts
+  variables:
+    PKG_NAME: test-emscripten
+    ASSET_GLOB: "dist/test-emscripten-snapshot.tar.gz"
+  needs:
+    - job: emscripten-test
       artifacts: true

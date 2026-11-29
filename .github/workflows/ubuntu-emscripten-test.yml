@@ -1,0 +1,55 @@
+# This workflow builds the Emscripten projects under test/emscripten on Ubuntu.
+# Every direct subdirectory containing CMakeLists.txt is treated as a project.
+# The install step collects each project into a directory named after it and
+# the result is published as test-emscripten-snapshot.tar.gz.
+name: ubuntu emscripten test
+
+on:
+  push:
+    tags: [testing]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install emscripten and build tools
+        run: >-
+          sudo apt-get update &&
+          sudo apt-get install -y -f emscripten cmake build-essential gcc g++
+
+      - name: Build Emscripten projects
+        # build-emscripten-projects.sh discovers the projects, builds and
+        # installs them (files are collected from each build/wasm directory)
+        # and writes dist/test-emscripten-snapshot.tar.gz.
+        shell: bash
+        run: bash .workflow/scripts/build-emscripten-projects.sh
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-emscripten-snapshot
+          path: dist/test-emscripten-snapshot.tar.gz
+          if-no-files-found: error
+
+      - name: Upload snapshot to testing release
+        # Only publish from pushes to the testing tag; pull requests from forks
+        # have a read-only GITHUB_TOKEN and cannot upload release assets.
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            echo "gh release upload: attempt ${attempt} of 5"
+            if gh release upload testing dist/test-emscripten-snapshot.tar.gz --clobber; then
+              exit 0
+            fi
+            sleep $((attempt * 10))
+          done
+          exit 1
