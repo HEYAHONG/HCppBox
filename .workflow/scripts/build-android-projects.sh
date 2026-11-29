@@ -142,3 +142,14 @@ fi
 
 echo "Built ${apk_count} APK(s):"
 ls -l "${dist_dir}"
+
+# Publish all APKs as a single archive.
+package="${dist_dir}/test-android-snapshot.tar.gz"
+rm -f "${package}"
+(
+    cd "${dist_dir}"
+    # Use gzip's maximum compression level for the published archive.
+    GZIP=-9 tar -czf "$(basename "${package}")" ./*.apk
+)
+echo "Package: ${package}"
+tar -tzf "${package}" | head -n 20

@@ -42,7 +42,7 @@ jobs:
           source .workflow/scripts/setup-android-sdk.sh
           source .workflow/scripts/build-android-projects.sh
 
-      - name: Upload APKs to testing release
+      - name: Upload snapshot to testing release
         if: gitea.event_name == 'push'
         env:
           GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
@@ -53,22 +53,15 @@ jobs:
           auth="Authorization: token $GITEA_TOKEN"
           release_id=$(curl -fsS -H "$auth" "$api/releases/tags/testing" \
             | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
-          shopt -s nullglob
-          files=(dist/*.apk)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "No APK files to upload" >&2
-            exit 1
-          fi
-          for asset in "${files[@]}"; do
-            asset_name=$(basename "$asset")
-            asset_id=$(curl -fsS -H "$auth" "$api/releases/$release_id/assets" \
-              | python3 -c 'import json,sys
+          asset="dist/test-android-snapshot.tar.gz"
+          asset_name="$(basename "$asset")"
+          asset_id=$(curl -fsS -H "$auth" "$api/releases/$release_id/assets" \
+            | python3 -c 'import json,sys
           name = sys.argv[1]
           print(next((str(a["id"]) for a in json.load(sys.stdin) if a["name"] == name), ""))' \
-                "$asset_name")
-            if [ -n "$asset_id" ]; then
-              curl -fsS -X DELETE -H "$auth" "$api/releases/$release_id/assets/$asset_id"
-            fi
-            curl -fsS -X POST -H "$auth" -F "attachment=@$asset" \
-              "$api/releases/$release_id/assets?name=$asset_name"
-          done
+              "$asset_name")
+          if [ -n "$asset_id" ]; then
+            curl -fsS -X DELETE -H "$auth" "$api/releases/$release_id/assets/$asset_id"
+          fi
+          curl -fsS -X POST -H "$auth" -F "attachment=@$asset" \
+            "$api/releases/$release_id/assets?name=$asset_name"

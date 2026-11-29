@@ -79,6 +79,7 @@ if [ "${project_count}" -eq 0 ]; then
     exit 1
 fi
 
-tar -C "${staging_dir}" -czf "${package}" .
+# Use gzip's maximum compression level for the published archive.
+GZIP=-9 tar -C "${staging_dir}" -czf "${package}" .
 echo "Package: ${package}"
 tar -tzf "${package}" | head -n 20

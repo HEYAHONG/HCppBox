@@ -40,14 +40,14 @@ jobs:
           source .workflow/scripts/setup-android-sdk.sh
           source .workflow/scripts/build-android-projects.sh
 
-      - name: Upload APK artifacts
+      - name: Upload snapshot artifact
         uses: actions/upload-artifact@v4
         with:
-          name: android-apks
-          path: dist/*.apk
+          name: test-android-snapshot
+          path: dist/test-android-snapshot.tar.gz
           if-no-files-found: error
 
-      - name: Upload APKs to testing release
+      - name: Upload snapshot to testing release
         # Only publish from pushes to the testing tag; pull requests from forks
         # have a read-only GITHUB_TOKEN and cannot upload release assets.
         if: github.event_name == 'push'
@@ -56,15 +56,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          files=(dist/*.apk)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "No APK files to upload" >&2
-            exit 1
-          fi
           for attempt in 1 2 3 4 5; do
             echo "gh release upload: attempt ${attempt} of 5"
-            if gh release upload testing "${files[@]}" --clobber; then
+            if gh release upload testing dist/test-android-snapshot.tar.gz --clobber; then
               exit 0
             fi
             sleep $((attempt * 10))

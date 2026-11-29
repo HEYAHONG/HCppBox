@@ -194,7 +194,7 @@ android-test:
     - bash -c 'set -euo pipefail; . .workflow/scripts/setup-android-sdk.sh; . .workflow/scripts/build-android-projects.sh'
   artifacts:
     paths:
-      - dist/*.apk
+      - dist/test-android-snapshot.tar.gz
     expire_in: never
 
 # ---------------------------------------------------------------------------
@@ -700,8 +700,8 @@ release-windows-x86:
 release-android:
   extends: .release-artifacts
   variables:
-    PKG_NAME: android-apks
-    ASSET_GLOB: "dist/*.apk"
+    PKG_NAME: test-android
+    ASSET_GLOB: "dist/test-android-snapshot.tar.gz"
   needs:
     - job: android-test
       artifacts: true
