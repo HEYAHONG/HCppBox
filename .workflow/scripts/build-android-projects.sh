@@ -152,4 +152,4 @@ rm -f "${package}"
     GZIP=-9 tar -czf "$(basename "${package}")" ./*.apk
 )
 echo "Package: ${package}"
-tar -tzf "${package}" | head -n 20
+tar -tzf "${package}"

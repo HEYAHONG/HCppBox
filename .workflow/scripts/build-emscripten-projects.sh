@@ -82,4 +82,4 @@ fi
 # Use gzip's maximum compression level for the published archive.
 GZIP=-9 tar -C "${staging_dir}" -czf "${package}" .
 echo "Package: ${package}"
-tar -tzf "${package}" | head -n 20
+tar -tzf "${package}"
