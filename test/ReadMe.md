@@ -36,7 +36,7 @@ Android测试见目录[Android](Android)。Android测试项目需要Android Stud
 
 # emscripten
 
-WASM测试见[empscripten](empscripten)。一般情况不与其它平台通用。
+WASM测试见[emscripten](emscripten)。一般情况不与其它平台通用。
 
 # SoftPLC
 
