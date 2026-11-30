@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF000000"
+    android:orientation="vertical">
+
+    <!-- 标题栏：仅用于退出应用，不接收键盘焦点 -->
+    <LinearLayout
+        android:id="@+id/title_bar"
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:background="#FF202020"
+        android:descendantFocusability="blocksDescendants"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingEnd="12dp">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:fontFamily="monospace"
+            android:text="@string/app_name"
+            android:textColor="#FFD0D0D0"
+            android:textSize="20sp" />
+
+        <Button
+            android:id="@+id/button_exit"
+            android:layout_width="wrap_content"
+            android:layout_height="44dp"
+            android:backgroundTint="#FF8B0000"
+            android:focusable="false"
+            android:focusableInTouchMode="false"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingStart="24dp"
+            android:paddingEnd="24dp"
+            android:text="@string/app_exit"
+            android:textColor="#FFFFFFFF"
+            android:textSize="16sp" />
+    </LinearLayout>
+
+    <!-- 终端区域：画布 + 隐藏输入框 -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <cn.hyhsystem.hcppbox.handroidvterm.ScreenCanvasView
+            android:id="@+id/screen_canvas"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#FF000000" />
+
+        <!-- 隐藏的输入框，仅用于接收软键盘与硬件键盘输入 -->
+        <cn.hyhsystem.hcppbox.handroidvterm.TerminalInputView
+            android:id="@+id/terminal_input"
+            android:layout_width="1dp"
+            android:layout_height="1dp"
+            android:layout_gravity="bottom|start"
+            android:alpha="0.01"
+            android:background="@android:color/transparent"
+            android:cursorVisible="false"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:inputType="textVisiblePassword|textNoSuggestions|textMultiLine"
+            android:textColor="@android:color/transparent" />
+
+    </FrameLayout>
+
+</LinearLayout>

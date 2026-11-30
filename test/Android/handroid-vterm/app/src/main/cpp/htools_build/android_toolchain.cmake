@@ -1,0 +1,25 @@
+# 包装NDK工具链，使htools的嵌套CMake构建也能继承ABI/API设置。
+if(DEFINED ENV{HTOOLS_ANDROID_ABI})
+    set(ANDROID_ABI "$ENV{HTOOLS_ANDROID_ABI}" CACHE STRING "Android ABI" FORCE)
+endif()
+if(DEFINED ENV{HTOOLS_ANDROID_PLATFORM})
+    set(ANDROID_PLATFORM "$ENV{HTOOLS_ANDROID_PLATFORM}" CACHE STRING "Android platform" FORCE)
+endif()
+include("$ENV{ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake")
+
+# x86/x86_64使用-static静态链接；arm64/armv7由脚本使用动态链接。
+# 同时修正Android bionic的socklen_t相关条件编译。
+if(DEFINED ENV{HTOOLS_ANDROID_LINK_FLAGS} AND NOT "$ENV{HTOOLS_ANDROID_LINK_FLAGS}" STREQUAL "")
+    set(HTOOLS_EXTRA_LINK_FLAGS "$ENV{HTOOLS_ANDROID_LINK_FLAGS}")
+    set(HTOOLS_PADDED_LINK_FLAGS " ${CMAKE_EXE_LINKER_FLAGS} ")
+    string(FIND "${HTOOLS_PADDED_LINK_FLAGS}" " ${HTOOLS_EXTRA_LINK_FLAGS} " HTOOLS_LINK_FLAGS_POS)
+    if(HTOOLS_LINK_FLAGS_POS EQUAL -1)
+        set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${HTOOLS_EXTRA_LINK_FLAGS}" CACHE STRING "Executable linker flags" FORCE)
+    endif()
+endif()
+if(NOT CMAKE_C_FLAGS MATCHES "__socklen_t_defined")
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -D__socklen_t_defined=1" CACHE STRING "C flags" FORCE)
+endif()
+if(NOT CMAKE_CXX_FLAGS MATCHES "__socklen_t_defined")
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -D__socklen_t_defined=1" CACHE STRING "C++ flags" FORCE)
+endif()

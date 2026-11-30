@@ -1,0 +1,3 @@
+/build
+# htools binaries extracted from assets are generated at build time
+/src/main/assets/tools/

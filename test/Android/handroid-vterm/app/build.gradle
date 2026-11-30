@@ -1,0 +1,95 @@
+plugins {
+    alias(libs.plugins.android.application)
+}
+
+android {
+    namespace 'cn.hyhsystem.hcppbox.handroidvterm'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "cn.hyhsystem.hcppbox.handroidvterm"
+        minSdk 21
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        externalNativeBuild {
+            cmake {
+                cppFlags '-std=c++17'
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    externalNativeBuild {
+        cmake {
+            path file('src/main/cpp/CMakeLists.txt')
+            version '3.31.1'
+        }
+    }
+    buildFeatures {
+        viewBinding true
+    }
+}
+
+dependencies {
+
+    implementation libs.appcompat
+    implementation libs.material
+    implementation libs.constraintlayout
+    testImplementation libs.junit
+    androidTestImplementation libs.ext.junit
+    androidTestImplementation libs.espresso.core
+}
+// ---------------------------------------------------------------------------
+// 将 htools 编译为 Android 二进制并打包进 assets。
+// 工具列表由 htools.cmake 自动扫描，不在此处写死。
+// ---------------------------------------------------------------------------
+def injectedHtoolsAbi = project.findProperty("android.injected.build.abi")
+def htoolsAbis = injectedHtoolsAbi ?
+        injectedHtoolsAbi.toString().split(",").findAll { it != null && !it.isEmpty() } :
+        ["armeabi-v7a", "arm64-v8a", "x86", "x86_64"]
+
+def buildHtoolsAssets = tasks.register("buildHtoolsAssets", Exec) {
+    workingDir projectDir
+    commandLine "bash",
+            file("src/main/cpp/build_htools_android.sh").absolutePath,
+            htoolsAbis.join(" ")
+    // 使用主应用实际使用的NDK/CMake，避免工具与应用架构或工具链不一致
+    def appNdkDir = null
+    try {
+        appNdkDir = android.ndkDirectory
+    } catch (Exception ignored) {
+    }
+    if (appNdkDir == null && android.ndkVersion != null) {
+        appNdkDir = new File(android.sdkDirectory, "ndk/${android.ndkVersion}")
+    }
+    if (appNdkDir != null) {
+        environment "ANDROID_NDK_HOME", appNdkDir.absolutePath
+    }
+    def cmakeVersion = android.externalNativeBuild.cmake.version
+    if (cmakeVersion != null) {
+        def appCmake = new File(android.sdkDirectory, "cmake/${cmakeVersion}/bin/cmake")
+        if (appCmake.exists()) {
+            environment "ANDROID_CMAKE", appCmake.absolutePath
+        }
+    }
+    outputs.upToDateWhen { false }
+}
+
+afterEvaluate {
+    tasks.matching { it.name == "mergeDebugAssets" || it.name == "mergeReleaseAssets" }
+            .configureEach {
+                dependsOn buildHtoolsAssets
+            }
+}

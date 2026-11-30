@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 终端窗口 -->
+    <path
+        android:fillColor="#FF08100B"
+        android:pathData="M25,22h58a7,7 0 0 1 7,7v50a7,7 0 0 1 -7,7h-58a7,7 0 0 1 -7,-7v-50a7,7 0 0 1 7,-7z"
+        android:strokeColor="#FF39FF88"
+        android:strokeWidth="2.4" />
+
+    <!-- 标题栏 -->
+    <path
+        android:pathData="M18,38h72"
+        android:strokeColor="#FF39FF88"
+        android:strokeWidth="1.6" />
+
+    <!-- 标题栏按钮 -->
+    <path
+        android:fillColor="#FFFF5F56"
+        android:pathData="M26,30m-1.8,0a1.8,1.8 0 1,0 3.6,0a1.8,1.8 0 1,0 -3.6,0" />
+    <path
+        android:fillColor="#FFFFBD2E"
+        android:pathData="M32.5,30m-1.8,0a1.8,1.8 0 1,0 3.6,0a1.8,1.8 0 1,0 -3.6,0" />
+    <path
+        android:fillColor="#FF27C93F"
+        android:pathData="M39,30m-1.8,0a1.8,1.8 0 1,0 3.6,0a1.8,1.8 0 1,0 -3.6,0" />
+
+    <!-- 提示符 > -->
+    <path
+        android:pathData="M31,51L41,58L31,65"
+        android:strokeColor="#FF39FF88"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.6" />
+
+    <!-- 光标 -->
+    <path
+        android:fillColor="#FF39FF88"
+        android:pathData="M46,61h14v4h-14z" />
+
+    <!-- 输出行 -->
+    <path
+        android:pathData="M46,48h24"
+        android:strokeColor="#FF2A8A55"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.2" />
+    <path
+        android:pathData="M46,54h16"
+        android:strokeColor="#FF2A8A55"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.2" />
+    <path
+        android:pathData="M26,72h26"
+        android:strokeColor="#FF1E6B42"
+        android:strokeLineCap="round"
+        android:strokeWidth="2" />
+</vector>

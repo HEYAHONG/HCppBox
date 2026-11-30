@@ -29,5 +29,6 @@
 #endif
 
 
+#include "hlibvterm.h"
 
 #endif // __H3RDPARTY_PORT_LIBVTERM_H_INCLUDE__

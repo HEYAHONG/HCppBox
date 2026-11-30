@@ -57,3 +57,22 @@ helloworld，一般用于测试编译。
 与monochromescreen相同，本项目使用自定义View作为点阵屏画布（同样采用双缓冲），并提供F1、F2、F3、确定、取消、切换及十字方向键。
 
 本项目可直接使用Android Studio打开工程目录[monochromescreen_simplegui](monochromescreen_simplegui)。
+
+## handroid-vterm
+
+基于[hlibvterm](../../hbox/h3rdparty/port/libvterm)的Android虚拟终端。
+
+- 使用hgui作为显示驱动，双缓冲刷新；
+- htools使用test/htools的`htools`目标编译，打包进APK assets，首次运行时解压到应用files目录并加入PATH；
+- x86/x86_64工具为静态链接，arm64/armeabi-v7a因NDK bionic静态限制使用动态链接；
+- htools的NDK/CMake路径来自主应用配置，不写死；工具列表由CMake自动扫描htools目录生成；
+- 支持ANSI颜色、256色、反显、SGR闪烁、备用屏幕和应用光标模式；
+- 自定义终端窗口图标（自适应图标 + 旧版WebP图标）；
+- 主界面由标题栏和点阵屏画布组成，标题栏提供退出应用按钮；
+- 点击画布弹出软键盘，支持硬件键盘；
+- 硬件ESC与返回键可发送ESC（软键盘显示时先按返回键隐藏键盘，再按返回键发送ESC）；
+- 终端HOME与工作目录为应用files目录，提示符将HOME前缀显示为`~`；
+- 屏幕旋转或软键盘弹出时自动重新分配终端行列；
+- 内置PTY，运行`/system/bin/sh`。
+
+本项目可直接使用Android Studio打开工程目录[handroid-vterm](handroid-vterm)。

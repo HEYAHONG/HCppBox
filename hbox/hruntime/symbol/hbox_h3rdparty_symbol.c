@@ -158,6 +158,26 @@ static const hruntime_symbol_t hruntime_hbox_h3rdparty_symbol[]=
     {hdefaults_str(hlibqrencode_encode_data),(uintptr_t)&hlibqrencode_encode_data},
     {hdefaults_str(hlibqrencode_encode_data_MQR),(uintptr_t)&hlibqrencode_encode_data_MQR},
     {hdefaults_str(hlibqrencode_free),(uintptr_t)&hlibqrencode_free},
+//h3rdparty/h3rdparty_libvterm_port.c
+    {hdefaults_str(hlibvterm_new),(uintptr_t)&hlibvterm_new},
+    {hdefaults_str(hlibvterm_free),(uintptr_t)&hlibvterm_free},
+    {hdefaults_str(hlibvterm_set_size),(uintptr_t)&hlibvterm_set_size},
+    {hdefaults_str(hlibvterm_get_size),(uintptr_t)&hlibvterm_get_size},
+    {hdefaults_str(hlibvterm_set_utf8),(uintptr_t)&hlibvterm_set_utf8},
+    {hdefaults_str(hlibvterm_input_write),(uintptr_t)&hlibvterm_input_write},
+    {hdefaults_str(hlibvterm_set_output_callback),(uintptr_t)&hlibvterm_set_output_callback},
+    {hdefaults_str(hlibvterm_set_bell_callback),(uintptr_t)&hlibvterm_set_bell_callback},
+    {hdefaults_str(hlibvterm_keyboard_unichar),(uintptr_t)&hlibvterm_keyboard_unichar},
+    {hdefaults_str(hlibvterm_keyboard_text),(uintptr_t)&hlibvterm_keyboard_text},
+    {hdefaults_str(hlibvterm_keyboard_key),(uintptr_t)&hlibvterm_keyboard_key},
+    {hdefaults_str(hlibvterm_keyboard_start_paste),(uintptr_t)&hlibvterm_keyboard_start_paste},
+    {hdefaults_str(hlibvterm_keyboard_end_paste),(uintptr_t)&hlibvterm_keyboard_end_paste},
+    {hdefaults_str(hlibvterm_cursor_get),(uintptr_t)&hlibvterm_cursor_get},
+    {hdefaults_str(hlibvterm_cell_get),(uintptr_t)&hlibvterm_cell_get},
+    {hdefaults_str(hlibvterm_screen_need_redraw),(uintptr_t)&hlibvterm_screen_need_redraw},
+    {hdefaults_str(hlibvterm_screen_redraw_clear),(uintptr_t)&hlibvterm_screen_redraw_clear},
+    {hdefaults_str(hlibvterm_screen_reset),(uintptr_t)&hlibvterm_screen_reset},
+    {hdefaults_str(hlibvterm_screen_flush_damage),(uintptr_t)&hlibvterm_screen_flush_damage},
 //h3rdparty/h3rdparty_libqrencode_qrencode.c
 //h3rdparty/h3rdparty_libqrencode_qrinput.c
 //h3rdparty/h3rdparty_libqrencode_qrspec.c
