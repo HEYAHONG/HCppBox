@@ -32,7 +32,7 @@ typedef struct {
   int col;
 } VTermPos;
 
-/* some small utility functions; we can just keep these static here */
+/* some smallfont utility functions; we can just keep these static here */
 
 /* order points by on-screen flow order */
 static inline int vterm_pos_cmp(VTermPos a, VTermPos b)
@@ -511,7 +511,7 @@ typedef struct {
     unsigned int font      : 4; /* 0 to 9 */
     unsigned int dwl       : 1; /* On a DECDWL or DECDHL line */
     unsigned int dhl       : 2; /* On a DECDHL line (1=top 2=bottom) */
-    unsigned int small     : 1;
+    unsigned int smallfont     : 1;
     unsigned int baseline  : 2;
 } VTermScreenCellAttrs;
 

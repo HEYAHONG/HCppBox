@@ -66,6 +66,15 @@ then
 	rsync -rl --progress  "${script_dir}/libvterm/LICENSE" "${script_dir}/"
 	rsync -rl --progress  "${script_dir}/libvterm/include/" "${script_dir}/"
 	rsync -rl --progress  "${script_dir}/libvterm/src/" "${script_dir}/"
+	#Windows SDK（rpcndr.h）将small定义为char的宏，会使libvterm头文件中的small位域
+	#以及rect.h中的small参数在MSVC下报C2632错误（'int' followed by 'char' is illegal）。
+	#此处将头文件与源代码中的small标识符统一重命名为smallfont，避免与外部头文件
+	#（windows.h等）的宏定义冲突，同时也使直接包含vterm.h的外部代码不再受影响。
+	for src_file in "${script_dir}"/*.c "${script_dir}"/*.h
+	do
+		[ -f "${src_file}" ] || continue
+		sed -i 's/\bsmall\b/smallfont/g' "${src_file}"
+	done
 	for c_file in `ls *.c`
 	do
 		cp "libvterm_template_c" "../../h3rdparty_libvterm_${c_file}"

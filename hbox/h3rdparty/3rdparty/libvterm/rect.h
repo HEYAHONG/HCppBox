@@ -35,13 +35,13 @@ static int rect_equal(VTermRect *a, VTermRect *b)
          (a->end_col   == b->end_col);
 }
 
-/* True if small is contained entirely within big */
-static int rect_contains(VTermRect *big, VTermRect *small)
+/* True if smallfont is contained entirely within big */
+static int rect_contains(VTermRect *big, VTermRect *smallfont)
 {
-  if(small->start_row < big->start_row) return 0;
-  if(small->start_col < big->start_col) return 0;
-  if(small->end_row   > big->end_row)   return 0;
-  if(small->end_col   > big->end_col)   return 0;
+  if(smallfont->start_row < big->start_row) return 0;
+  if(smallfont->start_col < big->start_col) return 0;
+  if(smallfont->end_row   > big->end_row)   return 0;
+  if(smallfont->end_col   > big->end_col)   return 0;
   return 1;
 }
 
