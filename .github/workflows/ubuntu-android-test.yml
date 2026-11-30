@@ -12,8 +12,6 @@ env:
   ANDROID_BUILD_TOOLS: "34.0.0"
   ANDROID_NDK: "26.1.10909125"
   ANDROID_CMAKE: "3.31.1"
-  # Common Android ABIs; build-android-projects.sh enables ABI splits for these.
-  ANDROID_ABIS: "armeabi-v7a arm64-v8a x86 x86_64"
 
 jobs:
   build:
@@ -33,7 +31,7 @@ jobs:
       - name: Build Android projects
         # setup-android-sdk.sh installs the SDK packages and exports the
         # environment; build-android-projects.sh discovers the projects, builds
-        # all configured ABIs and writes the APKs to dist/.
+        # a universal release APK (all common ABIs) and writes it to dist/.
         shell: bash
         run: |
           set -euo pipefail

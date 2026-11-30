@@ -1,6 +1,6 @@
 # 对应 .github/workflows/ubuntu-android-test.yml
-# 遍历 test/Android 下的 Android 工程，按常用 ABI 构建 debug/release APK，
-# 最终打包为 test-android-snapshot.tar.gz 并发布。
+# 遍历 test/Android 下的 Android 工程，仅构建 release 版本，并把常用 ABI
+# 合并到单个 universal APK，最终打包为 test-android-snapshot.tar.gz 并发布。
 # 发布使用 Gitee 内置的 release@gitee 插件，无需配置 GITEE_TOKEN。
 version: '1.0'
 name: ubuntu-android-test
