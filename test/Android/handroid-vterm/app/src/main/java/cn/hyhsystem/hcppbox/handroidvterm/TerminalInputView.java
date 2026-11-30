@@ -16,6 +16,10 @@ import androidx.appcompat.widget.AppCompatEditText;
  */
 public class TerminalInputView extends AppCompatEditText {
 
+    /** 待发送的粘滞修饰键，见Native.MOD_* */
+    private int pendingMods = Native.MOD_NONE;
+    private Runnable stateChanged = null;
+
     public TerminalInputView(Context context) {
         super(context);
         init();
@@ -44,6 +48,43 @@ public class TerminalInputView extends AppCompatEditText {
         setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI
                 | EditorInfo.IME_FLAG_NO_FULLSCREEN
                 | EditorInfo.IME_ACTION_NONE);
+    }
+
+    public int getPendingMods() {
+        return pendingMods;
+    }
+
+    /** 切换一个修饰键的粘滞状态。 */
+    public void toggleMod(int mod) {
+        pendingMods ^= mod;
+        notifyStateChanged();
+    }
+
+    public void clearMods() {
+        if (pendingMods != Native.MOD_NONE) {
+            pendingMods = Native.MOD_NONE;
+            notifyStateChanged();
+        }
+    }
+
+    public void setOnModsChangedListener(Runnable listener) {
+        stateChanged = listener;
+    }
+
+    private void notifyStateChanged() {
+        if (stateChanged != null) {
+            post(stateChanged);
+        }
+    }
+
+    /** 取走并清空待发送的修饰键。 */
+    private int takeMods() {
+        int mods = pendingMods;
+        if (mods != Native.MOD_NONE) {
+            pendingMods = Native.MOD_NONE;
+            notifyStateChanged();
+        }
+        return mods;
     }
 
     private static int modifierState(KeyEvent event) {
@@ -122,27 +163,56 @@ public class TerminalInputView extends AppCompatEditText {
         }
     }
 
-    private static boolean handleKeyEvent(KeyEvent event) {
+    private boolean handleKeyEvent(KeyEvent event) {
         if (event.getAction() == KeyEvent.ACTION_UP) {
             return specialKey(event.getKeyCode()) >= 0;
         }
         if (event.getAction() != KeyEvent.ACTION_DOWN) {
             return false;
         }
+        int mods = modifierState(event) | pendingMods;
         int key = specialKey(event.getKeyCode());
         if (key >= 0) {
-            Native.keyboardKey(key, modifierState(event));
+            Native.keyboardKey(key, mods);
+            takeMods();
             return true;
         }
-        int unicode = event.getUnicodeChar(event.getMetaState());
+        /*
+         * 去掉CTRL修饰后再取基础字符，避免Ctrl+C被取成0x03而无法得到'c'。
+         * SHIFT不传给libvterm，因为unicode本身已包含大小写。
+         */
+        int meta = event.getMetaState() & ~(KeyEvent.META_CTRL_ON
+                | KeyEvent.META_CTRL_LEFT_ON | KeyEvent.META_CTRL_RIGHT_ON);
+        int unicode = event.getUnicodeChar(meta);
+        if (unicode == 0) {
+            unicode = event.getUnicodeChar(0);
+        }
+        if (unicode == 0) {
+            int keyCode = event.getKeyCode();
+            if (keyCode >= KeyEvent.KEYCODE_A && keyCode <= KeyEvent.KEYCODE_Z) {
+                unicode = 'a' + (keyCode - KeyEvent.KEYCODE_A);
+            }
+        }
         if (unicode >= 0x20 && unicode != 0x7F) {
-            Native.keyboardText(new String(Character.toChars(unicode)));
+            int sendMods = mods & ~Native.MOD_SHIFT;
+            /*
+             * libvterm的unichar接口会忽略SHIFT，Shift效果需要在这里完成。
+             */
+            if ((mods & Native.MOD_SHIFT) != 0) {
+                unicode = Character.toUpperCase(unicode);
+            }
+            if (sendMods != Native.MOD_NONE) {
+                Native.keyboardUnicode(unicode, sendMods);
+            } else {
+                Native.keyboardText(new String(Character.toChars(unicode)));
+            }
+            takeMods();
             return true;
         }
         return false;
     }
 
-    private static void sendText(CharSequence text) {
+    private void sendText(CharSequence text) {
         if (text == null) {
             return;
         }
@@ -150,7 +220,25 @@ public class TerminalInputView extends AppCompatEditText {
         if (value.isEmpty()) {
             return;
         }
-        Native.keyboardText(value);
+        int mods = pendingMods;
+        if (mods != Native.MOD_NONE) {
+            int codePoint = value.codePointAt(0);
+            if ((mods & Native.MOD_SHIFT) != 0) {
+                /* libvterm的unichar接口会忽略SHIFT，Shift效果需要在这里完成。 */
+                codePoint = Character.toUpperCase(codePoint);
+            }
+            /*
+             * 多字符输入（如输入法一次提交）只把修饰键作用在第一个字符上。
+             */
+            Native.keyboardUnicode(codePoint, mods);
+            takeMods();
+            int consumed = Character.charCount(value.codePointAt(0));
+            if (consumed < value.length()) {
+                Native.keyboardText(value.substring(consumed));
+            }
+        } else {
+            Native.keyboardText(value);
+        }
     }
 
     private boolean isImeVisible() {
@@ -253,6 +341,7 @@ public class TerminalInputView extends AppCompatEditText {
             @Override
             public boolean deleteSurroundingText(int beforeLength, int afterLength) {
                 composingText = "";
+                clearMods();
                 for (int i = 0; i < beforeLength; i++) {
                     Native.keyboardKey(Native.KEY_BACKSPACE, Native.MOD_NONE);
                 }

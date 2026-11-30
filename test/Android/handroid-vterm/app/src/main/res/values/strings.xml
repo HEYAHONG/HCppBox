@@ -1,4 +1,7 @@
 <resources>
     <string name="app_name">handroid-vterm</string>
     <string name="app_exit">退出</string>
+    <string name="key_ctrl">Ctrl</string>
+    <string name="key_alt">Alt</string>
+    <string name="key_shift">Shift</string>
 </resources>

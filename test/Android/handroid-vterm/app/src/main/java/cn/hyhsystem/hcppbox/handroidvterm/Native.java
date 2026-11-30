@@ -80,6 +80,14 @@ public final class Native {
     public static native void keyboardText(String text);
 
     /**
+     * 输入带修饰键的Unicode字符。
+     *
+     * @param codePoint Unicode码点
+     * @param mods      修饰键
+     */
+    public static native void keyboardUnicode(int codePoint, int mods);
+
+    /**
      * 输入按键。
      *
      * @param key  hlibvterm按键值

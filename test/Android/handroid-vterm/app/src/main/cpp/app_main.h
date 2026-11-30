@@ -70,6 +70,14 @@ void app_gui_keyboard_text(const char *text,size_t length);
  */
 void app_gui_keyboard_key(int key,int mods);
 
+/** \brief 输入带修饰键的Unicode字符
+ *
+ * \param code_point int Unicode码点
+ * \param mods int 修饰键
+ *
+ */
+void app_gui_keyboard_unicode(int code_point,int mods);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

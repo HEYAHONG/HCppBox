@@ -212,3 +212,12 @@ Java_cn_hyhsystem_hcppbox_handroidvterm_Native_keyboardKey(JNIEnv *env, jclass c
     (void)clazz;
     app_gui_keyboard_key((int)key,(int)mods);
 }
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_cn_hyhsystem_hcppbox_handroidvterm_Native_keyboardUnicode(JNIEnv *env, jclass clazz, jint code_point, jint mods)
+{
+    (void)env;
+    (void)clazz;
+    app_gui_keyboard_unicode((int)code_point,(int)mods);
+}

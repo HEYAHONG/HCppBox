@@ -678,3 +678,13 @@ extern "C" void app_gui_keyboard_key(int key,int mods)
     }
     hlibvterm_keyboard_key(g_terminal,(hlibvterm_key_t)key,(uint32_t)mods);
 }
+
+extern "C" void app_gui_keyboard_unicode(int code_point,int mods)
+{
+    std::lock_guard<std::mutex> lock(g_terminal_mutex);
+    if(g_terminal==NULL)
+    {
+        return;
+    }
+    hlibvterm_keyboard_unichar(g_terminal,(uint32_t)code_point,(uint32_t)mods);
+}
