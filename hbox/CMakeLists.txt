@@ -195,3 +195,9 @@ add_subdirectory(hstandalone)
 
 #添加第三方组件
 add_subdirectory(h3rdparty)
+
+#添加单元测试(仅在启用测试时添加)
+if(CMAKE_TESTING_ENABLED)
+    add_subdirectory(unittest)
+endif()
+

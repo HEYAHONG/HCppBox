@@ -78,6 +78,12 @@ else()
     set(CMAKE_C_LINK_LIBRARY_USING_load_archive_SUPPORTED FALSE)
 endif()
 
+#C++链接语言同样启用load_archive特性(单元测试等C++目标需要)
+set(CMAKE_CXX_LINK_LIBRARY_USING_load_archive_SUPPORTED ${CMAKE_C_LINK_LIBRARY_USING_load_archive_SUPPORTED})
+if(CMAKE_C_LINK_LIBRARY_USING_load_archive_SUPPORTED)
+    set(CMAKE_CXX_LINK_LIBRARY_USING_load_archive ${CMAKE_C_LINK_LIBRARY_USING_load_archive})
+endif()
+
 
 #启用HCppBox
 function(hcppbox_enable targetname)
@@ -88,3 +94,8 @@ function(hcppbox_enable targetname)
     endif()
     target_compile_definitions(${targetname} PUBLIC HCPPBOX_ENABLE=1)
 endfunction()
+
+#添加单元测试(仅在启用测试时添加)
+if(CMAKE_TESTING_ENABLED)
+    add_subdirectory(unittest)
+endif()

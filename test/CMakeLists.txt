@@ -15,6 +15,9 @@ endif()
 
 project(test C CXX ASM)
 
+#启用测试,使各组件通过add_test注册的测试可被ctest发现
+enable_testing()
+
 # 交叉编译时不使用 pkg-config 查找软件包：置空 PKG_CONFIG_EXECUTABLE 后，
 # FindPkgConfig 不会搜索宿主机上的 pkg-config，pkg_check_modules() 均返回
 # 未找到，避免把宿主机（native）的库误用于交叉编译目标。
@@ -29,8 +32,18 @@ add_compile_definitions(-DHRUNTIME_USING_SYMBOL_TABLE=1 )
 #设定HRC文件系统目录为fs
 set(HRC_FS_ROOT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/fs/)
 
+#hbox单元测试需要RC资源时使用test/fs
+set(HBOX_UNITTEST_WITH_RC ON)
+
 #包含库文件
 add_subdirectory(../ HCppBox)
+
+#将hbox/hrc/hcppbox的测试目标加入all目标,构建时自动构建并运行单元测试
+foreach(HBOX_UNITTEST_CTEST_TARGET hbox_ctest hrc_ctest hcppbox_ctest)
+    if(TARGET ${HBOX_UNITTEST_CTEST_TARGET})
+        set_target_properties(${HBOX_UNITTEST_CTEST_TARGET} PROPERTIES EXCLUDE_FROM_ALL FALSE)
+    endif()
+endforeach()
 
 if(MSVC)
     add_compile_options(-utf-8 )

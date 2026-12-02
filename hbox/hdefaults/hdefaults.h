@@ -58,6 +58,11 @@
 //libdl移植
 #include "libdl/hdefaults_libdl_port.h"
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
+
 /** \brief hdefaults组件初始化
  *  注意：默认由hruntime调用
  *
@@ -69,5 +74,9 @@ void hdefaults_init(void);
  *
  */
 void  hdefaults_loop(void);
+
+#ifdef __cplusplus
+}
+#endif // __cplusplus
 
 #endif // HDEFAULTS_H_INCLUDED
