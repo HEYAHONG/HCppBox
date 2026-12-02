@@ -454,7 +454,7 @@ size_t hrbtree_find(const hrbtree_t *tree,uintptr_t value,hrbtree_on_find_callba
     {
         if(cb!=NULL)
         {
-            cb(node,usr);
+            cb((hrbtree_t *)tree,node,usr);
         }
         count++;
     }
@@ -535,6 +535,6 @@ void hrbtree_enum(const hrbtree_t *tree,hrbtree_on_enum_callback_t cb,void *usr)
     }
     HRBTREE_FOREACH(tree,item)
     {
-        cb(item,usr);
+        cb((hrbtree_t *)tree,item,usr);
     }
 }

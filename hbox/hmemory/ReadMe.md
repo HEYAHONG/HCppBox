@@ -63,9 +63,17 @@
 
 本组件主要提供双向(循环)链表。
 
+## hdoublylinkedlist2
+
+本组件提供链表结构与节点结构分离的双向(循环)链表，支持在任意节点前/后插入，功能与`hdoublylinkedlist`一致。
+
 ## hrbtree
 
 本组件主要提供红黑树。
+
+## hskiplist
+
+本组件主要提供跳表。按最大节点高度分为`hskiplist8`、`hskiplist16`、`hskiplist32`、`hskiplist64`及`hskiplist`(由`HSKIPLIST_MAX_HEIGHT`配置，默认64)。节点由用户提供，组件内部不进行内存分配，节点实际高度由回调函数确定；回调为空时使用`hgetrandom`生成。接口说明见`hskiplist.h`。
 
 ## hsoftwarevirtualmemory
 

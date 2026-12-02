@@ -16,7 +16,9 @@
 #include "hmemory/hobject.h"
 #include "hmemory/hringbuf.h"
 #include "hmemory/hdoublylinkedlist.h"
+#include "hmemory/hdoublylinkedlist2.h"
 #include "hmemory/hrbtree.h"
+#include "hmemory/hskiplist.h"
 #include "hmemory/hfiledescriptor.h"
 
 #endif // __HMEMORY_H__

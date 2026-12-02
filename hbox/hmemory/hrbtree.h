@@ -104,11 +104,12 @@ bool hrbtree_detach(hrbtree_t *tree,hrbtree_node_t *node);
 
 /** \brief 红黑树查找回调
  *
+ * \param tree hrbtree_t*      红黑树
  * \param node hrbtree_node_t* 查找到的节点
  * \param usr void*            用户参数
  *
  */
-typedef void (*hrbtree_on_find_callback_t)(hrbtree_node_t *node,void *usr);
+typedef void (*hrbtree_on_find_callback_t)(hrbtree_t *tree,hrbtree_node_t *node,void *usr);
 
 /** \brief 查找指定值的所有节点(C++风格命名,相同值的节点按升序依次回调)
  * 注意：回调过程中不可分离节点。
@@ -167,11 +168,12 @@ hrbtree_node_t *hrbtree_prev(const hrbtree_t *tree,const hrbtree_node_t *node);
 
 /** \brief 红黑树枚举回调
  *
+ * \param tree hrbtree_t*      红黑树
  * \param node hrbtree_node_t* 红黑树节点
  * \param usr void*            用户参数
  *
  */
-typedef void (*hrbtree_on_enum_callback_t)(hrbtree_node_t *node,void *usr);
+typedef void (*hrbtree_on_enum_callback_t)(hrbtree_t *tree,hrbtree_node_t *node,void *usr);
 
 /** \brief 红黑树枚举(按节点值升序)
  *

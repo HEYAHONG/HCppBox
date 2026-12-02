@@ -38,9 +38,19 @@
 #include "hmemory/hdoublylinkedlist.c"
 
 /*
+ * 双向链表(链表结构体与节点结构体分离)
+ */
+#include "hmemory/hdoublylinkedlist2.c"
+
+/*
  * 红黑树
  */
 #include "hmemory/hrbtree.c"
+
+/*
+ * 跳表
+ */
+#include "hmemory/hskiplist.c"
 
 
 /*
