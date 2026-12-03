@@ -11,5 +11,6 @@
 
 #include "hsntp/hsntp.h"
 #include "hhttp/hhttp.h"
+#include "hdns/hdns.h"
 
 #endif // __HTCPIP_APPLICATION_H__

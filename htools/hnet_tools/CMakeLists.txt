@@ -39,6 +39,13 @@ add_custom_target(hsntpd_tool  ${CMAKE_COMMAND} -E make_directory hsntpd && ${CM
 add_dependencies(hnet_tools hsntpd_tool)
 message(STATUS "Enable hsntpd_tool!" )
 
+#添加hdns工具构建
+add_custom_target(hdns_tool  ${CMAKE_COMMAND} -E make_directory hdns && ${CMAKE_COMMAND}  -DHTOOLS_INSTALL_DIR=${HTOOLS_INSTALL_DIR} -S ${CMAKE_CURRENT_SOURCE_DIR}/hdns/ -B hdns && ${CMAKE_COMMAND} --build hdns -t install
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/
+    USES_TERMINAL)
+add_dependencies(hnet_tools hdns_tool)
+message(STATUS "Enable hdns_tool!" )
+
 #添加hhttp工具构建
 add_custom_target(hhttp_tool  ${CMAKE_COMMAND} -E make_directory hhttp && ${CMAKE_COMMAND}  -DHTOOLS_INSTALL_DIR=${HTOOLS_INSTALL_DIR} -S ${CMAKE_CURRENT_SOURCE_DIR}/hhttp/ -B hhttp && ${CMAKE_COMMAND} --build hhttp -t install
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/

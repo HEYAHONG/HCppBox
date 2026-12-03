@@ -6,4 +6,5 @@
 
 - [hsntp](hsntp):简易NTP
 - [hhttp](hhttp):HTTP（1.x）
+- [hdns](hdns):DNS与mDNS
 

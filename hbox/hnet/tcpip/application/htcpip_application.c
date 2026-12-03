@@ -10,5 +10,6 @@
 
 #include "hsntp/hsntp.c"
 #include "hhttp/hhttp.c"
+#include "hdns/hdns.c"
 
 
