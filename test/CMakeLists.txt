@@ -38,12 +38,15 @@ set(HBOX_UNITTEST_WITH_RC ON)
 #包含库文件
 add_subdirectory(../ HCppBox)
 
-#将hbox/hrc/hcppbox的测试目标加入all目标,构建时自动构建并运行单元测试
-foreach(HBOX_UNITTEST_CTEST_TARGET hbox_ctest hrc_ctest hcppbox_ctest)
-    if(TARGET ${HBOX_UNITTEST_CTEST_TARGET})
-        set_target_properties(${HBOX_UNITTEST_CTEST_TARGET} PROPERTIES EXCLUDE_FROM_ALL FALSE)
-    endif()
-endforeach()
+#非交叉编译时将hbox/hrc/hcppbox的测试执行目标加入all目标
+#交叉编译时测试程序可能无法在宿主机运行,因此不将ctest执行加入all
+if(NOT CMAKE_CROSSCOMPILING)
+    foreach(HBOX_UNITTEST_CTEST_TARGET hbox_ctest hrc_ctest hcppbox_ctest)
+        if(TARGET ${HBOX_UNITTEST_CTEST_TARGET})
+            set_target_properties(${HBOX_UNITTEST_CTEST_TARGET} PROPERTIES EXCLUDE_FROM_ALL FALSE)
+        endif()
+    endforeach()
+endif()
 
 if(MSVC)
     add_compile_options(-utf-8 )
