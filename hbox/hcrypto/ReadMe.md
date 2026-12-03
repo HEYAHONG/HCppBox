@@ -33,6 +33,8 @@
 - [hasn1.c](hasn1.c)
 - [hasn1.h](hasn1.h)
 - [hasn1](hasn1)
+- [hasn1_file_pem.h](hasn1/hasn1_file_pem.h)
+- [hasn1_file_pem.c](hasn1/hasn1_file_pem.c)
 
 # 数据校验
 
@@ -130,6 +132,12 @@
 - [hecdsa.h](hecdsa.h)
 - [hecdsa.c](hecdsa.c)
 - [hecdsa](hecdsa)
+
+## SM2
+
+- [hsm2.h](hsm2.h)
+- [hsm2.c](hsm2.c)
+- [hsm2](hsm2)
 
 ## EdDSA
 

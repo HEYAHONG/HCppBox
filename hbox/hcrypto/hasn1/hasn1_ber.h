@@ -207,6 +207,27 @@ size_t hasn1_ber_value_get(hasn1_ber_value_t *value,const uint8_t *data,size_t d
  */
 size_t hasn1_ber_value_set(const hasn1_ber_value_t *value,uint8_t *data,size_t data_length);
 
+/** \brief 编码长度
+ *
+ * \param length const hasn1_ber_length_t*  长度(为NULL时表示动态长度)
+ * \param data uint8_t*                     数据缓冲区，为NULL时仅返回所需长度
+ * \param data_length size_t                数据缓冲区长度。
+ * \return size_t 编码长度，0表示出错。
+ *
+ */
+size_t hasn1_ber_encode_length(const hasn1_ber_length_t *length,uint8_t *data,size_t data_length);
+
+/** \brief 编码BER元素(不处理递归，Constructed类型的内容需用户自行编码后传入)
+ *
+ * \param type const hasn1_ber_type_t*      类型
+ * \param value const hasn1_ber_value_t*    值(为NULL时表示动态长度，此时不写入值)
+ * \param data uint8_t*                     数据缓冲区，为NULL时仅返回所需长度
+ * \param data_length size_t                数据缓冲区长度。
+ * \return size_t 编码长度，0表示出错。
+ *
+ */
+size_t hasn1_ber_encode(const hasn1_ber_type_t *type,const hasn1_ber_value_t *value,uint8_t *data,size_t data_length);
+
 
 /** \brief 解析回调
  *

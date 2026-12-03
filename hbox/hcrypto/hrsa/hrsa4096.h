@@ -83,6 +83,26 @@ bool hrsa4096_encipher(hrsa4096_context_t *ctx,hrsa4096_cipher_message_t cipher_
  */
 bool hrsa4096_decipher(hrsa4096_context_t *ctx,hrsa4096_data_block_t data_block,const hrsa4096_cipher_message_t cipher_message,const hrsa4096_public_key_t *key);
 
+typedef struct hrsa4096_private_key_crt hrsa4096_private_key_crt_t;
+struct hrsa4096_private_key_crt
+{
+    huint4096_t n;
+    huint4096_t e;
+    huint4096_t d;
+    huint4096_t p;
+    huint4096_t q;
+    huint4096_t dp;
+    huint4096_t dq;
+    huint4096_t qinv;
+};
+
+bool hrsa4096_private_key_crt_is_ok(const hrsa4096_private_key_crt_t *key);
+
+bool hrsa4096_keygen(hrsa4096_keygen_context_t *ctx,hrsa4096_public_key_t *public_key,hrsa4096_private_key_t *private_key,hrsa4096_private_key_crt_t *private_key_crt);
+bool hrsa4096_keygen_with_exponent(hrsa4096_keygen_context_t *ctx,hrsa4096_public_key_t *public_key,hrsa4096_private_key_t *private_key,hrsa4096_private_key_crt_t *private_key_crt,uint32_t exponent);
+
+bool hrsa4096_encipher_crt(hrsa4096_context_t *ctx,hrsa4096_cipher_message_t cipher_message,const hrsa4096_data_block_t data_block,const hrsa4096_private_key_crt_t *key);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

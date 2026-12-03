@@ -10,5 +10,6 @@
 #define __HASN1_H__
 
 #include "hasn1/hasn1_ber.h"
+#include "hasn1/hasn1_file_pem.h"
 
 #endif // __HASN1_H__

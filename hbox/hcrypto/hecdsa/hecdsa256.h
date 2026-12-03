@@ -65,6 +65,8 @@ int hecdsa256_ecdh256_keygen(const hecdsa256_curve_t *curve,const hecdsa256_publ
  * \return int 是否生成
  *
  */
+int hecdsa256_public_key_from_private(const hecdsa256_curve_t *curve,hecdsa256_public_key_t public_key,const hecdsa256_private_key_t private_key);
+
 int hecdsa256_keygen(const hecdsa256_curve_t *curve,hecdsa256_public_key_t public_key, hecdsa256_private_key_t private_key);
 
 /** \brief ecdsa256解压公钥

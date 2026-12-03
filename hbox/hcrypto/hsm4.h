@@ -34,6 +34,7 @@ typedef struct hsm4_key hsm4_key_t;
 struct hsm4_key
 {
     uint32_t rkey[32];
+    uint8_t user_key[HSM4_BLOCK_SIZE];      /**< 原始密钥，用于导出PEM等 */
 };
 
 /** \brief sm4初始化加密密钥

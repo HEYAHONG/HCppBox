@@ -11,5 +11,14 @@
 
 
 #include "hecdsa/hecdsa256.h"
+#include "hecdsa/hecdsa224.h"
+#include "hecdsa/hecdsa224_curve_secp224r1.h"
+#include "hecdsa/hecdsa384.h"
+#include "hecdsa/hecdsa384_curve_secp384r1.h"
+#include "hecdsa/hecdsa521.h"
+#include "hecdsa/hecdsa521_curve_secp521r1.h"
+
+#include "hecdsa/hecdsa256_secp256k1.h"
+#include "hecdsa/hecdsa256_brainpool256r1.h"
 
 #endif // __HECDSA_H__

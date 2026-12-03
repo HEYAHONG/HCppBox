@@ -1,6 +1,6 @@
 /*
  * hbox 单元测试
- * 本文件参考 test/HBoxTest 中的测试内容，按组件/子组件拆分。
+ * 测试内容按组件/子组件拆分。
  */
 #include <inttypes.h>
 #include <stdint.h>
@@ -26,6 +26,21 @@ static const uint8_t *hbox_unittest_resource_get(const char *name)
     return NULL;
 }
 #endif
+
+typedef struct
+{
+    size_t count;
+    bool ok;
+} hasn1_encode_parse_check_t;
+
+static void hasn1_encode_parse_check_callback(void *usr,size_t depth,size_t index,const hasn1_ber_type_t *type,const hasn1_ber_value_t *value)
+{
+    (void)depth;
+    (void)index;
+    hasn1_encode_parse_check_t *check=(hasn1_encode_parse_check_t *)usr;
+    check->count++;
+    check->ok=(check->ok && (hasn1_ber_type_tag_get(type)==HASN1_BER_TYPE_TAG_INTEGER) && (value->length==3));
+}
 
 int hasn1_test(int argc,const char *argv[])
 {
@@ -184,6 +199,66 @@ int hasn1_test(int argc,const char *argv[])
                 }
             }
         }
+    }
+
+    {
+        printf("hcrypto asn1 encode test:start!\r\n");
+        hasn1_ber_type_t type;
+        memset(&type,0,sizeof(type));
+        hasn1_ber_type_class_set(&type,HASN1_BER_TYPE_CLASS_UNIVERSAL);
+        hasn1_ber_type_p_c_set(&type,HASN1_BER_TYPE_PRIMITIVE);
+        hasn1_ber_type_tag_set(&type,HASN1_BER_TYPE_TAG_INTEGER);
+
+        uint8_t integer_value[]= {0x01,0x02,0x03};
+        hasn1_ber_value_t value= {integer_value,sizeof(integer_value)};
+        uint8_t buffer[64]= {0};
+        size_t query_length=hasn1_ber_encode(&type,&value,NULL,0);
+        size_t encoded_length=hasn1_ber_encode(&type,&value,buffer,sizeof(buffer));
+        bool same=(query_length==encoded_length) && (encoded_length==5)
+                  && (buffer[0]==0x02) && (buffer[1]==0x03)
+                  && (memcmp(&buffer[2],integer_value,sizeof(integer_value))==0);
+        same=(same && (hasn1_ber_encode(&type,&value,buffer,encoded_length-1)==0));
+
+        hasn1_encode_parse_check_t parse_check= {0,true};
+        same=(same && hasn1_ber_parse(hasn1_encode_parse_check_callback,&parse_check,0,buffer,encoded_length));
+        same=(same && parse_check.ok && (parse_check.count==1));
+
+        hasn1_ber_length_t length;
+        uint8_t length_buffer[16]= {0};
+        length.length=127;
+        same=(same && (hasn1_ber_encode_length(&length,length_buffer,sizeof(length_buffer))==1) && (length_buffer[0]==0x7F));
+        length.length=128;
+        same=(same && (hasn1_ber_encode_length(&length,length_buffer,sizeof(length_buffer))==2) && (length_buffer[0]==0x81) && (length_buffer[1]==0x80));
+        length.length=255;
+        same=(same && (hasn1_ber_encode_length(&length,length_buffer,sizeof(length_buffer))==2) && (length_buffer[0]==0x81) && (length_buffer[1]==0xFF));
+        length.length=256;
+        same=(same && (hasn1_ber_encode_length(&length,length_buffer,sizeof(length_buffer))==3) && (length_buffer[0]==0x82) && (length_buffer[1]==0x01) && (length_buffer[2]==0x00));
+        length.length=65536;
+        same=(same && (hasn1_ber_encode_length(&length,NULL,0)==4) && (hasn1_ber_encode_length(&length,length_buffer,sizeof(length_buffer))==4)
+              && (length_buffer[0]==0x83) && (length_buffer[1]==0x01) && (length_buffer[2]==0x00) && (length_buffer[3]==0x00));
+        same=(same && (hasn1_ber_encode_length(NULL,NULL,0)==1) && (hasn1_ber_encode_length(NULL,length_buffer,sizeof(length_buffer))==1) && (length_buffer[0]==0x80));
+
+        hasn1_ber_type_p_c_set(&type,HASN1_BER_TYPE_CONSTRUCTED);
+        hasn1_ber_type_tag_set(&type,HASN1_BER_TYPE_TAG_SEQUENCE);
+        hasn1_ber_value_t sequence_value= {buffer,encoded_length};
+        uint8_t sequence_buffer[64]= {0};
+        size_t sequence_length=hasn1_ber_encode(&type,&sequence_value,sequence_buffer,sizeof(sequence_buffer));
+        same=(same && (sequence_length==encoded_length+2)
+              && (sequence_buffer[0]==0x30) && (sequence_buffer[1]==(uint8_t)encoded_length)
+              && (memcmp(&sequence_buffer[2],buffer,encoded_length)==0));
+        same=(same && (hasn1_ber_encode(&type,NULL,sequence_buffer,sizeof(sequence_buffer))==2)
+              && (sequence_buffer[0]==0x30) && (sequence_buffer[1]==0x80));
+
+        hasn1_ber_value_t empty_value= {NULL,0};
+        same=(same && (hasn1_ber_encode(&type,&empty_value,sequence_buffer,sizeof(sequence_buffer))==2)
+              && (sequence_buffer[0]==0x30) && (sequence_buffer[1]==0x00));
+
+        printf("hcrypto asn1 encode test: %s\r\n",same?"ok":"failed");
+        if(!same)
+        {
+            ok=false;
+        }
+        printf("hcrypto asn1 encode test:end!\r\n");
     }
 
     return ok?0:1;

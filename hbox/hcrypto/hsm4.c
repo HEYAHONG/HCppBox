@@ -122,6 +122,12 @@ static void hsm4_set_key(hsm4_key_t *ctx, const uint8_t *key, int encrypt)
     uint32_t rk0, rk1, rk2, rk3;
     unsigned i;
 
+    if((ctx == NULL) || (key == NULL))
+    {
+        return;
+    }
+    memcpy(ctx->user_key,key,HSM4_BLOCK_SIZE);
+
     rk0 = HSM4_READ_UINT32(key +  0) ^ hsm4_fk[0];
     rk1 = HSM4_READ_UINT32(key +  4) ^ hsm4_fk[1];
     rk2 = HSM4_READ_UINT32(key +  8) ^ hsm4_fk[2];

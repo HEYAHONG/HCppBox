@@ -1,0 +1,191 @@
+/*
+ * hbox 单元测试
+ */
+#include <inttypes.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <string>
+#include <vector>
+#include "hbox.h"
+#ifdef HBOX_UNITTEST_WITH_RC
+#include "hrc.h"
+static const uint8_t *hbox_unittest_resource_get(const char *name)
+{
+    return RCGetHandle(name);
+}
+static size_t hbox_unittest_resource_size(const char *name)
+{
+    return RCGetSize(name);
+}
+#else
+static const uint8_t *hbox_unittest_resource_get(const char *name)
+{
+    (void)name;
+    return NULL;
+}
+static size_t hbox_unittest_resource_size(const char *name)
+{
+    (void)name;
+    return 0;
+}
+#endif
+
+typedef struct
+{
+    uint8_t der[8192];
+    size_t length;
+    char label[HASN1_FILE_PEM_LABEL_MAX_LENGTH+1];
+} hrsa_test_pem_block_t;
+
+static bool hrsa_test_pem_callback(void *usr,hasn1_file_pem_event_t event,const char *label,const uint8_t *data,size_t length)
+{
+    hrsa_test_pem_block_t *current=(hrsa_test_pem_block_t *)usr;
+    if(event==HASN1_FILE_PEM_EVENT_BEGIN)
+    {
+        current->length=0;
+        current->label[0]='\0';
+        if(label!=NULL)
+        {
+            strncpy(current->label,label,HASN1_FILE_PEM_LABEL_MAX_LENGTH);
+        }
+    }
+    else if((event==HASN1_FILE_PEM_EVENT_DATA) && (current->length+length<=sizeof(current->der)))
+    {
+        memcpy(&current->der[current->length],data,length);
+        current->length+=length;
+    }
+    return true;
+}
+
+static bool hrsa_test_load_private_crt(const uint8_t *pem,size_t pem_length,hrsa2048_public_key_t *public_key,hrsa2048_private_key_t *private_key,hrsa2048_private_key_crt_t *private_key_crt)
+{
+    hasn1_file_pem_decode_context_t decoder;
+    hrsa_test_pem_block_t block;
+    memset(&block,0,sizeof(block));
+    hasn1_file_pem_decode_init(&decoder,HASN1_FILE_PEM_MODE_PEM,hrsa_test_pem_callback,&block);
+    if(!hasn1_file_pem_decode_update(&decoder,pem,pem_length) || !hasn1_file_pem_decode_finish(&decoder))
+    {
+        return false;
+    }
+    hasn1_file_pem_object_t object;
+    if(!hasn1_file_pem_parse_object(block.der,block.length,block.label,&object,NULL,NULL))
+    {
+        return false;
+    }
+    if(object.type!=HASN1_FILE_PEM_OBJECT_TYPE_PRIVATE_KEY || object.data.pkey.algorithm_type!=HASN1_FILE_PEM_PKEY_ALGORITHM_RSA)
+    {
+        return false;
+    }
+    const hasn1_file_pem_rsa_private_key_t *key=&object.data.rsa_private_key;
+    hasn1_file_pem_slice_t value;
+#define LOAD_FIELD(dst,field) do { if(!hasn1_file_pem_slice_value(&key->field,&value)) return false; huint2048_load_be(dst,value.data,value.length); } while(0)
+    LOAD_FIELD(&private_key_crt->n,modulus);
+    LOAD_FIELD(&private_key_crt->e,public_exponent);
+    LOAD_FIELD(&private_key_crt->d,private_exponent);
+    LOAD_FIELD(&private_key_crt->p,prime1);
+    LOAD_FIELD(&private_key_crt->q,prime2);
+    LOAD_FIELD(&private_key_crt->dp,exponent1);
+    LOAD_FIELD(&private_key_crt->dq,exponent2);
+    LOAD_FIELD(&private_key_crt->qinv,coefficient);
+#undef LOAD_FIELD
+    if(!hasn1_file_pem_slice_value(&key->modulus,&value)) return false;
+    huint2048_load_be(&public_key->n,value.data,value.length);
+    huint2048_load_be(&private_key->n,value.data,value.length);
+    if(!hasn1_file_pem_slice_value(&key->public_exponent,&value)) return false;
+    huint2048_load_be(&public_key->e,value.data,value.length);
+    if(!hasn1_file_pem_slice_value(&key->private_exponent,&value)) return false;
+    huint2048_load_be(&private_key->d,value.data,value.length);
+    return true;
+}
+
+static bool hrsa_test_crt(void)
+{
+    const uint8_t *pem=hbox_unittest_resource_get("pem/alt1-key.pem");
+    size_t pem_length=hbox_unittest_resource_size("pem/alt1-key.pem");
+    if((pem==NULL) || (pem_length==0))
+    {
+        printf("hcrypto rsa crt test: skipped(no resource)\r\n");
+        return true;
+    }
+    hrsa2048_public_key_t public_key;
+    hrsa2048_private_key_t private_key;
+    hrsa2048_private_key_crt_t private_key_crt;
+    memset(&public_key,0,sizeof(public_key));
+    memset(&private_key,0,sizeof(private_key));
+    memset(&private_key_crt,0,sizeof(private_key_crt));
+    bool load_ok=hrsa_test_load_private_crt(pem,pem_length,&public_key,&private_key,&private_key_crt);
+    bool crt_ok=load_ok && hrsa2048_private_key_crt_is_ok(&private_key_crt);
+    bool same=false;
+    if(crt_ok)
+    {
+        uint8_t message[32];
+        for(size_t i=0; i<sizeof(message); i++)
+        {
+            message[i]=(uint8_t)(i*13+7);
+        }
+        hrsa2048_data_block_t data_block= {0};
+        hpkcs1_padding(data_block,sizeof(data_block),message,sizeof(message),HPKCS1_BT_TYPE_2);
+        hrsa2048_context_t context;
+        hrsa2048_cipher_message_t cipher= {0};
+        hrsa2048_cipher_message_t cipher_crt= {0};
+        bool normal_ok=hrsa2048_encipher(&context,cipher,data_block,&private_key);
+        bool crt_op_ok=hrsa2048_encipher_crt(&context,cipher_crt,data_block,&private_key_crt);
+        hrsa2048_data_block_t decrypted= {0};
+        bool verify_ok=hrsa2048_decipher(&context,decrypted,cipher_crt,&public_key);
+        same=normal_ok && crt_op_ok && verify_ok && (memcmp(cipher,cipher_crt,sizeof(cipher))==0) && (memcmp(data_block,decrypted,sizeof(data_block))==0);
+    }
+    printf("hcrypto rsa crt test: %s\r\n",same?"ok":"failed");
+    return same;
+}
+
+static bool hrsa_test_keygen(void)
+{
+    hrsa1024_public_key_t public_key;
+    hrsa1024_private_key_t private_key;
+    hrsa1024_private_key_crt_t private_key_crt;
+    memset(&public_key,0,sizeof(public_key));
+    memset(&private_key,0,sizeof(private_key));
+    memset(&private_key_crt,0,sizeof(private_key_crt));
+    hrsa1024_keygen_context_t keygen_context;
+    memset(&keygen_context,0,sizeof(keygen_context));
+    bool keygen_ok=hrsa1024_keygen(&keygen_context,&public_key,&private_key,&private_key_crt);
+    bool crt_ok=keygen_ok && hrsa1024_private_key_crt_is_ok(&private_key_crt);
+    bool same=false;
+    if(crt_ok)
+    {
+        uint8_t message[16];
+        for(size_t i=0; i<sizeof(message); i++)
+        {
+            message[i]=(uint8_t)(i*17+3);
+        }
+        hrsa1024_data_block_t data_block= {0};
+        hpkcs1_padding(data_block,sizeof(data_block),message,sizeof(message),HPKCS1_BT_TYPE_2);
+        hrsa1024_context_t context;
+        hrsa1024_cipher_message_t cipher= {0};
+        hrsa1024_cipher_message_t cipher_crt= {0};
+        bool normal_ok=hrsa1024_encipher(&context,cipher,data_block,&private_key);
+        bool crt_op_ok=hrsa1024_encipher_crt(&context,cipher_crt,data_block,&private_key_crt);
+        hrsa1024_data_block_t decrypted= {0};
+        bool verify_ok=hrsa1024_decipher(&context,decrypted,cipher_crt,&public_key);
+        same=normal_ok && crt_op_ok && verify_ok && (memcmp(cipher,cipher_crt,sizeof(cipher))==0) && (memcmp(data_block,decrypted,sizeof(data_block))==0);
+    }
+    printf("hcrypto rsa keygen test: %s\r\n",same?"ok":"failed");
+    return same;
+}
+
+int hrsa_test(int argc,const char *argv[])
+{
+    (void)argc;
+    (void)argv;
+    bool ok=true;
+    ok=(ok && hrsa_test_crt());
+    ok=(ok && hrsa_test_keygen());
+    return ok?0:1;
+}
+
+int main(int argc,const char *argv[])
+{
+    return hrsa_test(argc,argv);
+}

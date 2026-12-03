@@ -1,6 +1,6 @@
 /*
  * hbox 单元测试
- * 本文件参考 test/HBoxTest 中的测试内容，按组件/子组件拆分。
+ * 测试内容按组件/子组件拆分。
  */
 #include <inttypes.h>
 #include <stdint.h>
@@ -53,6 +53,12 @@ int hsm4_test(int argc,const char *argv[])
         {
             hsm4_key_t sm4_key;
             hsm4_set_encrypt_key(key,&sm4_key);
+            bool user_key_same=(memcmp(key,sm4_key.user_key,sizeof(key))==0);
+            printf("hcrypto sm4 user key %s\r\n",user_key_same?"ok":"failed");
+            if(!user_key_same)
+            {
+                ok=false;
+            }
             uint8_t inv[HSM4_BLOCK_SIZE]= {0};
             hsm4_cbc_encrypt(data,data_encrypt,sizeof(data),&sm4_key,inv,true);
         }

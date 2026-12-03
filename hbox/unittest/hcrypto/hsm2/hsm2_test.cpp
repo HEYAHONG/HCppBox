@@ -1,0 +1,116 @@
+/*
+ * hsm2 单元测试
+ */
+#include <inttypes.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <string>
+#include <vector>
+#include "hbox.h"
+
+static bool hsm2_test_hex(const char *hex,uint8_t *value,size_t value_length)
+{
+    size_t hex_length=strlen(hex);
+    if(hex_length != value_length*2)
+    {
+        return false;
+    }
+    for(size_t i=0; i<value_length; i++)
+    {
+        unsigned int byte=0;
+        if(sscanf(&hex[i*2],"%02x",&byte)!=1)
+        {
+            return false;
+        }
+        value[i]=(uint8_t)byte;
+    }
+    return true;
+}
+
+int hsm2_test(int argc,const char *argv[])
+{
+    (void)argc;
+    (void)argv;
+    bool ok=true;
+
+    hsm2_private_key_t private_key;
+    hsm2_public_key_t public_key;
+    hsm2_public_key_t public_key_expected;
+    ok=(ok && hsm2_test_hex("D09156733017BDAD809FD9BBD8C693F60230593169B6F94AAF1C8EE138CC99B5",private_key,sizeof(private_key)));
+    ok=(ok && hsm2_test_hex("04393A2AD9E27E43ACAAAB85A19D3B85591E14406157175ADDD37BF77FF0CAF9ED37FCF3A8B4F55C038523261FCA6636AFE6A7AFA2A1482A606F5CB3A18B2E2A1E",public_key_expected,sizeof(public_key_expected)));
+    ok=(ok && hsm2_public_key_from_private(&hsm2_curve_sm2,public_key,private_key));
+    {
+        bool same=(memcmp(public_key,public_key_expected,sizeof(public_key))==0);
+        printf("hcrypto sm2 public key from private test: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+
+    {
+        hsm2_digest_t digest;
+        hsm2_private_key_t random;
+        hsm2_signature_t signature;
+        hsm2_signature_t signature_expected;
+        memset(digest,0,sizeof(digest));
+        memset(random,0x11,sizeof(random));
+        memset(signature,0,sizeof(signature));
+        bool expected_ok=hsm2_test_hex("852611F744AF045689DCFBF4C0437730D2D2DE332AB7F0FC02769C5FAB8A894305CB8D655B6200D0F35F9DA556EFFF9559A4AF8767ED8B5033B058B0BB1B8CB6",signature_expected,sizeof(signature_expected));
+        bool sign_ok=hsm2_sign_digest(&hsm2_curve_sm2,private_key,digest,random,signature);
+        bool same=expected_ok && sign_ok && (memcmp(signature,signature_expected,sizeof(signature))==0);
+        bool verify_ok=hsm2_verify_hash(&hsm2_curve_sm2,public_key,digest,signature);
+        printf("hcrypto sm2 sign digest test: %s,verify: %s\r\n",same?"ok":"failed",verify_ok?"ok":"failed");
+        ok=(ok && same && verify_ok);
+    }
+
+    {
+        hsm2_digest_t digest;
+        hsm2_signature_t signature;
+        bool digest_ok=hsm2_test_hex("D7AD397F6FFA5D4F7F11E7217F241607DC30618C236D2C09C1B9EA8FDADEE2E8",digest,sizeof(digest));
+        bool signature_ok=hsm2_test_hex("AB1DB64DE7C40EDBDE6651C9B8EBDB804673DB836E5D5C7FE15DCF9ED2725037EBA714451FF69B0BB930B379E192E7CD5FA6E3C41C7FBD8303B799AB54A54621",signature,sizeof(signature));
+        bool verify_ok=digest_ok && signature_ok && hsm2_verify_hash(&hsm2_curve_sm2,public_key,digest,signature);
+        digest[0]^=0x01;
+        bool verify_changed=digest_ok && hsm2_verify_hash(&hsm2_curve_sm2,public_key,digest,signature);
+        printf("hcrypto sm2 verify digest test: %s,tamper: %s\r\n",verify_ok?"ok":"failed",(!verify_changed)?"ok":"failed");
+        ok=(ok && verify_ok && !verify_changed);
+    }
+
+    {
+        hsm2_digest_t digest;
+        hsm2_signature_t signature;
+        bool digest_ok=hsm2_test_hex("B1139602C6ECC9E15E2F3F9C635A1AFE737058BC15387479C1EA0D0B3D90E9E5",digest,sizeof(digest));
+        bool signature_ok=hsm2_test_hex("E6E0414EBD3A656C35602AF14AB20287DBF30D57AF75C49A188ED4B42391F2242F54F277C606F4605E1CE9514947FFDDF94C67A539804A4ED17F852288BDBE2E",signature,sizeof(signature));
+        bool verify_ok=digest_ok && signature_ok && hsm2_verify_hash(&hsm2_curve_sm2,public_key,digest,signature);
+        printf("hcrypto sm2 verify digest test 2: %s\r\n",verify_ok?"ok":"failed");
+        ok=(ok && verify_ok);
+    }
+
+    {
+        const uint8_t message[]="message digest";
+        hsm2_signature_t signature;
+        bool sign_ok=hsm2_sign(&hsm2_curve_sm2,private_key,NULL,0,message,sizeof(message)-1,signature);
+        bool verify_ok=sign_ok && hsm2_verify(&hsm2_curve_sm2,public_key,NULL,0,message,sizeof(message)-1,signature);
+        bool verify_changed=sign_ok && hsm2_verify(&hsm2_curve_sm2,public_key,(const uint8_t *)"ALICE123@YAHOO.COM",18,message,sizeof(message)-1,signature);
+        printf("hcrypto sm2 message sign/verify test: %s,wrong id: %s\r\n",verify_ok?"ok":"failed",(!verify_changed)?"ok":"failed");
+        ok=(ok && verify_ok && !verify_changed);
+    }
+
+    {
+        hsm2_public_key_t generated_public_key;
+        hsm2_private_key_t generated_private_key;
+        hsm2_signature_t signature;
+        const uint8_t message[]="SM2 keygen test";
+        bool keygen_ok=hsm2_keygen(&hsm2_curve_sm2,generated_public_key,generated_private_key);
+        bool sign_ok=keygen_ok && hsm2_sign(&hsm2_curve_sm2,generated_private_key,NULL,0,message,sizeof(message)-1,signature);
+        bool verify_ok=sign_ok && hsm2_verify(&hsm2_curve_sm2,generated_public_key,NULL,0,message,sizeof(message)-1,signature);
+        printf("hcrypto sm2 keygen/sign/verify test: %s\r\n",verify_ok?"ok":"failed");
+        ok=(ok && verify_ok);
+    }
+
+    return ok?0:1;
+}
+
+int main(int argc,const char *argv[])
+{
+    return hsm2_test(argc,argv);
+}

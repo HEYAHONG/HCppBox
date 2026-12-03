@@ -83,6 +83,26 @@ bool hrsa2048_encipher(hrsa2048_context_t *ctx,hrsa2048_cipher_message_t cipher_
  */
 bool hrsa2048_decipher(hrsa2048_context_t *ctx,hrsa2048_data_block_t data_block,const hrsa2048_cipher_message_t cipher_message,const hrsa2048_public_key_t *key);
 
+typedef struct hrsa2048_private_key_crt hrsa2048_private_key_crt_t;
+struct hrsa2048_private_key_crt
+{
+    huint2048_t n;
+    huint2048_t e;
+    huint2048_t d;
+    huint2048_t p;
+    huint2048_t q;
+    huint2048_t dp;
+    huint2048_t dq;
+    huint2048_t qinv;
+};
+
+bool hrsa2048_private_key_crt_is_ok(const hrsa2048_private_key_crt_t *key);
+
+bool hrsa2048_keygen(hrsa2048_keygen_context_t *ctx,hrsa2048_public_key_t *public_key,hrsa2048_private_key_t *private_key,hrsa2048_private_key_crt_t *private_key_crt);
+bool hrsa2048_keygen_with_exponent(hrsa2048_keygen_context_t *ctx,hrsa2048_public_key_t *public_key,hrsa2048_private_key_t *private_key,hrsa2048_private_key_crt_t *private_key_crt,uint32_t exponent);
+
+bool hrsa2048_encipher_crt(hrsa2048_context_t *ctx,hrsa2048_cipher_message_t cipher_message,const hrsa2048_data_block_t data_block,const hrsa2048_private_key_crt_t *key);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

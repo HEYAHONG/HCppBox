@@ -83,6 +83,26 @@ bool hrsa1024_encipher(hrsa1024_context_t *ctx,hrsa1024_cipher_message_t cipher_
  */
 bool hrsa1024_decipher(hrsa1024_context_t *ctx,hrsa1024_data_block_t data_block,const hrsa1024_cipher_message_t cipher_message,const hrsa1024_public_key_t *key);
 
+typedef struct hrsa1024_private_key_crt hrsa1024_private_key_crt_t;
+struct hrsa1024_private_key_crt
+{
+    huint1024_t n;
+    huint1024_t e;
+    huint1024_t d;
+    huint1024_t p;
+    huint1024_t q;
+    huint1024_t dp;
+    huint1024_t dq;
+    huint1024_t qinv;
+};
+
+bool hrsa1024_private_key_crt_is_ok(const hrsa1024_private_key_crt_t *key);
+
+bool hrsa1024_keygen(hrsa1024_keygen_context_t *ctx,hrsa1024_public_key_t *public_key,hrsa1024_private_key_t *private_key,hrsa1024_private_key_crt_t *private_key_crt);
+bool hrsa1024_keygen_with_exponent(hrsa1024_keygen_context_t *ctx,hrsa1024_public_key_t *public_key,hrsa1024_private_key_t *private_key,hrsa1024_private_key_crt_t *private_key_crt,uint32_t exponent);
+
+bool hrsa1024_encipher_crt(hrsa1024_context_t *ctx,hrsa1024_cipher_message_t cipher_message,const hrsa1024_data_block_t data_block,const hrsa1024_private_key_crt_t *key);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

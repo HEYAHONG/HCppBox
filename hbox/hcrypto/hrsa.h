@@ -10,6 +10,7 @@
 #define __HRSA_H__
 
 
+#include "hrsa/hrsa_keygen.h"
 #include "hrsa/hrsa1024.h"
 #include "hrsa/hrsa2048.h"
 #include "hrsa/hrsa3072.h"

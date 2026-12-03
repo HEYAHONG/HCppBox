@@ -83,6 +83,26 @@ bool hrsa3072_encipher(hrsa3072_context_t *ctx,hrsa3072_cipher_message_t cipher_
  */
 bool hrsa3072_decipher(hrsa3072_context_t *ctx,hrsa3072_data_block_t data_block,const hrsa3072_cipher_message_t cipher_message,const hrsa3072_public_key_t *key);
 
+typedef struct hrsa3072_private_key_crt hrsa3072_private_key_crt_t;
+struct hrsa3072_private_key_crt
+{
+    huint3072_t n;
+    huint3072_t e;
+    huint3072_t d;
+    huint3072_t p;
+    huint3072_t q;
+    huint3072_t dp;
+    huint3072_t dq;
+    huint3072_t qinv;
+};
+
+bool hrsa3072_private_key_crt_is_ok(const hrsa3072_private_key_crt_t *key);
+
+bool hrsa3072_keygen(hrsa3072_keygen_context_t *ctx,hrsa3072_public_key_t *public_key,hrsa3072_private_key_t *private_key,hrsa3072_private_key_crt_t *private_key_crt);
+bool hrsa3072_keygen_with_exponent(hrsa3072_keygen_context_t *ctx,hrsa3072_public_key_t *public_key,hrsa3072_private_key_t *private_key,hrsa3072_private_key_crt_t *private_key_crt,uint32_t exponent);
+
+bool hrsa3072_encipher_crt(hrsa3072_context_t *ctx,hrsa3072_cipher_message_t cipher_message,const hrsa3072_data_block_t data_block,const hrsa3072_private_key_crt_t *key);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

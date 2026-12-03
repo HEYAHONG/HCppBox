@@ -28,6 +28,7 @@
 #include "hcrypto/hhmac.h"
 #include "hcrypto/hpoly1305.h"
 #include "hcrypto/hecdsa.h"
+#include "hcrypto/hsm2.h"
 #include "hcrypto/heddsa.h"
 #include "hcrypto/hrsa.h"
 #include "hcrypto/hrng.h"

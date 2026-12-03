@@ -434,6 +434,136 @@ size_t hasn1_ber_value_set(const hasn1_ber_value_t *value,uint8_t *data,size_t d
     return ret;
 }
 
+size_t hasn1_ber_encode_length(const hasn1_ber_length_t *length,uint8_t *data,size_t data_length)
+{
+    if(length == NULL)
+    {
+        //动态长度
+        if(data == NULL)
+        {
+            return 1;
+        }
+        if(data_length < 1)
+        {
+            return 0;
+        }
+        data[0] = 0x80;
+        return 1;
+    }
+
+    if(length->length < 0x80)
+    {
+        if(data == NULL)
+        {
+            return 1;
+        }
+        if(data_length < 1)
+        {
+            return 0;
+        }
+        data[0] = (uint8_t)length->length;
+        return 1;
+    }
+
+    {
+        size_t bytes_need = 1;
+        uint64_t value = length->length;
+        while(value > 0xFF)
+        {
+            value >>= 8;
+            bytes_need++;
+        }
+        size_t ret = bytes_need+1;
+        if(data == NULL)
+        {
+            return ret;
+        }
+        if(data_length < ret)
+        {
+            return 0;
+        }
+        data[0] = (uint8_t)(0x80 | bytes_need);
+        for(size_t i = 0; i < bytes_need; i++)
+        {
+            data[1+i] = (uint8_t)(length->length >> ((bytes_need-1-i)*8));
+        }
+        return ret;
+    }
+}
+
+size_t hasn1_ber_encode(const hasn1_ber_type_t *type,const hasn1_ber_value_t *value,uint8_t *data,size_t data_length)
+{
+    if(type == NULL)
+    {
+        return 0;
+    }
+    if((value != NULL) && (value->length > SIZE_MAX))
+    {
+        return 0;
+    }
+
+    uint8_t type_buffer[1+HASN1_BER_TYPE_TAG_MAX_LENGTH];
+    size_t type_length = hasn1_ber_type_set(type,type_buffer,sizeof(type_buffer));
+    if(type_length == 0)
+    {
+        return 0;
+    }
+
+    size_t value_length = (value != NULL)?(size_t)value->length:0;
+    if((value != NULL) && (value_length > 0) && (value->value == NULL))
+    {
+        return 0;
+    }
+
+    size_t length_length = 1;
+    if(value != NULL)
+    {
+        hasn1_ber_length_t ber_length;
+        ber_length.length = value->length;
+        length_length = hasn1_ber_encode_length(&ber_length,NULL,0);
+        if(length_length == 0)
+        {
+            return 0;
+        }
+    }
+
+    if((type_length > SIZE_MAX-length_length) || (type_length+length_length > SIZE_MAX-value_length))
+    {
+        return 0;
+    }
+    size_t ret = type_length+length_length+value_length;
+    if(data == NULL)
+    {
+        return ret;
+    }
+    if(data_length < ret)
+    {
+        return 0;
+    }
+
+    memcpy(data,type_buffer,type_length);
+    if(value == NULL)
+    {
+        data[type_length] = 0x80;
+    }
+    else
+    {
+        hasn1_ber_length_t ber_length;
+        ber_length.length = value->length;
+        size_t current_length_length = hasn1_ber_encode_length(&ber_length,&data[type_length],data_length-type_length);
+        if(current_length_length == 0)
+        {
+            return 0;
+        }
+        if(value_length > 0)
+        {
+            memcpy(&data[type_length+current_length_length],value->value,value_length);
+        }
+    }
+
+    return ret;
+}
+
 bool hasn1_ber_parse(hasn1_ber_parse_callback_t callback,void *usr,size_t depth,const uint8_t *data,size_t data_length)
 {
     bool ret=false;

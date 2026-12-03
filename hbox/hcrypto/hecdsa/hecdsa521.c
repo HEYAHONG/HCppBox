@@ -1,0 +1,821 @@
+/***************************************************************
+ * Name:      hecdsa521.c
+ * Purpose:   实现hecdsa521接口
+ * Author:    HYH (hyhsystem.cn)
+ * Created:   2025-08-13
+ * Copyright: HYH (hyhsystem.cn)
+ * License:   MIT
+ **************************************************************/
+#include "hecdsa521.h"
+#include "hecdsa521_curve_secp521r1.h"
+
+#define HECDSA521_NUM_DIGITS        ((HECDSA521_BYTES+sizeof(uint64_t)-1)/sizeof(uint64_t))
+#define HECDSA521_MAX_RETRY         (16)
+
+struct hecdsa521_uint128_t
+{
+    uint64_t m_low;
+    uint64_t m_high;
+};
+
+struct hecdsa521_point_t
+{
+    uint64_t x[HECDSA521_NUM_DIGITS];
+    uint64_t y[HECDSA521_NUM_DIGITS];
+};
+
+#ifndef HECDSA521_RAND
+#include "hdefaults.h"
+#endif // HECDSA521_RAND
+
+static int hecdsa521_get_random_number(uint64_t * vli)
+{
+    uint8_t bytes[HECDSA521_BYTES];
+    if(hgetrandom(bytes,sizeof(bytes),0) != (hgetrandom_ssize_t)sizeof(bytes))
+    {
+        return 0;
+    }
+    memset(vli,0,sizeof(uint64_t)*HECDSA521_NUM_DIGITS);
+    for(size_t i=0; i < HECDSA521_BYTES; i++)
+    {
+        vli[i/8] |= ((uint64_t)bytes[HECDSA521_BYTES-1-i]) << ((i%8)*8);
+    }
+    return 1;
+}
+
+static void hecdsa521_vli_clear(uint64_t * vli)
+{
+    size_t i;
+
+    for(i = 0; i < HECDSA521_NUM_DIGITS; i++)
+        vli[i] = 0;
+}
+
+static int hecdsa521_vli_iszero(const uint64_t * vli)
+{
+    size_t i;
+
+    for(i = 0; i < HECDSA521_NUM_DIGITS; i++)
+    {
+        if(vli[i])
+            return 0;
+    }
+    return 1;
+}
+
+static uint64_t hecdsa521_vli_testbit(const uint64_t * vli, unsigned int bit)
+{
+    return (vli[bit / 64] & ((uint64_t)1 << (bit % 64)));
+}
+
+static unsigned int hecdsa521_vli_numdigits(const uint64_t * vli)
+{
+    int i;
+
+    for(i = HECDSA521_NUM_DIGITS - 1; i >= 0 && vli[i] == 0; --i);
+    return (i + 1);
+}
+
+static unsigned int hecdsa521_vli_numbits(const uint64_t * vli)
+{
+    uint64_t digit;
+    unsigned int i;
+    unsigned int n = hecdsa521_vli_numdigits(vli);
+
+    if(n == 0)
+        return 0;
+    digit = vli[n - 1];
+    for(i = 0; digit; i++)
+        digit >>= 1;
+    return ((n - 1) * 64 + i);
+}
+
+static void hecdsa521_vli_set(uint64_t * dst, const uint64_t * src)
+{
+    size_t i;
+
+    for(i = 0; i < HECDSA521_NUM_DIGITS; i++)
+        dst[i] = src[i];
+}
+
+static int hecdsa521_vli_cmp(const uint64_t * left,const uint64_t * right)
+{
+    int i;
+
+    for(i = HECDSA521_NUM_DIGITS - 1; i >= 0; --i)
+    {
+        if(left[i] > right[i])
+            return 1;
+        else if(left[i] < right[i])
+            return -1;
+    }
+    return 0;
+}
+
+static uint64_t hecdsa521_vli_lshift(uint64_t * result,const uint64_t * in, unsigned int shift)
+{
+    uint64_t carry = 0;
+    size_t i;
+
+    for(i = 0; i < HECDSA521_NUM_DIGITS; i++)
+    {
+        uint64_t temp = in[i];
+        result[i] = (temp << shift) | carry;
+        carry = temp >> (64 - shift);
+    }
+    return carry;
+}
+
+static void hecdsa521_vli_rshift1(uint64_t * vli)
+{
+    uint64_t * end = vli;
+    uint64_t carry = 0;
+
+    vli += HECDSA521_NUM_DIGITS;
+    while(vli-- > end)
+    {
+        uint64_t temp = *vli;
+        *vli = (temp >> 1) | carry;
+        carry = temp << 63;
+    }
+}
+
+static uint64_t hecdsa521_vli_add(uint64_t * result, const uint64_t * left,const uint64_t * right)
+{
+    uint64_t carry = 0;
+    size_t i;
+
+    for(i = 0; i < HECDSA521_NUM_DIGITS; i++)
+    {
+        uint64_t sum = left[i] + right[i] + carry;
+        if(sum != left[i])
+            carry = (sum < left[i]);
+        result[i] = sum;
+    }
+    return carry;
+}
+
+static uint64_t hecdsa521_vli_sub(uint64_t * result, const uint64_t * left, const uint64_t * right)
+{
+    uint64_t borrow = 0;
+    size_t i;
+
+    for(i = 0; i < HECDSA521_NUM_DIGITS; i++)
+    {
+        uint64_t diff = left[i] - right[i] - borrow;
+        if(diff != left[i])
+            borrow = (diff > left[i]);
+        result[i] = diff;
+    }
+    return borrow;
+}
+
+static struct hecdsa521_uint128_t hecdsa521_mul_64_64(uint64_t left, uint64_t right)
+{
+    struct hecdsa521_uint128_t result;
+
+    uint64_t a0 = left & 0xffffffffull;
+    uint64_t a1 = left >> 32;
+    uint64_t b0 = right & 0xffffffffull;
+    uint64_t b1 = right >> 32;
+    uint64_t m0 = a0 * b0;
+    uint64_t m1 = a0 * b1;
+    uint64_t m2 = a1 * b0;
+    uint64_t m3 = a1 * b1;
+
+    m2 += (m0 >> 32);
+    m2 += m1;
+    if(m2 < m1)
+        m3 += 0x100000000ull;
+    result.m_low = (m0 & 0xffffffffull) | (m2 << 32);
+    result.m_high = m3 + (m2 >> 32);
+
+    return result;
+}
+
+static struct hecdsa521_uint128_t hecdsa521_add_128_128(struct hecdsa521_uint128_t a, struct hecdsa521_uint128_t b)
+{
+    struct hecdsa521_uint128_t result;
+    result.m_low = a.m_low + b.m_low;
+    result.m_high = a.m_high + b.m_high + (result.m_low < a.m_low);
+    return result;
+}
+
+static void hecdsa521_vli_mult(uint64_t * result,const uint64_t * left, const uint64_t * right)
+{
+    struct hecdsa521_uint128_t r01 = { 0, 0 };
+    uint64_t r2 = 0;
+    unsigned int i, k;
+
+    for(k = 0; k < HECDSA521_NUM_DIGITS * 2 - 1; ++k)
+    {
+        unsigned int min = (k < HECDSA521_NUM_DIGITS ? 0 : (k + 1) - HECDSA521_NUM_DIGITS);
+        for(i = min; i <= k && i < HECDSA521_NUM_DIGITS; i++)
+        {
+            struct hecdsa521_uint128_t product = hecdsa521_mul_64_64(left[i], right[k - i]);
+            r01 = hecdsa521_add_128_128(r01, product);
+            r2 += (r01.m_high < product.m_high);
+        }
+        result[k] = r01.m_low;
+        r01.m_low = r01.m_high;
+        r01.m_high = r2;
+        r2 = 0;
+    }
+    result[HECDSA521_NUM_DIGITS * 2 - 1] = r01.m_low;
+}
+
+static void hecdsa521_vli_modadd(uint64_t * result, const uint64_t * left,const uint64_t * right,const uint64_t * mod)
+{
+    uint64_t carry = hecdsa521_vli_add(result, left, right);
+    if(carry || hecdsa521_vli_cmp(result, mod) >= 0)
+        hecdsa521_vli_sub(result, result, mod);
+}
+
+static void hecdsa521_vli_modsub(uint64_t * result,const uint64_t * left,const uint64_t * right,const uint64_t * mod)
+{
+    uint64_t borrow = hecdsa521_vli_sub(result, left, right);
+    if(borrow)
+        hecdsa521_vli_add(result, result, mod);
+}
+
+static void hecdsa521_vli_modmult(uint64_t * result, const uint64_t * left, const uint64_t * right,const uint64_t * mod);
+
+static void hecdsa521_vli_modMult_fast(const hecdsa521_curve_t *curve,uint64_t * result,const uint64_t * left,const uint64_t * right)
+{
+    if(curve==NULL)
+    {
+        curve=&hecdsa521_curve_secp521r1;
+    }
+    hecdsa521_vli_modmult(result,left,right,curve->p);
+}
+
+static void hecdsa521_vli_modSquare_fast(const hecdsa521_curve_t *curve,uint64_t * result,const uint64_t * left)
+{
+    hecdsa521_vli_modMult_fast(curve,result,left,left);
+}
+
+static void hecdsa521_vli_modinv(uint64_t * result, const uint64_t * input,const uint64_t * mod)
+{
+    uint64_t a[HECDSA521_NUM_DIGITS], b[HECDSA521_NUM_DIGITS], u[HECDSA521_NUM_DIGITS], v[HECDSA521_NUM_DIGITS];
+    uint64_t carry;
+    int cmpresult;
+
+    if(hecdsa521_vli_iszero(input))
+    {
+        hecdsa521_vli_clear(result);
+        return;
+    }
+    hecdsa521_vli_set(a, input);
+    hecdsa521_vli_set(b, mod);
+    hecdsa521_vli_clear(u);
+    u[0] = 1;
+    hecdsa521_vli_clear(v);
+
+    while((cmpresult = hecdsa521_vli_cmp(a, b)) != 0)
+    {
+        carry = 0;
+        if(!(a[0] & 1))
+        {
+            hecdsa521_vli_rshift1(a);
+            if(u[0] & 1)
+                carry = hecdsa521_vli_add(u, u, mod);
+            hecdsa521_vli_rshift1(u);
+            if(carry)
+                u[HECDSA521_NUM_DIGITS - 1] |= 0x8000000000000000ull;
+        }
+        else if(!(b[0] & 1))
+        {
+            hecdsa521_vli_rshift1(b);
+            if(v[0] & 1)
+                carry = hecdsa521_vli_add(v, v, mod);
+            hecdsa521_vli_rshift1(v);
+            if(carry)
+                v[HECDSA521_NUM_DIGITS - 1] |= 0x8000000000000000ull;
+        }
+        else if(cmpresult > 0)
+        {
+            hecdsa521_vli_sub(a, a, b);
+            hecdsa521_vli_rshift1(a);
+            if(hecdsa521_vli_cmp(u, v) < 0)
+                hecdsa521_vli_add(u, u, mod);
+            hecdsa521_vli_sub(u, u, v);
+            if(u[0] & 1)
+                carry = hecdsa521_vli_add(u, u, mod);
+            hecdsa521_vli_rshift1(u);
+            if(carry)
+                u[HECDSA521_NUM_DIGITS - 1] |= 0x8000000000000000ull;
+        }
+        else
+        {
+            hecdsa521_vli_sub(b, b, a);
+            hecdsa521_vli_rshift1(b);
+            if(hecdsa521_vli_cmp(v, u) < 0)
+                hecdsa521_vli_add(v, v, mod);
+            hecdsa521_vli_sub(v, v, u);
+            if(v[0] & 1)
+                carry = hecdsa521_vli_add(v, v, mod);
+            hecdsa521_vli_rshift1(v);
+            if(carry)
+                v[HECDSA521_NUM_DIGITS - 1] |= 0x8000000000000000ull;
+        }
+    }
+    hecdsa521_vli_set(result, u);
+}
+
+static int hecdsa521_eccpoint_iszero(struct hecdsa521_point_t * point)
+{
+    return (hecdsa521_vli_iszero(point->x) && hecdsa521_vli_iszero(point->y));
+}
+
+static void hecdsa521_eccpoint_double_jacobian(const hecdsa521_curve_t *curve,uint64_t * x1, uint64_t * y1, uint64_t * z1)
+{
+    uint64_t a[HECDSA521_NUM_DIGITS];
+    uint64_t A[HECDSA521_NUM_DIGITS];
+    uint64_t B[HECDSA521_NUM_DIGITS];
+    uint64_t C[HECDSA521_NUM_DIGITS];
+    uint64_t D[HECDSA521_NUM_DIGITS];
+    uint64_t E[HECDSA521_NUM_DIGITS];
+    uint64_t F[HECDSA521_NUM_DIGITS];
+    uint64_t tmp[HECDSA521_NUM_DIGITS];
+    uint64_t tmp2[HECDSA521_NUM_DIGITS];
+    uint64_t X3[HECDSA521_NUM_DIGITS];
+    uint64_t Y3[HECDSA521_NUM_DIGITS];
+    uint64_t Z3[HECDSA521_NUM_DIGITS];
+
+    if(curve==NULL)
+    {
+        curve=&hecdsa521_curve_secp521r1;
+    }
+    if(hecdsa521_vli_iszero(z1) || hecdsa521_vli_iszero(y1))
+    {
+        return;
+    }
+
+    if(hecdsa521_vli_iszero(curve->a_inv))
+    {
+        hecdsa521_vli_clear(a);
+    }
+    else
+    {
+        hecdsa521_vli_sub(a,curve->p,curve->a_inv);
+    }
+
+    hecdsa521_vli_modSquare_fast(curve,A,x1);
+    hecdsa521_vli_modSquare_fast(curve,B,y1);
+    hecdsa521_vli_modSquare_fast(curve,C,B);
+
+    hecdsa521_vli_modadd(tmp,x1,B,curve->p);
+    hecdsa521_vli_modSquare_fast(curve,tmp,tmp);
+    hecdsa521_vli_modsub(tmp,tmp,A,curve->p);
+    hecdsa521_vli_modsub(tmp,tmp,C,curve->p);
+    hecdsa521_vli_modadd(D,tmp,tmp,curve->p);
+
+    hecdsa521_vli_modSquare_fast(curve,tmp,z1);
+    hecdsa521_vli_modSquare_fast(curve,tmp,tmp);
+    hecdsa521_vli_modMult_fast(curve,tmp,a,tmp);
+    hecdsa521_vli_modadd(E,A,A,curve->p);
+    hecdsa521_vli_modadd(E,E,A,curve->p);
+    hecdsa521_vli_modadd(E,E,tmp,curve->p);
+    hecdsa521_vli_modSquare_fast(curve,F,E);
+
+    hecdsa521_vli_modadd(tmp,D,D,curve->p);
+    hecdsa521_vli_modsub(X3,F,tmp,curve->p);
+
+    hecdsa521_vli_modsub(tmp,D,X3,curve->p);
+    hecdsa521_vli_modMult_fast(curve,tmp,E,tmp);
+    hecdsa521_vli_modadd(tmp2,C,C,curve->p);
+    hecdsa521_vli_modadd(tmp2,tmp2,tmp2,curve->p);
+    hecdsa521_vli_modadd(tmp2,tmp2,tmp2,curve->p);
+    hecdsa521_vli_modsub(Y3,tmp,tmp2,curve->p);
+
+    hecdsa521_vli_modMult_fast(curve,tmp,y1,z1);
+    hecdsa521_vli_modadd(Z3,tmp,tmp,curve->p);
+
+    hecdsa521_vli_set(x1,X3);
+    hecdsa521_vli_set(y1,Y3);
+    hecdsa521_vli_set(z1,Z3);
+}
+
+static void hecdsa521_apply_z(const hecdsa521_curve_t *curve,uint64_t * x1, uint64_t * y1, uint64_t * z)
+{
+    uint64_t t1[HECDSA521_NUM_DIGITS];
+
+    hecdsa521_vli_modSquare_fast(curve,t1, z);
+    hecdsa521_vli_modMult_fast(curve,x1, x1, t1);
+    hecdsa521_vli_modMult_fast(curve,t1, t1, z);
+    hecdsa521_vli_modMult_fast(curve,y1, y1, t1);
+}
+
+static void hecdsa521_xycz_initial_double(const hecdsa521_curve_t *curve,uint64_t * x1, uint64_t * y1, uint64_t * x2, uint64_t * y2, uint64_t * initialz)
+{
+    uint64_t z[HECDSA521_NUM_DIGITS];
+
+    if(curve==NULL)
+    {
+        curve=&hecdsa521_curve_secp521r1;
+    }
+
+    hecdsa521_vli_set(x2, x1);
+    hecdsa521_vli_set(y2, y1);
+    hecdsa521_vli_clear(z);
+    z[0] = 1;
+    if(initialz)
+        hecdsa521_vli_set(z, initialz);
+    hecdsa521_apply_z(curve,x1, y1, z);
+    hecdsa521_eccpoint_double_jacobian(curve,x1, y1, z);
+    hecdsa521_apply_z(curve,x2, y2, z);
+}
+
+static void hecdsa521_xycz_add(const hecdsa521_curve_t *curve,uint64_t * x1, uint64_t * y1, uint64_t * x2, uint64_t * y2)
+{
+    uint64_t t5[HECDSA521_NUM_DIGITS];
+
+    if(curve==NULL)
+    {
+        curve=&hecdsa521_curve_secp521r1;
+    }
+
+    hecdsa521_vli_modsub(t5, x2, x1, curve->p);
+    hecdsa521_vli_modSquare_fast(curve,t5, t5);
+    hecdsa521_vli_modMult_fast(curve,x1, x1, t5);
+    hecdsa521_vli_modMult_fast(curve,x2, x2, t5);
+    hecdsa521_vli_modsub(y2, y2, y1, curve->p);
+    hecdsa521_vli_modSquare_fast(curve,t5, y2);
+    hecdsa521_vli_modsub(t5, t5, x1, curve->p);
+    hecdsa521_vli_modsub(t5, t5, x2, curve->p);
+    hecdsa521_vli_modsub(x2, x2, x1, curve->p);
+    hecdsa521_vli_modMult_fast(curve,y1, y1, x2);
+    hecdsa521_vli_modsub(x2, x1, t5, curve->p);
+    hecdsa521_vli_modMult_fast(curve,y2, y2, x2);
+    hecdsa521_vli_modsub(y2, y2, y1, curve->p);
+    hecdsa521_vli_set(x2, t5);
+}
+
+static void hecdsa521_xycz_addc(const hecdsa521_curve_t *curve,uint64_t * x1, uint64_t * y1, uint64_t * x2, uint64_t * y2)
+{
+    uint64_t t5[HECDSA521_NUM_DIGITS];
+    uint64_t t6[HECDSA521_NUM_DIGITS];
+    uint64_t t7[HECDSA521_NUM_DIGITS];
+
+    if(curve==NULL)
+    {
+        curve=&hecdsa521_curve_secp521r1;
+    }
+
+    hecdsa521_vli_modsub(t5, x2, x1, curve->p);
+    hecdsa521_vli_modSquare_fast(curve,t5, t5);
+    hecdsa521_vli_modMult_fast(curve,x1, x1, t5);
+    hecdsa521_vli_modMult_fast(curve,x2, x2, t5);
+    hecdsa521_vli_modadd(t5, y2, y1, curve->p);
+    hecdsa521_vli_modsub(y2, y2, y1, curve->p);
+    hecdsa521_vli_modsub(t6, x2, x1, curve->p);
+    hecdsa521_vli_modMult_fast(curve,y1, y1, t6);
+    hecdsa521_vli_modadd(t6, x1, x2, curve->p);
+    hecdsa521_vli_modSquare_fast(curve,x2, y2);
+    hecdsa521_vli_modsub(x2, x2, t6, curve->p);
+    hecdsa521_vli_modsub(t7, x1, x2, curve->p);
+    hecdsa521_vli_modMult_fast(curve,y2, y2, t7);
+    hecdsa521_vli_modsub(y2, y2, y1, curve->p);
+    hecdsa521_vli_modSquare_fast(curve,t7, t5);
+    hecdsa521_vli_modsub(t7, t7, t6, curve->p);
+    hecdsa521_vli_modsub(t6, t7, x1, curve->p);
+    hecdsa521_vli_modMult_fast(curve,t6, t6, t5);
+    hecdsa521_vli_modsub(y1, t6, y1, curve->p);
+    hecdsa521_vli_set(x1, t7);
+}
+
+static void hecdsa521_eccpoint_mult(const hecdsa521_curve_t *curve,struct hecdsa521_point_t * result, struct hecdsa521_point_t * point, uint64_t * scalar, uint64_t * initialz)
+{
+    uint64_t Rx[2][HECDSA521_NUM_DIGITS];
+    uint64_t Ry[2][HECDSA521_NUM_DIGITS];
+    uint64_t z[HECDSA521_NUM_DIGITS];
+    int i, nb;
+
+    if(curve==NULL)
+    {
+        curve=&hecdsa521_curve_secp521r1;
+    }
+
+    hecdsa521_vli_set(Rx[1], point->x);
+    hecdsa521_vli_set(Ry[1], point->y);
+    hecdsa521_xycz_initial_double(curve,Rx[1], Ry[1], Rx[0], Ry[0], initialz);
+    for(i = hecdsa521_vli_numbits(scalar) - 2; i > 0; --i)
+    {
+        nb = !hecdsa521_vli_testbit(scalar, i);
+        hecdsa521_xycz_addc(curve,Rx[1 - nb], Ry[1 - nb], Rx[nb], Ry[nb]);
+        hecdsa521_xycz_add(curve,Rx[nb], Ry[nb], Rx[1 - nb], Ry[1 - nb]);
+    }
+    nb = !hecdsa521_vli_testbit(scalar, 0);
+    hecdsa521_xycz_addc(curve,Rx[1 - nb], Ry[1 - nb], Rx[nb], Ry[nb]);
+    hecdsa521_vli_modsub(z, Rx[1], Rx[0], curve->p);
+    hecdsa521_vli_modMult_fast(curve,z, z, Ry[1 - nb]);
+    hecdsa521_vli_modMult_fast(curve,z, z, point->x);
+    hecdsa521_vli_modinv(z, z, curve->p);
+    hecdsa521_vli_modMult_fast(curve,z, z, point->y);
+    hecdsa521_vli_modMult_fast(curve,z, z, Rx[1 - nb]);
+    hecdsa521_xycz_add(curve,Rx[nb], Ry[nb], Rx[1 - nb], Ry[1 - nb]);
+    hecdsa521_apply_z(curve,Rx[0], Ry[0], z);
+    hecdsa521_vli_set(result->x, Rx[0]);
+    hecdsa521_vli_set(result->y, Ry[0]);
+}
+
+static void hecdsa521_ecc_bytes2native(uint64_t * native, const uint8_t * bytes)
+{
+    memset(native,0,sizeof(uint64_t)*HECDSA521_NUM_DIGITS);
+    for(size_t i=0; i < HECDSA521_BYTES; i++)
+    {
+        native[i/8] |= ((uint64_t)bytes[HECDSA521_BYTES-1-i]) << ((i%8)*8);
+    }
+}
+
+static void hecdsa521_ecc_native2bytes(uint8_t * bytes, const uint64_t * native)
+{
+    for(size_t i=0; i < HECDSA521_BYTES; i++)
+    {
+        bytes[HECDSA521_BYTES-1-i] = (uint8_t)(native[i/8] >> ((i%8)*8));
+    }
+}
+
+static void hecdsa521_mod_sqrt(const hecdsa521_curve_t *curve,uint64_t * a)
+{
+    uint64_t p1[HECDSA521_NUM_DIGITS] = { 1 };
+    uint64_t result[HECDSA521_NUM_DIGITS] = { 1 };
+    int i;
+
+    if(curve==NULL)
+    {
+        curve=&hecdsa521_curve_secp521r1;
+    }
+
+    hecdsa521_vli_add(p1, curve->p, p1);
+    for(i = hecdsa521_vli_numbits(p1) - 1; i > 1; --i)
+    {
+        hecdsa521_vli_modSquare_fast(curve,result, result);
+        if(hecdsa521_vli_testbit(p1, i))
+            hecdsa521_vli_modMult_fast(curve,result, result, a);
+    }
+    hecdsa521_vli_set(a, result);
+}
+
+static void hecdsa521_ecc_point_decompress(const hecdsa521_curve_t *curve,struct hecdsa521_point_t * point, const uint8_t * compressed)
+{
+
+    if(curve==NULL)
+    {
+        curve=&hecdsa521_curve_secp521r1;
+    }
+
+    hecdsa521_ecc_bytes2native(point->x, compressed + 1);
+    hecdsa521_vli_modSquare_fast(curve,point->y, point->x);
+    hecdsa521_vli_modsub(point->y, point->y, curve->a_inv, curve->p);
+    hecdsa521_vli_modMult_fast(curve,point->y, point->y, point->x);
+    hecdsa521_vli_modadd(point->y, point->y, curve->b, curve->p);
+    hecdsa521_mod_sqrt(curve,point->y);
+    if((point->y[0] & 0x01) != (compressed[0] & 0x01))
+        hecdsa521_vli_sub(point->y, curve->p, point->y);
+}
+
+static void hecdsa521_vli_modmult(uint64_t * result, const uint64_t * left, const uint64_t * right,const uint64_t * mod)
+{
+    uint64_t product[2 * HECDSA521_NUM_DIGITS];
+    uint64_t modmultiple[2 * HECDSA521_NUM_DIGITS];
+    unsigned int digitshift, bitshift;
+    unsigned int productbits;
+    unsigned int modbits = hecdsa521_vli_numbits(mod);
+
+    hecdsa521_vli_mult(product, left, right);
+    productbits = hecdsa521_vli_numbits(product + HECDSA521_NUM_DIGITS);
+    if(productbits)
+        productbits += HECDSA521_NUM_DIGITS * 64;
+    else
+        productbits = hecdsa521_vli_numbits(product);
+    if(productbits < modbits)
+    {
+        hecdsa521_vli_set(result, product);
+        return;
+    }
+    hecdsa521_vli_clear(modmultiple);
+    hecdsa521_vli_clear(modmultiple + HECDSA521_NUM_DIGITS);
+    digitshift = (productbits - modbits) / 64;
+    bitshift = (productbits - modbits) % 64;
+    if(bitshift)
+        modmultiple[digitshift + HECDSA521_NUM_DIGITS] = hecdsa521_vli_lshift(modmultiple + digitshift, mod, bitshift);
+    else
+        hecdsa521_vli_set(modmultiple + digitshift, mod);
+    hecdsa521_vli_clear(result);
+    result[0] = 1;
+    while(productbits > HECDSA521_NUM_DIGITS * 64 || hecdsa521_vli_cmp(modmultiple, mod) >= 0)
+    {
+        int l_cmp = hecdsa521_vli_cmp(modmultiple + HECDSA521_NUM_DIGITS, product + HECDSA521_NUM_DIGITS);
+        if(l_cmp < 0 || (l_cmp == 0 && hecdsa521_vli_cmp(modmultiple, product) <= 0))
+        {
+            if(hecdsa521_vli_sub(product, product, modmultiple))
+                hecdsa521_vli_sub(product + HECDSA521_NUM_DIGITS, product + HECDSA521_NUM_DIGITS, result);
+            hecdsa521_vli_sub(product + HECDSA521_NUM_DIGITS, product + HECDSA521_NUM_DIGITS, modmultiple + HECDSA521_NUM_DIGITS);
+        }
+        uint64_t carry = (modmultiple[HECDSA521_NUM_DIGITS] & 0x01) << 63;
+        hecdsa521_vli_rshift1(modmultiple + HECDSA521_NUM_DIGITS);
+        hecdsa521_vli_rshift1(modmultiple);
+        modmultiple[HECDSA521_NUM_DIGITS - 1] |= carry;
+        --productbits;
+    }
+    hecdsa521_vli_set(result, product);
+}
+
+static unsigned int hecdsa521_umax(unsigned int a, unsigned int b)
+{
+    return (a > b ? a : b);
+}
+
+int hecdsa521_ecdh256_keygen(const hecdsa521_curve_t *curve,const hecdsa521_public_key_t public_key, const hecdsa521_private_key_t private_key, hecdsa521_shared_key_t shared_key)
+{
+    struct hecdsa521_point_t lpublic;
+    struct hecdsa521_point_t product;
+    uint64_t lprivate[HECDSA521_NUM_DIGITS];
+    uint64_t lrandom[HECDSA521_NUM_DIGITS];
+
+    if(!hecdsa521_get_random_number(lrandom))
+        return 0;
+    hecdsa521_ecc_point_decompress(curve,&lpublic, public_key);
+    hecdsa521_ecc_bytes2native(lprivate, private_key);
+    hecdsa521_eccpoint_mult(curve,&product, &lpublic, lprivate, lrandom);
+    hecdsa521_ecc_native2bytes(shared_key, product.x);
+    return !hecdsa521_eccpoint_iszero(&product);
+}
+
+
+int hecdsa521_public_key_from_private(const hecdsa521_curve_t *curve,hecdsa521_public_key_t public_key,const hecdsa521_private_key_t private_key)
+{
+    uint64_t lprivate[HECDSA521_NUM_DIGITS];
+    struct hecdsa521_point_t lpublic;
+    struct hecdsa521_point_t curve_g;
+
+    if((public_key == NULL) || (private_key == NULL))
+    {
+        return 0;
+    }
+    if(curve==NULL)
+    {
+        curve=&hecdsa521_curve_secp521r1;
+    }
+    hecdsa521_ecc_bytes2native(lprivate,private_key);
+    if(hecdsa521_vli_iszero(lprivate) || (hecdsa521_vli_cmp(curve->n,lprivate) != 1))
+    {
+        return 0;
+    }
+    memcpy(&curve_g.x,curve->x,sizeof(curve->x));
+    memcpy(&curve_g.y,curve->y,sizeof(curve->y));
+    hecdsa521_eccpoint_mult(curve,&lpublic,&curve_g,lprivate,NULL);
+    if(hecdsa521_eccpoint_iszero(&lpublic))
+    {
+        return 0;
+    }
+    hecdsa521_ecc_native2bytes(public_key + 1,lpublic.x);
+    public_key[0] = 2 + (lpublic.y[0] & 0x01);
+    return 1;
+}
+
+int hecdsa521_keygen(const hecdsa521_curve_t *curve,hecdsa521_public_key_t public_key, hecdsa521_private_key_t private_key)
+{
+    uint64_t lprivate[HECDSA521_NUM_DIGITS];
+    int retry = 0;
+
+    if(curve==NULL)
+    {
+        curve=&hecdsa521_curve_secp521r1;
+    }
+    do
+    {
+        if(!hecdsa521_get_random_number(lprivate) || (retry++ >= HECDSA521_MAX_RETRY))
+            return 0;
+        hecdsa521_ecc_native2bytes(private_key,lprivate);
+    }
+    while(!hecdsa521_public_key_from_private(curve,public_key,private_key));
+    return 1;
+}
+
+int hecdsa521_public_key_decompress(const hecdsa521_curve_t *curve,const hecdsa521_public_key_t public_key,hecdsa521_public_decompress_key_t public_key_decompress)
+{
+    struct hecdsa521_point_t lpublic;
+    if(curve==NULL)
+    {
+        curve=&hecdsa521_curve_secp521r1;
+    }
+    hecdsa521_ecc_point_decompress(curve,&lpublic, public_key);
+    hecdsa521_ecc_native2bytes(public_key_decompress, lpublic.x);
+    hecdsa521_ecc_native2bytes(public_key_decompress+sizeof(lpublic.x), lpublic.y);
+
+    return 1;
+}
+
+int hecdsa521_sign(const hecdsa521_curve_t *curve,const hecdsa521_private_key_t private_key, const hecdsa521_hash_t hash256, hecdsa521_signature_t signature)
+{
+    uint64_t k[HECDSA521_NUM_DIGITS];
+    uint64_t tmp[HECDSA521_NUM_DIGITS];
+    uint64_t s[HECDSA521_NUM_DIGITS];
+    struct hecdsa521_point_t p;
+    int retry = 0;
+    if(curve==NULL)
+    {
+        curve=&hecdsa521_curve_secp521r1;
+    }
+    struct hecdsa521_point_t curve_g;
+    memcpy(&curve_g.x,curve->x,sizeof(curve->x));
+    memcpy(&curve_g.y,curve->y,sizeof(curve->y));
+
+
+
+    do
+    {
+        if(!hecdsa521_get_random_number(k) || (retry++ >= HECDSA521_MAX_RETRY))
+            return 0;
+        if(hecdsa521_vli_iszero(k))
+            continue;
+        while(hecdsa521_vli_cmp(curve->n, k) != 1)
+            hecdsa521_vli_sub(k, k, curve->n);
+        hecdsa521_eccpoint_mult(curve,&p, &curve_g, k, NULL);
+        if(hecdsa521_vli_cmp(curve->n, p.x) != 1)
+            hecdsa521_vli_sub(p.x, p.x, curve->n);
+    }
+    while(hecdsa521_vli_iszero(p.x));
+    hecdsa521_ecc_native2bytes(signature, p.x);
+    hecdsa521_ecc_bytes2native(tmp, private_key);
+    hecdsa521_vli_modmult(s, p.x, tmp, curve->n);
+    hecdsa521_ecc_bytes2native(tmp, hash256);
+    hecdsa521_vli_modadd(s, tmp, s, curve->n);
+    hecdsa521_vli_modinv(k, k, curve->n);
+    hecdsa521_vli_modmult(s, s, k, curve->n);
+    hecdsa521_ecc_native2bytes(signature + HECDSA521_BYTES, s);
+
+    return 1;
+}
+
+int hecdsa521_verify(const hecdsa521_curve_t *curve,const hecdsa521_public_key_t public_key, const hecdsa521_hash_t hash256, const hecdsa521_signature_t signature)
+{
+    uint64_t u1[HECDSA521_NUM_DIGITS], u2[HECDSA521_NUM_DIGITS];
+    uint64_t z[HECDSA521_NUM_DIGITS];
+    struct hecdsa521_point_t lpublic, sum;
+    uint64_t rx[HECDSA521_NUM_DIGITS];
+    uint64_t ry[HECDSA521_NUM_DIGITS];
+    uint64_t tx[HECDSA521_NUM_DIGITS];
+    uint64_t ty[HECDSA521_NUM_DIGITS];
+    uint64_t tz[HECDSA521_NUM_DIGITS];
+    uint64_t r[HECDSA521_NUM_DIGITS], s[HECDSA521_NUM_DIGITS];
+    int i;
+    if(curve==NULL)
+    {
+        curve=&hecdsa521_curve_secp521r1;
+    }
+    struct hecdsa521_point_t curve_g;
+    memcpy(&curve_g.x,curve->x,sizeof(curve->x));
+    memcpy(&curve_g.y,curve->y,sizeof(curve->y));
+
+
+
+    hecdsa521_ecc_point_decompress(curve,&lpublic, public_key);
+    hecdsa521_ecc_bytes2native(r, signature);
+    hecdsa521_ecc_bytes2native(s, signature + HECDSA521_BYTES);
+    if(hecdsa521_vli_iszero(r) || hecdsa521_vli_iszero(s))
+        return 0;
+    if(hecdsa521_vli_cmp(curve->n, r) != 1 || hecdsa521_vli_cmp(curve->n, s) != 1)
+        return 0;
+    hecdsa521_vli_modinv(z, s, curve->n);
+    hecdsa521_ecc_bytes2native(u1, hash256);
+    hecdsa521_vli_modmult(u1, u1, z, curve->n);
+    hecdsa521_vli_modmult(u2, r, z, curve->n);
+    hecdsa521_vli_set(sum.x, lpublic.x);
+    hecdsa521_vli_set(sum.y, lpublic.y);
+    hecdsa521_vli_set(tx, curve_g.x);
+    hecdsa521_vli_set(ty, curve_g.y);
+    hecdsa521_vli_modsub(z, sum.x, tx, curve->p);
+    hecdsa521_xycz_add(curve,tx, ty, sum.x, sum.y);
+    hecdsa521_vli_modinv(z, z, curve->p);
+    hecdsa521_apply_z(curve,sum.x, sum.y, z);
+    struct hecdsa521_point_t * points[4] = { NULL, &curve_g, &lpublic, &sum };
+    unsigned int numbits = hecdsa521_umax(hecdsa521_vli_numbits(u1), hecdsa521_vli_numbits(u2));
+    struct hecdsa521_point_t * point = points[(!!hecdsa521_vli_testbit(u1, numbits - 1)) | ((!!hecdsa521_vli_testbit(u2, numbits - 1)) << 1)];
+    hecdsa521_vli_set(rx, point->x);
+    hecdsa521_vli_set(ry, point->y);
+    hecdsa521_vli_clear(z);
+    z[0] = 1;
+    for(i = numbits - 2; i >= 0; --i)
+    {
+        hecdsa521_eccpoint_double_jacobian(curve,rx, ry, z);
+        int index = (!!hecdsa521_vli_testbit(u1, i)) | ((!!hecdsa521_vli_testbit(u2, i)) << 1);
+        struct hecdsa521_point_t * point = points[index];
+        if(point)
+        {
+            hecdsa521_vli_set(tx, point->x);
+            hecdsa521_vli_set(ty, point->y);
+            hecdsa521_apply_z(curve,tx, ty, z);
+            hecdsa521_vli_modsub(tz, rx, tx, curve->p);
+            hecdsa521_xycz_add(curve,tx, ty, rx, ry);
+            hecdsa521_vli_modMult_fast(curve,z, z, tz);
+        }
+    }
+    hecdsa521_vli_modinv(z, z, curve->p);
+    hecdsa521_apply_z(curve,rx, ry, z);
+    if(hecdsa521_vli_cmp(curve->n, rx) != 1)
+        hecdsa521_vli_sub(rx, rx, curve->n);
+    return (hecdsa521_vli_cmp(rx, r) == 0);
+}
