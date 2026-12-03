@@ -23,6 +23,24 @@ static const uint8_t *hbox_unittest_resource_get(const char *name)
     return NULL;
 }
 
+static bool hsha_test_hex(const char *hex,uint8_t *value,size_t value_length)
+{
+    if(strlen(hex)!=value_length*2)
+    {
+        return false;
+    }
+    for(size_t i=0; i<value_length; i++)
+    {
+        unsigned int byte=0;
+        if(sscanf(&hex[i*2],"%02x",&byte)!=1)
+        {
+            return false;
+        }
+        value[i]=(uint8_t)byte;
+    }
+    return true;
+}
+
 int hsha_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -625,6 +643,54 @@ int hsha_test(int argc,const char *argv[])
             }
         }
 
+    }
+
+    {
+        struct
+        {
+            const char *name;
+            const char *input;
+            size_t output_length;
+            const char *expected;
+        } vectors[]=
+        {
+            {"SHA512-224 empty","",28,"6ED0DD02806FA89E25DE060C19D3AC86CABB87D6A0DDD05C333B84F4"},
+            {"SHA512-224 abc","abc",28,"4634270F707B6A54DAAE7530460842E20E37ED265CEEE9A43E8924AA"},
+            {"SHA512-256 empty","",32,"C672B8D1EF56ED28AB87C3622C5114069BDD3AD7B8F9737498D0C01ECEF0967A"},
+            {"SHA512-256 abc","abc",32,"53048E2681941EF99B2E29B76B4C7DABE4C2D0C634FC6D46E0E2F13107E7AF23"},
+        };
+        for(size_t i=0; i<sizeof(vectors)/sizeof(vectors[0]); i++)
+        {
+            uint8_t expected[64]= {0};
+            uint8_t output[64]= {0};
+            bool expected_ok=hsha_test_hex(vectors[i].expected,expected,vectors[i].output_length);
+            bool calc_ok=false;
+            if(i<2)
+            {
+                hsha2_sha512_224_t out;
+                calc_ok=(hsha2_sha512_224((const uint8_t *)vectors[i].input,strlen(vectors[i].input),out)==0);
+                memcpy(output,out,sizeof(out));
+            }
+            else
+            {
+                hsha2_sha512_256_t out;
+                calc_ok=(hsha2_sha512_256((const uint8_t *)vectors[i].input,strlen(vectors[i].input),out)==0);
+                memcpy(output,out,sizeof(out));
+            }
+            bool same=expected_ok && calc_ok && (memcmp(output,expected,vectors[i].output_length)==0);
+            printf("hcrypto %s: %s\r\n",vectors[i].name,same?"ok":"failed");
+            ok=(ok && same);
+        }
+    }
+
+    {
+        hsha2_sha256_192_t output;
+        uint8_t expected[24];
+        bool same=hsha_test_hex("BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9C",expected,sizeof(expected))
+                  && (hsha2_sha256_192((const uint8_t *)"abc",3,output)==0)
+                  && (memcmp(output,expected,sizeof(expected))==0);
+        printf("hcrypto SHA256-192 abc: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
     }
 
     return ok?0:1;

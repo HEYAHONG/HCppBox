@@ -10,6 +10,7 @@
 #define __HRSA4096_H__
 #include "stdint.h"
 #include "../hbignum.h"
+#include "hrsa_keygen.h"
 
 #ifdef __cplusplus
 extern "C"
@@ -101,7 +102,8 @@ bool hrsa4096_private_key_crt_is_ok(const hrsa4096_private_key_crt_t *key);
 bool hrsa4096_keygen(hrsa4096_keygen_context_t *ctx,hrsa4096_public_key_t *public_key,hrsa4096_private_key_t *private_key,hrsa4096_private_key_crt_t *private_key_crt);
 bool hrsa4096_keygen_with_exponent(hrsa4096_keygen_context_t *ctx,hrsa4096_public_key_t *public_key,hrsa4096_private_key_t *private_key,hrsa4096_private_key_crt_t *private_key_crt,uint32_t exponent);
 
-bool hrsa4096_encipher_crt(hrsa4096_context_t *ctx,hrsa4096_cipher_message_t cipher_message,const hrsa4096_data_block_t data_block,const hrsa4096_private_key_crt_t *key);
+bool hrsa4096_encipher_crt(hrsa_crt_context_t *ctx,hrsa4096_cipher_message_t cipher_message,const hrsa4096_data_block_t data_block,const hrsa4096_private_key_crt_t *key);
+bool hrsa4096_encipher_crt_legacy(hrsa4096_context_t *ctx,hrsa4096_cipher_message_t cipher_message,const hrsa4096_data_block_t data_block,const hrsa4096_private_key_crt_t *key);
 
 #ifdef __cplusplus
 }

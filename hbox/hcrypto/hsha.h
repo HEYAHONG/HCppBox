@@ -193,6 +193,21 @@ int hsha2_sha256_finish(hsha2_sha256_context_t *ctx,hsha2_sha256_t output);
  */
 int hsha2_sha256(const uint8_t *input,size_t ilen,hsha2_sha256_t output);
 
+/*
+ * SHA256/192
+ */
+typedef uint8_t hsha2_sha256_192_t[24];
+typedef hsha2_sha224_context_t hsha2_sha256_192_context_t;
+
+/** \brief sha2_sha256_192 开始 */
+int hsha2_sha256_192_starts(hsha2_sha256_192_context_t *ctx);
+/** \brief sha2_sha256_192 更新 */
+int hsha2_sha256_192_update(hsha2_sha256_192_context_t *ctx,const uint8_t *input,size_t ilen);
+/** \brief sha2_sha256_192 完成 */
+int hsha2_sha256_192_finish(hsha2_sha256_192_context_t *ctx,hsha2_sha256_192_t output);
+/** \brief sha2_sha256_192计算 */
+int hsha2_sha256_192(const uint8_t *input,size_t ilen,hsha2_sha256_192_t output);
+
 
 /*
  * SHA2 384
@@ -306,6 +321,36 @@ int hsha2_sha512_finish(hsha2_sha512_context_t *ctx,hsha2_sha512_t output);
  *
  */
 int hsha2_sha512(const uint8_t *input,size_t ilen,hsha2_sha512_t output);
+
+/*
+ * SHA512/224
+ */
+typedef uint8_t hsha2_sha512_224_t[28];
+typedef hsha2_sha512_context_t hsha2_sha512_224_context_t;
+
+/** \brief sha2_sha512_224 开始 */
+int hsha2_sha512_224_starts(hsha2_sha512_224_context_t *ctx);
+/** \brief sha2_sha512_224 更新 */
+int hsha2_sha512_224_update(hsha2_sha512_224_context_t *ctx,const uint8_t *input,size_t ilen);
+/** \brief sha2_sha512_224 完成 */
+int hsha2_sha512_224_finish(hsha2_sha512_224_context_t *ctx,hsha2_sha512_224_t output);
+/** \brief sha2_sha512_224计算 */
+int hsha2_sha512_224(const uint8_t *input,size_t ilen,hsha2_sha512_224_t output);
+
+/*
+ * SHA512/256
+ */
+typedef uint8_t hsha2_sha512_256_t[32];
+typedef hsha2_sha512_context_t hsha2_sha512_256_context_t;
+
+/** \brief sha2_sha512_256 开始 */
+int hsha2_sha512_256_starts(hsha2_sha512_256_context_t *ctx);
+/** \brief sha2_sha512_256 更新 */
+int hsha2_sha512_256_update(hsha2_sha512_256_context_t *ctx,const uint8_t *input,size_t ilen);
+/** \brief sha2_sha512_256 完成 */
+int hsha2_sha512_256_finish(hsha2_sha512_256_context_t *ctx,hsha2_sha512_256_t output);
+/** \brief sha2_sha512_256计算 */
+int hsha2_sha512_256(const uint8_t *input,size_t ilen,hsha2_sha512_256_t output);
 
 /*
  * SHA3上下文

@@ -103,6 +103,44 @@ hcppbox_enable(hsm3sum)
 hrc_enable(hsm3sum)
 target_link_libraries(hsm3sum  ${CMAKE_THREAD_LIBS_INIT})
 
+
+
+#hsha256_192sum
+add_executable(hsha256_192sum  hsha256_192sum.cpp)
+hcppbox_enable(hsha256_192sum)
+hrc_enable(hsha256_192sum)
+target_link_libraries(hsha256_192sum  ${CMAKE_THREAD_LIBS_INIT})
+
+#hsha512_224sum
+add_executable(hsha512_224sum  hsha512_224sum.cpp)
+hcppbox_enable(hsha512_224sum)
+hrc_enable(hsha512_224sum)
+target_link_libraries(hsha512_224sum  ${CMAKE_THREAD_LIBS_INIT})
+
+#hsha512_256sum
+add_executable(hsha512_256sum  hsha512_256sum.cpp)
+hcppbox_enable(hsha512_256sum)
+hrc_enable(hsha512_256sum)
+target_link_libraries(hsha512_256sum  ${CMAKE_THREAD_LIBS_INIT})
+
+#hmd5sha1sum
+add_executable(hmd5sha1sum  hmd5sha1sum.cpp)
+hcppbox_enable(hmd5sha1sum)
+hrc_enable(hmd5sha1sum)
+target_link_libraries(hmd5sha1sum  ${CMAKE_THREAD_LIBS_INIT})
+
+#hblake2b512sum
+add_executable(hblake2b512sum  hblake2b512sum.cpp)
+hcppbox_enable(hblake2b512sum)
+hrc_enable(hblake2b512sum)
+target_link_libraries(hblake2b512sum  ${CMAKE_THREAD_LIBS_INIT})
+
+#hblake2s256sum
+add_executable(hblake2s256sum  hblake2s256sum.cpp)
+hcppbox_enable(hblake2s256sum)
+hrc_enable(hblake2s256sum)
+target_link_libraries(hblake2s256sum  ${CMAKE_THREAD_LIBS_INIT})
+
 #hcksum
 add_executable(hcksum  hcksum.cpp)
 hcppbox_enable(hcksum)
@@ -114,7 +152,7 @@ if(NOT DEFINED HTOOLS_INSTALL_DIR)
     set(HTOOLS_INSTALL_DIR ${CMAKE_INSTALL_PREFIX})
 endif()
 if(DEFINED HTOOLS_INSTALL_DIR)
-    install(TARGETS hmd4sum hmd5sum hsha1sum  hsha224sum hsha256sum hsha384sum hsha512sum hsha3sum224 hsha3sum256 hsha3sum384 hsha3sum512 hripemd160sum hsm3sum hcksum
+    install(TARGETS hmd4sum hmd5sum hsha1sum  hsha224sum hsha256sum hsha384sum hsha512sum hsha512_224sum hsha512_256sum hsha256_192sum hmd5sha1sum hblake2b512sum hblake2s256sum hsha3sum224 hsha3sum256 hsha3sum384 hsha3sum512 hripemd160sum hsm3sum hcksum
         RUNTIME DESTINATION ${HTOOLS_INSTALL_DIR}/bin
         LIBRARY DESTINATION ${HTOOLS_INSTALL_DIR}/lib
         ARCHIVE DESTINATION ${HTOOLS_INSTALL_DIR}/lib

@@ -92,10 +92,20 @@
 - [hmd5.h](hmd5.h)
 - [hmd5.c](hmd5.c)
 
+## MD5-SHA1
+
+- [hmd5sha1.h](hmd5sha1.h)
+- [hmd5sha1.c](hmd5sha1.c)
+
 ## SHA
 
 - [hsha.h](hsha.h)
 - [hsha.c](hsha.c)
+
+## BLAKE2
+
+- [hblake2.h](hblake2.h)
+- [hblake2.c](hblake2.c)
 
 ## RIPEMD160
 
@@ -125,6 +135,12 @@
 
 # 数字签名
 
+## 证书
+
+- [hx509.h](hx509.h)
+- [hx509.c](hx509.c)
+- [hx509](hx509)
+
 ## ECDSA
 
 注意：本组件只实现了某些常用位数的版本(如256位)，本组件需要哈希运算的结果作为输入值，不包含哈希过程。
@@ -145,6 +161,14 @@
 - [heddsa.c](heddsa.c)
 - [heddsa](heddsa)
 
+当前支持 Ed25519 与 Ed448。
+
+## DSA
+
+- [hdsa.h](hdsa.h)
+- [hdsa.c](hdsa.c)
+- [hdsa](hdsa)
+
 # 不对称加密
 
 ## RSA
@@ -154,6 +178,11 @@
 - [hrsa.h](hrsa.h)
 - [hrsa.c](hrsa.c)
 - [hrsa](hrsa)
+
+支持 PKCS#1 v1.5 与 PSS 填充。
+
+- [hpss.h](hrsa/hpss.h)
+- [hpss.c](hrsa/hpss.c)
 
 # 随机数生成
 

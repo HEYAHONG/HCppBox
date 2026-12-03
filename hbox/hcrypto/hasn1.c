@@ -10,3 +10,4 @@
 
 #include "hasn1/hasn1_ber.c"
 #include "hasn1/hasn1_file_pem.c"
+#include "hasn1/hasn1_x509.c"

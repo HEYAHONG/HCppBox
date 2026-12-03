@@ -1,0 +1,406 @@
+/***************************************************************
+ * Name:      hx509_sign.c
+ * Purpose:   实现证书TBS签名
+ * Author:    HYH (hyhsystem.cn)
+ * Created:   2026-12-03
+ * Copyright: HYH (hyhsystem.cn)
+ * License:   MIT
+ **************************************************************/
+#include "hx509.h"
+#include "../../hdefaults.h"
+#include "../hasn1.h"
+#include "../hrsa.h"
+
+static bool hx509_sign_rsa_private(size_t bits,const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,const uint8_t *input,uint8_t *output)
+{
+    switch(bits)
+    {
+    case 1024:
+    {
+        hrsa1024_private_key_t key;
+        hrsa1024_context_t ctx;
+        hrsa1024_private_key_load_n(&key,n,n_length);
+        hrsa1024_private_key_load_d(&key,d,d_length);
+        return hrsa1024_encipher(&ctx,output,input,&key);
+    }
+    case 2048:
+    {
+        hrsa2048_private_key_t key;
+        hrsa2048_context_t ctx;
+        hrsa2048_private_key_load_n(&key,n,n_length);
+        hrsa2048_private_key_load_d(&key,d,d_length);
+        return hrsa2048_encipher(&ctx,output,input,&key);
+    }
+    case 3072:
+    {
+        hrsa3072_private_key_t key;
+        hrsa3072_context_t ctx;
+        hrsa3072_private_key_load_n(&key,n,n_length);
+        hrsa3072_private_key_load_d(&key,d,d_length);
+        return hrsa3072_encipher(&ctx,output,input,&key);
+    }
+    case 4096:
+    {
+        hrsa4096_private_key_t key;
+        hrsa4096_context_t ctx;
+        hrsa4096_private_key_load_n(&key,n,n_length);
+        hrsa4096_private_key_load_d(&key,d,d_length);
+        return hrsa4096_encipher(&ctx,output,input,&key);
+    }
+    default:
+        break;
+    }
+    return false;
+}
+
+static size_t hx509_rsa_bits(const uint8_t *n,size_t n_length)
+{
+    size_t offset=0;
+    while((offset<n_length) && (n[offset]==0))
+    {
+        offset++;
+    }
+    size_t length=n_length-offset;
+    if((length==128) || (length==256) || (length==384) || (length==512))
+    {
+        return length*8;
+    }
+    return 0;
+}
+
+static size_t hx509_digest_info_build(hx509_digest_algorithm_t digest,const uint8_t *hash,size_t hash_length,uint8_t *output,size_t output_capacity)
+{
+    uint8_t oid[16];
+    size_t oid_length=sizeof(oid);
+    if(!hx509_digest_oid_get(digest,oid,&oid_length))
+    {
+        return 0;
+    }
+    size_t algorithm_length=2+oid_length+2;
+    size_t content_length=2+algorithm_length+2+hash_length;
+    if((content_length>127) || ((content_length+2)>output_capacity))
+    {
+        return 0;
+    }
+    uint8_t *current=output;
+    *current++=0x30;
+    *current++=(uint8_t)content_length;
+    *current++=0x30;
+    *current++=(uint8_t)algorithm_length;
+    *current++=0x06;
+    *current++=(uint8_t)oid_length;
+    memcpy(current,oid,oid_length);
+    current+=oid_length;
+    *current++=0x05;
+    *current++=0x00;
+    *current++=0x04;
+    *current++=(uint8_t)hash_length;
+    memcpy(current,hash,hash_length);
+    current+=hash_length;
+    if((size_t)(current-output)!=(content_length+2))
+    {
+        return 0;
+    }
+    return content_length+2;
+}
+
+static bool hx509_tbs_sign_rsa_pkcs1(hx509_digest_algorithm_t digest,const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,uint8_t *signature,size_t *signature_length)
+{
+    uint8_t hash[64];
+    size_t hash_length=0;
+    if(!hx509_digest_compute(digest,tbs,tbs_length,hash,&hash_length))
+    {
+        return false;
+    }
+    uint8_t digest_info[96];
+    size_t digest_info_length=hx509_digest_info_build(digest,hash,hash_length,digest_info,sizeof(digest_info));
+    if(digest_info_length==0)
+    {
+        return false;
+    }
+    size_t bits=hx509_rsa_bits(key->rsa_n,key->rsa_n_length);
+    if(bits==0)
+    {
+        return false;
+    }
+    size_t key_bytes=bits/8;
+    if(*signature_length<key_bytes)
+    {
+        return false;
+    }
+    uint8_t data_block[512];
+    if(!hpkcs1_padding(data_block,key_bytes,digest_info,digest_info_length,HPKCS1_BT_TYPE_1))
+    {
+        return false;
+    }
+    if(!hx509_sign_rsa_private(bits,key->rsa_n,key->rsa_n_length,key->rsa_d,key->rsa_d_length,data_block,signature))
+    {
+        return false;
+    }
+    *signature_length=key_bytes;
+    return true;
+}
+
+static hpss_hash_algorithm_t hx509_pss_hash(hpss_hash_algorithm_t hash)
+{
+    if(hash==0)
+    {
+        return HPSS_HASH_SHA256;
+    }
+    return hash;
+}
+
+static bool hx509_tbs_sign_rsa_pss(const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,uint8_t *signature,size_t *signature_length)
+{
+    size_t bits=hx509_rsa_bits(key->rsa_n,key->rsa_n_length);
+    if(bits==0)
+    {
+        return false;
+    }
+    hpss_hash_algorithm_t hash=hx509_pss_hash(key->pss_hash);
+    size_t salt_length=key->pss_salt_length;
+    if(salt_length==0)
+    {
+        salt_length=hpss_hash_length(hash);
+    }
+    if(salt_length>HPSS_MAX_SALT_BYTES)
+    {
+        return false;
+    }
+    hpss_key_t pss_key;
+    memset(&pss_key,0,sizeof(pss_key));
+    memcpy(pss_key.n,key->rsa_n,key->rsa_n_length);
+    pss_key.n_length=key->rsa_n_length;
+    memcpy(pss_key.d,key->rsa_d,key->rsa_d_length);
+    pss_key.d_length=key->rsa_d_length;
+    uint8_t salt[HPSS_MAX_SALT_BYTES];
+    hgetrandom(salt,salt_length,0);
+    hpss_context_t *ctx=(hpss_context_t *)hmalloc(sizeof(hpss_context_t));
+    if(ctx==NULL)
+    {
+        return false;
+    }
+    memset(ctx,0,sizeof(hpss_context_t));
+    bool ok=hpss_sign_with_salt(ctx,hash,tbs,tbs_length,&pss_key,salt,salt_length,signature,signature_length);
+    hfree(ctx);
+    return ok;
+}
+
+static bool hx509_tbs_sign_ecdsa(hx509_signature_algorithm_t algorithm,hx509_digest_algorithm_t digest,const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,uint8_t *signature,size_t *signature_length)
+{
+    uint8_t hash[64];
+    size_t hash_length=0;
+    if(!hx509_digest_compute(digest,tbs,tbs_length,hash,&hash_length))
+    {
+        return false;
+    }
+    size_t bytes=0;
+    switch(key->ec_curve)
+    {
+    case HX509_EC_CURVE_P224:
+        bytes=28;
+        break;
+    case HX509_EC_CURVE_P256:
+    case HX509_EC_CURVE_SECP256K1:
+    case HX509_EC_CURVE_BRAINPOOL_P256R1:
+        bytes=32;
+        break;
+    case HX509_EC_CURVE_P384:
+        bytes=48;
+        break;
+    case HX509_EC_CURVE_P521:
+        bytes=66;
+        break;
+    default:
+        return false;
+    }
+    if((key->ec_private_key_length==0) || (key->ec_private_key_length>bytes))
+    {
+        return false;
+    }
+    uint8_t private_key[66];
+    uint8_t hash_buffer[66];
+    memset(private_key,0,sizeof(private_key));
+    memset(hash_buffer,0,sizeof(hash_buffer));
+    memcpy(&private_key[bytes-key->ec_private_key_length],key->ec_private_key,key->ec_private_key_length);
+    if(hash_length>=bytes)
+    {
+        memcpy(hash_buffer,hash,bytes);
+    }
+    else
+    {
+        memcpy(&hash_buffer[bytes-hash_length],hash,hash_length);
+    }
+    uint8_t raw_signature[132];
+    int result=0;
+    switch(key->ec_curve)
+    {
+    case HX509_EC_CURVE_P224:
+        result=hecdsa224_sign(&hecdsa224_curve_secp224r1,private_key,hash_buffer,raw_signature);
+        break;
+    case HX509_EC_CURVE_P256:
+        result=hecdsa256_sign(&hecdsa256_curve_secp256r1,private_key,hash_buffer,raw_signature);
+        break;
+    case HX509_EC_CURVE_P384:
+        result=hecdsa384_sign(&hecdsa384_curve_secp384r1,private_key,hash_buffer,raw_signature);
+        break;
+    case HX509_EC_CURVE_P521:
+        result=hecdsa521_sign(&hecdsa521_curve_secp521r1,private_key,hash_buffer,raw_signature);
+        break;
+    case HX509_EC_CURVE_SECP256K1:
+        result=hecdsa256_sign(&hecdsa256_curve_secp256k1,private_key,hash_buffer,raw_signature);
+        break;
+    case HX509_EC_CURVE_BRAINPOOL_P256R1:
+        result=hecdsa256_sign(&hecdsa256_curve_brainpoolP256r1,private_key,hash_buffer,raw_signature);
+        break;
+    default:
+        break;
+    }
+    (void)algorithm;
+    if(!result)
+    {
+        return false;
+    }
+    size_t der_length=*signature_length;
+    if(!hdsa_signature_to_der(raw_signature,bytes*2,signature,&der_length))
+    {
+        return false;
+    }
+    *signature_length=der_length;
+    return true;
+}
+
+static bool hx509_tbs_sign_eddsa(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,uint8_t *signature,size_t *signature_length)
+{
+    if(algorithm==HX509_SIGNATURE_ALGORITHM_ED25519)
+    {
+        if((key->eddsa_secret_length!=HED25519_EDSIGN_SECRET_KEY_SIZE) || (*signature_length<HED25519_EDSIGN_SIGNATURE_SIZE))
+        {
+            return false;
+        }
+        hed25519_edsign_public_key_t public_key;
+        hed25519_edsign_sec_to_pub(NULL,public_key,key->eddsa_secret);
+        hed25519_edsign_sign(signature,NULL,public_key,key->eddsa_secret,tbs,tbs_length);
+        *signature_length=HED25519_EDSIGN_SIGNATURE_SIZE;
+        return true;
+    }
+    if((key->eddsa_secret_length!=HED448_SECRET_KEY_SIZE) || (*signature_length<HED448_SIGNATURE_SIZE))
+    {
+        return false;
+    }
+    hed448_context_t ctx;
+    hed448_public_key_t public_key;
+    memset(&ctx,0,sizeof(ctx));
+    hed448_sec_to_pub(&ctx,public_key,key->eddsa_secret);
+    hed448_sign(&ctx,signature,public_key,key->eddsa_secret,tbs,tbs_length);
+    *signature_length=HED448_SIGNATURE_SIZE;
+    return true;
+}
+
+static bool hx509_tbs_sign_sm2(const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,uint8_t *signature,size_t *signature_length)
+{
+    if((key->sm2_private_key_length!=HSM2_BYTES) || (*signature_length<HSM2_SIGNATURE_SIZE))
+    {
+        return false;
+    }
+    hsm2_public_key_t public_key;
+    hsm2_signature_t raw_signature;
+    if(!hsm2_public_key_from_private(&hsm2_curve_sm2,public_key,key->sm2_private_key))
+    {
+        return false;
+    }
+    if(!hsm2_sign(&hsm2_curve_sm2,key->sm2_private_key,NULL,0,tbs,tbs_length,raw_signature))
+    {
+        return false;
+    }
+    size_t der_length=*signature_length;
+    if(!hdsa_signature_to_der(raw_signature,HSM2_SIGNATURE_SIZE,signature,&der_length))
+    {
+        return false;
+    }
+    *signature_length=der_length;
+    return true;
+}
+
+static bool hx509_tbs_sign_dsa(hx509_digest_algorithm_t digest,const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,uint8_t *signature,size_t *signature_length)
+{
+    uint8_t hash[64];
+    size_t hash_length=0;
+    if((key->dsa_key==NULL) || !hx509_digest_compute(digest,tbs,tbs_length,hash,&hash_length))
+    {
+        return false;
+    }
+    hdsa_context_t *ctx=(hdsa_context_t *)hmalloc(sizeof(hdsa_context_t));
+    if(ctx==NULL)
+    {
+        return false;
+    }
+    memset(ctx,0,sizeof(hdsa_context_t));
+    uint8_t raw_signature[HDSA_SIGNATURE_SIZE];
+    size_t raw_signature_length=sizeof(raw_signature);
+    bool ok=hdsa_sign(ctx,key->dsa_key,hash,hash_length,raw_signature,&raw_signature_length);
+    hfree(ctx);
+    if(!ok)
+    {
+        return false;
+    }
+    size_t der_length=*signature_length;
+    if(!hdsa_signature_to_der(raw_signature,raw_signature_length,signature,&der_length))
+    {
+        return false;
+    }
+    *signature_length=der_length;
+    return true;
+}
+
+bool hx509_tbs_sign(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,uint8_t *signature,size_t *signature_length)
+{
+    if((tbs==NULL) || (key==NULL) || (signature==NULL) || (signature_length==NULL))
+    {
+        return false;
+    }
+    hx509_digest_algorithm_t digest=hx509_signature_digest_from_algorithm(algorithm);
+    switch(algorithm)
+    {
+    case HX509_SIGNATURE_ALGORITHM_RSA_MD5:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA1:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA224:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA256:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA384:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA512:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA512_224:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA512_256:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA3_224:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA3_256:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA3_384:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA3_512:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SM3:
+        return hx509_tbs_sign_rsa_pkcs1(digest,tbs,tbs_length,key,signature,signature_length);
+    case HX509_SIGNATURE_ALGORITHM_RSA_PSS:
+        return hx509_tbs_sign_rsa_pss(tbs,tbs_length,key,signature,signature_length);
+    case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA1:
+    case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA224:
+    case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA256:
+    case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA384:
+    case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA512:
+    case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA3_224:
+    case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA3_256:
+    case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA3_384:
+    case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA3_512:
+        return hx509_tbs_sign_ecdsa(algorithm,digest,tbs,tbs_length,key,signature,signature_length);
+    case HX509_SIGNATURE_ALGORITHM_ED25519:
+    case HX509_SIGNATURE_ALGORITHM_ED448:
+        return hx509_tbs_sign_eddsa(algorithm,tbs,tbs_length,key,signature,signature_length);
+    case HX509_SIGNATURE_ALGORITHM_SM2_SM3:
+        return hx509_tbs_sign_sm2(tbs,tbs_length,key,signature,signature_length);
+    case HX509_SIGNATURE_ALGORITHM_DSA_SHA1:
+    case HX509_SIGNATURE_ALGORITHM_DSA_SHA224:
+    case HX509_SIGNATURE_ALGORITHM_DSA_SHA256:
+    case HX509_SIGNATURE_ALGORITHM_DSA_SHA384:
+    case HX509_SIGNATURE_ALGORITHM_DSA_SHA512:
+        return hx509_tbs_sign_dsa(digest,tbs,tbs_length,key,signature,signature_length);
+    default:
+        break;
+    }
+    return false;
+}

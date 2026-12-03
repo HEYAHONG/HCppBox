@@ -11,6 +11,12 @@
 - `hsha256sum` 
 - `hsha384sum` 
 - `hsha512sum` 
+- `hsha512_224sum`
+- `hsha512_256sum`
+- `hsha256_192sum`
+- `hmd5sha1sum`
+- `hblake2b512sum`
+- `hblake2s256sum`
 - `hsha3sum224`
 - `hsha3sum256`
 - `hsha3sum384`

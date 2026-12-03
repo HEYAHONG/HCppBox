@@ -20,25 +20,6 @@
 #define HRSA_KEYGEN_MAX_BYTES (4128/8)
 #define HRSA_KEYGEN_MAX_PRIME_BYTES (HRSA_KEYGEN_MAX_BYTES/2)
 
-typedef struct
-{
-    uint8_t n[HRSA_KEYGEN_MAX_BYTES];
-    size_t n_length;
-    uint8_t e[HRSA_KEYGEN_MAX_BYTES];
-    size_t e_length;
-    uint8_t d[HRSA_KEYGEN_MAX_BYTES];
-    size_t d_length;
-    uint8_t p[HRSA_KEYGEN_MAX_BYTES];
-    size_t p_length;
-    uint8_t q[HRSA_KEYGEN_MAX_BYTES];
-    size_t q_length;
-    uint8_t dp[HRSA_KEYGEN_MAX_BYTES];
-    size_t dp_length;
-    uint8_t dq[HRSA_KEYGEN_MAX_BYTES];
-    size_t dq_length;
-    uint8_t qinv[HRSA_KEYGEN_MAX_BYTES];
-    size_t qinv_length;
-} hrsa_crt_bytes_t;
 
 static bool hrsa_keygen_bytes_mod_small(const uint8_t *bytes,size_t bytes_length,uint32_t mod,uint32_t *remainder)
 {
@@ -55,64 +36,122 @@ static bool hrsa_keygen_bytes_mod_small(const uint8_t *bytes,size_t bytes_length
     return true;
 }
 
-static bool hrsa_crt_encipher_internal(const uint8_t *input,size_t input_length,const hrsa_crt_bytes_t *key,uint8_t *output,size_t output_length)
+static bool hrsa_crt_encipher_internal(const uint8_t *input,size_t input_length,const hrsa_crt_key_t *key,uint8_t *output,size_t output_length,huint4128_t *scratch,huint4128_t *state)
 {
-    huint4128_t p;
-    huint4128_t q;
-    huint4128_t dp;
-    huint4128_t dq;
-    huint4128_t qinv;
-    huint4128_t message;
-    huint4128_t message_p;
-    huint4128_t message_q;
-    huint4128_t m1;
-    huint4128_t m2;
-    huint4128_t m2_mod_p;
-    huint4128_t diff;
-    huint4128_t temp;
-    huint4128_t product;
-    huint4128_t remainder;
-    huint4128_t quotient;
-    huint4128_t h;
-    huint4128_t hq;
-    huint4128_t result;
-    huint4128_t div_state1;
-    huint4128_t div_state2;
+#define crt_p (scratch[0])
+#define crt_q (scratch[1])
+#define crt_dp (scratch[2])
+#define crt_dq (scratch[3])
+#define crt_qinv (scratch[4])
+#define crt_message (scratch[5])
+#define crt_message_p (scratch[6])
+#define crt_message_q (scratch[7])
+#define crt_m1 (scratch[8])
+#define crt_m2 (scratch[9])
+#define crt_m2_mod_p (scratch[6])
+#define crt_diff (scratch[10])
+#define crt_temp (scratch[11])
+#define crt_product (scratch[11])
+#define crt_remainder (scratch[12])
+#define crt_quotient (scratch[13])
+#define crt_h (scratch[12])
+#define crt_hq (scratch[10])
+#define crt_result (scratch[8])
+#define crt_div_state1 (scratch[14])
+#define crt_div_state2 (scratch[15])
+
 
     if((input == NULL) || (key == NULL) || (output == NULL) || (output_length > HRSA_KEYGEN_MAX_BYTES))
     {
         return false;
     }
-    huint4128_load_be(&p,key->p,key->p_length);
-    huint4128_load_be(&q,key->q,key->q_length);
-    huint4128_load_be(&dp,key->dp,key->dp_length);
-    huint4128_load_be(&dq,key->dq,key->dq_length);
-    huint4128_load_be(&qinv,key->qinv,key->qinv_length);
-    huint4128_load_be(&message,input,input_length);
+    huint4128_load_be(&crt_p,key->p,key->p_length);
+    huint4128_load_be(&crt_q,key->q,key->q_length);
+    huint4128_load_be(&crt_dp,key->dp,key->dp_length);
+    huint4128_load_be(&crt_dq,key->dq,key->dq_length);
+    huint4128_load_be(&crt_qinv,key->qinv,key->qinv_length);
+    huint4128_load_be(&crt_message,input,input_length);
 
-    huint4128_div(&message_p,&div_state1,&div_state2,&quotient,&message,&p);
-    huint4128_div(&message_q,&div_state1,&div_state2,&quotient,&message,&q);
-    huint4128_power_mod_with_stack(&m1,&message_p,&dp,&p);
-    huint4128_power_mod_with_stack(&m2,&message_q,&dq,&q);
-
-    huint4128_div(&m2_mod_p,&div_state1,&div_state2,&quotient,&m2,&p);
-    if(huint4128_compare(&m1,&m2_mod_p) >= 0)
+    huint4128_div(&crt_message_p,&crt_div_state1,&crt_div_state2,&crt_quotient,&crt_message,&crt_p);
+    huint4128_div(&crt_message_q,&crt_div_state1,&crt_div_state2,&crt_quotient,&crt_message,&crt_q);
+    if(state!=NULL)
     {
-        huint4128_sub(&diff,&m1,&m2_mod_p);
+        huint4128_power_mod(&state[0],&state[1],&state[2],&state[3],&crt_m1,&crt_message_p,&crt_dp,&crt_p);
     }
     else
     {
-        huint4128_sub(&temp,&p,&m2_mod_p);
-        huint4128_add(&diff,&m1,&temp);
+        huint4128_power_mod_with_stack(&crt_m1,&crt_message_p,&crt_dp,&crt_p);
     }
-    huint4128_mul(&div_state1,&product,&diff,&qinv);
-    huint4128_div(&remainder,&div_state1,&div_state2,&quotient,&product,&p);
-    huint4128_copy(&h,&remainder);
-    huint4128_mul(&div_state1,&hq,&h,&q);
-    huint4128_add(&result,&m2,&hq);
-    huint4128_store_be(&result,output,output_length);
+    if(state!=NULL)
+    {
+        huint4128_power_mod(&state[0],&state[1],&state[2],&state[3],&crt_m2,&crt_message_q,&crt_dq,&crt_q);
+    }
+    else
+    {
+        huint4128_power_mod_with_stack(&crt_m2,&crt_message_q,&crt_dq,&crt_q);
+    }
+
+    huint4128_div(&crt_m2_mod_p,&crt_div_state1,&crt_div_state2,&crt_quotient,&crt_m2,&crt_p);
+    if(huint4128_compare(&crt_m1,&crt_m2_mod_p) >= 0)
+    {
+        huint4128_sub(&crt_diff,&crt_m1,&crt_m2_mod_p);
+    }
+    else
+    {
+        huint4128_sub(&crt_temp,&crt_p,&crt_m2_mod_p);
+        huint4128_add(&crt_diff,&crt_m1,&crt_temp);
+    }
+    huint4128_mul(&crt_div_state1,&crt_product,&crt_diff,&crt_qinv);
+    huint4128_div(&crt_remainder,&crt_div_state1,&crt_div_state2,&crt_quotient,&crt_product,&crt_p);
+    huint4128_copy(&crt_h,&crt_remainder);
+    huint4128_mul(&crt_div_state1,&crt_hq,&crt_h,&crt_q);
+    huint4128_add(&crt_result,&crt_m2,&crt_hq);
+    huint4128_store_be(&crt_result,output,output_length);
     return true;
 }
+
+#undef crt_p
+#undef crt_q
+#undef crt_dp
+#undef crt_dq
+#undef crt_qinv
+#undef crt_message
+#undef crt_message_p
+#undef crt_message_q
+#undef crt_m1
+#undef crt_m2
+#undef crt_m2_mod_p
+#undef crt_diff
+#undef crt_temp
+#undef crt_product
+#undef crt_remainder
+#undef crt_quotient
+#undef crt_h
+#undef crt_hq
+#undef crt_result
+#undef crt_div_state1
+#undef crt_div_state2
+#undef crt_p
+#undef crt_q
+#undef crt_dp
+#undef crt_dq
+#undef crt_qinv
+#undef crt_message
+#undef crt_message_p
+#undef crt_message_q
+#undef crt_m1
+#undef crt_m2
+#undef crt_m2_mod_p
+#undef crt_diff
+#undef crt_temp
+#undef crt_product
+#undef crt_remainder
+#undef crt_quotient
+#undef crt_h
+#undef crt_hq
+#undef crt_result
+#undef crt_div_state1
+#undef crt_div_state2
 
 static uint32_t hrsa_keygen_small_inverse(uint32_t value,uint32_t modulus)
 {
@@ -360,21 +399,35 @@ bool hrsa##bits##_keygen(hrsa##bits##_keygen_context_t *ctx,hrsa##bits##_public_
 { \
     return hrsa##bits##_keygen_with_exponent(ctx,public_key,private_key,private_key_crt,65537); \
 } \
-bool hrsa##bits##_encipher_crt(hrsa##bits##_context_t *ctx,hrsa##bits##_cipher_message_t cipher_message,const hrsa##bits##_data_block_t data_block,const hrsa##bits##_private_key_crt_t *key) \
+bool hrsa##bits##_encipher_crt(hrsa_crt_context_t *ctx,hrsa##bits##_cipher_message_t cipher_message,const hrsa##bits##_data_block_t data_block,const hrsa##bits##_private_key_crt_t *key) \
+{ \
+    if((ctx == NULL) || (cipher_message == NULL) || (data_block == NULL) || (key == NULL)) \
+    { \
+        return false; \
+    } \
+    hrsa_crt_key_t *crt=&ctx->key; \
+    memset(crt,0,sizeof(*crt)); \
+    huint##bits##_store_be((huint##bits##_t *)&key->p,crt->p,sizeof(key->p)); \
+    crt->p_length = sizeof(key->p); \
+    huint##bits##_store_be((huint##bits##_t *)&key->q,crt->q,sizeof(key->q)); \
+    crt->q_length = sizeof(key->q); \
+    huint##bits##_store_be((huint##bits##_t *)&key->dp,crt->dp,sizeof(key->dp)); \
+    crt->dp_length = sizeof(key->dp); \
+    huint##bits##_store_be((huint##bits##_t *)&key->dq,crt->dq,sizeof(key->dq)); \
+    crt->dq_length = sizeof(key->dq); \
+    huint##bits##_store_be((huint##bits##_t *)&key->qinv,crt->qinv,sizeof(key->qinv)); \
+    crt->qinv_length = sizeof(key->qinv); \
+    return hrsa_crt_encipher_internal(data_block,sizeof(hrsa##bits##_data_block_t),crt,cipher_message,sizeof(hrsa##bits##_cipher_message_t),ctx->scratch,ctx->state); \
+} \
+bool hrsa##bits##_encipher_crt_legacy(hrsa##bits##_context_t *ctx,hrsa##bits##_cipher_message_t cipher_message,const hrsa##bits##_data_block_t data_block,const hrsa##bits##_private_key_crt_t *key) \
 { \
     (void)ctx; \
     if((cipher_message == NULL) || (data_block == NULL) || (key == NULL)) \
     { \
         return false; \
     } \
-    hrsa_crt_bytes_t crt; \
+    hrsa_crt_key_t crt; \
     memset(&crt,0,sizeof(crt)); \
-    huint##bits##_store_be((huint##bits##_t *)&key->n,crt.n,sizeof(key->n)); \
-    crt.n_length = sizeof(key->n); \
-    huint##bits##_store_be((huint##bits##_t *)&key->e,crt.e,sizeof(key->e)); \
-    crt.e_length = sizeof(key->e); \
-    huint##bits##_store_be((huint##bits##_t *)&key->d,crt.d,sizeof(key->d)); \
-    crt.d_length = sizeof(key->d); \
     huint##bits##_store_be((huint##bits##_t *)&key->p,crt.p,sizeof(key->p)); \
     crt.p_length = sizeof(key->p); \
     huint##bits##_store_be((huint##bits##_t *)&key->q,crt.q,sizeof(key->q)); \
@@ -385,7 +438,8 @@ bool hrsa##bits##_encipher_crt(hrsa##bits##_context_t *ctx,hrsa##bits##_cipher_m
     crt.dq_length = sizeof(key->dq); \
     huint##bits##_store_be((huint##bits##_t *)&key->qinv,crt.qinv,sizeof(key->qinv)); \
     crt.qinv_length = sizeof(key->qinv); \
-    return hrsa_crt_encipher_internal(data_block,sizeof(hrsa##bits##_data_block_t),&crt,cipher_message,sizeof(hrsa##bits##_cipher_message_t)); \
+    huint4128_t scratch[16]; \
+    return hrsa_crt_encipher_internal(data_block,sizeof(hrsa##bits##_data_block_t),&crt,cipher_message,sizeof(hrsa##bits##_cipher_message_t),scratch,NULL); \
 }
 
 HRSA_KEYGEN_IMPLEMENT(1024,1056)

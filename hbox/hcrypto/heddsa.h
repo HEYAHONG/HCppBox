@@ -11,5 +11,6 @@
 
 
 #include "heddsa/hed25519.h"
+#include "heddsa/hed448.h"
 
 #endif // __HEDDSA_H__

@@ -22,6 +22,53 @@ extern "C"
 #define HRSA_KEYGEN_CONTEXT_TEMP_COUNT 16
 #endif // HRSA_KEYGEN_CONTEXT_TEMP_COUNT
 
+/*
+ * RSA CRT运算上下文,缓存CRT运算所需的临时大数。
+ */
+#define HRSA_CRT_MAX_BYTES          (4128/8)
+
+typedef struct
+{
+    uint8_t n[HRSA_CRT_MAX_BYTES];
+    size_t n_length;
+    uint8_t e[HRSA_CRT_MAX_BYTES];
+    size_t e_length;
+    uint8_t d[HRSA_CRT_MAX_BYTES];
+    size_t d_length;
+    uint8_t p[HRSA_CRT_MAX_BYTES];
+    size_t p_length;
+    uint8_t q[HRSA_CRT_MAX_BYTES];
+    size_t q_length;
+    uint8_t dp[HRSA_CRT_MAX_BYTES];
+    size_t dp_length;
+    uint8_t dq[HRSA_CRT_MAX_BYTES];
+    size_t dq_length;
+    uint8_t qinv[HRSA_CRT_MAX_BYTES];
+    size_t qinv_length;
+}   hrsa_crt_bytes_t;
+
+typedef struct
+{
+    uint8_t p[HRSA_CRT_MAX_BYTES];
+    size_t p_length;
+    uint8_t q[HRSA_CRT_MAX_BYTES];
+    size_t q_length;
+    uint8_t dp[HRSA_CRT_MAX_BYTES];
+    size_t dp_length;
+    uint8_t dq[HRSA_CRT_MAX_BYTES];
+    size_t dq_length;
+    uint8_t qinv[HRSA_CRT_MAX_BYTES];
+    size_t qinv_length;
+}   hrsa_crt_key_t;
+
+typedef struct hrsa_crt_context hrsa_crt_context_t;
+struct hrsa_crt_context
+{
+    hrsa_crt_key_t key;
+    huint4128_t state[4];
+    huint4128_t scratch[16];
+};
+
 typedef struct hrsa1024_keygen_context hrsa1024_keygen_context_t;
 struct hrsa1024_keygen_context
 {

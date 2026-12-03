@@ -11,5 +11,6 @@
 
 #include "hasn1/hasn1_ber.h"
 #include "hasn1/hasn1_file_pem.h"
+#include "hasn1/hasn1_x509.h"
 
 #endif // __HASN1_H__

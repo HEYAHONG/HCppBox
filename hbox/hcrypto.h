@@ -20,7 +20,9 @@
 #include "hcrypto/hlrc.h"
 #include "hcrypto/hcrc.h"
 #include "hcrypto/hmd5.h"
+#include "hcrypto/hmd5sha1.h"
 #include "hcrypto/hsha.h"
+#include "hcrypto/hblake2.h"
 #include "hcrypto/hripemd160.h"
 #include "hcrypto/hsm3.h"
 #include "hcrypto/hmd4.h"
@@ -28,9 +30,11 @@
 #include "hcrypto/hhmac.h"
 #include "hcrypto/hpoly1305.h"
 #include "hcrypto/hecdsa.h"
+#include "hcrypto/hdsa.h"
 #include "hcrypto/hsm2.h"
 #include "hcrypto/heddsa.h"
 #include "hcrypto/hrsa.h"
+#include "hcrypto/hx509.h"
 #include "hcrypto/hrng.h"
 
 #endif // __HCRYPTO_H__

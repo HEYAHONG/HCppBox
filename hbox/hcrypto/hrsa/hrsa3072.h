@@ -10,6 +10,7 @@
 #define __HRSA3072_H__
 #include "stdint.h"
 #include "../hbignum.h"
+#include "hrsa_keygen.h"
 
 #ifdef __cplusplus
 extern "C"
@@ -101,7 +102,8 @@ bool hrsa3072_private_key_crt_is_ok(const hrsa3072_private_key_crt_t *key);
 bool hrsa3072_keygen(hrsa3072_keygen_context_t *ctx,hrsa3072_public_key_t *public_key,hrsa3072_private_key_t *private_key,hrsa3072_private_key_crt_t *private_key_crt);
 bool hrsa3072_keygen_with_exponent(hrsa3072_keygen_context_t *ctx,hrsa3072_public_key_t *public_key,hrsa3072_private_key_t *private_key,hrsa3072_private_key_crt_t *private_key_crt,uint32_t exponent);
 
-bool hrsa3072_encipher_crt(hrsa3072_context_t *ctx,hrsa3072_cipher_message_t cipher_message,const hrsa3072_data_block_t data_block,const hrsa3072_private_key_crt_t *key);
+bool hrsa3072_encipher_crt(hrsa_crt_context_t *ctx,hrsa3072_cipher_message_t cipher_message,const hrsa3072_data_block_t data_block,const hrsa3072_private_key_crt_t *key);
+bool hrsa3072_encipher_crt_legacy(hrsa3072_context_t *ctx,hrsa3072_cipher_message_t cipher_message,const hrsa3072_data_block_t data_block,const hrsa3072_private_key_crt_t *key);
 
 #ifdef __cplusplus
 }

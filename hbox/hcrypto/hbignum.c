@@ -33,6 +33,10 @@
 #define HUINT544  1
 #endif // HUINT544
 
+#ifndef HUINT896
+#define HUINT896  1
+#endif // HUINT896
+
 #ifndef HUINT1024
 #define HUINT1024  1
 #endif // HUINT1024

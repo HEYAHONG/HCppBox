@@ -989,6 +989,36 @@ exit:
 
 }
 
+int hsha2_sha256_192_starts(hsha2_sha256_192_context_t *ctx)
+{
+    return hsha2_sha256_starts(ctx);
+}
+
+int hsha2_sha256_192_update(hsha2_sha256_192_context_t *ctx,const uint8_t *input,size_t ilen)
+{
+    return hsha2_sha256_update(ctx,input,ilen);
+}
+
+int hsha2_sha256_192_finish(hsha2_sha256_192_context_t *ctx,hsha2_sha256_192_t output)
+{
+    hsha2_sha256_t full;
+    int ret=hsha2_sha256_finish(ctx,full);
+    if(ret==0)
+    {
+        memcpy(output,full,sizeof(hsha2_sha256_192_t));
+    }
+    return ret;
+}
+
+int hsha2_sha256_192(const uint8_t *input,size_t ilen,hsha2_sha256_192_t output)
+{
+    hsha2_sha256_192_context_t ctx;
+    int ret=hsha2_sha256_192_starts(&ctx);
+    if(ret==0) ret=hsha2_sha256_192_update(&ctx,input,ilen);
+    if(ret==0) ret=hsha2_sha256_192_finish(&ctx,output);
+    return ret;
+}
+
 int hsha2_sha384_starts(hsha2_sha384_context_t *ctx)
 {
     if(ctx==NULL)
@@ -1678,6 +1708,91 @@ exit:
 
 }
 
+int hsha2_sha512_224_starts(hsha2_sha512_224_context_t *ctx)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    memset(ctx,0,sizeof(*ctx));
+    ctx->A = 0x8C3D37C819544DA2ull;
+    ctx->B = 0x73E1996689DCD4D6ull;
+    ctx->C = 0x1DFAB7AE32FF9C82ull;
+    ctx->D = 0x679DD514582F9FCFull;
+    ctx->E = 0x0F6D2B697BD44DA8ull;
+    ctx->F = 0x77E36F7304C48942ull;
+    ctx->G = 0x3F9D85A86A1D36C8ull;
+    ctx->H = 0x1112E6AD91D692A1ull;
+    return 0;
+}
+
+int hsha2_sha512_224_update(hsha2_sha512_224_context_t *ctx,const uint8_t *input,size_t ilen)
+{
+    return hsha2_sha512_update(ctx,input,ilen);
+}
+
+int hsha2_sha512_224_finish(hsha2_sha512_224_context_t *ctx,hsha2_sha512_224_t output)
+{
+    hsha2_sha512_t full;
+    int ret=hsha2_sha512_finish(ctx,full);
+    if(ret==0)
+    {
+        memcpy(output,full,sizeof(hsha2_sha512_224_t));
+    }
+    return ret;
+}
+
+int hsha2_sha512_224(const uint8_t *input,size_t ilen,hsha2_sha512_224_t output)
+{
+    hsha2_sha512_224_context_t ctx;
+    int ret=hsha2_sha512_224_starts(&ctx);
+    if(ret==0) ret=hsha2_sha512_224_update(&ctx,input,ilen);
+    if(ret==0) ret=hsha2_sha512_224_finish(&ctx,output);
+    return ret;
+}
+
+int hsha2_sha512_256_starts(hsha2_sha512_256_context_t *ctx)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    memset(ctx,0,sizeof(*ctx));
+    ctx->A = 0x22312194FC2BF72Cull;
+    ctx->B = 0x9F555FA3C84C64C2ull;
+    ctx->C = 0x2393B86B6F53B151ull;
+    ctx->D = 0x963877195940EABDull;
+    ctx->E = 0x96283EE2A88EFFE3ull;
+    ctx->F = 0xBE5E1E2553863992ull;
+    ctx->G = 0x2B0199FC2C85B8AAull;
+    ctx->H = 0x0EB72DDC81C52CA2ull;
+    return 0;
+}
+
+int hsha2_sha512_256_update(hsha2_sha512_256_context_t *ctx,const uint8_t *input,size_t ilen)
+{
+    return hsha2_sha512_update(ctx,input,ilen);
+}
+
+int hsha2_sha512_256_finish(hsha2_sha512_256_context_t *ctx,hsha2_sha512_256_t output)
+{
+    hsha2_sha512_t full;
+    int ret=hsha2_sha512_finish(ctx,full);
+    if(ret==0)
+    {
+        memcpy(output,full,sizeof(hsha2_sha512_256_t));
+    }
+    return ret;
+}
+
+int hsha2_sha512_256(const uint8_t *input,size_t ilen,hsha2_sha512_256_t output)
+{
+    hsha2_sha512_256_context_t ctx;
+    int ret=hsha2_sha512_256_starts(&ctx);
+    if(ret==0) ret=hsha2_sha512_256_update(&ctx,input,ilen);
+    if(ret==0) ret=hsha2_sha512_256_finish(&ctx,output);
+    return ret;
+}
 
 
 #ifdef H

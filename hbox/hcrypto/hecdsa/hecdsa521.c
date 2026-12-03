@@ -35,6 +35,10 @@ static int hecdsa521_get_random_number(uint64_t * vli)
     {
         return 0;
     }
+    /*
+     * secp521r1的阶为521位,66字节随机数需要清除高位,避免大部分随机数大于阶。
+     */
+    bytes[0]&=0x01;
     memset(vli,0,sizeof(uint64_t)*HECDSA521_NUM_DIGITS);
     for(size_t i=0; i < HECDSA521_BYTES; i++)
     {

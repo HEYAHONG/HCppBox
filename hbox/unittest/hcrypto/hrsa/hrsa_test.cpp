@@ -128,13 +128,16 @@ static bool hrsa_test_crt(void)
         hrsa2048_data_block_t data_block= {0};
         hpkcs1_padding(data_block,sizeof(data_block),message,sizeof(message),HPKCS1_BT_TYPE_2);
         hrsa2048_context_t context;
+        hrsa_crt_context_t crt_context;
         hrsa2048_cipher_message_t cipher= {0};
         hrsa2048_cipher_message_t cipher_crt= {0};
+        hrsa2048_cipher_message_t cipher_crt_legacy= {0};
         bool normal_ok=hrsa2048_encipher(&context,cipher,data_block,&private_key);
-        bool crt_op_ok=hrsa2048_encipher_crt(&context,cipher_crt,data_block,&private_key_crt);
+        bool crt_op_ok=hrsa2048_encipher_crt(&crt_context,cipher_crt,data_block,&private_key_crt);
+        bool crt_legacy_ok=hrsa2048_encipher_crt_legacy(&context,cipher_crt_legacy,data_block,&private_key_crt);
         hrsa2048_data_block_t decrypted= {0};
         bool verify_ok=hrsa2048_decipher(&context,decrypted,cipher_crt,&public_key);
-        same=normal_ok && crt_op_ok && verify_ok && (memcmp(cipher,cipher_crt,sizeof(cipher))==0) && (memcmp(data_block,decrypted,sizeof(data_block))==0);
+        same=normal_ok && crt_op_ok && crt_legacy_ok && verify_ok && (memcmp(cipher,cipher_crt,sizeof(cipher))==0) && (memcmp(cipher,cipher_crt_legacy,sizeof(cipher))==0) && (memcmp(data_block,decrypted,sizeof(data_block))==0);
     }
     printf("hcrypto rsa crt test: %s\r\n",same?"ok":"failed");
     return same;
@@ -163,13 +166,16 @@ static bool hrsa_test_keygen(void)
         hrsa1024_data_block_t data_block= {0};
         hpkcs1_padding(data_block,sizeof(data_block),message,sizeof(message),HPKCS1_BT_TYPE_2);
         hrsa1024_context_t context;
+        hrsa_crt_context_t crt_context;
         hrsa1024_cipher_message_t cipher= {0};
         hrsa1024_cipher_message_t cipher_crt= {0};
+        hrsa1024_cipher_message_t cipher_crt_legacy= {0};
         bool normal_ok=hrsa1024_encipher(&context,cipher,data_block,&private_key);
-        bool crt_op_ok=hrsa1024_encipher_crt(&context,cipher_crt,data_block,&private_key_crt);
+        bool crt_op_ok=hrsa1024_encipher_crt(&crt_context,cipher_crt,data_block,&private_key_crt);
+        bool crt_legacy_ok=hrsa1024_encipher_crt_legacy(&context,cipher_crt_legacy,data_block,&private_key_crt);
         hrsa1024_data_block_t decrypted= {0};
         bool verify_ok=hrsa1024_decipher(&context,decrypted,cipher_crt,&public_key);
-        same=normal_ok && crt_op_ok && verify_ok && (memcmp(cipher,cipher_crt,sizeof(cipher))==0) && (memcmp(data_block,decrypted,sizeof(data_block))==0);
+        same=normal_ok && crt_op_ok && crt_legacy_ok && verify_ok && (memcmp(cipher,cipher_crt,sizeof(cipher))==0) && (memcmp(cipher,cipher_crt_legacy,sizeof(cipher))==0) && (memcmp(data_block,decrypted,sizeof(data_block))==0);
     }
     printf("hcrypto rsa keygen test: %s\r\n",same?"ok":"failed");
     return same;

@@ -9,3 +9,4 @@
 #include "heddsa.h"
 
 #include "heddsa/hed25519.c"
+#include "heddsa/hed448.c"
