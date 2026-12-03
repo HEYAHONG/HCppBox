@@ -33,8 +33,6 @@
 - [hasn1.c](hasn1.c)
 - [hasn1.h](hasn1.h)
 - [hasn1](hasn1)
-- [hasn1_file_pem.h](hasn1/hasn1_file_pem.h)
-- [hasn1_file_pem.c](hasn1/hasn1_file_pem.c)
 
 # 数据校验
 
