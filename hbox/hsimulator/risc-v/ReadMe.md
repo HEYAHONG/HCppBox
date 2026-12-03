@@ -11,7 +11,7 @@
 - 密码学扩展: Zkne/Zknd(AES)、Zknh(SHA2)、Zksed(SM4)、Zksh(SM3)
 - 特权指令(MRET/SRET/URET/WFI/ECALL/EBREAK/SFENCE.VMA)与U/S/M特权等级切换
 - Sv32 MMU(RV32: 4KB页、4MB超级页、U/SUM/MXR权限、A/D位硬件更新、页错误)
-- Sv39 MMU(RV64: 4KB页、2MB页、1GB超级页、U/SUM/MXR权限、A/D位硬件更新、页错误)
+- Sv39/Sv48/Sv57/Sv64 MMU(RV64: 3/4/5/6级页表、4KB页、超级页、U/SUM/MXR权限、A/D位硬件更新、页错误)
 - 若页表IO操作未实现，则自动按无MMU方式运行
 - 支持与[riscv-isa-sim(spike)](https://github.com/riscv-software-src/riscv-isa-sim.git)进行对比测试
 

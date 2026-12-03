@@ -1120,6 +1120,11 @@ hs_risc_v_core_rv64_t *hs_risc_v_machine_rv64_core(hs_risc_v_machine_rv64_t *mac
     return hs_risc_v_machine_rv64_core_get(machine);
 }
 
+void hs_risc_v_machine_rv64_mmu_type_set(hs_risc_v_machine_rv64_t *machine,hs_risc_v_core_rv64_mmu_type_t type)
+{
+    hs_risc_v_core_rv64_mmu_type_set(hs_risc_v_machine_rv64_core_get(machine),type);
+}
+
 /*
  * 清理内部宏定义，便于与其它机器模型在同一编译单元中包含
  */

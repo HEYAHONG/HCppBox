@@ -263,6 +263,14 @@ int hs_risc_v_machine_rv64_step(hs_risc_v_machine_rv64_t *machine,uint32_t elaps
  */
 hs_risc_v_core_rv64_t *hs_risc_v_machine_rv64_core(hs_risc_v_machine_rv64_t *machine);
 
+/** \brief 设置MMU类型(初始化时使用)
+ *
+ * \param machine hs_risc_v_machine_rv64_t* 虚拟CPU模型指针
+ * \param type MMU类型
+ *
+ */
+void hs_risc_v_machine_rv64_mmu_type_set(hs_risc_v_machine_rv64_t *machine,hs_risc_v_core_rv64_mmu_type_t type);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

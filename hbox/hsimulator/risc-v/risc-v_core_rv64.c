@@ -19,6 +19,7 @@ struct hs_risc_v_core_rv64
     hs_risc_v_core_rv64_io_t    io;
     void*                       usr;
     uint32_t                    instruction_sets;       /**< 支持的扩展指令集 */
+    uint32_t                    mmu_type;               /**< MMU类型(见hs_risc_v_core_rv64_mmu_type_t) */
     uint64_t                    exception_pending;      /**< 等待执行的异常（狭义的异常） */
     uint64_t                    interrupt_pending;      /**< 等待执行的中断 */
     uint64_t                    exception_value;        /**< 异常附带的值（如非法指令、出错地址） */
@@ -68,6 +69,7 @@ hs_risc_v_core_rv64_t *hs_risc_v_core_rv64_init(void *mem,hs_risc_v_core_rv64_io
     hs_risc_v_core_rv64_t *ret=(hs_risc_v_core_rv64_t *)mem;
     ret->io=io;
     ret->usr=usr;
+    ret->mmu_type=HS_RISC_V_CORE_RV64_MMU_TYPE_SV39;
     hs_risc_v_core_rv64_reset(ret);
     return ret;
 }
@@ -499,6 +501,65 @@ static inline bool hs_risc_v_core_rv64_mmu_page_fault(hs_risc_v_core_rv64_t *cor
  *
  * 注意:若页表所在内存的IO操作未实现，则按无MMU方式处理，物理地址等于虚拟地址。
  */
+static inline uint64_t hs_risc_v_core_rv64_mmu_vpn(uint64_t va,int level)
+{
+    if(level==5)
+    {
+        return (va>>57)&0x7F;
+    }
+    return (va>>(12+9*level))&0x1FF;
+}
+
+static inline bool hs_risc_v_core_rv64_mmu_va_valid(uint64_t va,uint64_t mode)
+{
+    uint32_t va_bits=0;
+    switch(mode)
+    {
+    case HS_RISC_V_CORE_RV64_MMU_TYPE_SV39:
+    {
+        va_bits=39;
+    }
+    break;
+    case HS_RISC_V_CORE_RV64_MMU_TYPE_SV48:
+    {
+        va_bits=48;
+    }
+    break;
+    case HS_RISC_V_CORE_RV64_MMU_TYPE_SV57:
+    {
+        va_bits=57;
+    }
+    break;
+    case HS_RISC_V_CORE_RV64_MMU_TYPE_SV64:
+    {
+        /*
+         * Sv64使用全部64位虚拟地址，无需符号扩展检查
+         */
+        return true;
+    }
+    default:
+    {
+        return true;
+    }
+    }
+    uint64_t high=va>>va_bits;
+    uint64_t sign=(va>>(va_bits-1))&1;
+    uint64_t expected=(sign!=0)?(~0ULL<<va_bits):0;
+    return high==expected;
+}
+
+/** \brief Sv39/Sv48/Sv57/Sv64地址翻译
+ *
+ * \param core 内核指针
+ * \param va uint64_t 虚拟地址
+ * \param access uint64_t 访问类型(HS_RISC_V_CORE_RV64_MEM_ACCESS_*)
+ * \param pa uint64_t* 物理地址输出
+ * \return bool 是否成功(失败时已产生页错误)
+ *
+ * 注意:MMU类型由hs_risc_v_core_rv64_mmu_type_set()在初始化时设置。
+ *      仅当satp.MODE与所设置的MMU类型一致时进行翻译，否则按无MMU方式处理。
+ *      若页表所在内存的IO操作未实现，则按无MMU方式处理，物理地址等于虚拟地址。
+ */
 static inline bool hs_risc_v_core_rv64_mmu_translate(hs_risc_v_core_rv64_t *core,uint64_t va,uint64_t access,uint64_t *pa)
 {
     if(pa==NULL)
@@ -510,13 +571,63 @@ static inline bool hs_risc_v_core_rv64_mmu_translate(hs_risc_v_core_rv64_t *core
     {
         return true;
     }
+
     uint64_t satp=hs_risc_v_core_rv64_csr_read(core,CSR_SATP);
-    if((satp>>60)!=8)
+    uint64_t mode=(satp>>60)&0xF;
+    if(mode==0)
     {
         /*
-         * Bare模式,或者用户未实现satp CSR(默认值为0),按无MMU处理
+         * Bare模式
          */
         return true;
+    }
+    if(core->mmu_type==HS_RISC_V_CORE_RV64_MMU_TYPE_NONE)
+    {
+        /*
+         * 未启用MMU
+         */
+        return true;
+    }
+    if(mode!=core->mmu_type)
+    {
+        /*
+         * 未启用的MMU模式，按Bare处理
+         */
+        return true;
+    }
+
+    int levels=0;
+    switch(mode)
+    {
+    case HS_RISC_V_CORE_RV64_MMU_TYPE_SV39:
+    {
+        levels=3;
+    }
+    break;
+    case HS_RISC_V_CORE_RV64_MMU_TYPE_SV48:
+    {
+        levels=4;
+    }
+    break;
+    case HS_RISC_V_CORE_RV64_MMU_TYPE_SV57:
+    {
+        levels=5;
+    }
+    break;
+    case HS_RISC_V_CORE_RV64_MMU_TYPE_SV64:
+    {
+        levels=6;
+    }
+    break;
+    default:
+    {
+        return true;
+    }
+    }
+
+    if(!hs_risc_v_core_rv64_mmu_va_valid(va,mode))
+    {
+        return hs_risc_v_core_rv64_mmu_page_fault(core,access,va);
     }
 
     uint64_t mstatus=hs_risc_v_core_rv64_csr_read(core,CSR_MSTATUS);
@@ -536,15 +647,12 @@ static inline bool hs_risc_v_core_rv64_mmu_translate(hs_risc_v_core_rv64_t *core
         return true;
     }
 
-    uint64_t vpn2=(va>>30)&0x1FF;
-    uint64_t vpn1=(va>>21)&0x1FF;
-    uint64_t vpn0=(va>>12)&0x1FF;
     uint64_t offset=va&0xFFF;
     uint64_t table=(satp&0xFFFFFFFFFFFULL)<<12;
 
-    for(int level=2; level>=0; level--)
+    for(int level=levels-1; level>=0; level--)
     {
-        uint64_t vpn=(level==2)?vpn2:((level==1)?vpn1:vpn0);
+        uint64_t vpn=hs_risc_v_core_rv64_mmu_vpn(va,level);
         uint64_t pte_addr=table+vpn*8;
         hs_risc_v_common_memory_doubleword_t pte;
         pte.value=0;
@@ -622,27 +730,23 @@ static inline bool hs_risc_v_core_rv64_mmu_translate(hs_risc_v_core_rv64_t *core
             }
 
             uint64_t ppn=(pte.value>>10)&0xFFFFFFFFFFFULL;
-            if(level==2)
+            if(level>0)
             {
                 /*
-                 * 1GB超级页,PPN[1:0]必须为0
+                 * 超级页:PPN低位必须为0，并用低层VPN填充
                  */
-                if((ppn&((1ULL<<18)-1))!=0)
+                uint64_t vpn_bits=9ULL*(uint64_t)level;
+                uint64_t vpn_mask=(vpn_bits>=64)?(~0ULL):((1ULL<<vpn_bits)-1);
+                if((ppn&vpn_mask)!=0)
                 {
                     return hs_risc_v_core_rv64_mmu_page_fault(core,access,va);
                 }
-                ppn=(ppn&(~((1ULL<<18)-1)))|(vpn1<<9)|vpn0;
-            }
-            else if(level==1)
-            {
-                /*
-                 * 2MB超级页,PPN[0]必须为0
-                 */
-                if((ppn&0x1FF)!=0)
+                uint64_t lower=0;
+                for(int i=0; i<level; i++)
                 {
-                    return hs_risc_v_core_rv64_mmu_page_fault(core,access,va);
+                    lower|=hs_risc_v_core_rv64_mmu_vpn(va,i)<<(9*i);
                 }
-                ppn=(ppn&(~0x1FFULL))|vpn0;
+                ppn=(ppn&(~vpn_mask))|lower;
             }
 
             /*
@@ -4638,9 +4742,14 @@ void hs_risc_v_core_rv64_reset(hs_risc_v_core_rv64_t * core)
         {
             hs_risc_v_core_rv64_io_t    io=core->io;
             void* usr=core->usr;
+            uint32_t mmu_type=core->mmu_type;
             memset(core,0,sizeof(hs_risc_v_core_rv64_t));
             core->usr=usr;
             core->io=io;
+            /*
+             * MMU类型是初始化配置，不因复位而改变
+             */
+            core->mmu_type=mmu_type;
         }
         {
             //初始化指令集支持
@@ -4736,6 +4845,43 @@ uint32_t hs_risc_v_core_rv64_sets_disable_set(hs_risc_v_core_rv64_t *core,hs_ris
     core->instruction_sets=hs_risc_v_common_instruction_set_sets_clear_set(core->instruction_sets,ins_set);
 
     return core->instruction_sets;
+}
+
+void hs_risc_v_core_rv64_mmu_type_set(hs_risc_v_core_rv64_t *core,hs_risc_v_core_rv64_mmu_type_t type)
+{
+    if(core==NULL)
+    {
+        return;
+    }
+    switch(type)
+    {
+    case HS_RISC_V_CORE_RV64_MMU_TYPE_NONE:
+    case HS_RISC_V_CORE_RV64_MMU_TYPE_SV39:
+    case HS_RISC_V_CORE_RV64_MMU_TYPE_SV48:
+    case HS_RISC_V_CORE_RV64_MMU_TYPE_SV57:
+    case HS_RISC_V_CORE_RV64_MMU_TYPE_SV64:
+    {
+        core->mmu_type=(uint32_t)type;
+    }
+    break;
+    default:
+    {
+        /*
+         * 非法类型，恢复默认Sv39
+         */
+        core->mmu_type=HS_RISC_V_CORE_RV64_MMU_TYPE_SV39;
+    }
+    break;
+    }
+}
+
+hs_risc_v_core_rv64_mmu_type_t hs_risc_v_core_rv64_mmu_type_get(hs_risc_v_core_rv64_t *core)
+{
+    if(core==NULL)
+    {
+        return HS_RISC_V_CORE_RV64_MMU_TYPE_NONE;
+    }
+    return (hs_risc_v_core_rv64_mmu_type_t)core->mmu_type;
 }
 
 bool hs_risc_v_core_rv64_exception_raise(hs_risc_v_core_rv64_t *core,int cause,bool interrupt)

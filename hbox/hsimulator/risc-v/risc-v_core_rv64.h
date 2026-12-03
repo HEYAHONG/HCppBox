@@ -27,12 +27,26 @@ size_t hs_risc_v_core_rv64_size(void);
 
 /** \brief hs_risc_v_core_rv64_t结构体大小,一般用于静态分配，注意:可能大于hs_risc_v_core_rv64_size()返回的值。
  *
+ * 注意: 结构体字段变化时需同步调整此宏。
  *
  */
-#define HS_RISC_V_CORE_RV64_SIZE()  (sizeof(uintptr_t)*2+sizeof(uint64_t)*8+sizeof(uint32_t)*4)
+#define HS_RISC_V_CORE_RV64_SIZE()  (sizeof(uintptr_t)*2+sizeof(uint64_t)*8+sizeof(uint32_t)*5)
+
+/** \brief RV64 MMU类型
+ *
+ * 取值与satp.MODE一致。
+ */
+typedef enum
+{
+    HS_RISC_V_CORE_RV64_MMU_TYPE_NONE = 0,   /**< 无MMU(Bare) */
+    HS_RISC_V_CORE_RV64_MMU_TYPE_SV39 = 8,   /**< Sv39 */
+    HS_RISC_V_CORE_RV64_MMU_TYPE_SV48 = 9,   /**< Sv48 */
+    HS_RISC_V_CORE_RV64_MMU_TYPE_SV57 = 10,  /**< Sv57 */
+    HS_RISC_V_CORE_RV64_MMU_TYPE_SV64 = 11,  /**< Sv64 */
+} hs_risc_v_core_rv64_mmu_type_t;
 
 /*
- * 注意:Sv39页表的读取与A/D位更新通过HS_RISC_V_CORE_RV64_IO_MEMORY_READ/WRITE完成。
+ * 注意:Sv39/Sv48/Sv57/Sv64页表的读取与A/D位更新通过HS_RISC_V_CORE_RV64_IO_MEMORY_READ/WRITE完成。
  * 若页表内存的IO操作未实现(返回false),内核将按无MMU方式运行。
  */
 typedef enum
@@ -149,6 +163,24 @@ uint32_t hs_risc_v_core_rv64_sets_get(hs_risc_v_core_rv64_t *core);
  */
 uint32_t hs_risc_v_core_rv64_sets_disable_set(hs_risc_v_core_rv64_t *core,hs_risc_v_common_instruction_set_t ins_set);
 
+/** \brief 设置MMU类型(初始化时使用)
+ *
+ * 注意:此设置不因复位而改变。satp.MODE为0时始终为Bare模式；
+ *      satp.MODE等于所设置的类型时按该类型翻译；其它模式按Bare模式处理。
+ *
+ * \param core RISC-V RV64内核指针
+ * \param type MMU类型
+ *
+ */
+void hs_risc_v_core_rv64_mmu_type_set(hs_risc_v_core_rv64_t *core,hs_risc_v_core_rv64_mmu_type_t type);
+
+/** \brief 获取MMU类型
+ *
+ * \param core RISC-V RV64内核指针
+ * \return hs_risc_v_core_rv64_mmu_type_t MMU类型
+ *
+ */
+hs_risc_v_core_rv64_mmu_type_t hs_risc_v_core_rv64_mmu_type_get(hs_risc_v_core_rv64_t *core);
 
 /** \brief  RISC-V RV64 异常提升
  *
