@@ -12,5 +12,6 @@
 #include "fieldbus/hmodbus.h"
 #include "fieldbus/hdlt645.h"
 #include "tcpip/htcpip.h"
+#include "tls/htls.h"
 
 #endif // __HNET_H__

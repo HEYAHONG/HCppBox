@@ -93,6 +93,10 @@ size_t hpss_key_bits(const hpss_key_t *key);
  */
 bool hpss_emsa_pss_encode(hpss_context_t *ctx,hpss_hash_algorithm_t hash,const uint8_t *mhash,size_t mhash_length,size_t em_bits,const uint8_t *salt,size_t salt_length,uint8_t *em,size_t em_length);
 
+/** \brief EMSA-PSS编码(可指定MGF1摘要)
+ */
+bool hpss_emsa_pss_encode_ex(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *mhash,size_t mhash_length,size_t em_bits,const uint8_t *salt,size_t salt_length,uint8_t *em,size_t em_length);
+
 /** \brief EMSA-PSS验证
  *
  * \param ctx hpss_context_t* 上下文
@@ -106,6 +110,10 @@ bool hpss_emsa_pss_encode(hpss_context_t *ctx,hpss_hash_algorithm_t hash,const u
  *
  */
 bool hpss_emsa_pss_verify(hpss_context_t *ctx,hpss_hash_algorithm_t hash,const uint8_t *mhash,size_t mhash_length,size_t em_bits,const uint8_t *em,size_t em_length);
+
+/** \brief EMSA-PSS验证(可指定MGF1摘要)
+ */
+bool hpss_emsa_pss_verify_ex(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *mhash,size_t mhash_length,size_t em_bits,const uint8_t *em,size_t em_length);
 
 /** \brief RSA-PSS签名(随机盐)
  *
@@ -137,6 +145,10 @@ bool hpss_sign(hpss_context_t *ctx,hpss_hash_algorithm_t hash,const uint8_t *mes
  */
 bool hpss_sign_with_salt(hpss_context_t *ctx,hpss_hash_algorithm_t hash,const uint8_t *message,size_t message_length,const hpss_key_t *key,const uint8_t *salt,size_t salt_length,uint8_t *signature,size_t *signature_length);
 
+/** \brief RSA-PSS签名(指定盐与MGF1摘要)
+ */
+bool hpss_sign_with_salt_ex(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_key_t *key,const uint8_t *salt,size_t salt_length,uint8_t *signature,size_t *signature_length);
+
 /** \brief RSA-PSS验签
  *
  * \param ctx hpss_context_t* 上下文
@@ -150,6 +162,10 @@ bool hpss_sign_with_salt(hpss_context_t *ctx,hpss_hash_algorithm_t hash,const ui
  *
  */
 bool hpss_verify(hpss_context_t *ctx,hpss_hash_algorithm_t hash,const uint8_t *message,size_t message_length,const hpss_key_t *key,const uint8_t *signature,size_t signature_length);
+
+/** \brief RSA-PSS验签(可指定MGF1摘要)
+ */
+bool hpss_verify_ex(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_key_t *key,const uint8_t *signature,size_t signature_length);
 
 #ifdef __cplusplus
 }

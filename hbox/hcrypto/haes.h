@@ -91,6 +91,52 @@ void haes_decrypt(const uint8_t *in, uint8_t *out,const haes_key_t *key);
  */
 void haes_cbc_encrypt(const uint8_t *in, uint8_t *out,const size_t length, const haes_key_t *key, uint8_t *ivec, bool enc);
 
+typedef struct haes_gcm_context haes_gcm_context_t;
+struct haes_gcm_context
+{
+    haes_key_t key;                         /**< AES加密密钥 */
+    uint8_t h[HAES_BLOCK_SIZE];             /**< GHASH子密钥 */
+};
+
+/** \brief AES-GCM初始化密钥
+ *
+ * \param ctx haes_gcm_context_t* GCM上下文
+ * \param userKey const uint8_t* 密钥
+ * \param bits int 128/192/256
+ * \return int 0表示成功
+ */
+int haes_gcm_set_key(haes_gcm_context_t *ctx,const uint8_t *userKey,const int bits);
+
+/** \brief AES-GCM加密
+ *
+ * \param ctx const haes_gcm_context_t* GCM上下文
+ * \param iv const uint8_t* IV
+ * \param iv_length size_t IV长度
+ * \param aad const uint8_t* 附加认证数据
+ * \param aad_length size_t 附加认证数据长度
+ * \param in const uint8_t* 明文
+ * \param length size_t 明文长度
+ * \param out uint8_t* 密文
+ * \param tag uint8_t[16] 认证标签
+ * \return bool 是否成功
+ */
+bool haes_gcm_encrypt(const haes_gcm_context_t *ctx,const uint8_t *iv,size_t iv_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t tag[HAES_BLOCK_SIZE]);
+
+/** \brief AES-GCM解密
+ *
+ * \param ctx const haes_gcm_context_t* GCM上下文
+ * \param iv const uint8_t* IV
+ * \param iv_length size_t IV长度
+ * \param aad const uint8_t* 附加认证数据
+ * \param aad_length size_t 附加认证数据长度
+ * \param in const uint8_t* 密文
+ * \param length size_t 密文长度
+ * \param tag const uint8_t[16] 认证标签
+ * \param out uint8_t* 明文
+ * \return bool 是否成功且标签校验通过
+ */
+bool haes_gcm_decrypt(const haes_gcm_context_t *ctx,const uint8_t *iv,size_t iv_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t tag[HAES_BLOCK_SIZE],uint8_t *out);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

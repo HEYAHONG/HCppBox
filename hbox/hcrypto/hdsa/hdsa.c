@@ -372,13 +372,44 @@ bool hdsa_signature_to_der(const uint8_t *signature,size_t signature_length,uint
     size_t r_length=hdsa_der_integer_length(signature,q_length);
     size_t s_length=hdsa_der_integer_length(&signature[q_length],q_length);
     size_t content_length=2+r_length+2+s_length;
-    if(*der_length < content_length+2)
+    size_t header_length=0;
+    if(content_length<128)
+    {
+        header_length=2;
+    }
+    else if(content_length<256)
+    {
+        header_length=3;
+    }
+    else if(content_length<65536)
+    {
+        header_length=4;
+    }
+    else
+    {
+        return false;
+    }
+    if(*der_length < content_length+header_length)
     {
         return false;
     }
     uint8_t *start=der;
     *der++=0x30;
-    *der++=(uint8_t)content_length;
+    if(header_length==2)
+    {
+        *der++=(uint8_t)content_length;
+    }
+    else if(header_length==3)
+    {
+        *der++=0x81;
+        *der++=(uint8_t)content_length;
+    }
+    else
+    {
+        *der++=0x82;
+        *der++=(uint8_t)(content_length>>8);
+        *der++=(uint8_t)content_length;
+    }
     der+=hdsa_der_write_integer(der,signature,q_length);
     der+=hdsa_der_write_integer(der,&signature[q_length],q_length);
     *der_length=(size_t)(der-start);

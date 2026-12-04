@@ -132,11 +132,7 @@ static const uint8_t hx509_oid_ed25519[] = {0x2B,0x65,0x70};
 static const uint8_t hx509_oid_ed448[] = {0x2B,0x65,0x71};
 static const uint8_t hx509_oid_sm2_sm3[] = {0x2A,0x81,0x1C,0xCF,0x55,0x01,0x83,0x75};
 
-typedef struct
-{
-    hx509_digest_algorithm_t hash;
-    size_t salt_length;
-}   hx509_pss_params_t;
+typedef hx509_pss_parameters_t hx509_pss_params_t;
 
 static bool hx509_pss_params_parse(const hasn1_file_pem_slice_t *algorithm,hx509_pss_params_t *params);
 
@@ -964,7 +960,9 @@ static bool hx509_pss_params_parse(const hasn1_file_pem_slice_t *algorithm,hx509
 {
     memset(params,0,sizeof(*params));
     params->hash=HX509_DIGEST_ALGORITHM_SHA1;
+    params->mgf_hash=HX509_DIGEST_ALGORITHM_SHA1;
     params->salt_length=20;
+    params->has_parameters=false;
 
     hx509_cursor_t cursor={algorithm->data,algorithm->length};
     hx509_tlv_t sequence;
@@ -991,6 +989,7 @@ static bool hx509_pss_params_parse(const hasn1_file_pem_slice_t *algorithm,hx509
     {
         return false;
     }
+    params->has_parameters=true;
 
     hx509_digest_algorithm_t mgf_hash=HX509_DIGEST_ALGORITHM_NONE;
     hx509_cursor_t parameters_cursor={parameters.value,parameters.value_length};
@@ -1034,6 +1033,7 @@ static bool hx509_pss_params_parse(const hasn1_file_pem_slice_t *algorithm,hx509
             {
                 return false;
             }
+            params->mgf_hash=mgf_hash;
         }
         break;
         case 2:
@@ -1087,9 +1087,9 @@ static bool hx509_pss_params_parse(const hasn1_file_pem_slice_t *algorithm,hx509
             return false;
         }
     }
-    if((mgf_hash!=HX509_DIGEST_ALGORITHM_NONE) && (mgf_hash!=params->hash))
+    if(mgf_hash==HX509_DIGEST_ALGORITHM_NONE)
     {
-        return false;
+        params->mgf_hash=HX509_DIGEST_ALGORITHM_SHA1;
     }
     return true;
 }
@@ -1118,6 +1118,27 @@ static bool hx509_rsa_pss_verify(const hasn1_file_pem_slice_t *signature_algorit
         break;
     case HX509_DIGEST_ALGORITHM_SHA512:
         hash=HPSS_HASH_SHA512;
+        break;
+    default:
+        return false;
+    }
+    hpss_hash_algorithm_t mgf1_hash;
+    switch(params.mgf_hash)
+    {
+    case HX509_DIGEST_ALGORITHM_SHA1:
+        mgf1_hash=HPSS_HASH_SHA1;
+        break;
+    case HX509_DIGEST_ALGORITHM_SHA224:
+        mgf1_hash=HPSS_HASH_SHA224;
+        break;
+    case HX509_DIGEST_ALGORITHM_SHA256:
+        mgf1_hash=HPSS_HASH_SHA256;
+        break;
+    case HX509_DIGEST_ALGORITHM_SHA384:
+        mgf1_hash=HPSS_HASH_SHA384;
+        break;
+    case HX509_DIGEST_ALGORITHM_SHA512:
+        mgf1_hash=HPSS_HASH_SHA512;
         break;
     default:
         return false;
@@ -1156,7 +1177,7 @@ static bool hx509_rsa_pss_verify(const hasn1_file_pem_slice_t *signature_algorit
         return false;
     }
     memset(ctx,0,sizeof(hpss_context_t));
-    bool ok=hpss_verify(ctx,hash,message,message_length,&pss_key,signature_value,signature_length)!=0;
+    bool ok=hpss_verify_ex(ctx,hash,mgf1_hash,message,message_length,&pss_key,signature_value,signature_length)!=0;
     hfree(ctx);
     return ok;
 }
@@ -1225,6 +1246,60 @@ static bool hx509_verify_raw_signature(const hasn1_file_pem_slice_t *signature_a
         return false;
     }
     return hx509_verify_signature_core(&key,algorithm,signature_algorithm,signature,message,message_length);
+}
+
+bool hx509_public_key_verify(const uint8_t *spki,size_t spki_length,const uint8_t *signature_algorithm,size_t signature_algorithm_length,const uint8_t *signature,size_t signature_length,const uint8_t *message,size_t message_length)
+{
+    if((spki==NULL) || (signature_algorithm==NULL) || (signature==NULL))
+    {
+        return false;
+    }
+    if(signature_length > 512)
+    {
+        return false;
+    }
+    uint8_t bit_string[520];
+    size_t content_length=1+signature_length;
+    size_t offset=0;
+    bit_string[offset++]=0x03;
+    if(content_length < 128)
+    {
+        bit_string[offset++]=(uint8_t)content_length;
+    }
+    else if(content_length < 256)
+    {
+        bit_string[offset++]=0x81;
+        bit_string[offset++]=(uint8_t)content_length;
+    }
+    else
+    {
+        bit_string[offset++]=0x82;
+        bit_string[offset++]=(uint8_t)(content_length>>8);
+        bit_string[offset++]=(uint8_t)content_length;
+    }
+    bit_string[offset++]=0;
+    memcpy(bit_string+offset,signature,signature_length);
+    offset+=signature_length;
+
+    hasn1_file_pem_slice_t algorithm_slice;
+    algorithm_slice.data=signature_algorithm;
+    algorithm_slice.length=signature_algorithm_length;
+    hasn1_file_pem_slice_t signature_slice;
+    signature_slice.data=bit_string;
+    signature_slice.length=offset;
+    return hx509_verify_raw_signature(&algorithm_slice,&signature_slice,message,message_length,spki,spki_length);
+}
+
+bool hx509_pss_parameters_parse(const uint8_t *algorithm,size_t algorithm_length,hx509_pss_parameters_t *params)
+{
+    if((algorithm==NULL) || (algorithm_length==0) || (params==NULL))
+    {
+        return false;
+    }
+    hasn1_file_pem_slice_t algorithm_slice;
+    algorithm_slice.data=algorithm;
+    algorithm_slice.length=algorithm_length;
+    return hx509_pss_params_parse(&algorithm_slice,params);
 }
 
 static bool hx509_verify_signature_core(hasn1_file_pem_object_t *key,hx509_signature_algorithm_t algorithm,const hasn1_file_pem_slice_t *signature_algorithm,const hasn1_file_pem_slice_t *signature,const uint8_t *message,size_t message_length)

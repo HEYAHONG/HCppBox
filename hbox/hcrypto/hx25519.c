@@ -1,0 +1,130 @@
+/***************************************************************
+ * Name:      hx25519.c
+ * Purpose:   实现hx25519接口
+ * Author:    HYH (hyhsystem.cn)
+ * Created:   2026-12-04
+ * Copyright: HYH (hyhsystem.cn)
+ * License:   MIT
+ **************************************************************/
+#include "hx25519.h"
+#include "heddsa/hed25519/hed25519_f25519.h"
+#include "../hdefaults.h"
+
+static void hx25519_cswap(hed25519_f25519_t a,hed25519_f25519_t b,uint8_t swap)
+{
+    uint8_t mask=(uint8_t)(-(swap&1));
+    for(size_t i=0; i<HED25519_F25519_SIZE; i++)
+    {
+        uint8_t value=(uint8_t)(mask&(uint8_t)(a[i]^b[i]));
+        a[i]^=value;
+        b[i]^=value;
+    }
+}
+
+void hx25519_scalarmult(uint8_t output[HX25519_BYTES],const uint8_t scalar[HX25519_BYTES],const uint8_t point[HX25519_BYTES])
+{
+    uint8_t k[HX25519_BYTES];
+    uint8_t u[HX25519_BYTES];
+    memcpy(k,scalar,HX25519_BYTES);
+    memcpy(u,point,HX25519_BYTES);
+    k[0]&=248;
+    k[31]&=127;
+    k[31]|=64;
+    u[31]&=127;
+
+    hed25519_f25519_t x1;
+    hed25519_f25519_t x2;
+    hed25519_f25519_t z2;
+    hed25519_f25519_t x3;
+    hed25519_f25519_t z3;
+    hed25519_f25519_t a;
+    hed25519_f25519_t aa;
+    hed25519_f25519_t b;
+    hed25519_f25519_t bb;
+    hed25519_f25519_t e;
+    hed25519_f25519_t c;
+    hed25519_f25519_t d;
+    hed25519_f25519_t da;
+    hed25519_f25519_t cb;
+    hed25519_f25519_t t0;
+    hed25519_f25519_t t1;
+
+    memcpy(x1,u,HX25519_BYTES);
+    hed25519_f25519_normalize(x1);
+    hed25519_f25519_load(x2,1);
+    hed25519_f25519_load(z2,0);
+    hed25519_f25519_copy(x3,x1);
+    hed25519_f25519_load(z3,1);
+
+    uint8_t swap=0;
+    for(int position=254; position>=0; position--)
+    {
+        uint8_t bit=(uint8_t)((k[position>>3]>>(position&7))&1);
+        swap^=bit;
+        hx25519_cswap(x2,x3,swap);
+        hx25519_cswap(z2,z3,swap);
+        swap=bit;
+
+        hed25519_f25519_add(a,x2,z2);
+        hed25519_f25519_mul__distinct(aa,a,a);
+        hed25519_f25519_sub(b,x2,z2);
+        hed25519_f25519_mul__distinct(bb,b,b);
+        hed25519_f25519_sub(e,aa,bb);
+        hed25519_f25519_add(c,x3,z3);
+        hed25519_f25519_sub(d,x3,z3);
+        hed25519_f25519_mul__distinct(da,d,a);
+        hed25519_f25519_mul__distinct(cb,c,b);
+        hed25519_f25519_add(t0,da,cb);
+        hed25519_f25519_mul__distinct(x3,t0,t0);
+        hed25519_f25519_sub(t0,da,cb);
+        hed25519_f25519_mul__distinct(t1,t0,t0);
+        hed25519_f25519_copy(t0,t1);
+        hed25519_f25519_mul__distinct(z3,x1,t0);
+        hed25519_f25519_mul__distinct(x2,aa,bb);
+        hed25519_f25519_load(t1,121665);
+        hed25519_f25519_mul__distinct(t0,t1,e);
+        hed25519_f25519_add(t0,aa,t0);
+        hed25519_f25519_mul__distinct(z2,e,t0);
+    }
+    hx25519_cswap(x2,x3,swap);
+    hx25519_cswap(z2,z3,swap);
+
+    hed25519_f25519_inv__distinct(t1,z2);
+    hed25519_f25519_mul__distinct(t0,x2,t1);
+    hed25519_f25519_normalize(t0);
+    memcpy(output,t0,HX25519_BYTES);
+
+    memset(k,0,sizeof(k));
+    memset(u,0,sizeof(u));
+    memset(x1,0,sizeof(x1));
+    memset(x2,0,sizeof(x2));
+    memset(z2,0,sizeof(z2));
+    memset(x3,0,sizeof(x3));
+    memset(z3,0,sizeof(z3));
+    memset(a,0,sizeof(a));
+    memset(aa,0,sizeof(aa));
+    memset(b,0,sizeof(b));
+    memset(bb,0,sizeof(bb));
+    memset(e,0,sizeof(e));
+    memset(c,0,sizeof(c));
+    memset(d,0,sizeof(d));
+    memset(da,0,sizeof(da));
+    memset(cb,0,sizeof(cb));
+    memset(t0,0,sizeof(t0));
+    memset(t1,0,sizeof(t1));
+}
+
+bool hx25519_keygen(uint8_t public_key[HX25519_BYTES],uint8_t private_key[HX25519_BYTES])
+{
+    if((public_key==NULL) || (private_key==NULL))
+    {
+        return false;
+    }
+    if(hgetrandom(private_key,HX25519_BYTES,0)!=(hgetrandom_ssize_t)HX25519_BYTES)
+    {
+        return false;
+    }
+    uint8_t base_point[HX25519_BYTES]= {9};
+    hx25519_scalarmult(public_key,private_key,base_point);
+    return true;
+}

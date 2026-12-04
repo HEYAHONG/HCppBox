@@ -28,6 +28,7 @@ typedef struct
     const uint8_t *rsa_d;
     size_t rsa_d_length;
     hpss_hash_algorithm_t pss_hash;
+    hpss_hash_algorithm_t pss_mgf1_hash;
     size_t pss_salt_length;
     hx509_ec_curve_t ec_curve;
     const uint8_t *ec_private_key;

@@ -801,7 +801,7 @@ int hecdsa224_public_key_decompress(const hecdsa224_curve_t *curve,const hecdsa2
     }
     hecdsa224_ecc_point_decompress(curve,&lpublic, public_key);
     hecdsa224_ecc_native2bytes(public_key_decompress, lpublic.x);
-    hecdsa224_ecc_native2bytes(public_key_decompress+sizeof(lpublic.x), lpublic.y);
+    hecdsa224_ecc_native2bytes(public_key_decompress+ HECDSA224_BYTES, lpublic.y);
 
     return 1;
 }

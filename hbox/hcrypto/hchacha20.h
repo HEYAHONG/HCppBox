@@ -76,6 +76,34 @@ int hchacha20_update(hchacha20_context_t *ctx,size_t length,const uint8_t *input
  */
 int hchacha20_crypt(const uint8_t key[32],const uint8_t nonce[12],uint32_t counter,size_t length,const uint8_t *input,uint8_t *output);
 
+/** \brief ChaCha20-Poly1305 AEAD加密
+ *
+ * \param key[32] const uint8_t 密钥
+ * \param nonce[12] const uint8_t 临时数字
+ * \param aad const uint8_t* 附加认证数据
+ * \param aad_length size_t 附加认证数据长度
+ * \param in const uint8_t* 明文
+ * \param length size_t 明文长度
+ * \param out uint8_t* 密文
+ * \param tag uint8_t[16] 认证标签
+ * \return bool 是否成功
+ */
+bool hchacha20_poly1305_encrypt(const uint8_t key[32],const uint8_t nonce[12],const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t tag[16]);
+
+/** \brief ChaCha20-Poly1305 AEAD解密
+ *
+ * \param key[32] const uint8_t 密钥
+ * \param nonce[12] const uint8_t 临时数字
+ * \param aad const uint8_t* 附加认证数据
+ * \param aad_length size_t 附加认证数据长度
+ * \param in const uint8_t* 密文
+ * \param length size_t 密文长度
+ * \param tag const uint8_t[16] 认证标签
+ * \param out uint8_t* 明文
+ * \return bool 是否成功且标签校验通过
+ */
+bool hchacha20_poly1305_decrypt(const uint8_t key[32],const uint8_t nonce[12],const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t tag[16],uint8_t *out);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

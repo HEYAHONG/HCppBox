@@ -36,6 +36,7 @@
 #include "hcrypto/hdsa.c"
 #include "hcrypto/hsm2.c"
 #include "hcrypto/heddsa.c"
+#include "hcrypto/hx25519.c"
 #include "hcrypto/hrsa.c"
 #include "hcrypto/hx509.c"
 #include "hcrypto/hrng.c"

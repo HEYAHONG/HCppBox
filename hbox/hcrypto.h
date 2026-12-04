@@ -33,6 +33,7 @@
 #include "hcrypto/hdsa.h"
 #include "hcrypto/hsm2.h"
 #include "hcrypto/heddsa.h"
+#include "hcrypto/hx25519.h"
 #include "hcrypto/hrsa.h"
 #include "hcrypto/hx509.h"
 #include "hcrypto/hrng.h"

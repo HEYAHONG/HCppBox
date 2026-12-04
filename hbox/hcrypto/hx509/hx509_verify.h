@@ -49,6 +49,32 @@ bool hx509_certificate_verify(const uint8_t *cert_der,size_t cert_length,const u
  */
 bool hx509_certificate_verify_self(const uint8_t *cert_der,size_t cert_length);
 
+/** \brief 使用SubjectPublicKeyInfo验证原始签名
+ *
+ * \param spki const uint8_t* SubjectPublicKeyInfo DER
+ * \param spki_length size_t SPKI长度
+ * \param signature_algorithm const uint8_t* 签名AlgorithmIdentifier DER
+ * \param signature_algorithm_length size_t 签名算法长度
+ * \param signature const uint8_t* 签名
+ * \param signature_length size_t 签名长度
+ * \param message const uint8_t* 被签名数据
+ * \param message_length size_t 被签名数据长度
+ * \return bool 是否验证通过
+ */
+bool hx509_public_key_verify(const uint8_t *spki,size_t spki_length,const uint8_t *signature_algorithm,size_t signature_algorithm_length,const uint8_t *signature,size_t signature_length,const uint8_t *message,size_t message_length);
+
+/** \brief 解析RSA-PSS AlgorithmIdentifier参数
+ *
+ * 可用于解析证书SPKI中的id-RSASSA-PSS参数。
+ * 参数缺省时has_parameters为false，并返回SHA1/20的DER默认值。
+ *
+ * \param algorithm const uint8_t* AlgorithmIdentifier DER
+ * \param algorithm_length size_t AlgorithmIdentifier长度
+ * \param params hx509_pss_parameters_t* 输出参数
+ * \return bool 是否为RSA-PSS且解析成功
+ */
+bool hx509_pss_parameters_parse(const uint8_t *algorithm,size_t algorithm_length,hx509_pss_parameters_t *params);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

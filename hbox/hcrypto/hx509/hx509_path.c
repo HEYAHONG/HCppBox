@@ -9,7 +9,7 @@
 #include "hx509.h"
 #include "../../hdefaults.h"
 #include "../hasn1.h"
-#include <time.h>
+#include "hx509_time.h"
 
 typedef struct
 {
@@ -429,7 +429,7 @@ static int hx509_path_try_chain(hx509_path_search_context_t *context,size_t coun
     size_t current_length=context->chain[count-1].length;
     if(hx509_path_is_anchor(current,current_length,context->params))
     {
-        int64_t now=(context->params->validation_time==0)?(int64_t)time(NULL):context->params->validation_time;
+        int64_t now=(context->params->validation_time==0)?hx509_time_now():context->params->validation_time;
         int result=hx509_path_validate_nodes(context->chain,count,now,context->params);
         if(result!=HX509_PATH_VALIDATION_OK)
         {

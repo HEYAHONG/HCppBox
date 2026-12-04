@@ -58,6 +58,8 @@
 
 ### AES
 
+支持AES-CBC与AES-GCM。
+
 - [haes.h](haes.h)
 - [haes.c](haes.c)
 
@@ -74,6 +76,8 @@
 - [hrc4.c](hrc4.c)
 
 ### ChaCha20
+
+支持ChaCha20与ChaCha20-Poly1305 AEAD。
 
 - [hchacha20.h](hchacha20.h)
 - [hchacha20.c](hchacha20.c)
@@ -160,6 +164,13 @@
 - [heddsa](heddsa)
 
 当前支持 Ed25519 与 Ed448。
+
+## X25519
+
+- [hx25519.h](hx25519.h)
+- [hx25519.c](hx25519.c)
+
+当前支持 X25519 ECDHE。
 
 ## DSA
 

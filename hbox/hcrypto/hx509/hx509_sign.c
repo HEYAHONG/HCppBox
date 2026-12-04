@@ -158,6 +158,7 @@ static bool hx509_tbs_sign_rsa_pss(const uint8_t *tbs,size_t tbs_length,const hx
         return false;
     }
     hpss_hash_algorithm_t hash=hx509_pss_hash(key->pss_hash);
+    hpss_hash_algorithm_t mgf1_hash=(key->pss_mgf1_hash==0)?hash:key->pss_mgf1_hash;
     size_t salt_length=key->pss_salt_length;
     if(salt_length==0)
     {
@@ -181,7 +182,7 @@ static bool hx509_tbs_sign_rsa_pss(const uint8_t *tbs,size_t tbs_length,const hx
         return false;
     }
     memset(ctx,0,sizeof(hpss_context_t));
-    bool ok=hpss_sign_with_salt(ctx,hash,tbs,tbs_length,&pss_key,salt,salt_length,signature,signature_length);
+    bool ok=hpss_sign_with_salt_ex(ctx,hash,mgf1_hash,tbs,tbs_length,&pss_key,salt,salt_length,signature,signature_length);
     hfree(ctx);
     return ok;
 }

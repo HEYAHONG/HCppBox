@@ -20,6 +20,15 @@ if(HBOX_UNITTEST_SUPPORT_FILES)
     list(REMOVE_ITEM HBOX_UNITTEST_SOURCES ${HBOX_UNITTEST_SUPPORT_FILES})
 endif()
 
+# 带第三方依赖的测试:依赖不存在时仅移除对应测试,不能影响其余测试编译。
+# htls互操作测试依赖OpenSSL与Threads
+find_package(OpenSSL QUIET)
+find_package(Threads QUIET)
+if(NOT (OPENSSL_FOUND AND Threads_FOUND))
+    message(STATUS "htls_test disabled: OpenSSL or Threads not found")
+    list(REMOVE_ITEM HBOX_UNITTEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_test.cpp)
+endif()
+
 # 记录所有单元测试目标
 set(HBOX_UNITTEST_TARGETS "")
 
@@ -35,6 +44,11 @@ foreach(HBOX_UNITTEST_SOURCE ${HBOX_UNITTEST_SOURCES})
 
     # 启用HBox
     hbox_enable(${HBOX_UNITTEST_TARGET})
+
+    # htls互操作测试链接OpenSSL
+    if(HBOX_UNITTEST_TARGET STREQUAL "htls_test")
+        target_link_libraries(${HBOX_UNITTEST_TARGET} OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
+    endif()
 
     # 需要RC资源的测试链接hrc(使用test/fs中的资源)
     if(HBOX_UNITTEST_WITH_RC AND (HBOX_UNITTEST_TARGET STREQUAL "hasn1_test" OR HBOX_UNITTEST_TARGET STREQUAL "hasn1_file_pem_test" OR HBOX_UNITTEST_TARGET STREQUAL "hrsa_test" OR HBOX_UNITTEST_TARGET STREQUAL "mcs_51_test"))

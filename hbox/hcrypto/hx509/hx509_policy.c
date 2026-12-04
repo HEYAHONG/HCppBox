@@ -9,7 +9,7 @@
 #include "hx509.h"
 #include "../../hdefaults.h"
 #include "../hasn1.h"
-#include <time.h>
+#include "hx509_time.h"
 
 static const uint8_t hx509_oid_basic_constraints[] = {0x55,0x1D,0x13};
 static const uint8_t hx509_oid_key_usage[] = {0x55,0x1D,0x0F};
@@ -155,7 +155,7 @@ bool hx509_certificate_is_valid_at(const uint8_t *cert_der,size_t cert_length,in
 
 bool hx509_certificate_is_valid_now(const uint8_t *cert_der,size_t cert_length)
 {
-    return hx509_certificate_is_valid_at(cert_der,cert_length,(int64_t)time(NULL));
+    return hx509_certificate_is_valid_at(cert_der,cert_length,hx509_time_now());
 }
 
 static bool hx509_extension_get(const hasn1_file_pem_slice_t *extensions,const uint8_t *oid,size_t oid_length,const uint8_t **value,size_t *value_length,bool *critical)

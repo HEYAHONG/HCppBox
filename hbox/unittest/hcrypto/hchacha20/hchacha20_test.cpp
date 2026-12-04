@@ -23,6 +23,24 @@ static const uint8_t *hbox_unittest_resource_get(const char *name)
     return NULL;
 }
 
+static bool hchacha20_test_hex(const char *hex,uint8_t *value,size_t value_length)
+{
+    if(strlen(hex)!=value_length*2)
+    {
+        return false;
+    }
+    for(size_t i=0; i<value_length; i++)
+    {
+        unsigned int byte=0;
+        if(sscanf(&hex[i*2],"%02x",&byte)!=1)
+        {
+            return false;
+        }
+        value[i]=(uint8_t)byte;
+    }
+    return true;
+}
+
 int hchacha20_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -212,7 +230,37 @@ int hchacha20_test(int argc,const char *argv[])
         }
     }
 
+    {
+        static const uint8_t key[32]=
+        {
+            0x80,0x81,0x82,0x83,0x84,0x85,0x86,0x87,0x88,0x89,0x8a,0x8b,0x8c,0x8d,0x8e,0x8f,
+            0x90,0x91,0x92,0x93,0x94,0x95,0x96,0x97,0x98,0x99,0x9a,0x9b,0x9c,0x9d,0x9e,0x9f
+        };
+        static const uint8_t nonce[12]= {0x07,0x00,0x00,0x00,0x40,0x41,0x42,0x43,0x44,0x45,0x46,0x47};
+        static const uint8_t aad[12]= {0x50,0x51,0x52,0x53,0xc0,0xc1,0xc2,0xc3,0xc4,0xc5,0xc6,0xc7};
+        static const char plaintext[]="Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.";
+        static const char ciphertext_hex[]="d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b6116";
+        static const char tag_hex[]="1ae10b594f09e26a7e902ecbd0600691";
+        size_t plaintext_length=strlen(plaintext);
+        uint8_t ciphertext[160];
+        uint8_t tag[16];
+        uint8_t output[160];
+        bool aead_ok=hchacha20_test_hex(ciphertext_hex,ciphertext,plaintext_length);
+        aead_ok=aead_ok && hchacha20_test_hex(tag_hex,tag,sizeof(tag));
+        aead_ok=aead_ok && hchacha20_poly1305_encrypt(key,nonce,aad,sizeof(aad),(const uint8_t *)plaintext,plaintext_length,output,tag);
+        aead_ok=aead_ok && (memcmp(output,ciphertext,plaintext_length)==0);
+        memset(output,0,sizeof(output));
+        aead_ok=aead_ok && hchacha20_poly1305_decrypt(key,nonce,aad,sizeof(aad),ciphertext,plaintext_length,tag,output);
+        aead_ok=aead_ok && (memcmp(output,plaintext,plaintext_length)==0);
+        printf("hcrypto chacha20-poly1305: %s\r\n",aead_ok?"ok":"failed");
+        if(!aead_ok)
+        {
+            ok=false;
+        }
+    }
+
     return ok?0:1;
+
 }
 
 int main(int argc,const char *argv[])

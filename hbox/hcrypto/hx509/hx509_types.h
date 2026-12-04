@@ -75,6 +75,16 @@ typedef enum
     HX509_DIGEST_ALGORITHM_SM3                     = 13
 }   hx509_digest_algorithm_t;
 
+/** \brief RSA-PSS参数
+ */
+typedef struct
+{
+    hx509_digest_algorithm_t hash;              /**< 摘要算法 */
+    hx509_digest_algorithm_t mgf_hash;          /**< MGF1摘要算法 */
+    size_t salt_length;                         /**< 盐长度 */
+    bool has_parameters;                        /**< AlgorithmIdentifier是否携带PSS参数 */
+}   hx509_pss_parameters_t;
+
 /** \brief 证书DER
  */
 typedef struct

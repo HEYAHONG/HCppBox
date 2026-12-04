@@ -280,3 +280,79 @@ int hchacha20_crypt(const uint8_t key[32],const uint8_t nonce[12],uint32_t count
     return ret;
 }
 
+
+/*
+ * ChaCha20-Poly1305 AEAD
+ */
+
+static void hchacha20_poly1305_update_padded(hpoly1305_context_t *context,const uint8_t *data,size_t length)
+{
+    if(length>0)
+    {
+        hpoly1305_update(context,data,length);
+    }
+    size_t padding=(16-(length%16))%16;
+    if(padding>0)
+    {
+        static const uint8_t zero[16]= {0};
+        hpoly1305_update(context,zero,padding);
+    }
+}
+
+static void hchacha20_poly1305_put64le(uint8_t *out,uint64_t value)
+{
+    for(size_t i=0; i<8; i++)
+    {
+        out[i]=(uint8_t)(value>>(i*8));
+    }
+}
+
+static void hchacha20_poly1305_tag(const uint8_t key[32],const uint8_t nonce[12],const uint8_t *aad,size_t aad_length,const uint8_t *ciphertext,size_t length,uint8_t tag[16])
+{
+    uint8_t zero[64]= {0};
+    uint8_t block[64];
+    hchacha20_crypt(key,nonce,0,sizeof(zero),zero,block);
+    hpoly1305_key_t poly1305_key;
+    memcpy(poly1305_key,block,sizeof(poly1305_key));
+    hpoly1305_context_t context;
+    hpoly1305_starts(&context,poly1305_key);
+    hchacha20_poly1305_update_padded(&context,aad,aad_length);
+    hchacha20_poly1305_update_padded(&context,ciphertext,length);
+    uint8_t lengths[16];
+    hchacha20_poly1305_put64le(lengths,(uint64_t)aad_length);
+    hchacha20_poly1305_put64le(lengths+8,(uint64_t)length);
+    hpoly1305_update(&context,lengths,sizeof(lengths));
+    hpoly1305_finish(&context,tag);
+}
+
+bool hchacha20_poly1305_encrypt(const uint8_t key[32],const uint8_t nonce[12],const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t tag[16])
+{
+    if((key==NULL) || (nonce==NULL) || (in==NULL) || (out==NULL) || (tag==NULL))
+    {
+        return false;
+    }
+    hchacha20_crypt(key,nonce,1,length,in,out);
+    hchacha20_poly1305_tag(key,nonce,aad,aad_length,out,length,tag);
+    return true;
+}
+
+bool hchacha20_poly1305_decrypt(const uint8_t key[32],const uint8_t nonce[12],const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t tag[16],uint8_t *out)
+{
+    if((key==NULL) || (nonce==NULL) || (in==NULL) || (tag==NULL) || (out==NULL))
+    {
+        return false;
+    }
+    uint8_t computed_tag[16];
+    hchacha20_poly1305_tag(key,nonce,aad,aad_length,in,length,computed_tag);
+    uint8_t difference=0;
+    for(size_t i=0; i<sizeof(computed_tag); i++)
+    {
+        difference|=(uint8_t)(computed_tag[i]^tag[i]);
+    }
+    if(difference!=0)
+    {
+        return false;
+    }
+    hchacha20_crypt(key,nonce,1,length,in,out);
+    return true;
+}

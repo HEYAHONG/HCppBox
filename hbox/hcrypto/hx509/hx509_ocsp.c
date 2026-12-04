@@ -9,7 +9,7 @@
 #include "hx509.h"
 #include "../../hdefaults.h"
 #include "../hasn1.h"
-#include <time.h>
+#include "hx509_time.h"
 
 static int64_t hx509_ocsp_days_from_civil(int year,int month,int day)
 {
@@ -155,7 +155,7 @@ bool hx509_certificate_check_ocsp(const uint8_t *cert_der,size_t cert_length,con
         return false;
     }
 
-    int64_t now=(int64_t)time(NULL);
+    int64_t now=hx509_time_now();
     int64_t this_update=hx509_ocsp_time_to_unix(&single.this_update);
     if(this_update>(now+300))
     {
