@@ -48,6 +48,9 @@ foreach(HBOX_UNITTEST_SOURCE ${HBOX_UNITTEST_SOURCES})
     # htls互操作测试链接OpenSSL
     if(HBOX_UNITTEST_TARGET STREQUAL "htls_test")
         target_link_libraries(${HBOX_UNITTEST_TARGET} OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
+        if(WIN32)
+            target_link_libraries(${HBOX_UNITTEST_TARGET} ws2_32)
+        endif()
     endif()
 
     # 需要RC资源的测试链接hrc(使用test/fs中的资源)

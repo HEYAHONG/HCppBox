@@ -8,10 +8,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
-#include <unistd.h>
-#include <sys/socket.h>
-#include <fcntl.h>
-#include <signal.h>
 
 #include <chrono>
 #include <thread>
@@ -19,6 +15,31 @@
 #include <atomic>
 #include <functional>
 #include <string>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+typedef SOCKET htls_test_socket_t;
+typedef int htls_test_socklen_t;
+#define HTLS_TEST_INVALID_SOCKET INVALID_SOCKET
+#else
+#include <unistd.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <signal.h>
+typedef int htls_test_socket_t;
+typedef socklen_t htls_test_socklen_t;
+#define HTLS_TEST_INVALID_SOCKET (-1)
+#endif
 
 #include <openssl/ssl.h>
 #include <openssl/evp.h>
@@ -31,6 +52,155 @@
 #include <openssl/pem.h>
 
 #include "hbox.h"
+
+static bool htls_test_socket_init(void)
+{
+#if defined(_WIN32)
+    WSADATA data;
+    return WSAStartup(MAKEWORD(2,2),&data)==0;
+#else
+    return true;
+#endif
+}
+
+static void htls_test_socket_deinit(void)
+{
+#if defined(_WIN32)
+    WSACleanup();
+#endif
+}
+
+static bool htls_test_socket_is_would_block(void)
+{
+#if defined(_WIN32)
+    int error=WSAGetLastError();
+    return (error==WSAEWOULDBLOCK) || (error==WSAEINPROGRESS);
+#else
+    return (errno==EAGAIN) || (errno==EWOULDBLOCK) || (errno==EINPROGRESS);
+#endif
+}
+
+static void htls_test_socket_close(htls_test_socket_t fd)
+{
+    if(fd==HTLS_TEST_INVALID_SOCKET)
+    {
+        return;
+    }
+#if defined(_WIN32)
+    closesocket(fd);
+#else
+    close(fd);
+#endif
+}
+
+static void htls_test_socket_shutdown_both(htls_test_socket_t fd)
+{
+    if(fd==HTLS_TEST_INVALID_SOCKET)
+    {
+        return;
+    }
+#if defined(_WIN32)
+    shutdown(fd,SD_BOTH);
+#else
+    shutdown(fd,SHUT_RDWR);
+#endif
+}
+
+static bool htls_test_socket_pair(htls_test_socket_t sockets[2])
+{
+    sockets[0]=HTLS_TEST_INVALID_SOCKET;
+    sockets[1]=HTLS_TEST_INVALID_SOCKET;
+#if defined(_WIN32)
+    htls_test_socket_t listener=INVALID_SOCKET;
+    htls_test_socket_t client=INVALID_SOCKET;
+    htls_test_socket_t server=INVALID_SOCKET;
+    struct sockaddr_in address;
+    memset(&address,0,sizeof(address));
+    address.sin_family=AF_INET;
+    address.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+    address.sin_port=0;
+    listener=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
+    if(listener==INVALID_SOCKET)
+    {
+        return false;
+    }
+    if(bind(listener,(const struct sockaddr *)&address,sizeof(address))!=0)
+    {
+        closesocket(listener);
+        return false;
+    }
+    if(listen(listener,1)!=0)
+    {
+        closesocket(listener);
+        return false;
+    }
+    htls_test_socklen_t address_length=sizeof(address);
+    if(getsockname(listener,(struct sockaddr *)&address,&address_length)!=0)
+    {
+        closesocket(listener);
+        return false;
+    }
+    client=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
+    if(client==INVALID_SOCKET)
+    {
+        closesocket(listener);
+        return false;
+    }
+    if(connect(client,(const struct sockaddr *)&address,sizeof(address))!=0)
+    {
+        closesocket(client);
+        closesocket(listener);
+        return false;
+    }
+    server=accept(listener,NULL,NULL);
+    closesocket(listener);
+    if(server==INVALID_SOCKET)
+    {
+        closesocket(client);
+        return false;
+    }
+    sockets[0]=client;
+    sockets[1]=server;
+    return true;
+#else
+    int pair[2]= {-1,-1};
+    if(socketpair(AF_UNIX,SOCK_STREAM,0,pair)!=0)
+    {
+        return false;
+    }
+    sockets[0]=pair[0];
+    sockets[1]=pair[1];
+    return true;
+#endif
+}
+
+static void htls_test_set_nonblocking(htls_test_socket_t fd)
+{
+#if defined(_WIN32)
+    u_long mode=1;
+    ioctlsocket(fd,FIONBIO,&mode);
+#else
+    int flags=fcntl(fd,F_GETFL,0);
+    if(flags>=0)
+    {
+        fcntl(fd,F_SETFL,flags|O_NONBLOCK);
+    }
+#endif
+}
+
+static int htls_test_socket_send(htls_test_socket_t fd,const uint8_t *buffer,size_t length)
+{
+#if defined(_WIN32)
+    return send(fd,(const char *)buffer,(int)length,0);
+#else
+    return (int)send(fd,buffer,length,MSG_NOSIGNAL);
+#endif
+}
+
+static bool htls_test_ssl_set_fd(SSL *ssl,htls_test_socket_t fd)
+{
+    return SSL_set_fd(ssl,(int)fd)==1;
+}
 
 typedef struct
 {
@@ -734,22 +904,22 @@ static void htls_test_certificate_free(htls_test_certificate_t *certificate)
 
 typedef struct
 {
-    int fd;
+    htls_test_socket_t fd;
 }   htls_test_io_t;
 
 static int htls_test_io_read(htls_context_t *context,uint8_t *buffer,size_t length)
 {
     htls_test_io_t *io=(htls_test_io_t *)htls_context_get_io_usr(context);
-    ssize_t result=recv(io->fd,buffer,length,0);
+    int result=(int)recv(io->fd,(char *)buffer,(int)length,0);
     if(result>0)
     {
-        return (int)result;
+        return result;
     }
     if(result==0)
     {
         return -1;
     }
-    if((errno==EAGAIN) || (errno==EWOULDBLOCK))
+    if(htls_test_socket_is_would_block())
     {
         return 0;
     }
@@ -759,25 +929,16 @@ static int htls_test_io_read(htls_context_t *context,uint8_t *buffer,size_t leng
 static int htls_test_io_write(htls_context_t *context,const uint8_t *buffer,size_t length)
 {
     htls_test_io_t *io=(htls_test_io_t *)htls_context_get_io_usr(context);
-    ssize_t result=send(io->fd,buffer,length,MSG_NOSIGNAL);
+    int result=htls_test_socket_send(io->fd,buffer,length);
     if(result>0)
     {
-        return (int)result;
+        return result;
     }
-    if((errno==EAGAIN) || (errno==EWOULDBLOCK))
+    if(htls_test_socket_is_would_block())
     {
         return 0;
     }
     return -1;
-}
-
-static void htls_test_set_nonblocking(int fd)
-{
-    int flags=fcntl(fd,F_GETFL,0);
-    if(flags>=0)
-    {
-        fcntl(fd,F_SETFL,flags|O_NONBLOCK);
-    }
 }
 
 static bool htls_test_drive_connect(htls_context_t *context)
@@ -931,7 +1092,7 @@ static SSL_CTX *htls_test_make_ssl_context(const htls_test_certificate_t *certif
 
 typedef struct
 {
-    int fd;
+    htls_test_socket_t fd;
     SSL_CTX *context;
     bool ok;
 }   htls_test_openssl_args_t;
@@ -943,7 +1104,11 @@ static void htls_test_openssl_server_thread(htls_test_openssl_args_t *args)
     {
         return;
     }
-    SSL_set_fd(ssl,args->fd);
+    if(!htls_test_ssl_set_fd(ssl,args->fd))
+    {
+        SSL_free(ssl);
+        return;
+    }
     if(SSL_accept(ssl)!=1)
     {
         SSL_free(ssl);
@@ -971,7 +1136,11 @@ static void htls_test_openssl_client_thread(htls_test_openssl_args_t *args)
     {
         return;
     }
-    SSL_set_fd(ssl,args->fd);
+    if(!htls_test_ssl_set_fd(ssl,args->fd))
+    {
+        SSL_free(ssl);
+        return;
+    }
     if(SSL_connect(ssl)!=1)
     {
         ERR_print_errors_fp(stderr);
@@ -992,8 +1161,8 @@ static void htls_test_openssl_client_thread(htls_test_openssl_args_t *args)
 
 static bool htls_test_client_against_openssl(const htls_test_certificate_t *certificate,bool ecdsa,const char *cipher,bool client_auth,bool ecdsa_client_auth,const std::vector<uint8_t> *client_ca,const char *groups,const char *sigalgs=NULL)
 {
-    int sockets[2]= {-1,-1};
-    if(socketpair(AF_UNIX,SOCK_STREAM,0,sockets)!=0)
+    htls_test_socket_t sockets[2]= {HTLS_TEST_INVALID_SOCKET,HTLS_TEST_INVALID_SOCKET};
+    if(!htls_test_socket_pair(sockets))
     {
         return false;
     }
@@ -1002,8 +1171,8 @@ static bool htls_test_client_against_openssl(const htls_test_certificate_t *cert
     SSL_CTX *ssl_context=htls_test_make_ssl_context(certificate,true,ecdsa,cipher,false,false,client_auth?client_ca:NULL,groups,sigalgs);
     if(ssl_context==NULL)
     {
-        close(sockets[0]);
-        close(sockets[1]);
+        htls_test_socket_close(sockets[0]);
+        htls_test_socket_close(sockets[1]);
         return false;
     }
 
@@ -1070,12 +1239,12 @@ static bool htls_test_client_against_openssl(const htls_test_certificate_t *cert
         htls_context_free(context);
     }
 
-    shutdown(sockets[0],SHUT_RDWR);
+    htls_test_socket_shutdown_both(sockets[0]);
     server_thread.join();
     ok=ok && args.ok;
     SSL_CTX_free(ssl_context);
-    close(sockets[0]);
-    close(sockets[1]);
+    htls_test_socket_close(sockets[0]);
+    htls_test_socket_close(sockets[1]);
     return ok;
 }
 
@@ -2010,8 +2179,8 @@ static bool htls_test_config_validation(const htls_test_certificate_t *certifica
 
 static bool htls_test_server_against_openssl(const htls_test_certificate_t *certificate,bool ecdsa,const char *cipher,bool client_auth,bool ecdsa_client_auth,const char *groups,const char *sigalgs=NULL)
 {
-    int sockets[2]= {-1,-1};
-    if(socketpair(AF_UNIX,SOCK_STREAM,0,sockets)!=0)
+    htls_test_socket_t sockets[2]= {HTLS_TEST_INVALID_SOCKET,HTLS_TEST_INVALID_SOCKET};
+    if(!htls_test_socket_pair(sockets))
     {
         return false;
     }
@@ -2020,8 +2189,8 @@ static bool htls_test_server_against_openssl(const htls_test_certificate_t *cert
     SSL_CTX *ssl_context=htls_test_make_ssl_context(certificate,false,ecdsa,cipher,client_auth,ecdsa_client_auth,NULL,groups,sigalgs);
     if(ssl_context==NULL)
     {
-        close(sockets[0]);
-        close(sockets[1]);
+        htls_test_socket_close(sockets[0]);
+        htls_test_socket_close(sockets[1]);
         return false;
     }
 
@@ -2089,12 +2258,12 @@ static bool htls_test_server_against_openssl(const htls_test_certificate_t *cert
         htls_context_free(context);
     }
 
-    shutdown(sockets[0],SHUT_RDWR);
+    htls_test_socket_shutdown_both(sockets[0]);
     client_thread.join();
     ok=ok && args.ok;
     SSL_CTX_free(ssl_context);
-    close(sockets[0]);
-    close(sockets[1]);
+    htls_test_socket_close(sockets[0]);
+    htls_test_socket_close(sockets[1]);
     return ok;
 }
 
@@ -2148,8 +2317,8 @@ static bool htls_test_eddsa_interop(const htls_test_certificate_t *certificate,i
 
     /* htls客户端验证OpenSSL EdDSA服务器 */
     {
-        int sockets[2]= {-1,-1};
-        if(socketpair(AF_UNIX,SOCK_STREAM,0,sockets)!=0)
+        htls_test_socket_t sockets[2]= {HTLS_TEST_INVALID_SOCKET,HTLS_TEST_INVALID_SOCKET};
+        if(!htls_test_socket_pair(sockets))
         {
             return false;
         }
@@ -2157,8 +2326,8 @@ static bool htls_test_eddsa_interop(const htls_test_certificate_t *certificate,i
         SSL_CTX *ssl_context=htls_test_make_ssl_context_direct(true,cipher,x509,private_key_obj);
         if(ssl_context==NULL)
         {
-            close(sockets[0]);
-            close(sockets[1]);
+            htls_test_socket_close(sockets[0]);
+            htls_test_socket_close(sockets[1]);
             return false;
         }
         htls_test_openssl_args_t args;
@@ -2190,18 +2359,18 @@ static bool htls_test_eddsa_interop(const htls_test_certificate_t *certificate,i
             htls_shutdown(context);
             htls_context_free(context);
         }
-        shutdown(sockets[0],SHUT_RDWR);
+        htls_test_socket_shutdown_both(sockets[0]);
         server_thread.join();
         ok=ok && part_ok && args.ok;
         SSL_CTX_free(ssl_context);
-        close(sockets[0]);
-        close(sockets[1]);
+        htls_test_socket_close(sockets[0]);
+        htls_test_socket_close(sockets[1]);
     }
 
     /* OpenSSL客户端验证htls EdDSA服务器 */
     {
-        int sockets[2]= {-1,-1};
-        if(socketpair(AF_UNIX,SOCK_STREAM,0,sockets)!=0)
+        htls_test_socket_t sockets[2]= {HTLS_TEST_INVALID_SOCKET,HTLS_TEST_INVALID_SOCKET};
+        if(!htls_test_socket_pair(sockets))
         {
             return false;
         }
@@ -2209,8 +2378,8 @@ static bool htls_test_eddsa_interop(const htls_test_certificate_t *certificate,i
         SSL_CTX *ssl_context=htls_test_make_ssl_context_direct(false,cipher,NULL,NULL);
         if(ssl_context==NULL)
         {
-            close(sockets[0]);
-            close(sockets[1]);
+            htls_test_socket_close(sockets[0]);
+            htls_test_socket_close(sockets[1]);
             return false;
         }
         htls_test_openssl_args_t args;
@@ -2248,12 +2417,12 @@ static bool htls_test_eddsa_interop(const htls_test_certificate_t *certificate,i
             htls_shutdown(context);
             htls_context_free(context);
         }
-        shutdown(sockets[0],SHUT_RDWR);
+        htls_test_socket_shutdown_both(sockets[0]);
         client_thread.join();
         ok=ok && part_ok && args.ok;
         SSL_CTX_free(ssl_context);
-        close(sockets[0]);
-        close(sockets[1]);
+        htls_test_socket_close(sockets[0]);
+        htls_test_socket_close(sockets[1]);
     }
 
     return ok;
@@ -2272,8 +2441,8 @@ static bool htls_test_eddsa_client_auth(const htls_test_certificate_t *certifica
 
     /* htls客户端使用EdDSA客户端证书连接OpenSSL服务器 */
     {
-        int sockets[2]= {-1,-1};
-        if(socketpair(AF_UNIX,SOCK_STREAM,0,sockets)!=0)
+        htls_test_socket_t sockets[2]= {HTLS_TEST_INVALID_SOCKET,HTLS_TEST_INVALID_SOCKET};
+        if(!htls_test_socket_pair(sockets))
         {
             return false;
         }
@@ -2281,8 +2450,8 @@ static bool htls_test_eddsa_client_auth(const htls_test_certificate_t *certifica
         SSL_CTX *ssl_context=htls_test_make_ssl_context_direct(true,cipher,certificate->x509,certificate->private_key,sigalgs);
         if(ssl_context==NULL)
         {
-            close(sockets[0]);
-            close(sockets[1]);
+            htls_test_socket_close(sockets[0]);
+            htls_test_socket_close(sockets[1]);
             return false;
         }
         X509_STORE_add_cert(SSL_CTX_get_cert_store(ssl_context),x509);
@@ -2325,18 +2494,18 @@ static bool htls_test_eddsa_client_auth(const htls_test_certificate_t *certifica
             htls_shutdown(context);
             htls_context_free(context);
         }
-        shutdown(sockets[0],SHUT_RDWR);
+        htls_test_socket_shutdown_both(sockets[0]);
         server_thread.join();
         ok=ok && part_ok && args.ok;
         SSL_CTX_free(ssl_context);
-        close(sockets[0]);
-        close(sockets[1]);
+        htls_test_socket_close(sockets[0]);
+        htls_test_socket_close(sockets[1]);
     }
 
     /* OpenSSL客户端使用EdDSA客户端证书连接htls服务器 */
     {
-        int sockets[2]= {-1,-1};
-        if(socketpair(AF_UNIX,SOCK_STREAM,0,sockets)!=0)
+        htls_test_socket_t sockets[2]= {HTLS_TEST_INVALID_SOCKET,HTLS_TEST_INVALID_SOCKET};
+        if(!htls_test_socket_pair(sockets))
         {
             return false;
         }
@@ -2344,8 +2513,8 @@ static bool htls_test_eddsa_client_auth(const htls_test_certificate_t *certifica
         SSL_CTX *ssl_context=htls_test_make_ssl_context_direct(false,cipher,NULL,NULL,sigalgs);
         if(ssl_context==NULL)
         {
-            close(sockets[0]);
-            close(sockets[1]);
+            htls_test_socket_close(sockets[0]);
+            htls_test_socket_close(sockets[1]);
             return false;
         }
         if((SSL_CTX_use_certificate(ssl_context,x509)!=1)
@@ -2353,8 +2522,8 @@ static bool htls_test_eddsa_client_auth(const htls_test_certificate_t *certifica
                 || (SSL_CTX_check_private_key(ssl_context)!=1))
         {
             SSL_CTX_free(ssl_context);
-            close(sockets[0]);
-            close(sockets[1]);
+            htls_test_socket_close(sockets[0]);
+            htls_test_socket_close(sockets[1]);
             return false;
         }
 
@@ -2400,12 +2569,12 @@ static bool htls_test_eddsa_client_auth(const htls_test_certificate_t *certifica
             htls_shutdown(context);
             htls_context_free(context);
         }
-        shutdown(sockets[0],SHUT_RDWR);
+        htls_test_socket_shutdown_both(sockets[0]);
         client_thread.join();
         ok=ok && part_ok && args.ok;
         SSL_CTX_free(ssl_context);
-        close(sockets[0]);
-        close(sockets[1]);
+        htls_test_socket_close(sockets[0]);
+        htls_test_socket_close(sockets[1]);
     }
 
     return ok;
@@ -2425,8 +2594,8 @@ static bool htls_test_pss_client_auth(const htls_test_certificate_t *certificate
 
     /* htls客户端使用RSA-PSS客户端证书连接OpenSSL服务器 */
     {
-        int sockets[2]= {-1,-1};
-        if(socketpair(AF_UNIX,SOCK_STREAM,0,sockets)!=0)
+        htls_test_socket_t sockets[2]= {HTLS_TEST_INVALID_SOCKET,HTLS_TEST_INVALID_SOCKET};
+        if(!htls_test_socket_pair(sockets))
         {
             return false;
         }
@@ -2434,8 +2603,8 @@ static bool htls_test_pss_client_auth(const htls_test_certificate_t *certificate
         SSL_CTX *ssl_context=htls_test_make_ssl_context_direct(true,cipher,certificate->x509,certificate->private_key,sigalgs);
         if(ssl_context==NULL)
         {
-            close(sockets[0]);
-            close(sockets[1]);
+            htls_test_socket_close(sockets[0]);
+            htls_test_socket_close(sockets[1]);
             return false;
         }
         X509_STORE_add_cert(SSL_CTX_get_cert_store(ssl_context),x509);
@@ -2483,18 +2652,18 @@ static bool htls_test_pss_client_auth(const htls_test_certificate_t *certificate
             htls_shutdown(context);
             htls_context_free(context);
         }
-        shutdown(sockets[0],SHUT_RDWR);
+        htls_test_socket_shutdown_both(sockets[0]);
         server_thread.join();
         ok=ok && part_ok && args.ok;
         SSL_CTX_free(ssl_context);
-        close(sockets[0]);
-        close(sockets[1]);
+        htls_test_socket_close(sockets[0]);
+        htls_test_socket_close(sockets[1]);
     }
 
     /* OpenSSL客户端使用RSA-PSS客户端证书连接htls服务器 */
     {
-        int sockets[2]= {-1,-1};
-        if(socketpair(AF_UNIX,SOCK_STREAM,0,sockets)!=0)
+        htls_test_socket_t sockets[2]= {HTLS_TEST_INVALID_SOCKET,HTLS_TEST_INVALID_SOCKET};
+        if(!htls_test_socket_pair(sockets))
         {
             return false;
         }
@@ -2502,8 +2671,8 @@ static bool htls_test_pss_client_auth(const htls_test_certificate_t *certificate
         SSL_CTX *ssl_context=htls_test_make_ssl_context_direct(false,cipher,NULL,NULL,sigalgs);
         if(ssl_context==NULL)
         {
-            close(sockets[0]);
-            close(sockets[1]);
+            htls_test_socket_close(sockets[0]);
+            htls_test_socket_close(sockets[1]);
             return false;
         }
         if((SSL_CTX_use_certificate(ssl_context,x509)!=1)
@@ -2511,8 +2680,8 @@ static bool htls_test_pss_client_auth(const htls_test_certificate_t *certificate
                 || (SSL_CTX_check_private_key(ssl_context)!=1))
         {
             SSL_CTX_free(ssl_context);
-            close(sockets[0]);
-            close(sockets[1]);
+            htls_test_socket_close(sockets[0]);
+            htls_test_socket_close(sockets[1]);
             return false;
         }
 
@@ -2558,12 +2727,12 @@ static bool htls_test_pss_client_auth(const htls_test_certificate_t *certificate
             htls_shutdown(context);
             htls_context_free(context);
         }
-        shutdown(sockets[0],SHUT_RDWR);
+        htls_test_socket_shutdown_both(sockets[0]);
         client_thread.join();
         ok=ok && part_ok && args.ok;
         SSL_CTX_free(ssl_context);
-        close(sockets[0]);
-        close(sockets[1]);
+        htls_test_socket_close(sockets[0]);
+        htls_test_socket_close(sockets[1]);
     }
 
     return ok;
@@ -2578,8 +2747,8 @@ static bool htls_test_extra_ec_interop(const htls_test_certificate_t *certificat
 
     /* htls客户端验证OpenSSL额外曲线ECDSA服务器 */
     {
-        int sockets[2]= {-1,-1};
-        if(socketpair(AF_UNIX,SOCK_STREAM,0,sockets)!=0)
+        htls_test_socket_t sockets[2]= {HTLS_TEST_INVALID_SOCKET,HTLS_TEST_INVALID_SOCKET};
+        if(!htls_test_socket_pair(sockets))
         {
             return false;
         }
@@ -2587,8 +2756,8 @@ static bool htls_test_extra_ec_interop(const htls_test_certificate_t *certificat
         SSL_CTX *ssl_context=htls_test_make_ssl_context_direct(true,cipher,ec->x509,ec->private_key_obj);
         if(ssl_context==NULL)
         {
-            close(sockets[0]);
-            close(sockets[1]);
+            htls_test_socket_close(sockets[0]);
+            htls_test_socket_close(sockets[1]);
             return false;
         }
         htls_test_openssl_args_t args;
@@ -2620,18 +2789,18 @@ static bool htls_test_extra_ec_interop(const htls_test_certificate_t *certificat
             htls_shutdown(context);
             htls_context_free(context);
         }
-        shutdown(sockets[0],SHUT_RDWR);
+        htls_test_socket_shutdown_both(sockets[0]);
         server_thread.join();
         ok=ok && part_ok && args.ok;
         SSL_CTX_free(ssl_context);
-        close(sockets[0]);
-        close(sockets[1]);
+        htls_test_socket_close(sockets[0]);
+        htls_test_socket_close(sockets[1]);
     }
 
     /* OpenSSL客户端验证htls额外曲线ECDSA服务器 */
     {
-        int sockets[2]= {-1,-1};
-        if(socketpair(AF_UNIX,SOCK_STREAM,0,sockets)!=0)
+        htls_test_socket_t sockets[2]= {HTLS_TEST_INVALID_SOCKET,HTLS_TEST_INVALID_SOCKET};
+        if(!htls_test_socket_pair(sockets))
         {
             return false;
         }
@@ -2639,15 +2808,15 @@ static bool htls_test_extra_ec_interop(const htls_test_certificate_t *certificat
         SSL_CTX *ssl_context=htls_test_make_ssl_context_direct(false,cipher,NULL,NULL);
         if(ssl_context==NULL)
         {
-            close(sockets[0]);
-            close(sockets[1]);
+            htls_test_socket_close(sockets[0]);
+            htls_test_socket_close(sockets[1]);
             return false;
         }
         if(SSL_CTX_set1_groups_list(ssl_context,group)!=1)
         {
             SSL_CTX_free(ssl_context);
-            close(sockets[0]);
-            close(sockets[1]);
+            htls_test_socket_close(sockets[0]);
+            htls_test_socket_close(sockets[1]);
             return false;
         }
         htls_test_openssl_args_t args;
@@ -2682,12 +2851,12 @@ static bool htls_test_extra_ec_interop(const htls_test_certificate_t *certificat
             htls_shutdown(context);
             htls_context_free(context);
         }
-        shutdown(sockets[0],SHUT_RDWR);
+        htls_test_socket_shutdown_both(sockets[0]);
         client_thread.join();
         ok=ok && part_ok && args.ok;
         SSL_CTX_free(ssl_context);
-        close(sockets[0]);
-        close(sockets[1]);
+        htls_test_socket_close(sockets[0]);
+        htls_test_socket_close(sockets[1]);
     }
 
     return ok;
@@ -2707,8 +2876,8 @@ static bool htls_test_pss_interop(const htls_test_certificate_t *certificate,boo
 
     /* htls客户端验证OpenSSL RSA-PSS服务器 */
     {
-        int sockets[2]= {-1,-1};
-        if(socketpair(AF_UNIX,SOCK_STREAM,0,sockets)!=0)
+        htls_test_socket_t sockets[2]= {HTLS_TEST_INVALID_SOCKET,HTLS_TEST_INVALID_SOCKET};
+        if(!htls_test_socket_pair(sockets))
         {
             return false;
         }
@@ -2716,8 +2885,8 @@ static bool htls_test_pss_interop(const htls_test_certificate_t *certificate,boo
         SSL_CTX *ssl_context=htls_test_make_ssl_context_direct(true,cipher,x509,private_key_obj,sigalgs);
         if(ssl_context==NULL)
         {
-            close(sockets[0]);
-            close(sockets[1]);
+            htls_test_socket_close(sockets[0]);
+            htls_test_socket_close(sockets[1]);
             return false;
         }
         htls_test_openssl_args_t args;
@@ -2749,18 +2918,18 @@ static bool htls_test_pss_interop(const htls_test_certificate_t *certificate,boo
             htls_shutdown(context);
             htls_context_free(context);
         }
-        shutdown(sockets[0],SHUT_RDWR);
+        htls_test_socket_shutdown_both(sockets[0]);
         server_thread.join();
         ok=ok && part_ok && args.ok;
         SSL_CTX_free(ssl_context);
-        close(sockets[0]);
-        close(sockets[1]);
+        htls_test_socket_close(sockets[0]);
+        htls_test_socket_close(sockets[1]);
     }
 
     /* OpenSSL客户端验证htls RSA-PSS服务器 */
     {
-        int sockets[2]= {-1,-1};
-        if(socketpair(AF_UNIX,SOCK_STREAM,0,sockets)!=0)
+        htls_test_socket_t sockets[2]= {HTLS_TEST_INVALID_SOCKET,HTLS_TEST_INVALID_SOCKET};
+        if(!htls_test_socket_pair(sockets))
         {
             return false;
         }
@@ -2768,8 +2937,8 @@ static bool htls_test_pss_interop(const htls_test_certificate_t *certificate,boo
         SSL_CTX *ssl_context=htls_test_make_ssl_context_direct(false,cipher,NULL,NULL,sigalgs);
         if(ssl_context==NULL)
         {
-            close(sockets[0]);
-            close(sockets[1]);
+            htls_test_socket_close(sockets[0]);
+            htls_test_socket_close(sockets[1]);
             return false;
         }
         htls_test_openssl_args_t args;
@@ -2812,12 +2981,12 @@ static bool htls_test_pss_interop(const htls_test_certificate_t *certificate,boo
             htls_shutdown(context);
             htls_context_free(context);
         }
-        shutdown(sockets[0],SHUT_RDWR);
+        htls_test_socket_shutdown_both(sockets[0]);
         client_thread.join();
         ok=ok && part_ok && args.ok;
         SSL_CTX_free(ssl_context);
-        close(sockets[0]);
-        close(sockets[1]);
+        htls_test_socket_close(sockets[0]);
+        htls_test_socket_close(sockets[1]);
     }
 
     return ok;
@@ -2929,7 +3098,14 @@ int main(int argc,const char *argv[])
     (void)argc;
     (void)argv;
 
+#if !defined(_WIN32)
     signal(SIGPIPE,SIG_IGN);
+#endif
+    if(!htls_test_socket_init())
+    {
+        printf("htls: socket init failed\r\n");
+        return 1;
+    }
 
     htls_test_certificate_t certificate {};
     if(!htls_test_certificate_generate(&certificate) || !htls_test_ec_certificate_generate(&certificate) || !htls_test_chain_generate(&certificate)
@@ -2941,6 +3117,7 @@ int main(int argc,const char *argv[])
     {
         printf("htls: certificate generation failed\r\n");
         htls_test_certificate_free(&certificate);
+        htls_test_socket_deinit();
         return 1;
     }
 
@@ -3159,5 +3336,6 @@ int main(int argc,const char *argv[])
     printf("htls: summary passed=%zu total=%zu failed=%zu\r\n",tests.size()-failed,tests.size(),failed);
 
     htls_test_certificate_free(&certificate);
+    htls_test_socket_deinit();
     return failed==0?0:(int)((failed>255)?255:failed);
 }
