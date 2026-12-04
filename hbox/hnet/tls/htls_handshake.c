@@ -709,7 +709,7 @@ static bool htls_parse_server_hello(htls_context_t *context,const uint8_t *body,
                     (void)list_length;
                     uint8_t protocol_length=htls_reader_u8(&alpn_reader);
                     const uint8_t *protocol=htls_reader_bytes(&alpn_reader,protocol_length);
-                    if(alpn_reader.ok && (protocol!=NULL) && (protocol_length>0) && (protocol_length<sizeof(context->alpn_protocol)))
+                    if(alpn_reader.ok && (protocol!=NULL) && (protocol_length>0))
                     {
                         memcpy(context->alpn_protocol,protocol,protocol_length);
                         context->alpn_protocol[protocol_length]='\0';
