@@ -108,13 +108,16 @@ static bool htls_mac_compute(const htls_context_t *context,const uint8_t *key,si
     header[10]=(uint8_t)version;
     header[11]=(uint8_t)(fragment_length>>8);
     header[12]=(uint8_t)fragment_length;
-    if(context->mac_key_length==20)
+    switch(context->mac_hash)
     {
+    case HTLS_MAC_SHA1:
         return htls_hmac_sha1(key,key_length,header,sizeof(header),fragment,fragment_length,output);
-    }
-    if(context->mac_key_length==32)
-    {
+    case HTLS_MAC_SHA256:
         return htls_hmac_sha256(key,key_length,header,sizeof(header),fragment,fragment_length,output);
+    case HTLS_MAC_SHA384:
+        return htls_hmac_sha384(key,key_length,header,sizeof(header),fragment,fragment_length,output);
+    default:
+        break;
     }
     return false;
 }
@@ -295,6 +298,74 @@ static bool htls_cipher_suite_allowed(const htls_context_t *context,uint16_t sui
     return false;
 }
 
+static bool htls_negotiate_encrypt_then_mac(htls_context_t *context,uint16_t suite,bool peer_supports)
+{
+    const htls_cipher_suite_info_t *info=htls_cipher_suite_info_get(suite);
+    if(info==NULL)
+    {
+        context->encrypt_then_mac=false;
+        return false;
+    }
+    if(info->protection!=HTLS_PROTECTION_CBC)
+    {
+        context->encrypt_then_mac=false;
+        return true;
+    }
+#if !HTLS_ENABLE_INSECURE_MTE
+    if(peer_supports)
+    {
+        context->encrypt_then_mac=true;
+        return true;
+    }
+    context->encrypt_then_mac=false;
+    return false;
+#else
+    if(context->config.encrypt_then_mac==HTLS_ETM_DISABLED)
+    {
+        context->encrypt_then_mac=false;
+        return true;
+    }
+    if(peer_supports)
+    {
+        context->encrypt_then_mac=true;
+        return true;
+    }
+    context->encrypt_then_mac=false;
+    if(context->config.encrypt_then_mac==HTLS_ETM_REQUIRE)
+    {
+        return false;
+    }
+    return true;
+#endif
+}
+
+static uint8_t htls_max_fragment_length_code(size_t size)
+{
+    switch(size)
+    {
+    case 512:
+        return 1;
+    case 1024:
+        return 2;
+    case 2048:
+        return 3;
+    case 4096:
+        return 4;
+    default:
+        break;
+    }
+    return 0;
+}
+
+static size_t htls_max_fragment_length_size(uint8_t code)
+{
+    if((code>=1) && (code<=4))
+    {
+        return (size_t)1<<(8+code);
+    }
+    return 0;
+}
+
 static bool htls_cipher_suite_setup(htls_context_t *context,uint16_t suite)
 {
     const htls_cipher_suite_info_t *info=htls_cipher_suite_info_get(suite);
@@ -305,6 +376,7 @@ static bool htls_cipher_suite_setup(htls_context_t *context,uint16_t suite)
     context->suite_info=info;
     context->cipher_suite=suite;
     context->mac_key_length=info->mac_key_length;
+    context->mac_hash=info->mac_hash;
     context->enc_key_length=info->enc_key_length;
     context->fixed_iv_length=info->fixed_iv_length;
     context->tag_length=info->tag_length;
@@ -360,7 +432,29 @@ static bool htls_rsa_public_operation(const uint8_t *n,size_t n_length,const uin
     return true;
 }
 
-static bool htls_rsa_private_operation(const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,const uint8_t *input,size_t input_length,uint8_t *output,size_t *output_length)
+static void htls_rsa_crt_set_key(hx509_private_key_t *key,const htls_config_t *config)
+{
+    if((key==NULL) || (config==NULL))
+    {
+        return;
+    }
+    key->rsa_p=config->rsa_p;
+    key->rsa_p_length=config->rsa_p_length;
+    key->rsa_q=config->rsa_q;
+    key->rsa_q_length=config->rsa_q_length;
+    key->rsa_dp=config->rsa_dp;
+    key->rsa_dp_length=config->rsa_dp_length;
+    key->rsa_dq=config->rsa_dq;
+    key->rsa_dq_length=config->rsa_dq_length;
+    key->rsa_qinv=config->rsa_qinv;
+    key->rsa_qinv_length=config->rsa_qinv_length;
+}
+
+static bool htls_rsa_private_operation_ex(const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,
+        const uint8_t *p,size_t p_length,const uint8_t *q,size_t q_length,
+        const uint8_t *dp,size_t dp_length,const uint8_t *dq,size_t dq_length,
+        const uint8_t *qinv,size_t qinv_length,
+        const uint8_t *input,size_t input_length,uint8_t *output,size_t *output_length)
 {
     size_t offset=0;
     while((offset<n_length) && (n[offset]==0))
@@ -388,21 +482,53 @@ static bool htls_rsa_private_operation(const uint8_t *n,size_t n_length,const ui
     uint8_t data_block[512]= {0};
     memcpy(data_block+key_bytes-input_length,input,input_length);
 
+    bool use_crt=(p!=NULL) && (p_length>0) && (q!=NULL) && (q_length>0)
+                 && (dp!=NULL) && (dp_length>0) && (dq!=NULL) && (dq_length>0)
+                 && (qinv!=NULL) && (qinv_length>0);
     bool ok=false;
+    if(use_crt)
+    {
+#define HTLS_RSA_PRIVATE_CRT(size) \
+        do { \
+            hrsa##size##_private_key_crt_t key; \
+            memset(&key,0,sizeof(key)); \
+            huint##size##_load_be(&key.p,p,p_length); \
+            huint##size##_load_be(&key.q,q,q_length); \
+            huint##size##_load_be(&key.dp,dp,dp_length); \
+            huint##size##_load_be(&key.dq,dq,dq_length); \
+            huint##size##_load_be(&key.qinv,qinv,qinv_length); \
+            hrsa_crt_context_t *crt_ctx=(hrsa_crt_context_t *)hmalloc(sizeof(hrsa_crt_context_t)); \
+            if(crt_ctx!=NULL) \
+            { \
+                memset(crt_ctx,0,sizeof(*crt_ctx)); \
+                ok=hrsa##size##_encipher_crt(crt_ctx,cipher,data_block,&key); \
+                htls_secure_zero(crt_ctx,sizeof(*crt_ctx)); \
+                hfree(crt_ctx); \
+            } \
+        } while(0)
+        if(key_bytes==128) HTLS_RSA_PRIVATE_CRT(1024);
+        else if(key_bytes==256) HTLS_RSA_PRIVATE_CRT(2048);
+        else if(key_bytes==384) HTLS_RSA_PRIVATE_CRT(3072);
+        else HTLS_RSA_PRIVATE_CRT(4096);
+#undef HTLS_RSA_PRIVATE_CRT
+    }
+    else
+    {
 #define HTLS_RSA_PRIVATE(size) \
-    do { \
-        hrsa##size##_private_key_t key; \
-        memset(&key,0,sizeof(key)); \
-        hrsa##size##_private_key_load_n(&key,n,n_length); \
-        hrsa##size##_private_key_load_d(&key,d,d_length); \
-        hrsa##size##_context_t rsa_ctx; \
-        ok=hrsa##size##_encipher(&rsa_ctx,cipher,data_block,&key); \
-    } while(0)
-    if(key_bytes==128) HTLS_RSA_PRIVATE(1024);
-    else if(key_bytes==256) HTLS_RSA_PRIVATE(2048);
-    else if(key_bytes==384) HTLS_RSA_PRIVATE(3072);
-    else HTLS_RSA_PRIVATE(4096);
+        do { \
+            hrsa##size##_private_key_t key; \
+            memset(&key,0,sizeof(key)); \
+            hrsa##size##_private_key_load_n(&key,n,n_length); \
+            hrsa##size##_private_key_load_d(&key,d,d_length); \
+            hrsa##size##_context_t rsa_ctx; \
+            ok=hrsa##size##_encipher(&rsa_ctx,cipher,data_block,&key); \
+        } while(0)
+        if(key_bytes==128) HTLS_RSA_PRIVATE(1024);
+        else if(key_bytes==256) HTLS_RSA_PRIVATE(2048);
+        else if(key_bytes==384) HTLS_RSA_PRIVATE(3072);
+        else HTLS_RSA_PRIVATE(4096);
 #undef HTLS_RSA_PRIVATE
+    }
     if(!ok)
     {
         return false;
@@ -410,6 +536,11 @@ static bool htls_rsa_private_operation(const uint8_t *n,size_t n_length,const ui
     memcpy(output,cipher,key_bytes);
     *output_length=key_bytes;
     return true;
+}
+
+static bool htls_rsa_private_operation(const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,const uint8_t *input,size_t input_length,uint8_t *output,size_t *output_length)
+{
+    return htls_rsa_private_operation_ex(n,n_length,d,d_length,NULL,0,NULL,0,NULL,0,NULL,0,NULL,0,input,input_length,output,output_length);
 }
 
 static bool htls_rsa_key_size(const uint8_t *n,size_t n_length,size_t *key_bytes)
@@ -559,7 +690,11 @@ static bool htls_rsa_verify_sha256(const uint8_t *n,size_t n_length,const uint8_
     return htls_rsa_verify_message(4,n,n_length,e,e_length,message,message_length,signature,signature_length);
 }
 
-static bool htls_rsa_sign_hash(uint8_t hash_algorithm,const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,const uint8_t *hash,size_t hash_length,uint8_t *signature,size_t *signature_length)
+static bool htls_rsa_sign_hash_ex(uint8_t hash_algorithm,const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,
+        const uint8_t *p,size_t p_length,const uint8_t *q,size_t q_length,
+        const uint8_t *dp,size_t dp_length,const uint8_t *dq,size_t dq_length,
+        const uint8_t *qinv,size_t qinv_length,
+        const uint8_t *hash,size_t hash_length,uint8_t *signature,size_t *signature_length)
 {
     uint8_t digest_info[128];
     size_t digest_info_length=0;
@@ -583,13 +718,30 @@ static bool htls_rsa_sign_hash(uint8_t hash_algorithm,const uint8_t *n,size_t n_
     }
     uint8_t cipher[512]= {0};
     size_t output_length=sizeof(cipher);
-    if(!htls_rsa_private_operation(n,n_length,d,d_length,data_block,key_bytes,cipher,&output_length))
+    if(!htls_rsa_private_operation_ex(n,n_length,d,d_length,p,p_length,q,q_length,dp,dp_length,dq,dq_length,qinv,qinv_length,data_block,key_bytes,cipher,&output_length))
     {
         return false;
     }
     memcpy(signature,cipher,key_bytes);
     *signature_length=key_bytes;
     return true;
+}
+
+static bool htls_rsa_sign_hash(uint8_t hash_algorithm,const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,const uint8_t *hash,size_t hash_length,uint8_t *signature,size_t *signature_length)
+{
+    return htls_rsa_sign_hash_ex(hash_algorithm,n,n_length,d,d_length,NULL,0,NULL,0,NULL,0,NULL,0,NULL,0,hash,hash_length,signature,signature_length);
+}
+
+static bool htls_rsa_sign_hash_config(const htls_config_t *config,uint8_t hash_algorithm,const uint8_t *hash,size_t hash_length,uint8_t *signature,size_t *signature_length)
+{
+    if(config==NULL)
+    {
+        return false;
+    }
+    return htls_rsa_sign_hash_ex(hash_algorithm,config->rsa_n,config->rsa_n_length,config->rsa_d,config->rsa_d_length,
+                                 config->rsa_p,config->rsa_p_length,config->rsa_q,config->rsa_q_length,
+                                 config->rsa_dp,config->rsa_dp_length,config->rsa_dq,config->rsa_dq_length,
+                                 config->rsa_qinv,config->rsa_qinv_length,hash,hash_length,signature,signature_length);
 }
 
 static bool htls_rsa_sign_hash_sha256(const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,const uint8_t hash[32],uint8_t *signature,size_t *signature_length)
@@ -644,7 +796,11 @@ static bool htls_rsa_pkcs1_unpad(const uint8_t *block,size_t block_length,const 
     return true;
 }
 
-static bool htls_rsa_decrypt_premaster(const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,const uint8_t *cipher,size_t cipher_length,uint8_t *premaster)
+static bool htls_rsa_decrypt_premaster_ex(const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,
+        const uint8_t *p,size_t p_length,const uint8_t *q,size_t q_length,
+        const uint8_t *dp,size_t dp_length,const uint8_t *dq,size_t dq_length,
+        const uint8_t *qinv,size_t qinv_length,
+        const uint8_t *cipher,size_t cipher_length,uint8_t *premaster)
 {
     size_t key_bytes=0;
     if(!htls_rsa_key_size(n,n_length,&key_bytes))
@@ -653,7 +809,7 @@ static bool htls_rsa_decrypt_premaster(const uint8_t *n,size_t n_length,const ui
     }
     uint8_t data_block[512]= {0};
     size_t output_length=sizeof(data_block);
-    if(!htls_rsa_private_operation(n,n_length,d,d_length,cipher,cipher_length,data_block,&output_length))
+    if(!htls_rsa_private_operation_ex(n,n_length,d,d_length,p,p_length,q,q_length,dp,dp_length,dq,dq_length,qinv,qinv_length,cipher,cipher_length,data_block,&output_length))
     {
         return false;
     }
@@ -671,6 +827,23 @@ static bool htls_rsa_decrypt_premaster(const uint8_t *n,size_t n_length,const ui
     memcpy(premaster,data,48);
     htls_secure_zero(data_block,sizeof(data_block));
     return true;
+}
+
+static bool htls_rsa_decrypt_premaster(const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,const uint8_t *cipher,size_t cipher_length,uint8_t *premaster)
+{
+    return htls_rsa_decrypt_premaster_ex(n,n_length,d,d_length,NULL,0,NULL,0,NULL,0,NULL,0,NULL,0,cipher,cipher_length,premaster);
+}
+
+static bool htls_rsa_decrypt_premaster_config(const htls_config_t *config,const uint8_t *cipher,size_t cipher_length,uint8_t *premaster)
+{
+    if(config==NULL)
+    {
+        return false;
+    }
+    return htls_rsa_decrypt_premaster_ex(config->rsa_n,config->rsa_n_length,config->rsa_d,config->rsa_d_length,
+                                         config->rsa_p,config->rsa_p_length,config->rsa_q,config->rsa_q_length,
+                                         config->rsa_dp,config->rsa_dp_length,config->rsa_dq,config->rsa_dq_length,
+                                         config->rsa_qinv,config->rsa_qinv_length,cipher,cipher_length,premaster);
 }
 
 static bool htls_derive_master_secret(htls_context_t *context)
@@ -695,7 +868,7 @@ static bool htls_derive_master_secret(htls_context_t *context)
 
 static bool htls_derive_keys(htls_context_t *context)
 {
-    uint8_t key_block[2*HTLS_MAX_KEY+2*HTLS_MAX_KEY+24];
+    uint8_t key_block[2*HTLS_MAX_HASH_LENGTH+2*HTLS_MAX_KEY+24];
     size_t key_block_length=2*context->mac_key_length+2*context->enc_key_length+2*context->fixed_iv_length;
     if(key_block_length > sizeof(key_block))
     {
@@ -727,7 +900,7 @@ static bool htls_derive_keys(htls_context_t *context)
 
     if(context->role==HTLS_ROLE_CLIENT)
     {
-        uint8_t temp[HTLS_MAX_KEY];
+        uint8_t temp[HTLS_MAX_HASH_LENGTH];
         memcpy(temp,context->protection.cbc.read_mac,context->mac_key_length);
         memcpy(context->protection.cbc.read_mac,context->protection.cbc.write_mac,context->mac_key_length);
         memcpy(context->protection.cbc.write_mac,temp,context->mac_key_length);

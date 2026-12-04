@@ -331,6 +331,7 @@ static int hx509_path_check_revocation(const hx509_path_node_t *chain,size_t cou
     {
         return HX509_PATH_VALIDATION_OK;
     }
+    int64_t validation_time=(params->validation_time!=0)?params->validation_time:hx509_time_now();
     for(size_t i=0; (i+1)<count; i++)
     {
         const uint8_t *issuer_spki=NULL;
@@ -382,7 +383,7 @@ static int hx509_path_check_revocation(const hx509_path_node_t *chain,size_t cou
             for(size_t j=0; j<params->ocsp_response_count; j++)
             {
                 hx509_ocsp_cert_status_t status=HX509_OCSP_STATUS_UNKNOWN;
-                if(hx509_certificate_check_ocsp(chain[i].der,chain[i].length,chain[i+1].der,chain[i+1].length,params->ocsp_responses[j].der,params->ocsp_responses[j].length,&status))
+                if(hx509_certificate_check_ocsp_at(chain[i].der,chain[i].length,chain[i+1].der,chain[i+1].length,params->ocsp_responses[j].der,params->ocsp_responses[j].length,validation_time,&status))
                 {
                     found=true;
                     if(status==HX509_OCSP_STATUS_REVOKED)

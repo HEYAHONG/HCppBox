@@ -94,7 +94,7 @@ static bool hx509_ocsp_responder_callback(void *usr,const uint8_t *der,size_t de
     return true;
 }
 
-bool hx509_certificate_check_ocsp(const uint8_t *cert_der,size_t cert_length,const uint8_t *issuer_der,size_t issuer_length,const uint8_t *ocsp_der,size_t ocsp_length,hx509_ocsp_cert_status_t *status)
+bool hx509_certificate_check_ocsp_at(const uint8_t *cert_der,size_t cert_length,const uint8_t *issuer_der,size_t issuer_length,const uint8_t *ocsp_der,size_t ocsp_length,int64_t validation_time,hx509_ocsp_cert_status_t *status)
 {
     if((cert_der==NULL) || (issuer_der==NULL) || (ocsp_der==NULL) || (status==NULL))
     {
@@ -155,7 +155,7 @@ bool hx509_certificate_check_ocsp(const uint8_t *cert_der,size_t cert_length,con
         return false;
     }
 
-    int64_t now=hx509_time_now();
+    int64_t now=(validation_time!=0)?validation_time:hx509_time_now();
     int64_t this_update=hx509_ocsp_time_to_unix(&single.this_update);
     if(this_update>(now+300))
     {
@@ -220,4 +220,9 @@ bool hx509_certificate_check_ocsp(const uint8_t *cert_der,size_t cert_length,con
         break;
     }
     return true;
+}
+
+bool hx509_certificate_check_ocsp(const uint8_t *cert_der,size_t cert_length,const uint8_t *issuer_der,size_t issuer_length,const uint8_t *ocsp_der,size_t ocsp_length,hx509_ocsp_cert_status_t *status)
+{
+    return hx509_certificate_check_ocsp_at(cert_der,cert_length,issuer_der,issuer_length,ocsp_der,ocsp_length,0,status);
 }

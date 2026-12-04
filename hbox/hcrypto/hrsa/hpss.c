@@ -299,41 +299,109 @@ size_t hpss_key_bits(const hpss_key_t *key)
     return 0;
 }
 
-static bool hpss_rsa_private(hpss_context_t *ctx,size_t bits,const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,const uint8_t *input,uint8_t *output)
+static bool hpss_rsa_private(hpss_context_t *ctx,size_t bits,const hpss_key_t *key,const uint8_t *input,uint8_t *output)
 {
+    bool use_crt=(key->p_length>0) && (key->q_length>0) && (key->dp_length>0)
+                 && (key->dq_length>0) && (key->qinv_length>0);
+    if(use_crt)
+    {
+        hrsa_crt_context_t *crt_ctx=(hrsa_crt_context_t *)hmalloc(sizeof(hrsa_crt_context_t));
+        if(crt_ctx==NULL)
+        {
+            return false;
+        }
+        memset(crt_ctx,0,sizeof(*crt_ctx));
+        bool ok=false;
+        switch(bits)
+        {
+        case 1024:
+        {
+            hrsa1024_private_key_crt_t crt_key;
+            memset(&crt_key,0,sizeof(crt_key));
+            huint1024_load_be(&crt_key.p,key->p,key->p_length);
+            huint1024_load_be(&crt_key.q,key->q,key->q_length);
+            huint1024_load_be(&crt_key.dp,key->dp,key->dp_length);
+            huint1024_load_be(&crt_key.dq,key->dq,key->dq_length);
+            huint1024_load_be(&crt_key.qinv,key->qinv,key->qinv_length);
+            ok=hrsa1024_encipher_crt(crt_ctx,output,input,&crt_key);
+        }
+        break;
+        case 2048:
+        {
+            hrsa2048_private_key_crt_t crt_key;
+            memset(&crt_key,0,sizeof(crt_key));
+            huint2048_load_be(&crt_key.p,key->p,key->p_length);
+            huint2048_load_be(&crt_key.q,key->q,key->q_length);
+            huint2048_load_be(&crt_key.dp,key->dp,key->dp_length);
+            huint2048_load_be(&crt_key.dq,key->dq,key->dq_length);
+            huint2048_load_be(&crt_key.qinv,key->qinv,key->qinv_length);
+            ok=hrsa2048_encipher_crt(crt_ctx,output,input,&crt_key);
+        }
+        break;
+        case 3072:
+        {
+            hrsa3072_private_key_crt_t crt_key;
+            memset(&crt_key,0,sizeof(crt_key));
+            huint3072_load_be(&crt_key.p,key->p,key->p_length);
+            huint3072_load_be(&crt_key.q,key->q,key->q_length);
+            huint3072_load_be(&crt_key.dp,key->dp,key->dp_length);
+            huint3072_load_be(&crt_key.dq,key->dq,key->dq_length);
+            huint3072_load_be(&crt_key.qinv,key->qinv,key->qinv_length);
+            ok=hrsa3072_encipher_crt(crt_ctx,output,input,&crt_key);
+        }
+        break;
+        case 4096:
+        {
+            hrsa4096_private_key_crt_t crt_key;
+            memset(&crt_key,0,sizeof(crt_key));
+            huint4096_load_be(&crt_key.p,key->p,key->p_length);
+            huint4096_load_be(&crt_key.q,key->q,key->q_length);
+            huint4096_load_be(&crt_key.dp,key->dp,key->dp_length);
+            huint4096_load_be(&crt_key.dq,key->dq,key->dq_length);
+            huint4096_load_be(&crt_key.qinv,key->qinv,key->qinv_length);
+            ok=hrsa4096_encipher_crt(crt_ctx,output,input,&crt_key);
+        }
+        break;
+        default:
+            break;
+        }
+        memset(crt_ctx,0,sizeof(*crt_ctx));
+        hfree(crt_ctx);
+        return ok;
+    }
     switch(bits)
     {
     case 1024:
     {
-        hrsa1024_private_key_t key;
+        hrsa1024_private_key_t rsa_key;
         hrsa1024_context_t *rsa_ctx=&ctx->rsa.rsa1024;
-        hrsa1024_private_key_load_n(&key,n,n_length);
-        hrsa1024_private_key_load_d(&key,d,d_length);
-        return hrsa1024_encipher(rsa_ctx,output,input,&key);
+        hrsa1024_private_key_load_n(&rsa_key,key->n,key->n_length);
+        hrsa1024_private_key_load_d(&rsa_key,key->d,key->d_length);
+        return hrsa1024_encipher(rsa_ctx,output,input,&rsa_key);
     }
     case 2048:
     {
-        hrsa2048_private_key_t key;
+        hrsa2048_private_key_t rsa_key;
         hrsa2048_context_t *rsa_ctx=&ctx->rsa.rsa2048;
-        hrsa2048_private_key_load_n(&key,n,n_length);
-        hrsa2048_private_key_load_d(&key,d,d_length);
-        return hrsa2048_encipher(rsa_ctx,output,input,&key);
+        hrsa2048_private_key_load_n(&rsa_key,key->n,key->n_length);
+        hrsa2048_private_key_load_d(&rsa_key,key->d,key->d_length);
+        return hrsa2048_encipher(rsa_ctx,output,input,&rsa_key);
     }
     case 3072:
     {
-        hrsa3072_private_key_t key;
+        hrsa3072_private_key_t rsa_key;
         hrsa3072_context_t *rsa_ctx=&ctx->rsa.rsa3072;
-        hrsa3072_private_key_load_n(&key,n,n_length);
-        hrsa3072_private_key_load_d(&key,d,d_length);
-        return hrsa3072_encipher(rsa_ctx,output,input,&key);
+        hrsa3072_private_key_load_n(&rsa_key,key->n,key->n_length);
+        hrsa3072_private_key_load_d(&rsa_key,key->d,key->d_length);
+        return hrsa3072_encipher(rsa_ctx,output,input,&rsa_key);
     }
     case 4096:
     {
-        hrsa4096_private_key_t key;
+        hrsa4096_private_key_t rsa_key;
         hrsa4096_context_t *rsa_ctx=&ctx->rsa.rsa4096;
-        hrsa4096_private_key_load_n(&key,n,n_length);
-        hrsa4096_private_key_load_d(&key,d,d_length);
-        return hrsa4096_encipher(rsa_ctx,output,input,&key);
+        hrsa4096_private_key_load_n(&rsa_key,key->n,key->n_length);
+        hrsa4096_private_key_load_d(&rsa_key,key->d,key->d_length);
+        return hrsa4096_encipher(rsa_ctx,output,input,&rsa_key);
     }
     default:
         break;
@@ -401,7 +469,7 @@ static bool hpss_sign_with_salt_core(hpss_context_t *ctx,hpss_hash_algorithm_t h
     {
         return false;
     }
-    if(!hpss_rsa_private(ctx,bits,key->n,key->n_length,key->d,key->d_length,ctx->em,signature))
+    if(!hpss_rsa_private(ctx,bits,key,ctx->em,signature))
     {
         return false;
     }

@@ -33,6 +33,9 @@
 #ifndef HTLS_MAX_TRANSCRIPT
 #define HTLS_MAX_TRANSCRIPT     16384
 #endif // HTLS_MAX_TRANSCRIPT
+#ifndef HTLS_ENABLE_INSECURE_MTE
+#define HTLS_ENABLE_INSECURE_MTE 0
+#endif // HTLS_ENABLE_INSECURE_MTE
 
 #define HTLS_MAX_KEY            32
 
@@ -54,10 +57,13 @@
 #define HTLS_HANDSHAKE_FINISHED             20
 
 #define HTLS_EXTENSION_SERVER_NAME          0x0000
+#define HTLS_EXTENSION_MAX_FRAGMENT_LENGTH  0x0001
 #define HTLS_EXTENSION_ALPN                 0x0010
 #define HTLS_EXTENSION_SUPPORTED_GROUPS     0x000A
 #define HTLS_EXTENSION_EC_POINT_FORMATS     0x000B
 #define HTLS_EXTENSION_SIGNATURE_ALGORITHMS 0x000D
+#define HTLS_EXTENSION_RECORD_SIZE_LIMIT    0x001C
+#define HTLS_EXTENSION_ENCRYPT_THEN_MAC     0x0016
 #define HTLS_EXTENSION_EXTENDED_MASTER_SECRET 0x0017
 #define HTLS_EXTENSION_RENEGOTIATION_INFO   0xFF01
 
@@ -106,6 +112,11 @@ typedef struct
 
 #define HTLS_MAX_HASH_LENGTH    48
 
+#define HTLS_MAC_NONE           0
+#define HTLS_MAC_SHA1           1
+#define HTLS_MAC_SHA256         2
+#define HTLS_MAC_SHA384         3
+
 typedef enum
 {
     HTLS_PROTECTION_CBC = 0,
@@ -136,24 +147,25 @@ typedef struct
     uint8_t prf_hash;
     uint8_t protection;
     uint8_t key_exchange;
+    uint8_t mac_hash;
 }   htls_cipher_suite_info_t;
 
 static const htls_cipher_suite_info_t htls_cipher_suite_infos[]=
 {
-    {HTLS_CIPHER_RSA_AES128_SHA,20,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA},
-    {HTLS_CIPHER_RSA_AES256_SHA,20,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA},
-    {HTLS_CIPHER_RSA_AES128_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA},
-    {HTLS_CIPHER_RSA_AES256_SHA256,32,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA},
-    {HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256,0,16,4,16,HTLS_PRF_SHA256,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_ECDHE_RSA},
-    {HTLS_CIPHER_ECDHE_RSA_AES256_GCM_SHA384,0,32,4,16,HTLS_PRF_SHA384,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_ECDHE_RSA},
-    {HTLS_CIPHER_ECDHE_RSA_AES128_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_RSA},
-    {HTLS_CIPHER_ECDHE_RSA_AES256_SHA384,32,32,0,0,HTLS_PRF_SHA384,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_RSA},
-    {HTLS_CIPHER_ECDHE_RSA_CHACHA20_POLY1305_SHA256,0,32,12,16,HTLS_PRF_SHA256,HTLS_PROTECTION_CHACHA20_POLY1305,HTLS_KEY_EXCHANGE_ECDHE_RSA},
-    {HTLS_CIPHER_ECDHE_ECDSA_AES128_GCM_SHA256,0,16,4,16,HTLS_PRF_SHA256,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_ECDHE_ECDSA},
-    {HTLS_CIPHER_ECDHE_ECDSA_AES256_GCM_SHA384,0,32,4,16,HTLS_PRF_SHA384,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_ECDHE_ECDSA},
-    {HTLS_CIPHER_ECDHE_ECDSA_AES128_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_ECDSA},
-    {HTLS_CIPHER_ECDHE_ECDSA_AES256_SHA384,32,32,0,0,HTLS_PRF_SHA384,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_ECDSA},
-    {HTLS_CIPHER_ECDHE_ECDSA_CHACHA20_POLY1305_SHA256,0,32,12,16,HTLS_PRF_SHA256,HTLS_PROTECTION_CHACHA20_POLY1305,HTLS_KEY_EXCHANGE_ECDHE_ECDSA}
+    {HTLS_CIPHER_RSA_AES128_SHA,20,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA,HTLS_MAC_SHA1},
+    {HTLS_CIPHER_RSA_AES256_SHA,20,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA,HTLS_MAC_SHA1},
+    {HTLS_CIPHER_RSA_AES128_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA,HTLS_MAC_SHA256},
+    {HTLS_CIPHER_RSA_AES256_SHA256,32,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA,HTLS_MAC_SHA256},
+    {HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256,0,16,4,16,HTLS_PRF_SHA256,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_ECDHE_RSA,HTLS_MAC_NONE},
+    {HTLS_CIPHER_ECDHE_RSA_AES256_GCM_SHA384,0,32,4,16,HTLS_PRF_SHA384,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_ECDHE_RSA,HTLS_MAC_NONE},
+    {HTLS_CIPHER_ECDHE_RSA_AES128_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_RSA,HTLS_MAC_SHA256},
+    {HTLS_CIPHER_ECDHE_RSA_AES256_SHA384,48,32,0,0,HTLS_PRF_SHA384,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_RSA,HTLS_MAC_SHA384},
+    {HTLS_CIPHER_ECDHE_RSA_CHACHA20_POLY1305_SHA256,0,32,12,16,HTLS_PRF_SHA256,HTLS_PROTECTION_CHACHA20_POLY1305,HTLS_KEY_EXCHANGE_ECDHE_RSA,HTLS_MAC_NONE},
+    {HTLS_CIPHER_ECDHE_ECDSA_AES128_GCM_SHA256,0,16,4,16,HTLS_PRF_SHA256,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_ECDHE_ECDSA,HTLS_MAC_NONE},
+    {HTLS_CIPHER_ECDHE_ECDSA_AES256_GCM_SHA384,0,32,4,16,HTLS_PRF_SHA384,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_ECDHE_ECDSA,HTLS_MAC_NONE},
+    {HTLS_CIPHER_ECDHE_ECDSA_AES128_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_ECDSA,HTLS_MAC_SHA256},
+    {HTLS_CIPHER_ECDHE_ECDSA_AES256_SHA384,48,32,0,0,HTLS_PRF_SHA384,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_ECDSA,HTLS_MAC_SHA384},
+    {HTLS_CIPHER_ECDHE_ECDSA_CHACHA20_POLY1305_SHA256,0,32,12,16,HTLS_PRF_SHA256,HTLS_PROTECTION_CHACHA20_POLY1305,HTLS_KEY_EXCHANGE_ECDHE_ECDSA,HTLS_MAC_NONE}
 };
 
 static const uint16_t htls_default_cipher_suites[]=
@@ -185,6 +197,8 @@ typedef struct
     uint8_t prf_hash;
     bool use_extended_master_secret;
     int64_t timestamp;
+    bool revocation_checked;
+    int64_t revocation_check_time;
     uint8_t ticket[256];
     size_t ticket_length;
     bool has_ticket;
@@ -195,7 +209,17 @@ struct htls_session_cache
     htls_session_entry_t *entries;
     size_t capacity;
     size_t count;
+    uint32_t timeout;
+    htls_lock_callback_t lock_callback;
+    htls_unlock_callback_t unlock_callback;
+    void *lock_usr;
 };
+
+static inline bool htls_revocation_policy_active(const htls_config_t *config)
+{
+    return (config!=NULL) && ((config->verify_ocsp_stapling)
+                              || (config->revocation_mode!=HTLS_REVOCATION_NONE));
+}
 
 typedef enum
 {
@@ -242,8 +266,8 @@ typedef enum
 
 typedef struct
 {
-    uint8_t read_mac[32];
-    uint8_t write_mac[32];
+    uint8_t read_mac[HTLS_MAX_HASH_LENGTH];
+    uint8_t write_mac[HTLS_MAX_HASH_LENGTH];
     haes_key_t read_aes;
     haes_key_t write_aes;
 }   htls_cbc_protection_t;
@@ -332,10 +356,13 @@ struct htls_context
     bool write_encrypted;
     bool closed;
     bool use_extended_master_secret;
+    bool peer_encrypt_then_mac;
+    bool encrypt_then_mac;
     bool alert_sent;
     bool peer_fatal_alert;
     bool certificate_is_ec;
     uint8_t certificate_key_type;
+    const htls_server_certificate_t *selected_server_certificate;
     uint16_t certificate_ec_named_curve;
     htls_rsa_pss_info_t certificate_pss;
     uint16_t selected_signature_algorithm;
@@ -343,6 +370,7 @@ struct htls_context
     htls_rsa_pss_info_t peer_pss;
     bool client_certificate_requested;
     bool client_certificate_present;
+    bool client_certificate_ca_allowed;
     bool client_certificate_rsa_allowed;
     bool client_certificate_rsa_sha384_allowed;
     bool client_certificate_rsa_sha512_allowed;
@@ -359,6 +387,7 @@ struct htls_context
     bool client_certificate_ed25519_allowed;
     bool client_certificate_ed448_allowed;
     bool ocsp_stapling_requested;
+    bool ocsp_status_received;
     char alpn_protocol[256];
     char server_name[256];
     bool server_name_set;
@@ -386,6 +415,7 @@ struct htls_context
     uint16_t single_cipher_suite;
     const htls_cipher_suite_info_t *suite_info;
     size_t mac_key_length;
+    uint8_t mac_hash;
     size_t enc_key_length;
     size_t fixed_iv_length;
     uint8_t tag_length;
@@ -438,6 +468,11 @@ struct htls_context
     size_t message_capacity;
     uint8_t iv_buffer[16];
 
+    uint8_t *peer_leaf_certificate;
+    size_t peer_leaf_certificate_length;
+    uint8_t *peer_issuer_certificate;
+    size_t peer_issuer_certificate_length;
+
     uint8_t *transcript_buffer;
     size_t transcript_capacity;
     size_t transcript_length;
@@ -445,11 +480,17 @@ struct htls_context
 
     size_t total_size;
     size_t max_record_size;
+    size_t peer_max_record_size;
+    uint8_t peer_certificate_key_types;
+    bool peer_record_size_limit_set;
+    uint8_t peer_max_fragment_length_code;
     size_t max_handshake_size;
 
     size_t application_length;
     size_t application_offset;
 };
+
+static bool htls_context_apply_server_certificate(htls_context_t *context,const char *server_name);
 
 typedef struct
 {

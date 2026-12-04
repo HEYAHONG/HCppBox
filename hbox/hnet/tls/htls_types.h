@@ -59,6 +59,21 @@ typedef enum
 
 typedef enum
 {
+    HTLS_REVOCATION_NONE = 0,
+    HTLS_REVOCATION_CRL = 1,
+    HTLS_REVOCATION_OCSP = 2,
+    HTLS_REVOCATION_CRL_OR_OCSP = 3
+}   htls_revocation_mode_t;
+
+typedef enum
+{
+    HTLS_ETM_REQUIRE = 0,           /**< CBC套件必须使用Encrypt-then-MAC */
+    HTLS_ETM_PREFER  = 1,           /**< 优先Encrypt-then-MAC，允许回退 */
+    HTLS_ETM_DISABLED = 2           /**< 不使用Encrypt-then-MAC */
+}   htls_etm_mode_t;
+
+typedef enum
+{
     HTLS_RSA_SIGNATURE_AUTO  = 0,   /**< 优先RSA-PSS，对端不支持时回退PKCS#1 v1.5 */
     HTLS_RSA_SIGNATURE_PKCS1 = 1,   /**< 仅使用RSA PKCS#1 v1.5 */
     HTLS_RSA_SIGNATURE_PSS   = 2    /**< 仅使用RSA-PSS */
@@ -72,6 +87,9 @@ typedef struct
 
 typedef struct htls_context htls_context_t;
 
+typedef void (*htls_lock_callback_t)(void *usr);
+typedef void (*htls_unlock_callback_t)(void *usr);
+typedef bool (*htls_revocation_fetch_callback_t)(htls_context_t *context,const uint8_t *uri,size_t uri_length,uint8_t **data,size_t *data_length,void *usr);
 typedef bool (*htls_verify_callback_t)(htls_context_t *context,const uint8_t *certificate,size_t certificate_length,void *usr);
 typedef void (*htls_ocsp_response_callback_t)(htls_context_t *context,const uint8_t *response,size_t response_length,void *usr);
 typedef bool (*htls_sni_callback_t)(htls_context_t *context,const char *server_name,void *usr);
@@ -101,7 +119,10 @@ typedef enum
     HTLS_ERROR_UNSUPPORTED              = 11,
     HTLS_ERROR_NO_CIPHER                = 12,
     HTLS_ERROR_ALERT_RECEIVED           = 13,
-    HTLS_ERROR_INTERNAL                 = 14
+    HTLS_ERROR_INTERNAL                 = 14,
+    HTLS_ERROR_CERTIFICATE_CHAIN_TOO_LONG = 15,
+    HTLS_ERROR_HANDSHAKE_TOO_LARGE      = 16,
+    HTLS_ERROR_RECORD_TOO_LARGE         = 17
 }   htls_error_t;
 
 /** \brief 网络读回调

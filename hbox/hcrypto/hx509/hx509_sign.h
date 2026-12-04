@@ -27,6 +27,16 @@ typedef struct
     size_t rsa_e_length;
     const uint8_t *rsa_d;
     size_t rsa_d_length;
+    const uint8_t *rsa_p;
+    size_t rsa_p_length;
+    const uint8_t *rsa_q;
+    size_t rsa_q_length;
+    const uint8_t *rsa_dp;
+    size_t rsa_dp_length;
+    const uint8_t *rsa_dq;
+    size_t rsa_dq_length;
+    const uint8_t *rsa_qinv;
+    size_t rsa_qinv_length;
     hpss_hash_algorithm_t pss_hash;
     hpss_hash_algorithm_t pss_mgf1_hash;
     size_t pss_salt_length;

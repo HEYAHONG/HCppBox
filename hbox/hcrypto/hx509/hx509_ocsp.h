@@ -28,6 +28,12 @@ extern "C"
  */
 bool hx509_certificate_check_ocsp(const uint8_t *cert_der,size_t cert_length,const uint8_t *issuer_der,size_t issuer_length,const uint8_t *ocsp_der,size_t ocsp_length,hx509_ocsp_cert_status_t *status);
 
+/** \brief 使用OCSP响应检查证书状态(指定验证时间)
+ *
+ * validation_time为0时使用当前时间。
+ */
+bool hx509_certificate_check_ocsp_at(const uint8_t *cert_der,size_t cert_length,const uint8_t *issuer_der,size_t issuer_length,const uint8_t *ocsp_der,size_t ocsp_length,int64_t validation_time,hx509_ocsp_cert_status_t *status);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

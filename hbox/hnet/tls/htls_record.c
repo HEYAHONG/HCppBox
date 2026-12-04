@@ -32,8 +32,60 @@ static void htls_record_aad(uint64_t sequence,uint8_t type,uint16_t version,size
     output[12]=(uint8_t)length;
 }
 
+static bool htls_cbc_padding_check(const uint8_t *plain,size_t cipher_length,size_t *padding_total)
+{
+    if((plain==NULL) || (cipher_length==0) || (padding_total==NULL))
+    {
+        return false;
+    }
+    uint8_t padding_length=plain[cipher_length-1];
+    size_t total=(size_t)padding_length+1;
+    uint8_t padding_difference=0;
+    for(size_t i=0; i<256; i++)
+    {
+        size_t index=(i<cipher_length)?(cipher_length-1-i):0;
+        uint8_t in_range=(i<total)?0xFF:0x00;
+        uint8_t valid=(i<cipher_length)?0xFF:0x00;
+        padding_difference|=(uint8_t)((plain[index]^padding_length)&in_range&valid);
+    }
+    if((padding_difference!=0) || (total>cipher_length))
+    {
+        return false;
+    }
+    *padding_total=total;
+    return true;
+}
+
 static bool htls_record_protect_cbc(htls_context_t *context,uint8_t type,const uint8_t *fragment,size_t fragment_length,uint8_t *output,size_t output_capacity,size_t *output_length)
 {
+    if(context->encrypt_then_mac)
+    {
+        size_t content_length=fragment_length;
+        size_t padding_length=(16-((content_length+1)%16))%16;
+        size_t padded_length=content_length+1+padding_length;
+        size_t total_length=16+padded_length+context->mac_key_length;
+        if(total_length > output_capacity)
+        {
+            return false;
+        }
+        uint8_t *plain=output+16;
+        memcpy(plain,fragment,fragment_length);
+        for(size_t i=0; i<=padding_length; i++)
+        {
+            plain[content_length+i]=(uint8_t)padding_length;
+        }
+        htls_random(context,context->iv_buffer,sizeof(context->iv_buffer));
+        memcpy(output,context->iv_buffer,sizeof(context->iv_buffer));
+        haes_cbc_encrypt(plain,plain,padded_length,&context->protection.cbc.write_aes,context->iv_buffer,true);
+        if(!htls_mac_compute(context,context->protection.cbc.write_mac,context->mac_key_length,context->write_sequence,type,context->max_version,output,16+padded_length,output+16+padded_length))
+        {
+            return false;
+        }
+        *output_length=total_length;
+        context->write_sequence++;
+        return true;
+    }
+
     size_t content_length=fragment_length+context->mac_key_length;
     size_t padding_length=(16-((content_length+1)%16))%16;
     size_t padded_length=content_length+1+padding_length;
@@ -144,6 +196,60 @@ static bool htls_record_protect(htls_context_t *context,uint8_t type,const uint8
 
 static bool htls_record_unprotect_cbc(htls_context_t *context,uint8_t type,uint16_t version,const uint8_t *payload,size_t payload_length,const uint8_t **fragment,size_t *fragment_length)
 {
+    if(context->encrypt_then_mac)
+    {
+        if(payload_length < (16+context->mac_key_length))
+        {
+            htls_set_error(context,HTLS_ERROR_DECRYPT);
+            return false;
+        }
+        size_t cipher_length=payload_length-16-context->mac_key_length;
+        if((cipher_length==0) || ((cipher_length%16)!=0))
+        {
+            htls_set_error(context,HTLS_ERROR_DECRYPT);
+            return false;
+        }
+        uint8_t iv[16];
+        memcpy(iv,payload,sizeof(iv));
+        const uint8_t *received_mac=payload+16+cipher_length;
+        uint8_t mac[HTLS_MAX_HASH_LENGTH];
+        if(!htls_mac_compute(context,context->protection.cbc.read_mac,context->mac_key_length,context->read_sequence,type,version,payload,16+cipher_length,mac))
+        {
+            htls_set_error(context,HTLS_ERROR_DECRYPT);
+            return false;
+        }
+        if(!htls_secure_equal(mac,received_mac,context->mac_key_length))
+        {
+            htls_set_error(context,HTLS_ERROR_DECRYPT);
+            return false;
+        }
+        uint8_t *plain=(uint8_t *)(payload+16);
+        haes_cbc_encrypt(plain,plain,cipher_length,&context->protection.cbc.read_aes,iv,false);
+        size_t padding_total=0;
+        if(!htls_cbc_padding_check(plain,cipher_length,&padding_total))
+        {
+            htls_set_error(context,HTLS_ERROR_DECRYPT);
+            return false;
+        }
+        size_t data_length=cipher_length-padding_total;
+        context->read_sequence++;
+        if((type==HTLS_CONTENT_APPLICATION_DATA) && (context->state==HTLS_STATE_CONNECTED))
+        {
+            if(data_length>context->handshake_capacity)
+            {
+                htls_set_error(context,HTLS_ERROR_DECRYPT);
+                return false;
+            }
+            memcpy(context->handshake_buffer,plain,data_length);
+            *fragment=context->handshake_buffer;
+        }
+        else
+        {
+            *fragment=plain;
+        }
+        *fragment_length=data_length;
+        return true;
+    }
     if((payload_length < 16) || (((payload_length-16)%16)!=0) || (payload_length==16))
     {
         htls_set_error(context,HTLS_ERROR_DECRYPT);
@@ -154,17 +260,8 @@ static bool htls_record_unprotect_cbc(htls_context_t *context,uint8_t type,uint1
     size_t cipher_length=payload_length-16;
     uint8_t *plain=(uint8_t *)(payload+16);
     haes_cbc_encrypt(plain,plain,cipher_length,&context->protection.cbc.read_aes,iv,false);
-    uint8_t padding_length=plain[cipher_length-1];
-    size_t padding_total=(size_t)padding_length+1;
-    uint8_t padding_difference=0;
-    for(size_t i=0; i<256; i++)
-    {
-        size_t index=(i<cipher_length)?(cipher_length-1-i):0;
-        uint8_t in_range=(i<padding_total)?0xFF:0x00;
-        uint8_t valid=(i<cipher_length)?0xFF:0x00;
-        padding_difference|=(uint8_t)((plain[index]^padding_length)&in_range&valid);
-    }
-    if((padding_difference!=0) || (padding_total>cipher_length))
+    size_t padding_total=0;
+    if(!htls_cbc_padding_check(plain,cipher_length,&padding_total))
     {
         htls_set_error(context,HTLS_ERROR_DECRYPT);
         return false;
@@ -176,7 +273,7 @@ static bool htls_record_unprotect_cbc(htls_context_t *context,uint8_t type,uint1
         return false;
     }
     size_t data_length=content_length-context->mac_key_length;
-    uint8_t mac[32];
+    uint8_t mac[HTLS_MAX_HASH_LENGTH];
     if(!htls_mac_compute(context,context->protection.cbc.read_mac,context->mac_key_length,context->read_sequence,type,version,plain,data_length,mac))
     {
         htls_set_error(context,HTLS_ERROR_DECRYPT);
@@ -318,10 +415,25 @@ static bool htls_record_unprotect(htls_context_t *context,uint8_t type,uint16_t 
     return false;
 }
 
+static size_t htls_tx_record_size(const htls_context_t *context)
+{
+    size_t size=context->max_record_size;
+    if(context->peer_max_record_size < size)
+    {
+        size=context->peer_max_record_size;
+    }
+    if(size==0)
+    {
+        size=HTLS_MAX_PLAINTEXT;
+    }
+    return size;
+}
+
 static bool htls_record_append(htls_context_t *context,uint8_t type,const uint8_t *fragment,size_t fragment_length)
 {
-    if(fragment_length > context->max_record_size)
+    if(fragment_length > htls_tx_record_size(context))
     {
+        htls_set_error(context,HTLS_ERROR_RECORD_TOO_LARGE);
         return false;
     }
     size_t max_body=fragment_length+context->mac_key_length+64;
@@ -396,9 +508,10 @@ static htls_result_t htls_send_handshake(htls_context_t *context,uint8_t type,co
     while(offset < total)
     {
         size_t chunk=total-offset;
-        if(chunk > context->max_record_size)
+        size_t tx_record_size=htls_tx_record_size(context);
+        if(chunk > tx_record_size)
         {
-            chunk=context->max_record_size;
+            chunk=tx_record_size;
         }
         if(!htls_record_append(context,HTLS_CONTENT_HANDSHAKE,message+offset,chunk))
         {
@@ -430,6 +543,7 @@ static uint8_t htls_alert_from_error(htls_error_t error)
     {
     case HTLS_ERROR_BAD_CERTIFICATE:
     case HTLS_ERROR_HOSTNAME_MISMATCH:
+    case HTLS_ERROR_CERTIFICATE_CHAIN_TOO_LONG:
         return 42; /* bad_certificate */
     case HTLS_ERROR_CERTIFICATE_EXPIRED:
         return 45; /* certificate_expired */
@@ -438,7 +552,10 @@ static uint8_t htls_alert_from_error(htls_error_t error)
     case HTLS_ERROR_DECRYPT:
         return 51; /* decrypt_error */
     case HTLS_ERROR_DECODE:
+    case HTLS_ERROR_HANDSHAKE_TOO_LARGE:
         return 50; /* decode_error */
+    case HTLS_ERROR_RECORD_TOO_LARGE:
+        return 22; /* record_overflow */
     case HTLS_ERROR_UNSUPPORTED:
     case HTLS_ERROR_NO_CIPHER:
         return 40; /* handshake_failure */
@@ -507,6 +624,10 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
     {
         return -1;
     }
+    if(data_length > context->max_record_size)
+    {
+        return htls_protocol_fail(context,HTLS_ERROR_RECORD_TOO_LARGE);
+    }
 
     if(type==HTLS_CONTENT_ALERT)
     {
@@ -550,13 +671,7 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                             && (context->config.session_cache!=NULL)
                             && (context->config.server_name!=NULL))
                     {
-                        htls_session_entry_t *entry=htls_session_cache_find_by_host(context->config.session_cache,context->config.server_name);
-                        if((entry!=NULL) && (ticket_length<=sizeof(entry->ticket)))
-                        {
-                            memcpy(entry->ticket,ticket_data+6,ticket_length);
-                            entry->ticket_length=ticket_length;
-                            entry->has_ticket=true;
-                        }
+                        (void)htls_session_cache_update_ticket(context->config.session_cache,context->config.server_name,ticket_data+6,ticket_length);
                     }
                 }
                 offset+=4+handshake_length;
@@ -596,7 +711,7 @@ static int htls_pump(htls_context_t *context)
         size_t record_length=((size_t)context->rx_buffer[3]<<8)|context->rx_buffer[4];
         if(record_length > (context->rx_capacity-5))
         {
-            return htls_protocol_fail(context,HTLS_ERROR_DECODE);
+            return htls_protocol_fail(context,HTLS_ERROR_RECORD_TOO_LARGE);
         }
         if(context->rx_length >= (5+record_length))
         {

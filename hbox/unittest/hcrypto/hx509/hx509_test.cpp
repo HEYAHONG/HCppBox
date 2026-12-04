@@ -254,6 +254,8 @@ static bool hx509_test_revocation_path(const char *name,const char *leaf_hex,con
     memset(&params,0,sizeof(params));
     params.trust_anchors=&anchor_der;
     params.trust_anchor_count=1;
+    /* 固定验证时间,避免测试数据中的CRL/OCSP有效期随时间失效。 */
+    params.validation_time=(int64_t)1796342400;
     params.revocation_mode=mode;
     params.revocation_soft_fail=soft_fail;
     params.crls=&crl_der;
@@ -273,6 +275,91 @@ static bool hx509_test_revocation_path(const char *name,const char *leaf_hex,con
     return ok && (result==expected);
 }
 
+
+static bool hx509_test_revocation_crl_multi(const char *leaf_hex,const char *anchor_hex,const char *crl_hex,hx509_path_validation_result_t expected)
+{
+    size_t leaf_length=strlen(leaf_hex)/2;
+    size_t anchor_length=strlen(anchor_hex)/2;
+    size_t crl_length=strlen(crl_hex)/2;
+    uint8_t *leaf=(uint8_t *)hmalloc(leaf_length);
+    uint8_t *anchor=(uint8_t *)hmalloc(anchor_length);
+    uint8_t *crl=(uint8_t *)hmalloc(crl_length);
+    uint8_t invalid_crl[]={0x30,0x03,0x0a,0x01,0x00};
+    bool ok=(leaf!=NULL)&&(anchor!=NULL)&&(crl!=NULL);
+    if(ok)
+    {
+        ok=hx509_test_hex(leaf_hex,leaf,leaf_length)
+           && hx509_test_hex(anchor_hex,anchor,anchor_length)
+           && hx509_test_hex(crl_hex,crl,crl_length);
+    }
+    hx509_certificate_der_t anchor_der={anchor,anchor_length};
+    hx509_certificate_der_t crls[3]=
+    {
+        {invalid_crl,sizeof(invalid_crl)},
+        {crl,crl_length},
+        {crl,crl_length}
+    };
+    hx509_path_validation_params_t params;
+    memset(&params,0,sizeof(params));
+    params.trust_anchors=&anchor_der;
+    params.trust_anchor_count=1;
+    params.validation_time=(int64_t)1796342400;
+    params.revocation_mode=HX509_REVOCATION_MODE_CRL;
+    params.crls=crls;
+    params.crl_count=3;
+    hx509_path_validation_result_t result=HX509_PATH_VALIDATION_ERROR_INVALID;
+    if(ok)
+    {
+        result=hx509_path_validate(leaf,leaf_length,NULL,0,&params);
+    }
+    printf("hcrypto hx509: revocation crl multi result=%d\r\n",(int)result);
+    if(crl!=NULL) hfree(crl);
+    if(anchor!=NULL) hfree(anchor);
+    if(leaf!=NULL) hfree(leaf);
+    return ok && (result==expected);
+}
+
+static bool hx509_test_revocation_ocsp_multi(const char *leaf_hex,const char *anchor_hex,
+        const char *first_ocsp_hex,const char *second_ocsp_hex)
+{
+    size_t leaf_length=strlen(leaf_hex)/2;
+    size_t anchor_length=strlen(anchor_hex)/2;
+    size_t first_length=strlen(first_ocsp_hex)/2;
+    size_t second_length=strlen(second_ocsp_hex)/2;
+    uint8_t *leaf=(uint8_t *)hmalloc(leaf_length);
+    uint8_t *anchor=(uint8_t *)hmalloc(anchor_length);
+    uint8_t *first=(uint8_t *)hmalloc(first_length);
+    uint8_t *second=(uint8_t *)hmalloc(second_length);
+    bool ok=(leaf!=NULL)&&(anchor!=NULL)&&(first!=NULL)&&(second!=NULL);
+    if(ok)
+    {
+        ok=hx509_test_hex(leaf_hex,leaf,leaf_length)
+           && hx509_test_hex(anchor_hex,anchor,anchor_length)
+           && hx509_test_hex(first_ocsp_hex,first,first_length)
+           && hx509_test_hex(second_ocsp_hex,second,second_length);
+    }
+    hx509_certificate_der_t anchor_der={anchor,anchor_length};
+    hx509_certificate_der_t responses[2]= {{first,first_length},{second,second_length}};
+    hx509_path_validation_params_t params;
+    memset(&params,0,sizeof(params));
+    params.trust_anchors=&anchor_der;
+    params.trust_anchor_count=1;
+    params.validation_time=(int64_t)1796342400;
+    params.revocation_mode=HX509_REVOCATION_MODE_OCSP;
+    params.ocsp_responses=responses;
+    params.ocsp_response_count=2;
+    hx509_path_validation_result_t result=HX509_PATH_VALIDATION_ERROR_INVALID;
+    if(ok)
+    {
+        result=hx509_path_validate(leaf,leaf_length,NULL,0,&params);
+    }
+    printf("hcrypto hx509: revocation ocsp multi result=%d\r\n",(int)result);
+    if(first!=NULL) hfree(first);
+    if(second!=NULL) hfree(second);
+    if(anchor!=NULL) hfree(anchor);
+    if(leaf!=NULL) hfree(leaf);
+    return ok && (result==HX509_PATH_VALIDATION_OK);
+}
 
 typedef struct
 {
@@ -456,10 +543,11 @@ int hx509_test(int argc,const char *argv[])
             if(ocsp_ok)
             {
                 hx509_ocsp_cert_status_t status=HX509_OCSP_STATUS_UNKNOWN;
-                ocsp_ok = hx509_certificate_check_ocsp(leaf,leaf_len,ca,ca_len,ocsp1,ocsp1_len,&status) && (status==HX509_OCSP_STATUS_REVOKED);
+                const int64_t ocsp_validation_time=(int64_t)1796342400;
+                ocsp_ok = hx509_certificate_check_ocsp_at(leaf,leaf_len,ca,ca_len,ocsp1,ocsp1_len,ocsp_validation_time,&status) && (status==HX509_OCSP_STATUS_REVOKED);
                 status=HX509_OCSP_STATUS_UNKNOWN;
-                ocsp_ok = ocsp_ok && hx509_certificate_check_ocsp(leaf2,leaf2_len,ca,ca_len,ocsp2,ocsp2_len,&status) && (status==HX509_OCSP_STATUS_GOOD);
-                ocsp_ok = ocsp_ok && (!hx509_certificate_check_ocsp(leaf,leaf_len,ca,ca_len,ocsp2,ocsp2_len,&status));
+                ocsp_ok = ocsp_ok && hx509_certificate_check_ocsp_at(leaf2,leaf2_len,ca,ca_len,ocsp2,ocsp2_len,ocsp_validation_time,&status) && (status==HX509_OCSP_STATUS_GOOD);
+                ocsp_ok = ocsp_ok && (!hx509_certificate_check_ocsp_at(leaf,leaf_len,ca,ca_len,ocsp2,ocsp2_len,ocsp_validation_time,&status));
             }
             if(ocsp1!=NULL) hfree(ocsp1);
             if(ocsp2!=NULL) hfree(ocsp2);
@@ -514,6 +602,9 @@ int hx509_test(int argc,const char *argv[])
         rev_ok = hx509_test_revocation_path("ocsp-good",hx509_test_rev_leaf3,hx509_test_nc_ca,NULL,hx509_test_rev_ocsp3,HX509_REVOCATION_MODE_OCSP,false,HX509_PATH_VALIDATION_OK) && rev_ok;
         rev_ok = hx509_test_revocation_path("missing",hx509_test_nc_leaf,hx509_test_nc_ca,NULL,NULL,HX509_REVOCATION_MODE_CRL,false,HX509_PATH_VALIDATION_ERROR_REVOCATION_UNKNOWN) && rev_ok;
         rev_ok = hx509_test_revocation_path("missing-soft",hx509_test_nc_leaf,hx509_test_nc_ca,NULL,NULL,HX509_REVOCATION_MODE_CRL,true,HX509_PATH_VALIDATION_OK) && rev_ok;
+        rev_ok = hx509_test_revocation_ocsp_multi(hx509_test_rev_leaf3,hx509_test_nc_ca,hx509_test_nc_ocsp_leaf,hx509_test_rev_ocsp3) && rev_ok;
+        rev_ok = hx509_test_revocation_crl_multi(hx509_test_rev_leaf3,hx509_test_nc_ca,hx509_test_nc_crl,HX509_PATH_VALIDATION_OK) && rev_ok;
+        rev_ok = hx509_test_revocation_crl_multi(hx509_test_nc_leaf,hx509_test_nc_ca,hx509_test_nc_crl,HX509_PATH_VALIDATION_ERROR_REVOKED) && rev_ok;
         printf("hcrypto hx509: revocation validation %s\r\n",rev_ok?"ok":"failed");
         ok = rev_ok && ok;
     }

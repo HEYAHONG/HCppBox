@@ -67,6 +67,16 @@ typedef struct
     size_t  e_length;
     uint8_t d[HPSS_MAX_KEY_BYTES];      /**< 私钥指数,大端模式 */
     size_t  d_length;
+    uint8_t p[HPSS_MAX_KEY_BYTES];      /**< CRT p,大端模式 */
+    size_t  p_length;
+    uint8_t q[HPSS_MAX_KEY_BYTES];      /**< CRT q,大端模式 */
+    size_t  q_length;
+    uint8_t dp[HPSS_MAX_KEY_BYTES];     /**< CRT dp,大端模式 */
+    size_t  dp_length;
+    uint8_t dq[HPSS_MAX_KEY_BYTES];     /**< CRT dq,大端模式 */
+    size_t  dq_length;
+    uint8_t qinv[HPSS_MAX_KEY_BYTES];   /**< CRT qinv,大端模式 */
+    size_t  qinv_length;
 }   hpss_key_t;
 
 /** \brief 获取密钥模数位数

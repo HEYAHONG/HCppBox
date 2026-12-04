@@ -45,6 +45,170 @@ static bool htls_copy_integer(const hasn1_file_pem_slice_t *slice,uint8_t *outpu
     return true;
 }
 
+#define HTLS_MAX_REVOCATION_ITEMS 16
+#define HTLS_MAX_REVOCATION_FETCHED 32
+
+typedef struct
+{
+    hx509_certificate_der_t crls[HTLS_MAX_REVOCATION_ITEMS];
+    size_t crl_count;
+    hx509_certificate_der_t ocsp_responses[HTLS_MAX_REVOCATION_ITEMS];
+    size_t ocsp_response_count;
+    uint8_t *fetched[HTLS_MAX_REVOCATION_FETCHED];
+    size_t fetched_count;
+} htls_revocation_data_t;
+
+typedef struct
+{
+    htls_context_t *context;
+    htls_revocation_data_t *data;
+    bool crl;
+} htls_revocation_fetch_context_t;
+
+static void htls_revocation_data_cleanup(htls_revocation_data_t *data)
+{
+    if(data==NULL)
+    {
+        return;
+    }
+    for(size_t i=0; i<data->fetched_count; i++)
+    {
+        if(data->fetched[i]!=NULL)
+        {
+            hfree(data->fetched[i]);
+            data->fetched[i]=NULL;
+        }
+    }
+    data->fetched_count=0;
+}
+
+static bool htls_revocation_uri_callback(void *usr,const uint8_t *uri,size_t uri_length)
+{
+    htls_revocation_fetch_context_t *fetch_context=(htls_revocation_fetch_context_t *)usr;
+    if((fetch_context==NULL) || (fetch_context->context==NULL) || (fetch_context->data==NULL)
+            || (uri==NULL) || (uri_length==0))
+    {
+        return true;
+    }
+    if(fetch_context->context->config.revocation_fetch_callback==NULL)
+    {
+        return true;
+    }
+    uint8_t *der=NULL;
+    size_t der_length=0;
+    if(!fetch_context->context->config.revocation_fetch_callback(fetch_context->context,uri,uri_length,&der,&der_length,
+            fetch_context->context->config.revocation_fetch_usr))
+    {
+        return true;
+    }
+    if((der==NULL) || (der_length==0))
+    {
+        if(der!=NULL)
+        {
+            hfree(der);
+        }
+        return true;
+    }
+    bool stored=false;
+    if(fetch_context->crl)
+    {
+        if(fetch_context->data->crl_count<HTLS_MAX_REVOCATION_ITEMS)
+        {
+            fetch_context->data->crls[fetch_context->data->crl_count].der=der;
+            fetch_context->data->crls[fetch_context->data->crl_count].length=der_length;
+            fetch_context->data->crl_count++;
+            stored=true;
+        }
+    }
+    else
+    {
+        if(fetch_context->data->ocsp_response_count<HTLS_MAX_REVOCATION_ITEMS)
+        {
+            fetch_context->data->ocsp_responses[fetch_context->data->ocsp_response_count].der=der;
+            fetch_context->data->ocsp_responses[fetch_context->data->ocsp_response_count].length=der_length;
+            fetch_context->data->ocsp_response_count++;
+            stored=true;
+        }
+    }
+    if(stored && (fetch_context->data->fetched_count<HTLS_MAX_REVOCATION_FETCHED))
+    {
+        fetch_context->data->fetched[fetch_context->data->fetched_count++]=der;
+    }
+    else
+    {
+        hfree(der);
+    }
+    return true;
+}
+
+static void htls_prepare_validation_params(htls_context_t *context,const hx509_certificate_der_t *certificates,size_t certificate_count,
+        hx509_path_validation_params_t *params,htls_revocation_data_t *revocation_data)
+{
+    memset(revocation_data,0,sizeof(*revocation_data));
+    memset(params,0,sizeof(*params));
+    params->validation_time=htls_time_now();
+    params->max_depth=16;
+    params->purpose=HX509_PURPOSE_SERVER_AUTH;
+    params->revocation_mode=(hx509_revocation_mode_t)context->config.revocation_mode;
+    params->revocation_soft_fail=context->config.revocation_soft_fail;
+    size_t crl_count=context->config.crl_count;
+    if(crl_count>HTLS_MAX_REVOCATION_ITEMS)
+    {
+        crl_count=HTLS_MAX_REVOCATION_ITEMS;
+    }
+    for(size_t i=0; i<crl_count; i++)
+    {
+        revocation_data->crls[i].der=context->config.crls[i].der;
+        revocation_data->crls[i].length=context->config.crls[i].length;
+    }
+    revocation_data->crl_count=crl_count;
+    size_t ocsp_count=context->config.ocsp_response_count;
+    if(ocsp_count>HTLS_MAX_REVOCATION_ITEMS)
+    {
+        ocsp_count=HTLS_MAX_REVOCATION_ITEMS;
+    }
+    for(size_t i=0; i<ocsp_count; i++)
+    {
+        revocation_data->ocsp_responses[i].der=context->config.ocsp_responses[i].der;
+        revocation_data->ocsp_responses[i].length=context->config.ocsp_responses[i].length;
+    }
+    revocation_data->ocsp_response_count=ocsp_count;
+
+    if((context->config.revocation_fetch_callback!=NULL)
+            && (context->config.revocation_mode!=HTLS_REVOCATION_NONE))
+    {
+        htls_revocation_fetch_context_t fetch_context;
+        fetch_context.context=context;
+        fetch_context.data=revocation_data;
+        for(size_t i=0; i<certificate_count; i++)
+        {
+            if((certificates[i].der==NULL) || (certificates[i].length==0))
+            {
+                continue;
+            }
+            if((context->config.revocation_mode==HTLS_REVOCATION_CRL)
+                    || (context->config.revocation_mode==HTLS_REVOCATION_CRL_OR_OCSP))
+            {
+                fetch_context.crl=true;
+                (void)hx509_certificate_crl_distribution_points_get(certificates[i].der,certificates[i].length,
+                        htls_revocation_uri_callback,&fetch_context);
+            }
+            if((context->config.revocation_mode==HTLS_REVOCATION_OCSP)
+                    || (context->config.revocation_mode==HTLS_REVOCATION_CRL_OR_OCSP))
+            {
+                fetch_context.crl=false;
+                (void)hx509_certificate_ocsp_responder_uris_get(certificates[i].der,certificates[i].length,
+                        htls_revocation_uri_callback,&fetch_context);
+            }
+        }
+    }
+
+    params->crls=revocation_data->crls;
+    params->crl_count=revocation_data->crl_count;
+    params->ocsp_responses=revocation_data->ocsp_responses;
+    params->ocsp_response_count=revocation_data->ocsp_response_count;
+}
+
 static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,size_t body_length)
 {
     htls_reader_t reader;
@@ -62,7 +226,7 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
     {
         if(certificate_count >= (sizeof(certificates)/sizeof(certificates[0])))
         {
-            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            htls_set_error(context,HTLS_ERROR_CERTIFICATE_CHAIN_TOO_LONG);
             return false;
         }
         uint32_t certificate_length=htls_reader_u24(&reader);
@@ -81,6 +245,46 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
     {
         htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
         return false;
+    }
+
+    if(context->config.verify_ocsp_stapling)
+    {
+        if(context->peer_leaf_certificate!=NULL)
+        {
+            htls_secure_zero(context->peer_leaf_certificate,context->peer_leaf_certificate_length);
+            hfree(context->peer_leaf_certificate);
+            context->peer_leaf_certificate=NULL;
+            context->peer_leaf_certificate_length=0;
+        }
+        if(context->peer_issuer_certificate!=NULL)
+        {
+            htls_secure_zero(context->peer_issuer_certificate,context->peer_issuer_certificate_length);
+            hfree(context->peer_issuer_certificate);
+            context->peer_issuer_certificate=NULL;
+            context->peer_issuer_certificate_length=0;
+        }
+        size_t issuer_index=(certificate_count>1)?1:0;
+        context->peer_leaf_certificate=(uint8_t *)hmalloc(certificates[0].length);
+        context->peer_issuer_certificate=(uint8_t *)hmalloc(certificates[issuer_index].length);
+        if((context->peer_leaf_certificate==NULL) || (context->peer_issuer_certificate==NULL))
+        {
+            if(context->peer_leaf_certificate!=NULL)
+            {
+                hfree(context->peer_leaf_certificate);
+                context->peer_leaf_certificate=NULL;
+            }
+            if(context->peer_issuer_certificate!=NULL)
+            {
+                hfree(context->peer_issuer_certificate);
+                context->peer_issuer_certificate=NULL;
+            }
+            htls_set_error(context,HTLS_ERROR_INTERNAL);
+            return false;
+        }
+        memcpy(context->peer_leaf_certificate,certificates[0].der,certificates[0].length);
+        context->peer_leaf_certificate_length=certificates[0].length;
+        memcpy(context->peer_issuer_certificate,certificates[issuer_index].der,certificates[issuer_index].length);
+        context->peer_issuer_certificate_length=certificates[issuer_index].length;
     }
 
     const uint8_t *certificate=certificates[0].der;
@@ -109,15 +313,12 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
         anchor.der=context->config.trust_anchor;
         anchor.length=context->config.trust_anchor_length;
         hx509_path_validation_params_t params;
-        memset(&params,0,sizeof(params));
+        htls_revocation_data_t revocation_data;
+        htls_prepare_validation_params(context,certificates,certificate_count,&params,&revocation_data);
         params.trust_anchors=&anchor;
         params.trust_anchor_count=1;
-        params.validation_time=htls_time_now();
-        params.max_depth=16;
-        params.purpose=HX509_PURPOSE_SERVER_AUTH;
-        params.revocation_mode=HX509_REVOCATION_MODE_NONE;
-        params.revocation_soft_fail=true;
         hx509_path_validation_result_t validation_result=hx509_path_validate(certificate,certificate_length,certificates+1,certificate_count-1,&params);
+        htls_revocation_data_cleanup(&revocation_data);
         if(validation_result!=HX509_PATH_VALIDATION_OK)
         {
             switch(validation_result)
@@ -135,8 +336,7 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
             }
             return false;
         }
-        if((context->config.require_hostname)
-                || ((context->config.server_name!=NULL) && (context->config.server_name[0]!='\0')))
+        if(context->config.require_hostname)
         {
             if((context->config.server_name==NULL) || (context->config.server_name[0]=='\0'))
             {
@@ -259,7 +459,7 @@ static bool htls_parse_client_certificate(htls_context_t *context,const uint8_t 
     {
         if(certificate_count >= (sizeof(certificates)/sizeof(certificates[0])))
         {
-            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            htls_set_error(context,HTLS_ERROR_CERTIFICATE_CHAIN_TOO_LONG);
             return false;
         }
         uint32_t certificate_length=htls_reader_u24(&reader);
@@ -280,6 +480,11 @@ static bool htls_parse_client_certificate(htls_context_t *context,const uint8_t 
         return false;
     }
 
+    if((context->config.client_trust_anchors==NULL) || (context->config.client_trust_anchor_count==0))
+    {
+        htls_set_error(context,HTLS_ERROR_UNKNOWN_CA);
+        return false;
+    }
     if((context->config.client_trust_anchors!=NULL) && (context->config.client_trust_anchor_count>0))
     {
         hx509_certificate_der_t trust_anchors[8];
@@ -294,15 +499,13 @@ static bool htls_parse_client_certificate(htls_context_t *context,const uint8_t 
             trust_anchors[i].length=context->config.client_trust_anchors[i].length;
         }
         hx509_path_validation_params_t params;
-        memset(&params,0,sizeof(params));
+        htls_revocation_data_t revocation_data;
+        htls_prepare_validation_params(context,certificates,certificate_count,&params,&revocation_data);
         params.trust_anchors=trust_anchors;
         params.trust_anchor_count=trust_anchor_count;
-        params.validation_time=htls_time_now();
-        params.max_depth=16;
         params.purpose=HX509_PURPOSE_CLIENT_AUTH;
-        params.revocation_mode=HX509_REVOCATION_MODE_NONE;
-        params.revocation_soft_fail=true;
         hx509_path_validation_result_t validation_result=hx509_path_validate(certificates[0].der,certificates[0].length,certificates+1,certificate_count-1,&params);
+        htls_revocation_data_cleanup(&revocation_data);
         if(validation_result!=HX509_PATH_VALIDATION_OK)
         {
             switch(validation_result)
