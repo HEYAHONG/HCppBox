@@ -8,22 +8,50 @@
  **************************************************************/
 #include "hx509.h"
 #include "../../hdefaults.h"
-#include "../../hmemory/hrbtree.h"
 #include "../hasn1.h"
 #include <stddef.h>
 
-#define HX509_POLICY_OID_MAX        (32)
+/** 策略OID最大长度 */
+#define HX509_POLICY_OID_MAX            (32)
+/** 单个节点保存的期望策略最大数量 */
+#define HX509_POLICY_EXPECTED_MAX       (16)
+/** 策略树节点上限,避免恶意证书导致策略树无限增长 */
+#define HX509_POLICY_NODE_MAX           (1024)
 
-typedef struct
+/*
+ * 证书策略树节点。
+ *
+ * 证书策略树是按证书层级展开的N叉树:每个节点通过parent/first_child/next_sibling
+ * 表示父子与兄弟关系;同一层的节点再通过level_next串成链表,便于逐层处理。
+ * 不能用hrbtree表示,hrbtree是按节点值组织的二叉搜索树,只能表达"集合",
+ * 无法表达策略树所需的层级、父子关系与期望策略集。
+ *
+ * expected为节点的期望策略集合。普通节点的期望策略为自身OID;
+ * 策略映射会向对应节点追加映射后的subjectDomainPolicy。
+ */
+typedef struct hx509_policy_node
 {
-    hrbtree_node_t node;
     uint8_t oid[HX509_POLICY_OID_MAX];
     size_t length;
+    uint8_t expected[HX509_POLICY_EXPECTED_MAX][HX509_POLICY_OID_MAX];
+    size_t expected_length[HX509_POLICY_EXPECTED_MAX];
+    size_t expected_count;
+    bool mapped;
+    struct hx509_policy_node *parent;
+    struct hx509_policy_node *first_child;
+    struct hx509_policy_node *last_child;
+    struct hx509_policy_node *prev_sibling;
+    struct hx509_policy_node *next_sibling;
+    struct hx509_policy_node *level_next;
+    size_t child_count;
 } hx509_policy_node_t;
 
 struct hx509_policy_tree
 {
-    hrbtree_t policies;
+    hx509_policy_node_t *root;
+    hx509_policy_node_t *frontier;
+    size_t depth;
+    size_t node_count;
     size_t explicit_policy;
     size_t inhibit_any_policy;
     size_t policy_mapping;
@@ -36,22 +64,6 @@ static const uint8_t hx509_oid_policy_mappings[] = {0x55,0x1D,0x21};
 static const uint8_t hx509_oid_policy_constraints[] = {0x55,0x1D,0x24};
 static const uint8_t hx509_oid_inhibit_any_policy[] = {0x55,0x1D,0x36};
 
-static uintptr_t hx509_policy_hash(const uint8_t *oid,size_t length)
-{
-    uint64_t hash=1469598103934665603ULL;
-    for(size_t i=0; i<length; i++)
-    {
-        hash^=oid[i];
-        hash*=1099511628211ULL;
-    }
-    return (uintptr_t)hash;
-}
-
-static hx509_policy_node_t *hx509_policy_node_from_tree_node(hrbtree_node_t *node)
-{
-    return (hx509_policy_node_t *)((uint8_t *)node-offsetof(hx509_policy_node_t,node));
-}
-
 static bool hx509_policy_oid_equals(const uint8_t *left,size_t left_length,const uint8_t *right,size_t right_length)
 {
     return (left_length==right_length) && (memcmp(left,right,left_length)==0);
@@ -62,109 +74,340 @@ static bool hx509_policy_is_any(const uint8_t *oid,size_t length)
     return hx509_policy_oid_equals(oid,length,hx509_policy_any_policy,sizeof(hx509_policy_any_policy));
 }
 
-typedef struct
+static bool hx509_policy_node_expected_contains(const hx509_policy_node_t *node,const uint8_t *oid,size_t length)
 {
-    const uint8_t *oid;
-    size_t length;
-    hx509_policy_node_t *node;
-} hx509_policy_find_context_t;
-
-static void hx509_policy_find_callback(hrbtree_t *tree,hrbtree_node_t *node,void *usr)
-{
-    (void)tree;
-    hx509_policy_find_context_t *context=(hx509_policy_find_context_t *)usr;
-    hx509_policy_node_t *policy=hx509_policy_node_from_tree_node(node);
-    if(hx509_policy_oid_equals(policy->oid,policy->length,context->oid,context->length))
-    {
-        context->node=policy;
-    }
-}
-
-static hx509_policy_node_t *hx509_policy_find(const hx509_policy_tree_t *tree,const uint8_t *oid,size_t length)
-{
-    if(tree==NULL)
-    {
-        return NULL;
-    }
-    hx509_policy_find_context_t context={oid,length,NULL};
-    hrbtree_find(&tree->policies,hx509_policy_hash(oid,length),hx509_policy_find_callback,&context);
-    return context.node;
-}
-
-static bool hx509_policy_contains(const hx509_policy_tree_t *tree,const uint8_t *oid,size_t length)
-{
-    return hx509_policy_find(tree,oid,length)!=NULL;
-}
-
-static bool hx509_policy_add(hx509_policy_tree_t *tree,const uint8_t *oid,size_t length)
-{
-    if((tree==NULL) || (length==0) || (length>HX509_POLICY_OID_MAX))
+    if((node==NULL) || (oid==NULL))
     {
         return false;
     }
-    if(hx509_policy_contains(tree,oid,length))
+    for(size_t i=0; i<node->expected_count; i++)
+    {
+        if(hx509_policy_oid_equals(node->expected[i],node->expected_length[i],oid,length))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool hx509_policy_node_expected_any(const hx509_policy_node_t *node)
+{
+    return hx509_policy_node_expected_contains(node,hx509_policy_any_policy,sizeof(hx509_policy_any_policy));
+}
+
+static bool hx509_policy_node_add_expected(hx509_policy_node_t *node,const uint8_t *oid,size_t length)
+{
+    if((node==NULL) || (oid==NULL) || (length==0) || (length>HX509_POLICY_OID_MAX))
+    {
+        return false;
+    }
+    if(hx509_policy_node_expected_contains(node,oid,length))
     {
         return true;
+    }
+    if(node->expected_count>=HX509_POLICY_EXPECTED_MAX)
+    {
+        return false;
+    }
+    memcpy(node->expected[node->expected_count],oid,length);
+    node->expected_length[node->expected_count]=length;
+    node->expected_count++;
+    return true;
+}
+
+static hx509_policy_node_t *hx509_policy_node_new(const uint8_t *oid,size_t length)
+{
+    if((oid==NULL) || (length==0) || (length>HX509_POLICY_OID_MAX))
+    {
+        return NULL;
     }
     hx509_policy_node_t *node=(hx509_policy_node_t *)hmalloc(sizeof(hx509_policy_node_t));
     if(node==NULL)
     {
-        return false;
+        return NULL;
     }
     memset(node,0,sizeof(*node));
     memcpy(node->oid,oid,length);
     node->length=length;
-    hrbtree_node_init(&node->node,hx509_policy_hash(oid,length));
-    if(!hrbtree_attach(&tree->policies,&node->node))
+    if(!hx509_policy_node_add_expected(node,oid,length))
     {
         hfree(node);
-        return false;
+        return NULL;
     }
-    return true;
+    return node;
 }
 
-static bool hx509_policy_remove(hx509_policy_tree_t *tree,const uint8_t *oid,size_t length)
+static void hx509_policy_node_free(hx509_policy_node_t *node)
 {
-    hx509_policy_node_t *node=hx509_policy_find(tree,oid,length);
     if(node==NULL)
-    {
-        return false;
-    }
-    hrbtree_detach(&tree->policies,&node->node);
-    hfree(node);
-    return true;
-}
-
-static void hx509_policy_clear(hx509_policy_tree_t *tree)
-{
-    if(tree==NULL)
     {
         return;
     }
-    while(!hrbtree_is_empty(&tree->policies))
+    hx509_policy_node_t *child=node->first_child;
+    while(child!=NULL)
     {
-        hrbtree_node_t *node=hrbtree_first(&tree->policies);
-        if(node==NULL)
+        hx509_policy_node_t *next=child->next_sibling;
+        hx509_policy_node_free(child);
+        child=next;
+    }
+    hfree(node);
+}
+
+static hx509_policy_node_t *hx509_policy_node_find_child(const hx509_policy_node_t *parent,const uint8_t *oid,size_t length)
+{
+    if(parent==NULL)
+    {
+        return NULL;
+    }
+    for(hx509_policy_node_t *child=parent->first_child; child!=NULL; child=child->next_sibling)
+    {
+        if(hx509_policy_oid_equals(child->oid,child->length,oid,length))
         {
-            break;
+            return child;
         }
-        hrbtree_detach(&tree->policies,node);
-        hfree(hx509_policy_node_from_tree_node(node));
+    }
+    return NULL;
+}
+
+static void hx509_policy_node_append_child(hx509_policy_node_t *parent,hx509_policy_node_t *child)
+{
+    child->parent=parent;
+    child->prev_sibling=parent->last_child;
+    child->next_sibling=NULL;
+    if(parent->last_child!=NULL)
+    {
+        parent->last_child->next_sibling=child;
+    }
+    else
+    {
+        parent->first_child=child;
+    }
+    parent->last_child=child;
+    parent->child_count++;
+}
+
+static void hx509_policy_node_unlink(hx509_policy_node_t *node)
+{
+    if((node==NULL) || (node->parent==NULL))
+    {
+        return;
+    }
+    if(node->prev_sibling!=NULL)
+    {
+        node->prev_sibling->next_sibling=node->next_sibling;
+    }
+    else
+    {
+        node->parent->first_child=node->next_sibling;
+    }
+    if(node->next_sibling!=NULL)
+    {
+        node->next_sibling->prev_sibling=node->prev_sibling;
+    }
+    else
+    {
+        node->parent->last_child=node->prev_sibling;
+    }
+    node->parent->child_count--;
+    node->parent=NULL;
+    node->prev_sibling=NULL;
+    node->next_sibling=NULL;
+}
+
+static void hx509_policy_list_append(hx509_policy_node_t **head,hx509_policy_node_t **tail,hx509_policy_node_t *node)
+{
+    node->level_next=NULL;
+    if(*tail!=NULL)
+    {
+        (*tail)->level_next=node;
+    }
+    else
+    {
+        *head=node;
+    }
+    *tail=node;
+}
+
+/** 在parent下追加子节点,并同时加入本层链表
+ *
+ * 返回NULL表示内存不足或节点数超过上限。
+ */
+static hx509_policy_node_t *hx509_policy_add_child(hx509_policy_tree_t *tree,hx509_policy_node_t *parent,const uint8_t *oid,size_t length,hx509_policy_node_t **head,hx509_policy_node_t **tail)
+{
+    if((tree==NULL) || (parent==NULL))
+    {
+        return NULL;
+    }
+    hx509_policy_node_t *existing=hx509_policy_node_find_child(parent,oid,length);
+    if(existing!=NULL)
+    {
+        return existing;
+    }
+    if(tree->node_count>=HX509_POLICY_NODE_MAX)
+    {
+        return NULL;
+    }
+    hx509_policy_node_t *node=hx509_policy_node_new(oid,length);
+    if(node==NULL)
+    {
+        return NULL;
+    }
+    hx509_policy_node_append_child(parent,node);
+    hx509_policy_list_append(head,tail,node);
+    tree->node_count++;
+    return node;
+}
+
+/** 清理当前层所有节点(保留根节点) */
+static void hx509_policy_clear_frontier(hx509_policy_tree_t *tree)
+{
+    hx509_policy_node_t *node=tree->frontier;
+    while(node!=NULL)
+    {
+        hx509_policy_node_t *next=node->level_next;
+        if(node->parent!=NULL)
+        {
+            hx509_policy_node_unlink(node);
+            tree->node_count--;
+            hfree(node);
+        }
+        node=next;
+    }
+    tree->frontier=NULL;
+}
+
+/** 丢弃本次新生成的节点 */
+static void hx509_policy_discard_new(hx509_policy_tree_t *tree,hx509_policy_node_t *head)
+{
+    while(head!=NULL)
+    {
+        hx509_policy_node_t *next=head->level_next;
+        hx509_policy_node_unlink(head);
+        tree->node_count--;
+        hfree(head);
+        head=next;
     }
 }
 
-static bool hx509_policy_copy(hx509_policy_tree_t *dst,const hx509_policy_tree_t *src)
+/** 策略映射被抑制时删除由映射产生的节点 */
+static void hx509_policy_drop_mapped(hx509_policy_tree_t *tree)
 {
-    if((dst==NULL) || (src==NULL))
+    hx509_policy_node_t *head=NULL;
+    hx509_policy_node_t *tail=NULL;
+    hx509_policy_node_t *node=tree->frontier;
+    while(node!=NULL)
+    {
+        hx509_policy_node_t *next=node->level_next;
+        if((node->parent!=NULL) && node->mapped)
+        {
+            hx509_policy_node_unlink(node);
+            tree->node_count--;
+            hfree(node);
+        }
+        else
+        {
+            hx509_policy_list_append(&head,&tail,node);
+        }
+        node=next;
+    }
+    tree->frontier=head;
+}
+
+/** 删除当前层中没有子节点的节点 */
+static void hx509_policy_prune(hx509_policy_tree_t *tree)
+{
+    hx509_policy_node_t *node=tree->frontier;
+    while(node!=NULL)
+    {
+        hx509_policy_node_t *next=node->level_next;
+        if((node->parent!=NULL) && (node->child_count==0))
+        {
+            hx509_policy_node_unlink(node);
+            tree->node_count--;
+            hfree(node);
+        }
+        node=next;
+    }
+}
+
+typedef struct
+{
+    hx509_policy_tree_t *tree;
+    hx509_policy_node_t *head;
+    hx509_policy_node_t *tail;
+    bool allow_any;
+} hx509_policy_link_context_t;
+
+static bool hx509_policy_link_policy(hx509_policy_link_context_t *context,const uint8_t *oid,size_t length)
+{
+    if((context==NULL) || (context->tree==NULL))
     {
         return false;
     }
-    HRBTREE_FOREACH(&src->policies,node)
+    if(hx509_policy_is_any(oid,length))
     {
-        hx509_policy_node_t *policy=hx509_policy_node_from_tree_node(node);
-        if(!hx509_policy_add(dst,policy->oid,policy->length))
+        if(!context->allow_any)
         {
-            return false;
+            return true;
+        }
+        /*
+         * 证书中的anyPolicy可以匹配上一层节点的全部期望策略,
+         * 为每个期望策略生成子节点。
+         */
+        for(hx509_policy_node_t *node=context->tree->frontier; node!=NULL; node=node->level_next)
+        {
+            for(size_t i=0; i<node->expected_count; i++)
+            {
+                if(hx509_policy_add_child(context->tree,node,node->expected[i],node->expected_length[i],&context->head,&context->tail)==NULL)
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+    for(hx509_policy_node_t *node=context->tree->frontier; node!=NULL; node=node->level_next)
+    {
+        if(hx509_policy_node_expected_contains(node,oid,length) || hx509_policy_node_expected_any(node))
+        {
+            if(hx509_policy_add_child(context->tree,node,oid,length,&context->head,&context->tail)==NULL)
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static bool hx509_policy_link_callback(void *usr,const uint8_t *oid,size_t oid_length)
+{
+    return hx509_policy_link_policy((hx509_policy_link_context_t *)usr,oid,oid_length);
+}
+
+typedef struct
+{
+    hx509_policy_tree_t *tree;
+    bool valid;
+} hx509_policy_mapping_context_t;
+
+static bool hx509_policy_mapping_callback(void *usr,const uint8_t *issuer_oid,size_t issuer_oid_length,const uint8_t *subject_oid,size_t subject_oid_length)
+{
+    hx509_policy_mapping_context_t *context=(hx509_policy_mapping_context_t *)usr;
+    if(hx509_policy_is_any(issuer_oid,issuer_oid_length) || hx509_policy_is_any(subject_oid,subject_oid_length))
+    {
+        context->valid=false;
+        return false;
+    }
+    for(hx509_policy_node_t *node=context->tree->frontier; node!=NULL; node=node->level_next)
+    {
+        if(hx509_policy_oid_equals(node->oid,node->length,issuer_oid,issuer_oid_length))
+        {
+            if(!hx509_policy_node_add_expected(node,subject_oid,subject_oid_length))
+            {
+                context->valid=false;
+                return false;
+            }
+            node->mapped=true;
         }
     }
     return true;
@@ -182,43 +425,6 @@ static bool hx509_policy_get_extension(const uint8_t *der,size_t length,const ui
     return hx509_extension_get(&object.data.certificate.extensions,oid,oid_length,value,value_length,&critical);
 }
 
-typedef struct
-{
-    hx509_policy_tree_t *tree;
-} hx509_policy_parse_context_t;
-
-static bool hx509_policy_add_callback(void *usr,const uint8_t *oid,size_t oid_length)
-{
-    hx509_policy_parse_context_t *context=(hx509_policy_parse_context_t *)usr;
-    return hx509_policy_add(context->tree,oid,oid_length);
-}
-
-typedef struct
-{
-    hx509_policy_tree_t *tree;
-    bool valid;
-} hx509_policy_mapping_context_t;
-
-static bool hx509_policy_mapping_callback(void *usr,const uint8_t *issuer_oid,size_t issuer_oid_length,const uint8_t *subject_oid,size_t subject_oid_length)
-{
-    hx509_policy_mapping_context_t *context=(hx509_policy_mapping_context_t *)usr;
-    if(hx509_policy_is_any(subject_oid,subject_oid_length))
-    {
-        context->valid=false;
-        return false;
-    }
-    if(hx509_policy_contains(context->tree,issuer_oid,issuer_oid_length))
-    {
-        hx509_policy_remove(context->tree,issuer_oid,issuer_oid_length);
-        if(!hx509_policy_add(context->tree,subject_oid,subject_oid_length))
-        {
-            context->valid=false;
-            return false;
-        }
-    }
-    return true;
-}
-
 hx509_policy_tree_t *hx509_policy_tree_create(const hx509_policy_tree_params_t *params)
 {
     hx509_policy_tree_t *tree=(hx509_policy_tree_t *)hmalloc(sizeof(hx509_policy_tree_t));
@@ -227,17 +433,29 @@ hx509_policy_tree_t *hx509_policy_tree_create(const hx509_policy_tree_params_t *
         return NULL;
     }
     memset(tree,0,sizeof(*tree));
-    hrbtree_init(&tree->policies);
     size_t max_depth=(params==NULL || params->max_depth==0)?16:params->max_depth;
     tree->max_depth=max_depth;
     tree->explicit_policy=(params!=NULL && params->initial_explicit_policy)?0:(max_depth+1);
     tree->inhibit_any_policy=(params!=NULL && params->initial_any_policy_inhibit)?0:(max_depth+1);
     tree->policy_mapping=(params!=NULL && params->initial_policy_mapping_inhibit)?0:(max_depth+1);
+
+    tree->root=hx509_policy_node_new(hx509_policy_any_policy,sizeof(hx509_policy_any_policy));
+    if(tree->root==NULL)
+    {
+        hfree(tree);
+        return NULL;
+    }
+    /*
+     * 根节点只作为策略树的起点,其期望策略集合由初始策略集决定。
+     */
+    tree->root->expected_count=0;
+    tree->node_count=1;
+    tree->frontier=tree->root;
     if((params!=NULL) && (params->initial_policies!=NULL) && (params->initial_policy_count>0))
     {
         for(size_t i=0; i<params->initial_policy_count; i++)
         {
-            if(!hx509_policy_add(tree,params->initial_policies[i].oid,params->initial_policies[i].length))
+            if(!hx509_policy_node_add_expected(tree->root,params->initial_policies[i].oid,params->initial_policies[i].length))
             {
                 hx509_policy_tree_free(tree);
                 return NULL;
@@ -246,7 +464,7 @@ hx509_policy_tree_t *hx509_policy_tree_create(const hx509_policy_tree_params_t *
     }
     else
     {
-        if(!hx509_policy_add(tree,hx509_policy_any_policy,sizeof(hx509_policy_any_policy)))
+        if(!hx509_policy_node_add_expected(tree->root,hx509_policy_any_policy,sizeof(hx509_policy_any_policy)))
         {
             hx509_policy_tree_free(tree);
             return NULL;
@@ -261,13 +479,25 @@ void hx509_policy_tree_free(hx509_policy_tree_t *tree)
     {
         return;
     }
-    hx509_policy_clear(tree);
+    hx509_policy_node_free(tree->root);
     hfree(tree);
 }
 
 size_t hx509_policy_tree_policy_count(const hx509_policy_tree_t *tree)
 {
-    return (tree==NULL)?0:hrbtree_node_count(&tree->policies);
+    if(tree==NULL)
+    {
+        return 0;
+    }
+    size_t count=0;
+    for(const hx509_policy_node_t *node=tree->frontier; node!=NULL; node=node->level_next)
+    {
+        if(node->parent!=NULL)
+        {
+            count++;
+        }
+    }
+    return count;
 }
 
 bool hx509_policy_tree_apply(hx509_policy_tree_t *tree,const uint8_t *cert_der,size_t cert_length,bool is_ca)
@@ -276,77 +506,54 @@ bool hx509_policy_tree_apply(hx509_policy_tree_t *tree,const uint8_t *cert_der,s
     {
         return false;
     }
-    const uint8_t *value=NULL;
-    size_t value_length=0;
-    bool has_policies=hx509_policy_get_extension(cert_der,cert_length,hx509_oid_certificate_policies,sizeof(hx509_oid_certificate_policies),&value,&value_length);
-    if(has_policies)
-    {
-        hx509_policy_tree_t *certificate_policies=(hx509_policy_tree_t *)hmalloc(sizeof(hx509_policy_tree_t));
-        if(certificate_policies==NULL)
-        {
-            return false;
-        }
-        memset(certificate_policies,0,sizeof(*certificate_policies));
-        hrbtree_init(&certificate_policies->policies);
-        hx509_policy_parse_context_t context={certificate_policies};
-        if(!hasn1_x509_certificate_policies_parse(value,value_length,hx509_policy_add_callback,&context))
-        {
-            hx509_policy_tree_free(certificate_policies);
-            return false;
-        }
-
-        hx509_policy_tree_t *next=(hx509_policy_tree_t *)hmalloc(sizeof(hx509_policy_tree_t));
-        if(next==NULL)
-        {
-            hx509_policy_tree_free(certificate_policies);
-            return false;
-        }
-        memset(next,0,sizeof(*next));
-        hrbtree_init(&next->policies);
-
-        bool cert_has_any=hx509_policy_contains(certificate_policies,hx509_policy_any_policy,sizeof(hx509_policy_any_policy));
-        bool current_has_any=hx509_policy_contains(tree,hx509_policy_any_policy,sizeof(hx509_policy_any_policy));
-        bool ok=true;
-        if(cert_has_any)
-        {
-            if(current_has_any && (tree->inhibit_any_policy==0))
-            {
-                ok=ok && hx509_policy_add(next,hx509_policy_any_policy,sizeof(hx509_policy_any_policy));
-            }
-            ok=ok && hx509_policy_copy(next,tree);
-        }
-        HRBTREE_FOREACH(&certificate_policies->policies,node)
-        {
-            hx509_policy_node_t *policy=hx509_policy_node_from_tree_node(node);
-            if(hx509_policy_is_any(policy->oid,policy->length))
-            {
-                continue;
-            }
-            if(current_has_any || hx509_policy_contains(tree,policy->oid,policy->length))
-            {
-                ok=ok && hx509_policy_add(next,policy->oid,policy->length);
-            }
-        }
-        hx509_policy_tree_free(certificate_policies);
-        if(!ok || hx509_policy_tree_policy_count(next)==0)
-        {
-            hx509_policy_tree_free(next);
-            return false;
-        }
-        hx509_policy_clear(tree);
-        ok=hx509_policy_copy(tree,next);
-        hx509_policy_tree_free(next);
-        if(!ok)
-        {
-            return false;
-        }
-    }
-    else if(tree->explicit_policy!=0)
+    if(tree->depth>=tree->max_depth)
     {
         return false;
     }
 
-    if(hx509_policy_get_extension(cert_der,cert_length,hx509_oid_policy_constraints,sizeof(hx509_oid_policy_constraints),&value,&value_length))
+    const uint8_t *value=NULL;
+    size_t value_length=0;
+
+    bool has_policies=hx509_policy_get_extension(cert_der,cert_length,hx509_oid_certificate_policies,sizeof(hx509_oid_certificate_policies),&value,&value_length);
+    if(!has_policies)
+    {
+        /*
+         * 证书没有CertificatePolicies扩展,当前层的策略无法继续向下传递。
+         */
+        hx509_policy_clear_frontier(tree);
+    }
+    else
+    {
+        if(tree->policy_mapping==0)
+        {
+            hx509_policy_drop_mapped(tree);
+        }
+        hx509_policy_link_context_t context;
+        memset(&context,0,sizeof(context));
+        context.tree=tree;
+        context.allow_any=(tree->inhibit_any_policy!=0);
+        if(!hasn1_x509_certificate_policies_parse(value,value_length,hx509_policy_link_callback,&context))
+        {
+            hx509_policy_discard_new(tree,context.head);
+            return false;
+        }
+        hx509_policy_prune(tree);
+        tree->frontier=context.head;
+    }
+    tree->depth++;
+
+    if(is_ca && (tree->policy_mapping!=0)
+            && hx509_policy_get_extension(cert_der,cert_length,hx509_oid_policy_mappings,sizeof(hx509_oid_policy_mappings),&value,&value_length))
+    {
+        hx509_policy_mapping_context_t context={tree,true};
+        if(!hasn1_x509_policy_mappings_parse(value,value_length,hx509_policy_mapping_callback,&context) || !context.valid)
+        {
+            return false;
+        }
+    }
+
+    if(is_ca
+            && hx509_policy_get_extension(cert_der,cert_length,hx509_oid_policy_constraints,sizeof(hx509_oid_policy_constraints),&value,&value_length))
     {
         bool has_require=false;
         bool has_inhibit=false;
@@ -379,26 +586,17 @@ bool hx509_policy_tree_apply(hx509_policy_tree_t *tree,const uint8_t *cert_der,s
         }
     }
 
-    if(is_ca && (tree->policy_mapping!=0) && hx509_policy_get_extension(cert_der,cert_length,hx509_oid_policy_mappings,sizeof(hx509_oid_policy_mappings),&value,&value_length))
-    {
-        hx509_policy_mapping_context_t context={tree,true};
-        if(!hasn1_x509_policy_mappings_parse(value,value_length,hx509_policy_mapping_callback,&context) || !context.valid)
-        {
-            return false;
-        }
-    }
-
     if(is_ca)
     {
-        if((tree->explicit_policy>0) && (tree->explicit_policy<((size_t)-1)))
+        if(tree->explicit_policy>0)
         {
             tree->explicit_policy--;
         }
-        if((tree->inhibit_any_policy>0) && (tree->inhibit_any_policy<((size_t)-1)))
+        if(tree->inhibit_any_policy>0)
         {
             tree->inhibit_any_policy--;
         }
-        if((tree->policy_mapping>0) && (tree->policy_mapping<((size_t)-1)))
+        if(tree->policy_mapping>0)
         {
             tree->policy_mapping--;
         }
