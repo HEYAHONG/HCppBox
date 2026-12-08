@@ -1206,7 +1206,6 @@ static bool hx509_certificate_verify_internal(const uint8_t *cert_der,size_t cer
         return false;
     }
     hx509_signature_algorithm_t algorithm=hx509_signature_algorithm_get(cert_der,cert_length);
-    hx509_digest_algorithm_t digest=hx509_signature_digest_from_algorithm(algorithm);
     if(algorithm == HX509_SIGNATURE_ALGORITHM_UNKNOWN)
     {
         return false;

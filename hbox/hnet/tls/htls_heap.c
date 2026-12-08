@@ -43,11 +43,6 @@ static bool htls_heap_block_valid(const htls_heap_t *heap,const htls_heap_block_
     return true;
 }
 
-static bool htls_heap_offset_aligned(const htls_heap_t *heap,uint32_t offset)
-{
-    return ((uintptr_t)(heap->region+offset)%HTLS_HEAP_ALIGNMENT)==0;
-}
-
 static void htls_heap_set_first_block(htls_heap_t *heap)
 {
     size_t payload=htls_heap_align_down(heap->capacity-sizeof(htls_heap_block_t));

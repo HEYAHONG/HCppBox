@@ -151,13 +151,6 @@ static void hed448_fe_sub(hed448_fe_t *r,const hed448_fe_t *a,const hed448_fe_t 
     }
 }
 
-static void hed448_fe_add_uint32(hed448_fe_t *r,const hed448_fe_t *a,uint32_t b)
-{
-    hed448_fe_t t;
-    huint896_load_uint32(&t,b);
-    hed448_fe_add(r,a,&t);
-}
-
 static void hed448_fe_sub_uint32(hed448_fe_t *r,const hed448_fe_t *a,uint32_t b)
 {
     hed448_fe_t t;
@@ -212,7 +205,7 @@ static void hed448_point_from_affine(hed448_point_t *p,const hed448_fe_t *x,cons
 
 static void hed448_point_add(hed448_point_t *r,const hed448_point_t *p,const hed448_point_t *q)
 {
-    hed448_fe_t a,b,c,d,e,f,g,h,t1,t2,dd,ax,ay,bx,by;
+    hed448_fe_t a,b,c,d,e,f,g,h,t1,t2,dd,ax,bx;
     hed448_fe_load_d(&dd);
 
     hed448_fe_mul(&a,&p->x,&q->x);

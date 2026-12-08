@@ -337,6 +337,8 @@ typedef struct
     } flags;
 }   htls_cipher_suite_info_t;
 
+#if !defined(__cplusplus)
+/* C++单元测试仅使用内部结构/测试钩子，不需要这些C实现专用静态表。 */
 static const htls_cipher_suite_info_t htls_cipher_suite_infos[]=
 {
     {HTLS_CIPHER_RSA_RC4_128_MD5,16,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_RC4,HTLS_KEY_EXCHANGE_RSA,HTLS_MAC_MD5,{false}},
@@ -471,6 +473,7 @@ static const uint16_t htls_psk_cipher_suites[]=
     HTLS_CIPHER_PSK_AES128_CBC_SHA,
     HTLS_CIPHER_PSK_AES256_CBC_SHA
 };
+#endif /* !__cplusplus */
 
 typedef struct
 {
@@ -1379,7 +1382,9 @@ bool htls_ech_hpke_receiver_init(hhpke_context_t *context,const htls_ech_config_
 #define tls13_nst_nonce tls13_state->psk_state->nst_nonce
 #define tls13_nst_nonce_length tls13_state->psk_state->nst_nonce_length
 
+#if !defined(__cplusplus)
 static bool htls_context_apply_server_certificate(htls_context_t *context,const char *server_name,bool tls13);
+#endif
 
 typedef struct
 {
@@ -1403,8 +1408,10 @@ typedef struct
     } flags;
 }   htls_writer_t;
 
+#if !defined(__cplusplus)
 static bool htls_tls13_pha_client_handle(htls_context_t *context,const uint8_t *message,size_t message_length);
 static bool htls_tls13_pha_server_handle(htls_context_t *context,const uint8_t *message,size_t message_length);
+#endif
 
 static inline bool htls_ct_equal(const uint8_t *a,const uint8_t *b,size_t length)
 {

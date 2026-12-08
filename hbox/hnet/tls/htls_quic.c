@@ -3578,7 +3578,6 @@ static void htls_quic_handle_new_connection_id(htls_quic_context_t *context,cons
     {
         cid_slot_limit=4;
     }
-    bool stored=false;
     for(size_t i=0; i<4; i++)
     {
         if(!context->peer_cids[i].htls_quic_cid_used)
@@ -3593,7 +3592,6 @@ static void htls_quic_handle_new_connection_id(htls_quic_context_t *context,cons
             memcpy(context->peer_cids[i].cid,cid,cid_length);
             memcpy(context->peer_cids[i].reset_token,frame->u.new_connection_id.reset_token,16);
             context->peer_cid_count++;
-            stored=true;
             break;
         }
     }

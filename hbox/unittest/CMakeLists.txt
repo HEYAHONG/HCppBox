@@ -114,7 +114,9 @@ foreach(HBOX_UNITTEST_SOURCE ${HBOX_UNITTEST_SOURCES})
     add_test(NAME ${HBOX_UNITTEST_TARGET} COMMAND ${HBOX_UNITTEST_TARGET})
     if(HBOX_UNITTEST_TARGET STREQUAL "htls_test")
         # htls_test内部使用全部核心的线程池，避免与其它测试并发导致过载。
-        set_tests_properties(${HBOX_UNITTEST_TARGET} PROPERTIES PROCESSORS ${HBOX_UNITTEST_PROCESSORS} RUN_SERIAL TRUE TIMEOUT 900)
+        # 32 位 Windows CI 运行较慢（Windows 定时器精度与 runner 负载），
+        # 597 项串行执行可能接近 15 分钟；这里放宽到 30 分钟以避免误报超时。
+        set_tests_properties(${HBOX_UNITTEST_TARGET} PROPERTIES PROCESSORS ${HBOX_UNITTEST_PROCESSORS} RUN_SERIAL TRUE TIMEOUT 1800)
     endif()
 
     list(APPEND HBOX_UNITTEST_TARGETS ${HBOX_UNITTEST_TARGET})

@@ -120,11 +120,6 @@ static const uint8_t *htls_reader_bytes(htls_reader_t *reader,size_t length)
     return data;
 }
 
-static void htls_reader_skip(htls_reader_t *reader,size_t length)
-{
-    (void)htls_reader_bytes(reader,length);
-}
-
 static void htls_writer_init(htls_writer_t *writer,uint8_t *data,size_t capacity)
 {
     writer->htls_tls_data=data;

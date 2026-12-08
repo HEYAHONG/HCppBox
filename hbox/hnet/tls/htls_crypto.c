@@ -1331,11 +1331,6 @@ static bool htls_rsa_private_operation_ex(const uint8_t *n,size_t n_length,const
     return true;
 }
 
-static bool htls_rsa_private_operation(const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,const uint8_t *input,size_t input_length,uint8_t *output,size_t *output_length)
-{
-    return htls_rsa_private_operation_ex(n,n_length,d,d_length,NULL,0,NULL,0,NULL,0,NULL,0,NULL,0,input,input_length,output,output_length);
-}
-
 static bool htls_rsa_key_size(const uint8_t *n,size_t n_length,size_t *key_bytes)
 {
     size_t offset=0;
@@ -1498,11 +1493,6 @@ static bool htls_rsa_verify_message(uint8_t hash_algorithm,const uint8_t *n,size
     return htls_rsa_verify_hash(hash_algorithm,n,n_length,e,e_length,hash,hash_length,signature,signature_length);
 }
 
-static bool htls_rsa_verify_sha256(const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *message,size_t message_length,const uint8_t *signature,size_t signature_length)
-{
-    return htls_rsa_verify_message(4,n,n_length,e,e_length,message,message_length,signature,signature_length);
-}
-
 static bool htls_rsa_sign_hash_ex(uint8_t hash_algorithm,const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,
         const uint8_t *p,size_t p_length,const uint8_t *q,size_t q_length,
         const uint8_t *dp,size_t dp_length,const uint8_t *dq,size_t dq_length,
@@ -1538,11 +1528,6 @@ static bool htls_rsa_sign_hash_ex(uint8_t hash_algorithm,const uint8_t *n,size_t
     memcpy(signature,cipher,key_bytes);
     *signature_length=key_bytes;
     return true;
-}
-
-static bool htls_rsa_sign_hash(uint8_t hash_algorithm,const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,const uint8_t *hash,size_t hash_length,uint8_t *signature,size_t *signature_length)
-{
-    return htls_rsa_sign_hash_ex(hash_algorithm,n,n_length,d,d_length,NULL,0,NULL,0,NULL,0,NULL,0,NULL,0,hash,hash_length,signature,signature_length);
 }
 
 static bool htls_rsa_sign_hash_config(const htls_tls_config_t *config,uint8_t hash_algorithm,const uint8_t *hash,size_t hash_length,uint8_t *signature,size_t *signature_length)
@@ -1621,11 +1606,6 @@ static bool htls_rsa_verify_raw(const uint8_t *n,size_t n_length,const uint8_t *
     return (value_length==data_length) && (htls_secure_equal(value,data,data_length));
 }
 
-static bool htls_rsa_sign_hash_sha256(const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,const uint8_t hash[32],uint8_t *signature,size_t *signature_length)
-{
-    return htls_rsa_sign_hash(4,n,n_length,d,d_length,hash,32,signature,signature_length);
-}
-
 static bool htls_rsa_encrypt_premaster(const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *premaster,uint8_t *cipher,size_t *cipher_length)
 {
     size_t key_bytes=0;
@@ -1644,32 +1624,6 @@ static bool htls_rsa_encrypt_premaster(const uint8_t *n,size_t n_length,const ui
         return false;
     }
     *cipher_length=output_length;
-    return true;
-}
-
-static bool htls_rsa_pkcs1_unpad(const uint8_t *block,size_t block_length,const uint8_t **data,size_t *data_length)
-{
-    uint8_t difference=0;
-    difference|=block[0];
-    difference|=(uint8_t)(block[1]^0x02);
-    size_t separator=0;
-    uint8_t found=0;
-    for(size_t i=2; i<block_length; i++)
-    {
-        uint8_t is_zero=(block[i]==0)?0xFF:0x00;
-        uint8_t take_bit=(uint8_t)(is_zero&(uint8_t)(~found));
-        size_t take=(size_t)0-(size_t)(take_bit&0x01);
-        separator=(separator&(~take))|(i&take);
-        found|=is_zero;
-    }
-    difference|=(uint8_t)(~found);
-    difference|=(separator>=10)?0x00:0xFF;
-    if(difference!=0)
-    {
-        return false;
-    }
-    *data=block+separator+1;
-    *data_length=block_length-separator-1;
     return true;
 }
 
@@ -1704,11 +1658,6 @@ static bool htls_rsa_decrypt_premaster_ex(const uint8_t *n,size_t n_length,const
     memcpy(premaster,data,48);
     htls_secure_zero(data_block,sizeof(data_block));
     return true;
-}
-
-static bool htls_rsa_decrypt_premaster(const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,const uint8_t *cipher,size_t cipher_length,uint8_t *premaster)
-{
-    return htls_rsa_decrypt_premaster_ex(n,n_length,d,d_length,NULL,0,NULL,0,NULL,0,NULL,0,NULL,0,cipher,cipher_length,premaster);
 }
 
 static bool htls_rsa_decrypt_premaster_config(const htls_tls_config_t *config,const uint8_t *cipher,size_t cipher_length,uint8_t *premaster)

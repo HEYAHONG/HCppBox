@@ -94,11 +94,6 @@ static int s_hrc2_setup_ex(const unsigned char *key, int keylen, int bits, int n
    @param skey The key in as scheduled by this function.
    @return CRYPT_OK if successful
 */
-static int s_hrc2_setup(const unsigned char *key, int keylen, int num_rounds, hrc2_context_t *ctx)
-{
-   return s_hrc2_setup_ex(key, keylen, keylen * 8, num_rounds, ctx);
-}
-
 /**********************************************************************\
 * Encrypt an 8-byte block of plaintext using the given key.            *
 \**********************************************************************/

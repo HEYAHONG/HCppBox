@@ -16,13 +16,6 @@
 #include <vector>
 #include "hbox.h"
 
-/* 不依赖hrc资源组件:缺少资源时返回NULL */
-static const uint8_t *hbox_unittest_resource_get(const char *name)
-{
-    (void)name;
-    return NULL;
-}
-
 static bool hsha_test_hex(const char *hex,uint8_t *value,size_t value_length)
 {
     if(strlen(hex)!=value_length*2)

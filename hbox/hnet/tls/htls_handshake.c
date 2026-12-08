@@ -1374,7 +1374,6 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
                     reneg_ext_seen=true;
                     if(context->flags.renegotiating)
                     {
-                        int cmp=(ext_length>=13)?memcmp(ext_data+1,context->reneg_client_verify,12):-999;
                         if((ext_length!=13) || (ext_data[0]!=12)
                                 || !context->flags.reneg_client_verify_set
                                 || (memcmp(ext_data+1,context->reneg_client_verify,12)!=0))
@@ -8744,11 +8743,6 @@ static bool htls_tls13_build_hello_retry_request(htls_context_t *context,uint8_t
     return true;
 }
 
-static bool htls_tls13_tls12_allowed(const htls_context_t *context)
-{
-    return (context->min_version<=HTLS_VERSION_TLS12) && (context->max_version>=HTLS_VERSION_TLS12);
-}
-
 static bool htls_tls13_selected_identity_valid(const htls_context_t *context,uint16_t selected_identity)
 {
     size_t psk_length=((context->tls13_state!=NULL) && (context->tls13_state->psk_state!=NULL))
@@ -8871,8 +8865,6 @@ static bool htls_tls13_client_hello_offers(htls_context_t *context,const uint8_t
     {
         htls_reader_t ext_reader;
         htls_reader_init(&ext_reader,extensions,extensions_length);
-        uint16_t custom_seen[8];
-        size_t custom_seen_count=0;
         while(ext_reader.htls_tls_offset+4<=ext_reader.htls_tls_length)
         {
             uint16_t ext_type=htls_reader_u16(&ext_reader);

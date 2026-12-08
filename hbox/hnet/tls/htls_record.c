@@ -641,7 +641,6 @@ static bool htls_record_unprotect_cbc(htls_context_t *context,uint8_t type,uint1
      */
     bool found=false;
     size_t data_length=0;
-    size_t padding_total=0;
     for(uint32_t candidate=0; candidate<256; candidate++)
     {
         size_t total=(size_t)candidate+1;
@@ -670,7 +669,6 @@ static bool htls_record_unprotect_cbc(htls_context_t *context,uint8_t type,uint1
         {
             found=true;
             data_length=candidate_data_length;
-            padding_total=total;
         }
     }
     if(!found)

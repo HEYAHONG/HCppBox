@@ -32,7 +32,6 @@ static bool hhpke_mode_valid(uint8_t mode,const uint8_t *psk,size_t psk_length,c
 }
 
 static void hhpke_store16(uint8_t *out,uint16_t v){out[0]=(uint8_t)(v>>8);out[1]=(uint8_t)v;}
-static void hhpke_store24(uint8_t *out,uint32_t v){out[0]=(uint8_t)(v>>16);out[1]=(uint8_t)(v>>8);out[2]=(uint8_t)v;}
 static void hhpke_suite_id(uint8_t sid[10],uint16_t kem,uint16_t kdf,uint16_t aead)
 {
     memcpy(sid,"HPKE",4);hhpke_store16(sid+4,kem);hhpke_store16(sid+6,kdf);hhpke_store16(sid+8,aead);

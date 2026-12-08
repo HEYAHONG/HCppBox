@@ -215,12 +215,15 @@ static bool htls_test_socket_pair(htls_test_socket_t sockets[2])
 #endif
 }
 
+static bool htls_test_udp_socket_pair(htls_test_socket_t sockets[2]);
+
 static bool htls_test_datagram_socket_pair(htls_test_socket_t sockets[2])
 {
     sockets[0]=HTLS_TEST_INVALID_SOCKET;
     sockets[1]=HTLS_TEST_INVALID_SOCKET;
 #if defined(_WIN32)
-    return false;
+    /* Windows 无 socketpair(AF_UNIX,SOCK_DGRAM)：使用回环 UDP 对 */
+    return htls_test_udp_socket_pair(sockets);
 #else
     int pair[2]= {-1,-1};
     if(socketpair(AF_UNIX,SOCK_DGRAM,0,pair)!=0)
@@ -238,7 +241,40 @@ static bool htls_test_udp_socket_pair(htls_test_socket_t sockets[2])
     sockets[0]=HTLS_TEST_INVALID_SOCKET;
     sockets[1]=HTLS_TEST_INVALID_SOCKET;
 #if defined(_WIN32)
-    return false;
+    SOCKET a=socket(AF_INET,SOCK_DGRAM,0);
+    SOCKET b=socket(AF_INET,SOCK_DGRAM,0);
+    if((a==INVALID_SOCKET) || (b==INVALID_SOCKET))
+    {
+        if(a!=INVALID_SOCKET) closesocket(a);
+        if(b!=INVALID_SOCKET) closesocket(b);
+        return false;
+    }
+    struct sockaddr_in address_a;
+    struct sockaddr_in address_b;
+    memset(&address_a,0,sizeof(address_a));
+    memset(&address_b,0,sizeof(address_b));
+    address_a.sin_family=AF_INET;
+    address_a.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+    address_a.sin_port=0;
+    address_b.sin_family=AF_INET;
+    address_b.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+    address_b.sin_port=0;
+    int length_a=sizeof(address_a);
+    int length_b=sizeof(address_b);
+    if((bind(a,(const struct sockaddr *)&address_a,sizeof(address_a))!=0)
+            || (bind(b,(const struct sockaddr *)&address_b,sizeof(address_b))!=0)
+            || (getsockname(a,(struct sockaddr *)&address_a,&length_a)!=0)
+            || (getsockname(b,(struct sockaddr *)&address_b,&length_b)!=0)
+            || (connect(a,(const struct sockaddr *)&address_b,sizeof(address_b))!=0)
+            || (connect(b,(const struct sockaddr *)&address_a,sizeof(address_a))!=0))
+    {
+        closesocket(a);
+        closesocket(b);
+        return false;
+    }
+    sockets[0]=a;
+    sockets[1]=b;
+    return true;
 #else
     int a=socket(AF_INET,SOCK_DGRAM,0);
     int b=socket(AF_INET,SOCK_DGRAM,0);
@@ -1238,6 +1274,20 @@ static void htls_test_poll_backoff(void)
 {
     static thread_local unsigned counter=0;
     counter++;
+#if defined(_WIN32)
+    /*
+     * Windows 默认定时器精度约 15.6ms，sleep_for(200us) 实际可能睡 15ms 以上，
+     * 在大量轮询的用例中会被放大上百倍。这里改为 yield 为主、周期性 1ms 睡眠。
+     */
+    if((counter & 0x3f)==0)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    else
+    {
+        std::this_thread::yield();
+    }
+#else
     if((counter & 0x0f)==0)
     {
         std::this_thread::sleep_for(std::chrono::microseconds(200));
@@ -1246,6 +1296,7 @@ static void htls_test_poll_backoff(void)
     {
         std::this_thread::yield();
     }
+#endif
 }
 
 static bool htls_test_drive_connect(htls_context_t *context)
@@ -7422,6 +7473,7 @@ static bool htls_test_find_client_psk_binder(std::vector<uint8_t> &data,htls_tes
 
 static bool htls_test_tls13_psk_wire_tamper(const htls_test_certificate_t *certificate,int mode)
 {
+    (void)certificate;
     uint16_t suites[1]={HTLS_CIPHER_AES_128_GCM_SHA256};
     htls_test_memory_session_t session;
     session=htls_test_memory_session_t();
@@ -8551,6 +8603,7 @@ static bool htls_test_tls13_external_psk_client_against_openssl(const htls_test_
 
 static bool htls_test_tls13_external_psk_server_against_openssl(const htls_test_certificate_t *certificate)
 {
+    (void)certificate;
     htls_test_socket_t sockets[2]={HTLS_TEST_INVALID_SOCKET,HTLS_TEST_INVALID_SOCKET};
     if(!htls_test_socket_pair(sockets))
     {
@@ -15436,13 +15489,11 @@ static bool htls_test_quic_stream_credit_bound_to_release(const htls_test_certif
     for(size_t i=0;(i<4) && ok;i++)
     {
         uint8_t buffer[4];
-        size_t read_length=0;
         bool fin=false;
         for(size_t n=0;(n<20000) && ok && !fin;n++)
         {
             size_t current=0;
             htls_result_t result=htls_quic_stream_read(server,stream_ids[i],buffer,sizeof(buffer),&current,&fin);
-            read_length+=current;
             if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE)) ok=false;
             if(!fin) htls_test_poll_backoff();
         }
@@ -17538,6 +17589,7 @@ static bool htls_test_quic_openssl_client_interop(const htls_test_certificate_t 
     if(ok)
     {
         int wr=SSL_write(ssl,"ossl",4);
+        ok=ok && (wr==4);
         uint8_t app_buf[8];
         size_t app_read=0;
         std::chrono::steady_clock::time_point dl=std::chrono::steady_clock::now()+std::chrono::seconds(3);
@@ -18173,8 +18225,8 @@ static bool htls_test_dtls13_wolfssl_client_interop(const htls_test_certificate_
 
 static bool htls_test_dtls13_wolfssl_server_interop(const htls_test_certificate_t *certificate)
 {
-#if !defined(HTLS_HAVE_WOLFSSL)
     (void)certificate;
+#if !defined(HTLS_HAVE_WOLFSSL)
     fprintf(stderr,"skip: wolfSSL not found (HTLS_HAVE_WOLFSSL disabled)\n");
     return true;
 #else
@@ -18537,7 +18589,6 @@ static bool htls_test_quic_zero_rtt_replay_rejected(const htls_test_certificate_
             ok=ok && !htls_quic_is_early_data_accepted(client) && !htls_quic_is_early_data_accepted(server);
             /* 被拒绝的0-RTT数据不得交付给应用。 */
             uint8_t buffer[16];
-            size_t read_length=0;
             for(size_t i=0; (i<1000) && ok; i++)
             {
                 size_t current=0;

@@ -108,45 +108,6 @@ static bool hx509_path_issuer_ski_matches(const uint8_t *current_der,size_t curr
     return (aki_length==ski_length) && (memcmp(aki,ski,aki_length)==0);
 }
 
-static bool hx509_path_find_issuer(const uint8_t *current_der,size_t current_length,const hasn1_file_pem_slice_t *issuer,const hx509_certificate_der_t *intermediates,size_t intermediate_count,const hx509_path_validation_params_t *params,const uint8_t **der,size_t *length,bool *anchor)
-{
-    for(size_t i=0; i<intermediate_count; i++)
-    {
-        hasn1_file_pem_object_t object;
-        if(!hx509_path_certificate_get(intermediates[i].der,intermediates[i].length,&object))
-        {
-            continue;
-        }
-        if((object.data.certificate.subject.length==issuer->length)
-                && (memcmp(object.data.certificate.subject.data,issuer->data,issuer->length)==0)
-                && hx509_path_issuer_ski_matches(current_der,current_length,intermediates[i].der,intermediates[i].length))
-        {
-            *der=intermediates[i].der;
-            *length=intermediates[i].length;
-            *anchor=false;
-            return true;
-        }
-    }
-    for(size_t i=0; i<params->trust_anchor_count; i++)
-    {
-        hasn1_file_pem_object_t object;
-        if(!hx509_path_certificate_get(params->trust_anchors[i].der,params->trust_anchors[i].length,&object))
-        {
-            continue;
-        }
-        if((object.data.certificate.subject.length==issuer->length)
-                && (memcmp(object.data.certificate.subject.data,issuer->data,issuer->length)==0)
-                && hx509_path_issuer_ski_matches(current_der,current_length,params->trust_anchors[i].der,params->trust_anchors[i].length))
-        {
-            *der=params->trust_anchors[i].der;
-            *length=params->trust_anchors[i].length;
-            *anchor=true;
-            return true;
-        }
-    }
-    return false;
-}
-
 static bool hx509_path_verify_signature(const uint8_t *cert_der,size_t cert_length,const uint8_t *issuer_der,size_t issuer_length)
 {
     hasn1_file_pem_object_t issuer;
