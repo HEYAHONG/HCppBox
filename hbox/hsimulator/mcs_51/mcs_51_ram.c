@@ -74,6 +74,8 @@ bool hs_mcs_51_ram_model_tiny_sfr_write(hs_mcs_51_ram_model_tiny_t*  ram,uint8_t
 
 void hs_mcs_51_ram_model_tiny_bus_io(hs_mcs_51_core_t *core,hs_mcs_51_io_opt_t opt,uint16_t address,uint8_t *data,uint16_t length,void *usr,hs_mcs_51_ram_model_tiny_t*  ram)
 {
+    (void)core;
+    (void)usr;
     if(ram!=NULL)
     {
         switch(opt)

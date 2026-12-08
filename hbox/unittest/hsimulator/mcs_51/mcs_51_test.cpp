@@ -53,6 +53,7 @@ int mcs_51_test(int argc,const char *argv[])
         static hs_mcs_51_timer_t  mcs_51_timer;
         hs_mcs_51_serial_init(&mcs_51_uart,[](hs_mcs_51_serial_t *serial,hs_mcs_51_serial_io_t io_type,uint16_t *data) -> bool
         {
+            (void)serial;
             if(io_type==HS_MCS_51_SERIAL_IO_TRANSMIT)
             {
                 putchar((uint8_t)(*data));
@@ -187,6 +188,8 @@ int mcs_51_test(int argc,const char *argv[])
             hintelhex_writer_t writer;
             hintelhex_writer_init(&writer,[](hintelhex_writer_t *writer,const char *line,size_t line_length)
             {
+                (void)line_length;
+                (void)writer;
                 printf("hsimulator mcs51 ihx(helloworld.ihx) store:%s\r\n",line);
             },NULL);
             printf("hsimulator mcs51 ihx(helloworld.ihx) store:start!\r\n");

@@ -18,6 +18,8 @@
 
 int hringbuf_test(int argc,const char *argv[])
 {
+    (void)argc;
+    (void)argv;
     bool ok=true;
     uint8_t buffer[256]= {0};
     hringbuf_t *ring=hringbuf_get(buffer,sizeof(buffer));

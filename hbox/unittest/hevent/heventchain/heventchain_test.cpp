@@ -18,6 +18,8 @@
 
 int heventchain_test(int argc,const char *argv[])
 {
+    (void)argc;
+    (void)argv;
     //创建eventchain
     heventchain_t *chain=heventchain_new(NULL);
     if(chain==NULL)
@@ -31,6 +33,7 @@ int heventchain_test(int argc,const char *argv[])
     printf("heventchain_test:add chain\r\n");
     heventchain_install_hook(chain,1,NULL,[](void *para,void *usr)->bool
     {
+        (void)usr;
         printf("heventchain_test:hook 1\r\n");
         if(para!=NULL)
         {
@@ -44,6 +47,7 @@ int heventchain_test(int argc,const char *argv[])
     },NULL);
     heventchain_install_hook(chain,5,NULL,[](void *para,void *usr)->bool
     {
+        (void)usr;
         printf("heventchain_test:hook 5\r\n");
         if(para!=NULL)
         {
@@ -57,6 +61,7 @@ int heventchain_test(int argc,const char *argv[])
     },NULL);
     heventchain_install_hook(chain,4,NULL,[](void *para,void *usr)->bool
     {
+        (void)usr;
         printf("heventchain_test:hook 4\r\n");
         if(para!=NULL)
         {
@@ -70,6 +75,7 @@ int heventchain_test(int argc,const char *argv[])
     },NULL);
     heventchain_install_hook(chain,2,NULL,[](void *para,void *usr)->bool
     {
+        (void)usr;
         printf("heventchain_test:hook 2\r\n");
         if(para!=NULL)
         {
@@ -83,6 +89,7 @@ int heventchain_test(int argc,const char *argv[])
     },NULL);
     heventchain_install_hook(chain,3,NULL,[](void *para,void *usr)->bool
     {
+        (void)usr;
         printf("heventchain_test:hook 3\r\n");
         if(para!=NULL)
         {
@@ -138,6 +145,7 @@ int heventchain_test(int argc,const char *argv[])
         hchain m_chain;
         m_chain.install_hook([](void *para,void *usr)->bool
         {
+            (void)usr;
             printf("hchain_test:hook 1\r\n");
             if(para!=NULL)
             {
@@ -151,6 +159,7 @@ int heventchain_test(int argc,const char *argv[])
         },NULL,1);
         m_chain.install_hook([](void *para,void *usr)->bool
         {
+            (void)usr;
             printf("hchain_test:hook 5\r\n");
             if(para!=NULL)
             {
@@ -164,6 +173,7 @@ int heventchain_test(int argc,const char *argv[])
         },NULL,5);
         m_chain.install_hook([](void *para,void *usr)->bool
         {
+            (void)usr;
             printf("hchain_test:hook 4\r\n");
             if(para!=NULL)
             {
@@ -177,6 +187,7 @@ int heventchain_test(int argc,const char *argv[])
         },NULL,4);
         m_chain.install_hook([](void *para,void *usr)->bool
         {
+            (void)usr;
             printf("hchain_test:hook 2\r\n");
             if(para!=NULL)
             {
@@ -190,6 +201,7 @@ int heventchain_test(int argc,const char *argv[])
         },NULL,2);
         m_chain.install_hook([](void *para,void *usr)->bool
         {
+            (void)usr;
             printf("hchain_test:hook 3\r\n");
             if(para!=NULL)
             {

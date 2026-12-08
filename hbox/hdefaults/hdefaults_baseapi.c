@@ -292,6 +292,7 @@ intptr_t do_hdefaults_usercall(uintptr_t number,...)
 
 intptr_t  __hdefaults_usercall_return_check(uintptr_t usercall_number,intptr_t return_value)
 {
+    (void)usercall_number;
     return return_value;
 }
 

@@ -59,6 +59,7 @@ bool hrsa1024_public_key_is_ok(const hrsa1024_public_key_t *key)
  */
 static void hrsa1024_public_key_load_from_asn1_public_key_hasn1_ber_parse_callback(void *usr,size_t depth,size_t index,const hasn1_ber_type_t *type,const hasn1_ber_value_t *value)
 {
+    (void)depth;
     hrsa1024_public_key_t *key=(hrsa1024_public_key_t *)usr;
     if(hasn1_ber_type_p_c_get(type)==HASN1_BER_TYPE_PRIMITIVE && hasn1_ber_type_tag_get(type)==HASN1_BER_TYPE_TAG_INTEGER)
     {
@@ -106,6 +107,7 @@ bool hrsa1024_public_key_load_from_asn1_public_key(hrsa1024_public_key_t *key,co
  */
 static void hrsa1024_public_key_load_from_asn1_private_key_hasn1_ber_parse_callback(void *usr,size_t depth,size_t index,const hasn1_ber_type_t *type,const hasn1_ber_value_t *value)
 {
+    (void)depth;
     hrsa1024_public_key_t *key=(hrsa1024_public_key_t *)usr;
     if(hasn1_ber_type_p_c_get(type)==HASN1_BER_TYPE_PRIMITIVE && hasn1_ber_type_tag_get(type)==HASN1_BER_TYPE_TAG_INTEGER)
     {
@@ -195,6 +197,7 @@ bool hrsa1024_private_key_is_ok(const hrsa1024_private_key_t *key)
  */
 static void hrsa1024_private_key_load_from_asn1_private_key_hasn1_ber_parse_callback(void *usr,size_t depth,size_t index,const hasn1_ber_type_t *type,const hasn1_ber_value_t *value)
 {
+    (void)depth;
     hrsa1024_private_key_t *key=(hrsa1024_private_key_t *)usr;
     if(hasn1_ber_type_p_c_get(type)==HASN1_BER_TYPE_PRIMITIVE && hasn1_ber_type_tag_get(type)==HASN1_BER_TYPE_TAG_INTEGER)
     {

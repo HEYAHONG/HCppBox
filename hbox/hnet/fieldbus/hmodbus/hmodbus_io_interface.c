@@ -196,6 +196,8 @@ static inline uint16_t modbus_io_interface_get_Tid_and_increase(modbus_io_interf
 
 static inline bool hmodbus_read_coils_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_read_coils_t *fc_ctx=(modbus_io_interface_context_read_coils_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {
@@ -256,6 +258,8 @@ static inline bool hmodbus_read_coils_rtu_pdu_callback(uint8_t node_address,cons
 
 static inline bool hmodbus_read_discrete_inputs_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_read_discrete_inputs_t *fc_ctx=(modbus_io_interface_context_read_discrete_inputs_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {
@@ -316,6 +320,8 @@ static inline bool hmodbus_read_discrete_inputs_rtu_pdu_callback(uint8_t node_ad
 
 static inline bool hmodbus_read_holding_registers_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_read_holding_registers_t *fc_ctx=(modbus_io_interface_context_read_holding_registers_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {
@@ -369,6 +375,8 @@ static inline bool hmodbus_read_holding_registers_rtu_pdu_callback(uint8_t node_
 
 static inline bool hmodbus_read_input_registers_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_read_input_registers_t *fc_ctx=(modbus_io_interface_context_read_input_registers_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {
@@ -422,6 +430,8 @@ static inline bool hmodbus_read_input_registers_rtu_pdu_callback(uint8_t node_ad
 
 static inline bool hmodbus_write_single_coil_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_write_single_coil_t *fc_ctx=(modbus_io_interface_context_write_single_coil_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {
@@ -476,6 +486,8 @@ static inline bool hmodbus_write_single_coil_rtu_pdu_callback(uint8_t node_addre
 
 static inline bool hmodbus_write_single_register_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_write_single_register_t *fc_ctx=(modbus_io_interface_context_write_single_register_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {
@@ -522,6 +534,8 @@ static inline bool hmodbus_write_single_register_rtu_pdu_callback(uint8_t node_a
 
 static inline bool hmodbus_read_exception_status_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_read_exception_status_t *fc_ctx=(modbus_io_interface_context_read_exception_status_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {
@@ -566,6 +580,8 @@ static inline bool hmodbus_read_exception_status_rtu_pdu_callback(uint8_t node_a
 
 static inline bool hmodbus_diagnostics_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_diagnostics_t *fc_ctx=(modbus_io_interface_context_diagnostics_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {
@@ -611,6 +627,8 @@ static inline bool hmodbus_diagnostics_rtu_pdu_callback(uint8_t node_address,con
 
 static inline bool hmodbus_get_comm_event_counter_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_get_comm_event_counter_t *fc_ctx=(modbus_io_interface_context_get_comm_event_counter_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {
@@ -657,6 +675,8 @@ static inline bool hmodbus_get_comm_event_counter_rtu_pdu_callback(uint8_t node_
 
 static inline bool hmodbus_get_comm_event_log_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_get_comm_event_log_t *fc_ctx=(modbus_io_interface_context_get_comm_event_log_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {
@@ -704,6 +724,8 @@ static inline bool hmodbus_get_comm_event_log_rtu_pdu_callback(uint8_t node_addr
 
 static inline bool hmodbus_write_multiple_coils_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_write_multiple_coils_t *fc_ctx=(modbus_io_interface_context_write_multiple_coils_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {
@@ -749,6 +771,8 @@ static inline bool hmodbus_write_multiple_coils_rtu_pdu_callback(uint8_t node_ad
 
 static inline bool hmodbus_write_multiple_registers_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_write_multiple_registers_t *fc_ctx=(modbus_io_interface_context_write_multiple_registers_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {
@@ -794,6 +818,8 @@ static inline bool hmodbus_write_multiple_registers_rtu_pdu_callback(uint8_t nod
 
 static inline bool hmodbus_report_server_id_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_report_server_id_t *fc_ctx=(modbus_io_interface_context_report_server_id_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {
@@ -839,6 +865,8 @@ static inline bool hmodbus_report_server_id_rtu_pdu_callback(uint8_t node_addres
 
 static inline bool hmodbus_read_file_record_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_read_file_record_t *fc_ctx=(modbus_io_interface_context_read_file_record_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {
@@ -892,6 +920,8 @@ static inline bool hmodbus_read_file_record_rtu_pdu_callback(uint8_t node_addres
 
 static inline bool hmodbus_write_file_record_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_write_file_record_t *fc_ctx=(modbus_io_interface_context_write_file_record_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {
@@ -947,6 +977,8 @@ static inline bool hmodbus_write_file_record_rtu_pdu_callback(uint8_t node_addre
 
 static inline bool hmodbus_mask_write_register_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_mask_write_register_t *fc_ctx=(modbus_io_interface_context_mask_write_register_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {
@@ -994,6 +1026,8 @@ static inline bool hmodbus_mask_write_register_rtu_pdu_callback(uint8_t node_add
 
 static inline bool hmodbus_read_write_multiple_registers_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_read_write_multiple_registers_t *fc_ctx=(modbus_io_interface_context_read_write_multiple_registers_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {
@@ -1042,6 +1076,8 @@ static inline bool hmodbus_read_write_multiple_registers_rtu_pdu_callback(uint8_
 
 static inline bool hmodbus_read_fifo_queue_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_read_fifo_queue_t *fc_ctx=(modbus_io_interface_context_read_fifo_queue_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {
@@ -1088,6 +1124,8 @@ static inline bool hmodbus_read_fifo_queue_rtu_pdu_callback(uint8_t node_address
 
 static inline bool hmodbus_encapsulated_interface_transport_tcp_pdu_callback(uint16_t TId,uint8_t node_address,const uint8_t *pdu,size_t pdu_length,void *usr)
 {
+    (void)TId;
+    (void)node_address;
     modbus_io_interface_context_encapsulated_interface_transport_t *fc_ctx=(modbus_io_interface_context_encapsulated_interface_transport_t*)usr;
     if(pdu!=NULL && pdu_length > 1)
     {

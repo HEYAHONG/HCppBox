@@ -19,6 +19,8 @@ void hs_mcs_51_serial_init(hs_mcs_51_serial_t *serial,hs_mcs_51_serial_io_callba
 
 void hs_mcs_51_serial_bus_io(hs_mcs_51_core_t *core,hs_mcs_51_io_opt_t opt,uint16_t address,uint8_t *data,uint16_t length,void *usr,hs_mcs_51_serial_t *serial)
 {
+    (void)length;
+    (void)usr;
     if(serial==NULL || core == NULL)
     {
         //无效，无io操作

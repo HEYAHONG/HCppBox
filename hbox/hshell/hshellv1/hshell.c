@@ -56,6 +56,8 @@ static bool hshell_is_login(hshell_context_t *ctx)
 
 static int hshell_internal_command_exit_entry(hshell_context_t *ctx,int *ret_code,int argc,const char *argv[])
 {
+    (void)argc;
+    (void)argv;
     int ret=0;
     hshell_context_t *context=__hshell_context_check_context(ctx);
     if(ret_code!=NULL)
@@ -103,6 +105,8 @@ static const struct
 
 static int hshell_internal_command_help_entry(hshell_context_t *ctx,int *ret_code,int argc,const char *argv[])
 {
+    (void)argc;
+    (void)ret_code;
     int ret=0;
     hshell_context_t *context=__hshell_context_check_context(ctx);
     if(argv[1]==NULL || strlen(argv[1])==0)

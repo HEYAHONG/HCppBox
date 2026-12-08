@@ -295,6 +295,9 @@ static void hs_mcs_51_timer_clk_tick(hs_mcs_51_core_t *core,hs_mcs_51_timer_t *t
 
 void hs_mcs_51_timer_bus_io(hs_mcs_51_core_t *core,hs_mcs_51_io_opt_t opt,uint16_t address,uint8_t *data,uint16_t length,void *usr,hs_mcs_51_timer_t *timer)
 {
+    (void)data;
+    (void)length;
+    (void)usr;
     if(core==NULL || timer==NULL || timer->clk_freq==0)
     {
         return;

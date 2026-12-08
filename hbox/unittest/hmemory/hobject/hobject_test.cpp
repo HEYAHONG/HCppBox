@@ -18,6 +18,8 @@
 
 int hobject_test(int argc,const char *argv[])
 {
+    (void)argc;
+    (void)argv;
     printf("hobject_test:start\r\n");
     {
 

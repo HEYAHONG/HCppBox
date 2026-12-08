@@ -12,14 +12,24 @@
 
 static inline uint64_t hhttp_tinyserver_file_content_read(hhttp_tinyserver_file_t *file,uint64_t offset,uint8_t *buffer,uint64_t buffer_size)
 {
+    (void)buffer;
+    (void)buffer_size;
+    (void)file;
+    (void)offset;
     return HHTTP_TINYSERVER_FILE_CONTENT_READ_END;
 }
 static inline bool hhttp_tinyserver_file_field_process_alloc(hhttp_tinyserver_file_t *file,hhttp_field_t *field,bool is_internal)
 {
+    (void)field;
+    (void)file;
+    (void)is_internal;
     return false;
 }
 static inline bool hhttp_tinyserver_file_field_process_free(hhttp_tinyserver_file_t *file,hhttp_field_t *field,bool is_internal)
 {
+    (void)field;
+    (void)file;
+    (void)is_internal;
     return false;
 }
 
@@ -117,26 +127,39 @@ void hhttp_tinyserver_file_cfile_init(hhttp_tinyserver_file_cfile_t *file,FILE *
 
 static inline int  hhttp_tinyserver_session_target_match(hhttp_tinyserver_session_t *session,hhttp_request_line_t request_line)
 {
+    (void)request_line;
+    (void)session;
     return HHTTP_STATUS_CODE_404;
 }
 static inline void hhttp_tinyserver_session_process_field(hhttp_tinyserver_session_t *session,hhttp_field_t field)
 {
+    (void)field;
+    (void)session;
 
 }
 static inline void hhttp_tinyserver_session_process_body(hhttp_tinyserver_session_t *session,uint64_t offset,hhttp_string_t part_data)
 {
+    (void)offset;
+    (void)part_data;
+    (void)session;
 
 }
 static inline void hhttp_tinyserver_session_process_body_end(hhttp_tinyserver_session_t *session)
 {
+    (void)session;
 
 }
 static inline hhttp_tinyserver_file_t  *hhttp_tinyserver_session_target_file_open(hhttp_tinyserver_session_t *session,int http_status_code,hhttp_request_line_t request_line)
 {
+    (void)http_status_code;
+    (void)request_line;
+    (void)session;
     return NULL;
 }
 static inline void hhttp_tinyserver_session_target_file_close(hhttp_tinyserver_session_t *session,hhttp_tinyserver_file_t *file)
 {
+    (void)file;
+    (void)session;
 
 }
 void hhttp_tinyserver_session_init(hhttp_tinyserver_session_t *session,hhttp_tinyserver_session_target_match_t session_match,hhttp_tinyserver_session_process_field_t session_field,hhttp_tinyserver_session_process_body_t session_body,hhttp_tinyserver_session_process_body_end_t session_body_end,hhttp_tinyserver_session_target_file_open_t session_file_open,hhttp_tinyserver_session_target_file_close_t session_file_close,void *usr)
@@ -180,14 +203,20 @@ void hhttp_tinyserver_session_init(hhttp_tinyserver_session_t *session,hhttp_tin
 
 static inline bool hhttp_tinyserver_vhost_match(const hhttp_tinyserver_vhost_t *vhost,hhttp_string_t host)
 {
+    (void)host;
+    (void)vhost;
     return false;
 }
 static inline hhttp_tinyserver_session_t *hhttp_tinyserver_vhost_session_open(const hhttp_tinyserver_vhost_t *vhost,hhttp_request_line_t request_line)
 {
+    (void)request_line;
+    (void)vhost;
     return NULL;
 }
 static inline void hhttp_tinyserver_vhost_session_close(const hhttp_tinyserver_vhost_t *vhost,hhttp_tinyserver_session_t *session)
 {
+    (void)session;
+    (void)vhost;
 
 }
 

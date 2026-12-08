@@ -19,14 +19,27 @@ protected:
      */
     virtual bool on_uart(hs_mcs_51_serial_t *serial,hs_mcs_51_serial_io_t io_type,uint16_t *data)
     {
+        (void)data;
+        (void)io_type;
+        (void)serial;
         return true;
     }
     virtual void on_pin(hs_mcs_51_pin_t *pin,hs_mcs_51_pin_io_t io_type,hs_mcs_51_pin_port_t port,uint8_t pinnum)
     {
+        (void)io_type;
+        (void)pin;
+        (void)pinnum;
+        (void)port;
 
     }
     virtual bool on_io(hs_mcs_51_core_t *core,hs_mcs_51_io_opt_t opt,uint16_t address,uint8_t *data,uint16_t length,void *usr)
     {
+        (void)address;
+        (void)core;
+        (void)data;
+        (void)length;
+        (void)opt;
+        (void)usr;
         return true;
     }
 private:
@@ -236,14 +249,27 @@ protected:
      */
     virtual bool on_uart(hs_mcs_51_serial_t *serial,hs_mcs_51_serial_io_t io_type,uint16_t *data)
     {
+        (void)data;
+        (void)io_type;
+        (void)serial;
         return true;
     }
     virtual void on_pin(hs_mcs_51_pin_t *pin,hs_mcs_51_pin_io_t io_type,hs_mcs_51_pin_port_t port,uint8_t pinnum)
     {
+        (void)io_type;
+        (void)pin;
+        (void)pinnum;
+        (void)port;
 
     }
     virtual bool on_io(hs_mcs_51_core_t *core,hs_mcs_51_io_opt_t opt,uint16_t address,uint8_t *data,uint16_t length,void *usr)
     {
+        (void)address;
+        (void)core;
+        (void)data;
+        (void)length;
+        (void)opt;
+        (void)usr;
         return true;
     }
 private:
@@ -456,14 +482,27 @@ protected:
      */
     virtual bool on_uart(hs_mcs_51_serial_t *serial,hs_mcs_51_serial_io_t io_type,uint16_t *data)
     {
+        (void)data;
+        (void)io_type;
+        (void)serial;
         return true;
     }
     virtual void on_pin(hs_mcs_51_pin_t *pin,hs_mcs_51_pin_io_t io_type,hs_mcs_51_pin_port_t port,uint8_t pinnum)
     {
+        (void)io_type;
+        (void)pin;
+        (void)pinnum;
+        (void)port;
 
     }
     virtual bool on_io(hs_mcs_51_core_t *core,hs_mcs_51_io_opt_t opt,uint16_t address,uint8_t *data,uint16_t length,void *usr)
     {
+        (void)address;
+        (void)core;
+        (void)data;
+        (void)length;
+        (void)opt;
+        (void)usr;
         return true;
     }
 private:
@@ -677,14 +716,27 @@ protected:
      */
     virtual bool on_uart(hs_mcs_51_serial_t *serial,hs_mcs_51_serial_io_t io_type,uint16_t *data)
     {
+        (void)data;
+        (void)io_type;
+        (void)serial;
         return true;
     }
     virtual void on_pin(hs_mcs_51_pin_t *pin,hs_mcs_51_pin_io_t io_type,hs_mcs_51_pin_port_t port,uint8_t pinnum)
     {
+        (void)io_type;
+        (void)pin;
+        (void)pinnum;
+        (void)port;
 
     }
     virtual bool on_io(hs_mcs_51_core_t *core,hs_mcs_51_io_opt_t opt,uint16_t address,uint8_t *data,uint16_t length,void *usr)
     {
+        (void)address;
+        (void)core;
+        (void)data;
+        (void)length;
+        (void)opt;
+        (void)usr;
         return true;
     }
 private:
@@ -896,14 +948,27 @@ protected:
      */
     virtual bool on_uart(hs_mcs_51_serial_t *serial,hs_mcs_51_serial_io_t io_type,uint16_t *data)
     {
+        (void)data;
+        (void)io_type;
+        (void)serial;
         return true;
     }
     virtual void on_pin(hs_mcs_51_pin_t *pin,hs_mcs_51_pin_io_t io_type,hs_mcs_51_pin_port_t port,uint8_t pinnum)
     {
+        (void)io_type;
+        (void)pin;
+        (void)pinnum;
+        (void)port;
 
     }
     virtual bool on_io(hs_mcs_51_core_t *core,hs_mcs_51_io_opt_t opt,uint16_t address,uint8_t *data,uint16_t length,void *usr)
     {
+        (void)address;
+        (void)core;
+        (void)data;
+        (void)length;
+        (void)opt;
+        (void)usr;
         return true;
     }
 private:

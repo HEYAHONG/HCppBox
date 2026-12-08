@@ -5,6 +5,8 @@
 static int co1_step=0;
 static bool wait_for_ready(void *usr,hstacklesscoroutine_event_t *event)
 {
+    (void)event;
+    (void)usr;
     printf("co1_cpp:await %d\r\n",co1_step++);
     if(co1_step >=10)
     {

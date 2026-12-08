@@ -25,6 +25,7 @@ HSTACKLESSCOROUTINE_GROUP_BLOCK_ITEM(co1_cpp)
 HSTACKLESSCOROUTINE_GROUP_BLOCK_END(main)
 static void hstacklesscoroutine2_co1(hstacklesscoroutine2_scheduler_t *scheduler,hstacklesscoroutine2_ccb_t *ccb,void *usr)
 {
+    (void)usr;
     static size_t i=0;
     while(i++<3)
     {
@@ -34,6 +35,7 @@ static void hstacklesscoroutine2_co1(hstacklesscoroutine2_scheduler_t *scheduler
 }
 static void hstacklesscoroutine2_co2(hstacklesscoroutine2_scheduler_t *scheduler,hstacklesscoroutine2_ccb_t *ccb,void *usr)
 {
+    (void)usr;
     static size_t i=0;
     static bool is_await=false;
     if(!is_await)
@@ -41,6 +43,8 @@ static void hstacklesscoroutine2_co2(hstacklesscoroutine2_scheduler_t *scheduler
         is_await=true;
         hstacklesscoroutine2_await(scheduler,ccb,hstacklesscoroutine_awaiter2_init([](hstacklesscoroutine2_scheduler_t * sch,hstacklesscoroutine2_ccb_t *ccb,hstacklesscoroutine2_awaiter_t *awaiter) -> bool
         {
+            (void)ccb;
+            (void)sch;
             if(awaiter==NULL)
             {
                 return true;
@@ -62,6 +66,7 @@ static void hstacklesscoroutine2_co2(hstacklesscoroutine2_scheduler_t *scheduler
 }
 static void hstacklesscoroutine2_co3(hstacklesscoroutine2_scheduler_t *scheduler,hstacklesscoroutine2_ccb_t *ccb,void *usr)
 {
+    (void)usr;
     static size_t i=0;
     while(i++<5)
     {
@@ -72,6 +77,7 @@ static void hstacklesscoroutine2_co3(hstacklesscoroutine2_scheduler_t *scheduler
 
 static void hstacklesscoroutine2_co4(hstacklesscoroutine2_scheduler_t *scheduler,hstacklesscoroutine2_ccb_t *ccb,void *usr)
 {
+    (void)usr;
     static size_t i=0;
     HSTACKLESSCOROUTINE2_BLOCK_START(ccb)
     HSTACKLESSCOROUTINE2_BLOCK_LABEL(ccb,1)

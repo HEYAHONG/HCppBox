@@ -42,10 +42,12 @@ int nanopb_test(int argc,const char *argv[])
         printf("h3rdparty nanopb decode!\r\n");
         hnanobp_msg_main_entry_with_envp_decode(buffer,buffer_length,[](int argc,void *usr) -> bool
         {
+            (void)usr;
             printf("argc:%d\r\n",argc);
             return true;
         },[](void *ctx,hnanobp_msg_main_entry_argv_read_t readfunc,size_t length,void *usr)->bool
         {
+            (void)usr;
             char buffer[4096]={0};
             if(readfunc==NULL)
             {
@@ -59,6 +61,7 @@ int nanopb_test(int argc,const char *argv[])
             return true;
         },[](void *ctx,hnanobp_msg_main_entry_argv_read_t readfunc,size_t length,void *usr)->bool
         {
+            (void)usr;
             char buffer[4096]={0};
             if(readfunc==NULL)
             {

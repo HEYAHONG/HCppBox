@@ -67,6 +67,8 @@ static char hbase64_get_encoding_by_value(uint8_t value)
  */
 static size_t hbase64_single_decode(uint8_t *value,size_t value_length,const char *encoding,size_t encoding_length)
 {
+    (void)encoding_length;
+    (void)value_length;
     size_t len=3;
     if(encoding[3]=='=')
     {
@@ -99,6 +101,7 @@ static size_t hbase64_single_decode(uint8_t *value,size_t value_length,const cha
  */
 static size_t hbase64_single_encode(char *encoding,size_t encoding_length,const uint8_t*value,size_t value_length)
 {
+    (void)encoding_length;
     size_t len=4;
     if(value_length > 0)
     {

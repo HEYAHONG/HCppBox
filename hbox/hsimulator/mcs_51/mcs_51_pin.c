@@ -20,6 +20,9 @@ void hs_mcs_51_pin_init(hs_mcs_51_pin_t *pin,hs_mcs_51_pin_io_callback_t io,void
 
 void hs_mcs_51_pin_bus_io(hs_mcs_51_core_t *core,hs_mcs_51_io_opt_t opt,uint16_t address,uint8_t *data,uint16_t length,void *usr,hs_mcs_51_pin_t *pin)
 {
+    (void)data;
+    (void)length;
+    (void)usr;
     if(core==NULL || pin ==NULL)
     {
         return;

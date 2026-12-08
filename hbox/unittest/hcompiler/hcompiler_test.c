@@ -43,6 +43,8 @@ void c_compiler_test()
 
 int hcompiler_test(int argc,const char *argv[])
 {
+    (void)argc;
+    (void)argv;
     c_compiler_test();
 
     printf("hcompiler: " __DATE__ " " __TIME__ "\r\n");

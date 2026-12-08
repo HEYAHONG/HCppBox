@@ -679,6 +679,7 @@ static bool htls_ticket_encrypt(htls_context_t *context,const htls_session_entry
 
 static bool htls_ticket_decrypt_with_key(htls_context_t *context,const uint8_t *ticket_key,size_t ticket_key_length,const uint8_t *ticket,size_t ticket_length,htls_session_entry_t *entry)
 {
+    (void)context;
     if((ticket_key==NULL)
             || ((ticket_key_length!=16)
                 && (ticket_key_length!=24)

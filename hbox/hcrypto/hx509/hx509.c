@@ -635,6 +635,8 @@ static bool hx509_ecdsa_signature(const hasn1_file_pem_slice_t *signature,uint8_
 
 static bool hx509_ecdsa_verify(hx509_signature_algorithm_t algorithm,hx509_digest_algorithm_t digest,const uint8_t *hash,size_t hash_length,const hasn1_file_pem_slice_t *signature,const hasn1_file_pem_object_t *key)
 {
+    (void)algorithm;
+    (void)digest;
     hx509_ec_curve_t curve=hx509_ec_curve_get(&key->data.pkey.algorithm);
     if(curve == HX509_EC_CURVE_UNKNOWN)
     {

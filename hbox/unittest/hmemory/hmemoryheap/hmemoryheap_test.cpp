@@ -19,6 +19,8 @@
 uint8_t memory_heap[1024]= {0};
 int hmemoryheap_test(int argc,const char *argv[])
 {
+    (void)argc;
+    (void)argv;
     printf("hmemoryheap_test:memory addr=0x%" PRIX64 "\r\n",(uint64_t)(intptr_t)memory_heap);
     hmemoryheap_pool_t *pool=hmemoryheap_pool_format_with_default_lock(NULL,memory_heap,sizeof(memory_heap));
     if(pool==NULL)

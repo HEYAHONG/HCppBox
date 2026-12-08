@@ -165,6 +165,8 @@ int rp_pio_sm_test(int argc,const char *argv[])
         hs_rp_pio_hello_pio_t pio;
         hs_rp_pio_hello_pio_init(&pio,[](hs_rp_pio_hello_pio_t *sm,hs_rp_pio_sm_hello_pio_io_opt_t opt,uint32_t *val,void *usr)->bool
         {
+            (void)sm;
+            (void)usr;
             bool ret=true;
             switch(opt)
             {

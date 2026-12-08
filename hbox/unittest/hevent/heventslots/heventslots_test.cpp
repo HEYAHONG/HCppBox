@@ -18,6 +18,8 @@
 
 int heventslots_test(int argc,const char *argv[])
 {
+    (void)argc;
+    (void)argv;
     //创建eventslots
     heventslots_t *slots=heventslots_new(NULL);
     if(slots==NULL)
@@ -32,22 +34,27 @@ int heventslots_test(int argc,const char *argv[])
     printf("heventslots_test:add slots\r\n");
     uint32_t slot1=heventslots_register_slot(slots,NULL,[](void *signal,void *usr)
     {
+        (void)usr;
         printf("heventslots_test:slot1,signal:%s\r\n",signal!=NULL?((const char *)signal):"");
     },NULL);
     uint32_t slot2=heventslots_register_slot(slots,NULL,[](void *signal,void *usr)
     {
+        (void)usr;
         printf("heventslots_test:slot2,signal:%s\r\n",signal!=NULL?((const char *)signal):"");
     },NULL);
     uint32_t slot3=heventslots_register_slot(slots,NULL,[](void *signal,void *usr)
     {
+        (void)usr;
         printf("heventslots_test:slot3,signal:%s\r\n",signal!=NULL?((const char *)signal):"");
     },NULL);
     uint32_t slot4=heventslots_register_slot(slots,NULL,[](void *signal,void *usr)
     {
+        (void)usr;
         printf("heventslots_test:slot4,signal:%s\r\n",signal!=NULL?((const char *)signal):"");
     },NULL);
     uint32_t slot5=heventslots_register_slot(slots,NULL,[](void *signal,void *usr)
     {
+        (void)usr;
         printf("heventslots_test:slot5,signal:%s\r\n",signal!=NULL?((const char *)signal):"");
     },NULL);
 
@@ -82,22 +89,27 @@ int heventslots_test(int argc,const char *argv[])
         printf("hslots_test:add slots\r\n");
         uint32_t slot1=m_slots.register_slot([](void *signal,void *usr)
         {
+            (void)usr;
             printf("hslots_test:slot1,signal:%s\r\n",signal!=NULL?((const char *)signal):"");
         });
         uint32_t slot2=m_slots.register_slot([](void *signal,void *usr)
         {
+            (void)usr;
             printf("hslots_test:slot2,signal:%s\r\n",signal!=NULL?((const char *)signal):"");
         });
         uint32_t slot3=m_slots.register_slot([](void *signal,void *usr)
         {
+            (void)usr;
             printf("hslots_test:slot3,signal:%s\r\n",signal!=NULL?((const char *)signal):"");
         });
         uint32_t slot4=m_slots.register_slot([](void *signal,void *usr)
         {
+            (void)usr;
             printf("hslots_test:slot4,signal:%s\r\n",signal!=NULL?((const char *)signal):"");
         });
         uint32_t slot5=m_slots.register_slot([](void *signal,void *usr)
         {
+            (void)usr;
             printf("hslots_test:slot5,signal:%s\r\n",signal!=NULL?((const char *)signal):"");
         });
 

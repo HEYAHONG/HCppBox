@@ -156,6 +156,7 @@ bool hhttp_client_is_end(hhttp_client_t *client)
 
 static  void hhttp_client_write_callback(void *usr,size_t offset,hhttp_string_t part_string)
 {
+    (void)offset;
     if(usr==NULL)
     {
         return;

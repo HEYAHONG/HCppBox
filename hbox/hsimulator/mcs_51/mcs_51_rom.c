@@ -26,6 +26,7 @@ bool hs_mcs_51_rom_read(hs_mcs_51_rom_t rom,uint32_t addr,uint8_t *data)
 
 void hs_mcs_51_rom_bus_io(hs_mcs_51_core_t *core,hs_mcs_51_io_opt_t opt,uint16_t address,uint8_t *data,uint16_t length,void *usr,hs_mcs_51_rom_t *rom)
 {
+    (void)usr;
     if(opt==HS_MCS_51_IO_RESET)
     {
         if(rom!=NULL)
@@ -133,6 +134,7 @@ bool hs_mcs_51_rom_v2_read(hs_mcs_51_rom_v2_t rom,uint32_t addr,uint8_t *data)
 
 void hs_mcs_51_rom_v2_bus_io(hs_mcs_51_core_t *core,hs_mcs_51_io_opt_t opt,uint16_t address,uint8_t *data,uint16_t length,void *usr,hs_mcs_51_rom_v2_t *rom)
 {
+    (void)usr;
     if(opt==HS_MCS_51_IO_RESET)
     {
         if(rom!=NULL)

@@ -24,6 +24,8 @@
 
 int c_defaults_test(int argc,const char *argv[])
 {
+(void)argc;
+(void)argv;
 #if defined(HAVE_ATOMIC)
     {
         hatomic(int) a;
@@ -210,6 +212,7 @@ int hdefaults_test(int argc,const char *argv[])
         hthrd_t th1= {0};
         auto func=[](void *arg)->int
         {
+            (void)arg;
             printf("hdefaults thread(sub):start\r\n");
             htimespec_t dur={1,0};
             hthrd_sleep(&dur,NULL);

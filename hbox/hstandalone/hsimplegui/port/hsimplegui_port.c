@@ -61,6 +61,7 @@ static void sgui_scr_dev_lcd_sync(void)
 
 bool hgui_gui_event_callback(uint8_t type,void *eventparam,size_t eventparam_length,void *usr)
 {
+    (void)usr;
     /*
      * 发送hgui事件，通常是按键事件
      */

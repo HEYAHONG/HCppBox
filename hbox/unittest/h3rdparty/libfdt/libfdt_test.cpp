@@ -31,6 +31,7 @@ int libfdt_test(int argc,const char *argv[])
         printf("h3rdparty_test:libfdt start!\r\n");
         hlibfdt_traverse_node(default64mbdtb,[](const void *fdt,int offset,const char *name,int depth,void *usr)
         {
+            (void)usr;
             if(name==NULL||name[0]=='\0')
             {
                 name="/";
@@ -39,6 +40,9 @@ int libfdt_test(int argc,const char *argv[])
             printf("node=%s,depth=%d,property start\r\n",name,depth);
             hlibfdt_traverse_node_property(fdt,offset,[](const void *fdt,int offset,const char *name,const uint8_t *value,size_t value_length,void *usr)
             {
+                (void)fdt;
+                (void)offset;
+                (void)usr;
                 if(value==NULL || value_length==0)
                 {
                     printf("\t%s\r\n",name);

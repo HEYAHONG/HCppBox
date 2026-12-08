@@ -29,6 +29,8 @@ file(GLOB_RECURSE HBOX_UNITTEST_SOURCES CONFIGURE_DEPENDS
 if(HBOX_UNITTEST_SUPPORT_FILES)
     list(REMOVE_ITEM HBOX_UNITTEST_SOURCES ${HBOX_UNITTEST_SUPPORT_FILES})
 endif()
+# htls_test拆分为多个组目标，单独在下方创建。
+list(REMOVE_ITEM HBOX_UNITTEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_test.cpp)
 
 # 带第三方依赖的测试:依赖不存在时仅移除对应测试,不能影响其余测试编译。
 # htls互操作测试依赖OpenSSL与Threads
@@ -60,44 +62,6 @@ foreach(HBOX_UNITTEST_SOURCE ${HBOX_UNITTEST_SOURCES})
     # 启用HBox
     hbox_enable(${HBOX_UNITTEST_TARGET})
 
-    # htls互操作测试链接OpenSSL
-    if(HBOX_UNITTEST_TARGET STREQUAL "htls_test")
-        target_compile_definitions(${HBOX_UNITTEST_TARGET} PRIVATE HTLS_ENABLE_INTERNAL_TEST_API=1)
-        target_compile_definitions(HBox PRIVATE HTLS_ENABLE_INTERNAL_TEST_API=1)
-        target_link_libraries(${HBOX_UNITTEST_TARGET} OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
-        if(WIN32)
-            target_link_libraries(${HBOX_UNITTEST_TARGET} ws2_32)
-        endif()
-
-        set(HBOX_HTLS_HAVE_NGTCP2 FALSE)
-        if(PkgConfig_FOUND AND NOT HBOX_HTLS_DISABLE_NGTCP2 AND NOT WIN32)
-            pkg_check_modules(NGTCP2 QUIET IMPORTED_TARGET libngtcp2)
-            pkg_check_modules(NGTCP2_CRYPTO_OSSL QUIET IMPORTED_TARGET libngtcp2_crypto_ossl)
-            if(NGTCP2_FOUND AND NGTCP2_CRYPTO_OSSL_FOUND)
-                set(HBOX_HTLS_HAVE_NGTCP2 TRUE)
-                target_compile_definitions(${HBOX_UNITTEST_TARGET} PRIVATE HTLS_HAVE_NGTCP2=1)
-                target_link_libraries(${HBOX_UNITTEST_TARGET} PkgConfig::NGTCP2 PkgConfig::NGTCP2_CRYPTO_OSSL)
-                message(STATUS "htls_test: libngtcp2 interop enabled (${NGTCP2_VERSION})")
-            else()
-                message(STATUS "htls_test: libngtcp2 not found; QUIC ngtcp2 interop tests will skip")
-            endif()
-        endif()
-
-        set(HBOX_HTLS_HAVE_WOLFSSL FALSE)
-        if(PkgConfig_FOUND AND NOT HBOX_HTLS_DISABLE_WOLFSSL AND NOT WIN32)
-            pkg_check_modules(WOLFSSL QUIET IMPORTED_TARGET wolfssl)
-            if(WOLFSSL_FOUND)
-                set(HBOX_HTLS_HAVE_WOLFSSL TRUE)
-                target_compile_definitions(${HBOX_UNITTEST_TARGET} PRIVATE HTLS_HAVE_WOLFSSL=1)
-                target_link_libraries(${HBOX_UNITTEST_TARGET} PkgConfig::WOLFSSL)
-                target_sources(${HBOX_UNITTEST_TARGET} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_test_wolfssl.c)
-                message(STATUS "htls_test: wolfSSL interop enabled (${WOLFSSL_VERSION})")
-            else()
-                message(STATUS "htls_test: wolfSSL not found; DTLS 1.3 wolfSSL interop tests will skip")
-            endif()
-        endif()
-    endif()
-
     # 需要RC资源的测试链接hrc(使用test/fs中的资源)
     if(HBOX_UNITTEST_WITH_RC AND (HBOX_UNITTEST_TARGET STREQUAL "hasn1_test" OR HBOX_UNITTEST_TARGET STREQUAL "hasn1_file_pem_test" OR HBOX_UNITTEST_TARGET STREQUAL "hrsa_test" OR HBOX_UNITTEST_TARGET STREQUAL "mcs_51_test"))
         target_link_libraries(${HBOX_UNITTEST_TARGET} RC)
@@ -112,15 +76,75 @@ foreach(HBOX_UNITTEST_SOURCE ${HBOX_UNITTEST_SOURCES})
 
     # 每个组件单独注册一个测试
     add_test(NAME ${HBOX_UNITTEST_TARGET} COMMAND ${HBOX_UNITTEST_TARGET})
-    if(HBOX_UNITTEST_TARGET STREQUAL "htls_test")
-        # htls_test内部使用全部核心的线程池，避免与其它测试并发导致过载。
-        # 32 位 Windows CI 运行较慢（Windows 定时器精度与 runner 负载），
-        # 597 项串行执行可能接近 15 分钟；这里放宽到 30 分钟以避免误报超时。
-        set_tests_properties(${HBOX_UNITTEST_TARGET} PROPERTIES PROCESSORS ${HBOX_UNITTEST_PROCESSORS} RUN_SERIAL TRUE TIMEOUT 1800)
-    endif()
 
     list(APPEND HBOX_UNITTEST_TARGETS ${HBOX_UNITTEST_TARGET})
 endforeach()
+
+# htls测试按协议/模块拆分为多个独立可执行文件。
+if(OPENSSL_FOUND AND Threads_FOUND)
+    target_compile_definitions(HBox PRIVATE HTLS_ENABLE_INTERNAL_TEST_API=1)
+
+    set(HBOX_HTLS_HAVE_NGTCP2 FALSE)
+    if(PkgConfig_FOUND AND NOT HBOX_HTLS_DISABLE_NGTCP2 AND NOT WIN32)
+        pkg_check_modules(NGTCP2 QUIET IMPORTED_TARGET libngtcp2)
+        pkg_check_modules(NGTCP2_CRYPTO_OSSL QUIET IMPORTED_TARGET libngtcp2_crypto_ossl)
+        if(NGTCP2_FOUND AND NGTCP2_CRYPTO_OSSL_FOUND)
+            set(HBOX_HTLS_HAVE_NGTCP2 TRUE)
+            message(STATUS "htls_test: libngtcp2 interop enabled (${NGTCP2_VERSION})")
+        else()
+            message(STATUS "htls_test: libngtcp2 not found; QUIC ngtcp2 interop tests will skip")
+        endif()
+    endif()
+
+    set(HBOX_HTLS_HAVE_WOLFSSL FALSE)
+    if(PkgConfig_FOUND AND NOT HBOX_HTLS_DISABLE_WOLFSSL AND NOT WIN32)
+        pkg_check_modules(WOLFSSL QUIET IMPORTED_TARGET wolfssl)
+        if(WOLFSSL_FOUND)
+            set(HBOX_HTLS_HAVE_WOLFSSL TRUE)
+            message(STATUS "htls_test: wolfSSL interop enabled (${WOLFSSL_VERSION})")
+        else()
+            message(STATUS "htls_test: wolfSSL not found; DTLS 1.3 wolfSSL interop tests will skip")
+        endif()
+    endif()
+
+    set(HBOX_HTLS_TEST_GROUPS tls12 tls13 dtls12 dtls13 quic ech crypto misc)
+    foreach(HBOX_HTLS_TEST_GROUP ${HBOX_HTLS_TEST_GROUPS})
+        set(HBOX_HTLS_TEST_TARGET htls_test_${HBOX_HTLS_TEST_GROUP})
+        add_executable(${HBOX_HTLS_TEST_TARGET} ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_test.cpp)
+        set_property(TARGET ${HBOX_HTLS_TEST_TARGET} PROPERTY CXX_STANDARD 23)
+        set_property(TARGET ${HBOX_HTLS_TEST_TARGET} PROPERTY C_STANDARD 23)
+        hbox_enable(${HBOX_HTLS_TEST_TARGET})
+        target_compile_definitions(${HBOX_HTLS_TEST_TARGET} PRIVATE
+            HTLS_ENABLE_INTERNAL_TEST_API=1
+            HTLS_TEST_GROUP="${HBOX_HTLS_TEST_GROUP}"
+        )
+        target_link_libraries(${HBOX_HTLS_TEST_TARGET} OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
+        if(WIN32)
+            target_link_libraries(${HBOX_HTLS_TEST_TARGET} ws2_32)
+        endif()
+        if(HBOX_HTLS_HAVE_NGTCP2)
+            target_compile_definitions(${HBOX_HTLS_TEST_TARGET} PRIVATE HTLS_HAVE_NGTCP2=1)
+            target_link_libraries(${HBOX_HTLS_TEST_TARGET} PkgConfig::NGTCP2 PkgConfig::NGTCP2_CRYPTO_OSSL)
+        endif()
+        if(HBOX_HTLS_HAVE_WOLFSSL)
+            target_compile_definitions(${HBOX_HTLS_TEST_TARGET} PRIVATE HTLS_HAVE_WOLFSSL=1)
+            target_link_libraries(${HBOX_HTLS_TEST_TARGET} PkgConfig::WOLFSSL)
+            target_sources(${HBOX_HTLS_TEST_TARGET} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_test_wolfssl.c)
+        endif()
+        add_test(NAME ${HBOX_HTLS_TEST_TARGET} COMMAND ${HBOX_HTLS_TEST_TARGET})
+        # 组内串行执行，避免互操作用例并发争抢CPU。
+        set_tests_properties(${HBOX_HTLS_TEST_TARGET} PROPERTIES
+            PROCESSORS ${HBOX_UNITTEST_PROCESSORS}
+            TIMEOUT 1800
+            ENVIRONMENT "HTLS_TEST_THREADS=1"
+        )
+        # 互操作组保持串行，避免多组同时运行互操作测试。
+        if(HBOX_HTLS_TEST_GROUP MATCHES "^(tls12|tls13|dtls12|dtls13|quic)$")
+            set_tests_properties(${HBOX_HTLS_TEST_TARGET} PROPERTIES RUN_SERIAL TRUE)
+        endif()
+        list(APPEND HBOX_UNITTEST_TARGETS ${HBOX_HTLS_TEST_TARGET})
+    endforeach()
+endif()
 
 # 多配置生成器(Visual Studio/Xcode/Ninja Multi-Config)下 ctest 必须显式指定配置
 set(HBOX_UNITTEST_CTEST_CONFIG_ARGS)

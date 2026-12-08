@@ -26,6 +26,8 @@ static void hrbtree_test_on_find(hrbtree_t *tree,hrbtree_node_t *node,void *usr)
 
 int hrbtree_test(int argc,const char *argv[])
 {
+    (void)argc;
+    (void)argv;
     bool ok=true;
     hrbtree_t tree;
     hrbtree_node_t nodes[10];

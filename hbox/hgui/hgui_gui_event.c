@@ -20,6 +20,7 @@ bool hgui_gui_event_key_emit(const hgui_gui_event_key_t *key,hgui_gui_event_call
 
 hgui_gui_event_key_t *hgui_gui_event_key_get(hgui_gui_event_key_t *key,uint8_t type,void *eventparam,size_t eventparam_length,void *usr)
 {
+    (void)usr;
     if(key==NULL)
     {
         return NULL;
@@ -48,6 +49,7 @@ bool hgui_gui_event_mouse_motion_emit(const hgui_gui_event_mouse_motion_t *motio
 
 hgui_gui_event_mouse_motion_t *hgui_gui_event_mouse_motion_get(hgui_gui_event_mouse_motion_t *motion,uint8_t type,void *eventparam,size_t eventparam_length,void *usr)
 {
+    (void)usr;
     if(motion==NULL)
     {
         return NULL;
@@ -76,6 +78,7 @@ bool hgui_gui_event_mouse_button_emit(const hgui_gui_event_mouse_button_t *butto
 
 hgui_gui_event_mouse_button_t *hgui_gui_event_mouse_button_get(hgui_gui_event_mouse_button_t *button,uint8_t type,void *eventparam,size_t eventparam_length,void *usr)
 {
+    (void)usr;
     if(button==NULL)
     {
         return NULL;
@@ -104,6 +107,7 @@ bool hgui_gui_event_touch_emit(const hgui_gui_event_touch_t *touch,hgui_gui_even
 
 hgui_gui_event_touch_t *hgui_gui_event_touch_get(hgui_gui_event_touch_t *touch,uint8_t type,void *eventparam,size_t eventparam_length,void *usr)
 {
+    (void)usr;
     if(touch==NULL)
     {
         return NULL;
@@ -132,6 +136,7 @@ bool hgui_gui_event_joy_axis_emit(const hgui_gui_event_joy_axis_t *axis,hgui_gui
 
 hgui_gui_event_joy_axis_t *hgui_gui_event_joy_axis_get(hgui_gui_event_joy_axis_t *axis,uint8_t type,void *eventparam,size_t eventparam_length,void *usr)
 {
+    (void)usr;
     if(axis==NULL)
     {
         return NULL;
@@ -160,6 +165,7 @@ bool hgui_gui_event_joy_ball_emit(const hgui_gui_event_joy_ball_t *ball,hgui_gui
 
 hgui_gui_event_joy_ball_t *hgui_gui_event_joy_ball_get(hgui_gui_event_joy_ball_t *ball,uint8_t type,void *eventparam,size_t eventparam_length,void *usr)
 {
+    (void)usr;
     if(ball==NULL)
     {
         return NULL;
@@ -188,6 +194,7 @@ bool hgui_gui_event_joy_hat_emit(const hgui_gui_event_joy_hat_t *hat,hgui_gui_ev
 
 hgui_gui_event_joy_hat_t *hgui_gui_event_joy_hat_get(hgui_gui_event_joy_hat_t *hat,uint8_t type,void *eventparam,size_t eventparam_length,void *usr)
 {
+    (void)usr;
     if(hat==NULL)
     {
         return NULL;
@@ -216,6 +223,7 @@ bool hgui_gui_event_joy_button_emit(const hgui_gui_event_joy_button_t *button,hg
 
 hgui_gui_event_joy_button_t *hgui_gui_event_joy_button_get(hgui_gui_event_joy_button_t *button,uint8_t type,void *eventparam,size_t eventparam_length,void *usr)
 {
+    (void)usr;
     if(button==NULL)
     {
         return NULL;

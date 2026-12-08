@@ -239,6 +239,8 @@ static const hfiledescriptor_filev1_t hfiledescriptor_reserved_file_con=
 
 static hfiledescriptor_fd_t  hfiledescriptor_open_reserved(hfiledescriptor_fd_t reuse_fd,const char * filename,int oflag,unsigned int mode)
 {
+    (void)mode;
+    (void)oflag;
     int ret=-1;
     if(filename==NULL)
     {
@@ -587,6 +589,9 @@ extern hfiledescriptor_fd_t HFILEDESCRIPTOR_SOCKET(int domain, int type, int pro
 
 hfiledescriptor_fd_t hfiledescriptor_socket(int domain, int type, int protocol)
 {
+    (void)domain;
+    (void)protocol;
+    (void)type;
     hfiledescriptor_fd_t ret=-1;
 
 #if defined(HFILEDESCRIPTOR_SOCKET)

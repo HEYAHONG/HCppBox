@@ -168,6 +168,7 @@ size_t hdlt645_slave_io_rx_input(hdlt645_slave_io_t *io,uint8_t *data,size_t dat
 
 void hdlt645_slave_time_sync_default(const hdlt645_slave_time_t *time,uint8_t ss,uint8_t mm,uint8_t hh,uint8_t DD,uint8_t MM,uint8_t YY)
 {
+    (void)time;
     htimeval_t tv= {0};
     hgettimeofday(&tv,NULL);
     {
@@ -816,6 +817,8 @@ bool hdlt645_slave_io_ctx_cmd_readext_process(hdlt645_slave_io_ctx_t *ctx,hdlt64
 
 bool hdlt645_slave_io_ctx_cmd_readaddr_process(hdlt645_slave_io_ctx_t *ctx,hdlt645_slave_io_t *io,const hdlt645_slave_io_ctx_cmd_t *cmd,uint8_t *data,size_t datalen,uint8_t *reply_buffer,size_t reply_buffer_len)
 {
+    (void)data;
+    (void)datalen;
     if(ctx==NULL || io == NULL || cmd == NULL || reply_buffer == NULL || reply_buffer_len < 12+6)
     {
         return false;

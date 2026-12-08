@@ -639,6 +639,7 @@ static void htls_quic_refresh_keys(htls_quic_context_t *context)
 
 static bool htls_quic_hp_mask_with_key(htls_quic_context_t *context,bool write,uint8_t level,const uint8_t *hp,size_t key_length,const uint8_t sample[16],uint8_t mask[5])
 {
+    (void)write;
     if((hp==NULL) || (key_length==0))
     {
         return false;

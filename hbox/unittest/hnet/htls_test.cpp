@@ -55,7 +55,9 @@ typedef socklen_t htls_test_socklen_t;
 #include <openssl/err.h>
 #include <openssl/pem.h>
 #include <openssl/bio.h>
+#if !defined(OPENSSL_NO_QUIC) && (OPENSSL_VERSION_NUMBER >= 0x30200000L)
 #include <openssl/quic.h>
+#endif
 
 #include "hbox.h"
 #include "../../hnet/tls/htls_dtls.h"
@@ -1299,9 +1301,14 @@ static void htls_test_poll_backoff(void)
 #endif
 }
 
+static const std::chrono::seconds htls_test_handshake_timeout(120);
+static const std::chrono::seconds htls_test_data_timeout(30);
+
 static bool htls_test_drive_connect(htls_context_t *context)
 {
-    for(int i=0; i<120000; i++)
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+htls_test_handshake_timeout;
+    size_t polls=0;
+    while(std::chrono::steady_clock::now()<deadline)
     {
         htls_result_t result=htls_connect(context);
         if(result==HTLS_OK)
@@ -1313,14 +1320,19 @@ static bool htls_test_drive_connect(htls_context_t *context)
             return false;
         }
         htls_test_poll_backoff();
+        polls++;
     }
+    fprintf(stderr,"htls_test_drive_connect: timeout waiting handshake (%llds, %zu polls)\n",
+            (long long)htls_test_handshake_timeout.count(),polls);
     return false;
 }
 
 static bool htls_test_write_all(htls_context_t *context,const uint8_t *buffer,size_t length)
 {
     size_t offset=0;
-    for(int i=0; (i<120000) && (offset<length); i++)
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+htls_test_data_timeout;
+    size_t polls=0;
+    while((offset<length) && (std::chrono::steady_clock::now()<deadline))
     {
         size_t written=0;
         htls_result_t result=htls_write(context,buffer+offset,length-offset,&written);
@@ -1334,6 +1346,12 @@ static bool htls_test_write_all(htls_context_t *context,const uint8_t *buffer,si
             return false;
         }
         htls_test_poll_backoff();
+        polls++;
+    }
+    if(offset<length)
+    {
+        fprintf(stderr,"htls_test_write_all: timeout waiting data write (%llds, %zu/%zu bytes, %zu polls)\n",
+                (long long)htls_test_data_timeout.count(),offset,length,polls);
     }
     return offset>=length;
 }
@@ -1341,7 +1359,9 @@ static bool htls_test_write_all(htls_context_t *context,const uint8_t *buffer,si
 static bool htls_test_read_all(htls_context_t *context,uint8_t *buffer,size_t length)
 {
     size_t offset=0;
-    for(int i=0; (i<120000) && (offset<length); i++)
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+htls_test_data_timeout;
+    size_t polls=0;
+    while((offset<length) && (std::chrono::steady_clock::now()<deadline))
     {
         size_t read_length=0;
         htls_result_t result=htls_read(context,buffer+offset,length-offset,&read_length);
@@ -1354,7 +1374,18 @@ static bool htls_test_read_all(htls_context_t *context,uint8_t *buffer,size_t le
         {
             return false;
         }
+        if((result==HTLS_CLOSED) && (read_length==0))
+        {
+            /* 对端已关闭且无更多数据，继续轮询不会产生数据。 */
+            break;
+        }
         htls_test_poll_backoff();
+        polls++;
+    }
+    if(offset<length)
+    {
+        fprintf(stderr,"htls_test_read_all: timeout waiting data read (%llds, %zu/%zu bytes, %zu polls)\n",
+                (long long)htls_test_data_timeout.count(),offset,length,polls);
     }
     return offset>=length;
 }
@@ -1463,7 +1494,9 @@ static SSL_CTX *htls_test_make_ssl_context_tls13(const htls_test_certificate_t *
     SSL_CTX_set_min_proto_version(context,TLS1_3_VERSION);
     SSL_CTX_set_max_proto_version(context,TLS1_3_VERSION);
     SSL_CTX_set_security_level(context,0);
+#if OPENSSL_VERSION_NUMBER >= 0x30200000L
     { int comp_alg=1; (void)SSL_CTX_set1_cert_comp_preference(context,&comp_alg,1); }
+#endif
     if(SSL_CTX_set_ciphersuites(context,cipher)!=1)
     {
         SSL_CTX_free(context);
@@ -13680,7 +13713,9 @@ static bool htls_test_dtls_resumption(const htls_test_certificate_t *certificate
 
 static bool htls_test_dtls_wait_connected(htls_dtls_context_t *context)
 {
-    for(size_t i=0; i<200000; i++)
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+htls_test_handshake_timeout;
+    size_t polls=0;
+    while(std::chrono::steady_clock::now()<deadline)
     {
         htls_result_t result=htls_dtls_connect(context);
         if(result==HTLS_OK)
@@ -13692,8 +13727,44 @@ static bool htls_test_dtls_wait_connected(htls_dtls_context_t *context)
             return false;
         }
         htls_test_poll_backoff();
+        polls++;
     }
+    fprintf(stderr,"htls_test_dtls_wait_connected: timeout waiting DTLS handshake (%llds, %zu polls)\n",
+            (long long)htls_test_handshake_timeout.count(),polls);
     return false;
+}
+
+static bool htls_test_dtls_read_all(htls_dtls_context_t *context,uint8_t *buffer,size_t length)
+{
+    size_t offset=0;
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+htls_test_data_timeout;
+    size_t polls=0;
+    while((offset<length) && (std::chrono::steady_clock::now()<deadline))
+    {
+        size_t current=0;
+        htls_result_t result=htls_dtls_read(context,buffer+offset,length-offset,&current);
+        offset+=current;
+        if(offset>=length)
+        {
+            return true;
+        }
+        if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE) && (result!=HTLS_CLOSED))
+        {
+            return false;
+        }
+        if((result==HTLS_CLOSED) && (current==0))
+        {
+            break;
+        }
+        htls_test_poll_backoff();
+        polls++;
+    }
+    if(offset<length)
+    {
+        fprintf(stderr,"htls_test_dtls_read_all: timeout waiting DTLS data read (%llds, %zu/%zu bytes, %zu polls)\n",
+                (long long)htls_test_data_timeout.count(),offset,length,polls);
+    }
+    return offset>=length;
 }
 
 static bool htls_test_dtls_wire_version(const htls_test_certificate_t *certificate)
@@ -13789,22 +13860,8 @@ static bool htls_test_dtls_client_against_openssl(const htls_test_certificate_t 
         uint8_t buffer[16];
         size_t written=0;
         ok=htls_dtls_write(client,(const uint8_t *)"ping",4,&written)==HTLS_OK && written==4;
-        size_t read_length=0;
-        for(size_t i=0; (i<200000) && ok && (read_length<4); i++)
-        {
-            size_t current=0;
-            htls_result_t result=htls_dtls_read(client,buffer+read_length,sizeof(buffer)-read_length,&current);
-            read_length+=current;
-            if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
-            {
-                ok=false;
-            }
-            if(read_length<4)
-            {
-                htls_test_poll_backoff();
-            }
-        }
-        ok=ok && (read_length==4) && (memcmp(buffer,"pong",4)==0);
+        ok=ok && htls_test_dtls_read_all(client,buffer,4);
+        ok=ok && (memcmp(buffer,"pong",4)==0);
     }
     if(!ok && (client!=NULL))
     {
@@ -13871,22 +13928,8 @@ static bool htls_test_dtls_server_against_openssl(const htls_test_certificate_t 
     if(ok)
     {
         uint8_t buffer[16];
-        size_t read_length=0;
-        for(size_t i=0; (i<200000) && ok && (read_length<4); i++)
-        {
-            size_t current=0;
-            htls_result_t result=htls_dtls_read(server,buffer+read_length,sizeof(buffer)-read_length,&current);
-            read_length+=current;
-            if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
-            {
-                ok=false;
-            }
-            if(read_length<4)
-            {
-                htls_test_poll_backoff();
-            }
-        }
-        ok=ok && (read_length==4) && (memcmp(buffer,"ping",4)==0);
+        ok=ok && htls_test_dtls_read_all(server,buffer,4);
+        ok=ok && (memcmp(buffer,"ping",4)==0);
         size_t written=0;
         ok=ok && htls_dtls_write(server,(const uint8_t *)"pong",4,&written)==HTLS_OK && written==4;
     }
@@ -21689,9 +21732,101 @@ static bool htls_test_default_tls12_suites_secure(const htls_test_certificate_t 
     return ok;
 }
 
+static bool htls_test_openssl_at_least(int major,int minor)
+{
+    unsigned long version=OpenSSL_version_num();
+    int current_major=(int)((version>>28)&0xFF);
+    int current_minor=(int)((version>>20)&0xFF);
+    return (current_major>major) || ((current_major==major) && (current_minor>=minor));
+}
+
+static const char *htls_test_group_of(const std::string &name)
+{
+    std::string n=name;
+    for(size_t i=0; i<n.size(); i++)
+    {
+        if((n[i]>='A') && (n[i]<='Z'))
+        {
+            n[i]=(char)(n[i]-'A'+'a');
+        }
+    }
+    const auto has=[&](const char *needle)->bool{ return n.find(needle)!=std::string::npos; };
+    if(has("ech"))
+    {
+        return "ech";
+    }
+    if(has("quic"))
+    {
+        return "quic";
+    }
+    if(has("dtls"))
+    {
+        if(has("1.3") || has("dtls13"))
+        {
+            return "dtls13";
+        }
+        return "dtls12";
+    }
+    if(has("tls1.3") || has("tls13") || has("tls 1.3"))
+    {
+        return "tls13";
+    }
+    if(has("tls1.2") || has("tls12") || has("tls 1.2")
+            || has("tls1.0") || has("tls1.1") || has("tls 1.0") || has("tls 1.1"))
+    {
+        return "tls12";
+    }
+    static const char *crypto_keywords[]=
+    {
+        "vector","hpke","ml-kem","mlkem","x25519","x448","credentials","pkcs#12","pkcs12",
+        "pem","spki","keylog","hcrypto","3des","ccm","aria","camellia","rc2","rc4"
+    };
+    for(size_t i=0; i<sizeof(crypto_keywords)/sizeof(crypto_keywords[0]); i++)
+    {
+        if(has(crypto_keywords[i]))
+        {
+            return "crypto";
+        }
+    }
+    static const char *tls13_keywords[]=
+    {
+        "hrr","0-rtt","pha","keyupdate","ticket age","post handshake auth",
+        "certificate compression","raw public key","downgrade protection","external psk"
+    };
+    for(size_t i=0; i<sizeof(tls13_keywords)/sizeof(tls13_keywords[0]); i++)
+    {
+        if(has(tls13_keywords[i]))
+        {
+            return "tls13";
+        }
+    }
+    static const char *misc_keywords[]=
+    {
+        "heap","replay cache","error queue","tls bio","profile","context size","custom extension",
+        "dynamic certificate reload","internal hardening","config api","config validation","htls_net",
+        "bad mac","record size limit","revocation","certificate store/sni","chain too long",
+        "handshake too large","record too large","long sni","alpn/sni","context buffers",
+        "fuzz smoke","memory nonblocking","default verify"
+    };
+    for(size_t i=0; i<sizeof(misc_keywords)/sizeof(misc_keywords[0]); i++)
+    {
+        if(has(misc_keywords[i]))
+        {
+            return "misc";
+        }
+    }
+    return "tls12";
+}
+
 int main(int argc,const char *argv[])
 {
     const char *filter=(argc>1)?argv[1]:NULL;
+
+    /*
+     * 关闭标准输出缓冲，确保进程异常终止时保留已输出的用例结果。
+     */
+    (void)setvbuf(stdout,NULL,_IONBF,0);
+    (void)setvbuf(stderr,NULL,_IONBF,0);
 
 #if !defined(_WIN32)
     signal(SIGPIPE,SIG_IGN);
@@ -21951,7 +22086,8 @@ int main(int argc,const char *argv[])
     }});
     tests.push_back({"TLS1.3 server HRR vs OpenSSL",[&certificate]()
     {
-        return htls_test_server_against_openssl_tls13(&certificate,0,"TLS_AES_128_GCM_SHA256","X25519MLKEM768:P-256");
+        const char *hrr_groups=htls_test_openssl_at_least(3,5)?"X25519MLKEM768:P-256":"P-384:P-256";
+        return htls_test_server_against_openssl_tls13(&certificate,0,"TLS_AES_128_GCM_SHA256",hrr_groups);
     }});
     tests.push_back({"tls bio",[]()
     {
@@ -22019,7 +22155,8 @@ int main(int argc,const char *argv[])
     }});
     tests.push_back({"TLS1.3 server resumption HRR vs OpenSSL",[&certificate]()
     {
-        return htls_test_server_tls13_resume_vs_openssl(&certificate,0,"TLS_AES_128_GCM_SHA256","X25519MLKEM768:P-256");
+        const char *hrr_groups=htls_test_openssl_at_least(3,5)?"X25519MLKEM768:P-256":"P-384:P-256";
+        return htls_test_server_tls13_resume_vs_openssl(&certificate,0,"TLS_AES_128_GCM_SHA256",hrr_groups);
     }});
     tests.push_back({"TLS1.2 server session ticket vs OpenSSL",[&certificate]()
     {
@@ -22839,6 +22976,50 @@ int main(int argc,const char *argv[])
     tests.push_back({"ccm vector",[](){ return htls_test_ccm_vector(); }});
     tests.push_back({"fuzz smoke",[&certificate](){ return htls_test_fuzz_smoke(&certificate); }});
 
+    if((filter!=NULL) && (strcmp(filter,"--groups")==0))
+    {
+        static const char *groups[]={"tls12","tls13","dtls12","dtls13","quic","ech","crypto","misc"};
+        size_t total=0;
+        for(size_t i=0; i<sizeof(groups)/sizeof(groups[0]); i++)
+        {
+            size_t count=0;
+            for(size_t j=0; j<tests.size(); j++)
+            {
+                if(strcmp(htls_test_group_of(tests[j].name),groups[i])==0)
+                {
+                    count++;
+                }
+            }
+            printf("group=%s cases=%zu\n",groups[i],count);
+            total+=count;
+        }
+        printf("total=%zu\n",total);
+        return (total==tests.size())?0:1;
+    }
+
+#if defined(HTLS_TEST_GROUP)
+    const char *selected_group=HTLS_TEST_GROUP;
+#else
+    const char *selected_group=NULL;
+#endif
+    if(selected_group!=NULL)
+    {
+        std::vector<htls_test_case_t> grouped;
+        for(size_t i=0; i<tests.size(); i++)
+        {
+            if(strcmp(htls_test_group_of(tests[i].name),selected_group)==0)
+            {
+                grouped.push_back(tests[i]);
+            }
+        }
+        tests=grouped;
+        printf("group=%s cases=%zu\n",selected_group,tests.size());
+        if(tests.empty())
+        {
+            return 1;
+        }
+    }
+
     if((filter!=NULL) && (filter[0]!='\0'))
     {
         std::vector<htls_test_case_t> filtered;
@@ -22850,6 +23031,45 @@ int main(int argc,const char *argv[])
             }
         }
         tests=filtered;
+    }
+
+    /*
+     * 按 OpenSSL 版本跳过依赖较新能力的互操作用例；跳过不计为失败。
+     */
+    size_t skipped=0;
+    {
+        std::vector<htls_test_case_t> runnable;
+        for(size_t i=0; i<tests.size(); i++)
+        {
+            const char *reason=NULL;
+            if((tests[i].name.find("X25519MLKEM768")!=std::string::npos)
+                    && (tests[i].name.find("vs OpenSSL")!=std::string::npos)
+                    && !htls_test_openssl_at_least(3,5))
+            {
+                reason="requires OpenSSL>=3.5";
+            }
+            else if((tests[i].name.find("brainpool")!=std::string::npos)
+                    && (tests[i].name.find("vs OpenSSL")!=std::string::npos)
+                    && !htls_test_openssl_at_least(3,2))
+            {
+                reason="requires OpenSSL>=3.2";
+            }
+            if(reason!=NULL)
+            {
+                printf("htls: skip %s (%s)\r\n",tests[i].name.c_str(),reason);
+                skipped++;
+                continue;
+            }
+            runnable.push_back(tests[i]);
+        }
+        tests.swap(runnable);
+        if(tests.empty())
+        {
+            printf("htls: summary passed=0 total=0 skipped=%zu failed=0\r\n",skipped);
+            htls_test_certificate_free(&certificate);
+            htls_test_socket_deinit();
+            return 0;
+        }
     }
 
     size_t worker_count=std::thread::hardware_concurrency();
@@ -22900,6 +23120,7 @@ int main(int argc,const char *argv[])
                     break;
                 }
                 auto start_time=std::chrono::steady_clock::now();
+                fprintf(stderr,"htls: %s start\r\n",tests[index].name.c_str());
                 try
                 {
                     results[index]=tests[index].function()?1:0;
@@ -22942,7 +23163,7 @@ int main(int argc,const char *argv[])
             failed++;
         }
     }
-    printf("htls: summary passed=%zu total=%zu failed=%zu\r\n",tests.size()-failed,tests.size(),failed);
+    printf("htls: summary passed=%zu total=%zu skipped=%zu failed=%zu\r\n",tests.size()-failed,tests.size(),skipped,failed);
 
     htls_test_certificate_free(&certificate);
     htls_test_socket_deinit();

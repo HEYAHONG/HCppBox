@@ -18,6 +18,8 @@
 
 int heventloop_test(int argc,const char *argv[])
 {
+    (void)argc;
+    (void)argv;
     //创建eventloop
     heventloop_t *loop=heventloop_new(NULL);
     if(loop==NULL)
