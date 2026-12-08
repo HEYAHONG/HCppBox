@@ -101,22 +101,30 @@ static bool htls_ech_parse_contents(const uint8_t *contents,size_t contents_leng
         return false;
     }
     size_t cipher_suite_count=cipher_suites_length/4;
-    if(cipher_suite_count>HTLS_ECH_CIPHER_SUITE_MAX)
-    {
-        return false;
-    }
     config->cipher_suite_count=0;
     for(size_t i=0; i<cipher_suite_count; i++)
     {
         uint16_t kdf_id=htls_reader_u16(&reader);
         uint16_t aead_id=htls_reader_u16(&reader);
-        if(!reader.flags.ok || !htls_ech_kdf_supported(kdf_id) || !htls_ech_aead_supported(aead_id))
+        if(!reader.flags.ok)
         {
             return false;
         }
-        config->cipher_suites[config->cipher_suite_count].kdf_id=kdf_id;
-        config->cipher_suites[config->cipher_suite_count].aead_id=aead_id;
-        config->cipher_suite_count++;
+        if(!htls_ech_kdf_supported(kdf_id) || !htls_ech_aead_supported(aead_id))
+        {
+            /* RFC 9849 4：忽略不支持的套件，保留后续支持项。 */
+            continue;
+        }
+        if(config->cipher_suite_count<HTLS_ECH_CIPHER_SUITE_MAX)
+        {
+            config->cipher_suites[config->cipher_suite_count].kdf_id=kdf_id;
+            config->cipher_suites[config->cipher_suite_count].aead_id=aead_id;
+            config->cipher_suite_count++;
+        }
+    }
+    if(config->cipher_suite_count==0)
+    {
+        return false;
     }
     config->maximum_name_length=htls_reader_u8(&reader);
     uint8_t public_name_length=htls_reader_u8(&reader);
@@ -212,7 +220,9 @@ bool htls_ech_config_list_parse(const uint8_t *data,size_t length,htls_ech_confi
         }
         if(!htls_ech_config_parse(list+offset,config_length,&configs[parsed]))
         {
-            return false;
+            /* 跳过损坏/不支持配置；外层length仍可继续定位下一项。 */
+            offset+=config_length;
+            continue;
         }
         parsed++;
         offset+=config_length;
@@ -227,11 +237,11 @@ bool htls_ech_config_init(htls_ech_config_t *config,uint8_t config_id,const uint
     {
         return false;
     }
-    size_t public_name_length=strlen(public_name);
-    if((public_name_length==0) || (public_name_length>HTLS_ECH_PUBLIC_NAME_MAX))
+    if(!htls_ech_public_name_valid(public_name))
     {
         return false;
     }
+    size_t public_name_length=strlen(public_name);
     memset(config,0,sizeof(*config));
     config->config_id=config_id;
     config->kem_id=HTLS_ECH_KEM_X25519;
@@ -265,6 +275,9 @@ bool htls_ech_config_encode(htls_ech_config_t *config,uint8_t *output,size_t cap
             || (config->cipher_suite_count>HTLS_ECH_CIPHER_SUITE_MAX)
             || (config->public_name_length==0)
             || (config->public_name_length>HTLS_ECH_PUBLIC_NAME_MAX)
+            || (memchr(config->public_name,'\0',sizeof(config->public_name))==NULL)
+            || (strlen(config->public_name)!=config->public_name_length)
+            || !htls_ech_public_name_valid(config->public_name)
             || (config->extensions_length>sizeof(config->extensions)))
     {
         return false;

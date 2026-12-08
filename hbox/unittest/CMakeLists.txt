@@ -120,9 +120,15 @@ foreach(HBOX_UNITTEST_SOURCE ${HBOX_UNITTEST_SOURCES})
     list(APPEND HBOX_UNITTEST_TARGETS ${HBOX_UNITTEST_TARGET})
 endforeach()
 
+# 多配置生成器(Visual Studio/Xcode/Ninja Multi-Config)下 ctest 必须显式指定配置
+set(HBOX_UNITTEST_CTEST_CONFIG_ARGS)
+if(CMAKE_CONFIGURATION_TYPES)
+    set(HBOX_UNITTEST_CTEST_CONFIG_ARGS -C $<CONFIG>)
+endif()
+
 # hbox_ctest目标:构建并运行所有单元测试
 add_custom_target(hbox_ctest
-    COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure
+    COMMAND ${CMAKE_CTEST_COMMAND} ${HBOX_UNITTEST_CTEST_CONFIG_ARGS} --output-on-failure
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     DEPENDS ${HBOX_UNITTEST_TARGETS}
     USES_TERMINAL

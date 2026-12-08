@@ -57,13 +57,22 @@ typedef struct
 /** \brief 解析单个ECHConfig（含version/length） */
 bool htls_ech_config_parse(const uint8_t *data,size_t length,htls_ech_config_t *config);
 
-/** \brief 解析ECHConfigList（2字节列表长度+若干ECHConfig） */
+/** \brief 解析ECHConfigList（2字节列表长度+若干ECHConfig）
+ *
+ * 逐个解析并跳过损坏/不支持的配置；至少一个可用配置即成功，全部不可用才失败。
+ */
 bool htls_ech_config_list_parse(const uint8_t *data,size_t length,htls_ech_config_t *configs,size_t capacity,size_t *count);
 
-/** \brief 生成一个X25519/ECHConfig（cipher_suites按SHA256+AES128GCM/AES256GCM/ChaCha20顺序） */
+/** \brief 生成一个X25519/ECHConfig（cipher_suites按SHA256+AES128GCM/AES256GCM/ChaCha20顺序）
+ *
+ * public_name必须通过htls_ech_public_name_valid()（LDH、非IPv4字面量等）。
+ */
 bool htls_ech_config_init(htls_ech_config_t *config,uint8_t config_id,const uint8_t public_key[32],const char *public_name,uint8_t maximum_name_length);
 
-/** \brief 编码单个ECHConfig（写入version/length并更新raw） */
+/** \brief 编码单个ECHConfig（写入version/length并更新raw）
+ *
+ * 校验public_name语法与cipher_suites支持情况；非法时返回false。
+ */
 bool htls_ech_config_encode(htls_ech_config_t *config,uint8_t *output,size_t capacity,size_t *output_length);
 
 /** \brief 编码ECHConfigList */

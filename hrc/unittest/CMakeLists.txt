@@ -33,9 +33,15 @@ foreach(HRC_UNITTEST_SOURCE ${HRC_UNITTEST_SOURCES})
     list(APPEND HRC_UNITTEST_TARGETS ${HRC_UNITTEST_TARGET})
 endforeach()
 
+# 多配置生成器(Visual Studio/Xcode/Ninja Multi-Config)下 ctest 必须显式指定配置
+set(HRC_UNITTEST_CTEST_CONFIG_ARGS)
+if(CMAKE_CONFIGURATION_TYPES)
+    set(HRC_UNITTEST_CTEST_CONFIG_ARGS -C $<CONFIG>)
+endif()
+
 # hrc_ctest目标:构建并运行所有单元测试
 add_custom_target(hrc_ctest
-    COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure
+    COMMAND ${CMAKE_CTEST_COMMAND} ${HRC_UNITTEST_CTEST_CONFIG_ARGS} --output-on-failure
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     DEPENDS ${HRC_UNITTEST_TARGETS}
     USES_TERMINAL

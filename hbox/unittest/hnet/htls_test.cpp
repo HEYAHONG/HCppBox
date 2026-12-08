@@ -9,6 +9,7 @@
 #include <string.h>
 #include <errno.h>
 
+#include <algorithm>
 #include <chrono>
 #include <thread>
 #include <vector>
@@ -5254,6 +5255,21 @@ static bool htls_test_memory_profile(const htls_test_certificate_t *certificate,
     return ok;
 }
 
+static std::mutex htls_test_builtin_replay_cache_mutex;
+
+/*
+ * 内置0-RTT重放缓存是进程级共享语义（同一ticket nonce跨配置/连接重放也必须拒绝）。
+ * 使用内置缓存的用例共享同一份全局状态，必须串行化；外部回调用例不受影响。
+ */
+static bool htls_test_with_builtin_replay_cache(const std::function<bool()> &test)
+{
+    std::lock_guard<std::mutex> lock(htls_test_builtin_replay_cache_mutex);
+    htls_internal_test_reset_replay_cache();
+    bool ok=test();
+    htls_internal_test_reset_replay_cache();
+    return ok;
+}
+
 static bool htls_test_memory_zero_rtt(const htls_test_certificate_t *certificate,bool allow_early,bool write_early=true,bool rotate_key=false,int replay_mode=0)
 {
     static const uint8_t ticket_key[16]={0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0a,0x0b,0x0c,0x0d,0x0e,0x0f};
@@ -5268,10 +5284,6 @@ static bool htls_test_memory_zero_rtt(const htls_test_certificate_t *certificate
     memset(&replay_state,0,sizeof(replay_state));
     replay_state.allow=allow_early;
     htls_context_t *cache_keeper=NULL;
-    if(replay_mode>0)
-    {
-        htls_internal_test_reset_replay_cache();
-    }
 
     for(int round=0; (round<2) && ok; round++)
     {
@@ -5442,10 +5454,6 @@ static bool htls_test_memory_zero_rtt(const htls_test_certificate_t *certificate
     {
         htls_context_free(cache_keeper);
     }
-    if(replay_mode>0)
-    {
-        htls_internal_test_reset_replay_cache();
-    }
     htls_session_cache_free(cache);
     return ok;
 }
@@ -5460,6 +5468,61 @@ static bool htls_test_replay_cache_deny_cb(htls_context_t *context,const uint8_t
 {
     (void)context; (void)ticket_nonce; (void)ticket_nonce_length; (void)usr;
     return false;
+}
+
+static bool htls_test_ech_build_config(uint8_t *output,size_t capacity,size_t *output_length,
+                                       uint8_t config_id,const uint8_t public_key[32],
+                                       const uint16_t *suites,size_t suite_count,
+                                       const char *public_name,uint8_t maximum_name_length)
+{
+    if((output==NULL) || (output_length==NULL) || (public_key==NULL)
+            || (suites==NULL) || (suite_count==0) || (suite_count>16)
+            || (public_name==NULL))
+    {
+        return false;
+    }
+    size_t name_length=strlen(public_name);
+    if((name_length==0) || (name_length>HTLS_ECH_PUBLIC_NAME_MAX))
+    {
+        return false;
+    }
+    size_t contents_length=1+2+2+32+2+suite_count*4+1+1+name_length+2;
+    if((contents_length>0xFFFF) || ((4+contents_length)>capacity))
+    {
+        return false;
+    }
+    size_t offset=4;
+    output[0]=(uint8_t)(HTLS_ECH_VERSION>>8);
+    output[1]=(uint8_t)HTLS_ECH_VERSION;
+    output[2]=(uint8_t)(contents_length>>8);
+    output[3]=(uint8_t)contents_length;
+    output[offset++]=config_id;
+    output[offset++]=0x00; output[offset++]=0x20; /* X25519 */
+    output[offset++]=0x00; output[offset++]=32;
+    memcpy(output+offset,public_key,32);
+    offset+=32;
+    uint16_t suites_length=(uint16_t)(suite_count*4);
+    output[offset++]=(uint8_t)(suites_length>>8);
+    output[offset++]=(uint8_t)suites_length;
+    for(size_t i=0; i<suite_count; i++)
+    {
+        output[offset++]=(uint8_t)(suites[i*2]>>8);
+        output[offset++]=(uint8_t)suites[i*2];
+        output[offset++]=(uint8_t)(suites[i*2+1]>>8);
+        output[offset++]=(uint8_t)suites[i*2+1];
+    }
+    output[offset++]=maximum_name_length;
+    output[offset++]=(uint8_t)name_length;
+    memcpy(output+offset,public_name,name_length);
+    offset+=name_length;
+    output[offset++]=0;
+    output[offset++]=0;
+    if(offset!=(4+contents_length))
+    {
+        return false;
+    }
+    *output_length=offset;
+    return true;
 }
 
 static bool htls_test_ech_config(void)
@@ -5561,20 +5624,55 @@ static bool htls_test_ech_config_api(void)
     ok=ok && !htls_ech_public_name_valid("a-.example.com");
     ok=ok && !htls_ech_public_name_valid("1.2.3.4");
     ok=ok && !htls_ech_public_name_valid("example.0x1f");
-    /* 客户端列表解析：跳过非法public_name */
+    /* public_name：init直接拒绝非法名（与server/client校验一致） */
     {
-        htls_ech_config_t list[2];
-        htls_ech_config_t config;
-        ok=ok && htls_ech_config_init(&config,0x01,public_key,"public.example",64);
-        list[0]=config;
-        ok=ok && htls_ech_config_init(&config,0x02,public_key,"nodot",64);
-        list[1]=config;
-        uint8_t encoded[1024];
-        size_t encoded_length=0;
-        ok=ok && htls_ech_config_list_encode(list,2,encoded,sizeof(encoded),&encoded_length);
+        htls_ech_config_t invalid_config;
+        ok=ok && !htls_ech_config_init(&invalid_config,0x02,public_key,"nodot",64);
+        ok=ok && !htls_ech_config_init(&invalid_config,0x02,public_key,"public_example",64);
+        ok=ok && !htls_ech_config_init(&invalid_config,0x02,public_key,"1.2.3.4",64);
+    }
+    /* 客户端列表解析：跳过非法public_name（直接篡改编码构造） */
+    {
+        htls_ech_config_t config_a;
+        htls_ech_config_t config_b;
+        ok=ok && htls_ech_config_init(&config_a,0x01,public_key,"public.example",64);
+        ok=ok && htls_ech_config_init(&config_b,0x02,public_key,"public.example",64);
+        uint8_t encoded_a[512];
+        uint8_t encoded_b[512];
+        size_t encoded_a_length=0;
+        size_t encoded_b_length=0;
+        ok=ok && htls_ech_config_encode(&config_a,encoded_a,sizeof(encoded_a),&encoded_a_length);
+        ok=ok && htls_ech_config_encode(&config_b,encoded_b,sizeof(encoded_b),&encoded_b_length);
+        /* 相同长度的非法名替换（public.example -> public_example）。 */
+        size_t name_offset=4+1+2+2+32+2+config_b.cipher_suite_count*4+1+1;
+        static const char invalid_name[]="public_example";
+        if((name_offset+sizeof(invalid_name)-1)<=encoded_b_length)
+        {
+            memcpy(encoded_b+name_offset,invalid_name,sizeof(invalid_name)-1);
+        }
+        else
+        {
+            ok=false;
+        }
+        uint8_t list_bytes[1024];
+        size_t list_offset=2;
+        memcpy(list_bytes+list_offset,encoded_a,encoded_a_length);
+        list_offset+=encoded_a_length;
+        memcpy(list_bytes+list_offset,encoded_b,encoded_b_length);
+        list_offset+=encoded_b_length;
+        uint16_t list_payload=(uint16_t)(list_offset-2);
+        list_bytes[0]=(uint8_t)(list_payload>>8);
+        list_bytes[1]=(uint8_t)list_payload;
         htls_ech_client_config_t client_config;
-        ok=ok && htls_ech_client_config_parse(encoded,encoded_length,&client_config);
+        ok=ok && htls_ech_client_config_parse(list_bytes,list_offset,&client_config);
         ok=ok && (client_config.count==1) && (client_config.configs[0].config_id==0x01);
+        /* encode同样拒绝非法public_name。 */
+        htls_ech_config_t tampered=config_a;
+        memcpy(tampered.public_name,invalid_name,sizeof(invalid_name));
+        tampered.public_name_length=sizeof(invalid_name)-1;
+        uint8_t tampered_output[512];
+        size_t tampered_length=0;
+        ok=ok && !htls_ech_config_encode(&tampered,tampered_output,sizeof(tampered_output),&tampered_length);
     }
     /* 服务端多配置与私钥匹配 */
     {
@@ -5593,9 +5691,12 @@ static bool htls_test_ech_config_api(void)
         htls_ech_config_t other_entry;
         ok=ok && htls_ech_config_init(&other_entry,0x12,other_public_key,"public.example",64);
         ok=ok && !htls_ech_server_config_add(&server_config,&other_entry,private_key);
-        /* 非法public_name拒绝 */
+        /* 非法public_name拒绝：构造合法配置后篡改名称。 */
         htls_ech_config_t invalid_entry;
-        ok=ok && htls_ech_config_init(&invalid_entry,0x13,public_key,"nodot",64);
+        ok=ok && htls_ech_config_init(&invalid_entry,0x13,public_key,"public.example",64);
+        static const char invalid_server_name[]="public_example";
+        memcpy(invalid_entry.public_name,invalid_server_name,sizeof(invalid_server_name));
+        invalid_entry.public_name_length=sizeof(invalid_server_name)-1;
         ok=ok && !htls_ech_server_config_add(&server_config,&invalid_entry,private_key);
     }
     return ok;
@@ -5641,31 +5742,67 @@ static bool htls_test_ech_negative(void)
         bad[8]=0x1f;
         ok=ok && !htls_ech_config_parse(bad,encoded_length,&parsed);
     }
-    /* cipher suite length 0 / 3 / unsupported kdf / unsupported aead */
+    /* cipher suite length 0 / 3 / unsupported entries */
     {
         uint8_t bad[512];
         memcpy(bad,encoded,encoded_length);
-        bad[42]=0x00; bad[43]=0x00;
+        bad[42]=0x00; /* cipher_suites length = 0 */
         ok=ok && !htls_ech_config_parse(bad,encoded_length,&parsed);
         memcpy(bad,encoded,encoded_length);
-        bad[43]=0x03;
+        bad[42]=0x03; /* cipher_suites length 3，非4的倍数 */
         ok=ok && !htls_ech_config_parse(bad,encoded_length,&parsed);
+        /* 首项kdf/aead均不支持，后续套件仍支持：跳过首项，保留2项。 */
         memcpy(bad,encoded,encoded_length);
         bad[43]=0x00; bad[44]=0x02; bad[45]=0x00; bad[46]=0x04;
-        ok=ok && !htls_ech_config_parse(bad,encoded_length,&parsed);
+        ok=ok && htls_ech_config_parse(bad,encoded_length,&parsed);
+        ok=ok && (parsed.cipher_suite_count==2)
+           && (parsed.cipher_suites[0].kdf_id==HTLS_ECH_KDF_SHA256)
+           && (parsed.cipher_suites[0].aead_id==HTLS_ECH_AEAD_AES256_GCM);
+        /* 首项仅aead不支持，后续套件仍支持：跳过首项，保留2项。 */
         memcpy(bad,encoded,encoded_length);
         bad[43]=0x00; bad[44]=0x01; bad[45]=0x00; bad[46]=0x04;
-        ok=ok && !htls_ech_config_parse(bad,encoded_length,&parsed);
+        ok=ok && htls_ech_config_parse(bad,encoded_length,&parsed);
+        ok=ok && (parsed.cipher_suite_count==2)
+           && (parsed.cipher_suites[0].aead_id==HTLS_ECH_AEAD_AES256_GCM);
+        /* 仅包含不支持套件的配置：整条配置忽略。 */
+        uint16_t unsupported_only[2]={0x0002,0x0004};
+        uint8_t unsupported_config[256];
+        size_t unsupported_config_length=0;
+        ok=ok && htls_test_ech_build_config(unsupported_config,sizeof(unsupported_config),
+                                            &unsupported_config_length,0x42,public_key,
+                                            unsupported_only,1,"public.example",64);
+        ok=ok && !htls_ech_config_parse(unsupported_config,unsupported_config_length,&parsed);
+        /* [unsupported, supported]：选择supported。 */
+        uint16_t mixed_suites[4]={0x0002,0x0004,HTLS_ECH_KDF_SHA256,HTLS_ECH_AEAD_AES128_GCM};
+        uint8_t mixed_config[256];
+        size_t mixed_config_length=0;
+        ok=ok && htls_test_ech_build_config(mixed_config,sizeof(mixed_config),&mixed_config_length,
+                                            0x42,public_key,mixed_suites,2,"public.example",64);
+        ok=ok && htls_ech_config_parse(mixed_config,mixed_config_length,&parsed);
+        ok=ok && (parsed.cipher_suite_count==1)
+           && (parsed.cipher_suites[0].kdf_id==HTLS_ECH_KDF_SHA256)
+           && (parsed.cipher_suites[0].aead_id==HTLS_ECH_AEAD_AES128_GCM);
+        /* 超过内部容量4：仍解析并保留支持套件。 */
+        uint16_t five_suites[10]={0x0002,0x0004,0x0002,0x0004,0x0002,0x0004,0x0002,0x0004,
+                                   HTLS_ECH_KDF_SHA256,HTLS_ECH_AEAD_AES128_GCM};
+        uint8_t five_config[256];
+        size_t five_config_length=0;
+        ok=ok && htls_test_ech_build_config(five_config,sizeof(five_config),&five_config_length,
+                                            0x42,public_key,five_suites,5,"public.example",64);
+        ok=ok && htls_ech_config_parse(five_config,five_config_length,&parsed);
+        ok=ok && (parsed.cipher_suite_count==1)
+           && (parsed.cipher_suites[0].aead_id==HTLS_ECH_AEAD_AES128_GCM);
     }
     /* public name empty / too long */
     {
         uint8_t bad[512];
+        size_t name_length_offset=4+1+2+2+32+2+config.cipher_suite_count*4+1;
         memcpy(bad,encoded,encoded_length);
-        bad[48]=0x00;
+        bad[name_length_offset]=0x00;
         ok=ok && !htls_ech_config_parse(bad,encoded_length,&parsed);
         /* name length 0xff + truncation */
         memcpy(bad,encoded,encoded_length);
-        bad[48]=0xff;
+        bad[name_length_offset]=0xff;
         ok=ok && !htls_ech_config_parse(bad,encoded_length,&parsed);
     }
     /* extensions: unknown mandatory / duplicate */
@@ -5700,6 +5837,36 @@ static bool htls_test_ech_negative(void)
         bad_list[0]=0x00; bad_list[1]=0x01;
         ok=ok && !htls_ech_config_list_parse(bad_list,list_length,out,2,&count);
         ok=ok && !htls_ech_config_list_parse(list_data,list_length,out,1,&count);
+        /* [valid, invalid, valid]：跳过中间损坏配置，得到2项。 */
+        uint8_t invalid_encoded[512];
+        memcpy(invalid_encoded,encoded,encoded_length);
+        invalid_encoded[1]=0x0c; /* 不支持的ECH版本 */
+        uint8_t tolerant_list[2048];
+        size_t tolerant_offset=2;
+        memcpy(tolerant_list+tolerant_offset,encoded,encoded_length);
+        tolerant_offset+=encoded_length;
+        memcpy(tolerant_list+tolerant_offset,invalid_encoded,encoded_length);
+        tolerant_offset+=encoded_length;
+        memcpy(tolerant_list+tolerant_offset,encoded,encoded_length);
+        tolerant_offset+=encoded_length;
+        uint16_t tolerant_payload_length=(uint16_t)(tolerant_offset-2);
+        tolerant_list[0]=(uint8_t)(tolerant_payload_length>>8);
+        tolerant_list[1]=(uint8_t)tolerant_payload_length;
+        htls_ech_config_t tolerant_out[3];
+        size_t tolerant_count=0;
+        ok=ok && htls_ech_config_list_parse(tolerant_list,tolerant_offset,tolerant_out,3,&tolerant_count);
+        ok=ok && (tolerant_count==2)
+           && (tolerant_out[0].config_id==0x42) && (tolerant_out[1].config_id==0x42);
+        /* 全部不可用：失败。 */
+        uint8_t invalid_list[1024];
+        invalid_list[0]=(uint8_t)(encoded_length>>8);
+        invalid_list[1]=(uint8_t)encoded_length;
+        memcpy(invalid_list+2,invalid_encoded,encoded_length);
+        ok=ok && !htls_ech_config_list_parse(invalid_list,2+encoded_length,out,2,&count);
+        /* client_config_parse同样跳过损坏项。 */
+        htls_ech_client_config_t tolerant_client;
+        ok=ok && htls_ech_client_config_parse(tolerant_list,tolerant_offset,&tolerant_client)
+           && (tolerant_client.count==2);
     }
     return ok;
 }
@@ -22415,9 +22582,9 @@ int main(int argc,const char *argv[])
     tests.push_back({"tls1.3 0-RTT replay rejected",[&certificate](){ return htls_test_memory_zero_rtt(&certificate,false); }});
     tests.push_back({"tls1.3 0-RTT accepted no data",[&certificate](){ return htls_test_memory_zero_rtt(&certificate,true,false); }});
     tests.push_back({"tls1.3 0-RTT unknown ticket skipped",[&certificate](){ return htls_test_memory_zero_rtt(&certificate,true,true,true); }});
-    tests.push_back({"tls1.3 0-RTT builtin cache",[&certificate](){ return htls_test_memory_zero_rtt(&certificate,true,true,false,1); }});
-    tests.push_back({"tls1.3 0-RTT builtin replay rejected",[&certificate](){ return htls_test_memory_zero_rtt(&certificate,true,true,false,2); }});
-    tests.push_back({"replay cache semantics",[&certificate](){(void)certificate; return htls_test_replay_cache_semantics(); }});
+    tests.push_back({"tls1.3 0-RTT builtin cache",[&certificate](){ return htls_test_with_builtin_replay_cache([&](){ return htls_test_memory_zero_rtt(&certificate,true,true,false,1); }); }});
+    tests.push_back({"tls1.3 0-RTT builtin replay rejected",[&certificate](){ return htls_test_with_builtin_replay_cache([&](){ return htls_test_memory_zero_rtt(&certificate,true,true,false,2); }); }});
+    tests.push_back({"replay cache semantics",[&certificate](){(void)certificate; return htls_test_with_builtin_replay_cache([](){ return htls_test_replay_cache_semantics(); }); }});
     tests.push_back({"ech config",[&certificate](){(void)certificate; return htls_test_ech_config(); }});
     tests.push_back({"ech config api",[&certificate](){(void)certificate; return htls_test_ech_config_api(); }});
     tests.push_back({"ech negative",[&certificate](){(void)certificate; return htls_test_ech_negative(); }});
@@ -22592,8 +22759,8 @@ int main(int argc,const char *argv[])
     tests.push_back({"dtls 1.3 key update sequence",[&certificate](){ return htls_test_dtls13_key_update_sequence(&certificate); }});
     tests.push_back({"dtls 1.3 resumption",[&certificate](){ return htls_test_dtls13_resumption(&certificate); }});
     tests.push_back({"dtls 1.3 0-RTT",[&certificate](){ return htls_test_dtls13_zero_rtt(&certificate); }});
-    tests.push_back({"dtls 1.3 0-RTT builtin cache",[&certificate](){ return htls_test_dtls13_zero_rtt_builtin_cache(&certificate,false); }});
-    tests.push_back({"dtls 1.3 0-RTT builtin replay rejected",[&certificate](){ return htls_test_dtls13_zero_rtt_builtin_cache(&certificate,true); }});
+    tests.push_back({"dtls 1.3 0-RTT builtin cache",[&certificate](){ return htls_test_with_builtin_replay_cache([&](){ return htls_test_dtls13_zero_rtt_builtin_cache(&certificate,false); }); }});
+    tests.push_back({"dtls 1.3 0-RTT builtin replay rejected",[&certificate](){ return htls_test_with_builtin_replay_cache([&](){ return htls_test_dtls13_zero_rtt_builtin_cache(&certificate,true); }); }});
     tests.push_back({"dtls 1.3 0-RTT rejected",[&certificate](){ return htls_test_dtls13_zero_rtt_reject(&certificate); }});
     tests.push_back({"dtls 1.3 0-RTT cookie replay",[&certificate](){ return htls_test_dtls13_zero_rtt_cookie_replay(&certificate); }});
     tests.push_back({"dtls 1.2 large flight loss",[&certificate](){ return htls_test_dtls_large_flight_loss(&certificate,false); }});
