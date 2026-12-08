@@ -14921,7 +14921,18 @@ static bool htls_test_quic_pair(const htls_test_certificate_t *certificate,bool 
         std::this_thread::sleep_for(std::chrono::milliseconds(effective+300));
         uint8_t buffer[8];
         size_t read_length=0;
-        htls_result_t result=htls_quic_read(client,buffer,sizeof(buffer),&read_length);
+        htls_result_t result=HTLS_WANT_READ;
+        std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+        while(std::chrono::steady_clock::now()<deadline)
+        {
+            result=htls_quic_read(client,buffer,sizeof(buffer),&read_length);
+            (void)htls_quic_check_timers(client);
+            if((result==HTLS_CLOSED) && (htls_quic_get_state(client)==HTLS_QUIC_STATE_CLOSED))
+            {
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
         ok=(result==HTLS_CLOSED) && (htls_quic_get_state(client)==HTLS_QUIC_STATE_CLOSED);
     }
     else if(ok)
@@ -21751,71 +21762,101 @@ static const char *htls_test_group_of(const std::string &name)
         }
     }
     const auto has=[&](const char *needle)->bool{ return n.find(needle)!=std::string::npos; };
+    const char *base="tls12";
     if(has("ech"))
     {
-        return "ech";
+        base="ech";
     }
-    if(has("quic"))
+    else if(has("quic"))
     {
-        return "quic";
+        base="quic";
     }
-    if(has("dtls"))
+    else if(has("dtls"))
     {
-        if(has("1.3") || has("dtls13"))
-        {
-            return "dtls13";
-        }
-        return "dtls12";
+        base=(has("1.3") || has("dtls13"))?"dtls13":"dtls12";
     }
-    if(has("tls1.3") || has("tls13") || has("tls 1.3"))
+    else if(has("tls1.3") || has("tls13") || has("tls 1.3"))
     {
-        return "tls13";
+        base="tls13";
     }
-    if(has("tls1.2") || has("tls12") || has("tls 1.2")
+    else if(has("tls1.2") || has("tls12") || has("tls 1.2")
             || has("tls1.0") || has("tls1.1") || has("tls 1.0") || has("tls 1.1"))
     {
-        return "tls12";
+        base="tls12";
     }
-    static const char *crypto_keywords[]=
+    else
     {
-        "vector","hpke","ml-kem","mlkem","x25519","x448","credentials","pkcs#12","pkcs12",
-        "pem","spki","keylog","hcrypto","3des","ccm","aria","camellia","rc2","rc4"
-    };
-    for(size_t i=0; i<sizeof(crypto_keywords)/sizeof(crypto_keywords[0]); i++)
-    {
-        if(has(crypto_keywords[i]))
+        static const char *crypto_keywords[]=
         {
-            return "crypto";
+            "vector","hpke","ml-kem","mlkem","x25519","x448","credentials","pkcs#12","pkcs12",
+            "pem","spki","keylog","hcrypto","3des","ccm","aria","camellia","rc2","rc4"
+        };
+        static const char *tls13_keywords[]=
+        {
+            "hrr","0-rtt","pha","keyupdate","ticket age","post handshake auth",
+            "certificate compression","raw public key","downgrade protection","external psk"
+        };
+        static const char *misc_keywords[]=
+        {
+            "heap","replay cache","error queue","tls bio","profile","context size","custom extension",
+            "dynamic certificate reload","internal hardening","config api","config validation","htls_net",
+            "bad mac","record size limit","revocation","certificate store/sni","chain too long",
+            "handshake too large","record too large","long sni","alpn/sni","context buffers",
+            "fuzz smoke","memory nonblocking","default verify"
+        };
+        bool matched=false;
+        for(size_t i=0; i<sizeof(crypto_keywords)/sizeof(crypto_keywords[0]); i++)
+        {
+            if(has(crypto_keywords[i]))
+            {
+                base="crypto";
+                matched=true;
+                break;
+            }
+        }
+        if(!matched)
+        {
+            for(size_t i=0; i<sizeof(tls13_keywords)/sizeof(tls13_keywords[0]); i++)
+            {
+                if(has(tls13_keywords[i]))
+                {
+                    base="tls13";
+                    matched=true;
+                    break;
+                }
+            }
+        }
+        if(!matched)
+        {
+            for(size_t i=0; i<sizeof(misc_keywords)/sizeof(misc_keywords[0]); i++)
+            {
+                if(has(misc_keywords[i]))
+                {
+                    base="misc";
+                    matched=true;
+                    break;
+                }
+            }
         }
     }
-    static const char *tls13_keywords[]=
+    /*
+     * 互操作用例需要额外线程/套接字资源，单独分组，避免与纯内存用例争抢。
+     */
+    bool interop=has(" vs openssl") || has(" vs wolfssl") || has("interop");
+    if(interop)
     {
-        "hrr","0-rtt","pha","keyupdate","ticket age","post handshake auth",
-        "certificate compression","raw public key","downgrade protection","external psk"
-    };
-    for(size_t i=0; i<sizeof(tls13_keywords)/sizeof(tls13_keywords[0]); i++)
-    {
-        if(has(tls13_keywords[i]))
-        {
-            return "tls13";
-        }
+        if(strcmp(base,"tls12")==0) return "tls12_interop";
+        if(strcmp(base,"tls13")==0) return "tls13_interop";
+        if(strcmp(base,"dtls12")==0) return "dtls12_interop";
+        if(strcmp(base,"dtls13")==0) return "dtls13_interop";
+        if(strcmp(base,"quic")==0) return "quic_interop";
     }
-    static const char *misc_keywords[]=
-    {
-        "heap","replay cache","error queue","tls bio","profile","context size","custom extension",
-        "dynamic certificate reload","internal hardening","config api","config validation","htls_net",
-        "bad mac","record size limit","revocation","certificate store/sni","chain too long",
-        "handshake too large","record too large","long sni","alpn/sni","context buffers",
-        "fuzz smoke","memory nonblocking","default verify"
-    };
-    for(size_t i=0; i<sizeof(misc_keywords)/sizeof(misc_keywords[0]); i++)
-    {
-        if(has(misc_keywords[i]))
-        {
-            return "misc";
-        }
-    }
-    return "tls12";
+    if(strcmp(base,"tls12")==0) return "tls12_core";
+    if(strcmp(base,"tls13")==0) return "tls13_core";
+    if(strcmp(base,"dtls12")==0) return "dtls12_core";
+    if(strcmp(base,"dtls13")==0) return "dtls13_core";
+    if(strcmp(base,"quic")==0) return "quic_core";
+    return base;
 }
 
 int main(int argc,const char *argv[])
@@ -22978,7 +23019,7 @@ int main(int argc,const char *argv[])
 
     if((filter!=NULL) && (strcmp(filter,"--groups")==0))
     {
-        static const char *groups[]={"tls12","tls13","dtls12","dtls13","quic","ech","crypto","misc"};
+        static const char *groups[]={"tls12_core","tls12_interop","tls13_core","tls13_interop","dtls12_core","dtls12_interop","dtls13_core","dtls13_interop","quic_core","quic_interop","ech","crypto","misc"};
         size_t total=0;
         for(size_t i=0; i<sizeof(groups)/sizeof(groups[0]); i++)
         {

@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
 
+include(ProcessorCount)
+ProcessorCount(HRC_UNITTEST_PROCESSORS)
+if(HRC_UNITTEST_PROCESSORS EQUAL 0)
+    set(HRC_UNITTEST_PROCESSORS 1)
+endif()
+
 # hrc 单元测试
 #
 # 目录结构按照 hrc 原组件目录组织,每个组件(子组件)一个 C/C++ 测试源文件。
@@ -41,7 +47,7 @@ endif()
 
 # hrc_ctest目标:构建并运行所有单元测试
 add_custom_target(hrc_ctest
-    COMMAND ${CMAKE_CTEST_COMMAND} ${HRC_UNITTEST_CTEST_CONFIG_ARGS} --output-on-failure
+    COMMAND ${CMAKE_CTEST_COMMAND} ${HRC_UNITTEST_CTEST_CONFIG_ARGS} -j ${HRC_UNITTEST_PROCESSORS} --output-on-failure
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     DEPENDS ${HRC_UNITTEST_TARGETS}
     USES_TERMINAL

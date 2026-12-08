@@ -39,8 +39,12 @@ find_package(Threads QUIET)
 find_package(PkgConfig QUIET)
 
 # 第三方互操作后端可由构建选项强制关闭，用于验证“缺库仅跳过”路径。
-option(HBOX_HTLS_DISABLE_NGTCP2 "Disable libngtcp2 interop tests" OFF)
-option(HBOX_HTLS_DISABLE_WOLFSSL "Disable wolfSSL interop tests" OFF)
+if(NOT DEFINED HBOX_HTLS_DISABLE_NGTCP2)
+    set(HBOX_HTLS_DISABLE_NGTCP2 OFF)
+endif()
+if(NOT DEFINED HBOX_HTLS_DISABLE_WOLFSSL)
+    set(HBOX_HTLS_DISABLE_WOLFSSL OFF)
+endif()
 if(NOT (OPENSSL_FOUND AND Threads_FOUND))
     message(STATUS "htls_test disabled: OpenSSL or Threads not found")
     list(REMOVE_ITEM HBOX_UNITTEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_test.cpp)
@@ -127,7 +131,31 @@ if(OPENSSL_FOUND AND Threads_FOUND)
         endif()
     endif()
 
-    set(HBOX_HTLS_TEST_GROUPS tls12 tls13 dtls12 dtls13 quic ech crypto misc)
+    set(HBOX_HTLS_TEST_GROUPS
+        tls12_core tls12_interop
+        tls13_core tls13_interop
+        dtls12_core dtls12_interop
+        dtls13_core dtls13_interop
+        quic_core quic_interop
+        ech crypto misc
+    )
+    # 默认使用全部核心（组内多线程 + 组间并行）。可用变量覆盖：
+    #   -DHBOX_HTLS_TEST_THREADS=N -DHBOX_HTLS_TEST_SERIAL=ON
+    if(NOT DEFINED HBOX_HTLS_TEST_THREADS)
+        set(HBOX_HTLS_TEST_THREADS ${HBOX_UNITTEST_PROCESSORS})
+    endif()
+    if(NOT DEFINED HBOX_HTLS_TEST_INTEROP_THREADS)
+        set(HBOX_HTLS_TEST_INTEROP_THREADS 2)
+        if(HBOX_HTLS_TEST_INTEROP_THREADS GREATER HBOX_UNITTEST_PROCESSORS)
+            set(HBOX_HTLS_TEST_INTEROP_THREADS ${HBOX_UNITTEST_PROCESSORS})
+        endif()
+    endif()
+    if(NOT DEFINED HBOX_HTLS_TEST_SERIAL)
+        set(HBOX_HTLS_TEST_SERIAL OFF)
+    endif()
+    if(NOT DEFINED HBOX_HTLS_TEST_INTEROP_SERIAL)
+        set(HBOX_HTLS_TEST_INTEROP_SERIAL OFF)
+    endif()
     foreach(HBOX_HTLS_TEST_GROUP ${HBOX_HTLS_TEST_GROUPS})
         set(HBOX_HTLS_TEST_TARGET htls_test_${HBOX_HTLS_TEST_GROUP})
         add_executable(${HBOX_HTLS_TEST_TARGET} ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_test.cpp)
@@ -152,14 +180,20 @@ if(OPENSSL_FOUND AND Threads_FOUND)
             target_sources(${HBOX_HTLS_TEST_TARGET} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_test_wolfssl.c)
         endif()
         add_test(NAME ${HBOX_HTLS_TEST_TARGET} COMMAND ${HBOX_HTLS_TEST_TARGET})
-        # 组内串行执行，避免互操作用例并发争抢CPU。
+        # 互操作组并发会额外占用 OpenSSL 对端线程/套接字，默认使用较少线程；
+        # 纯内存组使用全部核心。
+        if(HBOX_HTLS_TEST_GROUP MATCHES "_interop$")
+            set(HBOX_HTLS_TEST_GROUP_THREADS ${HBOX_HTLS_TEST_INTEROP_THREADS})
+        else()
+            set(HBOX_HTLS_TEST_GROUP_THREADS ${HBOX_HTLS_TEST_THREADS})
+        endif()
         set_tests_properties(${HBOX_HTLS_TEST_TARGET} PROPERTIES
             PROCESSORS ${HBOX_UNITTEST_PROCESSORS}
-            TIMEOUT 1800
-            ENVIRONMENT "HTLS_TEST_THREADS=1"
+            TIMEOUT 3600
+            ENVIRONMENT "HTLS_TEST_THREADS=${HBOX_HTLS_TEST_GROUP_THREADS}"
         )
-        # 互操作组保持串行，避免多组同时运行互操作测试。
-        if(HBOX_HTLS_TEST_GROUP MATCHES "^(tls12|tls13|dtls12|dtls13|quic)$")
+        # 互操作组默认独占运行（避免与纯内存组争抢 CPU/对端线程）；纯内存组仍并行。
+        if(HBOX_HTLS_TEST_SERIAL OR (HBOX_HTLS_TEST_INTEROP_SERIAL AND HBOX_HTLS_TEST_GROUP MATCHES "_interop$"))
             set_tests_properties(${HBOX_HTLS_TEST_TARGET} PROPERTIES RUN_SERIAL TRUE)
         endif()
         list(APPEND HBOX_UNITTEST_TARGETS ${HBOX_HTLS_TEST_TARGET})
@@ -174,7 +208,7 @@ endif()
 
 # hbox_ctest目标:构建并运行所有单元测试
 add_custom_target(hbox_ctest
-    COMMAND ${CMAKE_CTEST_COMMAND} ${HBOX_UNITTEST_CTEST_CONFIG_ARGS} --output-on-failure
+    COMMAND ${CMAKE_CTEST_COMMAND} ${HBOX_UNITTEST_CTEST_CONFIG_ARGS} -j ${HBOX_UNITTEST_PROCESSORS} --output-on-failure
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     DEPENDS ${HBOX_UNITTEST_TARGETS}
     USES_TERMINAL

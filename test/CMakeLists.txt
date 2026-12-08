@@ -40,12 +40,18 @@ add_subdirectory(../ HCppBox)
 
 #非交叉编译时将hbox/hrc/hcppbox的测试执行目标加入all目标
 #交叉编译时测试程序可能无法在宿主机运行,因此不将ctest执行加入all
+#本地若希望“先构建、再单独并行跑ctest”，可设置 -DHBOX_UNITTEST_CTEST_IN_ALL=OFF 避免构建期重复执行测试。
 if(NOT CMAKE_CROSSCOMPILING)
-    foreach(HBOX_UNITTEST_CTEST_TARGET hbox_ctest hrc_ctest hcppbox_ctest)
-        if(TARGET ${HBOX_UNITTEST_CTEST_TARGET})
-            set_target_properties(${HBOX_UNITTEST_CTEST_TARGET} PROPERTIES EXCLUDE_FROM_ALL FALSE)
-        endif()
-    endforeach()
+    if(NOT DEFINED HBOX_UNITTEST_CTEST_IN_ALL)
+        set(HBOX_UNITTEST_CTEST_IN_ALL ON)
+    endif()
+    if(HBOX_UNITTEST_CTEST_IN_ALL)
+        foreach(HBOX_UNITTEST_CTEST_TARGET hbox_ctest hrc_ctest hcppbox_ctest)
+            if(TARGET ${HBOX_UNITTEST_CTEST_TARGET})
+                set_target_properties(${HBOX_UNITTEST_CTEST_TARGET} PROPERTIES EXCLUDE_FROM_ALL FALSE)
+            endif()
+        endforeach()
+    endif()
 endif()
 
 if(MSVC)

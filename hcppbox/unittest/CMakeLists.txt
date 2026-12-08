@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.24)
 
+include(ProcessorCount)
+ProcessorCount(HCPPBOX_UNITTEST_PROCESSORS)
+if(HCPPBOX_UNITTEST_PROCESSORS EQUAL 0)
+    set(HCPPBOX_UNITTEST_PROCESSORS 1)
+endif()
+
 # hcppbox 单元测试
 #
 # 目录结构按照 hcppbox 原组件目录组织,每个组件(子组件)一个 C/C++ 测试源文件。
@@ -41,7 +47,7 @@ endif()
 
 # hcppbox_ctest目标:构建并运行所有单元测试
 add_custom_target(hcppbox_ctest
-    COMMAND ${CMAKE_CTEST_COMMAND} ${HCPPBOX_UNITTEST_CTEST_CONFIG_ARGS} --output-on-failure
+    COMMAND ${CMAKE_CTEST_COMMAND} ${HCPPBOX_UNITTEST_CTEST_CONFIG_ARGS} -j ${HCPPBOX_UNITTEST_PROCESSORS} --output-on-failure
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     DEPENDS ${HCPPBOX_UNITTEST_TARGETS}
     USES_TERMINAL
