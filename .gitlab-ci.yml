@@ -35,7 +35,8 @@ workflow:
     - >-
       apt-get install -y -f --no-install-recommends
       libopencv-dev libfreetype-dev libwx*dev libx11-dev libxext-dev
-      libxkbcommon-dev libwayland-dev libserialport-dev
+      libxkbcommon-dev libwayland-dev libserialport-dev libngtcp2-dev libngtcp2-crypto-ossl-dev
+      libwolfssl-dev libssl-dev pkg-config
 
 # ---------------------------------------------------------------------------
 # CMake native (mirror of ubuntu-cmake-native-test.yml)

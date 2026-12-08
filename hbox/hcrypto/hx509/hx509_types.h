@@ -130,7 +130,9 @@ typedef enum
     HX509_EC_CURVE_P521                 = 3,
     HX509_EC_CURVE_SECP256K1            = 4,
     HX509_EC_CURVE_BRAINPOOL_P256R1     = 5,
-    HX509_EC_CURVE_UNKNOWN              = 6
+    HX509_EC_CURVE_BRAINPOOL_P384R1     = 6,
+    HX509_EC_CURVE_BRAINPOOL_P512R1     = 7,
+    HX509_EC_CURVE_UNKNOWN              = 8
 }   hx509_ec_curve_t;
 
 /** \brief OCSP证书状态

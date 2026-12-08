@@ -485,3 +485,60 @@ bool hdsa_signature_from_der(const uint8_t *der,size_t der_length,uint8_t *signa
     }
     return true;
 }
+
+size_t hdsa_context_size(void)
+{
+    return sizeof(hdsa_context_t);
+}
+
+size_t hdsa_context_alignment(void)
+{
+    return _Alignof(hdsa_context_t);
+}
+
+hdsa_context_t *hdsa_context_init(void *buffer,size_t buffer_size)
+{
+    if((buffer==NULL) || (buffer_size<sizeof(hdsa_context_t)))
+    {
+        return NULL;
+    }
+    if(((uintptr_t)buffer)%_Alignof(hdsa_context_t)!=0)
+    {
+        return NULL;
+    }
+    hdsa_context_t *ctx=(hdsa_context_t *)buffer;
+    memset(ctx,0,sizeof(*ctx));
+    return ctx;
+}
+
+void hdsa_context_deinit(hdsa_context_t *ctx)
+{
+    if(ctx!=NULL)
+    {
+        memset(ctx,0,sizeof(*ctx));
+    }
+}
+
+hdsa_context_t *hdsa_context_create(void)
+{
+    void *buffer=hmalloc(sizeof(hdsa_context_t));
+    if(buffer==NULL)
+    {
+        return NULL;
+    }
+    hdsa_context_t *ctx=hdsa_context_init(buffer,sizeof(hdsa_context_t));
+    if(ctx==NULL)
+    {
+        hfree(buffer);
+    }
+    return ctx;
+}
+
+void hdsa_context_destroy(hdsa_context_t *ctx)
+{
+    if(ctx!=NULL)
+    {
+        hdsa_context_deinit(ctx);
+        hfree(ctx);
+    }
+}

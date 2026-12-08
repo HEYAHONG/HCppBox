@@ -11,10 +11,55 @@
 
 static void htls_set_error(htls_context_t *context,htls_error_t error)
 {
-    if((context!=NULL) && (context->error==HTLS_ERROR_NONE))
+    if(context==NULL)
     {
-        context->error=error;
+        return;
     }
+    if(error!=HTLS_ERROR_NONE)
+    {
+        context->error_queue[context->error_queue_head]=(uint8_t)error;
+        context->error_queue_head=(uint8_t)((context->error_queue_head+1)%HTLS_ERROR_QUEUE_CAPACITY);
+        if(context->error_queue_count<HTLS_ERROR_QUEUE_CAPACITY)
+        {
+            context->error_queue_count++;
+        }
+    }
+    if(context->htls_tls_error==HTLS_ERROR_NONE)
+    {
+        context->htls_tls_error=error;
+    }
+}
+
+static void htls_keylog(htls_context_t *context,const char *label,const uint8_t *secret,size_t secret_length)
+{
+    if((context==NULL) || (context->htls_tls_config.keylog_callback==NULL) || (label==NULL) || (secret==NULL))
+    {
+        return;
+    }
+    static const char hex[]="0123456789abcdef";
+    char line[256];
+    size_t offset=0;
+    size_t label_length=strlen(label);
+    if((label_length+1+sizeof(context->client_random)*2+1+secret_length*2+1)>sizeof(line))
+    {
+        return;
+    }
+    memcpy(line+offset,label,label_length);
+    offset+=label_length;
+    line[offset++]=' ';
+    for(size_t i=0; i<sizeof(context->client_random); i++)
+    {
+        line[offset++]=hex[(context->client_random[i]>>4)&0x0f];
+        line[offset++]=hex[context->client_random[i]&0x0f];
+    }
+    line[offset++]=' ';
+    for(size_t i=0; i<secret_length; i++)
+    {
+        line[offset++]=hex[(secret[i]>>4)&0x0f];
+        line[offset++]=hex[secret[i]&0x0f];
+    }
+    line[offset]='\0';
+    context->htls_tls_config.keylog_callback(context->htls_tls_config.keylog_usr,line);
 }
 
 static int htls_protocol_fail(htls_context_t *context,htls_error_t error)
@@ -25,20 +70,20 @@ static int htls_protocol_fail(htls_context_t *context,htls_error_t error)
 
 static void htls_reader_init(htls_reader_t *reader,const uint8_t *data,size_t length)
 {
-    reader->data=data;
-    reader->length=length;
-    reader->offset=0;
-    reader->ok=true;
+    reader->htls_tls_data=data;
+    reader->htls_tls_length=length;
+    reader->htls_tls_offset=0;
+    reader->flags.ok=true;
 }
 
 static uint8_t htls_reader_u8(htls_reader_t *reader)
 {
-    if(!reader->ok || (reader->offset+1 > reader->length))
+    if(!reader->flags.ok || (reader->htls_tls_offset+1 > reader->htls_tls_length))
     {
-        reader->ok=false;
+        reader->flags.ok=false;
         return 0;
     }
-    return reader->data[reader->offset++];
+    return reader->htls_tls_data[reader->htls_tls_offset++];
 }
 
 static uint16_t htls_reader_u16(htls_reader_t *reader)
@@ -56,15 +101,22 @@ static uint32_t htls_reader_u24(htls_reader_t *reader)
     return value;
 }
 
+static uint32_t htls_reader_u32(htls_reader_t *reader)
+{
+    uint32_t value=htls_reader_u16(reader);
+    value=(value<<16)|htls_reader_u16(reader);
+    return value;
+}
+
 static const uint8_t *htls_reader_bytes(htls_reader_t *reader,size_t length)
 {
-    if(!reader->ok || (reader->offset+length > reader->length))
+    if(!reader->flags.ok || (reader->htls_tls_offset+length > reader->htls_tls_length))
     {
-        reader->ok=false;
+        reader->flags.ok=false;
         return NULL;
     }
-    const uint8_t *data=reader->data+reader->offset;
-    reader->offset+=length;
+    const uint8_t *data=reader->htls_tls_data+reader->htls_tls_offset;
+    reader->htls_tls_offset+=length;
     return data;
 }
 
@@ -75,20 +127,20 @@ static void htls_reader_skip(htls_reader_t *reader,size_t length)
 
 static void htls_writer_init(htls_writer_t *writer,uint8_t *data,size_t capacity)
 {
-    writer->data=data;
-    writer->capacity=capacity;
-    writer->length=0;
-    writer->ok=true;
+    writer->htls_tls_data=data;
+    writer->htls_tls_capacity=capacity;
+    writer->htls_tls_length=0;
+    writer->flags.ok=true;
 }
 
 static void htls_writer_u8(htls_writer_t *writer,uint8_t value)
 {
-    if(!writer->ok || (writer->length+1 > writer->capacity))
+    if(!writer->flags.ok || (writer->htls_tls_length+1 > writer->htls_tls_capacity))
     {
-        writer->ok=false;
+        writer->flags.ok=false;
         return;
     }
-    writer->data[writer->length++]=value;
+    writer->htls_tls_data[writer->htls_tls_length++]=value;
 }
 
 static void htls_writer_u16(htls_writer_t *writer,uint16_t value)
@@ -104,17 +156,25 @@ static void htls_writer_u24(htls_writer_t *writer,uint32_t value)
     htls_writer_u8(writer,(uint8_t)value);
 }
 
+static void htls_writer_u32(htls_writer_t *writer,uint32_t value)
+{
+    htls_writer_u8(writer,(uint8_t)(value>>24));
+    htls_writer_u8(writer,(uint8_t)(value>>16));
+    htls_writer_u8(writer,(uint8_t)(value>>8));
+    htls_writer_u8(writer,(uint8_t)value);
+}
+
 static void htls_writer_bytes(htls_writer_t *writer,const uint8_t *data,size_t length)
 {
-    if(!writer->ok || (writer->length+length > writer->capacity))
+    if(!writer->flags.ok || (writer->htls_tls_length+length > writer->htls_tls_capacity))
     {
-        writer->ok=false;
+        writer->flags.ok=false;
         return;
     }
     if(length > 0)
     {
-        memcpy(writer->data+writer->length,data,length);
-        writer->length+=length;
+        memcpy(writer->htls_tls_data+writer->htls_tls_length,data,length);
+        writer->htls_tls_length+=length;
     }
 }
 
@@ -153,23 +213,23 @@ static int64_t htls_time_now(void)
 static bool htls_random_init(htls_context_t *context)
 {
     uint8_t seed[32+12];
-    context->rng_ready=false;
+    context->flags.rng_ready=false;
     if(hgetrandom(seed,sizeof(seed),0)==(hgetrandom_ssize_t)sizeof(seed))
     {
-        context->rng_ready=hrng_chacha20_srand(&context->rng,seed,seed+32,0);
+        context->flags.rng_ready=hrng_chacha20_srand(&context->rng,seed,seed+32,0);
     }
-    if(!context->rng_ready)
+    if(!context->flags.rng_ready)
     {
         hrng_chacha20_rand(NULL,seed,sizeof(seed));
-        context->rng_ready=hrng_chacha20_srand(&context->rng,seed,seed+32,0);
+        context->flags.rng_ready=hrng_chacha20_srand(&context->rng,seed,seed+32,0);
     }
     htls_secure_zero(seed,sizeof(seed));
-    return context->rng_ready;
+    return context->flags.rng_ready;
 }
 
 static void htls_random(htls_context_t *context,uint8_t *buffer,size_t length)
 {
-    if((context!=NULL) && context->rng_ready)
+    if((context!=NULL) && context->flags.rng_ready)
     {
         hrng_chacha20_rand(&context->rng,buffer,length);
         return;

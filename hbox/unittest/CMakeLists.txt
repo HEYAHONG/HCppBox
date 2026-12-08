@@ -1,14 +1,24 @@
 cmake_minimum_required(VERSION 3.16)
 
+include(ProcessorCount)
+ProcessorCount(HBOX_UNITTEST_PROCESSORS)
+if(HBOX_UNITTEST_PROCESSORS EQUAL 0)
+    set(HBOX_UNITTEST_PROCESSORS 1)
+endif()
+
 # hbox 单元测试
 #
 # 目录结构按照 hbox 原组件目录结构组织,每个组件(子组件)一个 C/C++ 测试源文件。
 # 每个测试源文件均生成一个独立的测试可执行文件,并通过 add_test 注册一个测试。
 
 # 辅助源文件:由测试源文件引用,不单独作为测试可执行文件。
-set(HBOX_UNITTEST_SUPPORT_FILES
+set(HBOX_UNITTEST_COROUTINE_SUPPORT_FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/hruntime/hstacklesscoroutine/stacklesscoroutine_c.c
     ${CMAKE_CURRENT_SOURCE_DIR}/hruntime/hstacklesscoroutine/stacklesscoroutine_cpp.cpp
+)
+set(HBOX_UNITTEST_SUPPORT_FILES
+    ${HBOX_UNITTEST_COROUTINE_SUPPORT_FILES}
+    ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_test_wolfssl.c
 )
 
 # 收集所有测试源文件
@@ -24,6 +34,11 @@ endif()
 # htls互操作测试依赖OpenSSL与Threads
 find_package(OpenSSL QUIET)
 find_package(Threads QUIET)
+find_package(PkgConfig QUIET)
+
+# 第三方互操作后端可由构建选项强制关闭，用于验证“缺库仅跳过”路径。
+option(HBOX_HTLS_DISABLE_NGTCP2 "Disable libngtcp2 interop tests" OFF)
+option(HBOX_HTLS_DISABLE_WOLFSSL "Disable wolfSSL interop tests" OFF)
 if(NOT (OPENSSL_FOUND AND Threads_FOUND))
     message(STATUS "htls_test disabled: OpenSSL or Threads not found")
     list(REMOVE_ITEM HBOX_UNITTEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_test.cpp)
@@ -47,9 +62,39 @@ foreach(HBOX_UNITTEST_SOURCE ${HBOX_UNITTEST_SOURCES})
 
     # htls互操作测试链接OpenSSL
     if(HBOX_UNITTEST_TARGET STREQUAL "htls_test")
+        target_compile_definitions(${HBOX_UNITTEST_TARGET} PRIVATE HTLS_ENABLE_INTERNAL_TEST_API=1)
+        target_compile_definitions(HBox PRIVATE HTLS_ENABLE_INTERNAL_TEST_API=1)
         target_link_libraries(${HBOX_UNITTEST_TARGET} OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
         if(WIN32)
             target_link_libraries(${HBOX_UNITTEST_TARGET} ws2_32)
+        endif()
+
+        set(HBOX_HTLS_HAVE_NGTCP2 FALSE)
+        if(PkgConfig_FOUND AND NOT HBOX_HTLS_DISABLE_NGTCP2 AND NOT WIN32)
+            pkg_check_modules(NGTCP2 QUIET IMPORTED_TARGET libngtcp2)
+            pkg_check_modules(NGTCP2_CRYPTO_OSSL QUIET IMPORTED_TARGET libngtcp2_crypto_ossl)
+            if(NGTCP2_FOUND AND NGTCP2_CRYPTO_OSSL_FOUND)
+                set(HBOX_HTLS_HAVE_NGTCP2 TRUE)
+                target_compile_definitions(${HBOX_UNITTEST_TARGET} PRIVATE HTLS_HAVE_NGTCP2=1)
+                target_link_libraries(${HBOX_UNITTEST_TARGET} PkgConfig::NGTCP2 PkgConfig::NGTCP2_CRYPTO_OSSL)
+                message(STATUS "htls_test: libngtcp2 interop enabled (${NGTCP2_VERSION})")
+            else()
+                message(STATUS "htls_test: libngtcp2 not found; QUIC ngtcp2 interop tests will skip")
+            endif()
+        endif()
+
+        set(HBOX_HTLS_HAVE_WOLFSSL FALSE)
+        if(PkgConfig_FOUND AND NOT HBOX_HTLS_DISABLE_WOLFSSL AND NOT WIN32)
+            pkg_check_modules(WOLFSSL QUIET IMPORTED_TARGET wolfssl)
+            if(WOLFSSL_FOUND)
+                set(HBOX_HTLS_HAVE_WOLFSSL TRUE)
+                target_compile_definitions(${HBOX_UNITTEST_TARGET} PRIVATE HTLS_HAVE_WOLFSSL=1)
+                target_link_libraries(${HBOX_UNITTEST_TARGET} PkgConfig::WOLFSSL)
+                target_sources(${HBOX_UNITTEST_TARGET} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_test_wolfssl.c)
+                message(STATUS "htls_test: wolfSSL interop enabled (${WOLFSSL_VERSION})")
+            else()
+                message(STATUS "htls_test: wolfSSL not found; DTLS 1.3 wolfSSL interop tests will skip")
+            endif()
         endif()
     endif()
 
@@ -62,11 +107,15 @@ foreach(HBOX_UNITTEST_SOURCE ${HBOX_UNITTEST_SOURCES})
 
     # 无栈协程测试需要额外的辅助源文件
     if(HBOX_UNITTEST_TARGET STREQUAL "hstacklesscoroutine_test")
-        target_sources(${HBOX_UNITTEST_TARGET} PRIVATE ${HBOX_UNITTEST_SUPPORT_FILES})
+        target_sources(${HBOX_UNITTEST_TARGET} PRIVATE ${HBOX_UNITTEST_COROUTINE_SUPPORT_FILES})
     endif()
 
     # 每个组件单独注册一个测试
     add_test(NAME ${HBOX_UNITTEST_TARGET} COMMAND ${HBOX_UNITTEST_TARGET})
+    if(HBOX_UNITTEST_TARGET STREQUAL "htls_test")
+        # htls_test内部使用全部核心的线程池，避免与其它测试并发导致过载。
+        set_tests_properties(${HBOX_UNITTEST_TARGET} PROPERTIES PROCESSORS ${HBOX_UNITTEST_PROCESSORS} RUN_SERIAL TRUE TIMEOUT 900)
+    endif()
 
     list(APPEND HBOX_UNITTEST_TARGETS ${HBOX_UNITTEST_TARGET})
 endforeach()

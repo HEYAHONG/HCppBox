@@ -125,6 +125,25 @@ struct hrsa4096_keygen_context
     huint4128_t tmp[HRSA_KEYGEN_CONTEXT_TEMP_COUNT];
 };
 
+
+/** \brief 获取RSA CRT上下文所需缓冲区大小 */
+size_t hrsa_crt_context_size(void);
+
+/** \brief 获取RSA CRT上下文所需缓冲区对齐 */
+size_t hrsa_crt_context_alignment(void);
+
+/** \brief 在用户缓冲区中初始化RSA CRT上下文 */
+hrsa_crt_context_t *hrsa_crt_context_init(void *buffer,size_t buffer_size);
+
+/** \brief 反初始化RSA CRT上下文 */
+void hrsa_crt_context_deinit(hrsa_crt_context_t *ctx);
+
+/** \brief 创建RSA CRT上下文 */
+hrsa_crt_context_t *hrsa_crt_context_create(void);
+
+/** \brief 释放RSA CRT上下文 */
+void hrsa_crt_context_destroy(hrsa_crt_context_t *ctx);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

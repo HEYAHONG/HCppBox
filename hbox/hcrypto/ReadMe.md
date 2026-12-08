@@ -10,7 +10,7 @@
 
 本组件主要用于软件实现大数计算,与硬件架构无关，但效率一般不高。
 
-- [hbignum.h](hbignum.c)
+- [hbignum.h](hbignum.h)
 - [hbignum.c](hbignum.c)
 - [hbignum](hbignum)
 
@@ -58,15 +58,39 @@
 
 ### AES
 
-支持AES-CBC与AES-GCM。
+支持AES-CBC、AES-GCM与AES-CCM/CCM8。
 
 - [haes.h](haes.h)
 - [haes.c](haes.c)
+- [hccm.h](hccm.h)
+- [hccm.c](hccm.c)
+
+### DES / 3DES
+
+- [hdes.h](hdes.h)
+- [hdes.c](hdes.c)
+
+支持 DES、3DES-EDE3-CBC。
 
 ### SM4
 
 - [hsm4.h](hsm4.h)
 - [hsm4.c](hsm4.c)
+
+### ARIA
+
+- [haria.h](haria.h)
+- [haria.c](haria.c)
+
+### Camellia
+
+- [hcamellia.h](hcamellia.h)
+- [hcamellia.c](hcamellia.c)
+
+### RC2
+
+- [hrc2.h](hrc2.h)
+- [hrc2.c](hrc2.c)
 
 ## 流加密
 
@@ -99,7 +123,7 @@
 - [hmd5sha1.h](hmd5sha1.h)
 - [hmd5sha1.c](hmd5sha1.c)
 
-## SHA
+## SHA-1 / SHA-2 / SHA-3 / SHAKE
 
 - [hsha.h](hsha.h)
 - [hsha.c](hsha.c)
@@ -134,6 +158,23 @@
 
 - [hpoly1305.h](hpoly1305.h)
 - [hpoly1305.c](hpoly1305.c)
+
+# 密钥封装 / 后量子
+
+## HPKE
+
+支持 X25519 + HKDF-SHA256，AES-128/256-GCM 与 ChaCha20-Poly1305，base/psk/exporter 模式。
+
+- [hhpke.h](hhpke.h)
+- [hhpke.c](hhpke.c)
+
+## ML-KEM
+
+支持 ML-KEM-768（FIPS 203）。
+
+- [hmlkem.h](hmlkem.h)
+- [hmlkem.c](hmlkem.c)
+- [hmlkem](hmlkem)
 
 # 数字签名
 
@@ -172,6 +213,20 @@
 
 当前支持 X25519 ECDHE。
 
+## X448
+
+- [hx448.h](hx448.h)
+- [hx448.c](hx448.c)
+
+当前支持 X448 ECDHE。
+
+## PKCS#12 / 加密私钥
+
+- [hpkcs12.h](hpkcs12.h)
+- [hpkcs12.c](hpkcs12.c)
+
+支持 PKCS#8 EncryptedPrivateKeyInfo（PBES2 + PBKDF2 + AES-CBC）与 PKCS#12 PFX（keyBag、pkcs8ShroudedKeyBag、certBag）。
+
 ## DSA
 
 - [hdsa.h](hdsa.h)
@@ -182,7 +237,7 @@
 
 ## RSA
 
-**注意：本组件运算速度极其慢，仍然需要优化。**
+**说明：纯软件实现，性能有限。**
 
 - [hrsa.h](hrsa.h)
 - [hrsa.c](hrsa.c)

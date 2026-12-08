@@ -1,0 +1,193 @@
+/***************************************************************
+ * Name:      hx448.c
+ * Purpose:   实现hx448接口
+ * Author:    HYH (hyhsystem.cn)
+ * Created:   2026-12-05
+ * Copyright: HYH (hyhsystem.cn)
+ * License:   MIT
+ **************************************************************/
+#include "hx448.h"
+#include "hbignum/huint1024.h"
+#include "../hdefaults.h"
+
+static void hx448_load_p(huint1024_t *p)
+{
+    uint8_t bytes[HX448_BYTES];
+    memset(bytes,0xff,sizeof(bytes));
+    bytes[28]=0xfe;
+    memset(p,0,sizeof(*p));
+    huint1024_load(p,bytes,sizeof(bytes));
+}
+
+static void hx448_mod(huint1024_t *value,const huint1024_t *p)
+{
+    if(huint1024_compare(value,p)>=0)
+    {
+        huint1024_t tmp;
+        huint1024_sub(&tmp,value,p);
+        huint1024_copy(value,&tmp);
+    }
+}
+
+static void hx448_add(huint1024_t *dst,const huint1024_t *a,const huint1024_t *b,const huint1024_t *p)
+{
+    huint1024_add(dst,a,b);
+    hx448_mod(dst,p);
+}
+
+static void hx448_sub(huint1024_t *dst,const huint1024_t *a,const huint1024_t *b,const huint1024_t *p)
+{
+    huint1024_t value;
+    huint1024_t diff;
+    huint1024_add(&value,a,p);
+    huint1024_sub(&diff,&value,b);
+    hx448_mod(&diff,p);
+    huint1024_copy(dst,&diff);
+}
+
+static void hx448_mul(huint1024_t *dst,const huint1024_t *a,const huint1024_t *b,const huint1024_t *p)
+{
+    huint1024_t product;
+    huint1024_t quotient;
+    huint1024_t remainder;
+    huint1024_mul_with_stack(&product,a,b);
+    huint1024_div_with_stack(&remainder,&quotient,&product,p);
+    huint1024_copy(dst,&remainder);
+}
+
+static void hx448_cswap(huint1024_t *a,huint1024_t *b,uint32_t swap)
+{
+    uint32_t mask=(uint32_t)(-(swap&1));
+    for(size_t i=0; i<sizeof(a->val)/sizeof(a->val[0]); i++)
+    {
+        uint32_t value=(a->val[i]^b->val[i])&mask;
+        a->val[i]^=value;
+        b->val[i]^=value;
+    }
+}
+
+void hx448_scalarmult(uint8_t output[HX448_BYTES],const uint8_t scalar[HX448_BYTES],const uint8_t point[HX448_BYTES])
+{
+    uint8_t k[HX448_BYTES];
+    uint8_t u[HX448_BYTES];
+    memcpy(k,scalar,sizeof(k));
+    memcpy(u,point,sizeof(u));
+    k[0]&=252;
+    k[55]|=128;
+
+    huint1024_t p;
+    huint1024_t x1;
+    huint1024_t x2;
+    huint1024_t z2;
+    huint1024_t x3;
+    huint1024_t z3;
+    huint1024_t a;
+    huint1024_t aa;
+    huint1024_t b;
+    huint1024_t bb;
+    huint1024_t e;
+    huint1024_t c;
+    huint1024_t d;
+    huint1024_t da;
+    huint1024_t cb;
+    huint1024_t t0;
+    huint1024_t t1;
+    huint1024_t a24;
+    hx448_load_p(&p);
+    memset(&x1,0,sizeof(x1));
+    huint1024_load(&x1,u,sizeof(u));
+    huint1024_t quotient;
+    huint1024_t remainder;
+    if(huint1024_compare(&x1,&p)>=0)
+    {
+        huint1024_div_with_stack(&remainder,&quotient,&x1,&p);
+        huint1024_copy(&x1,&remainder);
+    }
+    huint1024_load_uint32(&x2,1);
+    huint1024_load_uint32(&z2,0);
+    huint1024_copy(&x3,&x1);
+    huint1024_load_uint32(&z3,1);
+    huint1024_load_uint32(&a24,39081);
+
+    uint32_t swap=0;
+    for(int position=HX448_BYTES*8-1; position>=0; position--)
+    {
+        uint32_t bit=(k[position>>3]>>(position&7))&1;
+        swap^=bit;
+        hx448_cswap(&x2,&x3,swap);
+        hx448_cswap(&z2,&z3,swap);
+        swap=bit;
+
+        hx448_add(&a,&x2,&z2,&p);
+        hx448_mul(&aa,&a,&a,&p);
+        hx448_sub(&b,&x2,&z2,&p);
+        hx448_mul(&bb,&b,&b,&p);
+        hx448_sub(&e,&aa,&bb,&p);
+        hx448_add(&c,&x3,&z3,&p);
+        hx448_sub(&d,&x3,&z3,&p);
+        hx448_mul(&da,&d,&a,&p);
+        hx448_mul(&cb,&c,&b,&p);
+        hx448_add(&t0,&da,&cb,&p);
+        hx448_mul(&x3,&t0,&t0,&p);
+        hx448_sub(&t0,&da,&cb,&p);
+        hx448_mul(&t1,&t0,&t0,&p);
+        hx448_mul(&z3,&x1,&t1,&p);
+        hx448_mul(&x2,&aa,&bb,&p);
+        hx448_mul(&t0,&a24,&e,&p);
+        hx448_add(&t0,&aa,&t0,&p);
+        hx448_mul(&z2,&e,&t0,&p);
+    }
+    hx448_cswap(&x2,&x3,swap);
+    hx448_cswap(&z2,&z3,swap);
+
+    uint8_t exponent_bytes[HX448_BYTES];
+    memset(exponent_bytes,0xff,sizeof(exponent_bytes));
+    exponent_bytes[0]=0xfd;
+    exponent_bytes[28]=0xfe;
+    huint1024_t exponent;
+    memset(&exponent,0,sizeof(exponent));
+    huint1024_load(&exponent,exponent_bytes,sizeof(exponent_bytes));
+    huint1024_t inv;
+    huint1024_power_mod_with_stack(&inv,&z2,&exponent,&p);
+    huint1024_mul_with_stack(&t0,&x2,&inv);
+    huint1024_div_with_stack(&t1,&quotient,&t0,&p);
+    huint1024_store(&t1,output,HX448_BYTES);
+
+    memset(k,0,sizeof(k));
+    memset(u,0,sizeof(u));
+    memset(&p,0,sizeof(p));
+    memset(&x1,0,sizeof(x1));
+    memset(&x2,0,sizeof(x2));
+    memset(&z2,0,sizeof(z2));
+    memset(&x3,0,sizeof(x3));
+    memset(&z3,0,sizeof(z3));
+    memset(&a,0,sizeof(a));
+    memset(&aa,0,sizeof(aa));
+    memset(&b,0,sizeof(b));
+    memset(&bb,0,sizeof(bb));
+    memset(&e,0,sizeof(e));
+    memset(&c,0,sizeof(c));
+    memset(&d,0,sizeof(d));
+    memset(&da,0,sizeof(da));
+    memset(&cb,0,sizeof(cb));
+    memset(&t0,0,sizeof(t0));
+    memset(&t1,0,sizeof(t1));
+    memset(&a24,0,sizeof(a24));
+    memset(&inv,0,sizeof(inv));
+    memset(&exponent,0,sizeof(exponent));
+}
+
+bool hx448_keygen(uint8_t public_key[HX448_BYTES],uint8_t private_key[HX448_BYTES])
+{
+    if((public_key==NULL) || (private_key==NULL))
+    {
+        return false;
+    }
+    if(hgetrandom(private_key,HX448_BYTES,0)!=(hgetrandom_ssize_t)HX448_BYTES)
+    {
+        return false;
+    }
+    uint8_t base_point[HX448_BYTES]= {5};
+    hx448_scalarmult(public_key,private_key,base_point);
+    return true;
+}

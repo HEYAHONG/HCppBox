@@ -305,12 +305,11 @@ static bool hpss_rsa_private(hpss_context_t *ctx,size_t bits,const hpss_key_t *k
                  && (key->dq_length>0) && (key->qinv_length>0);
     if(use_crt)
     {
-        hrsa_crt_context_t *crt_ctx=(hrsa_crt_context_t *)hmalloc(sizeof(hrsa_crt_context_t));
+        hrsa_crt_context_t *crt_ctx=hrsa_crt_context_create();
         if(crt_ctx==NULL)
         {
             return false;
         }
-        memset(crt_ctx,0,sizeof(*crt_ctx));
         bool ok=false;
         switch(bits)
         {
@@ -365,8 +364,7 @@ static bool hpss_rsa_private(hpss_context_t *ctx,size_t bits,const hpss_key_t *k
         default:
             break;
         }
-        memset(crt_ctx,0,sizeof(*crt_ctx));
-        hfree(crt_ctx);
+        hrsa_crt_context_destroy(crt_ctx);
         return ok;
     }
     switch(bits)
@@ -531,4 +529,61 @@ bool hpss_verify(hpss_context_t *ctx,hpss_hash_algorithm_t hash,const uint8_t *m
 bool hpss_verify_ex(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_key_t *key,const uint8_t *signature,size_t signature_length)
 {
     return hpss_verify_core(ctx,hash,mgf1_hash,message,message_length,key,signature,signature_length);
+}
+
+size_t hpss_context_size(void)
+{
+    return sizeof(hpss_context_t);
+}
+
+size_t hpss_context_alignment(void)
+{
+    return _Alignof(hpss_context_t);
+}
+
+hpss_context_t *hpss_context_init(void *buffer,size_t buffer_size)
+{
+    if((buffer==NULL) || (buffer_size<sizeof(hpss_context_t)))
+    {
+        return NULL;
+    }
+    if(((uintptr_t)buffer)%_Alignof(hpss_context_t)!=0)
+    {
+        return NULL;
+    }
+    hpss_context_t *ctx=(hpss_context_t *)buffer;
+    memset(ctx,0,sizeof(*ctx));
+    return ctx;
+}
+
+void hpss_context_deinit(hpss_context_t *ctx)
+{
+    if(ctx!=NULL)
+    {
+        memset(ctx,0,sizeof(*ctx));
+    }
+}
+
+hpss_context_t *hpss_context_create(void)
+{
+    void *buffer=hmalloc(sizeof(hpss_context_t));
+    if(buffer==NULL)
+    {
+        return NULL;
+    }
+    hpss_context_t *ctx=hpss_context_init(buffer,sizeof(hpss_context_t));
+    if(ctx==NULL)
+    {
+        hfree(buffer);
+    }
+    return ctx;
+}
+
+void hpss_context_destroy(hpss_context_t *ctx)
+{
+    if(ctx!=NULL)
+    {
+        hpss_context_deinit(ctx);
+        hfree(ctx);
+    }
 }

@@ -449,3 +449,59 @@ HRSA_KEYGEN_IMPLEMENT(4096,4128)
 
 #undef HRSA_KEYGEN_IMPLEMENT
 
+size_t hrsa_crt_context_size(void)
+{
+    return sizeof(hrsa_crt_context_t);
+}
+
+size_t hrsa_crt_context_alignment(void)
+{
+    return _Alignof(hrsa_crt_context_t);
+}
+
+hrsa_crt_context_t *hrsa_crt_context_init(void *buffer,size_t buffer_size)
+{
+    if((buffer==NULL) || (buffer_size<sizeof(hrsa_crt_context_t)))
+    {
+        return NULL;
+    }
+    if(((uintptr_t)buffer)%_Alignof(hrsa_crt_context_t)!=0)
+    {
+        return NULL;
+    }
+    hrsa_crt_context_t *ctx=(hrsa_crt_context_t *)buffer;
+    memset(ctx,0,sizeof(*ctx));
+    return ctx;
+}
+
+void hrsa_crt_context_deinit(hrsa_crt_context_t *ctx)
+{
+    if(ctx!=NULL)
+    {
+        memset(ctx,0,sizeof(*ctx));
+    }
+}
+
+hrsa_crt_context_t *hrsa_crt_context_create(void)
+{
+    void *buffer=hmalloc(sizeof(hrsa_crt_context_t));
+    if(buffer==NULL)
+    {
+        return NULL;
+    }
+    hrsa_crt_context_t *ctx=hrsa_crt_context_init(buffer,sizeof(hrsa_crt_context_t));
+    if(ctx==NULL)
+    {
+        hfree(buffer);
+    }
+    return ctx;
+}
+
+void hrsa_crt_context_destroy(hrsa_crt_context_t *ctx)
+{
+    if(ctx!=NULL)
+    {
+        hrsa_crt_context_deinit(ctx);
+        hfree(ctx);
+    }
+}

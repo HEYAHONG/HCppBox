@@ -1,0 +1,834 @@
+/***************************************************************
+ * Name:      htls_tls_config.h
+ * Purpose:   声明htls配置
+ * Author:    HYH (hyhsystem.cn)
+ * Created:   2026-12-04
+ * Copyright: HYH (hyhsystem.cn)
+ * License:   MIT
+ **************************************************************/
+#ifndef __HTLS_TLS_CONFIG_H__
+#define __HTLS_TLS_CONFIG_H__
+#include "htls_types.h"
+#include "htls_ech.h"
+#include "htls_net.h"
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
+
+typedef struct htls_session_cache htls_session_cache_t;
+typedef struct htls_certificate_store htls_certificate_store_t;
+
+/** \brief 外部PSK条目（多identity） */
+typedef struct
+{
+    union
+    {
+        const uint8_t *htls_tls_identity;
+        const uint8_t *identity;
+    };
+    size_t identity_length;
+    const uint8_t *psk;
+    size_t psk_length;
+}   htls_psk_entry_t;
+
+/** \brief 自定义扩展出现位置 */
+#define HTLS_CUSTOM_EXTENSION_CLIENT_HELLO          (1u<<0)
+#define HTLS_CUSTOM_EXTENSION_SERVER_HELLO          (1u<<1)
+#define HTLS_CUSTOM_EXTENSION_ENCRYPTED_EXTENSIONS  (1u<<2)
+#define HTLS_CUSTOM_EXTENSION_CERTIFICATE           (1u<<3)
+
+/** \brief 自定义扩展发送回调
+ *
+ * 将扩展负载写入buffer，容量capacity，长度写入length。
+ * 返回false表示放弃握手；length>capacity或>0xFFFF视为失败。
+ */
+typedef bool (*htls_custom_extension_build_callback_t)(void *usr,uint32_t context,uint8_t *buffer,size_t capacity,size_t *length);
+
+/** \brief 自定义扩展解析回调
+ *
+ * data/length为收到的扩展负载。返回false表示握手失败。
+ */
+typedef bool (*htls_custom_extension_parse_callback_t)(void *usr,uint32_t context,const uint8_t *data,size_t length);
+
+typedef struct
+{
+    uint16_t type;                                  /**< 扩展类型，禁止使用已注册标准类型 */
+    uint32_t contexts;                              /**< HTLS_CUSTOM_EXTENSION_* 按位或 */
+    htls_custom_extension_build_callback_t build;   /**< 发送回调，可为NULL */
+    htls_custom_extension_parse_callback_t parse;   /**< 解析回调，可为NULL */
+    void *usr;                                      /**< 回调用户参数 */
+}   htls_custom_extension_t;
+
+typedef struct
+{
+    const htls_custom_extension_t *extensions;
+    size_t count;
+}   htls_custom_extension_set_t;
+
+/** \brief 配置profile */
+typedef enum
+{
+    HTLS_TLS_PROFILE_DEFAULT = 0,       /**< 默认：保持原行为 */
+    HTLS_TLS_PROFILE_MIN     = 1,       /**< 最小上下文：TLS1.0~1.2，小缓冲 */
+    HTLS_TLS_PROFILE_FULL    = 2        /**< 全功能：TLS1.3、会话票据、PHA、最大缓冲 */
+}   htls_tls_profile_t;
+
+/** \brief profile应用结果 */
+typedef enum
+{
+    HTLS_PROFILE_STATUS_OK = 0,             /**< 组合有效 */
+    HTLS_PROFILE_STATUS_FALLBACK = 1,       /**< 存在冲突，已保守回退 */
+    HTLS_PROFILE_STATUS_INVALID = 2         /**< 非法组合/参数 */
+}   htls_profile_status_t;
+
+typedef enum
+{
+    HTLS_VERIFY_DEFAULT = 0,            /**< 默认：验证对端证书；无信任锚时失败。显式NONE才跳过 */
+    HTLS_VERIFY_NONE    = 1,            /**< 不验证对端证书 */
+    HTLS_VERIFY_PEER    = 2             /**< 必须验证对端证书 */
+}   htls_verify_mode_t;
+
+typedef struct
+{
+    struct
+    {
+        unsigned require_hostname:1;
+        unsigned request_client_certificate:1;
+        unsigned require_client_certificate:1;
+        unsigned require_client_ca_match:1;
+        unsigned request_ocsp_stapling:1;
+        unsigned verify_ocsp_stapling:1;
+        unsigned revocation_soft_fail:1;
+        unsigned send_fallback_scsv:1;
+        unsigned request_session_ticket:1;
+        unsigned omit_signature_algorithms:1;   /**< ClientHello省略扩展；CertificateRequest发送空列表(按SHA1回退) */
+        unsigned post_handshake_auth:1;
+        unsigned early_data:1;
+        unsigned raw_public_key:1;              /**< TLS1.3启用Raw Public Key（RFC7250） */
+        unsigned request_sct:1;                 /**< ClientHello请求SCT扩展（RFC6962） */
+        unsigned prefer_sha3_signatures:1;      /**< 客户端证书签名优先SHA3 */
+        unsigned hybrid_kem:1;                  /**< TLS1.3启用X25519MLKEM768(0x11EC)，默认关闭 */
+        unsigned no_renegotiation:1;            /**< TLS1.2禁止重协商（RFC5746） */
+        unsigned early_data_replay_cache:1;     /**< 启用内置0-RTT重放缓存（服务端） */
+        unsigned ech_enabled:1;                 /**< 启用ECH（客户端offer/服务端配置） */
+        unsigned ech_fallback:1;                /**< 客户端ECH被拒时接受outer握手（默认abort） */
+    } flags;
+
+    union
+    {
+        htls_role_t htls_tls_role;          /**< 客户端或服务器端 */
+        htls_role_t role;                   /**< 兼容旧名称 */
+    };
+
+    union
+    {
+        const uint8_t *htls_tls_certificate;
+        const uint8_t *certificate;             /**< 本端叶证书DER，服务器端必须提供 */
+    };
+    size_t certificate_length;
+
+    const htls_certificate_t *certificate_chain; /**< 本端证书链，第一张为叶证书 */
+    size_t certificate_chain_count;
+
+    const uint8_t *rsa_n;                   /**< 服务器RSA私钥模数 */
+    size_t rsa_n_length;
+    const uint8_t *rsa_e;                   /**< 服务器RSA公钥指数 */
+    size_t rsa_e_length;
+    const uint8_t *rsa_d;                   /**< 服务器RSA私钥指数 */
+    size_t rsa_d_length;
+    const uint8_t *rsa_p;                   /**< RSA CRT p */
+    size_t rsa_p_length;
+    const uint8_t *rsa_q;                   /**< RSA CRT q */
+    size_t rsa_q_length;
+    const uint8_t *rsa_dp;                  /**< RSA CRT dp */
+    size_t rsa_dp_length;
+    const uint8_t *rsa_dq;                  /**< RSA CRT dq */
+    size_t rsa_dq_length;
+    const uint8_t *rsa_qinv;                /**< RSA CRT qinv */
+    size_t rsa_qinv_length;
+
+    htls_ec_curve_t ec_curve;               /**< 服务器EC曲线 */
+    const uint8_t *ec_private_key;          /**< 服务器EC私钥 */
+    size_t ec_private_key_length;
+
+    htls_eddsa_algorithm_t eddsa_algorithm; /**< 服务器EdDSA算法 */
+    const uint8_t *eddsa_private_key;       /**< 服务器EdDSA私钥种子 */
+    size_t eddsa_private_key_length;
+    const uint8_t *dsa_p;                   /**< DSA p */
+    size_t dsa_p_length;
+    const uint8_t *dsa_q;                   /**< DSA q */
+    size_t dsa_q_length;
+    const uint8_t *dsa_g;                   /**< DSA g */
+    size_t dsa_g_length;
+    const uint8_t *dsa_x;                   /**< DSA 私钥x */
+    size_t dsa_x_length;
+    const uint8_t *sm2_private_key;         /**< SM2私钥(32字节) */
+    size_t sm2_private_key_length;
+
+    htls_rsa_signature_t rsa_signature;     /**< RSA证书签名方式 */
+    htls_etm_mode_t encrypt_then_mac;       /**< Encrypt-then-MAC策略 */
+    uint32_t max_early_data_size;           /**< 服务端允许的最大0-RTT字节数，0为禁用 */
+
+    const uint8_t *psk;                     /**< 外部PSK */
+    size_t psk_length;
+    const uint8_t *psk_identity;            /**< 外部PSK身份 */
+    size_t psk_identity_length;
+    const htls_psk_entry_t *psk_entries;    /**< 外部PSK多identity列表 */
+    size_t psk_entry_count;
+    uint8_t psk_key_exchange_modes;         /**< TLS1.3外部PSK模式，0为默认psk_dhe_ke优先并允许psk_ke */
+
+    const uint8_t *trust_anchor;            /**< 客户端信任锚证书DER */
+    size_t trust_anchor_length;
+    const htls_certificate_t *trust_anchors; /**< 客户端多信任锚列表 */
+    size_t trust_anchor_count;
+    const char *server_name;                /**< 客户端校验的主机名 */
+    htls_verify_mode_t verify_mode;         /**< 证书验证模式 */
+    const htls_certificate_t *client_trust_anchors; /**< 客户端证书信任锚 */
+    size_t client_trust_anchor_count;
+
+    htls_verify_callback_t verify_callback; /**< 应用层附加证书校验回调 */
+    void *verify_usr;
+    const uint8_t *ocsp_response;           /**< 服务器OCSP响应 */
+    size_t ocsp_response_length;
+    const uint8_t *ocsp_nonce;              /**< OCSP请求nonce，可为空 */
+    size_t ocsp_nonce_length;
+    const uint8_t *signed_certificate_timestamp; /**< 服务器SCT扩展数据 */
+    size_t signed_certificate_timestamp_length;
+    htls_ocsp_response_callback_t ocsp_response_callback; /**< 客户端OCSP响应回调 */
+    void *ocsp_response_usr;
+    htls_revocation_mode_t revocation_mode; /**< 吊销检查模式 */
+    union
+    {
+        const htls_certificate_t *htls_tls_crls;
+        const htls_certificate_t *crls;         /**< CRL列表 */
+    };
+    size_t crl_count;
+    const htls_certificate_t *ocsp_responses; /**< OCSP响应列表 */
+    size_t ocsp_response_count;
+    uint32_t revocation_max_age;            /**< 吊销检查最大有效期秒，0为默认86400 */
+    uint32_t session_ticket_lifetime;       /**< TLS1.3会话票据生命周期秒，0为默认86400 */
+    uint32_t ticket_age_tolerance_ms;       /**< TLS1.3 ticket age允许偏差毫秒，0为默认10000 */
+    htls_revocation_fetch_callback_t revocation_fetch_callback; /**< CRL/OCSP获取回调 */
+    void *revocation_fetch_usr;
+
+    const char * const *alpn_protocols;     /**< ALPN协议列表 */
+    size_t alpn_protocol_count;
+
+    htls_sni_callback_t sni_callback;       /**< 服务器SNI回调 */
+    void *sni_usr;
+
+    htls_session_cache_t *session_cache;    /**< 会话缓存，可为空 */
+    union
+    {
+        const uint8_t *quic_transport_parameters;/**< QUIC transport parameters原始编码 */
+        const void *ech_config;             /**< ECH配置（TLS；与QUIC transport parameters互斥） */
+    };
+    size_t quic_transport_parameters_length;
+    htls_early_data_replay_check_t early_data_replay_check; /**< 0-RTT重放检查回调，为空则服务器不启用0-RTT */
+    void *early_data_replay_usr;            /**< 0-RTT重放检查回调用户参数 */
+    const uint16_t *signature_algorithms;     /**< 自定义signature_algorithms，可为空 */
+    size_t signature_algorithm_count;         /**< 自定义signature_algorithms列表长度 */
+    const uint16_t *certificate_signature_algorithms; /**< signature_algorithms_cert，可为空 */
+    size_t certificate_signature_algorithm_count;     /**< signature_algorithms_cert列表长度 */
+    size_t max_certificate_chain;                     /**< 最大证书链长度，0表示默认 */
+    uint16_t max_record_size;               /**< 最大记录明文大小，0为默认 */
+    uint16_t max_handshake_size;            /**< 最大握手消息大小，0为默认 */
+    uint16_t max_transcript_size;           /**< 原始握手消息缓冲大小，0为默认 */
+    const uint8_t *session_ticket_key;      /**< 服务器会话票据密钥 */
+    size_t session_ticket_key_length;
+    const uint8_t *session_ticket_keys;     /**< 多代会话票据密钥列表 */
+    size_t session_ticket_key_count;        /**< 多代会话票据密钥数量 */
+
+    const htls_certificate_store_t *certificate_store; /**< 服务器证书存储，可为空 */
+    const htls_custom_extension_set_t *custom_extensions; /**< 自定义扩展集合，可为空 */
+
+    const uint16_t *cipher_suites;          /**< 允许的加密套件，为空使用默认列表 */
+    size_t cipher_suite_count;
+    uint16_t single_cipher_suite;           /**< 单个加密套件，0表示未设置 */
+
+    uint16_t min_version;                   /**< 最低协议版本，0表示默认 */
+    uint16_t max_version;                   /**< 最高协议版本，0表示默认 */
+
+    union
+    {
+        htls_net_t htls_tls_net;            /**< 网络抽象 */
+        htls_net_t net;                     /**< 兼容旧名称 */
+    };
+
+    htls_keylog_callback_t keylog_callback; /**< NSS keylog回调，可为空 */
+    void *keylog_usr;
+    htls_msg_callback_t msg_callback;       /**< 握手/记录消息回调，可为空 */
+    void *msg_usr;                           /**< 回调用户参数 */
+}   htls_tls_config_t;
+
+/** \brief 初始化配置
+ */
+void htls_tls_config_init(htls_tls_config_t *config,htls_role_t role,htls_tls_profile_t profile);
+
+/** \brief 仅应用TLS profile相关字段（不清空网络/证书等指针）
+ *
+ * 供DTLS/QUIC profile初始化复用。
+ */
+void htls_tls_config_apply_profile(htls_tls_config_t *config,htls_role_t role,htls_tls_profile_t profile);
+
+/** \brief 设置网络回调（流式） */
+void htls_tls_config_set_io(htls_tls_config_t *config,htls_net_read_callback_t read_callback,htls_net_write_callback_t write_callback,void *io_usr);
+
+/** \brief 设置网络对象
+ *
+ * 复制net到配置中；net为NULL时恢复默认流式空网络。
+ */
+void htls_tls_config_set_net(htls_tls_config_t *config,const htls_net_t *net);
+
+/** \brief 设置本端证书与证书链
+ */
+void htls_tls_config_set_certificate(htls_tls_config_t *config,const uint8_t *certificate,size_t certificate_length,const htls_certificate_t *certificate_chain,size_t certificate_chain_count);
+
+/** \brief 设置RSA私钥
+ */
+void htls_tls_config_set_rsa_private_key(htls_tls_config_t *config,const uint8_t *rsa_n,size_t rsa_n_length,const uint8_t *rsa_e,size_t rsa_e_length,const uint8_t *rsa_d,size_t rsa_d_length);
+
+/** \brief 设置RSA CRT参数
+ */
+void htls_tls_config_set_rsa_crt(htls_tls_config_t *config,const uint8_t *rsa_p,size_t rsa_p_length,const uint8_t *rsa_q,size_t rsa_q_length,const uint8_t *rsa_dp,size_t rsa_dp_length,const uint8_t *rsa_dq,size_t rsa_dq_length,const uint8_t *rsa_qinv,size_t rsa_qinv_length);
+
+/** \brief 设置EC私钥
+ */
+void htls_tls_config_set_ec_private_key(htls_tls_config_t *config,htls_ec_curve_t ec_curve,const uint8_t *ec_private_key,size_t ec_private_key_length);
+
+/** \brief 设置EdDSA私钥
+ *
+ * \param algorithm Ed25519或Ed448
+ * \param eddsa_private_key 私钥种子（Ed25519为32字节，Ed448为57字节）
+ */
+void htls_tls_config_set_eddsa_private_key(htls_tls_config_t *config,htls_eddsa_algorithm_t algorithm,const uint8_t *eddsa_private_key,size_t eddsa_private_key_length);
+
+/** \brief 设置DSA私钥(p,q,g,x) */
+void htls_tls_config_set_dsa_private_key(htls_tls_config_t *config,const uint8_t *p,size_t p_length,const uint8_t *q,size_t q_length,const uint8_t *g,size_t g_length,const uint8_t *x,size_t x_length);
+
+/** \brief 设置SM2私钥 */
+void htls_tls_config_set_sm2_private_key(htls_tls_config_t *config,const uint8_t *private_key,size_t private_key_length);
+
+/** \brief 设置RSA证书签名方式
+ */
+void htls_tls_config_set_rsa_signature(htls_tls_config_t *config,htls_rsa_signature_t rsa_signature);
+
+/** \brief 设置Encrypt-then-MAC策略
+ */
+void htls_tls_config_set_encrypt_then_mac(htls_tls_config_t *config,htls_etm_mode_t encrypt_then_mac);
+
+/** \brief 设置证书验证参数
+ */
+void htls_tls_config_set_verify(htls_tls_config_t *config,htls_verify_mode_t verify_mode,const uint8_t *trust_anchor,size_t trust_anchor_length,const char *server_name,bool require_hostname);
+
+/** \brief 设置客户端证书认证参数
+ */
+void htls_tls_config_set_client_auth(htls_tls_config_t *config,bool request_client_certificate,bool require_client_certificate,const htls_certificate_t *client_trust_anchors,size_t client_trust_anchor_count);
+
+/** \brief 设置协议版本与加密套件
+ */
+void htls_tls_config_set_protocol(htls_tls_config_t *config,uint16_t min_version,uint16_t max_version,const uint16_t *cipher_suites,size_t cipher_suite_count);
+
+/** \brief 设置ALPN协议列表
+ */
+void htls_tls_config_set_alpn(htls_tls_config_t *config,const char * const *alpn_protocols,size_t alpn_protocol_count);
+
+/** \brief 设置SNI回调
+ */
+void htls_tls_config_set_sni_callback(htls_tls_config_t *config,htls_sni_callback_t sni_callback,void *sni_usr);
+
+/** \brief 设置证书验证回调
+ */
+void htls_tls_config_set_verify_callback(htls_tls_config_t *config,htls_verify_callback_t verify_callback,void *verify_usr);
+
+/** \brief 设置OCSP stapling参数
+ */
+void htls_tls_config_set_ocsp(htls_tls_config_t *config,bool request_ocsp_stapling,const uint8_t *ocsp_response,size_t ocsp_response_length,htls_ocsp_response_callback_t ocsp_response_callback,void *ocsp_response_usr);
+
+/** \brief 设置OCSP请求nonce */
+void htls_tls_config_set_ocsp_nonce(htls_tls_config_t *config,const uint8_t *nonce,size_t nonce_length);
+
+/** \brief 设置服务器SCT扩展数据 */
+void htls_tls_config_set_signed_certificate_timestamp(htls_tls_config_t *config,const uint8_t *sct,size_t sct_length);
+
+/** \brief 设置OCSP stapling验签
+ */
+void htls_tls_config_set_verify_ocsp_stapling(htls_tls_config_t *config,bool verify_ocsp_stapling);
+
+/** \brief 设置吊销检查参数
+ */
+void htls_tls_config_set_revocation(htls_tls_config_t *config,htls_revocation_mode_t revocation_mode,bool revocation_soft_fail,const htls_certificate_t *crls,size_t crl_count,const htls_certificate_t *ocsp_responses,size_t ocsp_response_count);
+
+/** \brief 设置吊销检查最大有效期
+ */
+void htls_tls_config_set_revocation_max_age(htls_tls_config_t *config,uint32_t revocation_max_age);
+
+/** \brief 设置CRL/OCSP获取回调
+ *
+ * 回调返回的data由回调使用hmalloc分配，htls使用hfree释放。
+ */
+void htls_tls_config_set_revocation_fetch(htls_tls_config_t *config,htls_revocation_fetch_callback_t revocation_fetch_callback,void *usr);
+
+/** \brief 设置会话缓存
+ */
+void htls_tls_config_set_session_cache(htls_tls_config_t *config,htls_session_cache_t *session_cache);
+
+/** \brief 设置QUIC transport parameters编码 */
+void htls_tls_config_set_quic_transport_parameters(htls_tls_config_t *config,const uint8_t *parameters,size_t length);
+/** \brief 设置0-RTT重放检查回调
+ *
+ * 服务器只有设置该回调后才会协商TLS1.3 0-RTT。回调返回true表示票据未重放，
+ * 返回false表示拒绝早期数据但继续完整握手。
+ */
+void htls_tls_config_set_early_data_replay_check(htls_tls_config_t *config,htls_early_data_replay_check_t callback,void *usr);
+
+/** \brief 启用/禁用内置0-RTT重放缓存（服务端）
+ *
+ * 未设置外部回调时，启用后使用进程级共享的内存缓存；外部回调存在时回调优先。
+ * 缓存按需分配，默认关闭（保持未启用0-RTT时无缓存的既有行为）。
+ * 缓存为进程级共享：窗口取最近一次启用setter的值；容量在首次创建缓存时确定。
+ * 同一进程内多连接共享，多实例/持久化由应用负责；缓存不加锁，调用方需串行化。
+ * \param window_ms 重放时间窗毫秒，0使用默认600000
+ * \param capacity 缓存条目上限，0使用默认256（最大4096）
+ */
+void htls_tls_config_set_early_data_replay_cache(htls_tls_config_t *config,bool enable,uint32_t window_ms,uint32_t capacity);
+
+/** \brief 客户端启用ECH并设置ECHConfigList（需保持结构体生命周期覆盖连接） */
+void htls_tls_config_set_ech_client(htls_tls_config_t *config,const htls_ech_client_config_t *ech_config);
+
+/** \brief 服务端启用ECH并设置ECH配置/私钥集合（需保持结构体生命周期覆盖连接） */
+void htls_tls_config_set_ech_server(htls_tls_config_t *config,const htls_ech_server_config_t *ech_config);
+
+/** \brief 设置客户端ECH被拒策略：false=abort(默认)，true=fallback接受outer握手 */
+void htls_tls_config_set_ech_fallback(htls_tls_config_t *config,bool fallback);
+
+/** \brief 设置服务端允许的最大0-RTT早期数据字节数
+ *
+ * 0表示禁用。仅在同时设置0-RTT重放检查回调时才会在NST中通告。
+ */
+void htls_tls_config_set_max_early_data_size(htls_tls_config_t *config,uint32_t max_early_data_size);
+
+/** \brief 设置TLS1.3会话票据生命周期（秒） */
+void htls_tls_config_set_session_ticket_lifetime(htls_tls_config_t *config,uint32_t lifetime_seconds);
+
+/** \brief 设置TLS1.3 ticket age允许偏差（毫秒） */
+void htls_tls_config_set_ticket_age_tolerance(htls_tls_config_t *config,uint32_t tolerance_ms);
+
+/** \brief 设置signature_algorithms列表 */
+void htls_tls_config_set_signature_algorithms(htls_tls_config_t *config,const uint16_t *algorithms,size_t count);
+
+/** \brief 设置signature_algorithms_cert列表
+ *
+ * \param config htls_tls_config_t* 配置
+ * \param algorithms const uint16_t* TLS签名方案列表
+ * \param count size_t 列表长度
+ */
+void htls_tls_config_set_certificate_signature_algorithms(htls_tls_config_t *config,const uint16_t *algorithms,size_t count);
+
+/** \brief 设置最大证书链长度
+ *
+ * \param config htls_tls_config_t* 配置
+ * \param max_chain size_t 最大证书数量（2~HTLS_MAX_CERTIFICATE_CHAIN）
+ */
+void htls_tls_config_set_max_certificate_chain(htls_tls_config_t *config,size_t max_chain);
+
+/** \brief 设置客户端是否发送TLS_FALLBACK_SCSV
+ *
+ * \param config htls_tls_config_t* 配置
+ * \param enable bool 是否发送
+ */
+void htls_tls_config_set_send_fallback_scsv(htls_tls_config_t *config,bool enable);
+
+/** \brief 启用/禁用TLS1.2安全重协商（RFC5746）
+ *
+ * 默认允许；禁用后服务端对客户端发起的重协商发送no_renegotiation warning，
+ * 客户端htls_renegotiate()返回错误。
+ */
+void htls_tls_config_set_no_renegotiation(htls_tls_config_t *config,bool disable);
+
+/** \brief 设置NSS keylog回调
+ */
+void htls_tls_config_set_keylog(htls_tls_config_t *config,htls_keylog_callback_t callback,void *usr);
+
+/** \brief 启用/禁用TLS1.3 X25519MLKEM768混合组
+ *
+ * 默认关闭。启用后客户端会发送该组key_share，服务端会优先选择该组；
+ * 对端不支持时仍可回退到X25519/P-256。
+ */
+void htls_tls_config_set_hybrid_kem(htls_tls_config_t *config,bool enable);
+
+/** \brief 设置消息/记录回调
+ */
+void htls_tls_config_set_msg_callback(htls_tls_config_t *config,htls_msg_callback_t callback,void *usr);
+
+/** \brief 设置会话票据参数
+ */
+void htls_tls_config_set_session_ticket(htls_tls_config_t *config,bool request_session_ticket,const uint8_t *session_ticket_key,size_t session_ticket_key_length);
+
+/** \brief 设置多代会话票据密钥
+ *
+ * keys为连续存储的多个密钥，每个长度为 session_ticket_key_length。
+ * 第一个密钥用于新票据，其余密钥用于解密旧票据。
+ */
+void htls_tls_config_set_session_ticket_keys(htls_tls_config_t *config,const uint8_t *session_ticket_keys,size_t session_ticket_key_length,size_t session_ticket_key_count);
+
+/** \brief 设置缓冲区大小
+ */
+void htls_tls_config_set_buffer_sizes(htls_tls_config_t *config,uint16_t max_record_size,uint16_t max_handshake_size);
+
+/** \brief 设置最大记录大小
+ */
+void htls_tls_config_set_max_record_size(htls_tls_config_t *config,uint16_t max_record_size);
+
+/** \brief 设置最大握手消息大小
+ */
+void htls_tls_config_set_max_handshake_size(htls_tls_config_t *config,uint16_t max_handshake_size);
+
+/** \brief 设置原始握手消息缓冲大小
+ *
+ * 用于EdDSA客户端证书等需要完整握手消息的签名/验签场景。
+ */
+void htls_tls_config_set_max_transcript_size(htls_tls_config_t *config,uint16_t max_transcript_size);
+
+/** \brief 创建会话缓存
+ */
+htls_session_cache_t *htls_session_cache_create(size_t capacity);
+
+/** \brief 释放会话缓存
+ */
+void htls_session_cache_free(htls_session_cache_t *cache);
+
+/** \brief 设置会话缓存锁回调
+ *
+ * 多次调用会覆盖之前的回调。回调可为空表示不加锁。
+ */
+void htls_session_cache_set_lock(htls_session_cache_t *cache,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr);
+
+/** \brief 设置会话缓存有效期
+ *
+ * timeout单位为秒，0表示不按时间过期。默认86400秒。
+ */
+void htls_session_cache_set_timeout(htls_session_cache_t *cache,uint32_t timeout);
+
+/** \brief 清空会话缓存
+ */
+void htls_session_cache_clear(htls_session_cache_t *cache);
+
+/** \brief 获取会话数量
+ */
+size_t htls_session_cache_count(const htls_session_cache_t *cache);
+
+/** \brief 按会话ID移除缓存条目
+ */
+bool htls_session_cache_remove_by_id(htls_session_cache_t *cache,const uint8_t *id,size_t id_length);
+
+/** \brief 按服务器名称移除缓存条目
+ */
+bool htls_session_cache_remove_by_host(htls_session_cache_t *cache,const char *host);
+
+/** \brief 设置角色
+ */
+void htls_tls_config_set_role(htls_tls_config_t *config,htls_role_t role);
+
+/** \brief 设置服务器名称
+ */
+void htls_tls_config_set_server_name(htls_tls_config_t *config,const char *server_name);
+
+/** \brief 设置外部PSK与身份（TLS1.2 PSK/ECDHE-PSK）
+ *
+ * \param config htls_tls_config_t* 配置
+ * \param psk const uint8_t* 预共享密钥
+ * \param psk_length size_t 密钥长度
+ * \param identity const uint8_t* PSK身份
+ * \param identity_length size_t 身份长度
+ *
+ */
+void htls_tls_config_set_psk(htls_tls_config_t *config,const uint8_t *psk,size_t psk_length,const uint8_t *identity,size_t identity_length);
+
+/** \brief 设置外部PSK多identity列表（服务端按identity查找，客户端使用第一个）
+ *
+ * \param config htls_tls_config_t* 配置
+ * \param entries const htls_psk_entry_t* 条目数组
+ * \param count size_t 条目数量
+ *
+ */
+void htls_tls_config_set_psk_entries(htls_tls_config_t *config,const htls_psk_entry_t *entries,size_t count);
+
+/** \brief 设置TLS1.3外部PSK密钥交换模式
+ *
+ * modes为HTLS_TLS13_PSK_KE/HTLS_TLS13_PSK_DHE_KE位组合，0表示默认(优先DHE，允许KE)。
+ */
+void htls_tls_config_set_psk_key_exchange_modes(htls_tls_config_t *config,uint8_t modes);
+
+/** \brief 设置信任锚
+ */
+void htls_tls_config_set_trust_anchor(htls_tls_config_t *config,const uint8_t *trust_anchor,size_t trust_anchor_length);
+
+/** \brief 设置客户端多信任锚
+ *
+ * trust_anchors数组在上下文生命周期内必须保持有效。
+ */
+void htls_tls_config_set_trust_anchors(htls_tls_config_t *config,const htls_certificate_t *trust_anchors,size_t trust_anchor_count);
+
+/** \brief 设置加密套件列表
+ */
+void htls_tls_config_set_cipher_suites(htls_tls_config_t *config,const uint16_t *cipher_suites,size_t cipher_suite_count);
+
+/** \brief 设置单个加密套件
+ */
+void htls_tls_config_set_cipher_suite(htls_tls_config_t *config,uint16_t cipher_suite);
+
+/** \brief 设置最低协议版本
+ */
+void htls_tls_config_set_min_version(htls_tls_config_t *config,uint16_t min_version);
+
+/** \brief 设置最低TLS版本
+ *
+ * 支持 HTLS_VERSION_TLS12 与 HTLS_VERSION_TLS13。
+ */
+void htls_tls_config_set_min_tls_version(htls_tls_config_t *config,uint16_t min_version);
+
+/** \brief 设置最高TLS版本
+ *
+ * 支持 HTLS_VERSION_TLS12 与 HTLS_VERSION_TLS13。
+ */
+void htls_tls_config_set_max_tls_version(htls_tls_config_t *config,uint16_t max_version);
+
+/** \brief 设置最高协议版本
+ */
+void htls_tls_config_set_max_version(htls_tls_config_t *config,uint16_t max_version);
+
+/** \brief 设置是否请求客户端证书
+ */
+void htls_tls_config_set_request_client_certificate(htls_tls_config_t *config,bool request_client_certificate);
+
+/** \brief 设置是否要求客户端证书
+ */
+void htls_tls_config_set_require_client_certificate(htls_tls_config_t *config,bool require_client_certificate);
+
+/** \brief 设置客户端证书CA名称严格匹配
+ */
+void htls_tls_config_set_require_client_ca_match(htls_tls_config_t *config,bool require_client_ca_match);
+
+/** \brief 设置是否请求OCSP stapling
+ */
+void htls_tls_config_set_request_ocsp_stapling(htls_tls_config_t *config,bool request_ocsp_stapling);
+
+/** \brief 设置OCSP响应
+ */
+void htls_tls_config_set_ocsp_response(htls_tls_config_t *config,const uint8_t *ocsp_response,size_t ocsp_response_length);
+
+/** \brief 设置是否强制校验主机名
+ */
+void htls_tls_config_set_require_hostname(htls_tls_config_t *config,bool require_hostname);
+
+/** \brief 设置证书验证模式
+ */
+void htls_tls_config_set_verify_mode(htls_tls_config_t *config,htls_verify_mode_t verify_mode);
+
+/** \brief 证书公钥类型掩码
+ *
+ * 用于证书存储按客户端能力选择证书。
+ * 值为0表示不限制。
+ */
+#define HTLS_CERTIFICATE_KEY_MASK_RSA        0x01
+#define HTLS_CERTIFICATE_KEY_MASK_RSA_PSS    0x02
+#define HTLS_CERTIFICATE_KEY_MASK_EC         0x04
+#define HTLS_CERTIFICATE_KEY_MASK_ED25519    0x08
+#define HTLS_CERTIFICATE_KEY_MASK_ED448      0x10
+#define HTLS_CERTIFICATE_KEY_MASK_ALL        0x1F
+
+/** \brief EC签名能力掩码（用于证书存储按TLS1.3签名方案选择曲线）
+ *
+ * 值为0表示不按EC曲线过滤。
+ */
+#define HTLS_EC_SIG_CAP_GENERIC              0x01  /**< 普通ECDSA方案任意曲线 */
+#define HTLS_EC_SIG_CAP_BRAINPOOL256         0x02  /**< brainpoolP256r1专用方案 */
+#define HTLS_EC_SIG_CAP_BRAINPOOL384         0x04  /**< brainpoolP384r1专用方案 */
+#define HTLS_EC_SIG_CAP_BRAINPOOL512         0x08  /**< brainpoolP512r1专用方案 */
+
+/** \brief 服务器证书条目
+ *
+ * 该结构只保存指针，证书与私钥内存由调用方管理。
+ * server_name为NULL时作为默认证书。
+ */
+typedef struct
+{
+    const char *server_name;
+
+    union
+    {
+        const uint8_t *htls_tls_certificate;
+        const uint8_t *certificate;
+    };
+    size_t certificate_length;
+    const htls_certificate_t *certificate_chain;
+    size_t certificate_chain_count;
+
+    const uint8_t *rsa_n;
+    size_t rsa_n_length;
+    const uint8_t *rsa_e;
+    size_t rsa_e_length;
+    const uint8_t *rsa_d;
+    size_t rsa_d_length;
+    const uint8_t *rsa_p;
+    size_t rsa_p_length;
+    const uint8_t *rsa_q;
+    size_t rsa_q_length;
+    const uint8_t *rsa_dp;
+    size_t rsa_dp_length;
+    const uint8_t *rsa_dq;
+    size_t rsa_dq_length;
+    const uint8_t *rsa_qinv;
+    size_t rsa_qinv_length;
+
+    htls_ec_curve_t ec_curve;
+    const uint8_t *ec_private_key;
+    size_t ec_private_key_length;
+
+    htls_eddsa_algorithm_t eddsa_algorithm;
+    const uint8_t *eddsa_private_key;
+    size_t eddsa_private_key_length;
+}   htls_server_certificate_t;
+
+/** \brief 创建证书存储
+ */
+htls_certificate_store_t *htls_certificate_store_create(size_t capacity);
+
+/** \brief 释放证书存储
+ *
+ * 不会释放调用方传入的证书与私钥内存。
+ */
+void htls_certificate_store_free(htls_certificate_store_t *store);
+
+/** \brief 添加CA证书到存储
+ *
+ * 仅保存指针，用于自动构建证书链。
+ */
+bool htls_certificate_store_add_ca(htls_certificate_store_t *store,const uint8_t *ca_certificate,size_t ca_certificate_length);
+
+/** \brief 添加服务器证书条目
+ */
+bool htls_certificate_store_add_server_certificate(htls_certificate_store_t *store,const htls_server_certificate_t *certificate);
+
+/** \brief 使用CA证书池构建缺失的证书链
+ */
+bool htls_certificate_store_build_chains(htls_certificate_store_t *store);
+
+/** \brief 获取证书条目数量
+ */
+size_t htls_certificate_store_count(const htls_certificate_store_t *store);
+
+/** \brief 按SNI选择证书条目
+ *
+ * 先精确匹配server_name，再尝试通配符，最后返回默认条目。
+ */
+const htls_server_certificate_t *htls_certificate_store_select(const htls_certificate_store_t *store,const char *server_name);
+
+/** \brief 按SNI与客户端能力选择证书条目
+ *
+ * key_types为HTLS_CERTIFICATE_KEY_MASK_*的按位或，0表示不限制。
+ * 先按名称匹配，再在同名条目中选择公钥类型兼容的条目。
+ * 无兼容条目时返回NULL。
+ */
+const htls_server_certificate_t *htls_certificate_store_select_ex(const htls_certificate_store_t *store,const char *server_name,uint8_t key_types);
+
+/** \brief 按SNI、客户端公钥类型与EC签名能力选择证书条目
+ *
+ * ec_capabilities为HTLS_EC_SIG_CAP_*的按位或，0表示不按曲线过滤。
+ * 同名条目中按顺序回退到第一个兼容条目；无兼容条目时返回NULL。
+ */
+const htls_server_certificate_t *htls_certificate_store_select_for_signature(const htls_certificate_store_t *store,const char *server_name,uint8_t key_types,uint8_t ec_capabilities);
+
+typedef struct htls_credentials htls_credentials_t;
+
+/** \brief 创建凭据对象
+ *
+ * 使用hmalloc分配，需使用htls_credentials_free释放。
+ */
+htls_credentials_t *htls_credentials_create(void);
+
+/** \brief 释放凭据对象
+ */
+void htls_credentials_free(htls_credentials_t *credentials);
+
+/** \brief 从PEM加载证书及证书链
+ *
+ * 支持一个或多个CERTIFICATE块，第一张为叶证书。
+ */
+bool htls_credentials_load_certificate_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length);
+
+/** \brief 从PEM加载RSA私钥
+ */
+bool htls_credentials_load_rsa_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length);
+
+/** \brief 从PEM加载EC私钥
+ */
+bool htls_credentials_load_ec_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length);
+
+/** \brief 从PEM加载EdDSA私钥
+ *
+ * 支持PKCS#8的Ed25519/Ed448私钥，自动识别算法。
+ */
+bool htls_credentials_load_eddsa_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length);
+
+/** \brief 从PEM加载私钥（支持ENCRYPTED PRIVATE KEY）
+ *
+ * \param credentials htls_credentials_t* 凭据
+ * \param pem const uint8_t* PEM数据
+ * \param pem_length size_t PEM长度
+ * \param password const char* 密码，未加密时可为NULL
+ * \return bool 是否成功
+ */
+bool htls_credentials_load_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length,const char *password);
+
+/** \brief 从PKCS#12加载证书及私钥
+ *
+ * \param credentials htls_credentials_t* 凭据
+ * \param pfx const uint8_t* PFX DER
+ * \param pfx_length size_t PFX长度
+ * \param password const char* 密码，可为NULL
+ * \return bool 是否成功
+ */
+bool htls_credentials_load_pkcs12(htls_credentials_t *credentials,const uint8_t *pfx,size_t pfx_length,const char *password);
+
+/** \brief 将凭据应用到配置
+ *
+ * 凭据对象必须在上下文生命周期内保持有效。
+ */
+bool htls_tls_config_set_credentials(htls_tls_config_t *config,const htls_credentials_t *credentials);
+
+/** \brief 设置服务器证书存储
+ *
+ * 存储对象必须在上下文生命周期内保持有效，可被多个上下文共享。
+ */
+void htls_tls_config_set_certificate_store(htls_tls_config_t *config,const htls_certificate_store_t *certificate_store);
+
+/** \brief 设置自定义扩展集合
+ *
+ * 集合与其中的扩展数组必须在上下文生命周期内保持有效。
+ * 扩展类型必须唯一、非标准类型，最多8条；TLS1.3不允许在ServerHello发送自定义扩展。
+ */
+void htls_tls_config_set_custom_extensions(htls_tls_config_t *config,const htls_custom_extension_set_t *extensions);
+
+/** \brief 运行期重载服务器证书/私钥
+ *
+ * 在context当前无握手/读写操作时调用；不会影响已经建立的其他连接。
+ * 与context I/O并发调用需调用方串行化。
+ */
+bool htls_context_reload_server_certificate(htls_context_t *context,const htls_server_certificate_t *certificate);
+
+/** \brief 向证书存储追加新证书（最新条目优先）
+ *
+ * 存储采用追加式更新：新加入的同名条目优先；旧条目保留以保护已建立连接。
+ * 存储更新不是线程安全的，调用方需与握手串行化。
+ */
+bool htls_certificate_store_reload_server_certificate(htls_certificate_store_t *store,const htls_server_certificate_t *certificate);
+
+#ifdef __cplusplus
+}
+#endif // __cplusplus
+
+#endif // __HTLS_TLS_CONFIG_H__

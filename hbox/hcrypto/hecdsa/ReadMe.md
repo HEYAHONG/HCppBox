@@ -45,6 +45,7 @@
 ## 384位
 
 - `secp384r1`
+- `brainpoolP384r1`
 
 文件：
 
@@ -52,6 +53,19 @@
 - [hecdsa384.c](hecdsa384.c)
 - [hecdsa384_curve_secp384r1.h](hecdsa384_curve_secp384r1.h)
 - [hecdsa384_curve_secp384r1.c](hecdsa384_curve_secp384r1.c)
+- [hecdsa384_curve_brainpoolP384r1.h](hecdsa384_curve_brainpoolP384r1.h)
+- [hecdsa384_curve_brainpoolP384r1.c](hecdsa384_curve_brainpoolP384r1.c)
+
+## 512位
+
+- `brainpoolP512r1`
+
+文件：
+
+- [hecdsa512.h](hecdsa512.h)
+- [hecdsa512.c](hecdsa512.c)
+- [hecdsa512_curve_brainpoolP512r1.h](hecdsa512_curve_brainpoolP512r1.h)
+- [hecdsa512_curve_brainpoolP512r1.c](hecdsa512_curve_brainpoolP512r1.c)
 
 ## 521位
 

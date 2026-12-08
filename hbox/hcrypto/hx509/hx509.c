@@ -548,6 +548,8 @@ static hx509_ec_curve_t hx509_ec_curve_get(const hasn1_file_pem_slice_t *algorit
     static const uint8_t p521[]={0x2B,0x81,0x04,0x00,0x23};
     static const uint8_t k256[]={0x2B,0x81,0x04,0x00,0x0A};
     static const uint8_t bp256[]={0x2B,0x24,0x03,0x03,0x02,0x08,0x01,0x01,0x07};
+    static const uint8_t bp384[]={0x2B,0x24,0x03,0x03,0x02,0x08,0x01,0x01,0x0B};
+    static const uint8_t bp512[]={0x2B,0x24,0x03,0x03,0x02,0x08,0x01,0x01,0x0D};
     if((algorithm == NULL) || (algorithm->data == NULL))
     {
         return HX509_EC_CURVE_UNKNOWN;
@@ -574,6 +576,8 @@ static hx509_ec_curve_t hx509_ec_curve_get(const hasn1_file_pem_slice_t *algorit
     if(hx509_tlv_oid_equals(&parameters,p521,sizeof(p521))) return HX509_EC_CURVE_P521;
     if(hx509_tlv_oid_equals(&parameters,k256,sizeof(k256))) return HX509_EC_CURVE_SECP256K1;
     if(hx509_tlv_oid_equals(&parameters,bp256,sizeof(bp256))) return HX509_EC_CURVE_BRAINPOOL_P256R1;
+    if(hx509_tlv_oid_equals(&parameters,bp384,sizeof(bp384))) return HX509_EC_CURVE_BRAINPOOL_P384R1;
+    if(hx509_tlv_oid_equals(&parameters,bp512,sizeof(bp512))) return HX509_EC_CURVE_BRAINPOOL_P512R1;
     return HX509_EC_CURVE_UNKNOWN;
 }
 
@@ -648,10 +652,14 @@ static bool hx509_ecdsa_verify(hx509_signature_algorithm_t algorithm,hx509_diges
         bytes=32;
         break;
     case HX509_EC_CURVE_P384:
+    case HX509_EC_CURVE_BRAINPOOL_P384R1:
         bytes=48;
         break;
     case HX509_EC_CURVE_P521:
         bytes=66;
+        break;
+    case HX509_EC_CURVE_BRAINPOOL_P512R1:
+        bytes=64;
         break;
     default:
         return false;
@@ -706,6 +714,10 @@ static bool hx509_ecdsa_verify(hx509_signature_algorithm_t algorithm,hx509_diges
         return hecdsa256_verify(&hecdsa256_curve_secp256k1,public_key,hash_buf,sig)!=0;
     case HX509_EC_CURVE_BRAINPOOL_P256R1:
         return hecdsa256_verify(&hecdsa256_curve_brainpoolP256r1,public_key,hash_buf,sig)!=0;
+    case HX509_EC_CURVE_BRAINPOOL_P384R1:
+        return hecdsa384_verify(&hecdsa384_curve_brainpoolP384r1,public_key,hash_buf,sig)!=0;
+    case HX509_EC_CURVE_BRAINPOOL_P512R1:
+        return hecdsa512_verify(&hecdsa512_curve_brainpoolP512r1,public_key,hash_buf,sig)!=0;
     default:
         break;
     }
@@ -912,14 +924,13 @@ static bool hx509_dsa_verify(hx509_digest_algorithm_t digest,const uint8_t *hash
     memcpy(dsa_key.y,y,y_length);
     dsa_key.y_length=y_length;
 
-    hdsa_context_t *ctx=(hdsa_context_t *)hmalloc(sizeof(hdsa_context_t));
+    hdsa_context_t *ctx=hdsa_context_create();
     if(ctx==NULL)
     {
         return false;
     }
-    memset(ctx,0,sizeof(hdsa_context_t));
     bool ok=hdsa_verify(ctx,&dsa_key,hash,hash_length,raw_signature,raw_signature_length)!=0;
-    hfree(ctx);
+    hdsa_context_destroy(ctx);
     return ok;
 }
 
@@ -1171,14 +1182,13 @@ static bool hx509_rsa_pss_verify(const hasn1_file_pem_slice_t *signature_algorit
     memcpy(pss_key.e,exponent,exponent_length);
     pss_key.e_length=exponent_length;
 
-    hpss_context_t *ctx=(hpss_context_t *)hmalloc(sizeof(hpss_context_t));
+    hpss_context_t *ctx=hpss_context_create();
     if(ctx==NULL)
     {
         return false;
     }
-    memset(ctx,0,sizeof(hpss_context_t));
     bool ok=hpss_verify_ex(ctx,hash,mgf1_hash,message,message_length,&pss_key,signature_value,signature_length)!=0;
-    hfree(ctx);
+    hpss_context_destroy(ctx);
     return ok;
 }
 

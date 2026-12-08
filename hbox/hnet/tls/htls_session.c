@@ -21,15 +21,16 @@ htls_session_cache_t *htls_session_cache_create(size_t capacity)
         return NULL;
     }
     memset(cache,0,sizeof(*cache));
-    cache->entries=(htls_session_entry_t *)hmalloc(capacity*sizeof(htls_session_entry_t));
-    if(cache->entries==NULL)
+    cache->htls_tls_entries=(htls_session_entry_t *)hmalloc(capacity*sizeof(htls_session_entry_t));
+    if(cache->htls_tls_entries==NULL)
     {
         hfree(cache);
         return NULL;
     }
-    memset(cache->entries,0,capacity*sizeof(htls_session_entry_t));
-    cache->capacity=capacity;
-    cache->timeout=86400;
+    memset(cache->htls_tls_entries,0,capacity*sizeof(htls_session_entry_t));
+    cache->htls_tls_capacity=capacity;
+    cache->htls_tls_timeout=86400;
+    cache->htls_tls_next_sequence=1;
     return cache;
 }
 
@@ -67,7 +68,7 @@ void htls_session_cache_set_timeout(htls_session_cache_t *cache,uint32_t timeout
         return;
     }
     htls_session_cache_lock(cache);
-    cache->timeout=timeout;
+    cache->htls_tls_timeout=timeout;
     htls_session_cache_unlock(cache);
 }
 
@@ -78,8 +79,9 @@ void htls_session_cache_clear(htls_session_cache_t *cache)
         return;
     }
     htls_session_cache_lock(cache);
-    htls_secure_zero(cache->entries,cache->capacity*sizeof(htls_session_entry_t));
-    cache->count=0;
+    htls_secure_zero(cache->htls_tls_entries,cache->htls_tls_capacity*sizeof(htls_session_entry_t));
+    cache->htls_tls_count=0;
+    cache->htls_tls_next_sequence=1;
     htls_session_cache_unlock(cache);
 }
 
@@ -90,11 +92,11 @@ void htls_session_cache_free(htls_session_cache_t *cache)
         return;
     }
     htls_session_cache_lock(cache);
-    if(cache->entries!=NULL)
+    if(cache->htls_tls_entries!=NULL)
     {
-        htls_secure_zero(cache->entries,cache->capacity*sizeof(htls_session_entry_t));
-        hfree(cache->entries);
-        cache->entries=NULL;
+        htls_secure_zero(cache->htls_tls_entries,cache->htls_tls_capacity*sizeof(htls_session_entry_t));
+        hfree(cache->htls_tls_entries);
+        cache->htls_tls_entries=NULL;
     }
     htls_session_cache_unlock(cache);
     htls_secure_zero(cache,sizeof(*cache));
@@ -109,26 +111,51 @@ size_t htls_session_cache_count(const htls_session_cache_t *cache)
     }
     htls_session_cache_t *mutable_cache=(htls_session_cache_t *)cache;
     htls_session_cache_lock(mutable_cache);
-    size_t count=cache->count;
+    size_t count=cache->htls_tls_count;
     htls_session_cache_unlock(mutable_cache);
     return count;
 }
 
+static bool htls_session_cache_entry_is_ticket(const htls_session_entry_t *entry)
+{
+    return (entry!=NULL) && entry->flags.valid && entry->flags.tls13 && entry->flags.has_ticket;
+}
+
+static bool htls_session_cache_entry_older(const htls_session_entry_t *left,const htls_session_entry_t *right)
+{
+    if(left->htls_tls_sequence!=right->htls_tls_sequence)
+    {
+        return left->htls_tls_sequence<right->htls_tls_sequence;
+    }
+    return left->htls_tls_timestamp<right->htls_tls_timestamp;
+}
+
+static bool htls_session_cache_entry_better(const htls_session_entry_t *left,const htls_session_entry_t *right)
+{
+    bool left_ticket=htls_session_cache_entry_is_ticket(left);
+    bool right_ticket=htls_session_cache_entry_is_ticket(right);
+    if(left_ticket!=right_ticket)
+    {
+        return left_ticket;
+    }
+    return htls_session_cache_entry_older(right,left);
+}
+
 static htls_session_entry_t *htls_session_cache_find_empty_unlocked(htls_session_cache_t *cache)
 {
-    for(size_t i=0; i<cache->capacity; i++)
+    for(size_t i=0; i<cache->htls_tls_capacity; i++)
     {
-        if(!cache->entries[i].valid)
+        if(!cache->htls_tls_entries[i].flags.valid)
         {
-            return &cache->entries[i];
+            return &cache->htls_tls_entries[i];
         }
     }
-    htls_session_entry_t *oldest=&cache->entries[0];
-    for(size_t i=1; i<cache->capacity; i++)
+    htls_session_entry_t *oldest=&cache->htls_tls_entries[0];
+    for(size_t i=1; i<cache->htls_tls_capacity; i++)
     {
-        if(cache->entries[i].timestamp<oldest->timestamp)
+        if(htls_session_cache_entry_older(&cache->htls_tls_entries[i],oldest))
         {
-            oldest=&cache->entries[i];
+            oldest=&cache->htls_tls_entries[i];
         }
     }
     return oldest;
@@ -136,26 +163,36 @@ static htls_session_entry_t *htls_session_cache_find_empty_unlocked(htls_session
 
 static bool htls_session_cache_entry_expired(htls_session_cache_t *cache,htls_session_entry_t *entry)
 {
-    if((cache==NULL) || (entry==NULL) || !entry->valid || (cache->timeout==0))
+    if((cache==NULL) || (entry==NULL) || !entry->flags.valid)
     {
         return false;
     }
     int64_t now=htls_time_now();
-    if((entry->timestamp<0) || (entry->timestamp>now))
+    if((entry->htls_tls_timestamp<0) || (entry->htls_tls_timestamp>now))
     {
         return false;
     }
-    return (uint64_t)(now-entry->timestamp) > cache->timeout;
+    uint64_t age=(uint64_t)(now-entry->htls_tls_timestamp);
+    if((cache->htls_tls_timeout!=0) && (age>cache->htls_tls_timeout))
+    {
+        return true;
+    }
+    if(entry->flags.tls13 && entry->flags.has_ticket && (entry->ticket_lifetime>0)
+            && (age>entry->ticket_lifetime))
+    {
+        return true;
+    }
+    return false;
 }
 
 static bool htls_session_cache_expire_entry(htls_session_cache_t *cache,size_t index)
 {
-    if((cache==NULL) || (index>=cache->capacity) || !cache->entries[index].valid)
+    if((cache==NULL) || (index>=cache->htls_tls_capacity) || !cache->htls_tls_entries[index].flags.valid)
     {
         return false;
     }
-    htls_secure_zero(&cache->entries[index],sizeof(cache->entries[index]));
-    if(cache->count>0) cache->count--;
+    htls_secure_zero(&cache->htls_tls_entries[index],sizeof(cache->htls_tls_entries[index]));
+    if(cache->htls_tls_count>0) cache->htls_tls_count--;
     return true;
 }
 
@@ -165,42 +202,57 @@ static htls_session_entry_t *htls_session_cache_find_by_id_unlocked(htls_session
     {
         return NULL;
     }
-    for(size_t i=0; i<cache->capacity; i++)
+    for(size_t i=0; i<cache->htls_tls_capacity; i++)
     {
-        if(cache->entries[i].valid && htls_session_cache_entry_expired(cache,&cache->entries[i]))
+        if(cache->htls_tls_entries[i].flags.valid && htls_session_cache_entry_expired(cache,&cache->htls_tls_entries[i]))
         {
             (void)htls_session_cache_expire_entry(cache,i);
             continue;
         }
-        if(cache->entries[i].valid
-                && (cache->entries[i].id_length==id_length)
-                && (memcmp(cache->entries[i].id,id,id_length)==0))
+        if(cache->htls_tls_entries[i].flags.valid
+                && (cache->htls_tls_entries[i].id_length==id_length)
+                && (memcmp(cache->htls_tls_entries[i].id,id,id_length)==0))
         {
-            return &cache->entries[i];
+            return &cache->htls_tls_entries[i];
         }
     }
     return NULL;
 }
 
-static htls_session_entry_t *htls_session_cache_find_by_host_unlocked(htls_session_cache_t *cache,const char *host)
+static htls_session_entry_t *htls_session_cache_find_by_host_filtered_unlocked(htls_session_cache_t *cache,const char *host,int mode)
 {
     if((cache==NULL) || (host==NULL) || (host[0]=='\0'))
     {
         return NULL;
     }
-    for(size_t i=0; i<cache->capacity; i++)
+    htls_session_entry_t *best=NULL;
+    for(size_t i=0; i<cache->htls_tls_capacity; i++)
     {
-        if(cache->entries[i].valid && htls_session_cache_entry_expired(cache,&cache->entries[i]))
+        if(cache->htls_tls_entries[i].flags.valid && htls_session_cache_entry_expired(cache,&cache->htls_tls_entries[i]))
         {
             (void)htls_session_cache_expire_entry(cache,i);
             continue;
         }
-        if(cache->entries[i].valid && (strcmp(cache->entries[i].host,host)==0))
+        if(!cache->htls_tls_entries[i].flags.valid || (strcmp(cache->htls_tls_entries[i].htls_tls_host,host)!=0))
         {
-            return &cache->entries[i];
+            continue;
+        }
+        if((mode==2) && cache->htls_tls_entries[i].flags.tls13)
+        {
+            /* 仅TLS1.2/1.1能力时跳过TLS1.3票据条目。 */
+            continue;
+        }
+        if((best==NULL) || htls_session_cache_entry_better(&cache->htls_tls_entries[i],best))
+        {
+            best=&cache->htls_tls_entries[i];
         }
     }
-    return NULL;
+    return best;
+}
+
+static htls_session_entry_t *htls_session_cache_find_by_host_unlocked(htls_session_cache_t *cache,const char *host)
+{
+    return htls_session_cache_find_by_host_filtered_unlocked(cache,host,0);
 }
 
 bool htls_session_cache_remove_by_id(htls_session_cache_t *cache,const uint8_t *id,size_t id_length)
@@ -215,7 +267,7 @@ bool htls_session_cache_remove_by_id(htls_session_cache_t *cache,const uint8_t *
     if(removed)
     {
         htls_secure_zero(entry,sizeof(*entry));
-        if(cache->count>0) cache->count--;
+        if(cache->htls_tls_count>0) cache->htls_tls_count--;
     }
     htls_session_cache_unlock(cache);
     return removed;
@@ -228,12 +280,16 @@ bool htls_session_cache_remove_by_host(htls_session_cache_t *cache,const char *h
         return false;
     }
     htls_session_cache_lock(cache);
-    htls_session_entry_t *entry=htls_session_cache_find_by_host_unlocked(cache,host);
-    bool removed=(entry!=NULL);
-    if(removed)
+    bool removed=false;
+    for(size_t i=0; i<cache->htls_tls_capacity; i++)
     {
-        htls_secure_zero(entry,sizeof(*entry));
-        if(cache->count>0) cache->count--;
+        if(cache->htls_tls_entries[i].flags.valid
+                && (strcmp(cache->htls_tls_entries[i].htls_tls_host,host)==0))
+        {
+            htls_secure_zero(&cache->htls_tls_entries[i],sizeof(cache->htls_tls_entries[i]));
+            if(cache->htls_tls_count>0) cache->htls_tls_count--;
+            removed=true;
+        }
     }
     htls_session_cache_unlock(cache);
     return removed;
@@ -252,10 +308,10 @@ static bool htls_session_cache_get_by_id(htls_session_cache_t *cache,const uint8
     return ok;
 }
 
-static bool htls_session_cache_get_by_host(htls_session_cache_t *cache,const char *host,htls_session_entry_t *entry)
+static bool htls_session_cache_get_by_host(htls_session_cache_t *cache,const char *host,bool tls13_capable,htls_session_entry_t *entry)
 {
     htls_session_cache_lock(cache);
-    htls_session_entry_t *found=htls_session_cache_find_by_host_unlocked(cache,host);
+    htls_session_entry_t *found=htls_session_cache_find_by_host_filtered_unlocked(cache,host,tls13_capable?1:2);
     bool ok=(found!=NULL);
     if(ok && (entry!=NULL))
     {
@@ -274,11 +330,11 @@ static bool htls_session_cache_update_ticket(htls_session_cache_t *cache,const c
     htls_session_cache_lock(cache);
     htls_session_entry_t *entry=htls_session_cache_find_by_host_unlocked(cache,host);
     bool ok=false;
-    if((entry!=NULL) && (ticket_length<=sizeof(entry->ticket)))
+    if((entry!=NULL) && (ticket_length<=sizeof(entry->htls_tls_ticket)))
     {
-        memcpy(entry->ticket,ticket,ticket_length);
+        memcpy(entry->htls_tls_ticket,ticket,ticket_length);
         entry->ticket_length=ticket_length;
-        entry->has_ticket=true;
+        entry->flags.has_ticket=true;
         ok=true;
     }
     htls_session_cache_unlock(cache);
@@ -291,17 +347,24 @@ static void htls_session_cache_remove_by_id_unlocked(htls_session_cache_t *cache
     if(entry!=NULL)
     {
         htls_secure_zero(entry,sizeof(*entry));
-        if(cache->count>0) cache->count--;
+        if(cache->htls_tls_count>0) cache->htls_tls_count--;
     }
 }
 
 static void htls_session_cache_remove_by_host_unlocked(htls_session_cache_t *cache,const char *host)
 {
-    htls_session_entry_t *entry=htls_session_cache_find_by_host_unlocked(cache,host);
-    if(entry!=NULL)
+    if((cache==NULL) || (host==NULL) || (host[0]=='\0'))
     {
-        htls_secure_zero(entry,sizeof(*entry));
-        if(cache->count>0) cache->count--;
+        return;
+    }
+    for(size_t i=0; i<cache->htls_tls_capacity; i++)
+    {
+        if(cache->htls_tls_entries[i].flags.valid
+                && (strcmp(cache->htls_tls_entries[i].htls_tls_host,host)==0))
+        {
+            htls_secure_zero(&cache->htls_tls_entries[i],sizeof(cache->htls_tls_entries[i]));
+            if(cache->htls_tls_count>0) cache->htls_tls_count--;
+        }
     }
 }
 
@@ -311,13 +374,65 @@ static bool htls_session_cache_put_unlocked(htls_session_cache_t *cache,const ht
     {
         return false;
     }
+    bool ticket_entry=session->flags.tls13 && session->flags.has_ticket;
     htls_session_entry_t *entry=htls_session_cache_find_by_id_unlocked(cache,session->id,session->id_length);
-    if(entry==NULL)
+    if((entry==NULL) && ticket_entry && (session->htls_tls_host[0]!='\0'))
     {
-        if(session->host[0]!='\0')
+        /* 同一host的相同ticket视为重复投递，更新原条目而不是新增。 */
+        for(size_t i=0; i<cache->htls_tls_capacity; i++)
         {
-            entry=htls_session_cache_find_by_host_unlocked(cache,session->host);
+            htls_session_entry_t *candidate=&cache->htls_tls_entries[i];
+            if(!htls_session_cache_entry_is_ticket(candidate))
+            {
+                continue;
+            }
+            if(strcmp(candidate->htls_tls_host,session->htls_tls_host)!=0)
+            {
+                continue;
+            }
+            if((candidate->ticket_length==session->ticket_length)
+                    && (candidate->ticket_length>0)
+                    && (memcmp(candidate->htls_tls_ticket,session->htls_tls_ticket,session->ticket_length)==0))
+            {
+                entry=candidate;
+                break;
+            }
         }
+    }
+    if((entry==NULL) && !ticket_entry && (session->htls_tls_host[0]!='\0'))
+    {
+        entry=htls_session_cache_find_by_host_unlocked(cache,session->htls_tls_host);
+    }
+    bool slot_counted=false;
+    if((entry==NULL) && ticket_entry && (session->htls_tls_host[0]!='\0'))
+    {
+        size_t ticket_count=0;
+        htls_session_entry_t *oldest_ticket=NULL;
+        for(size_t i=0; i<cache->htls_tls_capacity; i++)
+        {
+            htls_session_entry_t *candidate=&cache->htls_tls_entries[i];
+            if(!htls_session_cache_entry_is_ticket(candidate))
+            {
+                continue;
+            }
+            if(strcmp(candidate->htls_tls_host,session->htls_tls_host)!=0)
+            {
+                continue;
+            }
+            ticket_count++;
+            if((oldest_ticket==NULL) || htls_session_cache_entry_older(candidate,oldest_ticket))
+            {
+                oldest_ticket=candidate;
+            }
+        }
+        if((ticket_count>=HTLS_SESSION_CACHE_TICKETS_PER_HOST) && (oldest_ticket!=NULL))
+        {
+            entry=oldest_ticket;
+        }
+    }
+    if(entry!=NULL)
+    {
+        slot_counted=entry->flags.valid;
     }
     if(entry==NULL)
     {
@@ -326,26 +441,32 @@ static bool htls_session_cache_put_unlocked(htls_session_cache_t *cache,const ht
         {
             return false;
         }
-        if(!entry->valid)
-        {
-            cache->count++;
-        }
+        slot_counted=entry->flags.valid;
     }
     if(entry!=NULL)
     {
         htls_secure_zero(entry,sizeof(*entry));
     }
     *entry=*session;
-    entry->valid=true;
+    entry->flags.valid=true;
     hgettimeofday_timeval_t now;
     memset(&now,0,sizeof(now));
     if(hgettimeofday(&now,NULL)==0)
     {
-        entry->timestamp=(int64_t)now.tv_sec;
+        entry->htls_tls_timestamp=(int64_t)now.tv_sec;
     }
     else
     {
-        entry->timestamp=0;
+        entry->htls_tls_timestamp=0;
+    }
+    if(cache->htls_tls_next_sequence==0)
+    {
+        cache->htls_tls_next_sequence=1;
+    }
+    entry->htls_tls_sequence=cache->htls_tls_next_sequence++;
+    if(!slot_counted)
+    {
+        cache->htls_tls_count++;
     }
     return true;
 }
@@ -388,21 +509,34 @@ static int64_t htls_ticket_get64(const uint8_t *data)
     return (int64_t)value;
 }
 
+static void htls_ticket_put32(uint8_t *data,uint32_t value)
+{
+    data[0]=(uint8_t)(value>>24);
+    data[1]=(uint8_t)(value>>16);
+    data[2]=(uint8_t)(value>>8);
+    data[3]=(uint8_t)value;
+}
+
+static uint32_t htls_ticket_get32(const uint8_t *data)
+{
+    return ((uint32_t)data[0]<<24)|((uint32_t)data[1]<<16)|((uint32_t)data[2]<<8)|data[3];
+}
+
 static bool htls_session_revocation_valid(const htls_context_t *context,const htls_session_entry_t *entry)
 {
     if((context==NULL) || (entry==NULL))
     {
         return false;
     }
-    if(!htls_revocation_policy_active(&context->config))
+    if(!htls_revocation_policy_active(&context->htls_tls_config))
     {
         return true;
     }
-    if(!entry->revocation_checked)
+    if(!entry->flags.revocation_checked)
     {
         return false;
     }
-    uint32_t max_age=context->config.revocation_max_age;
+    uint32_t max_age=context->htls_tls_config.revocation_max_age;
     if(max_age==0)
     {
         max_age=86400;
@@ -421,46 +555,46 @@ static void htls_session_entry_set_revocation(const htls_context_t *context,htls
     {
         return;
     }
-    if(htls_revocation_policy_active(&context->config))
+    if(htls_revocation_policy_active(&context->htls_tls_config))
     {
-        entry->revocation_checked=true;
+        entry->flags.revocation_checked=true;
         entry->revocation_check_time=htls_time_now();
     }
     else
     {
-        entry->revocation_checked=false;
+        entry->flags.revocation_checked=false;
         entry->revocation_check_time=0;
     }
 }
 
 static void htls_session_cache_invalidate_context(htls_context_t *context)
 {
-    if((context==NULL) || (context->config.session_cache==NULL))
+    if((context==NULL) || (context->htls_tls_config.session_cache==NULL))
     {
         return;
     }
-    if(context->error==HTLS_ERROR_IO)
+    if(context->htls_tls_error==HTLS_ERROR_IO)
     {
         /* 网络错误不清理会话缓存,避免瞬时故障导致会话丢失。 */
         return;
     }
-    if(context->role==HTLS_ROLE_CLIENT)
+    if(context->htls_tls_role==HTLS_ROLE_CLIENT)
     {
-        if(context->resume_requested && (context->config.server_name!=NULL))
+        if(context->flags.resume_requested && (context->htls_tls_config.server_name!=NULL))
         {
-            (void)htls_session_cache_remove_by_host(context->config.session_cache,context->config.server_name);
+            (void)htls_session_cache_remove_by_host(context->htls_tls_config.session_cache,context->htls_tls_config.server_name);
         }
     }
-    else if(context->role==HTLS_ROLE_SERVER)
+    else if(context->htls_tls_role==HTLS_ROLE_SERVER)
     {
-        if(context->resuming && (context->session_id_length>0))
+        if(context->flags.resuming && (context->session_id_length>0))
         {
-            (void)htls_session_cache_remove_by_id(context->config.session_cache,context->session_id,context->session_id_length);
+            (void)htls_session_cache_remove_by_id(context->htls_tls_config.session_cache,context->session_id,context->session_id_length);
         }
     }
 }
 
-static size_t htls_session_ticket_key_count(const htls_config_t *config)
+static size_t htls_session_ticket_key_count(const htls_tls_config_t *config)
 {
     if((config!=NULL) && (config->session_ticket_keys!=NULL) && (config->session_ticket_key_count>0))
     {
@@ -473,7 +607,7 @@ static size_t htls_session_ticket_key_count(const htls_config_t *config)
     return 0;
 }
 
-static const uint8_t *htls_session_ticket_key_at(const htls_config_t *config,size_t index)
+static const uint8_t *htls_session_ticket_key_at(const htls_tls_config_t *config,size_t index)
 {
     if((config==NULL) || (index>=htls_session_ticket_key_count(config)))
     {
@@ -486,15 +620,15 @@ static const uint8_t *htls_session_ticket_key_at(const htls_config_t *config,siz
     return config->session_ticket_key;
 }
 
-static bool htls_session_ticket_enabled(const htls_config_t *config)
+static bool htls_session_ticket_enabled(const htls_tls_config_t *config)
 {
     return htls_session_ticket_key_count(config)>0;
 }
 
 static bool htls_ticket_encrypt(htls_context_t *context,const htls_session_entry_t *entry,uint8_t *ticket,size_t *ticket_length)
 {
-    const uint8_t *ticket_key=htls_session_ticket_key_at(&context->config,0);
-    size_t ticket_key_length=context->config.session_ticket_key_length;
+    const uint8_t *ticket_key=htls_session_ticket_key_at(&context->htls_tls_config,0);
+    size_t ticket_key_length=context->htls_tls_config.session_ticket_key_length;
     if((ticket_key==NULL)
             || ((ticket_key_length!=16)
                 && (ticket_key_length!=24)
@@ -503,23 +637,53 @@ static bool htls_ticket_encrypt(htls_context_t *context,const htls_session_entry
     {
         return false;
     }
-    uint8_t plain[128];
+    uint8_t plain[192];
     size_t plain_length=0;
-    plain[plain_length++]=2;
-    plain[plain_length++]=entry->prf_hash;
-    plain[plain_length++]=entry->use_extended_master_secret?1:0;
-    htls_ticket_put16(&plain[plain_length],entry->cipher_suite);
-    plain_length+=2;
-    plain[plain_length++]=(uint8_t)entry->id_length;
-    memcpy(&plain[plain_length],entry->id,entry->id_length);
-    plain_length+=entry->id_length;
-    memcpy(&plain[plain_length],entry->master_secret,sizeof(entry->master_secret));
-    plain_length+=sizeof(entry->master_secret);
-    htls_ticket_put64(&plain[plain_length],entry->timestamp);
-    plain_length+=8;
-    plain[plain_length++]=entry->revocation_checked?1:0;
-    htls_ticket_put64(&plain[plain_length],entry->revocation_check_time);
-    plain_length+=8;
+    if(entry->flags.tls13)
+    {
+        plain[plain_length++]=3;
+        plain[plain_length++]=entry->prf_hash;
+        plain[plain_length++]=0;
+        htls_ticket_put16(&plain[plain_length],entry->cipher_suite);
+        plain_length+=2;
+        plain[plain_length++]=(uint8_t)entry->id_length;
+        memcpy(&plain[plain_length],entry->id,entry->id_length);
+        plain_length+=entry->id_length;
+        memcpy(&plain[plain_length],entry->resumption_secret,sizeof(entry->resumption_secret));
+        plain_length+=sizeof(entry->resumption_secret);
+        htls_ticket_put64(&plain[plain_length],entry->htls_tls_timestamp);
+        plain_length+=8;
+        plain[plain_length++]=entry->flags.revocation_checked?1:0;
+        htls_ticket_put64(&plain[plain_length],entry->revocation_check_time);
+        plain_length+=8;
+        plain[plain_length++]=(uint8_t)entry->ticket_nonce_length;
+        memcpy(&plain[plain_length],entry->ticket_nonce,entry->ticket_nonce_length);
+        plain_length+=entry->ticket_nonce_length;
+        htls_ticket_put32(&plain[plain_length],entry->ticket_age_add);
+        plain_length+=4;
+        htls_ticket_put32(&plain[plain_length],entry->ticket_lifetime);
+        plain_length+=4;
+        htls_ticket_put32(&plain[plain_length],entry->max_early_data);
+        plain_length+=4;
+    }
+    else
+    {
+        plain[plain_length++]=2;
+        plain[plain_length++]=entry->prf_hash;
+        plain[plain_length++]=entry->flags.use_extended_master_secret?1:0;
+        htls_ticket_put16(&plain[plain_length],entry->cipher_suite);
+        plain_length+=2;
+        plain[plain_length++]=(uint8_t)entry->id_length;
+        memcpy(&plain[plain_length],entry->id,entry->id_length);
+        plain_length+=entry->id_length;
+        memcpy(&plain[plain_length],entry->master_secret,sizeof(entry->master_secret));
+        plain_length+=sizeof(entry->master_secret);
+        htls_ticket_put64(&plain[plain_length],entry->htls_tls_timestamp);
+        plain_length+=8;
+        plain[plain_length++]=entry->flags.revocation_checked?1:0;
+        htls_ticket_put64(&plain[plain_length],entry->revocation_check_time);
+        plain_length+=8;
+    }
 
     haes_gcm_context_t gcm;
     if(haes_gcm_set_key(&gcm,ticket_key,(int)(ticket_key_length*8))!=0)
@@ -551,7 +715,7 @@ static bool htls_ticket_decrypt_with_key(htls_context_t *context,const uint8_t *
         return false;
     }
     size_t cipher_length=ticket_length-12-16;
-    if(cipher_length>128)
+    if(cipher_length>192)
     {
         return false;
     }
@@ -560,19 +724,72 @@ static bool htls_ticket_decrypt_with_key(htls_context_t *context,const uint8_t *
     {
         return false;
     }
-    uint8_t plain[128];
+    uint8_t plain[192];
     if(!haes_gcm_decrypt(&gcm,ticket,12,NULL,0,ticket+12,cipher_length,ticket+12+cipher_length,plain))
     {
         return false;
     }
     bool ok=false;
     size_t offset=0;
-    if((cipher_length>=1+1+1+2+1+48+8) && ((plain[offset]==1) || (plain[offset]==2)))
+    if((cipher_length>=1+1+1+2+1+48+8) && (plain[offset]==3))
+    {
+        uint8_t version=plain[offset++];
+        (void)version;
+        memset(entry,0,sizeof(*entry));
+        entry->prf_hash=plain[offset++];
+        entry->flags.use_extended_master_secret=(plain[offset++]!=0);
+        entry->cipher_suite=htls_ticket_get16(&plain[offset]);
+        offset+=2;
+        size_t id_length=plain[offset++];
+        if((id_length<=32) && ((offset+id_length+48+8+9+1)<=cipher_length))
+        {
+            memcpy(entry->id,&plain[offset],id_length);
+            entry->id_length=id_length;
+            offset+=id_length;
+            memcpy(entry->resumption_secret,&plain[offset],48);
+            offset+=48;
+            entry->htls_tls_timestamp=htls_ticket_get64(&plain[offset]);
+            offset+=8;
+            entry->flags.revocation_checked=(plain[offset++]!=0);
+            entry->revocation_check_time=htls_ticket_get64(&plain[offset]);
+            offset+=8;
+            size_t nonce_length=plain[offset++];
+            if((nonce_length<=sizeof(entry->ticket_nonce)) && ((offset+nonce_length+12)==cipher_length))
+            {
+                memcpy(entry->ticket_nonce,&plain[offset],nonce_length);
+                entry->ticket_nonce_length=nonce_length;
+                offset+=nonce_length;
+                entry->ticket_age_add=htls_ticket_get32(&plain[offset]);
+                offset+=4;
+                entry->ticket_lifetime=htls_ticket_get32(&plain[offset]);
+                offset+=4;
+                entry->max_early_data=htls_ticket_get32(&plain[offset]);
+                offset+=4;
+                entry->flags.tls13=true;
+                int64_t now=htls_time_now();
+                uint64_t lifetime=entry->ticket_lifetime;
+                if(lifetime==0)
+                {
+                    lifetime=86400;
+                }
+                if(lifetime>604800)
+                {
+                    lifetime=604800;
+                }
+                if((entry->htls_tls_timestamp<=now+300) && ((now-entry->htls_tls_timestamp)<=(int64_t)lifetime))
+                {
+                    entry->flags.valid=true;
+                    ok=true;
+                }
+            }
+        }
+    }
+    else if((cipher_length>=1+1+1+2+1+48+8) && ((plain[offset]==1) || (plain[offset]==2)))
     {
         uint8_t version=plain[offset++];
         memset(entry,0,sizeof(*entry));
         entry->prf_hash=plain[offset++];
-        entry->use_extended_master_secret=(plain[offset++]!=0);
+        entry->flags.use_extended_master_secret=(plain[offset++]!=0);
         entry->cipher_suite=htls_ticket_get16(&plain[offset]);
         offset+=2;
         size_t id_length=plain[offset++];
@@ -584,17 +801,17 @@ static bool htls_ticket_decrypt_with_key(htls_context_t *context,const uint8_t *
             offset+=id_length;
             memcpy(entry->master_secret,&plain[offset],48);
             offset+=48;
-            entry->timestamp=htls_ticket_get64(&plain[offset]);
+            entry->htls_tls_timestamp=htls_ticket_get64(&plain[offset]);
             offset+=8;
             if(version>=2)
             {
-                entry->revocation_checked=(plain[offset++]!=0);
+                entry->flags.revocation_checked=(plain[offset++]!=0);
                 entry->revocation_check_time=htls_ticket_get64(&plain[offset]);
             }
             int64_t now=htls_time_now();
-            if((entry->timestamp<=now+300) && ((now-entry->timestamp)<=86400))
+            if((entry->htls_tls_timestamp<=now+300) && ((now-entry->htls_tls_timestamp)<=86400))
             {
-                entry->valid=true;
+                entry->flags.valid=true;
                 ok=true;
             }
         }
@@ -605,14 +822,219 @@ static bool htls_ticket_decrypt_with_key(htls_context_t *context,const uint8_t *
 
 static bool htls_ticket_decrypt(htls_context_t *context,const uint8_t *ticket,size_t ticket_length,htls_session_entry_t *entry)
 {
-    size_t key_count=htls_session_ticket_key_count(&context->config);
+    size_t key_count=htls_session_ticket_key_count(&context->htls_tls_config);
     for(size_t i=0; i<key_count; i++)
     {
-        const uint8_t *ticket_key=htls_session_ticket_key_at(&context->config,i);
-        if(htls_ticket_decrypt_with_key(context,ticket_key,context->config.session_ticket_key_length,ticket,ticket_length,entry))
+        const uint8_t *ticket_key=htls_session_ticket_key_at(&context->htls_tls_config,i);
+        if(htls_ticket_decrypt_with_key(context,ticket_key,context->htls_tls_config.session_ticket_key_length,ticket,ticket_length,entry))
         {
             return true;
         }
     }
     return false;
 }
+
+/* RFC8446 0-RTT内置重放缓存（进程级共享，按需分配）。 */
+#ifndef HTLS_EARLY_DATA_REPLAY_CACHE_DEFAULT_WINDOW_MS
+#define HTLS_EARLY_DATA_REPLAY_CACHE_DEFAULT_WINDOW_MS 600000U
+#endif
+#ifndef HTLS_EARLY_DATA_REPLAY_CACHE_DEFAULT_CAPACITY
+#define HTLS_EARLY_DATA_REPLAY_CACHE_DEFAULT_CAPACITY 256U
+#endif
+#ifndef HTLS_EARLY_DATA_REPLAY_CACHE_MAX_CAPACITY
+#define HTLS_EARLY_DATA_REPLAY_CACHE_MAX_CAPACITY     4096U
+#endif
+#define HTLS_REPLAY_CACHE_NONCE_MAX                    16U
+
+typedef struct
+{
+    uint8_t nonce[HTLS_REPLAY_CACHE_NONCE_MAX];
+    uint8_t nonce_length;
+    bool used;
+    uint64_t timestamp_ms;
+}   htls_replay_cache_entry_t;
+
+static htls_replay_cache_entry_t *htls_replay_entries=NULL;
+static size_t htls_replay_capacity=0;
+static size_t htls_replay_next=0;
+static uint64_t htls_replay_window_ms=HTLS_EARLY_DATA_REPLAY_CACHE_DEFAULT_WINDOW_MS;
+static uint32_t htls_replay_requested_window_ms=HTLS_EARLY_DATA_REPLAY_CACHE_DEFAULT_WINDOW_MS;
+static uint32_t htls_replay_requested_capacity=HTLS_EARLY_DATA_REPLAY_CACHE_DEFAULT_CAPACITY;
+static int htls_replay_refcount=0;
+#if HTLS_ENABLE_INTERNAL_TEST_API
+static int64_t htls_replay_time_offset_ms=0;
+#endif
+
+static uint64_t htls_replay_now_ms(void)
+{
+    int64_t now=htls_time_now();
+    uint64_t value=(now<0)?0:((uint64_t)now*1000ULL);
+#if HTLS_ENABLE_INTERNAL_TEST_API
+    if(htls_replay_time_offset_ms>0)
+    {
+        value+=(uint64_t)htls_replay_time_offset_ms;
+    }
+    else if(htls_replay_time_offset_ms<0)
+    {
+        uint64_t delta=(uint64_t)(-htls_replay_time_offset_ms);
+        value=(value>delta)?(value-delta):0;
+    }
+#endif
+    return value;
+}
+
+void htls_replay_cache_configure(uint32_t window_ms,uint32_t capacity)
+{
+    if(window_ms>0)
+    {
+        htls_replay_requested_window_ms=window_ms;
+    }
+    if(capacity>0)
+    {
+        htls_replay_requested_capacity=(capacity>HTLS_EARLY_DATA_REPLAY_CACHE_MAX_CAPACITY)
+                                        ?HTLS_EARLY_DATA_REPLAY_CACHE_MAX_CAPACITY
+                                        :capacity;
+    }
+}
+
+bool htls_replay_cache_acquire(void)
+{
+    if(htls_replay_refcount>0)
+    {
+        htls_replay_refcount++;
+        htls_replay_window_ms=htls_replay_requested_window_ms;
+        return true;
+    }
+    size_t capacity=htls_replay_requested_capacity;
+    if(capacity==0)
+    {
+        capacity=HTLS_EARLY_DATA_REPLAY_CACHE_DEFAULT_CAPACITY;
+    }
+    if(capacity>HTLS_EARLY_DATA_REPLAY_CACHE_MAX_CAPACITY)
+    {
+        capacity=HTLS_EARLY_DATA_REPLAY_CACHE_MAX_CAPACITY;
+    }
+    htls_replay_entries=(htls_replay_cache_entry_t *)hmalloc(capacity*sizeof(htls_replay_cache_entry_t));
+    if(htls_replay_entries==NULL)
+    {
+        return false;
+    }
+    memset(htls_replay_entries,0,capacity*sizeof(htls_replay_cache_entry_t));
+    htls_replay_capacity=capacity;
+    htls_replay_next=0;
+    htls_replay_window_ms=htls_replay_requested_window_ms;
+    htls_replay_refcount=1;
+    return true;
+}
+
+void htls_replay_cache_release(void)
+{
+    if(htls_replay_refcount<=0)
+    {
+        return;
+    }
+    htls_replay_refcount--;
+    if(htls_replay_refcount==0)
+    {
+        if(htls_replay_entries!=NULL)
+        {
+            htls_secure_zero(htls_replay_entries,htls_replay_capacity*sizeof(htls_replay_cache_entry_t));
+            hfree(htls_replay_entries);
+            htls_replay_entries=NULL;
+        }
+        htls_replay_capacity=0;
+        htls_replay_next=0;
+    }
+}
+
+void htls_replay_cache_reset(void)
+{
+    if(htls_replay_entries!=NULL)
+    {
+        htls_secure_zero(htls_replay_entries,htls_replay_capacity*sizeof(htls_replay_cache_entry_t));
+        hfree(htls_replay_entries);
+        htls_replay_entries=NULL;
+    }
+    htls_replay_capacity=0;
+    htls_replay_next=0;
+    htls_replay_refcount=0;
+#if HTLS_ENABLE_INTERNAL_TEST_API
+    htls_replay_time_offset_ms=0;
+#endif
+}
+
+bool htls_replay_cache_check(const uint8_t *ticket_nonce,size_t ticket_nonce_length)
+{
+    if((htls_replay_entries==NULL) || (htls_replay_capacity==0)
+            || (ticket_nonce==NULL) || (ticket_nonce_length==0)
+            || (ticket_nonce_length>HTLS_REPLAY_CACHE_NONCE_MAX))
+    {
+        /* 无缓存或无法索引：失败关闭，避免重放绕过。 */
+        return false;
+    }
+    uint64_t now=htls_replay_now_ms();
+    for(size_t i=0; i<htls_replay_capacity; i++)
+    {
+        htls_replay_cache_entry_t *entry=&htls_replay_entries[i];
+        if(!entry->used)
+        {
+            continue;
+        }
+        if((entry->nonce_length==ticket_nonce_length)
+                && (memcmp(entry->nonce,ticket_nonce,ticket_nonce_length)==0))
+        {
+            if(now<entry->timestamp_ms)
+            {
+                /* 时钟回退：按重放处理，失败关闭。 */
+                return false;
+            }
+            if((now-entry->timestamp_ms)<=htls_replay_window_ms)
+            {
+                return false;
+            }
+            /* 超过时间窗：允许重新使用并回收该条目。 */
+            entry->used=false;
+            htls_secure_zero(entry,sizeof(*entry));
+        }
+    }
+    /* 环形淘汰：容量满时覆盖最旧插入项。 */
+    htls_replay_cache_entry_t *entry=&htls_replay_entries[htls_replay_next];
+    htls_secure_zero(entry,sizeof(*entry));
+    memcpy(entry->nonce,ticket_nonce,ticket_nonce_length);
+    entry->nonce_length=(uint8_t)ticket_nonce_length;
+    entry->timestamp_ms=now;
+    entry->used=true;
+    htls_replay_next=(htls_replay_next+1)%htls_replay_capacity;
+    return true;
+}
+
+bool htls_early_data_replay_check(htls_context_t *context,const uint8_t *ticket_nonce,size_t ticket_nonce_length)
+{
+    if(context==NULL)
+    {
+        return false;
+    }
+    if(context->htls_tls_config.early_data_replay_check!=NULL)
+    {
+        /* 外部回调优先，完全替换内置缓存。 */
+        return context->htls_tls_config.early_data_replay_check(context,ticket_nonce,ticket_nonce_length,
+                context->htls_tls_config.early_data_replay_usr);
+    }
+    if(context->htls_tls_config.flags.early_data_replay_cache)
+    {
+        return htls_replay_cache_check(ticket_nonce,ticket_nonce_length);
+    }
+    return false;
+}
+
+#if HTLS_ENABLE_INTERNAL_TEST_API
+void htls_internal_test_advance_replay_cache_time(uint64_t milliseconds)
+{
+    htls_replay_time_offset_ms+=(int64_t)milliseconds;
+}
+
+void htls_internal_test_reset_replay_cache(void)
+{
+    htls_replay_cache_reset();
+}
+#endif

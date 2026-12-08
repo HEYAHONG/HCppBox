@@ -23,22 +23,97 @@ typedef enum
     HTLS_ROLE_SERVER = 1                /**< 服务器端 */
 }   htls_role_t;
 
+#define HTLS_VERSION_TLS10  0x0301      /**< TLS 1.0 */
+#define HTLS_VERSION_TLS11  0x0302      /**< TLS 1.1 */
+#define HTLS_VERSION_TLS12  0x0303      /**< TLS 1.2 */
+#define HTLS_VERSION_TLS13  0x0304      /**< TLS 1.3 */
+
+/** \brief TLS1.3外部PSK密钥交换模式 */
+#define HTLS_TLS13_PSK_KE       0x01    /**< psk_ke，仅PSK */
+#define HTLS_TLS13_PSK_DHE_KE   0x02    /**< psk_dhe_ke，PSK+ECDHE */
+
 typedef enum
 {
+    HTLS_CIPHER_RSA_RC4_128_MD5                 = 0x0004,
+    HTLS_CIPHER_RSA_RC4_128_SHA                 = 0x0005,
+    HTLS_CIPHER_RSA_3DES_EDE_CBC_SHA            = 0x000A,
+    HTLS_CIPHER_DHE_RSA_3DES_EDE_CBC_SHA        = 0x0016,
     HTLS_CIPHER_RSA_AES128_SHA                  = 0x002F,
+    HTLS_CIPHER_DHE_RSA_AES128_SHA              = 0x0033,
     HTLS_CIPHER_RSA_AES256_SHA                  = 0x0035,
+    HTLS_CIPHER_DHE_RSA_AES256_SHA              = 0x0039,
+    HTLS_CIPHER_DHE_RSA_AES128_SHA256           = 0x0067,
+    HTLS_CIPHER_DHE_RSA_AES256_SHA256           = 0x006B,
+    HTLS_CIPHER_DHE_RSA_AES128_GCM_SHA256       = 0x009E,
+    HTLS_CIPHER_DHE_RSA_AES256_GCM_SHA384       = 0x009F,
+    HTLS_CIPHER_PSK_AES128_GCM_SHA256           = 0x00A8,
+    HTLS_CIPHER_PSK_AES256_GCM_SHA384           = 0x00A9,
+    HTLS_CIPHER_PSK_AES128_CBC_SHA256           = 0x00AE,
+    HTLS_CIPHER_PSK_AES256_CBC_SHA384           = 0x00AF,
+    HTLS_CIPHER_PSK_AES128_CBC_SHA              = 0x008C,
+    HTLS_CIPHER_PSK_AES256_CBC_SHA              = 0x008D,
+    HTLS_CIPHER_RSA_PSK_AES128_CBC_SHA          = 0x008E,
+    HTLS_CIPHER_RSA_PSK_AES256_CBC_SHA          = 0x008F,
+    HTLS_CIPHER_RSA_PSK_AES128_GCM_SHA256       = 0x00AC,
+    HTLS_CIPHER_RSA_PSK_AES256_GCM_SHA384       = 0x00AD,
+    HTLS_CIPHER_DHE_PSK_AES128_CBC_SHA          = 0x0090,
+    HTLS_CIPHER_DHE_PSK_AES256_CBC_SHA          = 0x0091,
+    HTLS_CIPHER_DHE_PSK_AES128_GCM_SHA256       = 0x00AA,
+    HTLS_CIPHER_DHE_PSK_AES256_GCM_SHA384       = 0x00AB,
+    HTLS_CIPHER_DHE_PSK_AES128_CBC_SHA256       = 0x00B2,
+    HTLS_CIPHER_DHE_PSK_AES256_CBC_SHA384       = 0x00B3,
+    HTLS_CIPHER_ECDHE_PSK_AES128_CBC_SHA        = 0xC035,
+    HTLS_CIPHER_ECDHE_PSK_AES256_CBC_SHA        = 0xC036,
+    HTLS_CIPHER_ECDHE_PSK_AES128_GCM_SHA256     = 0xD001,
+    HTLS_CIPHER_ECDHE_PSK_AES256_GCM_SHA384     = 0xD002,
     HTLS_CIPHER_RSA_AES128_SHA256               = 0x003C,
+    HTLS_CIPHER_RSA_CAMELLIA_128_CBC_SHA        = 0x0041,
+    HTLS_CIPHER_DHE_RSA_CAMELLIA_128_CBC_SHA    = 0x0045,
+    HTLS_CIPHER_RSA_CAMELLIA_256_CBC_SHA        = 0x0084,
+    HTLS_CIPHER_DHE_RSA_CAMELLIA_256_CBC_SHA    = 0x0088,
+    HTLS_CIPHER_ECDHE_RSA_CAMELLIA_128_CBC_SHA256   = 0xC072,
+    HTLS_CIPHER_ECDHE_RSA_CAMELLIA_256_CBC_SHA256   = 0xC073,
+    HTLS_CIPHER_ECDHE_ECDSA_CAMELLIA_128_CBC_SHA256 = 0xC076,
+    HTLS_CIPHER_ECDHE_ECDSA_CAMELLIA_256_CBC_SHA256 = 0xC077,
+    HTLS_CIPHER_ECDHE_ECDSA_ARIA_128_CBC_SHA256 = 0xC048,
+    HTLS_CIPHER_ECDHE_ECDSA_ARIA_256_CBC_SHA384 = 0xC049,
+    HTLS_CIPHER_ECDHE_RSA_ARIA_128_CBC_SHA256   = 0xC04C,
+    HTLS_CIPHER_ECDHE_RSA_ARIA_256_CBC_SHA384   = 0xC04D,
+    HTLS_CIPHER_RSA_ARIA_128_CBC_SHA256         = 0xC050,
+    HTLS_CIPHER_RSA_ARIA_256_CBC_SHA384         = 0xC051,
+    HTLS_CIPHER_DHE_RSA_ARIA_128_CBC_SHA256     = 0xC054,
+    HTLS_CIPHER_DHE_RSA_ARIA_256_CBC_SHA384     = 0xC055,
     HTLS_CIPHER_RSA_AES256_SHA256               = 0x003D,
     HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256     = 0xC02F,
     HTLS_CIPHER_ECDHE_RSA_AES256_GCM_SHA384     = 0xC030,
     HTLS_CIPHER_ECDHE_RSA_AES128_SHA256         = 0xC027,
     HTLS_CIPHER_ECDHE_RSA_AES256_SHA384         = 0xC028,
     HTLS_CIPHER_ECDHE_RSA_CHACHA20_POLY1305_SHA256 = 0xCCA8,
+    HTLS_CIPHER_ECDHE_ECDSA_RC4_128_SHA         = 0xC007,
+    HTLS_CIPHER_ECDHE_ECDSA_3DES_EDE_CBC_SHA    = 0xC008,
+    HTLS_CIPHER_ECDHE_ECDSA_AES128_CBC_SHA      = 0xC009,
+    HTLS_CIPHER_ECDHE_ECDSA_AES256_CBC_SHA      = 0xC00A,
+    HTLS_CIPHER_ECDHE_RSA_RC4_128_SHA           = 0xC011,
+    HTLS_CIPHER_ECDHE_RSA_3DES_EDE_CBC_SHA      = 0xC012,
+    HTLS_CIPHER_ECDHE_RSA_AES128_CBC_SHA        = 0xC013,
+    HTLS_CIPHER_ECDHE_RSA_AES256_CBC_SHA        = 0xC014,
     HTLS_CIPHER_ECDHE_ECDSA_AES128_GCM_SHA256   = 0xC02B,
     HTLS_CIPHER_ECDHE_ECDSA_AES256_GCM_SHA384   = 0xC02C,
     HTLS_CIPHER_ECDHE_ECDSA_AES128_SHA256       = 0xC023,
     HTLS_CIPHER_ECDHE_ECDSA_AES256_SHA384       = 0xC024,
-    HTLS_CIPHER_ECDHE_ECDSA_CHACHA20_POLY1305_SHA256 = 0xCCA9
+    HTLS_CIPHER_ECDHE_ECDSA_CHACHA20_POLY1305_SHA256 = 0xCCA9,
+    HTLS_CIPHER_RSA_AES128_CCM                  = 0xC09C,
+    HTLS_CIPHER_RSA_AES256_CCM                  = 0xC09D,
+    HTLS_CIPHER_ECDHE_ECDSA_AES128_CCM          = 0xC0AC,
+    HTLS_CIPHER_ECDHE_ECDSA_AES256_CCM          = 0xC0AD,
+    HTLS_CIPHER_ECDHE_RSA_AES128_CCM            = 0xC0AE,
+    HTLS_CIPHER_ECDHE_RSA_AES256_CCM            = 0xC0AF,
+    HTLS_CIPHER_AES_128_GCM_SHA256              = 0x1301,
+    HTLS_CIPHER_AES_256_GCM_SHA384              = 0x1302,
+    HTLS_CIPHER_CHACHA20_POLY1305_SHA256        = 0x1303,
+    HTLS_CIPHER_ECDHE_RSA_SM4_CBC_SM3          = 0xC0FF,  /**< 项目内实验套件：ECDHE_RSA + SM4-CBC + HMAC-SM3 */
+    HTLS_CIPHER_AES_128_CCM_SHA256              = 0x1304,
+    HTLS_CIPHER_AES_128_CCM_8_SHA256            = 0x1305
 }   htls_cipher_suite_id_t;
 
 typedef enum
@@ -48,7 +123,9 @@ typedef enum
     HTLS_EC_CURVE_P521 = 2,
     HTLS_EC_CURVE_P224 = 3,
     HTLS_EC_CURVE_SECP256K1 = 4,
-    HTLS_EC_CURVE_BRAINPOOL_P256R1 = 5
+    HTLS_EC_CURVE_BRAINPOOL_P256R1 = 5,
+    HTLS_EC_CURVE_BRAINPOOL_P384R1 = 6,
+    HTLS_EC_CURVE_BRAINPOOL_P512R1 = 7
 }   htls_ec_curve_t;
 
 typedef enum
@@ -81,8 +158,16 @@ typedef enum
 
 typedef struct
 {
-    const uint8_t *der;
-    size_t length;
+    union
+    {
+        const uint8_t *htls_tls_der;
+        const uint8_t *der;
+    };
+    union
+    {
+        size_t htls_tls_length;
+        size_t length;
+    };
 }   htls_certificate_t;
 
 typedef struct htls_context htls_context_t;
@@ -93,6 +178,16 @@ typedef bool (*htls_revocation_fetch_callback_t)(htls_context_t *context,const u
 typedef bool (*htls_verify_callback_t)(htls_context_t *context,const uint8_t *certificate,size_t certificate_length,void *usr);
 typedef void (*htls_ocsp_response_callback_t)(htls_context_t *context,const uint8_t *response,size_t response_length,void *usr);
 typedef bool (*htls_sni_callback_t)(htls_context_t *context,const char *server_name,void *usr);
+/**
+ * \brief 0-RTT重放检查回调
+ *
+ * 服务端在接受TLS1.3 0-RTT早期数据前调用。ticket_nonce唯一标识一张票据，
+ * 应用应确保同一ticket_nonce只允许一次0-RTT。
+ * \return true表示允许（未重放），false表示拒绝早期数据（仍继续完整握手）。
+ */
+typedef bool (*htls_early_data_replay_check_t)(htls_context_t *context,const uint8_t *ticket_nonce,size_t ticket_nonce_length,void *usr);
+typedef void (*htls_keylog_callback_t)(void *usr,const char *line);
+typedef void (*htls_msg_callback_t)(void *usr,bool write,uint8_t content_type,const uint8_t *data,size_t length);
 
 typedef enum
 {
@@ -122,26 +217,12 @@ typedef enum
     HTLS_ERROR_INTERNAL                 = 14,
     HTLS_ERROR_CERTIFICATE_CHAIN_TOO_LONG = 15,
     HTLS_ERROR_HANDSHAKE_TOO_LARGE      = 16,
-    HTLS_ERROR_RECORD_TOO_LARGE         = 17
+    HTLS_ERROR_RECORD_TOO_LARGE         = 17,
+    HTLS_ERROR_ILLEGAL_PARAMETER        = 18,
+    HTLS_ERROR_ECH_REJECTED             = 19,
+    HTLS_ERROR_MISSING_EXTENSION        = 20,
+    HTLS_ERROR_UNSUPPORTED_EXTENSION    = 21
 }   htls_error_t;
-
-/** \brief 网络读回调
- *
- * \param context htls上下文
- * \param buffer 缓冲区
- * \param length 缓冲区长度
- * \return int >0字节数,0无数据,<0错误
- */
-typedef int (*htls_read_callback_t)(htls_context_t *context,uint8_t *buffer,size_t length);
-
-/** \brief 网络写回调
- *
- * \param context htls上下文
- * \param buffer 缓冲区
- * \param length 缓冲区长度
- * \return int >0字节数,0不可写,<0错误
- */
-typedef int (*htls_write_callback_t)(htls_context_t *context,const uint8_t *buffer,size_t length);
 
 #ifdef __cplusplus
 }

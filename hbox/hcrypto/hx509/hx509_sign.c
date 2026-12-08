@@ -20,12 +20,11 @@ static bool hx509_sign_rsa_private(size_t bits,const hx509_private_key_t *key,co
                  && (key->rsa_qinv!=NULL) && (key->rsa_qinv_length>0);
     if(use_crt)
     {
-        hrsa_crt_context_t *crt_ctx=(hrsa_crt_context_t *)hmalloc(sizeof(hrsa_crt_context_t));
+        hrsa_crt_context_t *crt_ctx=hrsa_crt_context_create();
         if(crt_ctx==NULL)
         {
             return false;
         }
-        memset(crt_ctx,0,sizeof(*crt_ctx));
         bool ok=false;
         switch(bits)
         {
@@ -80,8 +79,7 @@ static bool hx509_sign_rsa_private(size_t bits,const hx509_private_key_t *key,co
         default:
             break;
         }
-        memset(crt_ctx,0,sizeof(*crt_ctx));
-        hfree(crt_ctx);
+        hrsa_crt_context_destroy(crt_ctx);
         return ok;
     }
     switch(bits)
@@ -261,14 +259,13 @@ static bool hx509_tbs_sign_rsa_pss(const uint8_t *tbs,size_t tbs_length,const hx
     }
     uint8_t salt[HPSS_MAX_SALT_BYTES];
     hgetrandom(salt,salt_length,0);
-    hpss_context_t *ctx=(hpss_context_t *)hmalloc(sizeof(hpss_context_t));
+    hpss_context_t *ctx=hpss_context_create();
     if(ctx==NULL)
     {
         return false;
     }
-    memset(ctx,0,sizeof(hpss_context_t));
     bool ok=hpss_sign_with_salt_ex(ctx,hash,mgf1_hash,tbs,tbs_length,&pss_key,salt,salt_length,signature,signature_length);
-    hfree(ctx);
+    hpss_context_destroy(ctx);
     return ok;
 }
 
@@ -292,10 +289,14 @@ static bool hx509_tbs_sign_ecdsa(hx509_signature_algorithm_t algorithm,hx509_dig
         bytes=32;
         break;
     case HX509_EC_CURVE_P384:
+    case HX509_EC_CURVE_BRAINPOOL_P384R1:
         bytes=48;
         break;
     case HX509_EC_CURVE_P521:
         bytes=66;
+        break;
+    case HX509_EC_CURVE_BRAINPOOL_P512R1:
+        bytes=64;
         break;
     default:
         return false;
@@ -338,6 +339,12 @@ static bool hx509_tbs_sign_ecdsa(hx509_signature_algorithm_t algorithm,hx509_dig
         break;
     case HX509_EC_CURVE_BRAINPOOL_P256R1:
         result=hecdsa256_sign(&hecdsa256_curve_brainpoolP256r1,private_key,hash_buffer,raw_signature);
+        break;
+    case HX509_EC_CURVE_BRAINPOOL_P384R1:
+        result=hecdsa384_sign(&hecdsa384_curve_brainpoolP384r1,private_key,hash_buffer,raw_signature);
+        break;
+    case HX509_EC_CURVE_BRAINPOOL_P512R1:
+        result=hecdsa512_sign(&hecdsa512_curve_brainpoolP512r1,private_key,hash_buffer,raw_signature);
         break;
     default:
         break;
@@ -416,16 +423,15 @@ static bool hx509_tbs_sign_dsa(hx509_digest_algorithm_t digest,const uint8_t *tb
     {
         return false;
     }
-    hdsa_context_t *ctx=(hdsa_context_t *)hmalloc(sizeof(hdsa_context_t));
+    hdsa_context_t *ctx=hdsa_context_create();
     if(ctx==NULL)
     {
         return false;
     }
-    memset(ctx,0,sizeof(hdsa_context_t));
     uint8_t raw_signature[HDSA_SIGNATURE_SIZE];
     size_t raw_signature_length=sizeof(raw_signature);
     bool ok=hdsa_sign(ctx,key->dsa_key,hash,hash_length,raw_signature,&raw_signature_length);
-    hfree(ctx);
+    hdsa_context_destroy(ctx);
     if(!ok)
     {
         return false;

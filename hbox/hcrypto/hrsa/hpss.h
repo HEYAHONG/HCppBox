@@ -177,6 +177,30 @@ bool hpss_verify(hpss_context_t *ctx,hpss_hash_algorithm_t hash,const uint8_t *m
  */
 bool hpss_verify_ex(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_key_t *key,const uint8_t *signature,size_t signature_length);
 
+
+/** \brief 获取hpss上下文所需缓冲区大小 */
+size_t hpss_context_size(void);
+
+/** \brief 获取hpss上下文所需缓冲区对齐 */
+size_t hpss_context_alignment(void);
+
+/** \brief 在用户缓冲区中初始化hpss上下文
+ *
+ * \param buffer void* 用户缓冲区，需满足hpss_context_alignment()对齐
+ * \param buffer_size size_t 缓冲区大小
+ * \return hpss_context_t* 成功返回上下文，失败返回NULL
+ */
+hpss_context_t *hpss_context_init(void *buffer,size_t buffer_size);
+
+/** \brief 反初始化hpss上下文 */
+void hpss_context_deinit(hpss_context_t *ctx);
+
+/** \brief 创建hpss上下文 */
+hpss_context_t *hpss_context_create(void);
+
+/** \brief 释放hpss上下文 */
+void hpss_context_destroy(hpss_context_t *ctx);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

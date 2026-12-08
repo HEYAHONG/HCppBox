@@ -142,6 +142,25 @@ bool hdsa_signature_to_der(const uint8_t *signature,size_t signature_length,uint
  */
 bool hdsa_signature_from_der(const uint8_t *der,size_t der_length,uint8_t *signature,size_t *signature_length);
 
+
+/** \brief 获取hdsa上下文所需缓冲区大小 */
+size_t hdsa_context_size(void);
+
+/** \brief 获取hdsa上下文所需缓冲区对齐 */
+size_t hdsa_context_alignment(void);
+
+/** \brief 在用户缓冲区中初始化hdsa上下文 */
+hdsa_context_t *hdsa_context_init(void *buffer,size_t buffer_size);
+
+/** \brief 反初始化hdsa上下文 */
+void hdsa_context_deinit(hdsa_context_t *ctx);
+
+/** \brief 创建hdsa上下文 */
+hdsa_context_t *hdsa_context_create(void);
+
+/** \brief 释放hdsa上下文 */
+void hdsa_context_destroy(hdsa_context_t *ctx);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

@@ -12,25 +12,25 @@
 
 typedef struct
 {
-    char label[HASN1_FILE_PEM_LABEL_MAX_LENGTH+1];
-    uint8_t *data;
-    size_t length;
-    size_t capacity;
+    char htls_tls_label[HASN1_FILE_PEM_LABEL_MAX_LENGTH+1];
+    uint8_t *htls_tls_data;
+    size_t htls_tls_length;
+    size_t htls_tls_capacity;
 } htls_pem_block_t;
 
 typedef struct
 {
-    htls_pem_block_t *blocks;
+    htls_pem_block_t *htls_tls_blocks;
     size_t block_count;
     size_t block_capacity;
-    htls_pem_block_t current;
+    htls_pem_block_t htls_tls_current;
 } htls_pem_state_t;
 
 struct htls_credentials
 {
     uint8_t **certificate_ders;
     size_t *certificate_lengths;
-    htls_certificate_t *chain;
+    htls_certificate_t *htls_tls_chain;
     size_t certificate_count;
 
     uint8_t *rsa_n;
@@ -61,28 +61,28 @@ struct htls_credentials
 
 static void htls_pem_block_free(htls_pem_block_t *block)
 {
-    if(block->data!=NULL)
+    if(block->htls_tls_data!=NULL)
     {
-        htls_secure_zero(block->data,block->length);
-        hfree(block->data);
-        block->data=NULL;
+        htls_secure_zero(block->htls_tls_data,block->htls_tls_length);
+        hfree(block->htls_tls_data);
+        block->htls_tls_data=NULL;
     }
-    block->length=0;
-    block->capacity=0;
-    block->label[0]='\0';
+    block->htls_tls_length=0;
+    block->htls_tls_capacity=0;
+    block->htls_tls_label[0]='\0';
 }
 
 static void htls_pem_state_free(htls_pem_state_t *state)
 {
     for(size_t i=0; i<state->block_count; i++)
     {
-        htls_pem_block_free(&state->blocks[i]);
+        htls_pem_block_free(&state->htls_tls_blocks[i]);
     }
-    if(state->blocks!=NULL)
+    if(state->htls_tls_blocks!=NULL)
     {
-        hfree(state->blocks);
+        hfree(state->htls_tls_blocks);
     }
-    htls_pem_block_free(&state->current);
+    htls_pem_block_free(&state->htls_tls_current);
     memset(state,0,sizeof(*state));
 }
 
@@ -91,39 +91,39 @@ static bool htls_pem_callback(void *usr,hasn1_file_pem_event_t event,const char 
     htls_pem_state_t *state=(htls_pem_state_t *)usr;
     if(event==HASN1_FILE_PEM_EVENT_BEGIN)
     {
-        htls_pem_block_free(&state->current);
+        htls_pem_block_free(&state->htls_tls_current);
         if(label!=NULL)
         {
-            snprintf(state->current.label,sizeof(state->current.label),"%s",label);
+            snprintf(state->htls_tls_current.htls_tls_label,sizeof(state->htls_tls_current.htls_tls_label),"%s",label);
         }
     }
     else if(event==HASN1_FILE_PEM_EVENT_DATA)
     {
         if((data!=NULL) && (length>0))
         {
-            if((state->current.length+length)>state->current.capacity)
+            if((state->htls_tls_current.htls_tls_length+length)>state->htls_tls_current.htls_tls_capacity)
             {
-                size_t new_capacity=state->current.capacity+length+64;
+                size_t new_capacity=state->htls_tls_current.htls_tls_capacity+length+64;
                 uint8_t *new_data=(uint8_t *)hmalloc(new_capacity);
                 if(new_data==NULL)
                 {
                     return false;
                 }
-                if(state->current.data!=NULL)
+                if(state->htls_tls_current.htls_tls_data!=NULL)
                 {
-                    memcpy(new_data,state->current.data,state->current.length);
-                    hfree(state->current.data);
+                    memcpy(new_data,state->htls_tls_current.htls_tls_data,state->htls_tls_current.htls_tls_length);
+                    hfree(state->htls_tls_current.htls_tls_data);
                 }
-                state->current.data=new_data;
-                state->current.capacity=new_capacity;
+                state->htls_tls_current.htls_tls_data=new_data;
+                state->htls_tls_current.htls_tls_capacity=new_capacity;
             }
-            memcpy(state->current.data+state->current.length,data,length);
-            state->current.length+=length;
+            memcpy(state->htls_tls_current.htls_tls_data+state->htls_tls_current.htls_tls_length,data,length);
+            state->htls_tls_current.htls_tls_length+=length;
         }
     }
     else if(event==HASN1_FILE_PEM_EVENT_END)
     {
-        if(state->current.length>0)
+        if(state->htls_tls_current.htls_tls_length>0)
         {
             if(state->block_count>=state->block_capacity)
             {
@@ -133,16 +133,16 @@ static bool htls_pem_callback(void *usr,hasn1_file_pem_event_t event,const char 
                 {
                     return false;
                 }
-                if(state->blocks!=NULL)
+                if(state->htls_tls_blocks!=NULL)
                 {
-                    memcpy(new_blocks,state->blocks,state->block_count*sizeof(htls_pem_block_t));
-                    hfree(state->blocks);
+                    memcpy(new_blocks,state->htls_tls_blocks,state->block_count*sizeof(htls_pem_block_t));
+                    hfree(state->htls_tls_blocks);
                 }
-                state->blocks=new_blocks;
+                state->htls_tls_blocks=new_blocks;
                 state->block_capacity=new_capacity;
             }
-            state->blocks[state->block_count]=state->current;
-            memset(&state->current,0,sizeof(state->current));
+            state->htls_tls_blocks[state->block_count]=state->htls_tls_current;
+            memset(&state->htls_tls_current,0,sizeof(state->htls_tls_current));
             state->block_count++;
         }
     }
@@ -191,6 +191,95 @@ static bool htls_credentials_integer(const hasn1_file_pem_slice_t *slice,uint8_t
     return true;
 }
 
+typedef struct
+{
+    uint8_t *htls_tls_data;
+    size_t htls_tls_length;
+    size_t htls_tls_capacity;
+}   htls_dynbuf_t;
+
+static void htls_dynbuf_free(htls_dynbuf_t *buffer)
+{
+    if(buffer->htls_tls_data!=NULL)
+    {
+        htls_secure_zero(buffer->htls_tls_data,buffer->htls_tls_length);
+        hfree(buffer->htls_tls_data);
+    }
+    memset(buffer,0,sizeof(*buffer));
+}
+
+static bool htls_dynbuf_append(htls_dynbuf_t *buffer,const uint8_t *data,size_t length)
+{
+    if((data==NULL) || (length==0))
+    {
+        return true;
+    }
+    if((buffer->htls_tls_length+length)>buffer->htls_tls_capacity)
+    {
+        size_t new_capacity=buffer->htls_tls_capacity+length+256;
+        uint8_t *new_data=(uint8_t *)hmalloc(new_capacity);
+        if(new_data==NULL)
+        {
+            return false;
+        }
+        if(buffer->htls_tls_data!=NULL)
+        {
+            memcpy(new_data,buffer->htls_tls_data,buffer->htls_tls_length);
+            hfree(buffer->htls_tls_data);
+        }
+        buffer->htls_tls_data=new_data;
+        buffer->htls_tls_capacity=new_capacity;
+    }
+    memcpy(buffer->htls_tls_data+buffer->htls_tls_length,data,length);
+    buffer->htls_tls_length+=length;
+    return true;
+}
+
+static bool htls_dynbuf_pem_callback(void *usr,hasn1_file_pem_event_t event,const char *label,const uint8_t *data,size_t length)
+{
+    (void)event;
+    (void)label;
+    return htls_dynbuf_append((htls_dynbuf_t *)usr,data,length);
+}
+
+static bool htls_der_to_pem(const uint8_t *der,size_t der_length,const char *label,uint8_t **pem,size_t *pem_length)
+{
+    if((der==NULL) || (der_length==0) || (label==NULL) || (pem==NULL) || (pem_length==NULL))
+    {
+        return false;
+    }
+    htls_dynbuf_t buffer;
+    memset(&buffer,0,sizeof(buffer));
+    hasn1_file_pem_encode_context_t encoder;
+    hasn1_file_pem_encode_init(&encoder,label,NULL,htls_dynbuf_pem_callback,&buffer);
+    bool ok=hasn1_file_pem_encode_update(&encoder,der,der_length)
+            && hasn1_file_pem_encode_finish(&encoder);
+    if(!ok)
+    {
+        htls_dynbuf_free(&buffer);
+        return false;
+    }
+    *pem=buffer.htls_tls_data;
+    *pem_length=buffer.htls_tls_length;
+    return true;
+}
+
+static bool htls_credentials_load_private_key_der(htls_credentials_t *credentials,const uint8_t *der,size_t der_length)
+{
+    uint8_t *pem=NULL;
+    size_t pem_length=0;
+    if(!htls_der_to_pem(der,der_length,"PRIVATE KEY",&pem,&pem_length))
+    {
+        return false;
+    }
+    bool ok=htls_credentials_load_rsa_private_key_pem(credentials,pem,pem_length)
+            || htls_credentials_load_ec_private_key_pem(credentials,pem,pem_length)
+            || htls_credentials_load_eddsa_private_key_pem(credentials,pem,pem_length);
+    htls_secure_zero(pem,pem_length);
+    hfree(pem);
+    return ok;
+}
+
 htls_credentials_t *htls_credentials_create(void)
 {
     htls_credentials_t *credentials=(htls_credentials_t *)hmalloc(sizeof(htls_credentials_t));
@@ -218,7 +307,7 @@ void htls_credentials_free(htls_credentials_t *credentials)
     }
     if(credentials->certificate_ders!=NULL) hfree(credentials->certificate_ders);
     if(credentials->certificate_lengths!=NULL) hfree(credentials->certificate_lengths);
-    if(credentials->chain!=NULL) hfree(credentials->chain);
+    if(credentials->htls_tls_chain!=NULL) hfree(credentials->htls_tls_chain);
     if(credentials->rsa_n!=NULL) { htls_secure_zero(credentials->rsa_n,credentials->rsa_n_length); hfree(credentials->rsa_n); }
     if(credentials->rsa_e!=NULL) { htls_secure_zero(credentials->rsa_e,credentials->rsa_e_length); hfree(credentials->rsa_e); }
     if(credentials->rsa_d!=NULL) { htls_secure_zero(credentials->rsa_d,credentials->rsa_d_length); hfree(credentials->rsa_d); }
@@ -247,7 +336,7 @@ bool htls_credentials_load_certificate_pem(htls_credentials_t *credentials,const
     size_t count=0;
     for(size_t i=0; i<state.block_count; i++)
     {
-        const char *label=state.blocks[i].label;
+        const char *label=state.htls_tls_blocks[i].htls_tls_label;
         if((label[0]=='\0')
                 || (strcmp(label,"CERTIFICATE")==0)
                 || (strcmp(label,"TRUSTED CERTIFICATE")==0))
@@ -275,17 +364,17 @@ bool htls_credentials_load_certificate_pem(htls_credentials_t *credentials,const
     size_t index=0;
     for(size_t i=0; i<state.block_count; i++)
     {
-        const char *label=state.blocks[i].label;
+        const char *label=state.htls_tls_blocks[i].htls_tls_label;
         if((label[0]=='\0')
                 || (strcmp(label,"CERTIFICATE")==0)
                 || (strcmp(label,"TRUSTED CERTIFICATE")==0))
         {
-            ders[index]=state.blocks[i].data;
-            lengths[index]=state.blocks[i].length;
-            chain[index].der=state.blocks[i].data;
-            chain[index].length=state.blocks[i].length;
-            state.blocks[i].data=NULL;
-            state.blocks[i].length=0;
+            ders[index]=state.htls_tls_blocks[i].htls_tls_data;
+            lengths[index]=state.htls_tls_blocks[i].htls_tls_length;
+            chain[index].der=state.htls_tls_blocks[i].htls_tls_data;
+            chain[index].length=state.htls_tls_blocks[i].htls_tls_length;
+            state.htls_tls_blocks[i].htls_tls_data=NULL;
+            state.htls_tls_blocks[i].htls_tls_length=0;
             index++;
         }
     }
@@ -301,10 +390,10 @@ bool htls_credentials_load_certificate_pem(htls_credentials_t *credentials,const
     }
     if(credentials->certificate_ders!=NULL) hfree(credentials->certificate_ders);
     if(credentials->certificate_lengths!=NULL) hfree(credentials->certificate_lengths);
-    if(credentials->chain!=NULL) hfree(credentials->chain);
+    if(credentials->htls_tls_chain!=NULL) hfree(credentials->htls_tls_chain);
     credentials->certificate_ders=ders;
     credentials->certificate_lengths=lengths;
-    credentials->chain=chain;
+    credentials->htls_tls_chain=chain;
     credentials->certificate_count=count;
     return true;
 }
@@ -323,7 +412,7 @@ bool htls_credentials_load_rsa_private_key_pem(htls_credentials_t *credentials,c
     bool ok=false;
     for(size_t i=0; (i<state.block_count) && !ok; i++)
     {
-        const char *label=state.blocks[i].label;
+        const char *label=state.htls_tls_blocks[i].htls_tls_label;
         const char *parse_label=NULL;
         if((label[0]=='\0') || (strcmp(label,"RSA PRIVATE KEY")==0))
         {
@@ -338,7 +427,7 @@ bool htls_credentials_load_rsa_private_key_pem(htls_credentials_t *credentials,c
             continue;
         }
         hasn1_file_pem_object_t object;
-        if(!hasn1_file_pem_parse_object(state.blocks[i].data,state.blocks[i].length,parse_label,&object,NULL,NULL))
+        if(!hasn1_file_pem_parse_object(state.htls_tls_blocks[i].htls_tls_data,state.htls_tls_blocks[i].htls_tls_length,parse_label,&object,NULL,NULL))
         {
             continue;
         }
@@ -494,13 +583,13 @@ bool htls_credentials_load_eddsa_private_key_pem(htls_credentials_t *credentials
     bool ok=false;
     for(size_t i=0; (i<state.block_count) && !ok; i++)
     {
-        const char *label=state.blocks[i].label;
+        const char *label=state.htls_tls_blocks[i].htls_tls_label;
         if((label[0]!='\0') && (strcmp(label,"PRIVATE KEY")!=0))
         {
             continue;
         }
         hasn1_file_pem_object_t object;
-        if(!hasn1_file_pem_parse_object(state.blocks[i].data,state.blocks[i].length,"PRIVATE KEY",&object,NULL,NULL))
+        if(!hasn1_file_pem_parse_object(state.htls_tls_blocks[i].htls_tls_data,state.htls_tls_blocks[i].htls_tls_length,"PRIVATE KEY",&object,NULL,NULL))
         {
             continue;
         }
@@ -579,7 +668,390 @@ bool htls_credentials_load_eddsa_private_key_pem(htls_credentials_t *credentials
     return ok;
 }
 
-bool htls_config_set_credentials(htls_config_t *config,const htls_credentials_t *credentials)
+typedef struct
+{
+    char label[HASN1_FILE_PEM_LABEL_MAX_LENGTH+1];
+    uint8_t iv[8];
+}   htls_legacy_pem_info_t;
+
+static bool htls_legacy_pem_parse_iv(const char *text,size_t length,uint8_t iv[8])
+{
+    if((text==NULL) || (length!=16))
+    {
+        return false;
+    }
+    for(size_t i=0; i<16; i++)
+    {
+        uint8_t value=0;
+        char c=text[i];
+        if((c>='0') && (c<='9'))
+        {
+            value=(uint8_t)(c-'0');
+        }
+        else if((c>='a') && (c<='f'))
+        {
+            value=(uint8_t)(c-'a'+10);
+        }
+        else if((c>='A') && (c<='F'))
+        {
+            value=(uint8_t)(c-'A'+10);
+        }
+        else
+        {
+            return false;
+        }
+        if((i&1)==0)
+        {
+            iv[i/2]=(uint8_t)(value<<4);
+        }
+        else
+        {
+            iv[i/2]=(uint8_t)(iv[i/2]|value);
+        }
+    }
+    return true;
+}
+
+static void htls_legacy_pem_copy_value(char *output,size_t output_size,const char *input)
+{
+    if((output==NULL) || (output_size==0))
+    {
+        return;
+    }
+    output[0]='\0';
+    if(input==NULL)
+    {
+        return;
+    }
+    while((*input==' ') || (*input=='\t'))
+    {
+        input++;
+    }
+    size_t length=strlen(input);
+    while((length>0) && ((input[length-1]==' ') || (input[length-1]=='\t') || (input[length-1]=='\r')))
+    {
+        length--;
+    }
+    if(length>=output_size)
+    {
+        length=output_size-1;
+    }
+    memcpy(output,input,length);
+    output[length]='\0';
+}
+
+static bool htls_legacy_pem_find(const uint8_t *pem,size_t pem_length,htls_legacy_pem_info_t *info)
+{
+    if((pem==NULL) || (pem_length==0) || (info==NULL))
+    {
+        return false;
+    }
+    char *text=(char *)hmalloc(pem_length+1);
+    if(text==NULL)
+    {
+        return false;
+    }
+    memcpy(text,pem,pem_length);
+    text[pem_length]='\0';
+    bool found=false;
+    bool in_block=false;
+    bool header_done=false;
+    char label[HASN1_FILE_PEM_LABEL_MAX_LENGTH+1]={0};
+    char proc_type[64]={0};
+    char dek_info[80]={0};
+    char *line=text;
+    while(line!=NULL)
+    {
+        char *next=strchr(line,'\n');
+        if(next!=NULL)
+        {
+            *next='\0';
+            next++;
+        }
+        size_t line_length=strlen(line);
+        while((line_length>0) && ((line[line_length-1]=='\r') || (line[line_length-1]==' ') || (line[line_length-1]=='\t')))
+        {
+            line[--line_length]='\0';
+        }
+        if(!in_block)
+        {
+            if(strncmp(line,"-----BEGIN ",11)==0)
+            {
+                char *label_end=strstr(line+11,"-----");
+                if((label_end!=NULL) && ((size_t)(label_end-(line+11))<=HASN1_FILE_PEM_LABEL_MAX_LENGTH))
+                {
+                    size_t label_length=(size_t)(label_end-(line+11));
+                    memcpy(label,line+11,label_length);
+                    label[label_length]='\0';
+                    proc_type[0]='\0';
+                    dek_info[0]='\0';
+                    in_block=true;
+                    header_done=false;
+                }
+            }
+        }
+        else if(strncmp(line,"-----END ",9)==0)
+        {
+            if(!found && (strstr(proc_type,"ENCRYPTED")!=NULL))
+            {
+                static const char prefix[]="DES-EDE3-CBC,";
+                if(strncmp(dek_info,prefix,sizeof(prefix)-1)==0)
+                {
+                    const char *iv_text=dek_info+(sizeof(prefix)-1);
+                    if(htls_legacy_pem_parse_iv(iv_text,strlen(iv_text),info->iv))
+                    {
+                        snprintf(info->label,sizeof(info->label),"%s",label);
+                        found=true;
+                    }
+                }
+            }
+            in_block=false;
+        }
+        else if(!header_done)
+        {
+            if(line_length==0)
+            {
+                header_done=true;
+            }
+            else if(strncmp(line,"Proc-Type:",10)==0)
+            {
+                htls_legacy_pem_copy_value(proc_type,sizeof(proc_type),line+10);
+            }
+            else if(strncmp(line,"DEK-Info:",9)==0)
+            {
+                htls_legacy_pem_copy_value(dek_info,sizeof(dek_info),line+9);
+            }
+            else if(memchr(line,':',line_length)==NULL)
+            {
+                header_done=true;
+            }
+        }
+        line=next;
+    }
+    htls_secure_zero(text,pem_length);
+    hfree(text);
+    return found;
+}
+
+static bool htls_legacy_pem_derive_key(const char *password,const uint8_t salt[8],uint8_t key[24])
+{
+    if((password==NULL) || (salt==NULL) || (key==NULL))
+    {
+        return false;
+    }
+    size_t password_length=strlen(password);
+    uint8_t previous[16]={0};
+    size_t previous_length=0;
+    size_t offset=0;
+    while(offset<24)
+    {
+        hmd5_context_t md5;
+        if(hmd5_starts(&md5)!=0)
+        {
+            return false;
+        }
+        if((previous_length>0) && (hmd5_update(&md5,previous,previous_length)!=0))
+        {
+            return false;
+        }
+        if((password_length>0) && (hmd5_update(&md5,(const uint8_t *)password,password_length)!=0))
+        {
+            return false;
+        }
+        if(hmd5_update(&md5,salt,8)!=0)
+        {
+            return false;
+        }
+        if(hmd5_finish(&md5,previous)!=0)
+        {
+            return false;
+        }
+        previous_length=sizeof(previous);
+        size_t copy_length=(24-offset<sizeof(previous))?(24-offset):sizeof(previous);
+        memcpy(key+offset,previous,copy_length);
+        offset+=copy_length;
+    }
+    htls_secure_zero(previous,sizeof(previous));
+    return true;
+}
+
+static bool htls_legacy_pem_decrypt(const uint8_t *ciphertext,size_t ciphertext_length,const char *password,const uint8_t iv[8],uint8_t **plaintext,size_t *plaintext_length)
+{
+    if((ciphertext==NULL) || (ciphertext_length==0) || ((ciphertext_length%8)!=0) || (plaintext==NULL) || (plaintext_length==NULL))
+    {
+        return false;
+    }
+    uint8_t key[24]={0};
+    if(!htls_legacy_pem_derive_key(password,iv,key))
+    {
+        return false;
+    }
+    uint8_t *output=(uint8_t *)hmalloc(ciphertext_length);
+    if(output==NULL)
+    {
+        htls_secure_zero(key,sizeof(key));
+        return false;
+    }
+    hdes3_key_t des;
+    memset(&des,0,sizeof(des));
+    bool ok=(hdes3_set_key_ede(key,&des)==0);
+    htls_secure_zero(key,sizeof(key));
+    if(ok)
+    {
+        hdes3_cbc_encrypt(&des,iv,ciphertext,output,ciphertext_length,false);
+        size_t padding=output[ciphertext_length-1];
+        ok=(padding>0) && (padding<=8) && (padding<=ciphertext_length);
+        for(size_t i=0; ok && (i<padding); i++)
+        {
+            if(output[ciphertext_length-1-i]!=(uint8_t)padding)
+            {
+                ok=false;
+            }
+        }
+        if(ok)
+        {
+            *plaintext=output;
+            *plaintext_length=ciphertext_length-padding;
+        }
+        else
+        {
+            htls_secure_zero(output,ciphertext_length);
+            hfree(output);
+        }
+    }
+    else
+    {
+        htls_secure_zero(output,ciphertext_length);
+        hfree(output);
+    }
+    htls_secure_zero(&des,sizeof(des));
+    return ok;
+}
+
+bool htls_credentials_load_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length,const char *password)
+{
+    if((credentials==NULL) || (pem==NULL) || (pem_length==0))
+    {
+        return false;
+    }
+    bool ok=htls_credentials_load_rsa_private_key_pem(credentials,pem,pem_length)
+            || htls_credentials_load_ec_private_key_pem(credentials,pem,pem_length)
+            || htls_credentials_load_eddsa_private_key_pem(credentials,pem,pem_length);
+    htls_pem_state_t state;
+    if(!htls_pem_decode_all(pem,pem_length,&state))
+    {
+        return ok;
+    }
+    for(size_t i=0; i<state.block_count; i++)
+    {
+        if(strcmp(state.htls_tls_blocks[i].htls_tls_label,"ENCRYPTED PRIVATE KEY")!=0)
+        {
+            continue;
+        }
+        if((password==NULL) || (state.htls_tls_blocks[i].htls_tls_data==NULL))
+        {
+            continue;
+        }
+        uint8_t *der=NULL;
+        size_t der_length=0;
+        if(hpkcs8_decrypt(state.htls_tls_blocks[i].htls_tls_data,state.htls_tls_blocks[i].htls_tls_length,(const uint8_t *)password,strlen(password),&der,&der_length))
+        {
+            ok=htls_credentials_load_private_key_der(credentials,der,der_length) || ok;
+            htls_secure_zero(der,der_length);
+            hfree(der);
+        }
+    }
+    if(!ok && (password!=NULL))
+    {
+        htls_legacy_pem_info_t legacy;
+        memset(&legacy,0,sizeof(legacy));
+        if(htls_legacy_pem_find(pem,pem_length,&legacy))
+        {
+            for(size_t i=0; (i<state.block_count) && !ok; i++)
+            {
+                if(strcmp(state.htls_tls_blocks[i].htls_tls_label,legacy.label)!=0)
+                {
+                    continue;
+                }
+                uint8_t *der=NULL;
+                size_t der_length=0;
+                if(htls_legacy_pem_decrypt(state.htls_tls_blocks[i].htls_tls_data,state.htls_tls_blocks[i].htls_tls_length,password,legacy.iv,&der,&der_length))
+                {
+                    if((strcmp(legacy.label,"RSA PRIVATE KEY")==0) || (strcmp(legacy.label,"EC PRIVATE KEY")==0))
+                    {
+                        uint8_t *key_pem=NULL;
+                        size_t key_pem_length=0;
+                        if(htls_der_to_pem(der,der_length,legacy.label,&key_pem,&key_pem_length))
+                        {
+                            if(strcmp(legacy.label,"RSA PRIVATE KEY")==0)
+                            {
+                                ok=htls_credentials_load_rsa_private_key_pem(credentials,key_pem,key_pem_length) || ok;
+                            }
+                            else
+                            {
+                                ok=htls_credentials_load_ec_private_key_pem(credentials,key_pem,key_pem_length) || ok;
+                            }
+                            htls_secure_zero(key_pem,key_pem_length);
+                            hfree(key_pem);
+                        }
+                    }
+                    else
+                    {
+                        ok=htls_credentials_load_private_key_der(credentials,der,der_length) || ok;
+                    }
+                    htls_secure_zero(der,der_length);
+                    hfree(der);
+                }
+            }
+        }
+        htls_secure_zero(&legacy,sizeof(legacy));
+    }
+    htls_pem_state_free(&state);
+    return ok;
+}
+
+bool htls_credentials_load_pkcs12(htls_credentials_t *credentials,const uint8_t *pfx,size_t pfx_length,const char *password)
+{
+    if((credentials==NULL) || (pfx==NULL) || (pfx_length==0))
+    {
+        return false;
+    }
+    hpkcs12_result_t result;
+    if(!hpkcs12_parse(pfx,pfx_length,(const uint8_t *)password,(password==NULL)?0:strlen(password),&result))
+    {
+        return false;
+    }
+    bool ok=true;
+    if(result.key_der!=NULL)
+    {
+        ok=htls_credentials_load_private_key_der(credentials,result.key_der,result.key_length);
+    }
+    if(ok && (result.certificate_count>0))
+    {
+        htls_dynbuf_t pem_buffer;
+        memset(&pem_buffer,0,sizeof(pem_buffer));
+        for(size_t i=0; (i<result.certificate_count) && ok; i++)
+        {
+            uint8_t *pem=NULL;
+            size_t pem_length=0;
+            ok=htls_der_to_pem(result.certificate_ders[i],result.certificate_lengths[i],"CERTIFICATE",&pem,&pem_length)
+               && htls_dynbuf_append(&pem_buffer,pem,pem_length);
+            if(pem!=NULL)
+            {
+                hfree(pem);
+            }
+        }
+        if(ok && (pem_buffer.htls_tls_length>0))
+        {
+            ok=htls_credentials_load_certificate_pem(credentials,pem_buffer.htls_tls_data,pem_buffer.htls_tls_length);
+        }
+        htls_dynbuf_free(&pem_buffer);
+    }
+    hpkcs12_result_free(&result);
+    return ok;
+}
+
+bool htls_tls_config_set_credentials(htls_tls_config_t *config,const htls_credentials_t *credentials)
 {
     if((config==NULL) || (credentials==NULL))
     {
@@ -587,9 +1059,9 @@ bool htls_config_set_credentials(htls_config_t *config,const htls_credentials_t 
     }
     if(credentials->certificate_count>0)
     {
-        config->certificate=credentials->chain[0].der;
-        config->certificate_length=credentials->chain[0].length;
-        config->certificate_chain=credentials->chain;
+        config->certificate=credentials->htls_tls_chain[0].der;
+        config->certificate_length=credentials->htls_tls_chain[0].length;
+        config->certificate_chain=credentials->htls_tls_chain;
         config->certificate_chain_count=credentials->certificate_count;
     }
     if(credentials->rsa_n!=NULL)
