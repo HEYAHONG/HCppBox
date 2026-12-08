@@ -100,8 +100,28 @@ if(OPENSSL_FOUND AND Threads_FOUND)
     if(PkgConfig_FOUND AND NOT HBOX_HTLS_DISABLE_WOLFSSL AND NOT WIN32)
         pkg_check_modules(WOLFSSL QUIET IMPORTED_TARGET wolfssl)
         if(WOLFSSL_FOUND)
+            # The DTLS 1.3 interop test needs wolfSSL built with WOLFSSL_DTLS13.
+            # Some distributions ship wolfSSL without it, so probe the API
+            # instead of enabling the test merely because the library exists.
+            include(CheckCSourceCompiles)
+            set(CMAKE_REQUIRED_INCLUDES ${WOLFSSL_INCLUDE_DIRS})
+            set(CMAKE_REQUIRED_LIBRARIES PkgConfig::WOLFSSL)
+            check_c_source_compiles("
+                #include <wolfssl/options.h>
+                #include <wolfssl/ssl.h>
+                int main(void) {
+                    const WOLFSSL_METHOD *method = wolfDTLSv1_3_client_method();
+                    return method == 0;
+                }
+            " HBOX_HTLS_WOLFSSL_HAS_DTLS13)
+            unset(CMAKE_REQUIRED_INCLUDES)
+            unset(CMAKE_REQUIRED_LIBRARIES)
+        endif()
+        if(WOLFSSL_FOUND AND HBOX_HTLS_WOLFSSL_HAS_DTLS13)
             set(HBOX_HTLS_HAVE_WOLFSSL TRUE)
             message(STATUS "htls_test: wolfSSL interop enabled (${WOLFSSL_VERSION})")
+        elseif(WOLFSSL_FOUND)
+            message(STATUS "htls_test: wolfSSL ${WOLFSSL_VERSION} has no DTLS 1.3 support; DTLS 1.3 wolfSSL interop tests will skip")
         else()
             message(STATUS "htls_test: wolfSSL not found; DTLS 1.3 wolfSSL interop tests will skip")
         endif()

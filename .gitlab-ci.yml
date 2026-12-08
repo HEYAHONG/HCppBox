@@ -32,10 +32,12 @@ workflow:
 
 .libs:
   before_script:
+    # Ubuntu 24.04 has no libngtcp2-crypto-ossl-dev, so the ngtcp2 QUIC
+    # interop test is skipped. CMake probes wolfSSL for DTLS 1.3 support.
     - >-
       apt-get install -y -f --no-install-recommends
       libopencv-dev libfreetype-dev libwx*dev libx11-dev libxext-dev
-      libxkbcommon-dev libwayland-dev libserialport-dev libngtcp2-dev libngtcp2-crypto-ossl-dev
+      libxkbcommon-dev libwayland-dev libserialport-dev libngtcp2-dev
       libwolfssl-dev libssl-dev pkg-config
 
 # ---------------------------------------------------------------------------
