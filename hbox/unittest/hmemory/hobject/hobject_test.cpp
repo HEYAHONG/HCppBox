@@ -33,7 +33,7 @@ int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_simple_ptr_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -57,7 +57,7 @@ int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_array_ptr_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -81,7 +81,7 @@ int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_managed_ptr_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -105,7 +105,7 @@ int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_managed_array_ptr_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -129,7 +129,7 @@ int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_double_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -153,7 +153,7 @@ int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_int8_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -177,7 +177,7 @@ int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_uint8_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -201,7 +201,7 @@ int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_int32_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -225,7 +225,7 @@ int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_uint32_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -249,7 +249,7 @@ int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_int64_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -273,7 +273,7 @@ int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_uint64_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)

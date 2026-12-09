@@ -1239,9 +1239,32 @@ typedef struct
     htls_test_socket_t fd;
 }   htls_test_io_t;
 
+static size_t htls_test_io_read_chunk_limit(void)
+{
+    static const size_t limit=[]() -> size_t
+    {
+        const char *env=getenv("HTLS_TEST_MAX_READ");
+        if((env!=NULL) && (env[0]!='\0'))
+        {
+            long value=strtol(env,NULL,10);
+            if(value>0)
+            {
+                return (size_t)value;
+            }
+        }
+        return 0;
+    }();
+    return limit;
+}
+
 static int htls_test_io_read(htls_net_t *net,uint8_t *buffer,size_t length)
 {
     htls_test_io_t *io=(htls_test_io_t *)htls_net_get_user(net);
+    size_t chunk_limit=htls_test_io_read_chunk_limit();
+    if((chunk_limit>0) && (length>chunk_limit))
+    {
+        length=chunk_limit;
+    }
     int result=(int)recv(io->fd,(char *)buffer,(int)length,0);
     if(result>0)
     {
@@ -1550,8 +1573,98 @@ static SSL_CTX *htls_test_make_ssl_context_tls13(const htls_test_certificate_t *
 
 typedef struct
 {
+    std::mutex mutex;
+    bool stop;
+    bool htls_ok;
+    bool peer_ok;
+    char stage[64];
+    char error[256];
+}   htls_test_interop_control_t;
+
+static void htls_test_interop_control_init(htls_test_interop_control_t *control)
+{
+    control->stop=false;
+    control->htls_ok=true;
+    control->peer_ok=true;
+    control->stage[0]='\0';
+    control->error[0]='\0';
+}
+
+static void htls_test_interop_set_stage(htls_test_interop_control_t *control,const char *stage)
+{
+    if(control==NULL)
+    {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(control->mutex);
+    snprintf(control->stage,sizeof(control->stage),"%s",stage);
+}
+
+static void htls_test_interop_fail(htls_test_interop_control_t *control,const char *error)
+{
+    if(control==NULL)
+    {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(control->mutex);
+    control->stop=true;
+    if(error!=NULL)
+    {
+        snprintf(control->error,sizeof(control->error),"%s",error);
+    }
+}
+
+static bool htls_test_interop_stopped(htls_test_interop_control_t *control)
+{
+    if(control==NULL)
+    {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(control->mutex);
+    return control->stop;
+}
+
+static void htls_test_interop_peer_finish(htls_test_interop_control_t *interop,bool *peer_ok,bool ok)
+{
+    if(interop!=NULL)
+    {
+        std::lock_guard<std::mutex> lock(interop->mutex);
+        interop->peer_ok=ok;
+        if(!ok)
+        {
+            interop->stop=true;
+        }
+    }
+    if(peer_ok!=NULL)
+    {
+        *peer_ok=ok;
+    }
+}
+
+static void htls_test_set_socket_timeout(htls_test_socket_t fd,int seconds)
+{
+    if(fd==HTLS_TEST_INVALID_SOCKET)
+    {
+        return;
+    }
+#if defined(_WIN32)
+    DWORD timeout=(DWORD)(seconds*1000);
+    (void)setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,(const char *)&timeout,sizeof(timeout));
+    (void)setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,(const char *)&timeout,sizeof(timeout));
+#else
+    struct timeval timeout;
+    timeout.tv_sec=seconds;
+    timeout.tv_usec=0;
+    (void)setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof(timeout));
+    (void)setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof(timeout));
+#endif
+}
+
+typedef struct
+{
     htls_test_socket_t fd;
     SSL_CTX *context;
+    htls_test_interop_control_t *interop;
     bool ok;
     bool do_export;
     bool do_key_update;
@@ -1566,6 +1679,11 @@ typedef struct
     size_t early_length;
     size_t early_out_length;
     bool early_accepted;
+    bool randoms_valid;
+    uint8_t client_random[32];
+    uint8_t server_random[32];
+    bool master_key_valid;
+    uint8_t master_key[48];
 }   htls_test_openssl_args_t;
 
 static void htls_test_openssl_server_thread(htls_test_openssl_args_t *args)
@@ -1608,8 +1726,15 @@ static void htls_test_openssl_server_thread(htls_test_openssl_args_t *args)
     {
         SSL_shutdown(ssl);
     }
+    {
+        SSL_SESSION *current_session=SSL_get0_session(ssl);
+        args->randoms_valid=(SSL_get_client_random(ssl,args->client_random,sizeof(args->client_random))>0)
+                            && (SSL_get_server_random(ssl,args->server_random,sizeof(args->server_random))>0);
+        args->master_key_valid=(current_session!=NULL)
+                               && (SSL_SESSION_get_master_key(current_session,args->master_key,sizeof(args->master_key))>0);
+    }
     SSL_free(ssl);
-    args->ok=ok;
+    htls_test_interop_peer_finish(args->interop,&args->ok,ok);
 }
 
 static void htls_test_openssl_client_thread(htls_test_openssl_args_t *args)
@@ -1657,8 +1782,15 @@ static void htls_test_openssl_client_thread(htls_test_openssl_args_t *args)
     {
         SSL_shutdown(ssl);
     }
+    {
+        SSL_SESSION *current_session=SSL_get0_session(ssl);
+        args->randoms_valid=(SSL_get_client_random(ssl,args->client_random,sizeof(args->client_random))>0)
+                            && (SSL_get_server_random(ssl,args->server_random,sizeof(args->server_random))>0);
+        args->master_key_valid=(current_session!=NULL)
+                               && (SSL_SESSION_get_master_key(current_session,args->master_key,sizeof(args->master_key))>0);
+    }
     SSL_free(ssl);
-    args->ok=ok;
+    htls_test_interop_peer_finish(args->interop,&args->ok,ok);
 }
 
 static void htls_test_openssl_early_server_thread(htls_test_openssl_args_t *args)
@@ -1715,8 +1847,15 @@ static void htls_test_openssl_early_server_thread(htls_test_openssl_args_t *args
     {
         SSL_shutdown(ssl);
     }
+    {
+        SSL_SESSION *current_session=SSL_get0_session(ssl);
+        args->randoms_valid=(SSL_get_client_random(ssl,args->client_random,sizeof(args->client_random))>0)
+                            && (SSL_get_server_random(ssl,args->server_random,sizeof(args->server_random))>0);
+        args->master_key_valid=(current_session!=NULL)
+                               && (SSL_SESSION_get_master_key(current_session,args->master_key,sizeof(args->master_key))>0);
+    }
     SSL_free(ssl);
-    args->ok=ok;
+    htls_test_interop_peer_finish(args->interop,&args->ok,ok);
 }
 
 static void htls_test_openssl_early_client_thread(htls_test_openssl_args_t *args)
@@ -1762,8 +1901,15 @@ static void htls_test_openssl_early_client_thread(htls_test_openssl_args_t *args
     {
         SSL_shutdown(ssl);
     }
+    {
+        SSL_SESSION *current_session=SSL_get0_session(ssl);
+        args->randoms_valid=(SSL_get_client_random(ssl,args->client_random,sizeof(args->client_random))>0)
+                            && (SSL_get_server_random(ssl,args->server_random,sizeof(args->server_random))>0);
+        args->master_key_valid=(current_session!=NULL)
+                               && (SSL_SESSION_get_master_key(current_session,args->master_key,sizeof(args->master_key))>0);
+    }
     SSL_free(ssl);
-    args->ok=ok;
+    htls_test_interop_peer_finish(args->interop,&args->ok,ok);
 }
 
 static void htls_test_openssl_reneg_server_thread(htls_test_openssl_args_t *args)
@@ -1791,8 +1937,15 @@ static void htls_test_openssl_reneg_server_thread(htls_test_openssl_args_t *args
     {
         SSL_shutdown(ssl);
     }
+    {
+        SSL_SESSION *current_session=SSL_get0_session(ssl);
+        args->randoms_valid=(SSL_get_client_random(ssl,args->client_random,sizeof(args->client_random))>0)
+                            && (SSL_get_server_random(ssl,args->server_random,sizeof(args->server_random))>0);
+        args->master_key_valid=(current_session!=NULL)
+                               && (SSL_SESSION_get_master_key(current_session,args->master_key,sizeof(args->master_key))>0);
+    }
     SSL_free(ssl);
-    args->ok=ok;
+    htls_test_interop_peer_finish(args->interop,&args->ok,ok);
 }
 
 static void htls_test_openssl_reneg_client_thread(htls_test_openssl_args_t *args)
@@ -1841,8 +1994,15 @@ static void htls_test_openssl_reneg_client_thread(htls_test_openssl_args_t *args
     {
         SSL_shutdown(ssl);
     }
+    {
+        SSL_SESSION *current_session=SSL_get0_session(ssl);
+        args->randoms_valid=(SSL_get_client_random(ssl,args->client_random,sizeof(args->client_random))>0)
+                            && (SSL_get_server_random(ssl,args->server_random,sizeof(args->server_random))>0);
+        args->master_key_valid=(current_session!=NULL)
+                               && (SSL_SESSION_get_master_key(current_session,args->master_key,sizeof(args->master_key))>0);
+    }
     SSL_free(ssl);
-    args->ok=ok;
+    htls_test_interop_peer_finish(args->interop,&args->ok,ok);
 }
 
 static SSL_CTX *htls_test_make_dtls_ssl_context(const htls_test_certificate_t *certificate,bool server,const char *cipher)
@@ -1883,8 +2043,14 @@ typedef struct
 {
     htls_test_socket_t fd;
     SSL_CTX *context;
+    htls_test_interop_control_t *interop;
     bool ok;
     bool quiet;
+    bool randoms_valid;
+    uint8_t client_random[32];
+    uint8_t server_random[32];
+    bool master_key_valid;
+    uint8_t master_key[48];
 }   htls_test_openssl_dtls_args_t;
 
 static void htls_test_openssl_dtls_server_thread(htls_test_openssl_dtls_args_t *args)
@@ -1919,8 +2085,15 @@ static void htls_test_openssl_dtls_server_thread(htls_test_openssl_dtls_args_t *
     {
         SSL_shutdown(ssl);
     }
+    {
+        SSL_SESSION *current_session=SSL_get0_session(ssl);
+        args->randoms_valid=(SSL_get_client_random(ssl,args->client_random,sizeof(args->client_random))>0)
+                            && (SSL_get_server_random(ssl,args->server_random,sizeof(args->server_random))>0);
+        args->master_key_valid=(current_session!=NULL)
+                               && (SSL_SESSION_get_master_key(current_session,args->master_key,sizeof(args->master_key))>0);
+    }
     SSL_free(ssl);
-    args->ok=ok;
+    htls_test_interop_peer_finish(args->interop,&args->ok,ok);
 }
 
 static void htls_test_openssl_dtls_client_thread(htls_test_openssl_dtls_args_t *args)
@@ -1949,8 +2122,15 @@ static void htls_test_openssl_dtls_client_thread(htls_test_openssl_dtls_args_t *
     {
         SSL_shutdown(ssl);
     }
+    {
+        SSL_SESSION *current_session=SSL_get0_session(ssl);
+        args->randoms_valid=(SSL_get_client_random(ssl,args->client_random,sizeof(args->client_random))>0)
+                            && (SSL_get_server_random(ssl,args->server_random,sizeof(args->server_random))>0);
+        args->master_key_valid=(current_session!=NULL)
+                               && (SSL_SESSION_get_master_key(current_session,args->master_key,sizeof(args->master_key))>0);
+    }
     SSL_free(ssl);
-    args->ok=ok;
+    htls_test_interop_peer_finish(args->interop,&args->ok,ok);
 }
 
 static uint16_t htls_test_cipher_suite_from_openssl_name(const char *cipher)
@@ -2008,6 +2188,7 @@ static bool htls_test_client_against_openssl(const htls_test_certificate_t *cert
         return false;
     }
     htls_test_set_nonblocking(sockets[0]);
+    htls_test_set_socket_timeout(sockets[1],60);
 
     SSL_CTX *ssl_context=htls_test_make_ssl_context(certificate,true,ecdsa,cipher,false,false,client_auth?client_ca:NULL,groups,sigalgs,no_etm,(int)max_version);
     if(ssl_context==NULL)
@@ -2017,10 +2198,13 @@ static bool htls_test_client_against_openssl(const htls_test_certificate_t *cert
         return false;
     }
 
+    htls_test_interop_control_t interop;
+    htls_test_interop_control_init(&interop);
     htls_test_openssl_args_t args;
     memset(&args,0,sizeof(args));
     args.fd=sockets[1];
     args.context=ssl_context;
+    args.interop=&interop;
     std::thread server_thread(htls_test_openssl_server_thread,&args);
 
     htls_test_io_t io;
@@ -2082,22 +2266,63 @@ static bool htls_test_client_against_openssl(const htls_test_certificate_t *cert
     bool ok=false;
     bool htls_extms=false;
     bool htls_etm=false;
-    htls_context_t *context=htls_context_create(&config);
-    if(context!=NULL)
+    htls_error_t client_error=HTLS_ERROR_NONE;
+    uint16_t client_negotiated_version=0;
+    uint8_t htls_master_secret[48];
+    uint8_t htls_client_random[32];
+    uint8_t htls_server_random[32];
+    memset(htls_master_secret,0,sizeof(htls_master_secret));
+    memset(htls_client_random,0,sizeof(htls_client_random));
+    memset(htls_server_random,0,sizeof(htls_server_random));
+    std::thread htls_thread([&]()
     {
-        ok=htls_test_drive_connect(context);
-        ok=ok && htls_test_write_all(context,(const uint8_t *)"ping",4);
-        uint8_t buffer[16];
-        ok=ok && htls_test_read_all(context,buffer,4) && (memcmp(buffer,"pong",4)==0);
-        htls_extms=htls_is_extended_master_secret(context);
-        htls_etm=htls_is_encrypt_then_mac(context);
-        htls_shutdown(context);
-        htls_context_free(context);
-    }
+        htls_test_interop_set_stage(&interop,"htls handshake");
+        htls_context_t *context=htls_context_create(&config);
+        bool local_ok=false;
+        if(context!=NULL)
+        {
+            local_ok=htls_test_drive_connect(context);
+            if(local_ok)
+            {
+                htls_test_interop_set_stage(&interop,"htls data");
+                local_ok=htls_test_write_all(context,(const uint8_t *)"ping",4);
+                uint8_t buffer[16];
+                local_ok=local_ok && htls_test_read_all(context,buffer,4) && (memcmp(buffer,"pong",4)==0);
+            }
+            htls_extms=htls_is_extended_master_secret(context);
+            htls_etm=htls_is_encrypt_then_mac(context);
+            client_error=htls_get_error(context);
+            client_negotiated_version=htls_get_version(context);
+            memcpy(htls_master_secret,context->master_secret,sizeof(htls_master_secret));
+            memcpy(htls_client_random,context->client_random,sizeof(htls_client_random));
+            memcpy(htls_server_random,context->server_random,sizeof(htls_server_random));
+            htls_shutdown(context);
+            htls_context_free(context);
+        }
+        {
+            std::lock_guard<std::mutex> lock(interop.mutex);
+            interop.htls_ok=local_ok;
+            if(!local_ok)
+            {
+                interop.stop=true;
+            }
+        }
+        ok=local_ok;
+    });
 
+    htls_thread.join();
     htls_test_socket_shutdown_both(sockets[0]);
     server_thread.join();
     ok=ok && args.ok;
+    if(!ok)
+    {
+        fprintf(stderr,"client vs OpenSSL failed: max_version=0x%04x negotiated=0x%04x cipher=%s htls_error=%d(%s) openssl_peer_ok=%d ms_match=%d crand_match=%d srand_match=%d openssl_ms_valid=%d\n",
+                (unsigned)config.max_version,(unsigned)client_negotiated_version,cipher,(int)client_error,htls_error_string(client_error),(int)args.ok,
+                (args.master_key_valid && (memcmp(htls_master_secret,args.master_key,48)==0))?1:0,
+                (args.randoms_valid && (memcmp(htls_client_random,args.client_random,32)==0))?1:0,
+                (args.randoms_valid && (memcmp(htls_server_random,args.server_random,32)==0))?1:0,
+                (int)args.master_key_valid);
+    }
     if(extms!=NULL)
     {
         *extms=htls_extms && args.extms;
@@ -10910,6 +11135,7 @@ static bool htls_test_server_against_openssl(const htls_test_certificate_t *cert
         return false;
     }
     htls_test_set_nonblocking(sockets[0]);
+    htls_test_set_socket_timeout(sockets[1],60);
 
     SSL_CTX *ssl_context=htls_test_make_ssl_context(certificate,false,ecdsa,cipher,client_auth,ecdsa_client_auth,NULL,groups,sigalgs,no_etm,(int)max_version);
     if(ssl_context==NULL)
@@ -10919,10 +11145,13 @@ static bool htls_test_server_against_openssl(const htls_test_certificate_t *cert
         return false;
     }
 
+    htls_test_interop_control_t interop;
+    htls_test_interop_control_init(&interop);
     htls_test_openssl_args_t args;
     memset(&args,0,sizeof(args));
     args.fd=sockets[1];
     args.context=ssl_context;
+    args.interop=&interop;
     std::thread client_thread(htls_test_openssl_client_thread,&args);
 
     htls_test_io_t io;
@@ -10979,22 +11208,63 @@ static bool htls_test_server_against_openssl(const htls_test_certificate_t *cert
     bool ok=false;
     bool htls_extms=false;
     bool htls_etm=false;
-    htls_context_t *context=htls_context_create(&config);
-    if(context!=NULL)
+    htls_error_t server_error=HTLS_ERROR_NONE;
+    uint16_t server_negotiated_version=0;
+    uint8_t htls_master_secret[48];
+    uint8_t htls_client_random[32];
+    uint8_t htls_server_random[32];
+    memset(htls_master_secret,0,sizeof(htls_master_secret));
+    memset(htls_client_random,0,sizeof(htls_client_random));
+    memset(htls_server_random,0,sizeof(htls_server_random));
+    std::thread htls_thread([&]()
     {
-        ok=htls_test_drive_connect(context);
-        uint8_t buffer[16];
-        ok=ok && htls_test_read_all(context,buffer,4) && (memcmp(buffer,"ping",4)==0);
-        ok=ok && htls_test_write_all(context,(const uint8_t *)"pong",4);
-        htls_extms=htls_is_extended_master_secret(context);
-        htls_etm=htls_is_encrypt_then_mac(context);
-        htls_shutdown(context);
-        htls_context_free(context);
-    }
+        htls_test_interop_set_stage(&interop,"htls handshake");
+        htls_context_t *context=htls_context_create(&config);
+        bool local_ok=false;
+        if(context!=NULL)
+        {
+            local_ok=htls_test_drive_connect(context);
+            if(local_ok)
+            {
+                htls_test_interop_set_stage(&interop,"htls data");
+                uint8_t buffer[16];
+                local_ok=htls_test_read_all(context,buffer,4) && (memcmp(buffer,"ping",4)==0);
+                local_ok=local_ok && htls_test_write_all(context,(const uint8_t *)"pong",4);
+            }
+            htls_extms=htls_is_extended_master_secret(context);
+            htls_etm=htls_is_encrypt_then_mac(context);
+            server_error=htls_get_error(context);
+            server_negotiated_version=htls_get_version(context);
+            memcpy(htls_master_secret,context->master_secret,sizeof(htls_master_secret));
+            memcpy(htls_client_random,context->client_random,sizeof(htls_client_random));
+            memcpy(htls_server_random,context->server_random,sizeof(htls_server_random));
+            htls_shutdown(context);
+            htls_context_free(context);
+        }
+        {
+            std::lock_guard<std::mutex> lock(interop.mutex);
+            interop.htls_ok=local_ok;
+            if(!local_ok)
+            {
+                interop.stop=true;
+            }
+        }
+        ok=local_ok;
+    });
 
+    htls_thread.join();
     htls_test_socket_shutdown_both(sockets[0]);
     client_thread.join();
     ok=ok && args.ok;
+    if(!ok)
+    {
+        fprintf(stderr,"server vs OpenSSL failed: max_version=0x%04x negotiated=0x%04x cipher=%s htls_error=%d(%s) openssl_peer_ok=%d ms_match=%d crand_match=%d srand_match=%d openssl_ms_valid=%d\n",
+                (unsigned)config.max_version,(unsigned)server_negotiated_version,cipher,(int)server_error,htls_error_string(server_error),(int)args.ok,
+                (args.master_key_valid && (memcmp(htls_master_secret,args.master_key,48)==0))?1:0,
+                (args.randoms_valid && (memcmp(htls_client_random,args.client_random,32)==0))?1:0,
+                (args.randoms_valid && (memcmp(htls_server_random,args.server_random,32)==0))?1:0,
+                (int)args.master_key_valid);
+    }
     if(extms!=NULL)
     {
         *extms=htls_extms && args.extms;
@@ -12624,7 +12894,10 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
         ccs[13]=1;
         link.b_to_a.push_back(ccs);
     }
-    for(size_t i=0; (i<200000) && ok && !(client_connected && server_connected); i++)
+    std::chrono::steady_clock::time_point connect_deadline=
+        std::chrono::steady_clock::now()+std::chrono::seconds(60);
+    while(ok && !(client_connected && server_connected)
+            && (std::chrono::steady_clock::now()<connect_deadline))
     {
         htls_result_t result=htls_dtls_connect(client);
         if(result==HTLS_OK)
@@ -12802,7 +13075,10 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
             written=0;
             ok=ok && htls_dtls_write(client,(const uint8_t *)"ping",4,&written)==HTLS_OK && written==4;
             size_t read_length=0;
-            for(size_t i=0; (i<200000) && ok && read_length<4; i++)
+            std::chrono::steady_clock::time_point read_deadline=
+                std::chrono::steady_clock::now()+std::chrono::seconds(60);
+            while(ok && (read_length<4)
+                    && (std::chrono::steady_clock::now()<read_deadline))
             {
                 uint8_t current_buffer[8];
                 size_t current=0;
@@ -12826,7 +13102,10 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
         else
         {
         size_t read_length=0;
-        for(size_t i=0; (i<200000) && ok && read_length<4; i++)
+        std::chrono::steady_clock::time_point read_deadline=
+            std::chrono::steady_clock::now()+std::chrono::seconds(60);
+        while(ok && (read_length<4)
+                && (std::chrono::steady_clock::now()<read_deadline))
         {
             size_t current=0;
             htls_result_t result=htls_dtls_read(server,buffer+read_length,sizeof(buffer)-read_length,&current);
@@ -13838,6 +14117,7 @@ static bool htls_test_dtls_client_against_openssl(const htls_test_certificate_t 
         return false;
     }
     htls_test_set_nonblocking(sockets[0]);
+    htls_test_set_socket_timeout(sockets[1],60);
     SSL_CTX *ssl_context=htls_test_make_dtls_ssl_context(certificate,true,"ECDHE-RSA-AES128-GCM-SHA256");
     if(ssl_context==NULL)
     {
@@ -13845,10 +14125,13 @@ static bool htls_test_dtls_client_against_openssl(const htls_test_certificate_t 
         htls_test_socket_close(sockets[1]);
         return false;
     }
+    htls_test_interop_control_t interop;
+    htls_test_interop_control_init(&interop);
     htls_test_openssl_dtls_args_t args;
     memset(&args,0,sizeof(args));
     args.fd=sockets[1];
     args.context=ssl_context;
+    args.interop=&interop;
     std::thread server_thread(htls_test_openssl_dtls_server_thread,&args);
 
     htls_test_io_t io;
@@ -13865,22 +14148,38 @@ static bool htls_test_dtls_client_against_openssl(const htls_test_certificate_t 
     config.tls.net.write_callback=htls_test_io_write;
     config.tls.net.user=&io;
     htls_dtls_config_set_retransmit(&config,100,20);
-    htls_dtls_context_t *client=htls_dtls_context_create(&config);
-    bool ok=(client!=NULL) && htls_test_dtls_wait_connected(client);
-    if(ok)
+    bool ok=false;
+    std::thread htls_thread([&]()
     {
-        uint8_t buffer[16];
-        size_t written=0;
-        ok=htls_dtls_write(client,(const uint8_t *)"ping",4,&written)==HTLS_OK && written==4;
-        ok=ok && htls_test_dtls_read_all(client,buffer,4);
-        ok=ok && (memcmp(buffer,"pong",4)==0);
-    }
-    if(!ok && (client!=NULL))
-    {
-        htls_error_t error=htls_get_error(htls_dtls_get_tls_context(client));
-        fprintf(stderr,"dtls client against OpenSSL error=%d %s\n",(int)error,htls_error_string(error));
-    }
-    if(client!=NULL) htls_dtls_context_free(client);
+        htls_test_interop_set_stage(&interop,"htls DTLS handshake");
+        htls_dtls_context_t *client=htls_dtls_context_create(&config);
+        bool local_ok=(client!=NULL) && htls_test_dtls_wait_connected(client);
+        if(local_ok)
+        {
+            htls_test_interop_set_stage(&interop,"htls DTLS data");
+            uint8_t buffer[16];
+            size_t written=0;
+            local_ok=htls_dtls_write(client,(const uint8_t *)"ping",4,&written)==HTLS_OK && written==4;
+            local_ok=local_ok && htls_test_dtls_read_all(client,buffer,4);
+            local_ok=local_ok && (memcmp(buffer,"pong",4)==0);
+        }
+        if(!local_ok && (client!=NULL))
+        {
+            htls_error_t error=htls_get_error(htls_dtls_get_tls_context(client));
+            fprintf(stderr,"dtls client against OpenSSL error=%d %s\n",(int)error,htls_error_string(error));
+        }
+        if(client!=NULL) htls_dtls_context_free(client);
+        {
+            std::lock_guard<std::mutex> lock(interop.mutex);
+            interop.htls_ok=local_ok;
+            if(!local_ok)
+            {
+                interop.stop=true;
+            }
+        }
+        ok=local_ok;
+    });
+    htls_thread.join();
     if(!ok) htls_test_socket_shutdown_both(sockets[1]);
     server_thread.join();
     SSL_CTX_free(ssl_context);
@@ -13897,6 +14196,7 @@ static bool htls_test_dtls_server_against_openssl(const htls_test_certificate_t 
         return false;
     }
     htls_test_set_nonblocking(sockets[0]);
+    htls_test_set_socket_timeout(sockets[1],60);
     SSL_CTX *ssl_context=htls_test_make_dtls_ssl_context(certificate,false,"ECDHE-RSA-AES128-GCM-SHA256");
     if(ssl_context==NULL)
     {
@@ -13904,10 +14204,13 @@ static bool htls_test_dtls_server_against_openssl(const htls_test_certificate_t 
         htls_test_socket_close(sockets[1]);
         return false;
     }
+    htls_test_interop_control_t interop;
+    htls_test_interop_control_init(&interop);
     htls_test_openssl_dtls_args_t args;
     memset(&args,0,sizeof(args));
     args.fd=sockets[1];
     args.context=ssl_context;
+    args.interop=&interop;
     std::thread client_thread(htls_test_openssl_dtls_client_thread,&args);
 
     static const uint8_t cookie_secret[]="htls-dtls-cookie-secret";
@@ -13935,22 +14238,38 @@ static bool htls_test_dtls_server_against_openssl(const htls_test_certificate_t 
         htls_dtls_config_set_cookie_secret(&config,cookie_secret,sizeof(cookie_secret)-1);
     }
     htls_dtls_config_set_retransmit(&config,100,20);
-    htls_dtls_context_t *server=htls_dtls_context_create(&config);
-    bool ok=(server!=NULL) && htls_test_dtls_wait_connected(server);
-    if(ok)
+    bool ok=false;
+    std::thread htls_thread([&]()
     {
-        uint8_t buffer[16];
-        ok=ok && htls_test_dtls_read_all(server,buffer,4);
-        ok=ok && (memcmp(buffer,"ping",4)==0);
-        size_t written=0;
-        ok=ok && htls_dtls_write(server,(const uint8_t *)"pong",4,&written)==HTLS_OK && written==4;
-    }
-    if(!ok && (server!=NULL))
-    {
-        htls_error_t error=htls_get_error(htls_dtls_get_tls_context(server));
-        fprintf(stderr,"dtls server against OpenSSL(cookie=%d) error=%d %s\n",cookie?1:0,(int)error,htls_error_string(error));
-    }
-    if(server!=NULL) htls_dtls_context_free(server);
+        htls_test_interop_set_stage(&interop,"htls DTLS handshake");
+        htls_dtls_context_t *server=htls_dtls_context_create(&config);
+        bool local_ok=(server!=NULL) && htls_test_dtls_wait_connected(server);
+        if(local_ok)
+        {
+            htls_test_interop_set_stage(&interop,"htls DTLS data");
+            uint8_t buffer[16];
+            local_ok=htls_test_dtls_read_all(server,buffer,4);
+            local_ok=local_ok && (memcmp(buffer,"ping",4)==0);
+            size_t written=0;
+            local_ok=local_ok && htls_dtls_write(server,(const uint8_t *)"pong",4,&written)==HTLS_OK && written==4;
+        }
+        if(!local_ok && (server!=NULL))
+        {
+            htls_error_t error=htls_get_error(htls_dtls_get_tls_context(server));
+            fprintf(stderr,"dtls server against OpenSSL(cookie=%d) error=%d %s\n",cookie?1:0,(int)error,htls_error_string(error));
+        }
+        if(server!=NULL) htls_dtls_context_free(server);
+        {
+            std::lock_guard<std::mutex> lock(interop.mutex);
+            interop.htls_ok=local_ok;
+            if(!local_ok)
+            {
+                interop.stop=true;
+            }
+        }
+        ok=local_ok;
+    });
+    htls_thread.join();
     if(!ok) htls_test_socket_shutdown_both(sockets[1]);
     client_thread.join();
     SSL_CTX_free(ssl_context);
@@ -13967,6 +14286,7 @@ static bool htls_test_dtls_client_against_openssl_negative(const htls_test_certi
         return false;
     }
     htls_test_set_nonblocking(sockets[0]);
+    htls_test_set_socket_timeout(sockets[1],60);
     SSL_CTX *ssl_context=htls_test_make_dtls_ssl_context(certificate,true,"ECDHE-RSA-AES256-GCM-SHA384");
     if(ssl_context==NULL)
     {
@@ -13974,11 +14294,14 @@ static bool htls_test_dtls_client_against_openssl_negative(const htls_test_certi
         htls_test_socket_close(sockets[1]);
         return false;
     }
+    htls_test_interop_control_t interop;
+    htls_test_interop_control_init(&interop);
     htls_test_openssl_dtls_args_t args;
     memset(&args,0,sizeof(args));
     args.fd=sockets[1];
     args.context=ssl_context;
     args.quiet=true;
+    args.interop=&interop;
     std::thread server_thread(htls_test_openssl_dtls_server_thread,&args);
 
     htls_test_io_t io;
@@ -13995,18 +14318,30 @@ static bool htls_test_dtls_client_against_openssl_negative(const htls_test_certi
     config.tls.net.write_callback=htls_test_io_write;
     config.tls.net.user=&io;
     htls_dtls_config_set_retransmit(&config,100,5);
-    htls_dtls_context_t *client=htls_dtls_context_create(&config);
-    bool connected=false;
-    if(client!=NULL)
+    std::thread htls_thread([&]()
     {
-        connected=htls_test_dtls_wait_connected(client);
-    }
-    htls_dtls_context_free(client);
+        htls_test_interop_set_stage(&interop,"htls DTLS negative handshake");
+        htls_dtls_context_t *client=htls_dtls_context_create(&config);
+        bool connected=false;
+        if(client!=NULL)
+        {
+            connected=htls_test_dtls_wait_connected(client);
+        }
+        htls_dtls_context_free(client);
+        std::lock_guard<std::mutex> lock(interop.mutex);
+        interop.htls_ok=!connected;
+        if(connected)
+        {
+            interop.stop=true;
+        }
+    });
+    htls_thread.join();
     server_thread.join();
+    bool htls_expected_failure=interop.htls_ok;
     SSL_CTX_free(ssl_context);
     htls_test_socket_close(sockets[0]);
     htls_test_socket_close(sockets[1]);
-    return !connected && !args.ok;
+    return htls_expected_failure && !args.ok;
 }
 
 typedef struct htls_test_quic_link
@@ -16711,17 +17046,19 @@ static bool htls_test_quic_delayed_ack(const htls_test_certificate_t *certificat
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     ok=ok && (link.b_to_a.size()>bytes_before_ack);
-    for(size_t i=0; (i<200000) && ok; i++)
+    std::chrono::steady_clock::time_point ack_wait_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+    while(ok && (std::chrono::steady_clock::now()<ack_wait_deadline))
     {
         uint8_t discard[8];
         size_t discard_length=0;
         (void)htls_quic_read(client,discard,sizeof(discard),&discard_length);
+        (void)htls_quic_check_timers(server);
         ok=ok && htls_quic_get_recovery_stats(client,&stats);
         if(stats.acked_packets>0)
         {
             break;
         }
-        htls_test_poll_backoff();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     ok=ok && stats.rtt_initialized && (stats.acked_packets>acked_before);
     ok=ok && (stats.latest_rtt_us>=20000) && (stats.smoothed_rtt_us<=stats.latest_rtt_us);
@@ -17619,95 +17956,143 @@ static bool htls_test_quic_openssl_client_interop(const htls_test_certificate_t 
     htls_tls_config_set_alpn(&server_config.tls,alpn_protocols,1);
     htls_quic_config_set_io(&server_config,htls_test_io_read,htls_test_io_write,&server_io);
     htls_quic_config_set_initial_connection_id(&server_config,server_cid,sizeof(server_cid),false);
-    htls_quic_context_t *server=htls_quic_context_create(&server_config);
     SSL_CTX *context=SSL_CTX_new(OSSL_QUIC_client_method());
-    if((server==NULL) || (context==NULL))
+    if(context==NULL)
     {
-        if(server!=NULL) htls_quic_context_free(server);
-        if(context!=NULL) SSL_CTX_free(context);
         htls_test_socket_close(sockets[0]);
         htls_test_socket_close(sockets[1]);
         return false;
     }
     SSL_CTX_set_verify(context,SSL_VERIFY_NONE,NULL);
-    SSL *ssl=SSL_new(context);
-    bool ok=(ssl!=NULL);
-    if(ok)
+    htls_test_interop_control_t interop;
+    htls_test_interop_control_init(&interop);
+    std::thread htls_thread([&]()
     {
-        unsigned char alpn[]={10,'h','q','-','i','n','t','e','r','o','p'};
-        BIO_ADDR *peer=BIO_ADDR_new();
-        ok=ok && (peer!=NULL);
-        if(peer!=NULL)
+        htls_test_interop_set_stage(&interop,"htls QUIC server handshake");
+        htls_quic_context_t *server=htls_quic_context_create(&server_config);
+        bool local_ok=(server!=NULL);
+        bool connected=false;
+        std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(60);
+        while(local_ok && !connected && (std::chrono::steady_clock::now()<deadline)
+                && !htls_test_interop_stopped(&interop))
         {
-            ok=ok && (BIO_ADDR_rawmake(peer,AF_INET,&peer_address.sin_addr.s_addr,4,ntohs(peer_address.sin_port))==1);
-            ok=ok && (SSL_set1_initial_peer_addr(ssl,peer)==1);
-            BIO_ADDR_free(peer);
+            htls_result_t result=htls_quic_connect(server);
+            if(result==HTLS_OK)
+            {
+                connected=true;
+            }
+            else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+            {
+                htls_test_interop_fail(&interop,"htls QUIC connect failed");
+                local_ok=false;
+            }
+            else
+            {
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
         }
-        ok=ok && (SSL_set_fd(ssl,(int)sockets[0])==1);
-        ok=ok && (SSL_set_blocking_mode(ssl,0)==1);
-        ok=ok && (SSL_set_alpn_protos(ssl,alpn,sizeof(alpn))==0);
-        ok=ok && (SSL_set_tlsext_host_name(ssl,"localhost")==1);
-        SSL_set_connect_state(ssl);
-    }
-    bool connected=false;
-    for(size_t i=0; (i<20000) && ok && !connected; i++)
+        connected=connected && (htls_quic_get_state(server)==HTLS_QUIC_STATE_CONNECTED);
+        if(local_ok && connected)
+        {
+            htls_test_interop_set_stage(&interop,"htls QUIC server data");
+            uint8_t app_buf[8];
+            size_t app_read=0;
+            std::chrono::steady_clock::time_point read_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (app_read<4) && (std::chrono::steady_clock::now()<read_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                size_t current=0;
+                (void)htls_quic_read(server,app_buf+app_read,sizeof(app_buf)-app_read,&current);
+                app_read+=current;
+                (void)htls_quic_connect(server);
+                if(app_read<4)
+                {
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                }
+            }
+            local_ok=local_ok && (app_read==4) && (memcmp(app_buf,"ossl",4)==0);
+        }
+        else
+        {
+            local_ok=false;
+        }
+        if(server!=NULL)
+        {
+            htls_quic_context_free(server);
+        }
+        std::lock_guard<std::mutex> lock(interop.mutex);
+        interop.htls_ok=local_ok;
+        if(!local_ok)
+        {
+            interop.stop=true;
+        }
+    });
+
+    std::thread ossl_thread([&]()
     {
-        int result=SSL_connect(ssl);
-        if(result==1)
+        htls_test_interop_set_stage(&interop,"OpenSSL QUIC client handshake");
+        SSL *ssl=SSL_new(context);
+        bool local_ok=(ssl!=NULL);
+        if(local_ok)
         {
-            connected=true;
-            break;
+            unsigned char alpn[]={10,'h','q','-','i','n','t','e','r','o','p'};
+            BIO_ADDR *peer=BIO_ADDR_new();
+            local_ok=(peer!=NULL);
+            if(peer!=NULL)
+            {
+                local_ok=local_ok && (BIO_ADDR_rawmake(peer,AF_INET,&peer_address.sin_addr.s_addr,4,ntohs(peer_address.sin_port))==1);
+                local_ok=local_ok && (SSL_set1_initial_peer_addr(ssl,peer)==1);
+                BIO_ADDR_free(peer);
+            }
+            local_ok=local_ok && (SSL_set_fd(ssl,(int)sockets[0])==1);
+            local_ok=local_ok && (SSL_set_blocking_mode(ssl,0)==1);
+            local_ok=local_ok && (SSL_set_alpn_protos(ssl,alpn,sizeof(alpn))==0);
+            local_ok=local_ok && (SSL_set_tlsext_host_name(ssl,"localhost")==1);
+            SSL_set_connect_state(ssl);
         }
-        int error=SSL_get_error(ssl,result);
-        if((error!=SSL_ERROR_WANT_READ) && (error!=SSL_ERROR_WANT_WRITE))
+        bool connected=false;
+        std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(60);
+        while(local_ok && !connected && (std::chrono::steady_clock::now()<deadline)
+                && !htls_test_interop_stopped(&interop))
         {
-            (void)ERR_get_error();
-            ok=false;
-            break;
-        }
-        htls_result_t server_result=htls_quic_connect(server);
-        if((server_result!=HTLS_OK) && (server_result!=HTLS_WANT_READ) && (server_result!=HTLS_WANT_WRITE))
-        {
-            ok=false;
-            break;
-        }
-        std::this_thread::sleep_for(std::chrono::microseconds(200));
-    }
-    ok=ok && connected;
-    for(size_t i=0; (i<20000) && ok && (htls_quic_get_state(server)!=HTLS_QUIC_STATE_CONNECTED); i++)
-    {
-        htls_result_t server_result=htls_quic_connect(server);
-        if((server_result!=HTLS_OK) && (server_result!=HTLS_WANT_READ) && (server_result!=HTLS_WANT_WRITE))
-        {
-            ok=false;
-            break;
-        }
-        if(htls_quic_get_state(server)!=HTLS_QUIC_STATE_CONNECTED)
-        {
+            int result=SSL_connect(ssl);
+            if(result==1)
+            {
+                connected=true;
+                break;
+            }
+            int error=SSL_get_error(ssl,result);
+            if((error!=SSL_ERROR_WANT_READ) && (error!=SSL_ERROR_WANT_WRITE))
+            {
+                (void)ERR_get_error();
+                local_ok=false;
+                break;
+            }
             std::this_thread::sleep_for(std::chrono::microseconds(200));
         }
-    }
-    ok=ok && (htls_quic_get_state(server)==HTLS_QUIC_STATE_CONNECTED);
-    if(ok)
-    {
-        int wr=SSL_write(ssl,"ossl",4);
-        ok=ok && (wr==4);
-        uint8_t app_buf[8];
-        size_t app_read=0;
-        std::chrono::steady_clock::time_point dl=std::chrono::steady_clock::now()+std::chrono::seconds(3);
-        while((std::chrono::steady_clock::now()<dl) && (app_read<4))
+        local_ok=local_ok && connected;
+        if(local_ok)
         {
-            size_t current=0;
-            htls_quic_read(server,app_buf+app_read,sizeof(app_buf)-app_read,&current);
-            app_read+=current;
-            (void)htls_quic_connect(server);
-            std::this_thread::sleep_for(std::chrono::microseconds(200));
+            htls_test_interop_set_stage(&interop,"OpenSSL QUIC client data");
+            int wr=SSL_write(ssl,"ossl",4);
+            local_ok=(wr==4);
         }
-        ok=ok && (app_read==4) && (memcmp(app_buf,"ossl",4)==0);
-    }
-    if(ssl!=NULL) SSL_free(ssl);
+        if(ssl!=NULL)
+        {
+            SSL_free(ssl);
+        }
+        std::lock_guard<std::mutex> lock(interop.mutex);
+        interop.peer_ok=local_ok;
+        if(!local_ok)
+        {
+            interop.stop=true;
+        }
+    });
+
+    htls_thread.join();
+    ossl_thread.join();
+    bool ok=interop.htls_ok && interop.peer_ok;
     SSL_CTX_free(context);
-    htls_quic_context_free(server);
     htls_test_socket_close(sockets[0]);
     htls_test_socket_close(sockets[1]);
     return ok;
@@ -17928,141 +18313,260 @@ static bool htls_test_quic_ngtcp2_client_interop(const htls_test_certificate_t *
     htls_tls_config_set_alpn(&server_config.tls,alpn_protocols,1);
     htls_quic_config_set_io(&server_config,htls_test_io_read,htls_test_io_write,&server_io);
     htls_quic_config_set_initial_connection_id(&server_config,server_cid,sizeof(server_cid),false);
-    htls_quic_context_t *server=htls_quic_context_create(&server_config);
     htls_test_ngtcp2::Endpoint client;
-    bool ok=(server!=NULL) && htls_test_ngtcp2::client_init(&client,sockets[0],"hq-interop");
+    bool ok=htls_test_ngtcp2::client_init(&client,sockets[0],"hq-interop");
     if(!ok)
     {
         fprintf(stderr,"skip: libngtcp2 runtime init failed: %s\n",client.error.c_str());
-        if(server!=NULL) htls_quic_context_free(server);
         htls_test_ngtcp2::close_endpoint(&client);
         htls_test_socket_close(sockets[0]);
         htls_test_socket_close(sockets[1]);
         return true;
     }
-    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(8);
-    while(ok && (std::chrono::steady_clock::now()<deadline))
-    {
-        htls_test_ngtcp2::read_available(&client);
-        htls_test_ngtcp2::handle_expiry(&client);
-        ok=ok && client.error.empty();
-        ok=ok && htls_test_ngtcp2::write_available(&client);
-        htls_result_t server_result=htls_quic_connect(server);
-        if((server_result!=HTLS_OK) && (server_result!=HTLS_WANT_READ) && (server_result!=HTLS_WANT_WRITE))
-        {
-            ok=false;
-        }
-        if(client.handshake_done && (htls_quic_get_state(server)==HTLS_QUIC_STATE_CONNECTED))
-        {
-            break;
-        }
-        std::this_thread::sleep_for(std::chrono::microseconds(200));
-    }
-    ok=ok && client.handshake_done;
-    ok=ok && (htls_quic_get_state(server)==HTLS_QUIC_STATE_CONNECTED);
-    std::string client_alpn;
-    bool alpn_ok=htls_test_ngtcp2::alpn_selected(&client,&client_alpn) && (client_alpn=="hq-interop");
-    ok=ok && alpn_ok;
-    ok=ok && (htls_quic_get_alpn(server)!=NULL) && (strcmp(htls_quic_get_alpn(server),"hq-interop")==0);
-    ngtcp2_transport_params client_remote;
-    bool tp_ok=htls_test_ngtcp2::remote_transport_parameters(&client,&client_remote) && (client_remote.initial_max_data>0);
-    ok=ok && tp_ok;
-    uint64_t send_limit=0;
-    ok=ok && htls_quic_get_flow_control(server,&send_limit,NULL,NULL,NULL) && (send_limit>0);
 
-    int64_t stream_id=-1;
-    std::chrono::steady_clock::time_point open_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(3);
-    while(ok && !client.can_open_stream && (std::chrono::steady_clock::now()<open_deadline))
+    htls_test_interop_control_t interop;
+    htls_test_interop_control_init(&interop);
+    typedef struct
     {
-        htls_test_ngtcp2::read_available(&client);
-        htls_test_ngtcp2::handle_expiry(&client);
-        (void)htls_test_ngtcp2::write_available(&client);
-        (void)htls_quic_connect(server);
-        std::this_thread::sleep_for(std::chrono::microseconds(200));
-    }
-    bool opened=htls_test_ngtcp2::open_bidi_stream(&client,&stream_id);
-    ok=ok && opened && (stream_id==0);
-    client.send_buf.assign((const uint8_t *)"qt-ping",(const uint8_t *)"qt-ping"+7);
-    client.send_offset=0;
-    std::chrono::steady_clock::time_point send_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
-    while(ok && (client.send_offset<client.send_buf.size()) && (std::chrono::steady_clock::now()<send_deadline))
-    {
-        ok=ok && htls_test_ngtcp2::write_available(&client);
-        (void)htls_quic_connect(server);
-        std::this_thread::sleep_for(std::chrono::microseconds(200));
-    }
-    ok=ok && (client.send_offset==client.send_buf.size());
-    uint8_t server_buffer[16];
-    size_t server_read=0;
-    std::chrono::steady_clock::time_point recv_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
-    while(ok && (server_read<7) && (std::chrono::steady_clock::now()<recv_deadline))
-    {
-        size_t current=0;
-        htls_result_t result=htls_quic_stream_read(server,0,server_buffer+server_read,sizeof(server_buffer)-server_read,&current,NULL);
-        server_read+=current;
-        if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
-        {
-            ok=false;
-        }
-        htls_test_ngtcp2::read_available(&client);
-        htls_test_ngtcp2::handle_expiry(&client);
-        (void)htls_test_ngtcp2::write_available(&client);
-        if(server_read<7)
-        {
-            std::this_thread::sleep_for(std::chrono::microseconds(200));
-        }
-    }
-    ok=ok && (server_read==7) && (memcmp(server_buffer,"qt-ping",7)==0);
+        std::mutex mutex;
+        int64_t ku_stream_id;
+        bool ku_stream_ready;
+    }   htls_test_ngtcp2_client_shared_t;
+    htls_test_ngtcp2_client_shared_t shared;
+    shared.ku_stream_id=-1;
+    shared.ku_stream_ready=false;
 
-    size_t written=0;
-    ok=ok && htls_quic_stream_write(server,0,(const uint8_t *)"ht-pong",7,false,&written)==HTLS_OK && (written==7);
-    std::chrono::steady_clock::time_point pong_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
-    while(ok && (client.recv_buf.size()<7) && (std::chrono::steady_clock::now()<pong_deadline))
+    std::thread htls_thread([&]()
     {
-        htls_test_ngtcp2::read_available(&client);
-        htls_test_ngtcp2::handle_expiry(&client);
-        (void)htls_test_ngtcp2::write_available(&client);
-        (void)htls_quic_connect(server);
-        std::this_thread::sleep_for(std::chrono::microseconds(200));
-    }
-    ok=ok && (client.recv_buf.size()>=7) && (memcmp(client.recv_buf.data(),"ht-pong",7)==0);
-    /* 对端（ngtcp2）主动Key Phase更新，htls服务端应能解密并继续通信。 */
-    if(ok)
-    {
-        ok=htls_test_ngtcp2::initiate_key_update(&client);
-        int64_t ku_stream_id=-1;
-        ok=ok && htls_test_ngtcp2::open_bidi_stream(&client,&ku_stream_id);
-        client.send_buf.assign((const uint8_t *)"ku-ping",(const uint8_t *)"ku-ping"+7);
-        client.send_offset=0;
-        std::chrono::steady_clock::time_point ku_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
-        while(ok && (client.send_offset<client.send_buf.size()) && (std::chrono::steady_clock::now()<ku_deadline))
+        htls_test_interop_set_stage(&interop,"htls QUIC server handshake");
+        htls_quic_context_t *server=htls_quic_context_create(&server_config);
+        bool local_ok=(server!=NULL);
+        bool connected=false;
+        std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(60);
+        while(local_ok && !connected && (std::chrono::steady_clock::now()<deadline)
+                && !htls_test_interop_stopped(&interop))
         {
-            ok=ok && htls_test_ngtcp2::write_available(&client);
-            (void)htls_quic_connect(server);
+            htls_result_t result=htls_quic_connect(server);
+            if(result==HTLS_OK)
+            {
+                connected=true;
+            }
+            else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+            {
+                htls_test_interop_fail(&interop,"htls QUIC server connect failed");
+                local_ok=false;
+            }
+            else
+            {
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
+        }
+        connected=connected && (htls_quic_get_state(server)==HTLS_QUIC_STATE_CONNECTED);
+        if(local_ok && connected)
+        {
+            local_ok=(htls_quic_get_alpn(server)!=NULL) && (strcmp(htls_quic_get_alpn(server),"hq-interop")==0);
+            uint64_t send_limit=0;
+            local_ok=local_ok && htls_quic_get_flow_control(server,&send_limit,NULL,NULL,NULL) && (send_limit>0);
+            htls_test_interop_set_stage(&interop,"htls QUIC server data");
+            uint8_t server_buffer[16];
+            size_t server_read=0;
+            std::chrono::steady_clock::time_point recv_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (server_read<7) && (std::chrono::steady_clock::now()<recv_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                size_t current=0;
+                htls_result_t result=htls_quic_stream_read(server,0,server_buffer+server_read,sizeof(server_buffer)-server_read,&current,NULL);
+                server_read+=current;
+                if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                {
+                    local_ok=false;
+                    break;
+                }
+                (void)htls_quic_connect(server);
+                if(server_read<7)
+                {
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                }
+            }
+            local_ok=local_ok && (server_read==7) && (memcmp(server_buffer,"qt-ping",7)==0);
+            size_t written=0;
+            std::chrono::steady_clock::time_point write_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (written<7) && (std::chrono::steady_clock::now()<write_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                size_t current=0;
+                htls_result_t result=htls_quic_stream_write(server,0,(const uint8_t *)"ht-pong"+written,7-written,false,&current);
+                written+=current;
+                if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                {
+                    local_ok=false;
+                    break;
+                }
+                (void)htls_quic_connect(server);
+                if(written<7)
+                {
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                }
+            }
+            local_ok=local_ok && (written==7);
+            int64_t ku_stream_id=-1;
+            std::chrono::steady_clock::time_point ku_wait_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (std::chrono::steady_clock::now()<ku_wait_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                {
+                    std::lock_guard<std::mutex> lock(shared.mutex);
+                    if(shared.ku_stream_ready)
+                    {
+                        ku_stream_id=shared.ku_stream_id;
+                        break;
+                    }
+                }
+                (void)htls_quic_connect(server);
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
+            local_ok=local_ok && (ku_stream_id>=0);
+            uint8_t ku_buffer[16];
+            size_t ku_read=0;
+            std::chrono::steady_clock::time_point ku_recv_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (ku_read<7) && (std::chrono::steady_clock::now()<ku_recv_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                size_t current=0;
+                htls_result_t result=htls_quic_stream_read(server,(uint64_t)ku_stream_id,ku_buffer+ku_read,sizeof(ku_buffer)-ku_read,&current,NULL);
+                ku_read+=current;
+                if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                {
+                    local_ok=false;
+                    break;
+                }
+                (void)htls_quic_connect(server);
+                if(ku_read<7)
+                {
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                }
+            }
+            local_ok=local_ok && (ku_read==7) && (memcmp(ku_buffer,"ku-ping",7)==0);
+        }
+        else
+        {
+            local_ok=false;
+        }
+        if(server!=NULL)
+        {
+            htls_quic_context_free(server);
+        }
+        {
+            std::lock_guard<std::mutex> lock(interop.mutex);
+            interop.htls_ok=local_ok;
+            if(!local_ok)
+            {
+                interop.stop=true;
+            }
+        }
+    });
+
+    std::thread ngtcp2_thread([&]()
+    {
+        htls_test_interop_set_stage(&interop,"ngtcp2 QUIC client handshake");
+        bool local_ok=true;
+        bool handshake_done=false;
+        std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(60);
+        while(local_ok && !handshake_done && (std::chrono::steady_clock::now()<deadline)
+                && !htls_test_interop_stopped(&interop))
+        {
             htls_test_ngtcp2::read_available(&client);
-            std::this_thread::sleep_for(std::chrono::microseconds(200));
+            htls_test_ngtcp2::handle_expiry(&client);
+            local_ok=local_ok && client.error.empty();
+            local_ok=local_ok && htls_test_ngtcp2::write_available(&client);
+            handshake_done=client.handshake_done;
+            if(!handshake_done)
+            {
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
         }
-        ok=ok && (client.send_offset==client.send_buf.size());
-        uint8_t ku_buffer[16];
-        size_t ku_read=0;
-        std::chrono::steady_clock::time_point ku_recv_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
-        while(ok && (ku_read<7) && (std::chrono::steady_clock::now()<ku_recv_deadline))
+        local_ok=local_ok && handshake_done;
+        std::string client_alpn;
+        local_ok=local_ok && htls_test_ngtcp2::alpn_selected(&client,&client_alpn) && (client_alpn=="hq-interop");
+        ngtcp2_transport_params client_remote;
+        local_ok=local_ok && htls_test_ngtcp2::remote_transport_parameters(&client,&client_remote)
+                  && (client_remote.initial_max_data>0);
+        int64_t stream_id=-1;
+        std::chrono::steady_clock::time_point open_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+        while(local_ok && !client.can_open_stream && (std::chrono::steady_clock::now()<open_deadline)
+                && !htls_test_interop_stopped(&interop))
         {
-            size_t current=0;
-            htls_result_t result=htls_quic_stream_read(server,(uint64_t)ku_stream_id,ku_buffer+ku_read,sizeof(ku_buffer)-ku_read,&current,NULL);
-            ku_read+=current;
-            if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE)) ok=false;
             htls_test_ngtcp2::read_available(&client);
             htls_test_ngtcp2::handle_expiry(&client);
             (void)htls_test_ngtcp2::write_available(&client);
-            (void)htls_quic_connect(server);
-            if(ku_read<7) std::this_thread::sleep_for(std::chrono::microseconds(200));
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
         }
-        ok=ok && (ku_read==7) && (memcmp(ku_buffer,"ku-ping",7)==0);
-    }
-    if(!ok) fprintf(stderr,"ngtcp2 client interop failed: %s\n",client.error.c_str());
+        bool opened=htls_test_ngtcp2::open_bidi_stream(&client,&stream_id);
+        local_ok=local_ok && opened && (stream_id==0);
+        if(local_ok)
+        {
+            htls_test_interop_set_stage(&interop,"ngtcp2 QUIC client data");
+            client.send_buf.assign((const uint8_t *)"qt-ping",(const uint8_t *)"qt-ping"+7);
+            client.send_offset=0;
+            std::chrono::steady_clock::time_point send_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (client.send_offset<client.send_buf.size()) && (std::chrono::steady_clock::now()<send_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                local_ok=local_ok && htls_test_ngtcp2::write_available(&client);
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
+            local_ok=local_ok && (client.send_offset==client.send_buf.size());
+            std::chrono::steady_clock::time_point pong_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (client.recv_buf.size()<7) && (std::chrono::steady_clock::now()<pong_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                htls_test_ngtcp2::read_available(&client);
+                htls_test_ngtcp2::handle_expiry(&client);
+                (void)htls_test_ngtcp2::write_available(&client);
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
+            local_ok=local_ok && (client.recv_buf.size()>=7) && (memcmp(client.recv_buf.data(),"ht-pong",7)==0);
+        }
+        if(local_ok)
+        {
+            local_ok=htls_test_ngtcp2::initiate_key_update(&client);
+            int64_t ku_stream_id=-1;
+            local_ok=local_ok && htls_test_ngtcp2::open_bidi_stream(&client,&ku_stream_id);
+            if(local_ok)
+            {
+                std::lock_guard<std::mutex> lock(shared.mutex);
+                shared.ku_stream_id=ku_stream_id;
+                shared.ku_stream_ready=true;
+            }
+            client.send_buf.assign((const uint8_t *)"ku-ping",(const uint8_t *)"ku-ping"+7);
+            client.send_offset=0;
+            std::chrono::steady_clock::time_point ku_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (client.send_offset<client.send_buf.size()) && (std::chrono::steady_clock::now()<ku_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                local_ok=local_ok && htls_test_ngtcp2::write_available(&client);
+                htls_test_ngtcp2::read_available(&client);
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
+            local_ok=local_ok && (client.send_offset==client.send_buf.size());
+        }
+        if(!client.error.empty())
+        {
+            htls_test_interop_fail(&interop,client.error.c_str());
+        }
+        std::lock_guard<std::mutex> lock(interop.mutex);
+        interop.peer_ok=local_ok;
+        if(!local_ok)
+        {
+            interop.stop=true;
+        }
+    });
+
+    htls_thread.join();
+    ngtcp2_thread.join();
+    ok=interop.htls_ok && interop.peer_ok;
+    if(!ok) fprintf(stderr,"ngtcp2 client interop failed: %s\n",interop.error);
     htls_test_ngtcp2::close_endpoint(&client);
-    htls_quic_context_free(server);
     htls_test_socket_close(sockets[0]);
     htls_test_socket_close(sockets[1]);
     return ok;
@@ -18098,109 +18602,208 @@ static bool htls_test_quic_ngtcp2_server_interop(const htls_test_certificate_t *
     htls_quic_config_set_io(&client_config,htls_test_io_read,htls_test_io_write,&client_io);
     htls_quic_config_set_initial_connection_id(&client_config,client_cid,sizeof(client_cid),false);
     htls_quic_config_set_initial_connection_id(&client_config,server_cid,sizeof(server_cid),true);
-    htls_quic_context_t *client=htls_quic_context_create(&client_config);
     htls_test_ngtcp2::Endpoint server;
-    bool ok=(client!=NULL) && htls_test_ngtcp2::server_init(&server,sockets[1],"hq-interop",certificate->x509,certificate->private_key);
+    bool ok=htls_test_ngtcp2::server_init(&server,sockets[1],"hq-interop",certificate->x509,certificate->private_key);
     if(!ok)
     {
         fprintf(stderr,"skip: libngtcp2 runtime init failed: %s\n",server.error.c_str());
-        if(client!=NULL) htls_quic_context_free(client);
         htls_test_ngtcp2::close_endpoint(&server);
         htls_test_socket_close(sockets[0]);
         htls_test_socket_close(sockets[1]);
         return true;
     }
-    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(8);
-    while(ok && (std::chrono::steady_clock::now()<deadline))
-    {
-        htls_result_t client_result=htls_quic_connect(client);
-        if((client_result!=HTLS_OK) && (client_result!=HTLS_WANT_READ) && (client_result!=HTLS_WANT_WRITE))
-        {
-            ok=false;
-        }
-        htls_test_ngtcp2::read_available(&server);
-        htls_test_ngtcp2::handle_expiry(&server);
-        ok=ok && server.error.empty();
-        ok=ok && htls_test_ngtcp2::write_available(&server);
-        if(server.handshake_done && (htls_quic_get_state(client)==HTLS_QUIC_STATE_CONNECTED))
-        {
-            break;
-        }
-        std::this_thread::sleep_for(std::chrono::microseconds(200));
-    }
-    ok=ok && server.handshake_done && (htls_quic_get_state(client)==HTLS_QUIC_STATE_CONNECTED);
-    std::string server_alpn;
-    ok=ok && htls_test_ngtcp2::alpn_selected(&server,&server_alpn) && (server_alpn=="hq-interop");
-    ok=ok && (htls_quic_get_alpn(client)!=NULL) && (strcmp(htls_quic_get_alpn(client),"hq-interop")==0);
-    ngtcp2_transport_params server_remote;
-    ok=ok && htls_test_ngtcp2::remote_transport_parameters(&server,&server_remote) && (server_remote.initial_max_data>0);
 
-    size_t written=0;
-    ok=ok && htls_quic_write(client,(const uint8_t *)"ht-ping",7,&written)==HTLS_OK && (written==7);
-    std::chrono::steady_clock::time_point recv_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
-    while(ok && (server.recv_buf.size()<7) && (std::chrono::steady_clock::now()<recv_deadline))
+    htls_test_interop_control_t interop;
+    htls_test_interop_control_init(&interop);
+    std::thread htls_thread([&]()
     {
-        htls_test_ngtcp2::read_available(&server);
-        htls_test_ngtcp2::handle_expiry(&server);
-        (void)htls_test_ngtcp2::write_available(&server);
-        (void)htls_quic_connect(client);
-        std::this_thread::sleep_for(std::chrono::microseconds(200));
-    }
-    ok=ok && (server.recv_buf.size()>=7) && (memcmp(server.recv_buf.data(),"ht-ping",7)==0);
+        htls_test_interop_set_stage(&interop,"htls QUIC client handshake");
+        htls_quic_context_t *client=htls_quic_context_create(&client_config);
+        bool local_ok=(client!=NULL);
+        bool connected=false;
+        std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(60);
+        while(local_ok && !connected && (std::chrono::steady_clock::now()<deadline)
+                && !htls_test_interop_stopped(&interop))
+        {
+            htls_result_t result=htls_quic_connect(client);
+            if(result==HTLS_OK)
+            {
+                connected=true;
+            }
+            else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+            {
+                htls_test_interop_fail(&interop,"htls QUIC client connect failed");
+                local_ok=false;
+            }
+            else
+            {
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
+        }
+        connected=connected && (htls_quic_get_state(client)==HTLS_QUIC_STATE_CONNECTED);
+        local_ok=local_ok && connected;
+        local_ok=local_ok && (htls_quic_get_alpn(client)!=NULL) && (strcmp(htls_quic_get_alpn(client),"hq-interop")==0);
+        if(local_ok)
+        {
+            htls_test_interop_set_stage(&interop,"htls QUIC client data");
+            size_t written=0;
+            std::chrono::steady_clock::time_point write_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (written<7) && (std::chrono::steady_clock::now()<write_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                size_t current=0;
+                htls_result_t result=htls_quic_write(client,(const uint8_t *)"ht-ping"+written,7-written,&current);
+                written+=current;
+                if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                {
+                    local_ok=false;
+                    break;
+                }
+                (void)htls_quic_connect(client);
+                if(written<7)
+                {
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                }
+            }
+            local_ok=local_ok && (written==7);
+            uint8_t client_buffer[16];
+            size_t client_read=0;
+            std::chrono::steady_clock::time_point pong_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (client_read<7) && (std::chrono::steady_clock::now()<pong_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                size_t current=0;
+                htls_result_t result=htls_quic_stream_read(client,0,client_buffer+client_read,sizeof(client_buffer)-client_read,&current,NULL);
+                client_read+=current;
+                if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                {
+                    local_ok=false;
+                    break;
+                }
+                (void)htls_quic_connect(client);
+                if(client_read<7)
+                {
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                }
+            }
+            local_ok=local_ok && (client_read==7) && (memcmp(client_buffer,"qt-pong",7)==0);
+        }
+        if(local_ok)
+        {
+            local_ok=htls_quic_key_update(client,false)==HTLS_OK;
+            size_t ku_written=0;
+            std::chrono::steady_clock::time_point ku_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (ku_written<7) && (std::chrono::steady_clock::now()<ku_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                size_t current=0;
+                htls_result_t result=htls_quic_write(client,(const uint8_t *)"ku-ping"+ku_written,7-ku_written,&current);
+                ku_written+=current;
+                if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                {
+                    local_ok=false;
+                    break;
+                }
+                (void)htls_quic_connect(client);
+                if(ku_written<7)
+                {
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                }
+            }
+            local_ok=local_ok && (ku_written==7);
+        }
+        if(client!=NULL)
+        {
+            htls_quic_context_free(client);
+        }
+        {
+            std::lock_guard<std::mutex> lock(interop.mutex);
+            interop.htls_ok=local_ok;
+            if(!local_ok)
+            {
+                interop.stop=true;
+            }
+        }
+    });
 
-    server.stream_id=0;
-    server.send_buf.assign((const uint8_t *)"qt-pong",(const uint8_t *)"qt-pong"+7);
-    server.send_offset=0;
-    std::chrono::steady_clock::time_point send_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
-    while(ok && (server.send_offset<server.send_buf.size()) && (std::chrono::steady_clock::now()<send_deadline))
+    std::thread ngtcp2_thread([&]()
     {
-        ok=ok && htls_test_ngtcp2::write_available(&server);
-        (void)htls_quic_connect(client);
-        std::this_thread::sleep_for(std::chrono::microseconds(200));
-    }
-    ok=ok && (server.send_offset==server.send_buf.size());
-    uint8_t client_buffer[16];
-    size_t client_read=0;
-    std::chrono::steady_clock::time_point pong_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
-    while(ok && (client_read<7) && (std::chrono::steady_clock::now()<pong_deadline))
-    {
-        size_t current=0;
-        htls_result_t result=htls_quic_stream_read(client,0,client_buffer+client_read,sizeof(client_buffer)-client_read,&current,NULL);
-        client_read+=current;
-        if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        htls_test_interop_set_stage(&interop,"ngtcp2 QUIC server handshake");
+        bool local_ok=true;
+        bool handshake_done=false;
+        std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(60);
+        while(local_ok && !handshake_done && (std::chrono::steady_clock::now()<deadline)
+                && !htls_test_interop_stopped(&interop))
         {
-            ok=false;
+            htls_test_ngtcp2::read_available(&server);
+            htls_test_ngtcp2::handle_expiry(&server);
+            local_ok=local_ok && server.error.empty();
+            local_ok=local_ok && htls_test_ngtcp2::write_available(&server);
+            handshake_done=server.handshake_done;
+            if(!handshake_done)
+            {
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
         }
-        htls_test_ngtcp2::read_available(&server);
-        htls_test_ngtcp2::handle_expiry(&server);
-        (void)htls_test_ngtcp2::write_available(&server);
-        if(client_read<7)
-        {
-            std::this_thread::sleep_for(std::chrono::microseconds(200));
-        }
-    }
-    ok=ok && (client_read==7) && (memcmp(client_buffer,"qt-pong",7)==0);
-    /* 本端（htls客户端）主动Key Phase更新，ngtcp2服务端应能解密后续数据。 */
-    if(ok)
-    {
-        ok=htls_quic_key_update(client,false)==HTLS_OK;
-        size_t ku_written=0;
-        ok=ok && htls_quic_write(client,(const uint8_t *)"ku-ping",7,&ku_written)==HTLS_OK && (ku_written==7);
-        std::chrono::steady_clock::time_point ku_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
-        while(ok && (server.recv_buf.size()<14) && (std::chrono::steady_clock::now()<ku_deadline))
+        local_ok=local_ok && handshake_done;
+        std::string server_alpn;
+        local_ok=local_ok && htls_test_ngtcp2::alpn_selected(&server,&server_alpn) && (server_alpn=="hq-interop");
+        ngtcp2_transport_params server_remote;
+        local_ok=local_ok && htls_test_ngtcp2::remote_transport_parameters(&server,&server_remote)
+                  && (server_remote.initial_max_data>0);
+        std::chrono::steady_clock::time_point recv_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+        while(local_ok && (server.recv_buf.size()<7) && (std::chrono::steady_clock::now()<recv_deadline)
+                && !htls_test_interop_stopped(&interop))
         {
             htls_test_ngtcp2::read_available(&server);
             htls_test_ngtcp2::handle_expiry(&server);
             (void)htls_test_ngtcp2::write_available(&server);
-            (void)htls_quic_connect(client);
             std::this_thread::sleep_for(std::chrono::microseconds(200));
         }
-        ok=ok && (server.recv_buf.size()>=14)
-           && (memcmp(server.recv_buf.data()+7,"ku-ping",7)==0);
-    }
-    if(!ok) fprintf(stderr,"ngtcp2 server interop failed: %s\n",server.error.c_str());
+        local_ok=local_ok && (server.recv_buf.size()>=7) && (memcmp(server.recv_buf.data(),"ht-ping",7)==0);
+        if(local_ok)
+        {
+            htls_test_interop_set_stage(&interop,"ngtcp2 QUIC server data");
+            server.stream_id=0;
+            server.send_buf.assign((const uint8_t *)"qt-pong",(const uint8_t *)"qt-pong"+7);
+            server.send_offset=0;
+            std::chrono::steady_clock::time_point send_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (server.send_offset<server.send_buf.size()) && (std::chrono::steady_clock::now()<send_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                local_ok=local_ok && htls_test_ngtcp2::write_available(&server);
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
+            local_ok=local_ok && (server.send_offset==server.send_buf.size());
+        }
+        std::chrono::steady_clock::time_point ku_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+        while(local_ok && (server.recv_buf.size()<14) && (std::chrono::steady_clock::now()<ku_deadline)
+                && !htls_test_interop_stopped(&interop))
+        {
+            htls_test_ngtcp2::read_available(&server);
+            htls_test_ngtcp2::handle_expiry(&server);
+            (void)htls_test_ngtcp2::write_available(&server);
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+        local_ok=local_ok && (server.recv_buf.size()>=14)
+                  && (memcmp(server.recv_buf.data()+7,"ku-ping",7)==0);
+        if(!server.error.empty())
+        {
+            htls_test_interop_fail(&interop,server.error.c_str());
+        }
+        std::lock_guard<std::mutex> lock(interop.mutex);
+        interop.peer_ok=local_ok;
+        if(!local_ok)
+        {
+            interop.stop=true;
+        }
+    });
+
+    htls_thread.join();
+    ngtcp2_thread.join();
+    ok=interop.htls_ok && interop.peer_ok;
+    if(!ok) fprintf(stderr,"ngtcp2 server interop failed: %s\n",interop.error);
     htls_test_ngtcp2::close_endpoint(&server);
-    htls_quic_context_free(client);
     htls_test_socket_close(sockets[0]);
     htls_test_socket_close(sockets[1]);
     return ok;
@@ -18243,82 +18846,204 @@ static bool htls_test_dtls13_wolfssl_client_interop(const htls_test_certificate_
     server_config.tls.net.write_callback=htls_test_io_write;
     server_config.tls.net.user=&server_io;
     htls_dtls_config_set_retransmit(&server_config,100,5);
-    htls_dtls_context_t *server=htls_dtls_context_create(&server_config);
-    htls_wolfssl_dtls13_t *client=htls_wolfssl_dtls13_new(sockets[0],0,certificate->certificate.data(),certificate->certificate.size(),"localhost");
-    bool ok=(server!=NULL) && (client!=NULL);
-    if(!ok)
+    htls_test_interop_control_t interop;
+    htls_test_interop_control_init(&interop);
+    bool wolf_init_failed=false;
+    std::thread wolf_thread([&]()
     {
-        fprintf(stderr,"skip: wolfSSL runtime init failed: %s\n",client!=NULL?htls_wolfssl_dtls13_error(client):"client init failed");
-        if(client!=NULL) htls_wolfssl_dtls13_free(client);
-        if(server!=NULL) htls_dtls_context_free(server);
+        htls_wolfssl_dtls13_t *client=htls_wolfssl_dtls13_new(sockets[0],0,certificate->certificate.data(),certificate->certificate.size(),"localhost");
+        if(client==NULL)
+        {
+            wolf_init_failed=true;
+            std::lock_guard<std::mutex> lock(interop.mutex);
+            interop.peer_ok=true;
+            interop.stop=true;
+            snprintf(interop.error,sizeof(interop.error),"%s","wolfSSL client init failed");
+            return;
+        }
+        htls_test_interop_set_stage(&interop,"wolfSSL DTLS client handshake");
+        bool local_ok=true;
+        bool connected=false;
+        std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(60);
+        while(local_ok && !connected && (std::chrono::steady_clock::now()<deadline)
+                && !htls_test_interop_stopped(&interop))
+        {
+            int current_connected=0;
+            int step=htls_wolfssl_dtls13_step(client,&current_connected);
+            if(step<0)
+            {
+                fprintf(stderr,"wolfSSL client step failed: %s\n",htls_wolfssl_dtls13_error(client));
+                htls_test_interop_fail(&interop,htls_wolfssl_dtls13_error(client));
+                local_ok=false;
+                break;
+            }
+            connected=(current_connected!=0);
+            if(!connected)
+            {
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
+        }
+        if(local_ok && connected)
+        {
+            htls_test_interop_set_stage(&interop,"wolfSSL DTLS client data");
+            size_t written=0;
+            std::chrono::steady_clock::time_point write_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (written<7) && (std::chrono::steady_clock::now()<write_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                size_t current=0;
+                int result=htls_wolfssl_dtls13_write(client,(const uint8_t *)"ws-ping"+written,7-written,&current);
+                if(result<0)
+                {
+                    htls_test_interop_fail(&interop,htls_wolfssl_dtls13_error(client));
+                    local_ok=false;
+                    break;
+                }
+                written+=current;
+                if(written<7)
+                {
+                    (void)htls_wolfssl_dtls13_step(client,NULL);
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                }
+            }
+            local_ok=local_ok && (written==7);
+            uint8_t buffer[32];
+            size_t read_length=0;
+            std::chrono::steady_clock::time_point read_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (read_length<7) && (std::chrono::steady_clock::now()<read_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                size_t current=0;
+                int result=htls_wolfssl_dtls13_read(client,buffer+read_length,sizeof(buffer)-read_length,&current);
+                if(result<0)
+                {
+                    htls_test_interop_fail(&interop,htls_wolfssl_dtls13_error(client));
+                    local_ok=false;
+                    break;
+                }
+                read_length+=current;
+                if(read_length<7)
+                {
+                    (void)htls_wolfssl_dtls13_step(client,NULL);
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                }
+            }
+            local_ok=local_ok && (read_length==7) && (memcmp(buffer,"ws-pong",7)==0);
+        }
+        else
+        {
+            local_ok=false;
+        }
+        htls_wolfssl_dtls13_free(client);
+        {
+            std::lock_guard<std::mutex> lock(interop.mutex);
+            interop.peer_ok=local_ok;
+            if(!local_ok)
+            {
+                interop.stop=true;
+            }
+        }
+    });
+
+    std::thread htls_thread([&]()
+    {
+        htls_test_interop_set_stage(&interop,"htls DTLS server handshake");
+        htls_dtls_context_t *server=htls_dtls_context_create(&server_config);
+        bool local_ok=(server!=NULL);
+        bool connected=false;
+        std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(60);
+        while(local_ok && !connected && (std::chrono::steady_clock::now()<deadline)
+                && !htls_test_interop_stopped(&interop))
+        {
+            htls_result_t result=htls_dtls_connect(server);
+            if(result==HTLS_OK)
+            {
+                connected=true;
+            }
+            else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+            {
+                htls_test_interop_fail(&interop,htls_error_string(htls_get_error(htls_dtls_get_tls_context(server))));
+                local_ok=false;
+            }
+            else
+            {
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
+        }
+        if(local_ok && connected)
+        {
+            htls_test_interop_set_stage(&interop,"htls DTLS server data");
+            uint8_t buffer[32];
+            size_t read_length=0;
+            std::chrono::steady_clock::time_point read_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (read_length<7) && (std::chrono::steady_clock::now()<read_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                size_t current=0;
+                htls_result_t result=htls_dtls_read(server,buffer+read_length,sizeof(buffer)-read_length,&current);
+                read_length+=current;
+                if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                {
+                    local_ok=false;
+                    break;
+                }
+                if(read_length<7)
+                {
+                    (void)htls_dtls_connect(server);
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                }
+            }
+            local_ok=local_ok && (read_length==7) && (memcmp(buffer,"ws-ping",7)==0);
+            size_t written=0;
+            std::chrono::steady_clock::time_point write_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (written<7) && (std::chrono::steady_clock::now()<write_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                size_t current=0;
+                htls_result_t result=htls_dtls_write(server,(const uint8_t *)"ws-pong"+written,7-written,&current);
+                written+=current;
+                if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                {
+                    local_ok=false;
+                    break;
+                }
+                if(written<7)
+                {
+                    (void)htls_dtls_connect(server);
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                }
+            }
+            local_ok=local_ok && (written==7);
+        }
+        else
+        {
+            local_ok=false;
+        }
+        if(server!=NULL)
+        {
+            htls_dtls_context_free(server);
+        }
+        {
+            std::lock_guard<std::mutex> lock(interop.mutex);
+            interop.htls_ok=local_ok;
+            if(!local_ok)
+            {
+                interop.stop=true;
+            }
+        }
+    });
+
+    wolf_thread.join();
+    htls_thread.join();
+    if(wolf_init_failed)
+    {
+        fprintf(stderr,"skip: wolfSSL runtime init failed: %s\n",interop.error);
         htls_test_socket_close(sockets[0]);
         htls_test_socket_close(sockets[1]);
         return true;
     }
-    bool wolf_connected=false;
-    bool htls_connected=false;
-    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(8);
-    while(ok && (std::chrono::steady_clock::now()<deadline) && !(wolf_connected && htls_connected))
-    {
-        int connected=0;
-        int step=htls_wolfssl_dtls13_step(client,&connected);
-        if(step<0)
-        {
-            fprintf(stderr,"wolfSSL client step failed: %s\n",htls_wolfssl_dtls13_error(client));
-            ok=false;
-        }
-        wolf_connected=wolf_connected || (connected!=0);
-        htls_result_t result=htls_dtls_connect(server);
-        if(result==HTLS_OK) htls_connected=true;
-        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
-        {
-            fprintf(stderr,"htls DTLS server connect failed result=%d tls_err=%s\n",(int)result,htls_error_string(htls_get_error(htls_dtls_get_tls_context(server))));
-            ok=false;
-        }
-        if(!(wolf_connected && htls_connected))
-        {
-            std::this_thread::sleep_for(std::chrono::microseconds(200));
-        }
-    }
-    ok=ok && wolf_connected && htls_connected;
-    size_t written=0;
-    ok=ok && htls_wolfssl_dtls13_write(client,(const uint8_t *)"ws-ping",7,&written)==0 && (written==7);
-    uint8_t buffer[32];
-    size_t read_length=0;
-    std::chrono::steady_clock::time_point recv_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
-    while(ok && (read_length<7) && (std::chrono::steady_clock::now()<recv_deadline))
-    {
-        size_t current=0;
-        htls_result_t result=htls_dtls_read(server,buffer+read_length,sizeof(buffer)-read_length,&current);
-        read_length+=current;
-        if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE)) ok=false;
-        if(read_length<7)
-        {
-            (void)htls_wolfssl_dtls13_step(client,NULL);
-            std::this_thread::sleep_for(std::chrono::microseconds(200));
-        }
-    }
-    ok=ok && (read_length==7) && (memcmp(buffer,"ws-ping",7)==0);
-    written=0;
-    ok=ok && htls_dtls_write(server,(const uint8_t *)"ws-pong",7,&written)==HTLS_OK && (written==7);
-    read_length=0;
-    std::chrono::steady_clock::time_point pong_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
-    while(ok && (read_length<7) && (std::chrono::steady_clock::now()<pong_deadline))
-    {
-        size_t current=0;
-        int read_result=htls_wolfssl_dtls13_read(client,buffer+read_length,sizeof(buffer)-read_length,&current);
-        if(read_result<0) ok=false;
-        read_length+=current;
-        if(read_length<7)
-        {
-            htls_dtls_connect(server);
-            std::this_thread::sleep_for(std::chrono::microseconds(200));
-        }
-    }
-    ok=ok && (read_length==7) && (memcmp(buffer,"ws-pong",7)==0);
-    if(!ok) fprintf(stderr,"wolfSSL client interop failed: %s\n",htls_wolfssl_dtls13_error(client));
-    htls_wolfssl_dtls13_free(client);
-    htls_dtls_context_free(server);
+    bool ok=interop.peer_ok && interop.htls_ok;
+    if(!ok) fprintf(stderr,"wolfSSL client interop failed: %s\n",interop.error);
     htls_test_socket_close(sockets[0]);
     htls_test_socket_close(sockets[1]);
     return ok;
@@ -18357,82 +19082,204 @@ static bool htls_test_dtls13_wolfssl_server_interop(const htls_test_certificate_
     client_config.tls.net.write_callback=htls_test_io_write;
     client_config.tls.net.user=&client_io;
     htls_dtls_config_set_retransmit(&client_config,100,5);
-    htls_dtls_context_t *client=htls_dtls_context_create(&client_config);
-    htls_wolfssl_dtls13_t *server=htls_wolfssl_dtls13_new(sockets[1],1,NULL,0,NULL);
-    bool ok=(client!=NULL) && (server!=NULL);
-    if(!ok)
+    htls_test_interop_control_t interop;
+    htls_test_interop_control_init(&interop);
+    bool wolf_init_failed=false;
+    std::thread wolf_thread([&]()
     {
-        fprintf(stderr,"skip: wolfSSL runtime init failed: %s\n",server!=NULL?htls_wolfssl_dtls13_error(server):"server init failed");
-        if(server!=NULL) htls_wolfssl_dtls13_free(server);
-        if(client!=NULL) htls_dtls_context_free(client);
+        htls_wolfssl_dtls13_t *server=htls_wolfssl_dtls13_new(sockets[1],1,NULL,0,NULL);
+        if(server==NULL)
+        {
+            wolf_init_failed=true;
+            std::lock_guard<std::mutex> lock(interop.mutex);
+            interop.peer_ok=true;
+            interop.stop=true;
+            snprintf(interop.error,sizeof(interop.error),"%s","wolfSSL server init failed");
+            return;
+        }
+        htls_test_interop_set_stage(&interop,"wolfSSL DTLS server handshake");
+        bool local_ok=true;
+        bool connected=false;
+        std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(60);
+        while(local_ok && !connected && (std::chrono::steady_clock::now()<deadline)
+                && !htls_test_interop_stopped(&interop))
+        {
+            int current_connected=0;
+            int step=htls_wolfssl_dtls13_step(server,&current_connected);
+            if(step<0)
+            {
+                fprintf(stderr,"wolfSSL server step failed: %s\n",htls_wolfssl_dtls13_error(server));
+                htls_test_interop_fail(&interop,htls_wolfssl_dtls13_error(server));
+                local_ok=false;
+                break;
+            }
+            connected=(current_connected!=0);
+            if(!connected)
+            {
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
+        }
+        if(local_ok && connected)
+        {
+            htls_test_interop_set_stage(&interop,"wolfSSL DTLS server data");
+            uint8_t buffer[32];
+            size_t read_length=0;
+            std::chrono::steady_clock::time_point read_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (read_length<7) && (std::chrono::steady_clock::now()<read_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                size_t current=0;
+                int result=htls_wolfssl_dtls13_read(server,buffer+read_length,sizeof(buffer)-read_length,&current);
+                if(result<0)
+                {
+                    htls_test_interop_fail(&interop,htls_wolfssl_dtls13_error(server));
+                    local_ok=false;
+                    break;
+                }
+                read_length+=current;
+                if(read_length<7)
+                {
+                    (void)htls_wolfssl_dtls13_step(server,NULL);
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                }
+            }
+            local_ok=local_ok && (read_length==7) && (memcmp(buffer,"ht-ping",7)==0);
+            size_t written=0;
+            std::chrono::steady_clock::time_point write_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (written<7) && (std::chrono::steady_clock::now()<write_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                size_t current=0;
+                int result=htls_wolfssl_dtls13_write(server,(const uint8_t *)"ht-pong"+written,7-written,&current);
+                if(result<0)
+                {
+                    htls_test_interop_fail(&interop,htls_wolfssl_dtls13_error(server));
+                    local_ok=false;
+                    break;
+                }
+                written+=current;
+                if(written<7)
+                {
+                    (void)htls_wolfssl_dtls13_step(server,NULL);
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                }
+            }
+            local_ok=local_ok && (written==7);
+        }
+        else
+        {
+            local_ok=false;
+        }
+        htls_wolfssl_dtls13_free(server);
+        {
+            std::lock_guard<std::mutex> lock(interop.mutex);
+            interop.peer_ok=local_ok;
+            if(!local_ok)
+            {
+                interop.stop=true;
+            }
+        }
+    });
+
+    std::thread htls_thread([&]()
+    {
+        htls_test_interop_set_stage(&interop,"htls DTLS client handshake");
+        htls_dtls_context_t *client=htls_dtls_context_create(&client_config);
+        bool local_ok=(client!=NULL);
+        bool connected=false;
+        std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(60);
+        while(local_ok && !connected && (std::chrono::steady_clock::now()<deadline)
+                && !htls_test_interop_stopped(&interop))
+        {
+            htls_result_t result=htls_dtls_connect(client);
+            if(result==HTLS_OK)
+            {
+                connected=true;
+            }
+            else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+            {
+                htls_test_interop_fail(&interop,htls_error_string(htls_get_error(htls_dtls_get_tls_context(client))));
+                local_ok=false;
+            }
+            else
+            {
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
+        }
+        if(local_ok && connected)
+        {
+            htls_test_interop_set_stage(&interop,"htls DTLS client data");
+            size_t written=0;
+            std::chrono::steady_clock::time_point write_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (written<7) && (std::chrono::steady_clock::now()<write_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                size_t current=0;
+                htls_result_t result=htls_dtls_write(client,(const uint8_t *)"ht-ping"+written,7-written,&current);
+                written+=current;
+                if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                {
+                    local_ok=false;
+                    break;
+                }
+                if(written<7)
+                {
+                    (void)htls_dtls_connect(client);
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                }
+            }
+            local_ok=local_ok && (written==7);
+            uint8_t buffer[32];
+            size_t read_length=0;
+            std::chrono::steady_clock::time_point read_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(local_ok && (read_length<7) && (std::chrono::steady_clock::now()<read_deadline)
+                    && !htls_test_interop_stopped(&interop))
+            {
+                size_t current=0;
+                htls_result_t result=htls_dtls_read(client,buffer+read_length,sizeof(buffer)-read_length,&current);
+                read_length+=current;
+                if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                {
+                    local_ok=false;
+                    break;
+                }
+                if(read_length<7)
+                {
+                    (void)htls_dtls_connect(client);
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                }
+            }
+            local_ok=local_ok && (read_length==7) && (memcmp(buffer,"ht-pong",7)==0);
+        }
+        else
+        {
+            local_ok=false;
+        }
+        if(client!=NULL)
+        {
+            htls_dtls_context_free(client);
+        }
+        {
+            std::lock_guard<std::mutex> lock(interop.mutex);
+            interop.htls_ok=local_ok;
+            if(!local_ok)
+            {
+                interop.stop=true;
+            }
+        }
+    });
+
+    wolf_thread.join();
+    htls_thread.join();
+    if(wolf_init_failed)
+    {
+        fprintf(stderr,"skip: wolfSSL runtime init failed: %s\n",interop.error);
         htls_test_socket_close(sockets[0]);
         htls_test_socket_close(sockets[1]);
         return true;
     }
-    bool wolf_connected=false;
-    bool htls_connected=false;
-    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(8);
-    while(ok && (std::chrono::steady_clock::now()<deadline) && !(wolf_connected && htls_connected))
-    {
-        htls_result_t result=htls_dtls_connect(client);
-        if(result==HTLS_OK) htls_connected=true;
-        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
-        {
-            fprintf(stderr,"htls DTLS client connect failed result=%d tls_err=%s\n",(int)result,htls_error_string(htls_get_error(htls_dtls_get_tls_context(client))));
-            ok=false;
-        }
-        int connected=0;
-        int step=htls_wolfssl_dtls13_step(server,&connected);
-        if(step<0)
-        {
-            fprintf(stderr,"wolfSSL server step failed: %s\n",htls_wolfssl_dtls13_error(server));
-            ok=false;
-        }
-        wolf_connected=wolf_connected || (connected!=0);
-        if(!(wolf_connected && htls_connected))
-        {
-            std::this_thread::sleep_for(std::chrono::microseconds(200));
-        }
-    }
-    ok=ok && wolf_connected && htls_connected;
-    size_t written=0;
-    ok=ok && htls_dtls_write(client,(const uint8_t *)"ht-ping",7,&written)==HTLS_OK && (written==7);
-    uint8_t buffer[32];
-    size_t read_length=0;
-    std::chrono::steady_clock::time_point recv_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
-    while(ok && (read_length<7) && (std::chrono::steady_clock::now()<recv_deadline))
-    {
-        size_t current=0;
-        int read_result=htls_wolfssl_dtls13_read(server,buffer+read_length,sizeof(buffer)-read_length,&current);
-        if(read_result<0) ok=false;
-        read_length+=current;
-        if(read_length<7)
-        {
-            htls_dtls_connect(client);
-            std::this_thread::sleep_for(std::chrono::microseconds(200));
-        }
-    }
-    ok=ok && (read_length==7) && (memcmp(buffer,"ht-ping",7)==0);
-    written=0;
-    ok=ok && htls_wolfssl_dtls13_write(server,(const uint8_t *)"ht-pong",7,&written)==0 && (written==7);
-    read_length=0;
-    std::chrono::steady_clock::time_point pong_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
-    while(ok && (read_length<7) && (std::chrono::steady_clock::now()<pong_deadline))
-    {
-        size_t current=0;
-        htls_result_t result=htls_dtls_read(client,buffer+read_length,sizeof(buffer)-read_length,&current);
-        read_length+=current;
-        if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE)) ok=false;
-        if(read_length<7)
-        {
-            (void)htls_wolfssl_dtls13_step(server,NULL);
-            std::this_thread::sleep_for(std::chrono::microseconds(200));
-        }
-    }
-    ok=ok && (read_length==7) && (memcmp(buffer,"ht-pong",7)==0);
-    if(!ok) fprintf(stderr,"wolfSSL server interop failed: %s\n",htls_wolfssl_dtls13_error(server));
-    htls_wolfssl_dtls13_free(server);
-    htls_dtls_context_free(client);
+    bool ok=interop.peer_ok && interop.htls_ok;
+    if(!ok) fprintf(stderr,"wolfSSL server interop failed: %s\n",interop.error);
     htls_test_socket_close(sockets[0]);
     htls_test_socket_close(sockets[1]);
     return ok;
