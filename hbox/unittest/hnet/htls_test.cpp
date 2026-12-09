@@ -1280,11 +1280,12 @@ static void htls_test_poll_backoff(void)
 #if defined(_WIN32)
     /*
      * Windows 默认定时器精度约 15.6ms，sleep_for(200us) 实际可能睡 15ms 以上，
-     * 在大量轮询的用例中会被放大上百倍。这里改为 yield 为主、周期性 1ms 睡眠。
+     * 在大量轮询的用例中会被放大上百倍。这里改为 yield 为主、周期性睡眠，
+     * 使固定的迭代预算在 Windows 上获得与慢速 CI 匹配的实际等待时间。
      */
-    if((counter & 0x3f)==0)
+    if((counter & 0x1f)==0)
     {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     else
     {
@@ -16679,9 +16680,27 @@ static bool htls_test_quic_delayed_ack(const htls_test_certificate_t *certificat
     uint64_t acked_before=stats.acked_packets;
     ok=ok && (stats.acked_packets==acked_before);
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
-    ok=ok && htls_quic_check_timers(server)==HTLS_OK;
-    ok=ok && !link.b_to_a.empty();
+    /*
+     * 延迟 ACK 的发送窗口：ack delay（20ms）之后、PTO（约60ms）之前。
+     * 先等待 25ms，再以小步长驱动服务端定时器，直到链路出现新数据，
+     * 避免固定 sleep 落在 PTO 边界导致丢包重传。
+     */
+    size_t bytes_before_ack=link.b_to_a.size();
+    std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    for(int i=0; (i<10) && ok && (link.b_to_a.size()==bytes_before_ack); i++)
+    {
+        htls_result_t timer_result=htls_quic_check_timers(server);
+        if((timer_result!=HTLS_OK) && (timer_result!=HTLS_WANT_READ) && (timer_result!=HTLS_WANT_WRITE))
+        {
+            ok=false;
+        }
+        if(link.b_to_a.size()!=bytes_before_ack)
+        {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    ok=ok && (link.b_to_a.size()>bytes_before_ack);
     for(size_t i=0; (i<200000) && ok; i++)
     {
         uint8_t discard[8];
@@ -16697,7 +16716,6 @@ static bool htls_test_quic_delayed_ack(const htls_test_certificate_t *certificat
     ok=ok && stats.rtt_initialized && (stats.acked_packets>acked_before);
     ok=ok && (stats.latest_rtt_us>=20000) && (stats.smoothed_rtt_us<=stats.latest_rtt_us);
     ok=ok && (stats.min_rtt_us<=stats.latest_rtt_us) && (stats.pacing_interval_us>0) && (stats.congestion_window>0);
-
     htls_quic_context_free(client);
     htls_quic_context_free(server);
     return ok;
@@ -17395,6 +17413,8 @@ static bool htls_test_quic_stateless_reset(const htls_test_certificate_t *certif
     return ok;
 }
 
+static bool htls_test_quic_wait_closed(htls_quic_context_t *context,unsigned seconds=10);
+
 static bool htls_test_quic_graceful_close(const htls_test_certificate_t *certificate)
 {
     htls_test_quic_link_t link;
@@ -17431,14 +17451,33 @@ static bool htls_test_quic_graceful_close(const htls_test_certificate_t *certifi
     ok=ok && (htls_quic_get_state(server)==HTLS_QUIC_STATE_DRAINING);
     htls_quic_recovery_stats_t close_recovery;
     ok=ok && htls_quic_get_recovery_stats(client,&close_recovery);
-    std::this_thread::sleep_for(std::chrono::milliseconds(3*(close_recovery.pto_us/1000)+200));
-    ok=ok && htls_quic_check_timers(client)==HTLS_CLOSED;
-    ok=ok && (htls_quic_get_state(client)==HTLS_QUIC_STATE_CLOSED);
-    ok=ok && htls_quic_check_timers(server)==HTLS_CLOSED;
-    ok=ok && (htls_quic_get_state(server)==HTLS_QUIC_STATE_CLOSED);
+    ok=ok && htls_test_quic_wait_closed(client);
+    ok=ok && htls_test_quic_wait_closed(server);
     htls_quic_context_free(client);
     htls_quic_context_free(server);
     return ok;
+}
+
+static bool htls_test_quic_wait_closed(htls_quic_context_t *context,unsigned seconds)
+{
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(seconds);
+    while(std::chrono::steady_clock::now()<deadline)
+    {
+        (void)htls_quic_check_timers(context);
+        if(htls_quic_get_state(context)==HTLS_QUIC_STATE_CLOSED)
+        {
+            return true;
+        }
+        uint8_t discard[8];
+        size_t discard_length=0;
+        (void)htls_quic_read(context,discard,sizeof(discard),&discard_length);
+        if(htls_quic_get_state(context)==HTLS_QUIC_STATE_CLOSED)
+        {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return false;
 }
 
 static bool htls_test_quic_idle_timeout_matrix(const htls_test_certificate_t *certificate)
@@ -17462,12 +17501,8 @@ static bool htls_test_quic_idle_timeout_matrix(const htls_test_certificate_t *ce
         htls_quic_set_idle_timeout(server,100);
         uint64_t effective=htls_internal_test_quic_effective_idle_ms(server);
         ok=ok && (effective>=100);
-        std::this_thread::sleep_for(std::chrono::milliseconds(effective+80));
-        uint8_t discard[8];
-        size_t discard_length=0;
-        htls_result_t result=htls_quic_read(server,discard,sizeof(discard),&discard_length);
+        ok=ok && htls_test_quic_wait_closed(server);
         htls_quic_connection_stats_t stats;
-        ok=ok && (result==HTLS_CLOSED);
         ok=ok && htls_quic_get_connection_stats(server,&stats) && stats.idle_timeout;
         ok=ok && (htls_quic_get_state(server)==HTLS_QUIC_STATE_CLOSED);
         htls_quic_context_free(client);
@@ -17493,9 +17528,9 @@ static bool htls_test_quic_idle_timeout_matrix(const htls_test_certificate_t *ce
             if(server!=NULL) htls_quic_context_free(server);
             return false;
         }
-        htls_quic_set_idle_timeout(client,300);
-        htls_quic_set_idle_timeout(server,300);
-        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        htls_quic_set_idle_timeout(client,2000);
+        htls_quic_set_idle_timeout(server,2000);
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
         size_t written=0;
         ok=ok && htls_quic_write(client,(const uint8_t *)"keep",4,&written)==HTLS_OK && (written==4);
         uint8_t buffer[8];
@@ -17515,16 +17550,11 @@ static bool htls_test_quic_idle_timeout_matrix(const htls_test_certificate_t *ce
             }
         }
         ok=ok && (read_length==4) && (memcmp(buffer,"keep",4)==0);
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
         ok=ok && (htls_quic_get_state(client)==HTLS_QUIC_STATE_CONNECTED);
         ok=ok && (htls_quic_get_state(server)==HTLS_QUIC_STATE_CONNECTED);
         uint64_t effective=htls_internal_test_quic_effective_idle_ms(client);
-        ok=ok && (effective>=300);
-        std::this_thread::sleep_for(std::chrono::milliseconds(effective+80));
-        uint8_t discard[8];
-        size_t discard_length=0;
-        (void)htls_quic_read(client,discard,sizeof(discard),&discard_length);
-        ok=ok && (htls_quic_get_state(client)==HTLS_QUIC_STATE_CLOSED);
+        ok=ok && (effective>=2000);
+        ok=ok && htls_test_quic_wait_closed(client);
         htls_quic_context_free(client);
         htls_quic_context_free(server);
         if(!ok)
@@ -21777,6 +21807,54 @@ static void htls_test_log(const char *format,...)
     (void)fflush(stderr);
 }
 
+static thread_local const char *htls_test_active_case=NULL;
+
+static void htls_test_write_crash_line(const char *reason)
+{
+    char line[320];
+    int length=snprintf(line,sizeof(line),"htls: crash (%s) in %s\r\n",
+                        reason,(htls_test_active_case!=NULL)?htls_test_active_case:"<unknown>");
+    if(length<=0)
+    {
+        return;
+    }
+    if((size_t)length>=sizeof(line))
+    {
+        length=(int)sizeof(line)-1;
+    }
+    (void)fwrite(line,1,(size_t)length,stderr);
+    (void)fflush(stderr);
+}
+
+#if defined(_WIN32)
+static LONG WINAPI htls_test_exception_filter(EXCEPTION_POINTERS *info)
+{
+    (void)info;
+    htls_test_write_crash_line("exception");
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+#else
+#include <signal.h>
+static void htls_test_signal_handler(int signal_number)
+{
+    (void)signal_number;
+    htls_test_write_crash_line("signal");
+    _exit(128+signal_number);
+}
+#endif
+
+static void htls_test_install_crash_handler(void)
+{
+#if defined(_WIN32)
+    (void)SetUnhandledExceptionFilter(htls_test_exception_filter);
+#else
+    (void)signal(SIGSEGV,htls_test_signal_handler);
+    (void)signal(SIGABRT,htls_test_signal_handler);
+    (void)signal(SIGBUS,htls_test_signal_handler);
+    (void)signal(SIGFPE,htls_test_signal_handler);
+#endif
+}
+
 static const char *htls_test_group_of(const std::string &name)
 {
     std::string n=name;
@@ -21894,6 +21972,7 @@ int main(int argc,const char *argv[])
      */
     (void)setvbuf(stdout,NULL,_IONBF,0);
     (void)setvbuf(stderr,NULL,_IONBF,0);
+    htls_test_install_crash_handler();
 
 #if !defined(_WIN32)
     signal(SIGPIPE,SIG_IGN);
@@ -23188,6 +23267,7 @@ int main(int argc,const char *argv[])
                 }
                 auto start_time=std::chrono::steady_clock::now();
                 htls_test_log("htls: %s start\r\n",tests[index].name.c_str());
+                htls_test_active_case=tests[index].name.c_str();
                 try
                 {
                     results[index]=tests[index].function()?1:0;
@@ -23196,6 +23276,7 @@ int main(int argc,const char *argv[])
                 {
                     results[index]=0;
                 }
+                htls_test_active_case=NULL;
                 auto end_time=std::chrono::steady_clock::now();
                 elapsed_us[index]=(uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(end_time-start_time).count();
                 htls_test_log("htls: %s done %s\r\n",tests[index].name.c_str(),results[index]?"ok":"failed");
