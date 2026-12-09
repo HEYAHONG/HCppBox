@@ -476,6 +476,10 @@ htls_dtls_context_t *htls_dtls_context_init(void *buffer,size_t buffer_size,cons
         return NULL;
     }
     htls_dtls_context_t *context=(htls_dtls_context_t *)buffer;
+    /*
+     * 不同运行时/分配器不保证调用方缓冲区为零，统一清零以避免依赖未初始化内存。
+     */
+    memset(buffer,0,buffer_size);
     memset(context,0,sizeof(*context));
     context->htls_dtls_config=*config;
     uint8_t *tls_buffer=(uint8_t *)buffer+offset;

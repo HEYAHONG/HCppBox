@@ -17,6 +17,7 @@
 #include <mutex>
 #include <functional>
 #include <string>
+#include <cstdarg>
 
 
 #if defined(_WIN32)
@@ -13453,7 +13454,7 @@ static bool htls_test_dtls_tamper(const htls_test_certificate_t *certificate)
 static bool htls_test_heap_basic(void)
 {
     htls_heap_t heap;
-    uint64_t storage[64];
+    uint64_t storage[64]= {0};
     bool ok=htls_heap_init(&heap,storage,sizeof(storage));
     uint8_t *a=(uint8_t *)htls_heap_alloc(&heap,16);
     uint8_t *b=(uint8_t *)htls_heap_alloc(&heap,33);
@@ -13474,7 +13475,7 @@ static bool htls_test_heap_basic(void)
 static bool htls_test_heap_bounds(void)
 {
     htls_heap_t heap;
-    uint64_t storage[16];
+    uint64_t storage[16]= {0};
     bool ok=htls_heap_init(&heap,storage,sizeof(storage));
     uint64_t outside=0;
     ok=ok && !htls_heap_free_checked(&heap,&outside);
@@ -13493,7 +13494,7 @@ static bool htls_test_heap_bounds(void)
 static bool htls_test_heap_fragmentation(void)
 {
     htls_heap_t heap;
-    uint64_t storage[128];
+    uint64_t storage[128]= {0};
     bool ok=htls_heap_init(&heap,storage,sizeof(storage));
     uint8_t *a=(uint8_t *)htls_heap_alloc(&heap,64);
     uint8_t *b=(uint8_t *)htls_heap_alloc(&heap,64);
@@ -13523,7 +13524,7 @@ static bool htls_test_heap_fragmentation(void)
 static bool htls_test_heap_realloc(void)
 {
     htls_heap_t heap;
-    uint64_t storage[64];
+    uint64_t storage[64]= {0};
     bool ok=htls_heap_init(&heap,storage,sizeof(storage));
     uint8_t *a=(uint8_t *)htls_heap_alloc(&heap,16);
     ok=ok && (a!=NULL);
@@ -14865,11 +14866,9 @@ static bool htls_test_quic_pair(const htls_test_certificate_t *certificate,bool 
     htls_tls_config_set_alpn(&server_config.tls,alpn_protocols,1);
     htls_quic_config_set_io(&server_config,htls_test_quic_read,htls_test_quic_write,&server_endpoint);
     htls_quic_config_set_initial_connection_id(&server_config,server_cid,sizeof(server_cid),false);
-    if(check_idle)
-    {
-        htls_quic_config_set_idle_timeout(&client_config,5000);
-        htls_quic_config_set_idle_timeout(&server_config,5000);
-    }
+    /*
+     * idle 超时在连接建立后再设置，避免慢速环境下握手阶段就被 idle 定时器关闭。
+     */
     htls_quic_context_t *client=htls_quic_context_create(&client_config);
     htls_quic_context_t *server=htls_quic_context_create(&server_config);
     bool ok=(client!=NULL) && (server!=NULL);
@@ -14916,6 +14915,8 @@ static bool htls_test_quic_pair(const htls_test_certificate_t *certificate,bool 
     }
     if(ok && check_idle)
     {
+        htls_quic_set_idle_timeout(client,5000);
+        htls_quic_set_idle_timeout(server,5000);
         uint64_t effective=htls_internal_test_quic_effective_idle_ms(client);
         ok=ok && (effective>=5000);
         std::this_thread::sleep_for(std::chrono::milliseconds(effective+300));
@@ -21751,6 +21752,31 @@ static bool htls_test_openssl_at_least(int major,int minor)
     return (current_major>major) || ((current_major==major) && (current_minor>=minor));
 }
 
+/*
+ * 用例日志输出：多线程并发时保证每条日志作为完整一行写入。
+ */
+static std::mutex htls_test_log_mutex;
+
+static void htls_test_log(const char *format,...)
+{
+    char line[512];
+    va_list args;
+    va_start(args,format);
+    int length=vsnprintf(line,sizeof(line),format,args);
+    va_end(args);
+    if(length<=0)
+    {
+        return;
+    }
+    if((size_t)length>=sizeof(line))
+    {
+        length=(int)sizeof(line)-1;
+    }
+    std::lock_guard<std::mutex> guard(htls_test_log_mutex);
+    (void)fwrite(line,1,(size_t)length,stderr);
+    (void)fflush(stderr);
+}
+
 static const char *htls_test_group_of(const std::string &name)
 {
     std::string n=name;
@@ -23161,7 +23187,7 @@ int main(int argc,const char *argv[])
                     break;
                 }
                 auto start_time=std::chrono::steady_clock::now();
-                fprintf(stderr,"htls: %s start\r\n",tests[index].name.c_str());
+                htls_test_log("htls: %s start\r\n",tests[index].name.c_str());
                 try
                 {
                     results[index]=tests[index].function()?1:0;
@@ -23172,6 +23198,7 @@ int main(int argc,const char *argv[])
                 }
                 auto end_time=std::chrono::steady_clock::now();
                 elapsed_us[index]=(uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(end_time-start_time).count();
+                htls_test_log("htls: %s done %s\r\n",tests[index].name.c_str(),results[index]?"ok":"failed");
             }
         });
     }

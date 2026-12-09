@@ -71,6 +71,7 @@ bool htls_heap_init(htls_heap_t *heap,void *region,size_t capacity)
         return false;
     }
     capacity=htls_heap_align_down(capacity);
+    memset(region,0,capacity);
     memset(heap,0,sizeof(*heap));
     heap->region=(uint8_t *)region;
     heap->capacity=capacity;

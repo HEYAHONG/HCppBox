@@ -811,6 +811,11 @@ htls_context_t *htls_context_init(void *buffer,size_t buffer_size,const htls_tls
     {
         return NULL;
     }
+    /*
+     * 不同运行时/分配器不保证调用方缓冲区为零，这里统一清零，
+     * 避免任何路径依赖未初始化内存。
+     */
+    memset(buffer,0,buffer_size);
     htls_tls_config_t effective_config=*config;
     const htls_server_certificate_t *selected_server_certificate=NULL;
     if((config->role==HTLS_ROLE_SERVER) && (config->certificate_store!=NULL))
