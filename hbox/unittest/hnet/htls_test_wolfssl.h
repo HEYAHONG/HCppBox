@@ -16,6 +16,7 @@ int htls_wolfssl_dtls13_write(htls_wolfssl_dtls13_t *context,const uint8_t *data
 int htls_wolfssl_dtls13_read(htls_wolfssl_dtls13_t *context,uint8_t *data,size_t length,size_t *read_length);
 const char *htls_wolfssl_dtls13_error(htls_wolfssl_dtls13_t *context);
 void htls_wolfssl_dtls13_free(htls_wolfssl_dtls13_t *context);
+void htls_wolfssl_dtls13_deinit(void);
 
 #ifdef __cplusplus
 }

@@ -3,6 +3,7 @@
 #define USE_CERT_BUFFERS_2048
 #include <wolfssl/options.h>
 #include <wolfssl/ssl.h>
+#include <wolfssl/wolfcrypt/ecc.h>
 #include <wolfssl/certs_test.h>
 
 #include <string.h>
@@ -47,16 +48,17 @@ static void set_error(htls_wolfssl_dtls13_t *context,const char *prefix,int erro
     }
 }
 
+static int htls_wolfssl_initialized=0;
+
 htls_wolfssl_dtls13_t *htls_wolfssl_dtls13_new(int fd,int server,const uint8_t *ca_der,size_t ca_length,const char *server_name)
 {
-    static int initialized=0;
-    if(!initialized)
+    if(!htls_wolfssl_initialized)
     {
         if(wolfSSL_Init()!=WOLFSSL_SUCCESS)
         {
             return NULL;
         }
-        initialized=1;
+        htls_wolfssl_initialized=1;
     }
     htls_wolfssl_dtls13_t *context=(htls_wolfssl_dtls13_t *)malloc(sizeof(*context));
     if(context==NULL)
@@ -214,4 +216,18 @@ void htls_wolfssl_dtls13_free(htls_wolfssl_dtls13_t *context)
         wolfSSL_CTX_free(context->ctx);
     }
     free(context);
+    /*
+     * wolfSSL 的 ECC 定点缓存为线程局部，需在创建它的线程内释放，
+     * 否则内存检查会把该缓存报告为泄漏。
+     */
+    wc_ecc_fp_free();
+}
+
+void htls_wolfssl_dtls13_deinit(void)
+{
+    if(htls_wolfssl_initialized)
+    {
+        wolfSSL_Cleanup();
+        htls_wolfssl_initialized=0;
+    }
 }

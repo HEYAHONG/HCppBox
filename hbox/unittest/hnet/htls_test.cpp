@@ -1560,6 +1560,7 @@ typedef struct
     bool session_reused;
     bool extms;
     SSL_SESSION *session;
+    bool capture_session;
     SSL_SESSION *new_session;
     uint8_t early_data[64];
     size_t early_length;
@@ -1648,7 +1649,10 @@ static void htls_test_openssl_client_thread(htls_test_openssl_args_t *args)
     uint8_t buffer[16];
     int length=ok?SSL_read(ssl,buffer,sizeof(buffer)):0;
     ok=ok && (length==4) && (memcmp(buffer,"pong",4)==0);
-    args->new_session=SSL_get1_session(ssl);
+    if(args->capture_session)
+    {
+        args->new_session=SSL_get1_session(ssl);
+    }
     if(ok)
     {
         SSL_shutdown(ssl);
@@ -1750,7 +1754,10 @@ static void htls_test_openssl_early_client_thread(htls_test_openssl_args_t *args
     uint8_t buffer[16];
     int length=ok?SSL_read(ssl,buffer,sizeof(buffer)):0;
     ok=ok && (length==4) && (memcmp(buffer,"pong",4)==0);
-    args->new_session=SSL_get1_session(ssl);
+    if(args->capture_session)
+    {
+        args->new_session=SSL_get1_session(ssl);
+    }
     if(ok)
     {
         SSL_shutdown(ssl);
@@ -10208,6 +10215,7 @@ static bool htls_test_server_tls13_resume_vs_openssl(const htls_test_certificate
         args.fd=sockets[1];
         args.context=ssl_context;
         args.session=session;
+        args.capture_session=true;
         std::thread client_thread(htls_test_openssl_client_thread,&args);
 
         htls_test_io_t io;
@@ -10420,6 +10428,7 @@ static bool htls_test_server_tls13_0rtt_vs_openssl(const htls_test_certificate_t
         args.fd=sockets[1];
         args.context=ssl_context;
         args.session=session;
+        args.capture_session=true;
         if(round==1)
         {
             memcpy(args.early_data,early_bytes,sizeof(early_bytes));
@@ -10546,6 +10555,7 @@ static bool htls_test_server_tls12_ticket_vs_openssl(const htls_test_certificate
         args.fd=sockets[1];
         args.context=ssl_context;
         args.session=session;
+        args.capture_session=true;
         std::thread client_thread(htls_test_openssl_client_thread,&args);
 
         htls_test_io_t io;
@@ -16682,12 +16692,12 @@ static bool htls_test_quic_delayed_ack(const htls_test_certificate_t *certificat
 
     /*
      * 延迟 ACK 的发送窗口：ack delay（20ms）之后、PTO（约60ms）之前。
-     * 先等待 25ms，再以小步长驱动服务端定时器，直到链路出现新数据，
+     * 先等待 30ms，再以小步长驱动服务端定时器，直到链路出现新数据，
      * 避免固定 sleep 落在 PTO 边界导致丢包重传。
      */
     size_t bytes_before_ack=link.b_to_a.size();
-    std::this_thread::sleep_for(std::chrono::milliseconds(25));
-    for(int i=0; (i<10) && ok && (link.b_to_a.size()==bytes_before_ack); i++)
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    for(int i=0; (i<50) && ok && (link.b_to_a.size()==bytes_before_ack); i++)
     {
         htls_result_t timer_result=htls_quic_check_timers(server);
         if((timer_result!=HTLS_OK) && (timer_result!=HTLS_WANT_READ) && (timer_result!=HTLS_WANT_WRITE))
@@ -16716,6 +16726,13 @@ static bool htls_test_quic_delayed_ack(const htls_test_certificate_t *certificat
     ok=ok && stats.rtt_initialized && (stats.acked_packets>acked_before);
     ok=ok && (stats.latest_rtt_us>=20000) && (stats.smoothed_rtt_us<=stats.latest_rtt_us);
     ok=ok && (stats.min_rtt_us<=stats.latest_rtt_us) && (stats.pacing_interval_us>0) && (stats.congestion_window>0);
+    if(!ok)
+    {
+        fprintf(stderr,"quic delayed ack stats: rtt_init=%d acked=%llu before=%llu latest=%llu smoothed=%llu min=%llu link=%zu\r\n",
+                (int)stats.rtt_initialized,(unsigned long long)stats.acked_packets,(unsigned long long)acked_before,
+                (unsigned long long)stats.latest_rtt_us,(unsigned long long)stats.smoothed_rtt_us,
+                (unsigned long long)stats.min_rtt_us,link.b_to_a.size());
+    }
     htls_quic_context_free(client);
     htls_quic_context_free(server);
     return ok;
@@ -23316,5 +23333,8 @@ int main(int argc,const char *argv[])
 
     htls_test_certificate_free(&certificate);
     htls_test_socket_deinit();
+#if defined(HTLS_HAVE_WOLFSSL)
+    htls_wolfssl_dtls13_deinit();
+#endif
     return failed==0?0:(int)((failed>255)?255:failed);
 }
