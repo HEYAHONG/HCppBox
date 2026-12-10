@@ -122,7 +122,12 @@ size_t hasn1_ber_type_get(hasn1_ber_type_t *type,const uint8_t *data,size_t data
     {
         //长度在后跟的字节中
         bool tag_ok=false;
-        for(size_t i=1; i < data_length ; i++)
+        size_t limit=data_length;
+        if(limit > (1+HASN1_BER_TYPE_TAG_MAX_LENGTH))
+        {
+            limit=1+HASN1_BER_TYPE_TAG_MAX_LENGTH;
+        }
+        for(size_t i=1; i < limit ; i++)
         {
             if((data[i] & 0x80)==0)
             {
@@ -184,22 +189,19 @@ size_t hasn1_ber_type_set(const hasn1_ber_type_t *type,uint8_t *data,size_t data
 size_t hasn1_ber_length_get( hasn1_ber_length_t *length,const uint8_t *data,size_t data_length)
 {
     size_t ret=0;
-    if(data==NULL && data_length ==0)
+    if(data==NULL || data_length==0)
     {
         return ret;
     }
     {
         //跳过类型数据
         size_t type_len=hasn1_ber_type_get(NULL,data,data_length);
-        if(type_len > 0)
-        {
-            data+=type_len;
-            data_length-=type_len;
-        }
-        else
+        if(type_len==0 || type_len>=data_length)
         {
             return ret;
         }
+        data+=type_len;
+        data_length-=type_len;
     }
     if(data[0] < 0x80 )
     {
@@ -210,10 +212,13 @@ size_t hasn1_ber_length_get( hasn1_ber_length_t *length,const uint8_t *data,size
             length->length=(data[0]&0x7f);
         }
     }
-    if(data[0]==0x80)
+    else if(data[0]==0x80)
     {
         //长度动态(在发送时不确定，且需要立即发送数据时使用)，值（V）以两个00结尾（不计入长度字节与值字节）
-        ret=1;
+        if(data_length<2)
+        {
+            return 0;
+        }
         bool value_end_found=false;
         for(size_t i=0; i<(data_length-1); i++)
         {
@@ -223,23 +228,24 @@ size_t hasn1_ber_length_get( hasn1_ber_length_t *length,const uint8_t *data,size
                 {
                     length->length=i;
                 }
+                value_end_found=true;
                 break;
             }
         }
         if(!value_end_found)
         {
-            ret=0;
+            return 0;
         }
+        ret=1;
     }
-    if(data[0] > 0x80)
+    else
     {
         //长度值字节数在第一个字节的低7位给出
         size_t len=(data[0]&0x7f);
-        ret=len+1;
-        if(len > sizeof(length->length) || ret > data_length)
+        if((len==0) || (len > sizeof(length->length)) || ((len+1) > data_length))
         {
-            //长度所占空间过大
-            ret=0;
+            //长度所占空间过大或数据不足
+            return 0;
         }
         if(length!=NULL)
         {
@@ -250,6 +256,7 @@ size_t hasn1_ber_length_get( hasn1_ber_length_t *length,const uint8_t *data,size
                 length->length += data[1+i];
             }
         }
+        ret=len+1;
     }
     return ret;
 }
@@ -332,49 +339,46 @@ size_t hasn1_ber_value_get( hasn1_ber_value_t *value,const uint8_t *data,size_t 
     {
         return ret;
     }
-    const uint8_t *   original_data=data;
-    size_t      original_data_length=data_length;
+    size_t type_len=hasn1_ber_type_get(NULL,data,data_length);
+    if((type_len==0) || (type_len>=data_length))
     {
-        //跳过类型数据
-        size_t type_len=hasn1_ber_type_get(NULL,original_data,original_data_length);
-        if(type_len > 0)
-        {
-            data+=type_len;
-            data_length-=type_len;
-        }
-        else
-        {
-            return ret;
-        }
+        return ret;
     }
     hasn1_ber_length_t length;
-    bool is_dynamic_length=(data[0]==0x80);
+    size_t length_len=hasn1_ber_length_get(&length,data,data_length);
+    if(length_len==0)
     {
-        //跳过长度数据
-        size_t length_len=hasn1_ber_length_get(&length,original_data,original_data_length);
-        if(length_len > 0)
-        {
-            data+=length_len;
-            data_length-=length_len;
-        }
-        else
+        return ret;
+    }
+    bool is_dynamic_length=(data[type_len]==0x80);
+    size_t header=type_len+length_len;
+    if(header>data_length)
+    {
+        return ret;
+    }
+    size_t available=data_length-header;
+    if(length.length > available)
+    {
+        return ret;
+    }
+    size_t value_length=(size_t)length.length;
+    if(is_dynamic_length)
+    {
+        if((available<2) || (value_length > (available-2)))
         {
             return ret;
         }
+        //末尾00计入字节数
+        ret=value_length+2;
     }
-    if(data_length >= length.length)
+    else
     {
-        ret=length.length;
-        if(is_dynamic_length)
-        {
-            //末尾00计入字节数
-            ret+=2;
-        }
-        if(value!=NULL)
-        {
-            value->value=data;
-            value->length=length.length;
-        }
+        ret=value_length;
+    }
+    if(value!=NULL)
+    {
+        value->value=data+header;
+        value->length=length.length;
     }
     return ret;
 }
@@ -391,15 +395,12 @@ size_t hasn1_ber_value_set(const hasn1_ber_value_t *value,uint8_t *data,size_t d
     {
         //跳过类型数据
         size_t type_len=hasn1_ber_type_get(NULL,original_data,original_data_length);
-        if(type_len > 0)
-        {
-            data+=type_len;
-            data_length-=type_len;
-        }
-        else
+        if((type_len==0) || (type_len>=original_data_length))
         {
             return ret;
         }
+        data+=type_len;
+        data_length-=type_len;
     }
     bool is_dynamic_length=(data[0]==0x80);
     if(is_dynamic_length)
@@ -564,10 +565,14 @@ size_t hasn1_ber_encode(const hasn1_ber_type_t *type,const hasn1_ber_value_t *va
     return ret;
 }
 
+#ifndef HASN1_BER_PARSE_MAX_DEPTH
+#define HASN1_BER_PARSE_MAX_DEPTH 64
+#endif // HASN1_BER_PARSE_MAX_DEPTH
+
 bool hasn1_ber_parse(hasn1_ber_parse_callback_t callback,void *usr,size_t depth,const uint8_t *data,size_t data_length)
 {
     bool ret=false;
-    if(callback == NULL || data == NULL || data_length == 0)
+    if(callback == NULL || data == NULL || data_length == 0 || depth >= HASN1_BER_PARSE_MAX_DEPTH)
     {
         return ret;
     }
@@ -576,32 +581,66 @@ bool hasn1_ber_parse(hasn1_ber_parse_callback_t callback,void *usr,size_t depth,
     size_t index=0;
     while(data_length > 0)
     {
-        size_t current_length=0;
         hasn1_ber_type_t type;
-        current_length+=hasn1_ber_type_get(&type,data,data_length);
-        hasn1_ber_length_t length;
-        current_length+=hasn1_ber_length_get(&length,data,data_length);
-        hasn1_ber_value_t value;
-        current_length+=hasn1_ber_value_get(&value,data,data_length);
-        if(current_length <= data_length)
-        {
-            callback(usr,depth,index,&type,&value);
-            if(hasn1_ber_type_p_c_get(&type)!=HASN1_BER_TYPE_PRIMITIVE)
-            {
-                if(!hasn1_ber_parse(callback,usr,depth,value.value,value.length))
-                {
-                    ret=false;
-                    break;
-                }
-            }
-            data+=current_length;
-            data_length-=current_length;
-        }
-        else
+        size_t type_length=hasn1_ber_type_get(&type,data,data_length);
+        if(type_length==0)
         {
             ret=false;
             break;
         }
+        hasn1_ber_length_t length;
+        size_t length_length=hasn1_ber_length_get(&length,data,data_length);
+        if(length_length==0)
+        {
+            ret=false;
+            break;
+        }
+        if(type_length > SIZE_MAX-length_length)
+        {
+            ret=false;
+            break;
+        }
+#if SIZE_MAX < UINT64_MAX
+        if(length.length > (uint64_t)SIZE_MAX)
+        {
+            ret=false;
+            break;
+        }
+#endif
+        bool is_dynamic_length=(data[type_length]==0x80);
+        size_t value_length=(size_t)length.length;
+        size_t current_length=type_length+length_length;
+        if(is_dynamic_length)
+        {
+            //解析仅接受定长编码,避免不明确的值边界
+            ret=false;
+            break;
+        }
+        if(value_length > SIZE_MAX-current_length)
+        {
+            ret=false;
+            break;
+        }
+        current_length+=value_length;
+        if((current_length==0) || (current_length>data_length))
+        {
+            ret=false;
+            break;
+        }
+        hasn1_ber_value_t value;
+        value.value=data+type_length+length_length;
+        value.length=length.length;
+        callback(usr,depth,index,&type,&value);
+        if((hasn1_ber_type_p_c_get(&type)!=HASN1_BER_TYPE_PRIMITIVE) && (value_length>0))
+        {
+            if(!hasn1_ber_parse(callback,usr,depth,value.value,value_length))
+            {
+                ret=false;
+                break;
+            }
+        }
+        data+=current_length;
+        data_length-=current_length;
         index++;
     }
     return ret;
