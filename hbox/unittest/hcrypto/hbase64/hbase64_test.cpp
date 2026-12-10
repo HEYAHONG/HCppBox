@@ -136,6 +136,61 @@ int hbase64_test(int argc,const char *argv[])
         }
     }
 
+    {
+        static const char encoded[]="QUJDREVGR0g=";
+        uint8_t out[4]= {0};
+        size_t out_len=hbase64_decode(out,sizeof(out),encoded,sizeof(encoded)-1);
+        bool same=(out_len==3) && (memcmp(out,"ABC",3)==0);
+        printf("hcrypto base64 capacity test: len=%d %s\r\n",(int)out_len,same?"ok":"failed");
+        if(!same)
+        {
+            ok=false;
+        }
+    }
+    {
+        static const char encoded[]="QUJD";
+        uint8_t out[3]= {0};
+        size_t out_len=hbase64_decode(out,sizeof(out),encoded,sizeof(encoded)-1);
+        bool same=(out_len==3) && (memcmp(out,"ABC",3)==0);
+        printf("hcrypto base64 exact test: len=%d %s\r\n",(int)out_len,same?"ok":"failed");
+        if(!same)
+        {
+            ok=false;
+        }
+    }
+    {
+        static const char encoded[]="QUJD";
+        uint8_t out[2]= {0};
+        size_t out_len=hbase64_decode(out,sizeof(out),encoded,sizeof(encoded)-1);
+        bool same=(out_len==0);
+        printf("hcrypto base64 short test: len=%d %s\r\n",(int)out_len,same?"ok":"failed");
+        if(!same)
+        {
+            ok=false;
+        }
+    }
+    {
+        static const char encoded[]="QUJDREVGR0g=";
+        size_t out_len=hbase64_decode(NULL,0,encoded,sizeof(encoded)-1);
+        bool same=(out_len==8);
+        printf("hcrypto base64 null test: len=%d %s\r\n",(int)out_len,same?"ok":"failed");
+        if(!same)
+        {
+            ok=false;
+        }
+    }
+    {
+        static const char encoded[]="QUJDREVGR0g=";
+        uint8_t out[8]= {0};
+        size_t out_len=hbase64_decode(out,sizeof(out),encoded,sizeof(encoded)-1);
+        bool same=(out_len==8) && (memcmp(out,"ABCDEFGH",8)==0);
+        printf("hcrypto base64 full test: len=%d %s\r\n",(int)out_len,same?"ok":"failed");
+        if(!same)
+        {
+            ok=false;
+        }
+    }
+
     return ok?0:1;
 }
 

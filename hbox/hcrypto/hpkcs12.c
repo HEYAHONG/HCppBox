@@ -280,8 +280,8 @@ static bool hp_pbkdf2(uint8_t hash,const uint8_t *password,size_t password_lengt
         salt_block[salt_length+1]=(uint8_t)(block>>16);
         salt_block[salt_length+2]=(uint8_t)(block>>8);
         salt_block[salt_length+3]=(uint8_t)block;
-        uint8_t u[32];
-        uint8_t t[32];
+        uint8_t u[64];
+        uint8_t t[64];
         if(!hp_hmac(hash,password,password_length,salt_block,salt_length+4,u))
         {
             return false;
