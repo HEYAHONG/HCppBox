@@ -155,6 +155,7 @@ uint16_t htls_internal_test_get_negotiated_group(const htls_context_t *context);
 void htls_internal_test_push_error(htls_context_t *context,htls_error_t error);
 void htls_internal_test_set_custom_extension_mode(htls_context_t *context,uint8_t mode);
 bool htls_internal_test_send_alert(htls_context_t *context,uint8_t level,uint8_t description,const uint8_t *extra,size_t extra_length);
+bool htls_internal_test_send_key_update(htls_context_t *context,const uint8_t *body,size_t body_length);
 bool htls_internal_test_parse_encrypted_extensions(htls_context_t *context,const uint8_t *body,size_t body_length);
 bool htls_internal_test_parse_tls13_client_hello(htls_context_t *context,const uint8_t *body,size_t body_length);
 void htls_internal_test_set_peer_spki_mode(htls_context_t *context,uint8_t mode);

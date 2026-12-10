@@ -3021,9 +3021,17 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                             return -1;
                         }
                     }
-                    else if((handshake_type==HTLS_HANDSHAKE_KEY_UPDATE) && (handshake_length==1))
+                    else if(handshake_type==HTLS_HANDSHAKE_KEY_UPDATE)
                     {
+                        if(handshake_length!=1)
+                        {
+                            return htls_protocol_fail(context,HTLS_ERROR_DECODE);
+                        }
                         uint8_t request_update=data[offset+4];
+                        if(request_update>1)
+                        {
+                            return htls_protocol_fail(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                        }
                         bool update_secret=true;
                         uint16_t key_update_wire_epoch=0;
                         uint16_t key_update_message_seq=0;
@@ -3057,7 +3065,7 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                                 state->dtls13_key_update_message_seq=key_update_message_seq;
                             }
                         }
-                        if((request_update==1) && !context->flags.dtls13)
+                        if((request_update==1) && update_secret)
                         {
                             uint8_t reply=0;
                             htls_result_t result=htls_send_post_handshake(context,HTLS_HANDSHAKE_KEY_UPDATE,&reply,1);
@@ -3068,6 +3076,11 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                             if(!htls_tls13_update_traffic_secret(context,true))
                             {
                                 return -1;
+                            }
+                            if(context->flags.dtls13 && (context->dtls_state!=NULL))
+                            {
+                                context->dtls_state->dtls13_write_epoch=(uint16_t)(context->dtls_state->dtls13_write_epoch+1);
+                                context->write_sequence=0;
                             }
                         }
                     }
@@ -3868,6 +3881,16 @@ bool htls_internal_test_dtls13_old_local_cid(htls_context_t *context,const uint8
     *cid=context->dtls_state->dtls13_old_local_cid;
     *length=context->dtls_state->dtls13_old_local_cid_length;
     return true;
+}
+
+bool htls_internal_test_send_key_update(htls_context_t *context,const uint8_t *body,size_t body_length)
+{
+    if((context==NULL) || ((body==NULL) && (body_length>0))
+            || !context->flags.tls13 || (context->htls_tls_state!=HTLS_STATE_CONNECTED))
+    {
+        return false;
+    }
+    return htls_send_post_handshake(context,HTLS_HANDSHAKE_KEY_UPDATE,body,body_length)!=HTLS_ERROR;
 }
 
 bool htls_internal_test_dtls13_replay_key_update(htls_context_t *context,bool force)
