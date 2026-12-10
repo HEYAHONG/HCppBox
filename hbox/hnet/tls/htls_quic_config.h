@@ -75,9 +75,12 @@ typedef struct
         uint32_t htls_quic_version;             /**< 客户端初始QUIC版本，0表示v1 */
         uint32_t version;                       /**< 兼容旧名称 */
     };
-    bool retry_enabled;                         /**< 服务端是否启用Retry */
-    bool disable_migration;                     /**< MIN profile：禁用主动迁移 */
-    bool disable_connection_id;                 /**< MIN profile：禁用CID轮换 */
+    struct
+    {
+        unsigned retry_enabled:1;               /**< 服务端是否启用Retry */
+        unsigned disable_migration:1;           /**< MIN profile：禁用主动迁移 */
+        unsigned disable_connection_id:1;       /**< MIN profile：禁用CID轮换 */
+    } flags;
     const uint8_t *retry_key;                   /**< Retry token密钥 */
     size_t retry_key_length;
     const uint8_t *preferred_address_ipv4;      /**< 首选IPv4地址（4字节） */

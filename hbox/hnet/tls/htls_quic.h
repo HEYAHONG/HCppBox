@@ -50,7 +50,11 @@ typedef enum
 
 typedef struct
 {
-    bool long_header;                           /**< 是否长头 */
+    struct
+    {
+        unsigned long_header:1;                 /**< 是否长头 */
+        unsigned key_phase:1;                   /**< 1-RTT密钥阶段 */
+    } flags;
     union
     {
         uint8_t htls_quic_type;
@@ -73,7 +77,6 @@ typedef struct
     size_t token_length;
     uint8_t packet_number_length;               /**< 1..4 */
     uint64_t packet_number;                     /**< 截断后的包号 */
-    bool key_phase;                             /**< 1-RTT密钥阶段 */
     size_t payload_length;                      /**< 负载长度 */
     size_t header_length;                       /**< 头部长度 */
     uint32_t supported_versions[8];             /**< 版本协商列表 */
@@ -92,22 +95,21 @@ typedef enum
 
 typedef struct
 {
-    uint64_t stream_id;                         /**< 流ID */
-    union
+    struct
     {
-        bool htls_quic_bidirectional;
-        bool bidirectional;                         /**< 是否双向 */
-    };
-    bool local_initiated;                       /**< 是否本端发起 */
+        unsigned bidirectional:1;               /**< 是否双向 */
+        unsigned local_initiated:1;             /**< 是否本端发起 */
+        unsigned fin_sent:1;
+        unsigned fin_received:1;
+        unsigned reset_sent:1;
+        unsigned reset_received:1;
+    } flags;
+    uint64_t stream_id;                         /**< 流ID */
     union
     {
         htls_quic_stream_state_t htls_quic_state;
         htls_quic_stream_state_t state;             /**< 生命周期状态 */
     };
-    bool fin_sent;
-    bool fin_received;
-    bool reset_sent;
-    bool reset_received;
     uint64_t send_offset;
     uint64_t recv_offset;
     uint64_t send_limit;
@@ -238,11 +240,10 @@ typedef struct
                 size_t htls_quic_length;
                 size_t length;
             };
-            union
+            struct
             {
-                bool htls_quic_fin;
-                bool fin;
-            };
+                unsigned fin:1;
+            } flags;
         } stream;
         struct
         {
@@ -443,7 +444,10 @@ bool htls_quic_get_flow_control(const htls_quic_context_t *context,uint64_t *sen
 /** \brief QUIC丢包恢复与拥塞控制统计 */
 typedef struct
 {
-    bool rtt_initialized;                       /**< 是否已有RTT样本 */
+    struct
+    {
+        unsigned rtt_initialized:1;             /**< 是否已有RTT样本 */
+    } flags;
     uint64_t latest_rtt_us;                     /**< 最新RTT（微秒） */
     uint64_t smoothed_rtt_us;                   /**< 平滑RTT（微秒） */
     uint64_t rttvar_us;                         /**< RTT方差（微秒） */
@@ -472,23 +476,26 @@ htls_result_t htls_quic_check_timers(htls_quic_context_t *context);
 /** \brief QUIC连接管理统计 */
 typedef struct
 {
-    bool retry_sent;                            /**< 本端发送过Retry */
-    bool retry_received;                        /**< 本端收到过Retry */
-    bool version_negotiation_sent;              /**< 本端发送过版本协商 */
-    bool version_negotiation_received;          /**< 本端收到版本协商 */
+    struct
+    {
+        unsigned retry_sent:1;                  /**< 本端发送过Retry */
+        unsigned retry_received:1;              /**< 本端收到过Retry */
+        unsigned version_negotiation_sent:1;    /**< 本端发送过版本协商 */
+        unsigned version_negotiation_received:1;/**< 本端收到版本协商 */
+        unsigned preferred_address_present:1;   /**< 对端是否提供首选地址 */
+        unsigned path_validated:1;              /**< 当前路径是否验证通过 */
+        unsigned migration_pending:1;           /**< 是否正在迁移 */
+        unsigned migration_failed:1;            /**< 迁移是否失败 */
+        unsigned stateless_reset_received:1;    /**< 是否收到无状态重置 */
+        unsigned close_received:1;              /**< 是否收到连接关闭 */
+        unsigned idle_timeout:1;                /**< 是否空闲超时 */
+    } flags;
     uint32_t negotiated_version;                /**< 当前版本 */
     uint64_t retry_count;                       /**< Retry次数 */
     uint64_t version_negotiation_count;         /**< 版本协商次数 */
-    bool preferred_address_present;             /**< 对端是否提供首选地址 */
-    bool path_validated;                        /**< 当前路径是否验证通过 */
-    bool migration_pending;                     /**< 是否正在迁移 */
-    bool migration_failed;                      /**< 迁移是否失败 */
     uint64_t path_challenge_count;              /**< PATH_CHALLENGE计数 */
     uint64_t path_response_count;               /**< PATH_RESPONSE计数 */
-    bool stateless_reset_received;              /**< 是否收到无状态重置 */
-    bool close_received;                        /**< 是否收到连接关闭 */
     uint64_t close_error_code;                  /**< 关闭错误码 */
-    bool idle_timeout;                          /**< 是否空闲超时 */
     size_t peer_connection_id_count;            /**< 对端连接ID数量 */
 }   htls_quic_connection_stats_t;
 

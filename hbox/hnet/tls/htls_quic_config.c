@@ -32,7 +32,7 @@ void htls_quic_config_init(htls_quic_config_t *config,htls_role_t role)
     config->max_ack_delay_ms=0;
     config->initial_rtt_ms=333;
     config->version=1;
-    config->retry_enabled=false;
+    config->flags.retry_enabled=false;
 }
 
 void htls_quic_config_set_io(htls_quic_config_t *config,htls_net_read_callback_t read_callback,htls_net_write_callback_t write_callback,void *usr)
@@ -101,7 +101,7 @@ void htls_quic_config_set_retry(htls_quic_config_t *config,bool enabled,const ui
     {
         return;
     }
-    config->retry_enabled=enabled;
+    config->flags.retry_enabled=enabled;
     config->retry_key=key;
     config->retry_key_length=key_length;
 }
@@ -181,7 +181,7 @@ bool htls_quic_config_check(const htls_quic_config_t *config)
     {
         return false;
     }
-    if(config->retry_enabled && ((config->retry_key==NULL) || (config->retry_key_length==0)))
+    if(config->flags.retry_enabled && ((config->retry_key==NULL) || (config->retry_key_length==0)))
     {
         return false;
     }
@@ -237,9 +237,9 @@ static void htls_quic_config_set_profile_defaults(htls_quic_config_t *config,htl
         config->max_stream_table=HTLS_QUIC_MAX_STREAM_TABLE;
         config->max_ack_delay_ms=0;
         config->initial_rtt_ms=333;
-        config->retry_enabled=false;
-        config->disable_migration=true;
-        config->disable_connection_id=true;
+        config->flags.retry_enabled=false;
+        config->flags.disable_migration=true;
+        config->flags.disable_connection_id=true;
         config->preferred_address_ipv4=NULL;
         config->preferred_address_port=0;
         config->preferred_address_cid=NULL;
@@ -261,9 +261,9 @@ static void htls_quic_config_set_profile_defaults(htls_quic_config_t *config,htl
         config->max_stream_table=128;
         config->max_ack_delay_ms=25;
         config->initial_rtt_ms=333;
-        config->retry_enabled=false;
-        config->disable_migration=false;
-        config->disable_connection_id=false;
+        config->flags.retry_enabled=false;
+        config->flags.disable_migration=false;
+        config->flags.disable_connection_id=false;
         break;
     case HTLS_QUIC_PROFILE_DEFAULT:
     default:
@@ -282,9 +282,9 @@ static void htls_quic_config_set_profile_defaults(htls_quic_config_t *config,htl
         config->max_stream_table=HTLS_QUIC_MAX_STREAM_TABLE;
         config->max_ack_delay_ms=0;
         config->initial_rtt_ms=333;
-        config->retry_enabled=false;
-        config->disable_migration=false;
-        config->disable_connection_id=false;
+        config->flags.retry_enabled=false;
+        config->flags.disable_migration=false;
+        config->flags.disable_connection_id=false;
         break;
     }
 }

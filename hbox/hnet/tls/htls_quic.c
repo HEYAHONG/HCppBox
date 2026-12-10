@@ -23,31 +23,58 @@ typedef struct
     uint8_t *present;
     size_t capacity;
     uint64_t base_offset;                   /**< 缓冲索引0对应的绝对CRYPTO偏移 */
-    bool heap_allocated;
+    struct
+    {
+        unsigned heap_allocated:1;
+    } flags;
 }   htls_quic_crypto_buffer_t;
 
 #define HTLS_QUIC_PENDING_CONTROL_COUNT     4
 
 typedef struct
 {
-    bool htls_quic_used;
+    struct
+    {
+        unsigned used:1;
+        unsigned ack_eliciting:1;
+    } flags;
+    uint8_t priority;
+    uint8_t frame_type;
     uint8_t packet_type;
     htls_quic_packet_number_space_t space;
-    bool ack_eliciting;
     size_t payload_length;
     uint8_t payload[HTLS_QUIC_FRAME_BUFFER_SIZE];
 }   htls_quic_pending_control_t;
 
+#define HTLS_QUIC_PENDING_CRYPTO_MAX         65536
+
 typedef struct
 {
-    bool htls_quic_used;
+    uint8_t *data;
+    size_t capacity;
+    size_t length;
+    uint64_t offset;
+    struct
+    {
+        unsigned valid:1;
+    } flags;
+}   htls_quic_pending_crypto_t;
+
+typedef struct
+{
+    struct
+    {
+        unsigned used:1;
+        unsigned bidirectional:1;
+        unsigned local_initiated:1;
+        unsigned fin_sent:1;
+        unsigned fin_received:1;
+        unsigned reset_sent:1;
+        unsigned reset_received:1;
+        unsigned credit_returned:1;
+        unsigned rx_heap_allocated:1;
+    } flags;
     uint64_t stream_id;
-    bool htls_quic_bidirectional;
-    bool local_initiated;
-    bool fin_sent;
-    bool fin_received;
-    bool reset_sent;
-    bool reset_received;
     uint64_t send_offset;
     uint64_t send_limit;
     uint64_t recv_offset;
@@ -56,22 +83,23 @@ typedef struct
     uint64_t recv_data;
     uint64_t final_size;
     uint64_t reset_error_code;
-    bool credit_returned;
     uint64_t rx_base;
     uint64_t rx_read_offset;
     uint8_t *rx_data;
     uint8_t *rx_present;
     size_t rx_capacity;
-    bool rx_heap_allocated;
 }   htls_quic_stream_t;
 
 typedef struct
 {
-    bool htls_quic_used;
+    struct
+    {
+        unsigned used:1;
+        unsigned fin:1;
+        unsigned reset:1;
+    } flags;
     uint64_t stream_id;
     uint64_t final_size;
-    bool fin;
-    bool reset;
 }   htls_quic_closed_stream_t;
 
 #define HTLS_QUIC_MAX_SENT_PACKETS           16
@@ -91,13 +119,16 @@ typedef struct
 
 typedef struct
 {
-    bool htls_quic_used;
+    struct
+    {
+        unsigned used:1;
+        unsigned in_flight:1;
+        unsigned retransmittable:1;
+    } flags;
     uint8_t htls_quic_level;
     uint64_t packet_number;
     uint64_t sent_time_us;
     size_t packet_size;
-    bool in_flight;
-    bool htls_quic_retransmittable;
     size_t payload_length;
     uint8_t htls_quic_payload[HTLS_QUIC_MAX_RETRANSMIT_PAYLOAD];
 }   htls_quic_sent_packet_t;
@@ -142,17 +173,12 @@ struct htls_quic_context
     size_t remote_stream_count;
     size_t remote_stream_limit;
     uint64_t transport_error_code;
-#if HTLS_ENABLE_INTERNAL_TEST_API
-    bool stream_alloc_test_fail;
-#endif
     htls_quic_closed_stream_t closed_streams[HTLS_QUIC_CLOSED_HISTORY];
     size_t closed_stream_next;
     htls_quic_sent_packet_t sent_packets[HTLS_QUIC_MAX_SENT_PACKETS];
     uint64_t received_pn_bitmap[HTLS_QUIC_PN_SPACE_COUNT];
     uint64_t largest_received_time_us[HTLS_QUIC_PN_SPACE_COUNT];
-    bool ack_pending[HTLS_QUIC_PN_SPACE_COUNT];
     uint64_t ack_deadline_us[HTLS_QUIC_PN_SPACE_COUNT];
-    bool rtt_initialized;
     uint64_t latest_rtt_us;
     uint64_t smoothed_rtt_us;
     uint64_t rttvar_us;
@@ -163,9 +189,7 @@ struct htls_quic_context
     uint64_t bytes_in_flight;
     uint64_t bytes_received;
     uint64_t bytes_sent;
-    bool address_validated;
     uint64_t recovery_start_us;
-    bool in_recovery;
     uint64_t pacing_tokens;
     uint64_t pacing_last_us;
     uint64_t pto_count;
@@ -178,40 +202,25 @@ struct htls_quic_context
     uint8_t original_dcid[HTLS_QUIC_MAX_CID_LENGTH];
     size_t original_dcid_length;
     uint32_t htls_quic_version;
-    bool retry_enabled;
     uint8_t retry_key[32];
     size_t retry_key_length;
-    bool retry_sent;
-    bool retry_received;
     uint8_t *retry_token;
     size_t retry_token_length;
     size_t retry_token_capacity;
     htls_heap_t heap;
     uint8_t *heap_region;
     size_t heap_region_capacity;
-    bool version_negotiation_sent;
-    bool version_negotiation_received;
-    bool version_negotiation_dcid_changed;
-    bool version_negotiation_odcid_updated;
     uint64_t retry_count;
     uint64_t version_negotiation_count;
     uint8_t initial_crypto[2048];
     size_t initial_crypto_length;
-    uint8_t pending_crypto[2048];
-    size_t pending_crypto_length;
-    uint64_t pending_crypto_offset;
-    uint8_t pending_crypto_level;
-    bool pending_crypto_valid;
+    htls_quic_pending_crypto_t pending_crypto[4];
     htls_quic_pending_control_t pending_control[HTLS_QUIC_PENDING_CONTROL_COUNT];
-    bool preferred_address_present;
     uint8_t preferred_address_ipv4[4];
     uint16_t preferred_address_port;
     uint8_t preferred_address_cid[HTLS_QUIC_MAX_CID_LENGTH];
     size_t preferred_address_cid_length;
     uint8_t preferred_address_reset_token[16];
-    bool path_validated;
-    bool migration_pending;
-    bool migration_failed;
     htls_net_t pending_net;
     uint8_t path_challenge[8];
     uint64_t migration_deadline_ms;
@@ -219,7 +228,10 @@ struct htls_quic_context
     uint64_t path_response_count;
     struct
     {
-        bool htls_quic_cid_used;
+        struct
+        {
+            unsigned used:1;
+        } flags;
         uint64_t htls_quic_cid_sequence;
         uint8_t cid[HTLS_QUIC_MAX_CID_LENGTH];
         size_t cid_length;
@@ -229,12 +241,8 @@ struct htls_quic_context
     uint64_t current_peer_cid_sequence;
     uint64_t retire_connection_id_sent;
     uint64_t early_data_bytes_sent;
-    bool early_data_reset_done;
-    bool stateless_reset_received;
-    bool close_received;
     uint64_t close_error_code;
     uint64_t close_deadline_ms;
-    bool idle_timeout;
     uint8_t write_key[4][32];
     uint8_t write_iv[4][12];
     uint8_t write_hp[4][32];
@@ -246,14 +254,10 @@ struct htls_quic_context
     uint64_t crypto_send_offset[4];
     uint64_t crypto_receive_offset[4];
     htls_quic_crypto_buffer_t crypto_receive[4];
-    bool read_key_phase;
-    bool write_key_phase;
     uint8_t read_key_prev[32];
     uint8_t read_iv_prev[12];
     uint8_t read_hp_prev[32];
     size_t read_key_length_prev;
-    bool read_key_phase_prev;
-    bool read_key_prev_valid;
     uint64_t read_key_update_generation;
     uint64_t write_key_update_generation;
     struct
@@ -271,6 +275,30 @@ struct htls_quic_context
         unsigned handshake_done_sent:1;
         unsigned handshake_done_received:1;
         unsigned in_timers:1;
+        unsigned stream_alloc_test_fail:1;
+        unsigned ack_pending:4;
+        unsigned rtt_initialized:1;
+        unsigned address_validated:1;
+        unsigned in_recovery:1;
+        unsigned retry_enabled:1;
+        unsigned retry_sent:1;
+        unsigned retry_received:1;
+        unsigned version_negotiation_sent:1;
+        unsigned version_negotiation_received:1;
+        unsigned version_negotiation_dcid_changed:1;
+        unsigned version_negotiation_odcid_updated:1;
+        unsigned preferred_address_present:1;
+        unsigned path_validated:1;
+        unsigned migration_pending:1;
+        unsigned migration_failed:1;
+        unsigned early_data_reset_done:1;
+        unsigned stateless_reset_received:1;
+        unsigned close_received:1;
+        unsigned idle_timeout:1;
+        unsigned read_key_phase:1;
+        unsigned write_key_phase:1;
+        unsigned read_key_phase_prev:1;
+        unsigned read_key_prev_valid:1;
     } flags;
 };
 
@@ -283,6 +311,48 @@ static bool htls_quic_nonblocking(const htls_quic_context_t *context)
     return (context!=NULL) && context->htls_quic_config.tls.flags.nonblocking;
 }
 
+static bool htls_quic_ack_pending_get(const htls_quic_context_t *context,htls_quic_packet_number_space_t space)
+{
+    if((context==NULL) || (space>=HTLS_QUIC_PN_SPACE_COUNT))
+    {
+        return false;
+    }
+    return ((context->flags.ack_pending>>(unsigned)space)&1U)!=0;
+}
+
+static void htls_quic_ack_pending_set(htls_quic_context_t *context,htls_quic_packet_number_space_t space,bool pending)
+{
+    if((context==NULL) || (space>=HTLS_QUIC_PN_SPACE_COUNT))
+    {
+        return;
+    }
+    unsigned mask=1U<<(unsigned)space;
+    if(pending)
+    {
+        context->flags.ack_pending|=mask;
+    }
+    else
+    {
+        context->flags.ack_pending&=~mask;
+    }
+}
+
+static uint8_t htls_quic_pending_control_priority(uint8_t packet_type)
+{
+    switch(packet_type)
+    {
+    case HTLS_QUIC_FRAME_CONNECTION_CLOSE:
+    case HTLS_QUIC_FRAME_CONNECTION_CLOSE_APP:
+        return 3;
+    case HTLS_QUIC_FRAME_HANDSHAKE_DONE:
+        return 2;
+    case HTLS_QUIC_FRAME_PATH_RESPONSE:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static bool htls_quic_pending_control_push(htls_quic_context_t *context,uint8_t packet_type,htls_quic_packet_number_space_t space,const htls_quic_frame_t *frame)
 {
     uint8_t payload[HTLS_QUIC_FRAME_BUFFER_SIZE];
@@ -291,11 +361,12 @@ static bool htls_quic_pending_control_push(htls_quic_context_t *context,uint8_t 
     {
         return false;
     }
+    uint8_t priority=htls_quic_pending_control_priority(frame->type);
     size_t slot=HTLS_QUIC_PENDING_CONTROL_COUNT;
     for(size_t i=0; i<HTLS_QUIC_PENDING_CONTROL_COUNT; i++)
     {
         htls_quic_pending_control_t *pending=&context->pending_control[i];
-        if(pending->htls_quic_used
+        if(pending->flags.used
                 && (pending->packet_type==packet_type)
                 && (pending->space==space)
                 && (pending->payload_length==payload_length)
@@ -303,20 +374,41 @@ static bool htls_quic_pending_control_push(htls_quic_context_t *context,uint8_t 
         {
             return true;
         }
-        if(!pending->htls_quic_used && (slot==HTLS_QUIC_PENDING_CONTROL_COUNT))
+        if(!pending->flags.used && (slot==HTLS_QUIC_PENDING_CONTROL_COUNT))
         {
             slot=i;
         }
     }
     if(slot>=HTLS_QUIC_PENDING_CONTROL_COUNT)
     {
-        return false;
+        /* 队列满时仅允许高优先级控制帧覆盖低优先级帧。 */
+        for(size_t i=0; i<HTLS_QUIC_PENDING_CONTROL_COUNT; i++)
+        {
+            htls_quic_pending_control_t *candidate=&context->pending_control[i];
+            if((slot>=HTLS_QUIC_PENDING_CONTROL_COUNT) || (candidate->priority<context->pending_control[slot].priority))
+            {
+                slot=i;
+            }
+        }
+        if((slot>=HTLS_QUIC_PENDING_CONTROL_COUNT) || (context->pending_control[slot].priority>=priority))
+        {
+            return false;
+        }
+        htls_quic_pending_control_t *evicted=&context->pending_control[slot];
+        if(evicted->frame_type==HTLS_QUIC_FRAME_HANDSHAKE_DONE)
+        {
+            /* HANDSHAKE_DONE被覆盖后允许后续定时器重新发送。 */
+            context->flags.handshake_done_sent=false;
+        }
+        evicted->flags.used=false;
     }
     htls_quic_pending_control_t *pending=&context->pending_control[slot];
-    pending->htls_quic_used=true;
+    pending->flags.used=true;
+    pending->priority=priority;
+    pending->frame_type=frame->type;
     pending->packet_type=packet_type;
     pending->space=space;
-    pending->ack_eliciting=htls_quic_frame_is_ack_eliciting(frame->type);
+    pending->flags.ack_eliciting=htls_quic_frame_is_ack_eliciting(frame->type);
     pending->payload_length=payload_length;
     memcpy(pending->payload,payload,payload_length);
     return true;
@@ -331,16 +423,16 @@ static bool htls_quic_flush_control_frames(htls_quic_context_t *context)
     for(size_t i=0; i<HTLS_QUIC_PENDING_CONTROL_COUNT; i++)
     {
         htls_quic_pending_control_t *pending=&context->pending_control[i];
-        if(!pending->htls_quic_used)
+        if(!pending->flags.used)
         {
             continue;
         }
-        htls_result_t result=htls_quic_send_packet(context,pending->packet_type,pending->space,pending->payload,pending->payload_length,pending->ack_eliciting);
+        htls_result_t result=htls_quic_send_packet(context,pending->packet_type,pending->space,pending->payload,pending->payload_length,pending->flags.ack_eliciting);
         if(result==HTLS_WANT_WRITE)
         {
             return false;
         }
-        pending->htls_quic_used=false;
+        pending->flags.used=false;
         if(result==HTLS_ERROR)
         {
             continue;
@@ -355,13 +447,16 @@ static bool htls_quic_has_pending_output(const htls_quic_context_t *context)
     {
         return false;
     }
-    if(context->pending_crypto_valid)
+    for(uint8_t level=0; level<4; level++)
     {
-        return true;
+        if(context->pending_crypto[level].flags.valid)
+        {
+            return true;
+        }
     }
     for(size_t i=0; i<HTLS_QUIC_PENDING_CONTROL_COUNT; i++)
     {
-        if(context->pending_control[i].htls_quic_used)
+        if(context->pending_control[i].flags.used)
         {
             return true;
         }
@@ -369,12 +464,33 @@ static bool htls_quic_has_pending_output(const htls_quic_context_t *context)
     return false;
 }
 
-static htls_result_t htls_quic_send_control_frame(htls_quic_context_t *context,uint8_t type,htls_quic_packet_number_space_t space,const htls_quic_frame_t *frame)
+static htls_result_t htls_quic_send_control_frame(htls_quic_context_t *context,uint8_t type,htls_quic_packet_number_space_t space,const htls_quic_frame_t *frame,bool *accepted)
 {
+    if(accepted!=NULL)
+    {
+        *accepted=false;
+    }
     htls_result_t result=htls_quic_send_frame(context,type,space,frame);
+    if(result==HTLS_OK)
+    {
+        if(accepted!=NULL)
+        {
+            *accepted=true;
+        }
+        return HTLS_OK;
+    }
     if((result==HTLS_WANT_WRITE) && htls_quic_nonblocking(context))
     {
-        (void)htls_quic_pending_control_push(context,type,space,frame);
+        if(htls_quic_pending_control_push(context,type,space,frame))
+        {
+            if(accepted!=NULL)
+            {
+                *accepted=true;
+            }
+            return HTLS_WANT_WRITE;
+        }
+        /* 队列满且无法覆盖时显式失败，避免关键控制帧被当作已发送。 */
+        return HTLS_ERROR;
     }
     return result;
 }
@@ -503,8 +619,8 @@ static uint64_t htls_quic_base_rtt_us(const htls_quic_context_t *context)
 static uint64_t htls_quic_pto_base_us(const htls_quic_context_t *context)
 {
     uint64_t base_rtt=htls_quic_base_rtt_us(context);
-    uint64_t srtt=context->rtt_initialized?context->smoothed_rtt_us:base_rtt;
-    uint64_t rttvar=context->rtt_initialized?context->rttvar_us:(base_rtt/2);
+    uint64_t srtt=context->flags.rtt_initialized?context->smoothed_rtt_us:base_rtt;
+    uint64_t rttvar=context->flags.rtt_initialized?context->rttvar_us:(base_rtt/2);
     uint64_t pto=srtt+4*rttvar+context->max_ack_delay_us;
     if(pto<HTLS_QUIC_TIMER_GRANULARITY_US)
     {
@@ -526,7 +642,7 @@ static uint64_t htls_quic_pto_us(const htls_quic_context_t *context)
 
 static uint64_t htls_quic_pacing_interval_us(const htls_quic_context_t *context,size_t packet_size)
 {
-    uint64_t srtt=context->rtt_initialized?context->smoothed_rtt_us:htls_quic_base_rtt_us(context);
+    uint64_t srtt=context->flags.rtt_initialized?context->smoothed_rtt_us:htls_quic_base_rtt_us(context);
     if(srtt==0)
     {
         srtt=htls_quic_base_rtt_us(context);
@@ -547,7 +663,7 @@ static bool htls_quic_pacing_allow(htls_quic_context_t *context,size_t packet_si
     {
         burst=9600;
     }
-    uint64_t srtt=context->rtt_initialized?context->smoothed_rtt_us:htls_quic_base_rtt_us(context);
+    uint64_t srtt=context->flags.rtt_initialized?context->smoothed_rtt_us:htls_quic_base_rtt_us(context);
     if(srtt==0)
     {
         srtt=htls_quic_base_rtt_us(context);
@@ -595,7 +711,7 @@ static htls_quic_sent_packet_t *htls_quic_sent_packet_alloc(htls_quic_context_t 
 {
     for(size_t i=0; i<HTLS_QUIC_MAX_SENT_PACKETS; i++)
     {
-        if(!context->sent_packets[i].htls_quic_used)
+        if(!context->sent_packets[i].flags.used)
         {
             return &context->sent_packets[i];
         }
@@ -609,7 +725,7 @@ static htls_quic_sent_packet_t *htls_quic_sent_packet_alloc(htls_quic_context_t 
         }
     }
     htls_quic_sent_packet_t *packet=&context->sent_packets[oldest];
-    if(packet->in_flight)
+    if(packet->flags.in_flight)
     {
         if(context->bytes_in_flight>=packet->packet_size)
         {
@@ -631,7 +747,7 @@ static void htls_quic_update_pto_deadline(htls_quic_context_t *context)
     for(size_t i=0; i<HTLS_QUIC_MAX_SENT_PACKETS; i++)
     {
         const htls_quic_sent_packet_t *packet=&context->sent_packets[i];
-        if(packet->htls_quic_used && packet->in_flight)
+        if(packet->flags.used && packet->flags.in_flight)
         {
             if(!found || (packet->sent_time_us<oldest))
             {
@@ -657,17 +773,17 @@ static void htls_quic_record_sent_packet(htls_quic_context_t *context,uint8_t le
     }
     htls_quic_sent_packet_t *packet=htls_quic_sent_packet_alloc(context);
     memset(packet,0,sizeof(*packet));
-    packet->htls_quic_used=true;
+    packet->flags.used=true;
     packet->htls_quic_level=level;
     packet->packet_number=packet_number;
     packet->sent_time_us=htls_quic_now_us();
     packet->packet_size=packet_size;
-    packet->in_flight=true;
+    packet->flags.in_flight=true;
     if(payload_length<=HTLS_QUIC_MAX_RETRANSMIT_PAYLOAD)
     {
         memcpy(packet->htls_quic_payload,payload,payload_length);
         packet->payload_length=payload_length;
-        packet->htls_quic_retransmittable=true;
+        packet->flags.retransmittable=true;
     }
     context->bytes_in_flight+=packet_size;
     htls_quic_update_pto_deadline(context);
@@ -943,12 +1059,12 @@ static bool htls_quic_packet_protect(htls_quic_context_t *context,uint8_t level,
     uint8_t pn_length=2;
     htls_quic_packet_header_t header;
     memset(&header,0,sizeof(header));
-    header.long_header=(packet_type!=HTLS_QUIC_PACKET_ONE_RTT);
+    header.flags.long_header=(packet_type!=HTLS_QUIC_PACKET_ONE_RTT);
     header.type=packet_type;
     header.version=context->htls_quic_version;
     header.packet_number_length=pn_length;
     header.packet_number=packet_number&0xFFFF;
-    header.key_phase=context->write_key_phase;
+    header.flags.key_phase=context->flags.write_key_phase;
     if((packet_type==HTLS_QUIC_PACKET_INITIAL) && (context->retry_token_length>0))
     {
         header.token_length=context->retry_token_length;
@@ -956,7 +1072,7 @@ static bool htls_quic_packet_protect(htls_quic_context_t *context,uint8_t level,
     }
     header.dcid_length=context->dcid_length;
     memcpy(header.dcid,context->dcid,context->dcid_length);
-    if(header.long_header)
+    if(header.flags.long_header)
     {
         header.scid_length=context->scid_length;
         memcpy(header.scid,context->scid,context->scid_length);
@@ -973,7 +1089,7 @@ static bool htls_quic_packet_protect(htls_quic_context_t *context,uint8_t level,
     uint8_t padded_plaintext[HTLS_QUIC_FRAME_BUFFER_SIZE];
     size_t minimum_packet_length=pn_offset+4+16;
     size_t required_plaintext=(minimum_packet_length>header_length+tag_length)?(minimum_packet_length-header_length-tag_length):0;
-    if(header.long_header)
+    if(header.flags.long_header)
     {
         required_plaintext+=4;
     }
@@ -1049,7 +1165,7 @@ static bool htls_quic_packet_protect(htls_quic_context_t *context,uint8_t level,
     {
         return false;
     }
-    output[0]^=(uint8_t)(mask[0]&(header.long_header?0x0F:0x1F));
+    output[0]^=(uint8_t)(mask[0]&(header.flags.long_header?0x0F:0x1F));
     for(size_t i=0; i<pn_length; i++)
     {
         output[pn_offset+i]^=mask[1+i];
@@ -1281,7 +1397,7 @@ static bool htls_quic_packet_unprotect(htls_quic_context_t *context,uint8_t *pac
         return true;
     }
     /* 再尝试上一代密钥（乱序旧Key Phase包）。 */
-    if(context->read_key_prev_valid)
+    if(context->flags.read_key_prev_valid)
     {
         memcpy(packet_copy,packet,packet_length);
         if(htls_quic_try_unprotect_with_keys(context,packet_copy,packet_length,short_dcid_length,long_header,pn_offset,level,
@@ -1316,12 +1432,12 @@ static bool htls_quic_packet_unprotect(htls_quic_context_t *context,uint8_t *pac
                 memcpy(context->read_iv_prev,context->read_iv[3],sizeof(context->read_iv_prev));
                 memcpy(context->read_hp_prev,context->read_hp[3],context->read_key_length[3]);
                 context->read_key_length_prev=context->read_key_length[3];
-                context->read_key_phase_prev=context->read_key_phase;
-                context->read_key_prev_valid=true;
+                context->flags.read_key_phase_prev=context->flags.read_key_phase;
+                context->flags.read_key_prev_valid=true;
                 memcpy(context->read_key[3],next_key,key_length);
                 memcpy(context->read_iv[3],next_iv,sizeof(next_iv));
                 context->read_key_length[3]=key_length;
-                context->read_key_phase=!context->read_key_phase;
+                context->flags.read_key_phase=!context->flags.read_key_phase;
                 memcpy(tls->tls13_read_traffic_secret,next_secret,hash_length);
                 tls->tls13_read_generation++;
                 context->read_key_update_generation++;
@@ -1339,7 +1455,7 @@ static bool htls_quic_packet_unprotect(htls_quic_context_t *context,uint8_t *pac
                         memcpy(context->write_key[3],write_key,key_length);
                         memcpy(context->write_iv[3],write_iv,sizeof(write_iv));
                         context->write_key_length[3]=key_length;
-                        context->write_key_phase=!context->write_key_phase;
+                        context->flags.write_key_phase=!context->flags.write_key_phase;
                         memcpy(tls->tls13_write_traffic_secret,write_secret,hash_length);
                         tls->tls13_write_generation++;
                         context->write_key_update_generation=context->read_key_update_generation;
@@ -1503,13 +1619,13 @@ bool htls_quic_packet_header_encode(uint8_t *output,size_t capacity,const htls_q
         return false;
     }
     size_t offset=0;
-    if(!header->long_header)
+    if(!header->flags.long_header)
     {
         if(capacity<(1+header->dcid_length+header->packet_number_length))
         {
             return false;
         }
-        output[offset++]=(uint8_t)(0x40|(header->key_phase?0x04:0x00)|(header->packet_number_length-1));
+        output[offset++]=(uint8_t)(0x40|(header->flags.key_phase?0x04:0x00)|(header->packet_number_length-1));
         memcpy(output+offset,header->dcid,header->dcid_length);
         offset+=header->dcid_length;
         size_t pn_length=0;
@@ -1625,9 +1741,9 @@ bool htls_quic_packet_header_decode(const uint8_t *data,size_t length,size_t sho
     memset(header,0,sizeof(*header));
     size_t offset=0;
     uint8_t first=data[offset++];
-    header->long_header=((first&0x80)!=0);
+    header->flags.long_header=((first&0x80)!=0);
     header->packet_number_length=(uint8_t)((first&0x03)+1);
-    if(!header->long_header)
+    if(!header->flags.long_header)
     {
         if((first&0x40)==0)
         {
@@ -1635,7 +1751,7 @@ bool htls_quic_packet_header_decode(const uint8_t *data,size_t length,size_t sho
         }
         header->type=HTLS_QUIC_PACKET_ONE_RTT;
         header->version=0;
-        header->key_phase=((first&0x04)!=0);
+        header->flags.key_phase=((first&0x04)!=0);
         if((short_dcid_length>HTLS_QUIC_MAX_CID_LENGTH) || ((offset+short_dcid_length+header->packet_number_length)>length))
         {
             return false;
@@ -2158,7 +2274,7 @@ bool htls_quic_frame_decode(const uint8_t *data,size_t length,htls_quic_frame_t 
         }
         frame->u.stream.data=data+offset;
         frame->u.stream.length=(size_t)stream_length;
-        frame->u.stream.fin=((frame->type&0x01)!=0);
+        frame->u.stream.flags.fin=((frame->type&0x01)!=0);
         offset+=(size_t)stream_length;
         break;
     }
@@ -2338,7 +2454,7 @@ static void htls_quic_build_transport_parameters(htls_quic_context_t *context)
     {
         return;
     }
-    if(context->preferred_address_present)
+    if(context->flags.preferred_address_present)
     {
         uint8_t value[4+2+16+2+1+HTLS_QUIC_MAX_CID_LENGTH+16];
         size_t value_length=0;
@@ -2360,7 +2476,7 @@ static void htls_quic_build_transport_parameters(htls_quic_context_t *context)
             return;
         }
     }
-    if((context->htls_quic_config.role==HTLS_ROLE_SERVER) && context->retry_sent && (context->scid_length>0))
+    if((context->htls_quic_config.role==HTLS_ROLE_SERVER) && context->flags.retry_sent && (context->scid_length>0))
     {
         if(!htls_quic_transport_parameter_add_raw(context->local_transport_parameters,sizeof(context->local_transport_parameters),&offset,0x10,context->scid,context->scid_length))
         {
@@ -2463,52 +2579,132 @@ static size_t htls_quic_send_crypto_range(htls_quic_context_t *context,uint8_t l
     return sent;
 }
 
-static bool htls_quic_crypto_buffer_append(htls_quic_context_t *context,uint8_t level,uint64_t offset,const uint8_t *data,size_t length)
+static bool htls_quic_pending_crypto_any(const htls_quic_context_t *context)
 {
-    if(!context->pending_crypto_valid)
+    for(uint8_t level=0; level<4; level++)
     {
-        if(length>sizeof(context->pending_crypto))
+        if(context->pending_crypto[level].flags.valid)
         {
-            return false;
+            return true;
         }
-        memcpy(context->pending_crypto,data,length);
-        context->pending_crypto_length=length;
-        context->pending_crypto_offset=offset;
-        context->pending_crypto_level=level;
-        context->pending_crypto_valid=true;
+    }
+    return false;
+}
+
+static void htls_quic_pending_crypto_release(htls_quic_pending_crypto_t *pending)
+{
+    if(pending->data!=NULL)
+    {
+        hfree(pending->data);
+    }
+    pending->data=NULL;
+    pending->capacity=0;
+    pending->length=0;
+    pending->offset=0;
+    pending->flags.valid=false;
+}
+
+static bool htls_quic_pending_crypto_reserve(htls_quic_pending_crypto_t *pending,size_t need)
+{
+    if(need<=pending->capacity)
+    {
         return true;
     }
-    if((context->pending_crypto_level!=level)
-            || (offset!=(context->pending_crypto_offset+context->pending_crypto_length))
-            || ((context->pending_crypto_length+length)>sizeof(context->pending_crypto)))
+    if(need>HTLS_QUIC_PENDING_CRYPTO_MAX)
     {
         return false;
     }
-    memcpy(context->pending_crypto+context->pending_crypto_length,data,length);
-    context->pending_crypto_length+=length;
+    size_t capacity=(pending->capacity>0)?pending->capacity:2048;
+    while(capacity<need)
+    {
+        size_t next=capacity*2;
+        if((next<=capacity) || (next>HTLS_QUIC_PENDING_CRYPTO_MAX))
+        {
+            next=HTLS_QUIC_PENDING_CRYPTO_MAX;
+        }
+        capacity=next;
+    }
+    uint8_t *data=(uint8_t *)hmalloc(capacity);
+    if(data==NULL)
+    {
+        return false;
+    }
+    if((pending->data!=NULL) && (pending->length>0))
+    {
+        memcpy(data,pending->data,pending->length);
+    }
+    if(pending->data!=NULL)
+    {
+        hfree(pending->data);
+    }
+    pending->data=data;
+    pending->capacity=capacity;
+    return true;
+}
+
+static bool htls_quic_crypto_buffer_append(htls_quic_context_t *context,uint8_t level,uint64_t offset,const uint8_t *data,size_t length)
+{
+    if((context==NULL) || (level>3) || ((data==NULL) && (length>0)))
+    {
+        return false;
+    }
+    if(length==0)
+    {
+        return true;
+    }
+    htls_quic_pending_crypto_t *pending=&context->pending_crypto[level];
+    if(pending->flags.valid)
+    {
+        if(offset!=(pending->offset+(uint64_t)pending->length))
+        {
+            return false;
+        }
+    }
+    else
+    {
+        pending->offset=offset;
+        pending->length=0;
+    }
+    if((length>HTLS_QUIC_PENDING_CRYPTO_MAX)
+            || (pending->length>(HTLS_QUIC_PENDING_CRYPTO_MAX-length)))
+    {
+        return false;
+    }
+    if(!htls_quic_pending_crypto_reserve(pending,pending->length+length))
+    {
+        return false;
+    }
+    memcpy(pending->data+pending->length,data,length);
+    pending->length+=length;
+    pending->flags.valid=true;
     return true;
 }
 
 static bool htls_quic_flush_pending_crypto(htls_quic_context_t *context)
 {
-    if(!context->pending_crypto_valid)
+    for(uint8_t level=0; level<4; level++)
     {
-        return true;
+        htls_quic_pending_crypto_t *pending=&context->pending_crypto[level];
+        if(!pending->flags.valid)
+        {
+            continue;
+        }
+        size_t sent=htls_quic_send_crypto_range(context,level,pending->offset,pending->data,pending->length);
+        if(sent>0)
+        {
+            if(sent>=pending->length)
+            {
+                htls_quic_pending_crypto_release(pending);
+                continue;
+            }
+            memmove(pending->data,pending->data+sent,pending->length-sent);
+            pending->offset+=sent;
+            pending->length-=sent;
+        }
+        /* 当前级别仍有待发送数据，暂不处理更高层CRYPTO。 */
+        return false;
     }
-    size_t sent=htls_quic_send_crypto_range(context,context->pending_crypto_level,context->pending_crypto_offset,context->pending_crypto,context->pending_crypto_length);
-    if(sent>=context->pending_crypto_length)
-    {
-        context->pending_crypto_valid=false;
-        context->pending_crypto_length=0;
-        return true;
-    }
-    if(sent>0)
-    {
-        memmove(context->pending_crypto,context->pending_crypto+sent,context->pending_crypto_length-sent);
-        context->pending_crypto_offset+=sent;
-        context->pending_crypto_length-=sent;
-    }
-    return false;
+    return true;
 }
 
 static bool htls_quic_tls_crypto_write(htls_context_t *tls,uint8_t level,const uint8_t *data,size_t length)
@@ -2527,22 +2723,15 @@ static bool htls_quic_tls_crypto_write(htls_context_t *tls,uint8_t level,const u
         memcpy(context->initial_crypto+context->initial_crypto_length,data,length);
         context->initial_crypto_length+=length;
     }
-    if(context->pending_crypto_valid)
+    size_t sent=0;
+    if(!htls_quic_pending_crypto_any(context))
     {
-        /* 已在等待底层可写，仅追加到待发送缓冲，保持CRYPTO偏移连续。 */
-        if(!htls_quic_crypto_buffer_append(context,level,context->crypto_send_offset[level],data,length))
-        {
-            return false;
-        }
+        sent=htls_quic_send_crypto_range(context,level,context->crypto_send_offset[level],data,length);
     }
-    else
+    if((sent<length)
+            && !htls_quic_crypto_buffer_append(context,level,context->crypto_send_offset[level]+sent,data+sent,length-sent))
     {
-        size_t sent=htls_quic_send_crypto_range(context,level,context->crypto_send_offset[level],data,length);
-        if((sent<length)
-                && !htls_quic_crypto_buffer_append(context,level,context->crypto_send_offset[level]+sent,data+sent,length-sent))
-        {
-            return false;
-        }
+        return false;
     }
     context->crypto_send_offset[level]+=length;
     htls_quic_touch(context);
@@ -2598,13 +2787,13 @@ static htls_result_t htls_quic_drive_tls(htls_quic_context_t *context)
     {
         if(context->htls_quic_state!=HTLS_QUIC_STATE_CONNECTED)
         {
-            context->path_validated=true;
+            context->flags.path_validated=true;
         }
         context->htls_quic_state=HTLS_QUIC_STATE_CONNECTED;
         /* 握手完成，Initial/Handshake空间不再重传；1-RTT负责后续恢复。 */
         htls_quic_discard_handshake_packets(context);
         if((context->htls_quic_config.role==HTLS_ROLE_CLIENT)
-                && (context->early_data_bytes_sent>0) && !context->early_data_reset_done
+                && (context->early_data_bytes_sent>0) && !context->flags.early_data_reset_done
                 && !context->htls_quic_tls->flags.tls13_early_data_accepted)
         {
             /* RFC 9001 4.6.2：0-RTT被拒绝时重置流状态，允许1-RTT从offset 0重发。 */
@@ -2620,18 +2809,18 @@ static htls_result_t htls_quic_drive_tls(htls_quic_context_t *context)
                     context->send_data_total=0;
                 }
                 early_stream->send_offset=0;
-                early_stream->fin_sent=false;
+                early_stream->flags.fin_sent=false;
                 early_stream->send_limit=context->peer_max_stream_data_bidi_remote;
             }
             context->early_data_bytes_sent=0;
-            context->early_data_reset_done=true;
+            context->flags.early_data_reset_done=true;
             context->flags.early_write_ready=false;
             context->flags.early_read_ready=false;
             /* 0-RTT被拒绝：丢弃0-RTT在途包，避免与1-RTT重发数据冲突。 */
             for(size_t i=0; i<HTLS_QUIC_MAX_SENT_PACKETS; i++)
             {
                 htls_quic_sent_packet_t *packet=&context->sent_packets[i];
-                if(!packet->htls_quic_used || !packet->in_flight || (packet->htls_quic_level!=1))
+                if(!packet->flags.used || !packet->flags.in_flight || (packet->htls_quic_level!=1))
                 {
                     continue;
                 }
@@ -2652,8 +2841,9 @@ static htls_result_t htls_quic_drive_tls(htls_quic_context_t *context)
             htls_quic_frame_t done;
             memset(&done,0,sizeof(done));
             done.type=HTLS_QUIC_FRAME_HANDSHAKE_DONE;
-            htls_result_t done_result=htls_quic_send_control_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&done);
-            if((done_result==HTLS_OK) || ((done_result==HTLS_WANT_WRITE) && htls_quic_nonblocking(context)))
+            bool accepted=false;
+            htls_result_t done_result=htls_quic_send_control_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&done,&accepted);
+            if((done_result==HTLS_OK) || ((done_result==HTLS_WANT_WRITE) && accepted))
             {
                 context->flags.handshake_done_sent=true;
             }
@@ -2731,7 +2921,7 @@ static bool htls_quic_check_idle(htls_quic_context_t *context)
         uint64_t now=htls_quic_now_ms();
         if((context->idle_deadline_ms!=0) && (now>context->idle_deadline_ms))
         {
-            context->idle_timeout=true;
+            context->flags.idle_timeout=true;
             context->htls_quic_state=HTLS_QUIC_STATE_CLOSED;
             htls_net_close(&context->htls_quic_net);
             return false;
@@ -2757,7 +2947,7 @@ static bool htls_quic_frame_is_ack_eliciting(uint8_t type)
 
 static bool htls_quic_amplification_allows(const htls_quic_context_t *context,size_t length)
 {
-    if((context==NULL) || (context->htls_quic_config.role!=HTLS_ROLE_SERVER) || context->address_validated)
+    if((context==NULL) || (context->htls_quic_config.role!=HTLS_ROLE_SERVER) || context->flags.address_validated)
     {
         return true;
     }
@@ -2935,14 +3125,14 @@ static bool htls_quic_build_ack_frame(const htls_quic_context_t *context,htls_qu
 
 static void htls_quic_send_ack(htls_quic_context_t *context,uint8_t level,htls_quic_packet_number_space_t space)
 {
-    if(!context->ack_pending[space])
+    if(!htls_quic_ack_pending_get(context,space))
     {
         return;
     }
     htls_quic_frame_t frame;
     if(!htls_quic_build_ack_frame(context,space,&frame))
     {
-        context->ack_pending[space]=false;
+        htls_quic_ack_pending_set(context,space,false);
         context->ack_deadline_us[space]=0;
         return;
     }
@@ -2952,7 +3142,7 @@ static void htls_quic_send_ack(htls_quic_context_t *context,uint8_t level,htls_q
     htls_result_t result=htls_quic_send_frame(context,htls_quic_level_packet_type(level),space,&frame);
     if(result==HTLS_OK)
     {
-        context->ack_pending[space]=false;
+        htls_quic_ack_pending_set(context,space,false);
         context->ack_deadline_us[space]=0;
     }
 }
@@ -2963,13 +3153,13 @@ static void htls_quic_update_rtt(htls_quic_context_t *context,uint64_t latest_rt
     {
         return;
     }
-    if(!context->rtt_initialized)
+    if(!context->flags.rtt_initialized)
     {
         context->min_rtt_us=latest_rtt_us;
         context->smoothed_rtt_us=latest_rtt_us;
         context->rttvar_us=latest_rtt_us/2;
         context->latest_rtt_us=latest_rtt_us;
-        context->rtt_initialized=true;
+        context->flags.rtt_initialized=true;
         return;
     }
     if(latest_rtt_us<context->min_rtt_us)
@@ -2992,7 +3182,7 @@ static bool htls_quic_acknowledge_packet(htls_quic_context_t *context,uint64_t p
     for(size_t i=0; i<HTLS_QUIC_MAX_SENT_PACKETS; i++)
     {
         htls_quic_sent_packet_t *packet=&context->sent_packets[i];
-        if(!packet->htls_quic_used || !packet->in_flight || (htls_quic_level_pn_space(packet->htls_quic_level)!=htls_quic_level_pn_space(level)) || (packet->packet_number!=packet_number))
+        if(!packet->flags.used || !packet->flags.in_flight || (htls_quic_level_pn_space(packet->htls_quic_level)!=htls_quic_level_pn_space(level)) || (packet->packet_number!=packet_number))
         {
             continue;
         }
@@ -3009,11 +3199,11 @@ static bool htls_quic_acknowledge_packet(htls_quic_context_t *context,uint64_t p
             uint64_t latest_rtt_us=(now_us>packet->sent_time_us)?(now_us-packet->sent_time_us):1;
             htls_quic_update_rtt(context,latest_rtt_us,ack_delay_us);
         }
-        if(context->in_recovery && (packet->sent_time_us>context->recovery_start_us))
+        if(context->flags.in_recovery && (packet->sent_time_us>context->recovery_start_us))
         {
-            context->in_recovery=false;
+            context->flags.in_recovery=false;
         }
-        if(!context->in_recovery)
+        if(!context->flags.in_recovery)
         {
             if(context->congestion_window<context->htls_quic_ssthresh)
             {
@@ -3025,7 +3215,7 @@ static bool htls_quic_acknowledge_packet(htls_quic_context_t *context,uint64_t p
                 context->congestion_window+=(increment>0)?increment:1;
             }
         }
-        packet->htls_quic_used=false;
+        packet->flags.used=false;
         context->acked_packets++;
         return true;
     }
@@ -3052,7 +3242,7 @@ static void htls_quic_detect_lost(htls_quic_context_t *context,uint64_t largest_
     for(size_t i=0; i<HTLS_QUIC_MAX_SENT_PACKETS; i++)
     {
         htls_quic_sent_packet_t *packet=&context->sent_packets[i];
-        if(!packet->htls_quic_used || !packet->in_flight || (htls_quic_level_pn_space(packet->htls_quic_level)!=htls_quic_level_pn_space(level)))
+        if(!packet->flags.used || !packet->flags.in_flight || (htls_quic_level_pn_space(packet->htls_quic_level)!=htls_quic_level_pn_space(level)))
         {
             continue;
         }
@@ -3066,7 +3256,7 @@ static void htls_quic_detect_lost(htls_quic_context_t *context,uint64_t largest_
         {
             continue;
         }
-        if(packet->htls_quic_retransmittable && (packet->payload_length>0) && (retransmit_count<HTLS_QUIC_MAX_SENT_PACKETS))
+        if(packet->flags.retransmittable && (packet->payload_length>0) && (retransmit_count<HTLS_QUIC_MAX_SENT_PACKETS))
         {
             memcpy(payloads[retransmit_count],packet->htls_quic_payload,packet->payload_length);
             payload_lengths[retransmit_count]=packet->payload_length;
@@ -3081,11 +3271,11 @@ static void htls_quic_detect_lost(htls_quic_context_t *context,uint64_t largest_
         {
             context->bytes_in_flight=0;
         }
-        packet->htls_quic_used=false;
+        packet->flags.used=false;
         context->lost_packets++;
         any_lost=true;
     }
-    if(any_lost && !context->in_recovery)
+    if(any_lost && !context->flags.in_recovery)
     {
         uint64_t minimum=2*(uint64_t)context->htls_quic_config.max_datagram_size;
         context->congestion_window/=2;
@@ -3094,7 +3284,7 @@ static void htls_quic_detect_lost(htls_quic_context_t *context,uint64_t largest_
             context->congestion_window=minimum;
         }
         context->htls_quic_ssthresh=context->congestion_window;
-        context->in_recovery=true;
+        context->flags.in_recovery=true;
         context->recovery_start_us=now_us;
     }
     for(size_t i=0; i<retransmit_count; i++)
@@ -3159,7 +3349,7 @@ static void htls_quic_handle_ack(htls_quic_context_t *context,const htls_quic_fr
     for(size_t i=0; i<HTLS_QUIC_MAX_SENT_PACKETS; i++)
     {
         htls_quic_sent_packet_t *packet=&context->sent_packets[i];
-        if(!packet->htls_quic_used || !packet->in_flight || (htls_quic_level_pn_space(packet->htls_quic_level)!=htls_quic_level_pn_space(level)))
+        if(!packet->flags.used || !packet->flags.in_flight || (htls_quic_level_pn_space(packet->htls_quic_level)!=htls_quic_level_pn_space(level)))
         {
             continue;
         }
@@ -3179,7 +3369,7 @@ static void htls_quic_handle_ack(htls_quic_context_t *context,const htls_quic_fr
     }
     /* 收到ACK即重置PTO退避。 */
     context->pto_count=0;
-    if(context->rtt_initialized)
+    if(context->flags.rtt_initialized)
     {
         htls_quic_detect_lost(context,largest_acked,now_us,level);
     }
@@ -3191,7 +3381,7 @@ static void htls_quic_discard_handshake_packets(htls_quic_context_t *context)
     for(size_t i=0; i<HTLS_QUIC_MAX_SENT_PACKETS; i++)
     {
         htls_quic_sent_packet_t *packet=&context->sent_packets[i];
-        if(!packet->htls_quic_used || !packet->in_flight || ((packet->htls_quic_level!=0) && (packet->htls_quic_level!=2)))
+        if(!packet->flags.used || !packet->flags.in_flight || ((packet->htls_quic_level!=0) && (packet->htls_quic_level!=2)))
         {
             continue;
         }
@@ -3215,7 +3405,7 @@ static bool htls_quic_retransmit_oldest(htls_quic_context_t *context,uint64_t no
     for(size_t i=0; i<HTLS_QUIC_MAX_SENT_PACKETS; i++)
     {
         htls_quic_sent_packet_t *packet=&context->sent_packets[i];
-        if(!packet->htls_quic_used || !packet->in_flight)
+        if(!packet->flags.used || !packet->flags.in_flight)
         {
             continue;
         }
@@ -3230,7 +3420,7 @@ static bool htls_quic_retransmit_oldest(htls_quic_context_t *context,uint64_t no
     }
     uint8_t payload[HTLS_QUIC_MAX_RETRANSMIT_PAYLOAD];
     size_t payload_length=0;
-    if(oldest->htls_quic_retransmittable && (oldest->payload_length>0))
+    if(oldest->flags.retransmittable && (oldest->payload_length>0))
     {
         memcpy(payload,oldest->htls_quic_payload,oldest->payload_length);
         payload_length=oldest->payload_length;
@@ -3244,7 +3434,7 @@ static bool htls_quic_retransmit_oldest(htls_quic_context_t *context,uint64_t no
     {
         context->bytes_in_flight=0;
     }
-    oldest->in_flight=false;
+    oldest->flags.in_flight=false;
     uint8_t retransmit_level=htls_quic_retransmit_level(context,oldest->htls_quic_level);
     uint8_t retransmit_type=htls_quic_level_packet_type(retransmit_level);
     htls_quic_packet_number_space_t retransmit_space=htls_quic_level_pn_space(retransmit_level);
@@ -3294,10 +3484,10 @@ static htls_result_t htls_quic_process_timers_internal(htls_quic_context_t *cont
             return HTLS_CLOSED;
         }
     }
-    if(context->migration_pending && (context->migration_deadline_ms!=0) && ((now_us/1000)>=context->migration_deadline_ms))
+    if(context->flags.migration_pending && (context->migration_deadline_ms!=0) && ((now_us/1000)>=context->migration_deadline_ms))
     {
-        context->migration_pending=false;
-        context->migration_failed=true;
+        context->flags.migration_pending=false;
+        context->flags.migration_failed=true;
     }
     for(uint8_t level=0; level<4; level++)
     {
@@ -3306,7 +3496,7 @@ static htls_result_t htls_quic_process_timers_internal(htls_quic_context_t *cont
             continue;
         }
         htls_quic_packet_number_space_t space=htls_quic_level_pn_space(level);
-        if(context->ack_pending[space] && (context->ack_deadline_us[space]!=0) && (now_us>=context->ack_deadline_us[space]))
+        if(htls_quic_ack_pending_get(context,space) && (context->ack_deadline_us[space]!=0) && (now_us>=context->ack_deadline_us[space]))
         {
             htls_quic_send_ack(context,level,space);
         }
@@ -3316,8 +3506,9 @@ static htls_result_t htls_quic_process_timers_internal(htls_quic_context_t *cont
         htls_quic_frame_t done;
         memset(&done,0,sizeof(done));
         done.type=HTLS_QUIC_FRAME_HANDSHAKE_DONE;
-        htls_result_t done_result=htls_quic_send_control_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&done);
-        if((done_result==HTLS_OK) || ((done_result==HTLS_WANT_WRITE) && htls_quic_nonblocking(context)))
+        bool accepted=false;
+        htls_result_t done_result=htls_quic_send_control_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&done,&accepted);
+        if((done_result==HTLS_OK) || ((done_result==HTLS_WANT_WRITE) && accepted))
         {
             context->flags.handshake_done_sent=true;
         }
@@ -3520,7 +3711,7 @@ static void htls_quic_send_version_negotiation(htls_quic_context_t *context,cons
 {
     htls_quic_packet_header_t header;
     memset(&header,0,sizeof(header));
-    header.long_header=true;
+    header.flags.long_header=true;
     header.type=HTLS_QUIC_PACKET_VERSION_NEGOTIATION;
     header.version=0;
     header.dcid_length=incoming->scid_length;
@@ -3536,7 +3727,7 @@ static void htls_quic_send_version_negotiation(htls_quic_context_t *context,cons
         if(htls_quic_amplification_allows(context,packet_length)
                 && (htls_quic_net_write_counted(context,packet,packet_length)==(int)packet_length))
         {
-            context->version_negotiation_sent=true;
+            context->flags.version_negotiation_sent=true;
             context->version_negotiation_count++;
             htls_quic_touch(context);
         }
@@ -3555,7 +3746,7 @@ static void htls_quic_send_retry(htls_quic_context_t *context,const htls_quic_pa
     }
     htls_quic_packet_header_t header;
     memset(&header,0,sizeof(header));
-    header.long_header=true;
+    header.flags.long_header=true;
     header.type=HTLS_QUIC_PACKET_RETRY;
     header.version=context->htls_quic_version;
     header.dcid_length=incoming->scid_length;
@@ -3582,7 +3773,7 @@ static void htls_quic_send_retry(htls_quic_context_t *context,const htls_quic_pa
     {
         return;
     }
-    context->retry_sent=true;
+    context->flags.retry_sent=true;
     context->retry_count++;
     context->flags.initial_read_ready=false;
     context->flags.initial_write_ready=false;
@@ -3604,7 +3795,7 @@ static void htls_quic_reset_initial_state(htls_quic_context_t *context)
     context->largest_received_time_us[HTLS_QUIC_PN_SPACE_INITIAL]=0;
     context->crypto_send_offset[0]=0;
     htls_quic_crypto_reset(context,0);
-    context->ack_pending[HTLS_QUIC_PN_SPACE_INITIAL]=false;
+    htls_quic_ack_pending_set(context,HTLS_QUIC_PN_SPACE_INITIAL,false);
     context->ack_deadline_us[HTLS_QUIC_PN_SPACE_INITIAL]=0;
 }
 
@@ -3643,11 +3834,11 @@ static bool htls_quic_resend_initial(htls_quic_context_t *context)
 
 static void htls_quic_handle_retry(htls_quic_context_t *context,const htls_quic_packet_header_t *retry)
 {
-    if((context->htls_quic_config.role!=HTLS_ROLE_CLIENT) || context->retry_received || (retry->scid_length==0))
+    if((context->htls_quic_config.role!=HTLS_ROLE_CLIENT) || context->flags.retry_received || (retry->scid_length==0))
     {
         return;
     }
-    context->retry_received=true;
+    context->flags.retry_received=true;
     context->retry_count++;
     context->dcid_length=retry->scid_length;
     memcpy(context->dcid,retry->scid,retry->scid_length);
@@ -3671,7 +3862,7 @@ static void htls_quic_handle_version_negotiation(htls_quic_context_t *context,co
     {
         return;
     }
-    context->version_negotiation_received=true;
+    context->flags.version_negotiation_received=true;
     context->version_negotiation_count++;
     bool contains_current=false;
     bool contains_v1=false;
@@ -3698,7 +3889,7 @@ static void htls_quic_handle_version_negotiation(htls_quic_context_t *context,co
     }
     context->htls_quic_version=HTLS_QUIC_VERSION_1;
     context->retry_token_length=0;
-    context->retry_received=false;
+    context->flags.retry_received=false;
     context->flags.initial_read_ready=false;
     context->flags.initial_write_ready=false;
     /* RFC 9000 6.2：VN后必须更换DCID，避免同salt/DCID/PN 0的密钥复用。 */
@@ -3710,7 +3901,7 @@ static void htls_quic_handle_version_negotiation(htls_quic_context_t *context,co
         }
         htls_quic_fill_random(context->dcid,new_length);
         context->dcid_length=new_length;
-        context->version_negotiation_dcid_changed=true;
+        context->flags.version_negotiation_dcid_changed=true;
         context->original_dcid_length=new_length;
         memcpy(context->original_dcid,context->dcid,new_length);
     }
@@ -3738,7 +3929,7 @@ static void htls_quic_send_retire_connection_id(htls_quic_context_t *context,uin
 
 static void htls_quic_handle_new_connection_id(htls_quic_context_t *context,const htls_quic_frame_t *frame)
 {
-    if((context!=NULL) && context->htls_quic_config.disable_connection_id)
+    if((context!=NULL) && context->htls_quic_config.flags.disable_connection_id)
     {
         return;
     }
@@ -3753,7 +3944,7 @@ static void htls_quic_handle_new_connection_id(htls_quic_context_t *context,cons
     /* 同sequence必须使用相同CID，否则视为协议错误并忽略。 */
     for(size_t i=0; i<4; i++)
     {
-        if(context->peer_cids[i].htls_quic_cid_used && (context->peer_cids[i].htls_quic_cid_sequence==sequence))
+        if(context->peer_cids[i].flags.used && (context->peer_cids[i].htls_quic_cid_sequence==sequence))
         {
             if((context->peer_cids[i].cid_length!=cid_length)
                     || (memcmp(context->peer_cids[i].cid,cid,cid_length)!=0))
@@ -3769,7 +3960,7 @@ static void htls_quic_handle_new_connection_id(htls_quic_context_t *context,cons
     {
         for(size_t i=0; i<4; i++)
         {
-            if(context->peer_cids[i].htls_quic_cid_used
+            if(context->peer_cids[i].flags.used
                     && (context->peer_cids[i].htls_quic_cid_sequence<retire_prior_to))
             {
                 (void)htls_quic_send_retire_connection_id(context,context->peer_cids[i].htls_quic_cid_sequence);
@@ -3789,13 +3980,13 @@ static void htls_quic_handle_new_connection_id(htls_quic_context_t *context,cons
     }
     for(size_t i=0; i<4; i++)
     {
-        if(!context->peer_cids[i].htls_quic_cid_used)
+        if(!context->peer_cids[i].flags.used)
         {
             if((uint64_t)context->peer_cid_count>=cid_slot_limit)
             {
                 break;
             }
-            context->peer_cids[i].htls_quic_cid_used=true;
+            context->peer_cids[i].flags.used=true;
             context->peer_cids[i].htls_quic_cid_sequence=sequence;
             context->peer_cids[i].cid_length=cid_length;
             memcpy(context->peer_cids[i].cid,cid,cid_length);
@@ -3825,28 +4016,29 @@ static void htls_quic_handle_path_challenge(htls_quic_context_t *context,const h
     memset(&response,0,sizeof(response));
     response.type=HTLS_QUIC_FRAME_PATH_RESPONSE;
     memcpy(response.u.path_challenge.data,frame->u.path_challenge.data,8);
-    (void)htls_quic_send_control_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&response);
+    /* 入队失败时对端会重发PATH_CHALLENGE，可安全丢弃本次响应。 */
+    (void)htls_quic_send_control_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&response,NULL);
 }
 
 static void htls_quic_handle_path_response(htls_quic_context_t *context,const htls_quic_frame_t *frame)
 {
     context->path_response_count++;
-    if(context->migration_pending && (memcmp(frame->u.path_challenge.data,context->path_challenge,8)==0))
+    if(context->flags.migration_pending && (memcmp(frame->u.path_challenge.data,context->path_challenge,8)==0))
     {
         /* RFC 9000 8.2：验证通过后才切换路径，并重置拥塞/RTT状态。 */
         context->htls_quic_net=context->pending_net;
-        context->migration_pending=false;
-        context->migration_failed=false;
-        context->path_validated=true;
+        context->flags.migration_pending=false;
+        context->flags.migration_failed=false;
+        context->flags.path_validated=true;
         context->congestion_window=htls_quic_initial_cwnd(context);
         context->htls_quic_ssthresh=UINT64_MAX;
-        context->rtt_initialized=false;
+        context->flags.rtt_initialized=false;
         context->latest_rtt_us=0;
         context->smoothed_rtt_us=0;
         context->rttvar_us=0;
         context->min_rtt_us=0;
         context->pto_count=0;
-        context->in_recovery=false;
+        context->flags.in_recovery=false;
         context->bytes_in_flight=0;
     }
 }
@@ -3858,18 +4050,18 @@ static bool htls_quic_check_stateless_reset(htls_quic_context_t *context,const u
         return false;
     }
     const uint8_t *token=data+length-16;
-    if(context->preferred_address_present && (memcmp(context->preferred_address_reset_token,token,16)==0))
+    if(context->flags.preferred_address_present && (memcmp(context->preferred_address_reset_token,token,16)==0))
     {
-        context->stateless_reset_received=true;
+        context->flags.stateless_reset_received=true;
         context->htls_quic_state=HTLS_QUIC_STATE_CLOSED;
         htls_net_close(&context->htls_quic_net);
         return true;
     }
     for(size_t i=0; i<4; i++)
     {
-        if(context->peer_cids[i].htls_quic_cid_used && (memcmp(context->peer_cids[i].reset_token,token,16)==0))
+        if(context->peer_cids[i].flags.used && (memcmp(context->peer_cids[i].reset_token,token,16)==0))
         {
-            context->stateless_reset_received=true;
+            context->flags.stateless_reset_received=true;
             context->htls_quic_state=HTLS_QUIC_STATE_CLOSED;
             htls_net_close(&context->htls_quic_net);
             return true;
@@ -3893,7 +4085,7 @@ static htls_quic_stream_t *htls_quic_stream_find(htls_quic_context_t *context,ui
 {
     for(size_t i=0; i<context->htls_quic_stream_count; i++)
     {
-        if(context->htls_quic_streams[i].htls_quic_used && (context->htls_quic_streams[i].stream_id==stream_id))
+        if(context->htls_quic_streams[i].flags.used && (context->htls_quic_streams[i].stream_id==stream_id))
         {
             return &context->htls_quic_streams[i];
         }
@@ -3905,11 +4097,11 @@ static void htls_quic_closed_stream_add(htls_quic_context_t *context,const htls_
 {
     htls_quic_closed_stream_t *entry=&context->closed_streams[context->closed_stream_next%HTLS_QUIC_CLOSED_HISTORY];
     memset(entry,0,sizeof(*entry));
-    entry->htls_quic_used=true;
+    entry->flags.used=true;
     entry->stream_id=stream->stream_id;
     entry->final_size=stream->final_size;
-    entry->fin=stream->fin_received;
-    entry->reset=stream->reset_received;
+    entry->flags.fin=stream->flags.fin_received;
+    entry->flags.reset=stream->flags.reset_received;
     context->closed_stream_next=(context->closed_stream_next+1)%HTLS_QUIC_CLOSED_HISTORY;
 }
 
@@ -3918,11 +4110,11 @@ static bool htls_quic_closed_stream_find(const htls_quic_context_t *context,uint
     for(size_t i=0; i<HTLS_QUIC_CLOSED_HISTORY; i++)
     {
         const htls_quic_closed_stream_t *entry=&context->closed_streams[i];
-        if(entry->htls_quic_used && (entry->stream_id==stream_id))
+        if(entry->flags.used && (entry->stream_id==stream_id))
         {
             if(final_size!=NULL) *final_size=entry->final_size;
-            if(fin!=NULL) *fin=entry->fin;
-            if(reset!=NULL) *reset=entry->reset;
+            if(fin!=NULL) *fin=entry->flags.fin;
+            if(reset!=NULL) *reset=entry->flags.reset;
             return true;
         }
     }
@@ -3931,18 +4123,18 @@ static bool htls_quic_closed_stream_find(const htls_quic_context_t *context,uint
 
 static bool htls_quic_stream_fully_closed(const htls_quic_stream_t *stream)
 {
-    bool send_closed=stream->fin_sent || stream->reset_sent;
-    bool recv_closed=stream->fin_received || stream->reset_received;
-    if(!stream->htls_quic_bidirectional)
+    bool send_closed=stream->flags.fin_sent || stream->flags.reset_sent;
+    bool recv_closed=stream->flags.fin_received || stream->flags.reset_received;
+    if(!stream->flags.bidirectional)
     {
-        send_closed=stream->local_initiated?(stream->fin_sent || stream->reset_sent):true;
-        recv_closed=stream->local_initiated?true:(stream->fin_received || stream->reset_received);
+        send_closed=stream->flags.local_initiated?(stream->flags.fin_sent || stream->flags.reset_sent):true;
+        recv_closed=stream->flags.local_initiated?true:(stream->flags.fin_received || stream->flags.reset_received);
     }
     if(!send_closed || !recv_closed)
     {
         return false;
     }
-    if(stream->fin_received && !stream->reset_received)
+    if(stream->flags.fin_received && !stream->flags.reset_received)
     {
         if(stream->rx_read_offset<stream->final_size)
         {
@@ -3957,11 +4149,11 @@ static void htls_quic_stream_send_credit(htls_quic_context_t *context,htls_quic_
 
 static void htls_quic_stream_maybe_release(htls_quic_context_t *context,htls_quic_stream_t *stream)
 {
-    if((stream==NULL) || !stream->htls_quic_used || !htls_quic_stream_fully_closed(stream))
+    if((stream==NULL) || !stream->flags.used || !htls_quic_stream_fully_closed(stream))
     {
         return;
     }
-    if(!stream->local_initiated && (context->remote_stream_count>0))
+    if(!stream->flags.local_initiated && (context->remote_stream_count>0))
     {
         context->remote_stream_count--;
     }
@@ -3974,7 +4166,7 @@ static void htls_quic_stream_maybe_release(htls_quic_context_t *context,htls_qui
 static htls_quic_stream_t *htls_quic_stream_allocate(htls_quic_context_t *context,uint64_t stream_id,bool local)
 {
 #if HTLS_ENABLE_INTERNAL_TEST_API
-    if(context->stream_alloc_test_fail)
+    if(context->flags.stream_alloc_test_fail)
     {
         context->transport_error_code=HTLS_QUIC_ERROR_INTERNAL_ERROR;
         return NULL;
@@ -3982,15 +4174,15 @@ static htls_quic_stream_t *htls_quic_stream_allocate(htls_quic_context_t *contex
 #endif
     for(size_t i=0; i<context->htls_quic_stream_count; i++)
     {
-        if(!context->htls_quic_streams[i].htls_quic_used)
+        if(!context->htls_quic_streams[i].flags.used)
         {
             htls_quic_stream_t *stream=&context->htls_quic_streams[i];
             memset(stream,0,sizeof(*stream));
-            stream->htls_quic_used=true;
+            stream->flags.used=true;
             stream->stream_id=stream_id;
-            stream->htls_quic_bidirectional=!htls_quic_stream_is_uni(stream_id);
-            stream->local_initiated=local;
-            stream->send_limit=(!stream->htls_quic_bidirectional)?context->peer_max_stream_data_uni:
+            stream->flags.bidirectional=!htls_quic_stream_is_uni(stream_id);
+            stream->flags.local_initiated=local;
+            stream->send_limit=(!stream->flags.bidirectional)?context->peer_max_stream_data_uni:
                                (local?context->peer_max_stream_data_bidi_remote:context->peer_max_stream_data_bidi_local);
             stream->recv_limit=htls_quic_stream_data_limit(context);
             if(!local)
@@ -4079,13 +4271,13 @@ static void htls_quic_send_blocked_frames(htls_quic_context_t *context,const htl
 
 static void htls_quic_stream_send_credit(htls_quic_context_t *context,htls_quic_stream_t *stream)
 {
-    if((stream==NULL) || stream->local_initiated)
+    if((stream==NULL) || stream->flags.local_initiated)
     {
         return;
     }
     htls_quic_frame_t frame;
     memset(&frame,0,sizeof(frame));
-    if(stream->htls_quic_bidirectional)
+    if(stream->flags.bidirectional)
     {
         context->local_max_streams_bidi++;
         frame.type=HTLS_QUIC_FRAME_MAX_STREAMS_BIDI;
@@ -4109,7 +4301,7 @@ static void htls_quic_stream_rx_free(htls_quic_context_t *context,htls_quic_stre
     }
     size_t present_bytes=(stream->rx_capacity+7)/8;
     htls_secure_zero(stream->rx_data,stream->rx_capacity+present_bytes);
-    if(stream->rx_heap_allocated)
+    if(stream->flags.rx_heap_allocated)
     {
         hfree(stream->rx_data);
     }
@@ -4120,7 +4312,7 @@ static void htls_quic_stream_rx_free(htls_quic_context_t *context,htls_quic_stre
     stream->rx_data=NULL;
     stream->rx_present=NULL;
     stream->rx_capacity=0;
-    stream->rx_heap_allocated=false;
+    stream->flags.rx_heap_allocated=false;
 }
 
 static bool htls_quic_stream_rx_ensure(htls_quic_context_t *context,htls_quic_stream_t *stream,size_t need)
@@ -4189,7 +4381,7 @@ static bool htls_quic_stream_rx_ensure(htls_quic_context_t *context,htls_quic_st
         memcpy(data,stream->rx_data,stream->rx_capacity);
         memcpy(data+capacity,stream->rx_present,old_present);
         htls_secure_zero(stream->rx_data,stream->rx_capacity+old_present);
-        if(stream->rx_heap_allocated)
+        if(stream->flags.rx_heap_allocated)
         {
             hfree(stream->rx_data);
         }
@@ -4201,7 +4393,7 @@ static bool htls_quic_stream_rx_ensure(htls_quic_context_t *context,htls_quic_st
     stream->rx_data=data;
     stream->rx_present=data+capacity;
     stream->rx_capacity=capacity;
-    stream->rx_heap_allocated=heap_allocated;
+    stream->flags.rx_heap_allocated=heap_allocated;
     return true;
 }
 
@@ -4276,7 +4468,7 @@ static bool htls_quic_stream_receive(htls_quic_context_t *context,const htls_qui
         if(htls_quic_closed_stream_find(context,frame->u.stream.stream_id,&closed_final,&closed_fin,&closed_reset))
         {
             /* 已关闭流：只允许不超出final_size的迟到数据，静默忽略。 */
-            if((frame_end>closed_final) || (frame->u.stream.fin && (frame_end!=closed_final)))
+            if((frame_end>closed_final) || (frame->u.stream.flags.fin && (frame_end!=closed_final)))
             {
                 context->transport_error_code=HTLS_QUIC_ERROR_FINAL_SIZE_ERROR;
                 return false;
@@ -4300,9 +4492,9 @@ static bool htls_quic_stream_receive(htls_quic_context_t *context,const htls_qui
     {
         return false;
     }
-    if(stream->reset_received)
+    if(stream->flags.reset_received)
     {
-        if((frame_end>stream->final_size) || (frame->u.stream.fin && (frame_end!=stream->final_size)))
+        if((frame_end>stream->final_size) || (frame->u.stream.flags.fin && (frame_end!=stream->final_size)))
         {
             context->transport_error_code=HTLS_QUIC_ERROR_FINAL_SIZE_ERROR;
             return false;
@@ -4314,9 +4506,9 @@ static bool htls_quic_stream_receive(htls_quic_context_t *context,const htls_qui
         context->transport_error_code=HTLS_QUIC_ERROR_FLOW_CONTROL_ERROR;
         return false;
     }
-    if(stream->fin_received)
+    if(stream->flags.fin_received)
     {
-        if((frame->u.stream.fin && (frame_end!=stream->final_size)) || (frame_end>stream->final_size))
+        if((frame->u.stream.flags.fin && (frame_end!=stream->final_size)) || (frame_end>stream->final_size))
         {
             context->transport_error_code=HTLS_QUIC_ERROR_FINAL_SIZE_ERROR;
             return false;
@@ -4367,9 +4559,9 @@ static bool htls_quic_stream_receive(htls_quic_context_t *context,const htls_qui
     {
         stream->recv_highest=frame_end;
     }
-    if(frame->u.stream.fin)
+    if(frame->u.stream.flags.fin)
     {
-        if(stream->fin_received && (stream->final_size!=frame_end))
+        if(stream->flags.fin_received && (stream->final_size!=frame_end))
         {
             return false;
         }
@@ -4378,11 +4570,11 @@ static bool htls_quic_stream_receive(htls_quic_context_t *context,const htls_qui
         {
             return false;
         }
-        if(stream->reset_received && (stream->final_size!=frame_end))
+        if(stream->flags.reset_received && (stream->final_size!=frame_end))
         {
             return false;
         }
-        stream->fin_received=true;
+        stream->flags.fin_received=true;
         stream->final_size=frame_end;
     }
     while((stream->recv_offset<(stream->rx_base+stream->rx_capacity))
@@ -4426,7 +4618,7 @@ static bool htls_quic_stream_reset_received(htls_quic_context_t *context,const h
     {
         return false;
     }
-    if(stream->reset_received)
+    if(stream->flags.reset_received)
     {
         return true;
     }
@@ -4444,7 +4636,7 @@ static bool htls_quic_stream_reset_received(htls_quic_context_t *context,const h
     context->recv_data_total+=extra;
     stream->recv_highest=frame->u.reset_stream.final_size;
     stream->final_size=frame->u.reset_stream.final_size;
-    stream->reset_received=true;
+    stream->flags.reset_received=true;
     stream->reset_error_code=frame->u.reset_stream.error_code;
     htls_quic_stream_maybe_release(context,stream);
     return true;
@@ -4493,11 +4685,11 @@ static void htls_quic_handle_stop_sending(htls_quic_context_t *context,const htl
         }
     }
     stream=htls_quic_stream_get_or_create(context,frame->u.stop_sending.stream_id,&ok);
-    if(!ok || (stream==NULL) || stream->reset_sent || stream->fin_sent)
+    if(!ok || (stream==NULL) || stream->flags.reset_sent || stream->flags.fin_sent)
     {
         return;
     }
-    if(!stream->htls_quic_bidirectional && !stream->local_initiated)
+    if(!stream->flags.bidirectional && !stream->flags.local_initiated)
     {
         /* 对端单向流的接收侧没有发送方向，STOP_SENDING非法。 */
         htls_quic_transport_close(context,HTLS_QUIC_ERROR_STREAM_STATE_ERROR,frame->type);
@@ -4511,7 +4703,7 @@ static void htls_quic_handle_stop_sending(htls_quic_context_t *context,const htl
     reset.u.reset_stream.final_size=stream->send_offset;
     /* 对端可重发STOP_SENDING；重置状态保留，不依赖本次发送成功。 */
     (void)htls_quic_send_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&reset);
-    stream->reset_sent=true;
+    stream->flags.reset_sent=true;
     stream->reset_error_code=frame->u.stop_sending.error_code;
     htls_quic_stream_maybe_release(context,stream);
 }
@@ -4531,7 +4723,7 @@ static void htls_quic_handle_max_stream_data(htls_quic_context_t *context,const 
     {
         return;
     }
-    if(!stream->htls_quic_bidirectional && !stream->local_initiated)
+    if(!stream->flags.bidirectional && !stream->flags.local_initiated)
     {
         /* 对端单向流的接收侧没有发送方向，MAX_STREAM_DATA非法。 */
         htls_quic_transport_close(context,HTLS_QUIC_ERROR_STREAM_STATE_ERROR,frame->type);
@@ -4621,7 +4813,7 @@ static bool htls_quic_parse_transport_parameters(htls_quic_context_t *context)
         else if(id==0x10)
         {
             /* 仅服务端（且发送过Retry）可发送retry_source_connection_id。 */
-            if(is_server || !context->retry_received || (value_length!=context->dcid_length)
+            if(is_server || !context->flags.retry_received || (value_length!=context->dcid_length)
                     || ((value_length>0) && (memcmp(data+offset,context->dcid,value_length)!=0)))
             {
                 return false;
@@ -4648,7 +4840,7 @@ static bool htls_quic_parse_transport_parameters(htls_quic_context_t *context)
                     context->preferred_address_cid_length=cid_length;
                     memcpy(context->preferred_address_cid,value+25,cid_length);
                     memcpy(context->preferred_address_reset_token,value+25+cid_length,16);
-                    context->preferred_address_present=true;
+                    context->flags.preferred_address_present=true;
                 }
             }
         }
@@ -4712,11 +4904,11 @@ static bool htls_quic_parse_transport_parameters(htls_quic_context_t *context)
     for(size_t i=0; i<context->htls_quic_stream_count; i++)
     {
         htls_quic_stream_t *stream=&context->htls_quic_streams[i];
-        if(!stream->htls_quic_used || !stream->local_initiated || (stream->send_limit!=0))
+        if(!stream->flags.used || !stream->flags.local_initiated || (stream->send_limit!=0))
         {
             continue;
         }
-        stream->send_limit=(!stream->htls_quic_bidirectional)?context->peer_max_stream_data_uni:
+        stream->send_limit=(!stream->flags.bidirectional)?context->peer_max_stream_data_uni:
                            ((context->htls_quic_config.role==HTLS_ROLE_CLIENT)?context->peer_max_stream_data_bidi_remote:context->peer_max_stream_data_bidi_local);
     }
     if(!has_initial_scid)
@@ -4729,7 +4921,7 @@ static bool htls_quic_parse_transport_parameters(htls_quic_context_t *context)
         {
             return false;
         }
-        if(context->retry_received && !has_retry_scid)
+        if(context->flags.retry_received && !has_retry_scid)
         {
             return false;
         }
@@ -4872,7 +5064,7 @@ static void htls_quic_crypto_buffer_free(htls_quic_context_t *context,uint8_t le
     {
         size_t present_bytes=(buffer->capacity+7)/8;
         htls_secure_zero(buffer->data,buffer->capacity+present_bytes);
-        if(buffer->heap_allocated)
+        if(buffer->flags.heap_allocated)
         {
             hfree(buffer->data);
         }
@@ -4884,7 +5076,7 @@ static void htls_quic_crypto_buffer_free(htls_quic_context_t *context,uint8_t le
     buffer->data=NULL;
     buffer->present=NULL;
     buffer->capacity=0;
-    buffer->heap_allocated=false;
+    buffer->flags.heap_allocated=false;
 }
 
 static bool htls_quic_crypto_buffer_ensure(htls_quic_context_t *context,uint8_t level,size_t need)
@@ -4935,7 +5127,7 @@ static bool htls_quic_crypto_buffer_ensure(htls_quic_context_t *context,uint8_t 
         memcpy(data,buffer->data,buffer->capacity);
         memcpy(data+capacity,buffer->present,old_present);
         htls_secure_zero(buffer->data,buffer->capacity+old_present);
-        if(buffer->heap_allocated)
+        if(buffer->flags.heap_allocated)
         {
             hfree(buffer->data);
         }
@@ -4947,7 +5139,7 @@ static bool htls_quic_crypto_buffer_ensure(htls_quic_context_t *context,uint8_t 
     buffer->data=data;
     buffer->present=data+capacity;
     buffer->capacity=capacity;
-    buffer->heap_allocated=heap_allocated;
+    buffer->flags.heap_allocated=heap_allocated;
     return true;
 }
 
@@ -5190,7 +5382,12 @@ static void htls_quic_transport_close(htls_quic_context_t *context,uint64_t erro
                 space=HTLS_QUIC_PN_SPACE_INITIAL;
             }
         }
-        (void)htls_quic_send_control_frame(context,level,space,&close_frame);
+        bool accepted=false;
+        (void)htls_quic_send_control_frame(context,level,space,&close_frame,&accepted);
+        if(!accepted)
+        {
+            return;
+        }
         context->htls_quic_state=HTLS_QUIC_STATE_CLOSING;
         uint64_t pto_ms=htls_quic_pto_us(context)/1000;
         if(pto_ms<50)
@@ -5341,7 +5538,7 @@ static htls_result_t htls_quic_process_frames(htls_quic_context_t *context,uint8
         }
         else if((frame.type==HTLS_QUIC_FRAME_CONNECTION_CLOSE) || (frame.type==HTLS_QUIC_FRAME_CONNECTION_CLOSE_APP))
         {
-            context->close_received=true;
+            context->flags.close_received=true;
             context->close_error_code=frame.u.connection_close.error_code;
             context->htls_quic_state=HTLS_QUIC_STATE_DRAINING;
             context->close_deadline_ms=htls_quic_now_ms()+htls_quic_pto_us(context)/1000+1;
@@ -5398,17 +5595,17 @@ static htls_result_t htls_quic_process_packet(htls_quic_context_t *context,const
             {
                 bool reset_odcid=false;
                 if((context->original_dcid_length==0)
-                        || ((context->version_negotiation_sent)
-                            && !context->version_negotiation_odcid_updated
+                        || ((context->flags.version_negotiation_sent)
+                            && !context->flags.version_negotiation_odcid_updated
                             && (peek.version==HTLS_QUIC_VERSION_1)
                             && ((context->original_dcid_length!=peek.dcid_length)
                                 || (memcmp(context->original_dcid,peek.dcid,peek.dcid_length)!=0))))
                 {
                     context->original_dcid_length=peek.dcid_length;
                     memcpy(context->original_dcid,peek.dcid,peek.dcid_length);
-                    if(context->version_negotiation_sent)
+                    if(context->flags.version_negotiation_sent)
                     {
-                        context->version_negotiation_odcid_updated=true;
+                        context->flags.version_negotiation_odcid_updated=true;
                     }
                     reset_odcid=true;
                 }
@@ -5421,21 +5618,21 @@ static htls_result_t htls_quic_process_packet(htls_quic_context_t *context,const
                     htls_quic_send_version_negotiation(context,&peek);
                     return HTLS_OK;
                 }
-                if(context->retry_enabled)
+                if(context->flags.retry_enabled)
                 {
                     bool token_valid=htls_quic_retry_token_validate(context,peek.token,peek.token_length,
                             context->original_dcid,context->original_dcid_length,
                             peek.scid,peek.scid_length,(uint32_t)htls_quic_now_ms());
                     if(!token_valid)
                     {
-                        if(!context->retry_sent)
+                        if(!context->flags.retry_sent)
                         {
                             htls_quic_send_retry(context,&peek);
                         }
                         return HTLS_OK;
                     }
                     /* 有效Retry token已绑定地址/时间/ODCID，可视为地址已验证。 */
-                    context->address_validated=true;
+                    context->flags.address_validated=true;
                 }
             }
         }
@@ -5458,7 +5655,7 @@ static htls_result_t htls_quic_process_packet(htls_quic_context_t *context,const
     if((context->htls_quic_config.role==HTLS_ROLE_SERVER) && (level==2))
     {
         /* 收到Handshake包即完成地址验证（RFC 9000 8.1）。 */
-        context->address_validated=true;
+        context->flags.address_validated=true;
     }
     htls_quic_packet_number_space_t space=htls_quic_level_pn_space(level);
     if(htls_quic_packet_is_duplicate(context,space,header.packet_number))
@@ -5488,7 +5685,7 @@ static htls_result_t htls_quic_process_packet(htls_quic_context_t *context,const
     htls_quic_received_pn_update(context,space,header.packet_number,now_us);
     if((level!=1) && ack_eliciting)
     {
-        context->ack_pending[space]=true;
+        htls_quic_ack_pending_set(context,space,true);
         if(context->max_ack_delay_us==0)
         {
             htls_quic_send_ack(context,level,space);
@@ -5543,7 +5740,7 @@ static htls_result_t htls_quic_process_datagram(htls_quic_context_t *context,con
 
 static htls_result_t htls_quic_pump(htls_quic_context_t *context)
 {
-    if(context->migration_pending)
+    if(context->flags.migration_pending)
     {
         /* 路径验证期间优先从候选路径读取。 */
         int pending_length=htls_net_read(&context->pending_net,context->rx_buffer,sizeof(context->rx_buffer));
@@ -5661,14 +5858,14 @@ htls_quic_context_t *htls_quic_context_init(void *buffer,size_t buffer_size,cons
     context->htls_quic_ssthresh=UINT64_MAX;
     context->max_ack_delay_us=(uint64_t)config->max_ack_delay_ms*1000ULL;
     context->htls_quic_version=(config->role==HTLS_ROLE_SERVER)?HTLS_QUIC_VERSION_1:((config->version!=0)?config->version:HTLS_QUIC_VERSION_1);
-    context->retry_enabled=config->retry_enabled;
+    context->flags.retry_enabled=config->flags.retry_enabled;
     if((config->retry_key!=NULL) && (config->retry_key_length>0))
     {
         context->retry_key_length=(config->retry_key_length>sizeof(context->retry_key))?sizeof(context->retry_key):config->retry_key_length;
         memcpy(context->retry_key,config->retry_key,context->retry_key_length);
     }
-    context->preferred_address_present=(config->preferred_address_ipv4!=NULL) && (config->preferred_address_cid_length>0);
-    if(context->preferred_address_present)
+    context->flags.preferred_address_present=(config->preferred_address_ipv4!=NULL) && (config->preferred_address_cid_length>0);
+    if(context->flags.preferred_address_present)
     {
         memcpy(context->preferred_address_ipv4,config->preferred_address_ipv4,4);
         context->preferred_address_port=config->preferred_address_port;
@@ -5698,7 +5895,7 @@ htls_quic_context_t *htls_quic_context_init(void *buffer,size_t buffer_size,cons
     {
         memcpy(context->scid,config->initial_source_connection_id,context->scid_length);
     }
-    if(context->preferred_address_present)
+    if(context->flags.preferred_address_present)
     {
         htls_quic_generate_reset_token(context,UINT64_MAX,context->preferred_address_reset_token);
         /* 全零token不可用于重置检测。 */
@@ -5799,6 +5996,7 @@ void htls_quic_context_deinit(htls_quic_context_t *context)
     for(uint8_t level=0;level<4;level++)
     {
         htls_quic_crypto_buffer_free(context,level);
+        htls_quic_pending_crypto_release(&context->pending_crypto[level]);
     }
     for(size_t i=0;i<context->htls_quic_stream_count;i++)
     {
@@ -5861,6 +6059,10 @@ static htls_result_t htls_quic_connect_nonblocking(htls_quic_context_t *context)
         if(pump_result==HTLS_CLOSED)
         {
             return HTLS_CLOSED;
+        }
+        if(pump_result==HTLS_WANT_WRITE)
+        {
+            return HTLS_WANT_WRITE;
         }
         htls_result_t drive_result=htls_quic_drive_tls(context);
         if(drive_result==HTLS_ERROR)
@@ -5959,8 +6161,8 @@ static htls_result_t htls_quic_stream_send_data(htls_quic_context_t *context,htl
             return HTLS_WANT_WRITE;
         }
     }
-    if((stream==NULL) || stream->reset_sent || stream->fin_sent
-            || ((!stream->htls_quic_bidirectional) && (!stream->local_initiated)))
+    if((stream==NULL) || stream->flags.reset_sent || stream->flags.fin_sent
+            || ((!stream->flags.bidirectional) && (!stream->flags.local_initiated)))
     {
         return HTLS_ERROR;
     }
@@ -5974,13 +6176,13 @@ static htls_result_t htls_quic_stream_send_data(htls_quic_context_t *context,htl
             frame.u.stream.stream_id=stream->stream_id;
             frame.u.stream.offset=stream->send_offset;
             frame.u.stream.length=0;
-            frame.u.stream.fin=true;
+            frame.u.stream.flags.fin=true;
             htls_result_t result=htls_quic_send_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&frame);
             if(result!=HTLS_OK)
             {
                 return result;
             }
-            stream->fin_sent=true;
+            stream->flags.fin_sent=true;
                     htls_quic_stream_maybe_release(context,stream);
         }
         return HTLS_OK;
@@ -6019,7 +6221,7 @@ static htls_result_t htls_quic_stream_send_data(htls_quic_context_t *context,htl
         frame.u.stream.offset=stream->send_offset;
         frame.u.stream.data=buffer+offset;
         frame.u.stream.length=chunk;
-        frame.u.stream.fin=frame_fin;
+        frame.u.stream.flags.fin=frame_fin;
         htls_result_t result=htls_quic_send_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&frame);
         if(result!=HTLS_OK)
         {
@@ -6031,7 +6233,7 @@ static htls_result_t htls_quic_stream_send_data(htls_quic_context_t *context,htl
         offset+=chunk;
         if(frame_fin)
         {
-            stream->fin_sent=true;
+            stream->flags.fin_sent=true;
                     htls_quic_stream_maybe_release(context,stream);
         }
     }
@@ -6134,10 +6336,7 @@ static htls_result_t htls_quic_stream_read_nonblocking(htls_quic_context_t *cont
         {
             return HTLS_ERROR;
         }
-        if(!htls_quic_flush_pending_crypto(context) || !htls_quic_flush_control_frames(context))
-        {
-            return HTLS_WANT_WRITE;
-        }
+        bool flushed=htls_quic_flush_pending_crypto(context) && htls_quic_flush_control_frames(context);
         if((context->htls_quic_state==HTLS_QUIC_STATE_CLOSED) || (context->htls_quic_state==HTLS_QUIC_STATE_CLOSING) || (context->htls_quic_state==HTLS_QUIC_STATE_DRAINING))
         {
             return HTLS_CLOSED;
@@ -6145,21 +6344,40 @@ static htls_result_t htls_quic_stream_read_nonblocking(htls_quic_context_t *cont
         htls_quic_stream_t *stream=htls_quic_stream_find(context,stream_id);
         if((stream!=NULL) && (stream->rx_read_offset<stream->recv_offset))
         {
-            return htls_quic_stream_read(context,stream_id,buffer,length,read_length,fin);
+            /* 读路径在返回数据前持续drain已注入的数据报；写阻塞时优先交付已有数据。 */
+            if(!flushed || (result==HTLS_WANT_READ) || (drive_result==HTLS_WANT_WRITE))
+            {
+                return htls_quic_stream_read(context,stream_id,buffer,length,read_length,fin);
+            }
+            continue;
         }
-        if((stream!=NULL) && stream->fin_received && (stream->rx_read_offset>=stream->final_size) && (length>0))
+        if((stream!=NULL) && stream->flags.fin_received && (stream->rx_read_offset>=stream->final_size) && (length>0))
         {
             return HTLS_WANT_READ;
         }
-        if((stream!=NULL) && stream->reset_received)
+        if((stream!=NULL) && stream->flags.reset_received)
         {
             return HTLS_CLOSED;
+        }
+        if(!flushed || (result==HTLS_WANT_WRITE) || (drive_result==HTLS_WANT_WRITE))
+        {
+            return HTLS_WANT_WRITE;
         }
         if(result==HTLS_WANT_READ)
         {
             break;
         }
     }
+    htls_quic_stream_t *stream=htls_quic_stream_find(context,stream_id);
+    if((stream!=NULL) && (stream->rx_read_offset<stream->recv_offset))
+    {
+        return htls_quic_stream_read(context,stream_id,buffer,length,read_length,fin);
+    }
+    if((stream!=NULL) && stream->flags.reset_received)
+    {
+        return HTLS_CLOSED;
+    }
+    /* FIN已交付且无可读数据时与原路径一致返回WANT_READ。 */
     return HTLS_WANT_READ;
 }
 
@@ -6198,7 +6416,7 @@ htls_result_t htls_quic_stream_read(htls_quic_context_t *context,uint64_t stream
         *read_length=copy_length;
         if(fin!=NULL)
         {
-            *fin=stream->fin_received && (stream->rx_read_offset>=stream->final_size);
+            *fin=stream->flags.fin_received && (stream->rx_read_offset>=stream->final_size);
         }
         uint64_t consumed=copy_length;
         if(consumed>0)
@@ -6241,12 +6459,12 @@ htls_result_t htls_quic_stream_read(htls_quic_context_t *context,uint64_t stream
     {
         return htls_quic_stream_read(context,stream_id,buffer,length,read_length,fin);
     }
-    if((stream!=NULL) && stream->fin_received && (stream->rx_read_offset>=stream->final_size) && (length>0))
+    if((stream!=NULL) && stream->flags.fin_received && (stream->rx_read_offset>=stream->final_size) && (length>0))
     {
         /* FIN已交付但无剩余数据，读取返回CLOSED的语义由调用方通过fin处理。 */
         return HTLS_WANT_READ;
     }
-    if(stream!=NULL && stream->reset_received)
+    if(stream!=NULL && stream->flags.reset_received)
     {
         return HTLS_CLOSED;
     }
@@ -6260,7 +6478,7 @@ htls_result_t htls_quic_stream_reset(htls_quic_context_t *context,uint64_t strea
         return HTLS_ERROR;
     }
     htls_quic_stream_t *stream=htls_quic_stream_find(context,stream_id);
-    if((stream==NULL) || stream->reset_sent || stream->fin_sent)
+    if((stream==NULL) || stream->flags.reset_sent || stream->flags.fin_sent)
     {
         return HTLS_ERROR;
     }
@@ -6275,7 +6493,7 @@ htls_result_t htls_quic_stream_reset(htls_quic_context_t *context,uint64_t strea
     {
         return result;
     }
-    stream->reset_sent=true;
+    stream->flags.reset_sent=true;
     stream->reset_error_code=error_code;
     htls_quic_stream_maybe_release(context,stream);
     return HTLS_OK;
@@ -6303,8 +6521,8 @@ bool htls_quic_stream_get_info(const htls_quic_context_t *context,uint64_t strea
     }
     memset(info,0,sizeof(*info));
     info->stream_id=stream_id;
-    info->bidirectional=!htls_quic_stream_is_uni(stream_id);
-    info->local_initiated=htls_quic_stream_is_local(context,stream_id);
+    info->flags.bidirectional=!htls_quic_stream_is_uni(stream_id);
+    info->flags.local_initiated=htls_quic_stream_is_local(context,stream_id);
     htls_quic_stream_t *stream=htls_quic_stream_find((htls_quic_context_t *)context,stream_id);
     if(stream==NULL)
     {
@@ -6314,37 +6532,37 @@ bool htls_quic_stream_get_info(const htls_quic_context_t *context,uint64_t strea
         if(htls_quic_closed_stream_find(context,stream_id,&closed_final,&closed_fin,&closed_reset))
         {
             info->state=HTLS_QUIC_STREAM_CLOSED;
-            info->fin_received=closed_fin;
-            info->reset_received=closed_reset;
+            info->flags.fin_received=closed_fin;
+            info->flags.reset_received=closed_reset;
             info->recv_offset=closed_final;
             return true;
         }
         info->state=HTLS_QUIC_STREAM_IDLE;
         return true;
     }
-    info->fin_sent=stream->fin_sent;
-    info->fin_received=stream->fin_received;
-    info->reset_sent=stream->reset_sent;
-    info->reset_received=stream->reset_received;
+    info->flags.fin_sent=stream->flags.fin_sent;
+    info->flags.fin_received=stream->flags.fin_received;
+    info->flags.reset_sent=stream->flags.reset_sent;
+    info->flags.reset_received=stream->flags.reset_received;
     info->send_offset=stream->send_offset;
     info->recv_offset=stream->recv_offset;
     info->send_limit=stream->send_limit;
     info->recv_limit=stream->recv_limit;
     info->reset_error_code=stream->reset_error_code;
-    if(stream->reset_sent || stream->reset_received)
+    if(stream->flags.reset_sent || stream->flags.reset_received)
     {
         info->state=HTLS_QUIC_STREAM_RESET;
     }
-    else if((stream->fin_sent || (!stream->htls_quic_bidirectional && !stream->local_initiated))
-            && (stream->fin_received || (!stream->htls_quic_bidirectional && stream->local_initiated)))
+    else if((stream->flags.fin_sent || (!stream->flags.bidirectional && !stream->flags.local_initiated))
+            && (stream->flags.fin_received || (!stream->flags.bidirectional && stream->flags.local_initiated)))
     {
         info->state=HTLS_QUIC_STREAM_CLOSED;
     }
-    else if(stream->fin_sent)
+    else if(stream->flags.fin_sent)
     {
         info->state=HTLS_QUIC_STREAM_SEND_CLOSED;
     }
-    else if(stream->fin_received)
+    else if(stream->flags.fin_received)
     {
         info->state=HTLS_QUIC_STREAM_RECV_CLOSED;
     }
@@ -6375,7 +6593,7 @@ bool htls_quic_get_recovery_stats(const htls_quic_context_t *context,htls_quic_r
         return false;
     }
     memset(stats,0,sizeof(*stats));
-    stats->rtt_initialized=context->rtt_initialized;
+    stats->flags.rtt_initialized=context->flags.rtt_initialized;
     stats->latest_rtt_us=context->latest_rtt_us;
     stats->smoothed_rtt_us=context->smoothed_rtt_us;
     stats->rttvar_us=context->rttvar_us;
@@ -6417,30 +6635,30 @@ bool htls_quic_get_connection_stats(const htls_quic_context_t *context,htls_quic
         return false;
     }
     memset(stats,0,sizeof(*stats));
-    stats->retry_sent=context->retry_sent;
-    stats->retry_received=context->retry_received;
-    stats->version_negotiation_sent=context->version_negotiation_sent;
-    stats->version_negotiation_received=context->version_negotiation_received;
+    stats->flags.retry_sent=context->flags.retry_sent;
+    stats->flags.retry_received=context->flags.retry_received;
+    stats->flags.version_negotiation_sent=context->flags.version_negotiation_sent;
+    stats->flags.version_negotiation_received=context->flags.version_negotiation_received;
     stats->negotiated_version=context->htls_quic_version;
     stats->retry_count=context->retry_count;
     stats->version_negotiation_count=context->version_negotiation_count;
-    stats->preferred_address_present=context->preferred_address_present;
-    stats->path_validated=context->path_validated;
-    stats->migration_pending=context->migration_pending;
-    stats->migration_failed=context->migration_failed;
+    stats->flags.preferred_address_present=context->flags.preferred_address_present;
+    stats->flags.path_validated=context->flags.path_validated;
+    stats->flags.migration_pending=context->flags.migration_pending;
+    stats->flags.migration_failed=context->flags.migration_failed;
     stats->path_challenge_count=context->path_challenge_count;
     stats->path_response_count=context->path_response_count;
-    stats->stateless_reset_received=context->stateless_reset_received;
-    stats->close_received=context->close_received;
+    stats->flags.stateless_reset_received=context->flags.stateless_reset_received;
+    stats->flags.close_received=context->flags.close_received;
     stats->close_error_code=context->close_error_code;
-    stats->idle_timeout=context->idle_timeout;
+    stats->flags.idle_timeout=context->flags.idle_timeout;
     stats->peer_connection_id_count=context->peer_cid_count;
     return true;
 }
 
 bool htls_quic_get_preferred_address(const htls_quic_context_t *context,uint8_t ipv4[4],uint16_t *port,const uint8_t **cid,size_t *length)
 {
-    if((context==NULL) || !context->preferred_address_present)
+    if((context==NULL) || !context->flags.preferred_address_present)
     {
         return false;
     }
@@ -6493,9 +6711,9 @@ htls_result_t htls_quic_migrate(htls_quic_context_t *context,htls_net_read_callb
     context->pending_net.flags.closed=0;
     context->pending_net.htls_net_user=usr;
     htls_quic_fill_random(context->path_challenge,sizeof(context->path_challenge));
-    context->migration_pending=true;
-    context->migration_failed=false;
-    context->path_validated=false;
+    context->flags.migration_pending=true;
+    context->flags.migration_failed=false;
+    context->flags.path_validated=false;
     context->migration_deadline_ms=htls_quic_now_ms()+htls_quic_pto_us(context)/1000+1;
     htls_quic_frame_t frame;
     memset(&frame,0,sizeof(frame));
@@ -6508,8 +6726,8 @@ htls_result_t htls_quic_migrate(htls_quic_context_t *context,htls_net_read_callb
     context->htls_quic_net=saved_net;
     if(result!=HTLS_OK)
     {
-        context->migration_pending=false;
-        context->migration_failed=true;
+        context->flags.migration_pending=false;
+        context->flags.migration_failed=true;
         return result;
     }
     return HTLS_OK;
@@ -6517,7 +6735,7 @@ htls_result_t htls_quic_migrate(htls_quic_context_t *context,htls_net_read_callb
 
 bool htls_quic_is_path_validated(const htls_quic_context_t *context)
 {
-    return (context!=NULL) && context->path_validated;
+    return (context!=NULL) && context->flags.path_validated;
 }
 
 static void htls_quic_generate_reset_token(htls_quic_context_t *context,uint64_t sequence,uint8_t token[16])
@@ -6567,7 +6785,7 @@ static void htls_quic_generate_reset_token(htls_quic_context_t *context,uint64_t
 htls_result_t htls_quic_issue_connection_id(htls_quic_context_t *context,uint64_t sequence)
 {
     if((context==NULL) || (context->htls_quic_state!=HTLS_QUIC_STATE_CONNECTED)
-            || context->htls_quic_config.disable_connection_id)
+            || context->htls_quic_config.flags.disable_connection_id)
     {
         return HTLS_ERROR;
     }
@@ -6591,7 +6809,7 @@ bool htls_quic_get_peer_stateless_reset_token(const htls_quic_context_t *context
     }
     for(size_t i=0; i<4; i++)
     {
-        if(context->peer_cids[i].htls_quic_cid_used)
+        if(context->peer_cids[i].flags.used)
         {
             memcpy(token,context->peer_cids[i].reset_token,16);
             return true;
@@ -6617,7 +6835,12 @@ htls_result_t htls_quic_close(htls_quic_context_t *context,uint64_t error_code,c
     frame.u.connection_close.error_code=error_code;
     frame.u.connection_close.reason=(const uint8_t *)reason;
     frame.u.connection_close.reason_length=(reason!=NULL)?strlen(reason):0;
-    (void)htls_quic_send_control_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&frame);
+    bool accepted=false;
+    (void)htls_quic_send_control_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&frame,&accepted);
+    if(!accepted)
+    {
+        return HTLS_ERROR;
+    }
     context->htls_quic_state=HTLS_QUIC_STATE_CLOSING;
     uint64_t pto_ms=htls_quic_pto_us(context)/1000;
     if(pto_ms<50)
@@ -6869,7 +7092,7 @@ htls_result_t htls_quic_key_update(htls_quic_context_t *context,bool request_upd
     memcpy(tls->tls13_write_traffic_secret,next_secret,hash_length);
     tls->tls13_write_generation++;
     context->write_key_update_generation++;
-    context->write_key_phase=!context->write_key_phase;
+    context->flags.write_key_phase=!context->flags.write_key_phase;
     context->flags.app_write_ready=true;
     memset(next_secret,0,sizeof(next_secret));
     memset(next_key,0,sizeof(next_key));
@@ -6891,7 +7114,7 @@ bool htls_internal_test_quic_pacing(htls_quic_context_t *context,uint64_t last_u
 
 bool htls_internal_test_quic_vn_dcid_changed(htls_quic_context_t *context)
 {
-    return (context!=NULL) && context->version_negotiation_dcid_changed;
+    return (context!=NULL) && context->flags.version_negotiation_dcid_changed;
 }
 
 uint64_t htls_internal_test_quic_effective_idle_ms(htls_quic_context_t *context)
@@ -6921,11 +7144,54 @@ bool htls_internal_test_quic_process_frames(htls_quic_context_t *context,uint8_t
     return htls_quic_process_frames(context,level,data,length,&ack_eliciting)==HTLS_OK;
 }
 
+size_t htls_internal_test_quic_fill_pending_control(htls_quic_context_t *context,size_t count)
+{
+    if(context==NULL)
+    {
+        return 0;
+    }
+    size_t filled=0;
+    for(size_t i=0; i<count; i++)
+    {
+        htls_quic_frame_t frame;
+        memset(&frame,0,sizeof(frame));
+        frame.type=HTLS_QUIC_FRAME_PATH_RESPONSE;
+        uint64_t marker=i+1;
+        for(size_t j=0; j<8; j++)
+        {
+            frame.u.path_challenge.data[j]=(uint8_t)(marker>>(8*(j%8)));
+        }
+        if(!htls_quic_pending_control_push(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&frame))
+        {
+            break;
+        }
+        filled++;
+    }
+    return filled;
+}
+
+size_t htls_internal_test_quic_pending_control_count(const htls_quic_context_t *context)
+{
+    if(context==NULL)
+    {
+        return 0;
+    }
+    size_t count=0;
+    for(size_t i=0; i<HTLS_QUIC_PENDING_CONTROL_COUNT; i++)
+    {
+        if(context->pending_control[i].flags.used)
+        {
+            count++;
+        }
+    }
+    return count;
+}
+
 void htls_internal_test_quic_set_stream_alloc_fail(htls_quic_context_t *context,bool fail)
 {
     if(context!=NULL)
     {
-        context->stream_alloc_test_fail=fail;
+        context->flags.stream_alloc_test_fail=fail;
     }
 }
 
@@ -7015,7 +7281,7 @@ bool htls_internal_test_quic_stream_receive(htls_quic_context_t *context,uint64_
     frame.u.stream.offset=offset;
     frame.u.stream.length=length;
     frame.u.stream.data=data;
-    frame.u.stream.fin=fin;
+    frame.u.stream.flags.fin=fin;
     return htls_quic_stream_receive(context,&frame);
 }
 
@@ -7119,7 +7385,7 @@ void htls_internal_test_quic_set_amplification(htls_quic_context_t *context,uint
     {
         context->bytes_received=received;
         context->bytes_sent=sent;
-        context->address_validated=validated;
+        context->flags.address_validated=validated;
     }
 }
 
@@ -7147,7 +7413,7 @@ bool htls_internal_test_quic_late_stream(htls_quic_context_t *context,uint64_t s
     frame.u.stream.offset=offset;
     frame.u.stream.data=data;
     frame.u.stream.length=length;
-    frame.u.stream.fin=fin;
+    frame.u.stream.flags.fin=fin;
     return htls_quic_stream_receive(context,&frame);
 }
 
