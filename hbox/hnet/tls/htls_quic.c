@@ -5382,12 +5382,8 @@ static void htls_quic_transport_close(htls_quic_context_t *context,uint64_t erro
                 space=HTLS_QUIC_PN_SPACE_INITIAL;
             }
         }
-        bool accepted=false;
-        (void)htls_quic_send_control_frame(context,level,space,&close_frame,&accepted);
-        if(!accepted)
-        {
-            return;
-        }
+        /* 本地致命错误必须进入关闭流程，关闭帧发送为best-effort。 */
+        (void)htls_quic_send_control_frame(context,level,space,&close_frame,NULL);
         context->htls_quic_state=HTLS_QUIC_STATE_CLOSING;
         uint64_t pto_ms=htls_quic_pto_us(context)/1000;
         if(pto_ms<50)
@@ -6835,12 +6831,7 @@ htls_result_t htls_quic_close(htls_quic_context_t *context,uint64_t error_code,c
     frame.u.connection_close.error_code=error_code;
     frame.u.connection_close.reason=(const uint8_t *)reason;
     frame.u.connection_close.reason_length=(reason!=NULL)?strlen(reason):0;
-    bool accepted=false;
-    (void)htls_quic_send_control_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&frame,&accepted);
-    if(!accepted)
-    {
-        return HTLS_ERROR;
-    }
+    (void)htls_quic_send_control_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&frame,NULL);
     context->htls_quic_state=HTLS_QUIC_STATE_CLOSING;
     uint64_t pto_ms=htls_quic_pto_us(context)/1000;
     if(pto_ms<50)

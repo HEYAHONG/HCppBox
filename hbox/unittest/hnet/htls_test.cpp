@@ -15149,6 +15149,27 @@ static bool htls_test_quic_nonblocking_control_close(const htls_test_certificate
     return ok;
 }
 
+static bool htls_test_quic_close_send_failure(const htls_test_certificate_t *certificate)
+{
+    htls_test_quic_link_t link = {};
+    htls_test_quic_endpoint_t client_endpoint;
+    htls_test_quic_endpoint_t server_endpoint;
+    htls_quic_context_t *client=NULL;
+    htls_quic_context_t *server=NULL;
+    bool ok=htls_test_quic_config_pair(certificate,&link,&client_endpoint,&server_endpoint,&client,&server);
+    if(ok)
+    {
+        ok=ok && htls_test_quic_connect_pair(client,server);
+        /* 服务端未验证地址时放大限制阻止关闭帧发送。 */
+        htls_internal_test_quic_set_amplification(server,1,4096,false);
+        ok=ok && (htls_quic_close(server,0x1A,"blocked")==HTLS_OK);
+        ok=ok && (htls_quic_get_state(server)==HTLS_QUIC_STATE_CLOSING);
+    }
+    if(client!=NULL) htls_quic_context_free(client);
+    if(server!=NULL) htls_quic_context_free(server);
+    return ok;
+}
+
 static bool htls_test_quic_nonblocking_large_crypto(const htls_test_certificate_t *certificate)
 {
     static const char *alpn_protocols[]={"hq-interop"};
@@ -24818,6 +24839,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"dtls 1.3 nonblocking io",[&certificate](){ return htls_test_dtls13_nonblocking_io(&certificate); }});
     tests.push_back({"quic nonblocking handshake",[&certificate](){ return htls_test_quic_nonblocking_handshake(&certificate); }});
     tests.push_back({"quic nonblocking control close",[&certificate](){ return htls_test_quic_nonblocking_control_close(&certificate); }});
+    tests.push_back({"quic close send failure",[&certificate](){ return htls_test_quic_close_send_failure(&certificate); }});
     tests.push_back({"quic nonblocking large crypto",[&certificate](){ return htls_test_quic_nonblocking_large_crypto(&certificate); }});
     tests.push_back({"quic nonblocking control queue full",[&certificate](){ return htls_test_quic_nonblocking_control_queue_full(&certificate); }});
     tests.push_back({"quic nonblocking drain",[&certificate](){ return htls_test_quic_nonblocking_drain(&certificate); }});
