@@ -9,6 +9,17 @@
 /* 本文件由htls.c包含,不单独编译。 */
 #include "htls_internal.h"
 
+/* 证书链解析上限：配置字段可能被直接写入，必须收敛到栈数组容量。 */
+static size_t htls_certificate_chain_limit(const htls_tls_config_t *config)
+{
+    size_t limit=(config!=NULL)?config->max_certificate_chain:0;
+    if((limit==0) || (limit>HTLS_MAX_CERTIFICATE_CHAIN))
+    {
+        limit=HTLS_MAX_CERTIFICATE_CHAIN;
+    }
+    return limit;
+}
+
 static void htls_peer_key_clear(htls_context_t *context)
 {
     if((context!=NULL) && ((context->peer_key_type==HTLS_CERTIFICATE_KEY_EC)
@@ -368,7 +379,7 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
     size_t consumed=0;
     while(consumed < certificate_list_length)
     {
-        size_t max_chain=(context->htls_tls_config.max_certificate_chain==0)?HTLS_MAX_CERTIFICATE_CHAIN:context->htls_tls_config.max_certificate_chain;
+        size_t max_chain=htls_certificate_chain_limit(&context->htls_tls_config);
         if(certificate_count >= max_chain)
         {
             htls_set_error(context,HTLS_ERROR_CERTIFICATE_CHAIN_TOO_LONG);
@@ -623,7 +634,7 @@ static bool htls_parse_client_certificate(htls_context_t *context,const uint8_t 
     size_t consumed=0;
     while(consumed < certificate_list_length)
     {
-        size_t max_chain=(context->htls_tls_config.max_certificate_chain==0)?HTLS_MAX_CERTIFICATE_CHAIN:context->htls_tls_config.max_certificate_chain;
+        size_t max_chain=htls_certificate_chain_limit(&context->htls_tls_config);
         if(certificate_count >= max_chain)
         {
             htls_set_error(context,HTLS_ERROR_CERTIFICATE_CHAIN_TOO_LONG);
@@ -806,5 +817,13 @@ static bool htls_parse_client_certificate(htls_context_t *context,const uint8_t 
 bool htls_internal_test_cert_signature_allowed(htls_context_t *context,const uint8_t *certificate,size_t certificate_length)
 {
     return htls_tls13_cert_signature_allowed(context,certificate,certificate_length);
+}
+
+size_t htls_internal_test_certificate_chain_limit(size_t configured)
+{
+    htls_tls_config_t config;
+    memset(&config,0,sizeof(config));
+    config.max_certificate_chain=configured;
+    return htls_certificate_chain_limit(&config);
 }
 #endif

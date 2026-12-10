@@ -11178,7 +11178,7 @@ static bool htls_tls13_parse_certificate(htls_context_t *context,const uint8_t *
     size_t consumed=0;
     while(consumed<list_length)
     {
-        size_t max_chain=(context->htls_tls_config.max_certificate_chain==0)?HTLS_MAX_CERTIFICATE_CHAIN:context->htls_tls_config.max_certificate_chain;
+        size_t max_chain=htls_certificate_chain_limit(&context->htls_tls_config);
         if(certificate_count>=max_chain)
         {
             htls_set_error(context,HTLS_ERROR_CERTIFICATE_CHAIN_TOO_LONG);
@@ -11386,7 +11386,7 @@ static bool htls_tls13_parse_client_certificate(htls_context_t *context,const ui
     size_t consumed=0;
     while(consumed<list_length)
     {
-        size_t max_chain=(context->htls_tls_config.max_certificate_chain==0)?HTLS_MAX_CERTIFICATE_CHAIN:context->htls_tls_config.max_certificate_chain;
+        size_t max_chain=htls_certificate_chain_limit(&context->htls_tls_config);
         if(certificate_count>=max_chain)
         {
             htls_set_error(context,HTLS_ERROR_CERTIFICATE_CHAIN_TOO_LONG);

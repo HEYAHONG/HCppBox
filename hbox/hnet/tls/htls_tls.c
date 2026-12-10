@@ -383,6 +383,11 @@ bool htls_tls_config_check(const htls_tls_config_t *config)
     {
         return false;
     }
+    if(config->max_certificate_chain>HTLS_MAX_CERTIFICATE_CHAIN)
+    {
+        /* 解析器使用固定大小的证书栈数组，配置不得超过该上限。 */
+        return false;
+    }
     if((config->cipher_suite_count>0) && (config->cipher_suites==NULL))
     {
         return false;

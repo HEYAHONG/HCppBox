@@ -146,6 +146,7 @@ bool htls_internal_test_dtls13_post_handshake_bounds(htls_context_t *context,con
 bool htls_internal_test_dtls13_replay_key_update(htls_context_t *context,bool force);
 bool htls_internal_test_range_valid(size_t offset,size_t length,size_t total);
 bool htls_internal_test_dtls_replay_check(htls_context_t *context,uint16_t epoch,uint64_t sequence);
+size_t htls_internal_test_certificate_chain_limit(size_t configured);
 void htls_internal_test_corrupt_transcript(htls_context_t *context);
 bool htls_internal_test_renegotiating(const htls_context_t *context);
 void htls_internal_test_set_resume_ticket_age_offset(htls_context_t *context,uint32_t offset_ms);

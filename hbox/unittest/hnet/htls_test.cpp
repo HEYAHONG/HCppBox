@@ -4143,8 +4143,13 @@ static htls_result_t htls_test_memory_drive_client_error(htls_context_t *client,
     return client_result;
 }
 
-static bool htls_test_memory_chain_too_long(const htls_test_certificate_t *certificate)
+/* 0=期望握手成功，1=期望证书链超限，2=期望配置被拒绝。 */
+static bool htls_test_memory_chain_limit(const htls_test_certificate_t *certificate,size_t chain_count,size_t max_chain,int expect)
 {
+    if(chain_count>(HTLS_MAX_CERTIFICATE_CHAIN+1))
+    {
+        return false;
+    }
     htls_test_memory_session_t session;
     session=htls_test_memory_session_t();
     session.client_endpoint.link=&session.link;
@@ -4152,8 +4157,8 @@ static bool htls_test_memory_chain_too_long(const htls_test_certificate_t *certi
     session.server_endpoint.link=&session.link;
     session.server_endpoint.from_a=false;
 
-    htls_certificate_t chain[9];
-    for(size_t i=0; i<9; i++)
+    std::vector<htls_certificate_t> chain(chain_count);
+    for(size_t i=0; i<chain_count; i++)
     {
         chain[i].der=certificate->certificate.data();
         chain[i].length=certificate->certificate.size();
@@ -4166,7 +4171,8 @@ static bool htls_test_memory_chain_too_long(const htls_test_certificate_t *certi
     client_config.trust_anchor=certificate->certificate.data();
     client_config.trust_anchor_length=certificate->certificate.size();
     client_config.server_name="localhost";
-    client_config.max_certificate_chain=8;
+    client_config.max_certificate_chain=max_chain;
+    htls_tls_config_set_buffer_sizes(&client_config,16384,65535);
     client_config.net.read_callback=htls_test_memory_read;
     client_config.net.write_callback=htls_test_memory_write;
     client_config.net.user=&session.client_endpoint;
@@ -4177,8 +4183,9 @@ static bool htls_test_memory_chain_too_long(const htls_test_certificate_t *certi
     server_config.role=HTLS_ROLE_SERVER;
     server_config.certificate=certificate->certificate.data();
     server_config.certificate_length=certificate->certificate.size();
-    server_config.certificate_chain=chain;
-    server_config.certificate_chain_count=9;
+    htls_tls_config_set_buffer_sizes(&server_config,16384,65535);
+    server_config.certificate_chain=chain.data();
+    server_config.certificate_chain_count=chain_count;
     server_config.rsa_n=certificate->rsa_n.data();
     server_config.rsa_n_length=certificate->rsa_n.size();
     server_config.rsa_e=certificate->rsa_e.data();
@@ -4192,11 +4199,45 @@ static bool htls_test_memory_chain_too_long(const htls_test_certificate_t *certi
 
     session.client=htls_context_create(&client_config);
     session.server=htls_context_create(&server_config);
-    bool ok=(session.client!=NULL) && (session.server!=NULL);
-    htls_result_t result=ok?htls_test_memory_drive_client_error(session.client,session.server):HTLS_ERROR;
-    ok=ok && (result==HTLS_ERROR)
-       && (htls_get_error(session.client)==HTLS_ERROR_CERTIFICATE_CHAIN_TOO_LONG);
+    bool ok=false;
+    if(expect==2)
+    {
+        ok=(session.client==NULL) && !htls_tls_config_check(&client_config);
+    }
+    else if((session.client!=NULL) && (session.server!=NULL))
+    {
+        if(expect==1)
+        {
+            htls_result_t result=htls_test_memory_drive_client_error(session.client,session.server);
+            ok=(result==HTLS_ERROR)
+               && (htls_get_error(session.client)==HTLS_ERROR_CERTIFICATE_CHAIN_TOO_LONG);
+        }
+        else
+        {
+            ok=htls_test_memory_drive_client_error(session.client,session.server)==HTLS_OK;
+        }
+    }
     htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_memory_chain_too_long(const htls_test_certificate_t *certificate)
+{
+    return htls_test_memory_chain_limit(certificate,9,8,1);
+}
+
+static bool htls_test_certificate_chain_limit(const htls_test_certificate_t *certificate)
+{
+    bool ok=(htls_internal_test_certificate_chain_limit(0)==HTLS_MAX_CERTIFICATE_CHAIN)
+            && (htls_internal_test_certificate_chain_limit(8)==8)
+            && (htls_internal_test_certificate_chain_limit(HTLS_MAX_CERTIFICATE_CHAIN)==HTLS_MAX_CERTIFICATE_CHAIN)
+            && (htls_internal_test_certificate_chain_limit(HTLS_MAX_CERTIFICATE_CHAIN+8)==HTLS_MAX_CERTIFICATE_CHAIN);
+    /* 33张证书在合法上限32下必须被拒绝。 */
+    ok=ok && htls_test_memory_chain_limit(certificate,HTLS_MAX_CERTIFICATE_CHAIN+1,HTLS_MAX_CERTIFICATE_CHAIN,1);
+    /* 合法上限内证书链仍可完成握手。 */
+    ok=ok && htls_test_memory_chain_limit(certificate,9,HTLS_MAX_CERTIFICATE_CHAIN,0);
+    /* 直接写入超大字段必须被配置检查拒绝。 */
+    ok=ok && htls_test_memory_chain_limit(certificate,HTLS_MAX_CERTIFICATE_CHAIN+1,HTLS_MAX_CERTIFICATE_CHAIN+8,2);
     return ok;
 }
 
@@ -24712,6 +24753,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"revocation fetch callback",[&certificate](){ return htls_test_memory_revocation_fetch(&certificate); }});
     tests.push_back({"certificate store/sni/chain",[&certificate](){ return htls_test_memory_certificate_store(&certificate); }});
     tests.push_back({"certificate chain too long",[&certificate](){ return htls_test_memory_chain_too_long(&certificate); }});
+    tests.push_back({"certificate chain limit boundary",[&certificate](){ return htls_test_certificate_chain_limit(&certificate); }});
     tests.push_back({"handshake too large",[&certificate](){ return htls_test_memory_handshake_too_large(&certificate); }});
     tests.push_back({"record too large",[&certificate](){ return htls_test_memory_record_too_large(&certificate); }});
     tests.push_back({"certificate store key select RSA first",[&certificate]()
