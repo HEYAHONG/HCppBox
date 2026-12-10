@@ -411,11 +411,10 @@ bool hx509_certificate_name_constraints_check(const uint8_t *cert_der,size_t cer
     }
     const uint8_t *alt_names=NULL;
     size_t alt_names_length=0;
-    if(!hx509_extension_get(&certificate.data.certificate.extensions,hx509_oid_subject_alt_name,sizeof(hx509_oid_subject_alt_name),&alt_names,&alt_names_length,&critical))
-    {
-        return true;
-    }
-    return hasn1_x509_name_constraints_check(constraints,constraints_length,alt_names,alt_names_length);
+    bool has_alt_names=hx509_extension_get(&certificate.data.certificate.extensions,hx509_oid_subject_alt_name,sizeof(hx509_oid_subject_alt_name),&alt_names,&alt_names_length,&critical);
+    return hasn1_x509_name_constraints_check_ex(constraints,constraints_length,
+            has_alt_names?alt_names:NULL,has_alt_names?alt_names_length:0,
+            certificate.data.certificate.subject.data,certificate.data.certificate.subject.length);
 }
 
 static size_t hx509_der_length_bytes(size_t length)
@@ -479,7 +478,32 @@ static bool hx509_crl_verify_signature(const hasn1_x509_crl_t *crl,const uint8_t
     return ok;
 }
 
-bool hx509_certificate_check_crl(const uint8_t *cert_der,size_t cert_length,const uint8_t *crl_der,size_t crl_length,const uint8_t *issuer_spki,size_t issuer_spki_length,bool *revoked)
+static int64_t hx509_crl_time_to_unix(const hasn1_x509_time_t *time)
+{
+    hx509_time_t converted;
+    converted.year=time->year;
+    converted.month=time->month;
+    converted.day=time->day;
+    converted.hour=time->hour;
+    converted.minute=time->minute;
+    converted.second=time->second;
+    return hx509_time_to_unix(&converted);
+}
+
+static bool hx509_crl_time_valid(const hasn1_x509_crl_t *crl,int64_t unix_time)
+{
+    if(unix_time < hx509_crl_time_to_unix(&crl->this_update))
+    {
+        return false;
+    }
+    if(crl->has_next_update && (unix_time > hx509_crl_time_to_unix(&crl->next_update)))
+    {
+        return false;
+    }
+    return true;
+}
+
+bool hx509_certificate_check_crl_at(const uint8_t *cert_der,size_t cert_length,const uint8_t *crl_der,size_t crl_length,const uint8_t *issuer_spki,size_t issuer_spki_length,int64_t unix_time,bool *revoked)
 {
     if((cert_der==NULL) || (crl_der==NULL) || (issuer_spki==NULL) || (revoked==NULL))
     {
@@ -487,6 +511,10 @@ bool hx509_certificate_check_crl(const uint8_t *cert_der,size_t cert_length,cons
     }
     hasn1_x509_crl_t crl;
     if(!hasn1_x509_crl_parse(crl_der,crl_length,&crl))
+    {
+        return false;
+    }
+    if(!hx509_crl_time_valid(&crl,unix_time))
     {
         return false;
     }
@@ -515,6 +543,11 @@ bool hx509_certificate_check_crl(const uint8_t *cert_der,size_t cert_length,cons
         return false;
     }
     return hasn1_x509_crl_is_revoked(crl_der,crl_length,serial,serial_length,revoked);
+}
+
+bool hx509_certificate_check_crl(const uint8_t *cert_der,size_t cert_length,const uint8_t *crl_der,size_t crl_length,const uint8_t *issuer_spki,size_t issuer_spki_length,bool *revoked)
+{
+    return hx509_certificate_check_crl_at(cert_der,cert_length,crl_der,crl_length,issuer_spki,issuer_spki_length,hx509_time_now(),revoked);
 }
 
 static bool hx509_oid_is_known_critical(const uint8_t *oid,size_t oid_length)
@@ -699,7 +732,7 @@ bool hx509_certificate_ocsp_responder_uris_get(const uint8_t *cert_der,size_t ce
     return hasn1_x509_authority_info_access_parse(value,value_length,hx509_aia_ocsp_callback,&context);
 }
 
-bool hx509_certificate_check_crl_delta(const uint8_t *cert_der,size_t cert_length,const uint8_t *base_crl_der,size_t base_crl_length,const uint8_t *delta_crl_der,size_t delta_crl_length,const uint8_t *issuer_spki,size_t issuer_spki_length,bool *revoked)
+bool hx509_certificate_check_crl_delta_at(const uint8_t *cert_der,size_t cert_length,const uint8_t *base_crl_der,size_t base_crl_length,const uint8_t *delta_crl_der,size_t delta_crl_length,const uint8_t *issuer_spki,size_t issuer_spki_length,int64_t unix_time,bool *revoked)
 {
     if((cert_der==NULL) || (base_crl_der==NULL) || (delta_crl_der==NULL) || (issuer_spki==NULL) || (revoked==NULL))
     {
@@ -722,7 +755,7 @@ bool hx509_certificate_check_crl_delta(const uint8_t *cert_der,size_t cert_lengt
         return false;
     }
     bool delta_revoked=false;
-    if(!hx509_certificate_check_crl(cert_der,cert_length,delta_crl_der,delta_crl_length,issuer_spki,issuer_spki_length,&delta_revoked))
+    if(!hx509_certificate_check_crl_at(cert_der,cert_length,delta_crl_der,delta_crl_length,issuer_spki,issuer_spki_length,unix_time,&delta_revoked))
     {
         return false;
     }
@@ -731,7 +764,12 @@ bool hx509_certificate_check_crl_delta(const uint8_t *cert_der,size_t cert_lengt
         *revoked=true;
         return true;
     }
-    return hx509_certificate_check_crl(cert_der,cert_length,base_crl_der,base_crl_length,issuer_spki,issuer_spki_length,revoked);
+    return hx509_certificate_check_crl_at(cert_der,cert_length,base_crl_der,base_crl_length,issuer_spki,issuer_spki_length,unix_time,revoked);
+}
+
+bool hx509_certificate_check_crl_delta(const uint8_t *cert_der,size_t cert_length,const uint8_t *base_crl_der,size_t base_crl_length,const uint8_t *delta_crl_der,size_t delta_crl_length,const uint8_t *issuer_spki,size_t issuer_spki_length,bool *revoked)
+{
+    return hx509_certificate_check_crl_delta_at(cert_der,cert_length,base_crl_der,base_crl_length,delta_crl_der,delta_crl_length,issuer_spki,issuer_spki_length,hx509_time_now(),revoked);
 }
 
 static const uint8_t hx509_oid_certificate_policies_local[] = {0x55,0x1D,0x20};

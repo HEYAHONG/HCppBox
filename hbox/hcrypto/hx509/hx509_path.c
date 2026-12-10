@@ -261,11 +261,15 @@ static int hx509_path_validate_nodes(hx509_path_node_t *chain,size_t count,int64
         {
             const uint8_t *alt_names=NULL;
             size_t alt_names_length=0;
-            if(!hx509_path_extension_get(chain[j].der,chain[j].length,oid_subject_alt_name,sizeof(oid_subject_alt_name),&alt_names,&alt_names_length))
+            bool has_alt_names=hx509_path_extension_get(chain[j].der,chain[j].length,oid_subject_alt_name,sizeof(oid_subject_alt_name),&alt_names,&alt_names_length);
+            hasn1_file_pem_object_t subject_object;
+            if(!hx509_path_certificate_get(chain[j].der,chain[j].length,&subject_object))
             {
-                continue;
+                return HX509_PATH_VALIDATION_ERROR_INVALID;
             }
-            if(!hasn1_x509_name_constraints_check(constraints,constraints_length,alt_names,alt_names_length))
+            if(!hasn1_x509_name_constraints_check_ex(constraints,constraints_length,
+                    has_alt_names?alt_names:NULL,has_alt_names?alt_names_length:0,
+                    subject_object.data.certificate.subject.data,subject_object.data.certificate.subject.length))
             {
                 return HX509_PATH_VALIDATION_ERROR_NAME_CONSTRAINTS;
             }
@@ -311,7 +315,7 @@ static int hx509_path_check_revocation(const hx509_path_node_t *chain,size_t cou
                 bool base_checked=false;
                 for(size_t k=0; k<params->delta_crl_count; k++)
                 {
-                    if(hx509_certificate_check_crl_delta(chain[i].der,chain[i].length,params->crls[j].der,params->crls[j].length,params->delta_crls[k].der,params->delta_crls[k].length,issuer_spki,issuer_spki_length,&revoked))
+                    if(hx509_certificate_check_crl_delta_at(chain[i].der,chain[i].length,params->crls[j].der,params->crls[j].length,params->delta_crls[k].der,params->delta_crls[k].length,issuer_spki,issuer_spki_length,validation_time,&revoked))
                     {
                         found=true;
                         base_checked=true;
@@ -327,7 +331,7 @@ static int hx509_path_check_revocation(const hx509_path_node_t *chain,size_t cou
                 {
                     break;
                 }
-                if(!base_checked && hx509_certificate_check_crl(chain[i].der,chain[i].length,params->crls[j].der,params->crls[j].length,issuer_spki,issuer_spki_length,&revoked))
+                if(!base_checked && hx509_certificate_check_crl_at(chain[i].der,chain[i].length,params->crls[j].der,params->crls[j].length,issuer_spki,issuer_spki_length,validation_time,&revoked))
                 {
                     found=true;
                     if(revoked)

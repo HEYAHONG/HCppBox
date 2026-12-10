@@ -52,6 +52,21 @@ bool hasn1_x509_time_parse(const uint8_t *data,size_t length,hasn1_x509_time_t *
  */
 bool hasn1_x509_name_constraints_check(const uint8_t *name_constraints,size_t name_constraints_length,const uint8_t *subject_alt_names,size_t subject_alt_names_length);
 
+/** \brief 检查名称约束(同时使用Subject DN)
+ *
+ * 无SubjectAltName时使用Subject DN中的CN/emailAddress检查DNS/IP/email约束,
+ * 并始终使用Subject DN检查directoryName约束。
+ *
+ * \param name_constraints const uint8_t* NameConstraints扩展值DER
+ * \param name_constraints_length size_t 长度
+ * \param subject_alt_names const uint8_t* SubjectAltName扩展值DER(可为NULL)
+ * \param subject_alt_names_length size_t 长度
+ * \param subject_dn const uint8_t* Subject Name完整DER(可为NULL)
+ * \param subject_dn_length size_t 长度
+ * \return bool 是否符合名称约束
+ */
+bool hasn1_x509_name_constraints_check_ex(const uint8_t *name_constraints,size_t name_constraints_length,const uint8_t *subject_alt_names,size_t subject_alt_names_length,const uint8_t *subject_dn,size_t subject_dn_length);
+
 typedef struct
 {
     hasn1_x509_slice_t tbs_cert_list;

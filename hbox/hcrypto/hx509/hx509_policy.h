@@ -53,6 +53,10 @@ bool hx509_certificate_name_constraints_check(const uint8_t *cert_der,size_t cer
  */
 bool hx509_certificate_check_crl_delta(const uint8_t *cert_der,size_t cert_length,const uint8_t *base_crl_der,size_t base_crl_length,const uint8_t *delta_crl_der,size_t delta_crl_length,const uint8_t *issuer_spki,size_t issuer_spki_length,bool *revoked);
 
+/** \brief 在指定时间使用Base CRL与Delta CRL检查证书
+ */
+bool hx509_certificate_check_crl_delta_at(const uint8_t *cert_der,size_t cert_length,const uint8_t *base_crl_der,size_t base_crl_length,const uint8_t *delta_crl_der,size_t delta_crl_length,const uint8_t *issuer_spki,size_t issuer_spki_length,int64_t unix_time,bool *revoked);
+
 /** \brief 检查CRL
  *
  * \param cert_der const uint8_t* 证书DER
@@ -65,6 +69,12 @@ bool hx509_certificate_check_crl_delta(const uint8_t *cert_der,size_t cert_lengt
  * \return bool 是否成功
  */
 bool hx509_certificate_check_crl(const uint8_t *cert_der,size_t cert_length,const uint8_t *crl_der,size_t crl_length,const uint8_t *issuer_spki,size_t issuer_spki_length,bool *revoked);
+
+/** \brief 在指定时间检查CRL
+ *
+ * thisUpdate晚于指定时间或nextUpdate早于指定时间时返回false。
+ */
+bool hx509_certificate_check_crl_at(const uint8_t *cert_der,size_t cert_length,const uint8_t *crl_der,size_t crl_length,const uint8_t *issuer_spki,size_t issuer_spki_length,int64_t unix_time,bool *revoked);
 
 /** \brief 遍历证书CertificatePolicies与PolicyQualifierInfo
  */
