@@ -1646,7 +1646,7 @@ static bool htls_rsa_decrypt_premaster_ex(const uint8_t *n,size_t n_length,const
     }
     const uint8_t *data=NULL;
     size_t data_length=0;
-    if(!hpkcs1_check_padding(data_block,key_bytes,&data,&data_length))
+    if(!hpkcs1_check_padding_ex(data_block,key_bytes,&data,&data_length,HPKCS1_BT_TYPE_2,true))
     {
         return false;
     }

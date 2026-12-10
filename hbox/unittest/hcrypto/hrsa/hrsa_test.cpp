@@ -100,6 +100,139 @@ static bool hrsa_test_load_private_crt(const uint8_t *pem,size_t pem_length,hrsa
     return true;
 }
 
+static bool hrsa_test_pkcs1_padding(void)
+{
+    bool ok=true;
+    uint8_t block[128];
+    const uint8_t *data=NULL;
+    size_t data_length=0;
+
+    memset(block,0,sizeof(block));
+    block[0]=HPKCS1_BT_TYPE_0;
+    block[1]=HPKCS1_BT_TYPE_2;
+    for(size_t i=0; i<48; i++)
+    {
+        block[3+i]=(uint8_t)(0x30+i);
+    }
+    ok=ok && !hpkcs1_check_padding_ex(block,sizeof(block),&data,&data_length,HPKCS1_BT_TYPE_2,true);
+
+    memset(block,0,sizeof(block));
+    block[0]=HPKCS1_BT_TYPE_0;
+    block[1]=HPKCS1_BT_TYPE_1;
+    memset(&block[2],0xFF,77);
+    block[79]=0;
+    for(size_t i=0; i<48; i++)
+    {
+        block[80+i]=(uint8_t)(0x40+i);
+    }
+    ok=ok && hpkcs1_check_padding(block,sizeof(block),&data,&data_length);
+    ok=ok && !hpkcs1_check_padding_ex(block,sizeof(block),&data,&data_length,HPKCS1_BT_TYPE_2,true);
+
+    memset(block,0,sizeof(block));
+    block[0]=HPKCS1_BT_TYPE_0;
+    block[1]=HPKCS1_BT_TYPE_2;
+    for(size_t i=0; i<77; i++)
+    {
+        block[2+i]=(uint8_t)(0x50+i);
+    }
+    block[79]=0;
+    for(size_t i=0; i<48; i++)
+    {
+        block[80+i]=(uint8_t)(0x60+i);
+    }
+    data=NULL;
+    data_length=0;
+    ok=ok && hpkcs1_check_padding_ex(block,sizeof(block),&data,&data_length,HPKCS1_BT_TYPE_2,true);
+    ok=ok && (data_length==48) && (data==&block[80]) && (memcmp(data,&block[80],48)==0);
+
+    memset(block,0,sizeof(block));
+    block[0]=HPKCS1_BT_TYPE_0;
+    block[1]=HPKCS1_BT_TYPE_2;
+    for(size_t i=0; i<7; i++)
+    {
+        block[2+i]=0x22;
+    }
+    block[9]=0;
+    ok=ok && hpkcs1_check_padding(block,sizeof(block),&data,&data_length);
+    ok=ok && !hpkcs1_check_padding_ex(block,sizeof(block),&data,&data_length,HPKCS1_BT_TYPE_2,true);
+
+    memset(block,0,sizeof(block));
+    block[0]=HPKCS1_BT_TYPE_0;
+    block[1]=HPKCS1_BT_TYPE_2;
+    for(size_t i=0; i<8; i++)
+    {
+        block[2+i]=0x33;
+    }
+    block[10]=0;
+    ok=ok && hpkcs1_check_padding_ex(block,sizeof(block),&data,&data_length,HPKCS1_BT_TYPE_2,true);
+
+    printf("hcrypto rsa pkcs1 padding test: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
+static bool hrsa_test_rsa_block_roundtrip(const hrsa1024_public_key_t *public_key,const hrsa1024_private_key_t *private_key,const uint8_t *block,uint8_t *recovered)
+{
+    hrsa1024_context_t context;
+    hrsa1024_cipher_message_t cipher= {0};
+    if(!hrsa1024_encipher(&context,cipher,block,private_key))
+    {
+        return false;
+    }
+    return hrsa1024_decipher(&context,recovered,cipher,public_key);
+}
+
+static bool hrsa_test_tls_premaster_padding(const hrsa1024_public_key_t *public_key,const hrsa1024_private_key_t *private_key)
+{
+    bool ok=true;
+    uint8_t block[HRSA1024_DATA_BLOCK_BYTES];
+    uint8_t recovered[HRSA1024_DATA_BLOCK_BYTES];
+    const uint8_t *data=NULL;
+    size_t data_length=0;
+
+    memset(block,0,sizeof(block));
+    block[0]=HPKCS1_BT_TYPE_0;
+    block[1]=HPKCS1_BT_TYPE_2;
+    for(size_t i=0; i<48; i++)
+    {
+        block[3+i]=(uint8_t)(0x70+i);
+    }
+    ok=ok && hrsa_test_rsa_block_roundtrip(public_key,private_key,block,recovered);
+    ok=ok && !hpkcs1_check_padding_ex(recovered,sizeof(recovered),&data,&data_length,HPKCS1_BT_TYPE_2,true);
+
+    memset(block,0,sizeof(block));
+    block[0]=HPKCS1_BT_TYPE_0;
+    block[1]=HPKCS1_BT_TYPE_1;
+    memset(&block[2],0xFF,77);
+    block[79]=0;
+    for(size_t i=0; i<48; i++)
+    {
+        block[80+i]=(uint8_t)(0x80+i);
+    }
+    ok=ok && hrsa_test_rsa_block_roundtrip(public_key,private_key,block,recovered);
+    ok=ok && !hpkcs1_check_padding_ex(recovered,sizeof(recovered),&data,&data_length,HPKCS1_BT_TYPE_2,true);
+
+    memset(block,0,sizeof(block));
+    block[0]=HPKCS1_BT_TYPE_0;
+    block[1]=HPKCS1_BT_TYPE_2;
+    for(size_t i=0; i<77; i++)
+    {
+        block[2+i]=(uint8_t)(0x90+i);
+    }
+    block[79]=0;
+    for(size_t i=0; i<48; i++)
+    {
+        block[80+i]=(uint8_t)(0xA0+i);
+    }
+    data=NULL;
+    data_length=0;
+    ok=ok && hrsa_test_rsa_block_roundtrip(public_key,private_key,block,recovered);
+    ok=ok && hpkcs1_check_padding_ex(recovered,sizeof(recovered),&data,&data_length,HPKCS1_BT_TYPE_2,true);
+    ok=ok && (data_length==48) && (memcmp(data,&block[80],48)==0);
+
+    printf("hcrypto rsa tls premaster padding test: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 static bool hrsa_test_crt(void)
 {
     const uint8_t *pem=hbox_unittest_resource_get("pem/alt1-key.pem");
@@ -178,7 +311,8 @@ static bool hrsa_test_keygen(void)
         same=normal_ok && crt_op_ok && crt_legacy_ok && verify_ok && (memcmp(cipher,cipher_crt,sizeof(cipher))==0) && (memcmp(cipher,cipher_crt_legacy,sizeof(cipher))==0) && (memcmp(data_block,decrypted,sizeof(data_block))==0);
     }
     printf("hcrypto rsa keygen test: %s\r\n",same?"ok":"failed");
-    return same;
+    bool padding_ok=crt_ok && hrsa_test_tls_premaster_padding(&public_key,&private_key);
+    return same && padding_ok;
 }
 
 int hrsa_test(int argc,const char *argv[])
@@ -186,6 +320,7 @@ int hrsa_test(int argc,const char *argv[])
     (void)argc;
     (void)argv;
     bool ok=true;
+    ok=(ok && hrsa_test_pkcs1_padding());
     ok=(ok && hrsa_test_crt());
     ok=(ok && hrsa_test_keygen());
     return ok?0:1;

@@ -80,7 +80,7 @@ bool hpkcs1_padding(uint8_t *data_block,size_t data_block_length,const uint8_t *
     return ret;
 }
 
-bool hpkcs1_check_padding(const uint8_t *data_block,size_t data_block_length,const uint8_t **data_ptr,size_t *length_ptr)
+static bool hpkcs1_check_padding_internal(const uint8_t *data_block,size_t data_block_length,const uint8_t **data_ptr,size_t *length_ptr,uint8_t expected_bt,bool require_min_ps,bool any_bt)
 {
     bool ret=false;
     if(data_block==NULL || hpkcs1_data_block_max_data_length(data_block_length)==0 )
@@ -89,6 +89,11 @@ bool hpkcs1_check_padding(const uint8_t *data_block,size_t data_block_length,con
     }
 
     if(data_block[0]!=0)
+    {
+        return ret;
+    }
+
+    if(!any_bt && data_block[1]!=expected_bt)
     {
         return ret;
     }
@@ -136,6 +141,10 @@ bool hpkcs1_check_padding(const uint8_t *data_block,size_t data_block_length,con
                 /*
                  * 找到0x00作为填充内容的结束
                  */
+                if(require_min_ps && ((i-2)<HPKCS1_PS_MIN_LENGTH))
+                {
+                    break;
+                }
                 i++;
                 if(data_ptr!=NULL)
                 {
@@ -154,4 +163,18 @@ bool hpkcs1_check_padding(const uint8_t *data_block,size_t data_block_length,con
     }
 
     return ret;
+}
+
+bool hpkcs1_check_padding(const uint8_t *data_block,size_t data_block_length,const uint8_t **data_ptr,size_t *length_ptr)
+{
+    return hpkcs1_check_padding_internal(data_block,data_block_length,data_ptr,length_ptr,0,false,true);
+}
+
+bool hpkcs1_check_padding_ex(const uint8_t *data_block,size_t data_block_length,const uint8_t **data_ptr,size_t *length_ptr,uint8_t expected_bt,bool require_min_ps)
+{
+    if(!(expected_bt==HPKCS1_BT_TYPE_0 || expected_bt==HPKCS1_BT_TYPE_1 || expected_bt==HPKCS1_BT_TYPE_2))
+    {
+        return false;
+    }
+    return hpkcs1_check_padding_internal(data_block,data_block_length,data_ptr,length_ptr,expected_bt,require_min_ps,false);
 }
