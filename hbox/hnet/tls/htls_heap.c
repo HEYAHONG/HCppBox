@@ -83,6 +83,11 @@ bool htls_heap_init(htls_heap_t *heap,void *region,size_t capacity)
         return false;
     }
     capacity=htls_heap_align_down(capacity);
+    if(capacity>(size_t)UINT32_MAX)
+    {
+        /* 块大小/偏移为32位，超限时拒绝而不是截断。 */
+        return false;
+    }
     memset(region,0,capacity);
     heap->region=(uint8_t *)region;
     heap->capacity=capacity;

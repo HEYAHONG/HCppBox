@@ -18,6 +18,27 @@
 
 #include "string.h"
 
+/* 复制主机名到固定缓冲区，超长时返回false而不是截断。 */
+static inline bool htls_copy_host(char *output,size_t output_size,const char *host)
+{
+    if((output==NULL) || (output_size==0))
+    {
+        return false;
+    }
+    if(host==NULL)
+    {
+        output[0]='\0';
+        return true;
+    }
+    size_t length=strlen(host);
+    if(length>=output_size)
+    {
+        return false;
+    }
+    memcpy(output,host,length+1);
+    return true;
+}
+
 /*
  * 实现TLS 1.2（RFC 5246）：
  *  - 密钥交换：RSA
@@ -123,6 +144,7 @@ void htls_internal_test_dtls13_sequences(htls_context_t *context,uint64_t *read_
 bool htls_internal_test_dtls13_old_local_cid(htls_context_t *context,const uint8_t **cid,size_t *length);
 bool htls_internal_test_dtls13_post_handshake_bounds(htls_context_t *context,const uint8_t *content,size_t content_length);
 bool htls_internal_test_dtls13_replay_key_update(htls_context_t *context,bool force);
+bool htls_internal_test_range_valid(size_t offset,size_t length,size_t total);
 bool htls_internal_test_dtls_replay_check(htls_context_t *context,uint16_t epoch,uint64_t sequence);
 void htls_internal_test_corrupt_transcript(htls_context_t *context);
 bool htls_internal_test_renegotiating(const htls_context_t *context);

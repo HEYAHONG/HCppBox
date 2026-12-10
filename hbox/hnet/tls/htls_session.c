@@ -835,9 +835,23 @@ static uint64_t htls_replay_window_ms=HTLS_EARLY_DATA_REPLAY_CACHE_DEFAULT_WINDO
 static uint32_t htls_replay_requested_window_ms=HTLS_EARLY_DATA_REPLAY_CACHE_DEFAULT_WINDOW_MS;
 static uint32_t htls_replay_requested_capacity=HTLS_EARLY_DATA_REPLAY_CACHE_DEFAULT_CAPACITY;
 static int htls_replay_refcount=0;
+static hatomic_flag_t htls_replay_lock=HATOMIC_FLAG_INIT;
 #if HTLS_ENABLE_INTERNAL_TEST_API
 static int64_t htls_replay_time_offset_ms=0;
 #endif
+
+static void htls_replay_lock_acquire(void)
+{
+    while(hatomic_flag_test_and_set(&htls_replay_lock))
+    {
+        hthrd_yield();
+    }
+}
+
+static void htls_replay_lock_release(void)
+{
+    hatomic_flag_clear(&htls_replay_lock);
+}
 
 static uint64_t htls_replay_now_ms(void)
 {
@@ -859,6 +873,7 @@ static uint64_t htls_replay_now_ms(void)
 
 void htls_replay_cache_configure(uint32_t window_ms,uint32_t capacity)
 {
+    htls_replay_lock_acquire();
     if(window_ms>0)
     {
         htls_replay_requested_window_ms=window_ms;
@@ -869,14 +884,17 @@ void htls_replay_cache_configure(uint32_t window_ms,uint32_t capacity)
                                         ?HTLS_EARLY_DATA_REPLAY_CACHE_MAX_CAPACITY
                                         :capacity;
     }
+    htls_replay_lock_release();
 }
 
 bool htls_replay_cache_acquire(void)
 {
+    htls_replay_lock_acquire();
     if(htls_replay_refcount>0)
     {
         htls_replay_refcount++;
         htls_replay_window_ms=htls_replay_requested_window_ms;
+        htls_replay_lock_release();
         return true;
     }
     size_t capacity=htls_replay_requested_capacity;
@@ -891,6 +909,7 @@ bool htls_replay_cache_acquire(void)
     htls_replay_entries=(htls_replay_cache_entry_t *)hmalloc(capacity*sizeof(htls_replay_cache_entry_t));
     if(htls_replay_entries==NULL)
     {
+        htls_replay_lock_release();
         return false;
     }
     memset(htls_replay_entries,0,capacity*sizeof(htls_replay_cache_entry_t));
@@ -898,13 +917,16 @@ bool htls_replay_cache_acquire(void)
     htls_replay_next=0;
     htls_replay_window_ms=htls_replay_requested_window_ms;
     htls_replay_refcount=1;
+    htls_replay_lock_release();
     return true;
 }
 
 void htls_replay_cache_release(void)
 {
+    htls_replay_lock_acquire();
     if(htls_replay_refcount<=0)
     {
+        htls_replay_lock_release();
         return;
     }
     htls_replay_refcount--;
@@ -919,10 +941,12 @@ void htls_replay_cache_release(void)
         htls_replay_capacity=0;
         htls_replay_next=0;
     }
+    htls_replay_lock_release();
 }
 
 void htls_replay_cache_reset(void)
 {
+    htls_replay_lock_acquire();
     if(htls_replay_entries!=NULL)
     {
         htls_secure_zero(htls_replay_entries,htls_replay_capacity*sizeof(htls_replay_cache_entry_t));
@@ -935,15 +959,18 @@ void htls_replay_cache_reset(void)
 #if HTLS_ENABLE_INTERNAL_TEST_API
     htls_replay_time_offset_ms=0;
 #endif
+    htls_replay_lock_release();
 }
 
 bool htls_replay_cache_check(const uint8_t *ticket_nonce,size_t ticket_nonce_length)
 {
+    htls_replay_lock_acquire();
     if((htls_replay_entries==NULL) || (htls_replay_capacity==0)
             || (ticket_nonce==NULL) || (ticket_nonce_length==0)
             || (ticket_nonce_length>HTLS_REPLAY_CACHE_NONCE_MAX))
     {
         /* 无缓存或无法索引：失败关闭，避免重放绕过。 */
+        htls_replay_lock_release();
         return false;
     }
     uint64_t now=htls_replay_now_ms();
@@ -960,10 +987,12 @@ bool htls_replay_cache_check(const uint8_t *ticket_nonce,size_t ticket_nonce_len
             if(now<entry->timestamp_ms)
             {
                 /* 时钟回退：按重放处理，失败关闭。 */
+                htls_replay_lock_release();
                 return false;
             }
             if((now-entry->timestamp_ms)<=htls_replay_window_ms)
             {
+                htls_replay_lock_release();
                 return false;
             }
             /* 超过时间窗：允许重新使用并回收该条目。 */
@@ -979,6 +1008,7 @@ bool htls_replay_cache_check(const uint8_t *ticket_nonce,size_t ticket_nonce_len
     entry->timestamp_ms=now;
     entry->used=true;
     htls_replay_next=(htls_replay_next+1)%htls_replay_capacity;
+    htls_replay_lock_release();
     return true;
 }
 
@@ -1004,7 +1034,9 @@ bool htls_early_data_replay_check(htls_context_t *context,const uint8_t *ticket_
 #if HTLS_ENABLE_INTERNAL_TEST_API
 void htls_internal_test_advance_replay_cache_time(uint64_t milliseconds)
 {
+    htls_replay_lock_acquire();
     htls_replay_time_offset_ms+=(int64_t)milliseconds;
+    htls_replay_lock_release();
 }
 
 void htls_internal_test_reset_replay_cache(void)

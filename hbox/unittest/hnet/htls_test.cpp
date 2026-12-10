@@ -6712,6 +6712,58 @@ static bool htls_test_ech_accept(const htls_test_certificate_t *certificate,int 
     return ok;
 }
 
+static bool htls_test_replay_cache_concurrency(void)
+{
+    htls_replay_cache_configure(600000,64);
+    bool ok=htls_replay_cache_acquire();
+    const size_t thread_count=16;
+    const size_t rounds=4;
+    int accepted_total=0;
+    for(size_t round=0; (round<rounds) && ok; round++)
+    {
+        uint8_t nonce[16];
+        memset(nonce,0,sizeof(nonce));
+        nonce[0]=0x5A;
+        nonce[1]=(uint8_t)round;
+        std::atomic<size_t> ready(0);
+        std::atomic<bool> go(false);
+        std::atomic<int> accepted(0);
+        std::vector<std::thread> workers;
+        for(size_t i=0; i<thread_count; i++)
+        {
+            workers.emplace_back([&]()
+            {
+                ready.fetch_add(1,std::memory_order_release);
+                while(!go.load(std::memory_order_acquire))
+                {
+                    std::this_thread::yield();
+                }
+                if(htls_replay_cache_check(nonce,sizeof(nonce)))
+                {
+                    accepted.fetch_add(1,std::memory_order_relaxed);
+                }
+            });
+        }
+        while(ready.load(std::memory_order_acquire)!=thread_count)
+        {
+            std::this_thread::yield();
+        }
+        go.store(true,std::memory_order_release);
+        for(size_t i=0; i<workers.size(); i++)
+        {
+            workers[i].join();
+        }
+        if(accepted.load()!=1)
+        {
+            ok=false;
+        }
+        accepted_total+=accepted.load();
+    }
+    ok=ok && (accepted_total==(int)rounds);
+    htls_replay_cache_release();
+    return ok;
+}
+
 static bool htls_test_replay_cache_semantics(void)
 {
     htls_internal_test_reset_replay_cache();
@@ -8380,14 +8432,15 @@ static bool htls_test_tls12_sm2_client_auth(const htls_test_certificate_t *certi
     return ok;
 }
 
-static bool htls_test_tls13_ct_ocsp_nonce_case(const htls_test_certificate_t *certificate,bool bad_sct,bool bad_nonce,bool expect_success)
+static bool htls_test_tls13_ct_ocsp_nonce_case(const htls_test_certificate_t *certificate,bool bad_sct,bool bad_nonce,bool expect_success,size_t sct_length_override=0)
 {
     uint16_t suites[1]={HTLS_CIPHER_AES_128_GCM_SHA256};
     static const uint8_t sct_data[8]={0x00,0x06,0x00,0x04,0x01,0x02,0x03,0x04};
     std::vector<uint8_t> large_sct(2048,0x5a);
+    std::vector<uint8_t> override_sct(sct_length_override?sct_length_override:1,0x5a);
     std::vector<uint8_t> nonce(65,0x11);
-    const uint8_t *sct=bad_sct?large_sct.data():sct_data;
-    size_t sct_length=bad_sct?large_sct.size():sizeof(sct_data);
+    const uint8_t *sct=bad_sct?large_sct.data():(sct_length_override?override_sct.data():sct_data);
+    size_t sct_length=bad_sct?large_sct.size():(sct_length_override?override_sct.size():sizeof(sct_data));
     const uint8_t *ocsp_nonce=bad_nonce?nonce.data():nonce.data();
     size_t ocsp_nonce_length=bad_nonce?nonce.size():8;
 
@@ -8467,6 +8520,12 @@ static bool htls_test_tls13_ct_ocsp_nonce_bad_sct(const htls_test_certificate_t 
 static bool htls_test_tls13_ct_ocsp_nonce_bad_nonce(const htls_test_certificate_t *certificate)
 {
     return htls_test_tls13_ct_ocsp_nonce_case(certificate,false,true,false);
+}
+
+static bool htls_test_tls13_ct_sct_oversize(const htls_test_certificate_t *certificate)
+{
+    /* 超出16位CertificateEntry扩展上限的SCT必须使握手失败，而不是被静默忽略。 */
+    return htls_test_tls13_ct_ocsp_nonce_case(certificate,false,false,false,0x10000);
 }
 
 static bool htls_test_tls13_raw_public_key_case(const htls_test_certificate_t *certificate,bool server_support,bool expect_success)
@@ -10283,6 +10342,24 @@ static bool htls_test_config_and_buffer_api(const htls_test_certificate_t *certi
     htls_tls_config_set_rsa_signature(&server_config,HTLS_RSA_SIGNATURE_AUTO);
     ok=ok && htls_tls_config_set_credentials(&server_config,credentials);
     ok=ok && htls_tls_config_check(&server_config);
+
+    htls_certificate_t anchors[9];
+    for(size_t i=0; i<sizeof(anchors)/sizeof(anchors[0]); i++)
+    {
+        anchors[i].der=certificate->certificate.data();
+        anchors[i].length=certificate->certificate.size();
+    }
+    htls_tls_config_t anchors_config=client_config;
+    htls_tls_config_set_trust_anchors(&anchors_config,anchors,9);
+    ok=ok && !htls_tls_config_check(&anchors_config);
+    htls_tls_config_set_trust_anchors(&anchors_config,anchors,8);
+    ok=ok && htls_tls_config_check(&anchors_config);
+
+    std::vector<char> long_host(300,'a');
+    long_host.back()='\0';
+    htls_tls_config_t long_host_config=client_config;
+    long_host_config.server_name=long_host.data();
+    ok=ok && !htls_tls_config_check(&long_host_config);
 
     htls_tls_config_t invalid_config;
     htls_tls_config_init(&invalid_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
@@ -14092,6 +14169,27 @@ static bool htls_test_heap_basic(void)
     htls_heap_free(&heap,b);
     htls_heap_reset(&heap);
     ok=ok && (htls_heap_used_size(&heap)==0) && (htls_heap_free_size(&heap)>0);
+    if(SIZE_MAX>UINT32_MAX)
+    {
+        /* 超过32位偏移/块大小上限必须拒绝，且不得触碰region。 */
+        ok=ok && !htls_heap_init(&heap,storage,((size_t)UINT32_MAX)+1);
+        ok=ok && !heap.initialized;
+    }
+    return ok;
+}
+
+static bool htls_test_internal_range_bounds(void)
+{
+    bool ok=true;
+    ok=ok && htls_internal_test_range_valid(0,0,0);
+    ok=ok && htls_internal_test_range_valid(4,6,10);
+    ok=ok && !htls_internal_test_range_valid(5,6,10);
+    ok=ok && !htls_internal_test_range_valid(11,0,10);
+    if(SIZE_MAX>UINT32_MAX)
+    {
+        ok=ok && !htls_internal_test_range_valid(SIZE_MAX,1,SIZE_MAX);
+        ok=ok && !htls_internal_test_range_valid(10,SIZE_MAX-5,SIZE_MAX);
+    }
     return ok;
 }
 
@@ -24589,6 +24687,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"tls1.3 CT SCT and OCSP nonce",[&certificate](){ return htls_test_tls13_ct_ocsp_nonce(&certificate); }});
     tests.push_back({"tls1.3 malformed SCT rejected",[&certificate](){ return htls_test_tls13_ct_ocsp_nonce_bad_sct(&certificate); }});
     tests.push_back({"tls1.3 oversized OCSP nonce rejected",[&certificate](){ return htls_test_tls13_ct_ocsp_nonce_bad_nonce(&certificate); }});
+    tests.push_back({"tls1.3 oversized SCT rejected",[&certificate](){ return htls_test_tls13_ct_sct_oversize(&certificate); }});
     tests.push_back({"tls1.3 raw public key",[&certificate](){ return htls_test_tls13_raw_public_key(&certificate); }});
     tests.push_back({"tls1.3 raw public key unsupported rejected",[&certificate](){ return htls_test_tls13_raw_public_key_unsupported(&certificate); }});
     tests.push_back({"tls1.3 external PSK psk_dhe_ke",[&certificate](){ return htls_test_tls13_external_psk_dhe(&certificate); }});
@@ -24696,6 +24795,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"tls1.3 0-RTT builtin cache",[&certificate](){ return htls_test_with_builtin_replay_cache([&](){ return htls_test_memory_zero_rtt(&certificate,true,true,false,1); }); }});
     tests.push_back({"tls1.3 0-RTT builtin replay rejected",[&certificate](){ return htls_test_with_builtin_replay_cache([&](){ return htls_test_memory_zero_rtt(&certificate,true,true,false,2); }); }});
     tests.push_back({"replay cache semantics",[&certificate](){(void)certificate; return htls_test_with_builtin_replay_cache([](){ return htls_test_replay_cache_semantics(); }); }});
+    tests.push_back({"replay cache concurrency",[&certificate](){(void)certificate; return htls_test_with_builtin_replay_cache([](){ return htls_test_replay_cache_concurrency(); }); }});
     tests.push_back({"ech config",[&certificate](){(void)certificate; return htls_test_ech_config(); }});
     tests.push_back({"ech config api",[&certificate](){(void)certificate; return htls_test_ech_config_api(); }});
     tests.push_back({"ech negative",[&certificate](){(void)certificate; return htls_test_ech_negative(); }});
@@ -24840,6 +24940,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"dtls 1.2 tamper",[&certificate](){ return htls_test_dtls_tamper(&certificate); }});
     tests.push_back({"htls heap basic",[&certificate](){(void)certificate; return htls_test_heap_basic(); }});
     tests.push_back({"htls heap bounds",[&certificate](){(void)certificate; return htls_test_heap_bounds(); }});
+    tests.push_back({"internal hardening range bounds",[&certificate](){(void)certificate; return htls_test_internal_range_bounds(); }});
     tests.push_back({"htls heap fragmentation",[&certificate](){(void)certificate; return htls_test_heap_fragmentation(); }});
     tests.push_back({"htls heap realloc",[&certificate](){(void)certificate; return htls_test_heap_realloc(); }});
     tests.push_back({"dtls profile min defaults",[&certificate](){(void)certificate; return htls_test_dtls_profile_defaults(); }});

@@ -3080,7 +3080,8 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                             memset(&entry,0,sizeof(entry));
                             entry.flags.valid=true;
                             entry.flags.tls13=true;
-                            snprintf(entry.htls_tls_host,sizeof(entry.htls_tls_host),"%s",context->htls_tls_config.server_name);
+                            (void)htls_copy_host(entry.htls_tls_host,sizeof(entry.htls_tls_host),
+                                                 context->htls_tls_config.server_name);
                             entry.id_length=32;
                             htls_random(context,entry.id,entry.id_length);
                             entry.cipher_suite=context->cipher_suite;

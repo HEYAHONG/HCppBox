@@ -7860,7 +7860,8 @@ static htls_result_t htls_client_step(htls_context_t *context)
             memset(&entry,0,sizeof(entry));
             if(context->htls_tls_config.server_name!=NULL)
             {
-                snprintf(entry.htls_tls_host,sizeof(entry.htls_tls_host),"%s",context->htls_tls_config.server_name);
+                (void)htls_copy_host(entry.htls_tls_host,sizeof(entry.htls_tls_host),
+                                     context->htls_tls_config.server_name);
             }
             if(context->session_id_length>0)
             {
@@ -10858,6 +10859,17 @@ static bool htls_tls13_build_certificate(htls_context_t *context,uint8_t *body,s
         chain_count=1;
     }
     bool ocsp=(context->flags.ocsp_stapling_requested && (context->htls_tls_config.ocsp_response!=NULL) && (context->htls_tls_config.ocsp_response_length>0));
+    if(ocsp && (context->htls_tls_config.ocsp_response_length>(0xFFFF-4)))
+    {
+        /* CertificateEntry扩展长度为16位，超长必须失败关闭而不是截断。 */
+        return false;
+    }
+    if(context->flags.sct_requested && (context->htls_tls_config.signed_certificate_timestamp!=NULL)
+            && (context->htls_tls_config.signed_certificate_timestamp_length>0xFFFF))
+    {
+        /* 已配置SCT但超出16位扩展上限：拒绝而不是静默忽略。 */
+        return false;
+    }
     bool sct=(context->flags.sct_requested && (context->htls_tls_config.signed_certificate_timestamp!=NULL)
               && (context->htls_tls_config.signed_certificate_timestamp_length>0)
               && (context->htls_tls_config.signed_certificate_timestamp_length<=0xFFFF));
@@ -10893,6 +10905,10 @@ static bool htls_tls13_build_certificate(htls_context_t *context,uint8_t *body,s
         {
             extensions_length+=custom_certificate_extensions_length;
         }
+        if(extensions_length>0xFFFF)
+        {
+            return false;
+        }
         list_length+=3+chain[i].length+2+extensions_length;
         if(list_length>0xFFFFFF)
         {
@@ -10927,6 +10943,10 @@ static bool htls_tls13_build_certificate(htls_context_t *context,uint8_t *body,s
         if(i==0)
         {
             extensions_length+=custom_certificate_extensions_length;
+        }
+        if(extensions_length>0xFFFF)
+        {
+            return false;
         }
         htls_writer_u16(&writer,(uint16_t)extensions_length);
         if((i==0) && ocsp)

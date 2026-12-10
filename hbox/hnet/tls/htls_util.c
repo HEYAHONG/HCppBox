@@ -68,6 +68,19 @@ static int htls_protocol_fail(htls_context_t *context,htls_error_t error)
     return -1;
 }
 
+static bool htls_range_valid(size_t offset,size_t length,size_t total)
+{
+    /* 减法式边界检查，避免offset+length无符号回绕。 */
+    return (offset<=total) && (length<=(total-offset));
+}
+
+#if HTLS_ENABLE_INTERNAL_TEST_API
+bool htls_internal_test_range_valid(size_t offset,size_t length,size_t total)
+{
+    return htls_range_valid(offset,length,total);
+}
+#endif
+
 static void htls_reader_init(htls_reader_t *reader,const uint8_t *data,size_t length)
 {
     reader->htls_tls_data=data;
@@ -78,7 +91,7 @@ static void htls_reader_init(htls_reader_t *reader,const uint8_t *data,size_t le
 
 static uint8_t htls_reader_u8(htls_reader_t *reader)
 {
-    if(!reader->flags.ok || (reader->htls_tls_offset+1 > reader->htls_tls_length))
+    if(!reader->flags.ok || !htls_range_valid(reader->htls_tls_offset,1,reader->htls_tls_length))
     {
         reader->flags.ok=false;
         return 0;
@@ -110,7 +123,7 @@ static uint32_t htls_reader_u32(htls_reader_t *reader)
 
 static const uint8_t *htls_reader_bytes(htls_reader_t *reader,size_t length)
 {
-    if(!reader->flags.ok || (reader->htls_tls_offset+length > reader->htls_tls_length))
+    if(!reader->flags.ok || !htls_range_valid(reader->htls_tls_offset,length,reader->htls_tls_length))
     {
         reader->flags.ok=false;
         return NULL;
@@ -130,7 +143,7 @@ static void htls_writer_init(htls_writer_t *writer,uint8_t *data,size_t capacity
 
 static void htls_writer_u8(htls_writer_t *writer,uint8_t value)
 {
-    if(!writer->flags.ok || (writer->htls_tls_length+1 > writer->htls_tls_capacity))
+    if(!writer->flags.ok || !htls_range_valid(writer->htls_tls_length,1,writer->htls_tls_capacity))
     {
         writer->flags.ok=false;
         return;
@@ -161,7 +174,7 @@ static void htls_writer_u32(htls_writer_t *writer,uint32_t value)
 
 static void htls_writer_bytes(htls_writer_t *writer,const uint8_t *data,size_t length)
 {
-    if(!writer->flags.ok || (writer->htls_tls_length+length > writer->htls_tls_capacity))
+    if(!writer->flags.ok || !htls_range_valid(writer->htls_tls_length,length,writer->htls_tls_capacity))
     {
         writer->flags.ok=false;
         return;

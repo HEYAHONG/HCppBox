@@ -461,6 +461,21 @@ bool htls_tls_config_check(const htls_tls_config_t *config)
     {
         return false;
     }
+    if((config->server_name!=NULL)
+            && (strlen(config->server_name)>=sizeof(((htls_session_entry_t *)0)->htls_tls_host)))
+    {
+        /* 主机名必须能完整写入会话缓存，拒绝而不是截断。 */
+        return false;
+    }
+    if((config->trust_anchor_count>0) && (config->trust_anchors==NULL))
+    {
+        return false;
+    }
+    if(config->trust_anchor_count>8)
+    {
+        /* 与证书验证阶段的固定信任锚数组上限一致，失败关闭。 */
+        return false;
+    }
     if((config->client_trust_anchor_count>0) && (config->client_trust_anchors==NULL))
     {
         return false;

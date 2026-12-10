@@ -94,7 +94,12 @@ static bool htls_pem_callback(void *usr,hasn1_file_pem_event_t event,const char 
         htls_pem_block_free(&state->htls_tls_current);
         if(label!=NULL)
         {
-            snprintf(state->htls_tls_current.htls_tls_label,sizeof(state->htls_tls_current.htls_tls_label),"%s",label);
+            int written=snprintf(state->htls_tls_current.htls_tls_label,
+                                 sizeof(state->htls_tls_current.htls_tls_label),"%s",label);
+            if((written<0) || ((size_t)written>=sizeof(state->htls_tls_current.htls_tls_label)))
+            {
+                return false;
+            }
         }
     }
     else if(event==HASN1_FILE_PEM_EVENT_DATA)
@@ -800,8 +805,11 @@ static bool htls_legacy_pem_find(const uint8_t *pem,size_t pem_length,htls_legac
                     const char *iv_text=dek_info+(sizeof(prefix)-1);
                     if(htls_legacy_pem_parse_iv(iv_text,strlen(iv_text),info->iv))
                     {
-                        snprintf(info->label,sizeof(info->label),"%s",label);
-                        found=true;
+                        int written=snprintf(info->label,sizeof(info->label),"%s",label);
+                        if((written>=0) && ((size_t)written<sizeof(info->label)))
+                        {
+                            found=true;
+                        }
                     }
                 }
             }

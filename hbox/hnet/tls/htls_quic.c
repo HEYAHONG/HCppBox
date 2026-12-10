@@ -3561,6 +3561,12 @@ static bool htls_quic_retry_token_generate(const htls_quic_context_t *context,
     {
         address_length=HTLS_NET_ADDRESS_MAX;
     }
+    /* 写入前计算最终长度，避免先越界写入再检查。 */
+    size_t required=4+4+1+odcid_length+1+scid_length+1+address_length+16;
+    if(required>HTLS_QUIC_MAX_TOKEN_LENGTH)
+    {
+        return false;
+    }
     size_t offset=0;
     token[offset++]='H';
     token[offset++]='T';
@@ -4958,7 +4964,8 @@ static bool htls_quic_handle_new_session_ticket(htls_quic_context_t *context,con
     memset(&entry,0,sizeof(entry));
     entry.flags.valid=true;
     entry.flags.tls13=true;
-    snprintf(entry.htls_tls_host,sizeof(entry.htls_tls_host),"%s",context->htls_quic_tls->htls_tls_config.server_name);
+    (void)htls_copy_host(entry.htls_tls_host,sizeof(entry.htls_tls_host),
+                         context->htls_quic_tls->htls_tls_config.server_name);
     entry.id_length=32;
     htls_random(context->htls_quic_tls,entry.id,entry.id_length);
     entry.cipher_suite=context->htls_quic_tls->cipher_suite;

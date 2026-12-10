@@ -454,7 +454,9 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
             anchor_count=context->htls_tls_config.trust_anchor_count;
             if(anchor_count>sizeof(anchors)/sizeof(anchors[0]))
             {
-                anchor_count=sizeof(anchors)/sizeof(anchors[0]);
+                /* 信任锚数量超出验证数组上限：失败关闭，不静默忽略。 */
+                htls_set_error(context,HTLS_ERROR_UNKNOWN_CA);
+                return false;
             }
             for(size_t i=0; i<anchor_count; i++)
             {
@@ -656,7 +658,8 @@ static bool htls_parse_client_certificate(htls_context_t *context,const uint8_t 
         size_t trust_anchor_count=context->htls_tls_config.client_trust_anchor_count;
         if(trust_anchor_count>(sizeof(trust_anchors)/sizeof(trust_anchors[0])))
         {
-            trust_anchor_count=sizeof(trust_anchors)/sizeof(trust_anchors[0]);
+            htls_set_error(context,HTLS_ERROR_UNKNOWN_CA);
+            return false;
         }
         for(size_t i=0; i<trust_anchor_count; i++)
         {
