@@ -54,7 +54,8 @@ typedef struct htls_heap
 
 /** \brief 初始化堆
  *
- * region必须按HTLS_HEAP_ALIGNMENT对齐，capacity至少容纳一个块头+一个对齐单元。
+ * region无需预对齐：初始化时向前对齐并扣减容量；容量至少容纳一个块头+一个对齐单元。
+ * 失败时heap被清零，initialized为false。
  */
 bool htls_heap_init(htls_heap_t *heap,void *region,size_t capacity);
 

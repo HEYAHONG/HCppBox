@@ -27,6 +27,12 @@ void htls_dtls_config_init(htls_dtls_config_t *config,htls_role_t role,htls_tls_
     htls_net_set_stream(&config->tls.net,false);
 }
 
+void htls_dtls_config_set_nonblocking(htls_dtls_config_t *config,bool nonblocking)
+{
+    if(config==NULL) return;
+    config->tls.flags.nonblocking=nonblocking;
+}
+
 void htls_dtls_config_set_version(htls_dtls_config_t *config,uint16_t dtls_version)
 {
     if(config==NULL)

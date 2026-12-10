@@ -163,8 +163,20 @@ void htls_dtls_context_deinit(htls_dtls_context_t *context);
 /** \brief 释放DTLS上下文 */
 void htls_dtls_context_free(htls_dtls_context_t *context);
 
+/** \brief 设置非阻塞I/O语义 */
+void htls_dtls_set_nonblocking(htls_dtls_context_t *context,bool nonblocking);
+
+/** \brief 查询非阻塞I/O语义 */
+bool htls_dtls_is_nonblocking(const htls_dtls_context_t *context);
+
 /** \brief DTLS连接/继续握手 */
 htls_result_t htls_dtls_connect(htls_dtls_context_t *context);
+
+/** \brief 显式驱动重传定时器
+ *
+ * 返回HTLS_WANT_WRITE表示需要可写后继续调用；connect/read内原有检查不变。
+ */
+htls_result_t htls_dtls_check_timers(htls_dtls_context_t *context);
 
 /** \brief DTLS读取 */
 htls_result_t htls_dtls_read(htls_dtls_context_t *context,uint8_t *buffer,size_t length,size_t *read_length);

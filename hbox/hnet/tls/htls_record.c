@@ -1850,13 +1850,7 @@ static bool htls_record_append(htls_context_t *context,uint8_t type,const uint8_
 
 static uint64_t htls_dtls_now_ms(void)
 {
-    hgettimeofday_timeval_t now;
-    memset(&now,0,sizeof(now));
-    if(hgettimeofday(&now,NULL)!=0)
-    {
-        return 0;
-    }
-    return (uint64_t)now.tv_sec*1000ULL+(uint64_t)(now.tv_usec/1000);
+    return htls_internal_monotonic_now_ms();
 }
 
 static void htls_dtls_flight_reset(htls_context_t *context)
@@ -2014,6 +2008,11 @@ static bool htls_dtls_replay_flight(htls_context_t *context)
             /* KeyUpdate重传后ACK匹配新的记录序号。 */
             state->dtls13_key_update_epoch=state->dtls13_last_write_epoch;
             state->dtls13_key_update_sequence=state->dtls13_last_write_sequence;
+            if(state->dtls13_key_update_sequence_count<(sizeof(state->dtls13_key_update_sequences)/sizeof(state->dtls13_key_update_sequences[0])))
+            {
+                state->dtls13_key_update_sequences[state->dtls13_key_update_sequence_count]=state->dtls13_last_write_sequence;
+                state->dtls13_key_update_sequence_count++;
+            }
         }
         position+=HTLS_DTLS_FLIGHT_RECORD_HEADER+length;
         replayed++;
@@ -2076,6 +2075,11 @@ static htls_result_t htls_dtls_retransmit_flight(htls_context_t *context)
     }
     state->flight_sent_time=now;
     return HTLS_OK;
+}
+
+htls_result_t htls_internal_dtls_check_timers(htls_context_t *context)
+{
+    return htls_dtls_retransmit_flight(context);
 }
 
 static void htls_dtls_retransmit_flight_now(htls_context_t *context)
@@ -2393,19 +2397,19 @@ static htls_result_t htls_send_post_handshake(htls_context_t *context,uint8_t ty
     return htls_send_handshake_internal(context,type,body,body_length,false);
 }
 
-static bool htls_send_compat_change_cipher_spec(htls_context_t *context)
+static htls_result_t htls_send_compat_change_cipher_spec(htls_context_t *context)
 {
     if(context->flags.dtls13 || context->flags.quic)
     {
         /* DTLS1.3/QUIC不使用ChangeCipherSpec兼容模式。 */
-        return true;
+        return HTLS_OK;
     }
     uint8_t value=1;
     if(!htls_record_append(context,HTLS_CONTENT_CHANGE_CIPHER_SPEC,&value,1))
     {
-        return false;
+        return HTLS_ERROR;
     }
-    return htls_flush(context)==HTLS_OK;
+    return htls_flush(context);
 }
 
 static htls_result_t htls_send_change_cipher_spec(htls_context_t *context)
@@ -2903,14 +2907,31 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                     else if((handshake_type==HTLS_HANDSHAKE_KEY_UPDATE) && (handshake_length==1))
                     {
                         uint8_t request_update=data[offset+4];
-                        if(!htls_tls13_update_traffic_secret(context,false))
-                        {
-                            return -1;
-                        }
+                        bool update_secret=true;
                         if(context->flags.dtls13 && (context->dtls_state!=NULL))
                         {
-                            context->dtls_state->dtls13_read_epoch=(uint16_t)(context->dtls_state->dtls13_read_epoch+1);
-                            context->read_sequence=0;
+                            htls_dtls_state_t *state=context->dtls_state;
+                            if(state->flags.dtls13_key_update_received
+                                    && (state->dtls13_key_update_read_epoch==record_epoch))
+                            {
+                                /* 同epoch重传的KeyUpdate：仅回ACK，不重复更新密钥。 */
+                                update_secret=false;
+                            }
+                        }
+                        if(update_secret)
+                        {
+                            if(!htls_tls13_update_traffic_secret(context,false))
+                            {
+                                return -1;
+                            }
+                            if(context->flags.dtls13 && (context->dtls_state!=NULL))
+                            {
+                                htls_dtls_state_t *state=context->dtls_state;
+                                state->dtls13_read_epoch=(uint16_t)(state->dtls13_read_epoch+1);
+                                context->read_sequence=0;
+                                state->flags.dtls13_key_update_received=true;
+                                state->dtls13_key_update_read_epoch=record_epoch;
+                            }
                         }
                         if((request_update==1) && !context->flags.dtls13)
                         {
@@ -3261,9 +3282,19 @@ static void htls_dtls13_process_ack(htls_context_t *context,const uint8_t *body,
             }
         }
         (void)matched;
-        if(state->flags.dtls13_key_update_pending
-                && (state->dtls13_key_update_epoch==epoch)
-                && (state->dtls13_key_update_sequence==sequence))
+        bool key_update_acked=false;
+        if(state->flags.dtls13_key_update_pending && (state->dtls13_key_update_epoch==epoch))
+        {
+            for(size_t j=0; j<state->dtls13_key_update_sequence_count; j++)
+            {
+                if(state->dtls13_key_update_sequences[j]==sequence)
+                {
+                    key_update_acked=true;
+                    break;
+                }
+            }
+        }
+        if(key_update_acked)
         {
             state->flags.dtls13_key_update_pending=false;
             if(htls_tls13_update_traffic_secret(context,true))
@@ -3274,6 +3305,7 @@ static void htls_dtls13_process_ack(htls_context_t *context,const uint8_t *body,
             }
             state->dtls13_key_update_epoch=0;
             state->dtls13_key_update_sequence=0;
+            state->dtls13_key_update_sequence_count=0;
         }
     }
     for(size_t j=0; j<state->dtls13_flight_record_count; j++)

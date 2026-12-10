@@ -61,18 +61,29 @@ static void htls_heap_set_first_block(htls_heap_t *heap)
 
 bool htls_heap_init(htls_heap_t *heap,void *region,size_t capacity)
 {
-    if((heap==NULL) || (region==NULL)
-            || (((uintptr_t)region)%HTLS_HEAP_ALIGNMENT)!=0)
+    if(heap==NULL)
     {
         return false;
     }
+    memset(heap,0,sizeof(*heap));
+    if(region==NULL)
+    {
+        return false;
+    }
+    uintptr_t address=(uintptr_t)region;
+    size_t adjust=(size_t)((HTLS_HEAP_ALIGNMENT-(address%HTLS_HEAP_ALIGNMENT))%HTLS_HEAP_ALIGNMENT);
+    if(capacity<adjust)
+    {
+        return false;
+    }
+    region=(uint8_t *)region+adjust;
+    capacity-=adjust;
     if(capacity<(sizeof(htls_heap_block_t)+HTLS_HEAP_ALIGNMENT))
     {
         return false;
     }
     capacity=htls_heap_align_down(capacity);
     memset(region,0,capacity);
-    memset(heap,0,sizeof(*heap));
     heap->region=(uint8_t *)region;
     heap->capacity=capacity;
     heap->initialized=true;

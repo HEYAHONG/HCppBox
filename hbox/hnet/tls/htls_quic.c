@@ -260,13 +260,7 @@ struct htls_quic_context
 
 static uint64_t htls_quic_real_now_ms(void)
 {
-    hgettimeofday_timeval_t now;
-    memset(&now,0,sizeof(now));
-    if(hgettimeofday(&now,NULL)!=0)
-    {
-        return 0;
-    }
-    return (uint64_t)now.tv_sec*1000ULL+(uint64_t)(now.tv_usec/1000);
+    return htls_internal_monotonic_now_ms();
 }
 
 #if HTLS_ENABLE_INTERNAL_TEST_API

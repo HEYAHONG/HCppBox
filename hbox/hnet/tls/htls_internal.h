@@ -148,6 +148,10 @@ void htls_internal_test_quic_force_random_failure(bool fail);
 #endif
 #endif // HTLS_ENABLE_INTERNAL_TEST_API
 
+uint64_t htls_internal_monotonic_now_us(void);
+uint64_t htls_internal_monotonic_now_ms(void);
+htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
+
 #define HTLS_MAX_KEY            32
 #ifndef HTLS_MAX_CERTIFICATE_CHAIN
 #define HTLS_MAX_CERTIFICATE_CHAIN 32
@@ -988,6 +992,7 @@ typedef struct
         unsigned cookie_verified:1;     /**< 服务端已校验客户端cookie */
         unsigned reassembly_active:1;   /**< 正在重组握手消息 */
         unsigned dtls13_key_update_pending:1; /**< 已发送KeyUpdate，等待ACK */
+        unsigned dtls13_key_update_received:1; /**< 已处理当前epoch的KeyUpdate */
         unsigned dtls13_peer_cid_offered:1;   /**< 对端已提供connection_id扩展 */
         unsigned dtls13_last_write_handshake:1; /**< 最后一个记录为握手记录 */
         unsigned flight_replaying:1;     /**< 正在重放flight，抑制再次捕获 */
@@ -1015,6 +1020,7 @@ typedef struct
     htls_dtls_interval_t reassembly_intervals[HTLS_DTLS_REASSEMBLY_INTERVALS];
     uint16_t dtls13_read_epoch;
     uint16_t dtls13_write_epoch;
+    uint16_t dtls13_key_update_read_epoch; /**< 已处理KeyUpdate所在记录epoch */
     uint8_t dtls13_local_cid[HTLS_DTLS13_CID_MAX];
     size_t dtls13_local_cid_length;
     uint8_t dtls13_old_local_cid[HTLS_DTLS13_CID_MAX];
@@ -1031,6 +1037,8 @@ typedef struct
     size_t dtls13_flight_record_count;
     uint64_t dtls13_key_update_epoch;
     uint64_t dtls13_key_update_sequence;
+    uint64_t dtls13_key_update_sequences[4]; /**< 同一KeyUpdate各次重传的记录序号 */
+    size_t dtls13_key_update_sequence_count;
     uint64_t dtls13_last_write_epoch;
     uint64_t dtls13_last_write_sequence;
 }   htls_dtls_state_t;
@@ -1049,6 +1057,7 @@ struct htls_context
         unsigned read_encrypted:1;
         unsigned write_encrypted:1;
         unsigned closed:1;
+        unsigned nonblocking:1;
         unsigned use_extended_master_secret:1;
         unsigned peer_encrypt_then_mac:1;
         unsigned encrypt_then_mac:1;

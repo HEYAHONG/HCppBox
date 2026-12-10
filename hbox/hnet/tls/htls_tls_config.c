@@ -458,6 +458,17 @@ void htls_tls_config_set_hybrid_kem(htls_tls_config_t *config,bool enable)
     config->flags.hybrid_kem=enable;
 }
 
+void htls_tls_config_set_nonblocking(htls_tls_config_t *config,bool nonblocking)
+{
+    if(config==NULL) return;
+    config->flags.nonblocking=nonblocking;
+}
+
+bool htls_tls_config_get_nonblocking(const htls_tls_config_t *config)
+{
+    return (config!=NULL)&&config->flags.nonblocking;
+}
+
 void htls_tls_config_set_session_ticket(htls_tls_config_t *config,bool request_session_ticket,const uint8_t *session_ticket_key,size_t session_ticket_key_length)
 {
     if(config==NULL) return;

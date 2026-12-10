@@ -205,6 +205,28 @@ static int64_t htls_time_now(void)
     return 0;
 }
 
+uint64_t htls_internal_monotonic_now_us(void)
+{
+    htimespec_t now;
+    memset(&now,0,sizeof(now));
+    if(hclock_gettime(HCLOCK_MONOTONIC,&now)==0)
+    {
+        return (uint64_t)now.tv_sec*1000000ULL+(uint64_t)(now.tv_nsec/1000);
+    }
+    hgettimeofday_timeval_t fallback;
+    memset(&fallback,0,sizeof(fallback));
+    if(hgettimeofday(&fallback,NULL)!=0)
+    {
+        return 0;
+    }
+    return (uint64_t)fallback.tv_sec*1000000ULL+(uint64_t)fallback.tv_usec;
+}
+
+uint64_t htls_internal_monotonic_now_ms(void)
+{
+    return htls_internal_monotonic_now_us()/1000ULL;
+}
+
 static bool htls_random_init(htls_context_t *context)
 {
     uint8_t seed[32+12];

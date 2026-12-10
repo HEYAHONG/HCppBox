@@ -76,6 +76,9 @@ void htls_dtls_config_set_anti_replay_window(htls_dtls_config_t *config,uint16_t
 /** \brief 设置重传参数 */
 void htls_dtls_config_set_retransmit(htls_dtls_config_t *config,uint32_t timeout_ms,uint32_t max_retransmit);
 
+/** \brief 设置非阻塞I/O语义 */
+void htls_dtls_config_set_nonblocking(htls_dtls_config_t *config,bool nonblocking);
+
 /** \brief 设置cookie密钥 */
 void htls_dtls_config_set_cookie_secret(htls_dtls_config_t *config,const uint8_t *secret,size_t length);
 

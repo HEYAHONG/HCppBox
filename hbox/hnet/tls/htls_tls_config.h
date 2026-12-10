@@ -114,6 +114,7 @@ typedef struct
         unsigned early_data_replay_cache:1;     /**< 启用内置0-RTT重放缓存（服务端） */
         unsigned ech_enabled:1;                 /**< 启用ECH（客户端offer/服务端配置） */
         unsigned ech_fallback:1;                /**< 客户端ECH被拒时接受outer握手（默认abort） */
+        unsigned nonblocking:1;                 /**< 非阻塞I/O：回调返回0时立即返回WANT_* */
     } flags;
 
     union
@@ -458,6 +459,15 @@ void htls_tls_config_set_keylog(htls_tls_config_t *config,htls_keylog_callback_t
  * 对端不支持时仍可回退到X25519/P-256。
  */
 void htls_tls_config_set_hybrid_kem(htls_tls_config_t *config,bool enable);
+
+/** \brief 设置非阻塞I/O语义
+ *
+ * 启用后网络回调返回0时立即返回HTLS_WANT_READ/HTLS_WANT_WRITE。
+ */
+void htls_tls_config_set_nonblocking(htls_tls_config_t *config,bool nonblocking);
+
+/** \brief 查询非阻塞I/O语义 */
+bool htls_tls_config_get_nonblocking(const htls_tls_config_t *config);
 
 /** \brief 设置消息/记录回调
  */

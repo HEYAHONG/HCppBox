@@ -924,6 +924,7 @@ htls_context_t *htls_context_init(void *buffer,size_t buffer_size,const htls_tls
 
     context->htls_tls_config=effective_config;
     context->htls_tls_net=effective_config.net;
+    context->flags.nonblocking=effective_config.flags.nonblocking;
     if(context->htls_tls_config.flags.require_client_certificate)
     {
         context->htls_tls_config.flags.request_client_certificate=true;
@@ -1263,6 +1264,18 @@ htls_result_t htls_renegotiate(htls_context_t *context)
     return HTLS_OK;
 }
 
+void htls_set_nonblocking(htls_context_t *context,bool nonblocking)
+{
+    if(context==NULL) return;
+    context->flags.nonblocking=nonblocking;
+    context->htls_tls_config.flags.nonblocking=nonblocking;
+}
+
+bool htls_is_nonblocking(const htls_context_t *context)
+{
+    return (context!=NULL)&&context->flags.nonblocking;
+}
+
 htls_result_t htls_connect(htls_context_t *context)
 {
     if(context==NULL)
@@ -1575,6 +1588,8 @@ htls_result_t htls_key_update(htls_context_t *context,bool request_update)
         context->dtls_state->flags.dtls13_key_update_pending=true;
         context->dtls_state->dtls13_key_update_epoch=context->dtls_state->dtls13_last_write_epoch;
         context->dtls_state->dtls13_key_update_sequence=context->dtls_state->dtls13_last_write_sequence;
+        context->dtls_state->dtls13_key_update_sequence_count=1;
+        context->dtls_state->dtls13_key_update_sequences[0]=context->dtls_state->dtls13_last_write_sequence;
         return result;
     }
     htls_result_t result=htls_send_post_handshake(context,HTLS_HANDSHAKE_KEY_UPDATE,&body,1);

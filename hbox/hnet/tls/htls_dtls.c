@@ -586,6 +586,20 @@ void htls_dtls_context_free(htls_dtls_context_t *context)
     }
 }
 
+void htls_dtls_set_nonblocking(htls_dtls_context_t *context,bool nonblocking)
+{
+    if((context==NULL) || (context->htls_dtls_tls==NULL))
+    {
+        return;
+    }
+    htls_set_nonblocking(context->htls_dtls_tls,nonblocking);
+}
+
+bool htls_dtls_is_nonblocking(const htls_dtls_context_t *context)
+{
+    return (context!=NULL)&&htls_is_nonblocking(context->htls_dtls_tls);
+}
+
 htls_result_t htls_dtls_connect(htls_dtls_context_t *context)
 {
     if((context==NULL) || (context->htls_dtls_tls==NULL))
@@ -593,6 +607,15 @@ htls_result_t htls_dtls_connect(htls_dtls_context_t *context)
         return HTLS_ERROR;
     }
     return htls_connect(context->htls_dtls_tls);
+}
+
+htls_result_t htls_dtls_check_timers(htls_dtls_context_t *context)
+{
+    if((context==NULL) || (context->htls_dtls_tls==NULL))
+    {
+        return HTLS_ERROR;
+    }
+    return htls_internal_dtls_check_timers(context->htls_dtls_tls);
 }
 
 htls_result_t htls_dtls_read(htls_dtls_context_t *context,uint8_t *buffer,size_t length,size_t *read_length)

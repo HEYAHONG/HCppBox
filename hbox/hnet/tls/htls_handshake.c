@@ -7481,9 +7481,15 @@ static htls_result_t htls_client_step(htls_context_t *context)
             return HTLS_ERROR;
         }
         htls_handshake_drop(context,total_length);
+        htls_result_t ccs_result=HTLS_OK;
         if(tls13)
         {
-            if(!htls_send_compat_change_cipher_spec(context))
+            ccs_result=htls_send_compat_change_cipher_spec(context);
+            if(ccs_result==HTLS_ERROR)
+            {
+                return HTLS_ERROR;
+            }
+            if((ccs_result==HTLS_WANT_WRITE) && !context->flags.nonblocking)
             {
                 return HTLS_ERROR;
             }
@@ -7518,6 +7524,10 @@ static htls_result_t htls_client_step(htls_context_t *context)
             {
                 context->htls_tls_state=HTLS_STATE_CLIENT_CERTIFICATE;
             }
+        }
+        if((ccs_result==HTLS_WANT_WRITE) && context->flags.nonblocking)
+        {
+            return HTLS_WANT_WRITE;
         }
         return HTLS_OK;
     }
@@ -12558,7 +12568,12 @@ static htls_result_t htls_tls13_server_step(htls_context_t *context)
         {
             return HTLS_ERROR;
         }
-        if(!htls_send_compat_change_cipher_spec(context))
+        htls_result_t ccs_result=htls_send_compat_change_cipher_spec(context);
+        if(ccs_result==HTLS_ERROR)
+        {
+            return HTLS_ERROR;
+        }
+        if((ccs_result==HTLS_WANT_WRITE) && !context->flags.nonblocking)
         {
             return HTLS_ERROR;
         }
@@ -12567,6 +12582,10 @@ static htls_result_t htls_tls13_server_step(htls_context_t *context)
             return HTLS_ERROR;
         }
         context->htls_tls_state=HTLS_STATE_SERVER_TLS13_SEND_ENCRYPTED_EXTENSIONS;
+        if((ccs_result==HTLS_WANT_WRITE) && context->flags.nonblocking)
+        {
+            result=HTLS_WANT_WRITE;
+        }
         return result;
     }
     case HTLS_STATE_SERVER_TLS13_SEND_ENCRYPTED_EXTENSIONS:

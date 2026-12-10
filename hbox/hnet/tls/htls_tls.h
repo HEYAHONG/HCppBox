@@ -102,6 +102,15 @@ size_t htls_get_error_history(const htls_context_t *context,htls_error_t *errors
  */
 void htls_clear_error_history(htls_context_t *context);
 
+/** \brief 设置非阻塞I/O语义
+ *
+ * 启用后网络回调返回0时立即返回HTLS_WANT_READ/HTLS_WANT_WRITE。
+ */
+void htls_set_nonblocking(htls_context_t *context,bool nonblocking);
+
+/** \brief 查询非阻塞I/O语义 */
+bool htls_is_nonblocking(const htls_context_t *context);
+
 /** \brief 执行TLS握手
  */
 htls_result_t htls_connect(htls_context_t *context);
