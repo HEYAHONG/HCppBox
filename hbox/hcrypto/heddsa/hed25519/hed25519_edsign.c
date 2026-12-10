@@ -18,6 +18,25 @@ static const hed25519_fprime_t hed25519_ed25519_order=
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10
 };
 
+/*
+ * 校验S为规范标量：S < L（L为群阶，按小端字节序存储）。
+ */
+static bool hed25519_edsign_scalar_is_canonical(const uint8_t *s)
+{
+    for(size_t i=32; i>0; i--)
+    {
+        if(s[i-1]<hed25519_ed25519_order[i-1])
+        {
+            return true;
+        }
+        if(s[i-1]>hed25519_ed25519_order[i-1])
+        {
+            return false;
+        }
+    }
+    return false;
+}
+
 static void hed25519_expand_key(hed25519_sha512_config_t  *cfg,uint8_t *expanded, const uint8_t *secret)
 {
     hed25519_sha512_context_t s;
@@ -248,6 +267,17 @@ bool hed25519_edsign_verify(hed25519_edsign_verify_state_t *st, const hed25519_e
     uint8_t rhs[HED25519_FPRIME_SIZE];
     uint8_t z[HED25519_FPRIME_SIZE];
     uint8_t ok = 1;
+
+    if((st==NULL) || (sig==NULL) || (pub==NULL))
+    {
+        return false;
+    }
+
+    /* 非规范S(>=L)必须拒绝，避免不同签名对应同一验签结果。 */
+    if(!hed25519_edsign_scalar_is_canonical(sig + 32))
+    {
+        return false;
+    }
 
     /* Compute z = H(R, A, M) */
     hed25519_save_hash(st->cfg,&st->sha, z);

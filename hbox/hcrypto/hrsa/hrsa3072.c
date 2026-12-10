@@ -262,6 +262,10 @@ bool hrsa3072_decipher(hrsa3072_context_t *ctx,hrsa3072_data_block_t data_block,
     memcpy(&ctx->state.state[6],&key->e,sizeof(key->e));
     huint6144_load_uint32(&ctx->state.state[7],0);
     memcpy(&ctx->state.state[7],&key->n,sizeof(key->n));
+    if(huint6144_compare(&ctx->state.state[5],&ctx->state.state[7])>=0)
+    {
+        return false;
+    }
     huint6144_power_mod_with_external_state(&ctx->state,&ctx->state.state[4],&ctx->state.state[5],&ctx->state.state[6],&ctx->state.state[7]);
     huint6144_store_be(&ctx->state.state[4],data_block,sizeof(hrsa3072_data_block_t));
 

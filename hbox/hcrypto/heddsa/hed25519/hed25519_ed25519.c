@@ -8,6 +8,34 @@
  **************************************************************/
 #include "hed25519_ed25519.h"
 
+/*
+ * y坐标的编码必须小于p，否则为非规范编码。
+ * p = 2^255 - 19，按小端字节序存储。
+ */
+static const uint8_t hed25519_ed25519_p[HED25519_F25519_SIZE]=
+{
+    0xed, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f
+};
+
+static uint8_t hed25519_ed25519_bytes_less_than(const uint8_t *left,const uint8_t *right)
+{
+    for(size_t i=HED25519_F25519_SIZE; i>0; i--)
+    {
+        if(left[i-1]<right[i-1])
+        {
+            return 1;
+        }
+        if(left[i-1]>right[i-1])
+        {
+            return 0;
+        }
+    }
+    return 0;
+}
+
 /* Base point is (numbers wrapped):
  *
  *     x = 151122213495354007725011514095885315114
@@ -118,6 +146,12 @@ uint8_t hed25519_ed25519_try_unpack(hed25519_f25519_t x, hed25519_f25519_t y, co
     /* Unpack y */
     hed25519_f25519_copy(y, comp);
     y[31] &= 127;
+
+    /* 非规范编码：y >= p */
+    if(!hed25519_ed25519_bytes_less_than(y, hed25519_ed25519_p))
+    {
+        return 0;
+    }
 
     /* Compute c = y^2 */
     hed25519_f25519_mul__distinct(c, y, y);

@@ -315,6 +315,88 @@ static bool hrsa_test_keygen(void)
     return same && padding_ok;
 }
 
+static bool hrsa_test_hex(const char *hex,uint8_t *value,size_t value_length)
+{
+    if(strlen(hex)!=value_length*2)
+    {
+        return false;
+    }
+    for(size_t i=0; i<value_length; i++)
+    {
+        unsigned int byte=0;
+        if(sscanf(&hex[i*2],"%02x",&byte)!=1)
+        {
+            return false;
+        }
+        value[i]=(uint8_t)byte;
+    }
+    return true;
+}
+
+static bool hrsa_test_signature_bounds(void)
+{
+    /*
+     * 固定RSA-1024密钥（由OpenSSL生成），用于确定性验签边界测试。
+     */
+    static const char *n_hex="a2a3fdb4aaa7756aa640d856abb0e8025779b259359a14193f30063aa81dd04f27b530b7f070bc53fb05e237a969e3747a4757985e4ead563f2bd74ac62aefdc0e0dbfc6f43628e202cbc48640c76e1d67de3487a9fe4f0ccd935e0070bb73363628d85dfd2c84be6ee99666d2e24b93ec220242cb9de69fc2d535e5123f1f29";
+    static const char *d_hex="3b2f643edfaf4aca41afed4a34f68ea7737fc4c833fa5b0008ff87f4c682faf0232a0b8d9440e237c96c8db2e5c2b3d40a3f75ffeba9c3e853dab760ed96686c5e2ee7ce2cea76daaf6211df9ca934c02e41232b9bb60e769e97cb86584184606bdb6b57068ebdd802e3ef320cd88663fdd79944d7b220128e3845c5df80edf5";
+    uint8_t n_bytes[128];
+    uint8_t d_bytes[128];
+    uint8_t e_bytes[3]={0x01,0x00,0x01};
+    bool data_ok=hrsa_test_hex(n_hex,n_bytes,sizeof(n_bytes))
+                 && hrsa_test_hex(d_hex,d_bytes,sizeof(d_bytes));
+    bool ok=data_ok;
+    if(!data_ok)
+    {
+        printf("hcrypto rsa signature bounds: data parse failed\r\n");
+        return false;
+    }
+    hrsa1024_public_key_t public_key;
+    hrsa1024_private_key_t private_key;
+    memset(&public_key,0,sizeof(public_key));
+    memset(&private_key,0,sizeof(private_key));
+    hrsa1024_public_key_load_n(&public_key,n_bytes,sizeof(n_bytes));
+    hrsa1024_public_key_load_e(&public_key,e_bytes,sizeof(e_bytes));
+    hrsa1024_private_key_load_n(&private_key,n_bytes,sizeof(n_bytes));
+    hrsa1024_private_key_load_d(&private_key,d_bytes,sizeof(d_bytes));
+    ok=ok && hrsa1024_public_key_is_ok(&public_key) && hrsa1024_private_key_is_ok(&private_key);
+
+    uint8_t message[32];
+    for(size_t i=0; i<sizeof(message); i++)
+    {
+        message[i]=(uint8_t)(i*13+5);
+    }
+    hrsa1024_data_block_t data_block= {0};
+    hrsa1024_cipher_message_t signature= {0};
+    hrsa1024_data_block_t recovered= {0};
+    hrsa1024_context_t ctx;
+    bool sign_ok=hpkcs1_padding(data_block,sizeof(data_block),message,sizeof(message),HPKCS1_BT_TYPE_1)
+                 && hrsa1024_encipher(&ctx,signature,data_block,&private_key);
+    bool verify_ok=sign_ok && hrsa1024_decipher(&ctx,recovered,signature,&public_key)
+                   && (memcmp(recovered,data_block,sizeof(data_block))==0);
+    ok=ok && verify_ok;
+
+    hrsa1024_cipher_message_t out_of_range= {0};
+    memcpy(out_of_range,n_bytes,sizeof(out_of_range));
+    bool reject_equal=!hrsa1024_decipher(&ctx,recovered,out_of_range,&public_key);
+    uint8_t n_plus_one[128];
+    memcpy(n_plus_one,n_bytes,sizeof(n_plus_one));
+    for(size_t i=sizeof(n_plus_one); i>0; i--)
+    {
+        n_plus_one[i-1]++;
+        if(n_plus_one[i-1]!=0)
+        {
+            break;
+        }
+    }
+    memcpy(out_of_range,n_plus_one,sizeof(out_of_range));
+    bool reject_greater=!hrsa1024_decipher(&ctx,recovered,out_of_range,&public_key);
+    ok=ok && reject_equal && reject_greater;
+    printf("hcrypto rsa signature bounds: valid=%s s=n=%s s=n+1=%s\r\n",
+           verify_ok?"ok":"failed",reject_equal?"ok":"failed",reject_greater?"ok":"failed");
+    return ok;
+}
+
 int hrsa_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -323,6 +405,7 @@ int hrsa_test(int argc,const char *argv[])
     ok=(ok && hrsa_test_pkcs1_padding());
     ok=(ok && hrsa_test_crt());
     ok=(ok && hrsa_test_keygen());
+    ok=(ok && hrsa_test_signature_bounds());
     return ok?0:1;
 }
 

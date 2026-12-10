@@ -262,6 +262,10 @@ bool hrsa2048_decipher(hrsa2048_context_t *ctx,hrsa2048_data_block_t data_block,
     memcpy(&ctx->state.state[6],&key->e,sizeof(key->e));
     huint4096_load_uint32(&ctx->state.state[7],0);
     memcpy(&ctx->state.state[7],&key->n,sizeof(key->n));
+    if(huint4096_compare(&ctx->state.state[5],&ctx->state.state[7])>=0)
+    {
+        return false;
+    }
     huint4096_power_mod_with_external_state(&ctx->state,&ctx->state.state[4],&ctx->state.state[5],&ctx->state.state[6],&ctx->state.state[7]);
     huint4096_store_be(&ctx->state.state[4],data_block,sizeof(hrsa2048_data_block_t));
 

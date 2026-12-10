@@ -557,22 +557,42 @@ static void hecdsa384_mod_sqrt(const hecdsa384_curve_t *curve,uint64_t * a)
     hecdsa384_vli_set(a, result);
 }
 
-static void hecdsa384_ecc_point_decompress(const hecdsa384_curve_t *curve,struct hecdsa384_point_t * point, const uint8_t * compressed)
+static int hecdsa384_ecc_point_decompress(const hecdsa384_curve_t *curve,struct hecdsa384_point_t * point, const uint8_t * compressed)
 {
+    uint64_t rhs[HECDSA384_NUM_DIGITS];
+    uint64_t check[HECDSA384_NUM_DIGITS];
 
     if(curve==NULL)
     {
         curve=&hecdsa384_curve_secp384r1;
     }
-
+    if((point==NULL) || (compressed==NULL))
+    {
+        return 0;
+    }
+    if((compressed[0]!=0x02) && (compressed[0]!=0x03))
+    {
+        return 0;
+    }
     hecdsa384_ecc_bytes2native(point->x, compressed + 1);
+    if(hecdsa384_vli_cmp(curve->p, point->x) != 1)
+    {
+        return 0;
+    }
     hecdsa384_vli_modSquare_fast(curve,point->y, point->x);
     hecdsa384_vli_modsub(point->y, point->y, curve->a_inv, curve->p);
     hecdsa384_vli_modMult_fast(curve,point->y, point->y, point->x);
     hecdsa384_vli_modadd(point->y, point->y, curve->b, curve->p);
+    memcpy(rhs,point->y,sizeof(rhs));
     hecdsa384_mod_sqrt(curve,point->y);
+    hecdsa384_vli_modSquare_fast(curve,check,point->y);
+    if(hecdsa384_vli_cmp(check,rhs) != 0)
+    {
+        return 0;
+    }
     if((point->y[0] & 0x01) != (compressed[0] & 0x01))
         hecdsa384_vli_sub(point->y, curve->p, point->y);
+    return 1;
 }
 
 static void hecdsa384_vli_modmult(uint64_t * result, const uint64_t * left, const uint64_t * right,const uint64_t * mod)
@@ -636,7 +656,10 @@ int hecdsa384_ecdh256_keygen(const hecdsa384_curve_t *curve,const hecdsa384_publ
 
     if(!hecdsa384_get_random_number(lrandom))
         return 0;
-    hecdsa384_ecc_point_decompress(curve,&lpublic, public_key);
+    if(!hecdsa384_ecc_point_decompress(curve,&lpublic, public_key))
+    {
+        return 0;
+    }
     hecdsa384_ecc_bytes2native(lprivate, private_key);
     hecdsa384_eccpoint_mult(curve,&product, &lpublic, lprivate, lrandom);
     hecdsa384_ecc_native2bytes(shared_key, product.x);
@@ -697,13 +720,20 @@ int hecdsa384_keygen(const hecdsa384_curve_t *curve,hecdsa384_public_key_t publi
 int hecdsa384_public_key_decompress(const hecdsa384_curve_t *curve,const hecdsa384_public_key_t public_key,hecdsa384_public_decompress_key_t public_key_decompress)
 {
     struct hecdsa384_point_t lpublic;
+    if(public_key_decompress==NULL)
+    {
+        return 0;
+    }
     if(curve==NULL)
     {
         curve=&hecdsa384_curve_secp384r1;
     }
-    hecdsa384_ecc_point_decompress(curve,&lpublic, public_key);
+    if(!hecdsa384_ecc_point_decompress(curve,&lpublic, public_key))
+    {
+        return 0;
+    }
     hecdsa384_ecc_native2bytes(public_key_decompress, lpublic.x);
-    hecdsa384_ecc_native2bytes(public_key_decompress+sizeof(lpublic.x), lpublic.y);
+    hecdsa384_ecc_native2bytes(public_key_decompress+HECDSA384_BYTES, lpublic.y);
 
     return 1;
 }
@@ -772,7 +802,10 @@ int hecdsa384_verify(const hecdsa384_curve_t *curve,const hecdsa384_public_key_t
 
 
 
-    hecdsa384_ecc_point_decompress(curve,&lpublic, public_key);
+    if(!hecdsa384_ecc_point_decompress(curve,&lpublic, public_key))
+    {
+        return 0;
+    }
     hecdsa384_ecc_bytes2native(r, signature);
     hecdsa384_ecc_bytes2native(s, signature + HECDSA384_BYTES);
     if(hecdsa384_vli_iszero(r) || hecdsa384_vli_iszero(s))

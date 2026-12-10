@@ -34,6 +34,69 @@ static bool hecdsa_test_hex(const char *hex,uint8_t *value,size_t value_length)
     return true;
 }
 
+#define HECDSA_TEST_POINT(name,bytes,non_residue) \
+do \
+{ \
+    hecdsa##name##_public_key_t pub; \
+    hecdsa##name##_private_key_t priv; \
+    hecdsa##name##_public_decompress_key_t decomp; \
+    hecdsa##name##_shared_key_t shared; \
+    uint8_t bad[HECDSA##name##_PUBLIC_KEY_SIZE]; \
+    memset(pub,0,sizeof(pub)); \
+    memset(priv,0,sizeof(priv)); \
+    memset(decomp,0,sizeof(decomp)); \
+    priv[bytes-1]=1; \
+    bool gen_ok=hecdsa##name##_public_key_from_private(NULL,pub,priv); \
+    bool decompress_ok=gen_ok && hecdsa##name##_public_key_decompress(NULL,pub,decomp); \
+    memcpy(bad,pub,sizeof(bad)); \
+    bad[0]=0x04; \
+    bool prefix_ok=(hecdsa##name##_public_key_decompress(NULL,bad,decomp)==0); \
+    memset(bad,0,sizeof(bad)); \
+    bad[0]=0x02; \
+    bad[bytes]=non_residue; \
+    bool residue_ok=(hecdsa##name##_public_key_decompress(NULL,bad,decomp)==0); \
+    bool ecdh_ok=(hecdsa##name##_ecdh256_keygen(NULL,bad,priv,shared)==0); \
+    bool curve_ok=gen_ok && decompress_ok && prefix_ok && residue_ok && ecdh_ok; \
+    printf("hcrypto ecdsa" #name " point validation: %s\r\n",curve_ok?"ok":"failed"); \
+    ok=(ok && curve_ok); \
+} while(0)
+
+static bool hecdsa_test_point_validation(void)
+{
+    bool ok=true;
+    HECDSA_TEST_POINT(224,28,1);
+    HECDSA_TEST_POINT(256,32,1);
+    HECDSA_TEST_POINT(384,48,1);
+    HECDSA_TEST_POINT(512,64,2);
+    HECDSA_TEST_POINT(521,66,3);
+
+    {
+        uint8_t p256[32];
+        hecdsa256_public_key_t bad_pub;
+        hecdsa256_public_decompress_key_t decomp;
+        bool data_ok=hecdsa_test_hex("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff",p256,sizeof(p256));
+        memset(bad_pub,0,sizeof(bad_pub));
+        bad_pub[0]=0x02;
+        memcpy(bad_pub+1,p256,sizeof(p256));
+        bool x_equal_p=data_ok && (hecdsa256_public_key_decompress(NULL,bad_pub,decomp)==0);
+        printf("hcrypto ecdsa256 x=p: %s\r\n",x_equal_p?"ok":"failed");
+        ok=(ok && x_equal_p);
+    }
+    {
+        hecdsa256_public_key_t public_key;
+        hecdsa256_hash_t hash;
+        hecdsa256_signature_t signature;
+        bool data_ok=hecdsa_test_hex("032C150F429CE70F216C252CF5E062CE1F639CD5D165C7F89424072C27197D78B3",public_key,sizeof(public_key))
+                     && hecdsa_test_hex("A591A6D40BF420404A011733CFB7B190D62C65BF0BCDA32B57B277D9AD9F146E",hash,sizeof(hash))
+                     && hecdsa_test_hex("E7515177EC3817B77A4A94066AB3070817B7AA9D44A8A09F040DA250116E8972BA59B0F631258E59A9026BE5D84F60685F4CF22B9165A0C2736D5C21C8EC1862",signature,sizeof(signature));
+        public_key[0]=0x04;
+        bool prefix_reject=data_ok && !hecdsa256_verify(NULL,public_key,hash,signature);
+        printf("hcrypto ecdsa256 verify malformed prefix: %s\r\n",prefix_reject?"ok":"failed");
+        ok=(ok && prefix_reject);
+    }
+    return ok;
+}
+
 int hecdsa_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -235,6 +298,8 @@ int hecdsa_test(int argc,const char *argv[])
         printf("hcrypto ecdsa521: secp521r1 keypair/ecdh test: %s\r\n",(public_ok && ecdh_ok)?"ok":"failed");
         ok=(ok && public_ok && ecdh_ok);
     }
+
+    ok=(ok && hecdsa_test_point_validation());
 
     return ok?0:1;
 }
