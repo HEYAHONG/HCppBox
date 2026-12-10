@@ -135,6 +135,14 @@ int htls_internal_test_peer_spki_source(const htls_context_t *context);
 bool htls_internal_test_dhe_psk_parse(htls_context_t *context,uint16_t suite,const uint8_t *body,size_t body_length);
 const uint8_t *htls_internal_test_ffdhe2048(size_t *length);
 
+size_t htls_internal_test_dh_secret_trim(uint8_t *secret,size_t length);
+
+/* QUIC 测试时钟：线程局部，用于确定性时序用例。 */
+void htls_internal_test_quic_time_snapshot(void);
+void htls_internal_test_quic_advance_time_us(uint64_t delta_us);
+void htls_internal_test_quic_clear_time(void);
+void htls_internal_test_quic_force_random_failure(bool fail);
+
 #ifdef __cplusplus
 }
 #endif

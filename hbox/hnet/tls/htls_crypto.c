@@ -1707,6 +1707,7 @@ static bool htls_dh_setup(htls_context_t *context,uint16_t group)
         {
             return false;
         }
+        memset(context->dh_state,0,sizeof(*context->dh_state));
     }
     const uint8_t *psk=context->dh_state->psk;
     size_t psk_length=context->dh_state->psk_length;
@@ -1853,6 +1854,32 @@ bool htls_dh_peer_public_valid(const uint8_t *peer,size_t peer_length,const uint
     return true;
 }
 
+static size_t htls_dh_secret_trim(uint8_t *secret,size_t length)
+{
+    if((secret==NULL) || (length==0))
+    {
+        return 0;
+    }
+    size_t offset=0;
+    while((offset+1<length) && (secret[offset]==0))
+    {
+        offset++;
+    }
+    if(offset>0)
+    {
+        memmove(secret,secret+offset,length-offset);
+        memset(secret+length-offset,0,offset);
+    }
+    return length-offset;
+}
+
+#if HTLS_ENABLE_INTERNAL_TEST_API
+size_t htls_internal_test_dh_secret_trim(uint8_t *secret,size_t length)
+{
+    return htls_dh_secret_trim(secret,length);
+}
+#endif
+
 static bool htls_dh_compute_secret(htls_context_t *context)
 {
     if((context->dh_state==NULL) || (context->dh_state->prime_length==0)
@@ -1919,7 +1946,11 @@ static bool htls_dh_compute_secret(htls_context_t *context)
     }
     if(ok)
     {
-        context->dh_state->secret_length=prime_length;
+        /*
+         * TLS1.2/DTLS1.2 的 DHE premaster 为共享密钥的最小大端表示，
+         * 需去掉前导零字节；仅 TLS1.3 才按素数长度补零。
+         */
+        context->dh_state->secret_length=htls_dh_secret_trim(context->dh_state->htls_tls_secret,prime_length);
     }
     return ok;
 }

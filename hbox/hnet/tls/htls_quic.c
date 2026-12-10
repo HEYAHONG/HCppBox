@@ -258,7 +258,7 @@ struct htls_quic_context
     } flags;
 };
 
-static uint64_t htls_quic_now_ms(void)
+static uint64_t htls_quic_real_now_ms(void)
 {
     hgettimeofday_timeval_t now;
     memset(&now,0,sizeof(now));
@@ -269,9 +269,94 @@ static uint64_t htls_quic_now_ms(void)
     return (uint64_t)now.tv_sec*1000ULL+(uint64_t)(now.tv_usec/1000);
 }
 
+#if HTLS_ENABLE_INTERNAL_TEST_API
+#if defined(_MSC_VER)
+#define HTLS_QUIC_TEST_THREAD_LOCAL __declspec(thread)
+#else
+#define HTLS_QUIC_TEST_THREAD_LOCAL _Thread_local
+#endif
+static HTLS_QUIC_TEST_THREAD_LOCAL bool htls_quic_test_time_enabled=false;
+static HTLS_QUIC_TEST_THREAD_LOCAL uint64_t htls_quic_test_time_us=0;
+static HTLS_QUIC_TEST_THREAD_LOCAL bool htls_quic_test_random_fail=false;
+
+void htls_internal_test_quic_time_snapshot(void)
+{
+    htls_quic_test_time_us=htls_quic_real_now_ms()*1000ULL;
+    htls_quic_test_time_enabled=true;
+}
+
+void htls_internal_test_quic_advance_time_us(uint64_t delta_us)
+{
+    if(htls_quic_test_time_enabled)
+    {
+        htls_quic_test_time_us+=delta_us;
+    }
+}
+
+void htls_internal_test_quic_clear_time(void)
+{
+    htls_quic_test_time_enabled=false;
+    htls_quic_test_time_us=0;
+}
+
+void htls_internal_test_quic_force_random_failure(bool fail)
+{
+    htls_quic_test_random_fail=fail;
+}
+#endif
+
 static uint64_t htls_quic_now_us(void)
 {
-    return htls_quic_now_ms()*1000ULL;
+#if HTLS_ENABLE_INTERNAL_TEST_API
+    if(htls_quic_test_time_enabled)
+    {
+        return htls_quic_test_time_us;
+    }
+#endif
+    return htls_quic_real_now_ms()*1000ULL;
+}
+
+static uint64_t htls_quic_now_ms(void)
+{
+    return htls_quic_now_us()/1000ULL;
+}
+
+/*
+ * 获取随机字节；系统随机源不可用时退化为时间与地址混合的伪随机字节，
+ * 保证连接ID等字段不为全零。
+ */
+static void htls_quic_fill_random(uint8_t *buffer,size_t length)
+{
+    if((buffer==NULL) || (length==0))
+    {
+        return;
+    }
+    bool system_ok=false;
+#if HTLS_ENABLE_INTERNAL_TEST_API
+    if(!htls_quic_test_random_fail)
+    {
+#endif
+        system_ok=(hgetrandom(buffer,length,0)==(hgetrandom_ssize_t)length);
+#if HTLS_ENABLE_INTERNAL_TEST_API
+    }
+#endif
+    if(system_ok)
+    {
+        return;
+    }
+    uint64_t mix=htls_quic_now_us()^((uint64_t)(uintptr_t)buffer*0x9E3779B97F4A7C15ULL);
+    for(size_t i=0; i<length; i++)
+    {
+        mix^=mix>>12;
+        mix^=mix<<25;
+        mix^=mix>>27;
+        mix*=0x2545F4914F6CDD1DULL;
+        buffer[i]=(uint8_t)(mix>>32);
+    }
+    if(buffer[0]==0)
+    {
+        buffer[0]=1;
+    }
 }
 
 static uint64_t htls_quic_initial_cwnd(const htls_quic_context_t *context)
@@ -3493,14 +3578,7 @@ static void htls_quic_handle_version_negotiation(htls_quic_context_t *context,co
         {
             new_length=HTLS_QUIC_MAX_CID_LENGTH;
         }
-        if(hgetrandom(context->dcid,new_length,0)!=(hgetrandom_ssize_t)new_length)
-        {
-            uint64_t seed=htls_quic_now_us();
-            for(size_t i=0; i<new_length; i++)
-            {
-                context->dcid[i]=(uint8_t)(seed>>((i%8)*8))^(uint8_t)(i*0x5a);
-            }
-        }
+        htls_quic_fill_random(context->dcid,new_length);
         context->dcid_length=new_length;
         context->version_negotiation_dcid_changed=true;
         context->original_dcid_length=new_length;
@@ -5480,7 +5558,7 @@ htls_quic_context_t *htls_quic_context_init(void *buffer,size_t buffer_size,cons
     if(context->scid_length==0)
     {
         context->scid_length=HTLS_QUIC_DEFAULT_CID_LENGTH;
-        (void)hgetrandom(context->scid,context->scid_length,0);
+        htls_quic_fill_random(context->scid,context->scid_length);
     }
     else
     {
@@ -5515,7 +5593,7 @@ htls_quic_context_t *htls_quic_context_init(void *buffer,size_t buffer_size,cons
         {
             /* RFC 9000 7.2：客户端未显式指定时生成随机初始DCID。 */
             context->dcid_length=HTLS_QUIC_DEFAULT_CID_LENGTH;
-            (void)hgetrandom(context->dcid,context->dcid_length,0);
+            htls_quic_fill_random(context->dcid,context->dcid_length);
         }
     }
     htls_quic_build_transport_parameters(context);
@@ -6136,14 +6214,7 @@ htls_result_t htls_quic_migrate(htls_quic_context_t *context,htls_net_read_callb
     context->pending_net.close_callback=NULL;
     context->pending_net.flags.closed=0;
     context->pending_net.htls_net_user=usr;
-    if(hgetrandom(context->path_challenge,sizeof(context->path_challenge),0)!=(hgetrandom_ssize_t)sizeof(context->path_challenge))
-    {
-        uint64_t now=htls_quic_now_ms();
-        for(size_t i=0; i<sizeof(context->path_challenge); i++)
-        {
-            context->path_challenge[i]=(uint8_t)(now>>((i%8)*8));
-        }
-    }
+    htls_quic_fill_random(context->path_challenge,sizeof(context->path_challenge));
     context->migration_pending=true;
     context->migration_failed=false;
     context->path_validated=false;
@@ -6669,7 +6740,7 @@ bool htls_internal_test_quic_send_new_connection_id(htls_quic_context_t *context
     frame.u.new_connection_id.retire_prior_to=retire_prior_to;
     frame.u.new_connection_id.cid_length=cid_length;
     memcpy(frame.u.new_connection_id.cid,cid,cid_length);
-    (void)hgetrandom(frame.u.new_connection_id.reset_token,16,0);
+    htls_quic_generate_reset_token(context,sequence,frame.u.new_connection_id.reset_token);
     return htls_quic_send_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&frame)==HTLS_OK;
 }
 

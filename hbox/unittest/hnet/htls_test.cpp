@@ -18,6 +18,7 @@
 #include <functional>
 #include <string>
 #include <cstdarg>
+#include <exception>
 
 
 #if defined(_WIN32)
@@ -1326,6 +1327,25 @@ static void htls_test_poll_backoff(void)
 #endif
 }
 
+/*
+ * 当前用例的失败详情：由公共辅助函数或用例自身记录，
+ * 失败时随日志一起输出，便于定位超时/协议错误。
+ */
+static thread_local char htls_test_failure_detail[256]= {0};
+
+static void htls_test_clear_failure_detail(void)
+{
+    htls_test_failure_detail[0]='\0';
+}
+
+static void htls_test_note_failure(const char *format,...)
+{
+    va_list args;
+    va_start(args,format);
+    (void)vsnprintf(htls_test_failure_detail,sizeof(htls_test_failure_detail),format,args);
+    va_end(args);
+}
+
 static const std::chrono::seconds htls_test_handshake_timeout(120);
 static const std::chrono::seconds htls_test_data_timeout(30);
 
@@ -1342,11 +1362,15 @@ static bool htls_test_drive_connect(htls_context_t *context)
         }
         if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
         {
+            htls_test_note_failure("connect failed: result=%d tls_error=%s",
+                                   (int)result,htls_error_string(htls_get_error(context)));
             return false;
         }
         htls_test_poll_backoff();
         polls++;
     }
+    htls_test_note_failure("connect timeout after %llds (%zu polls)",
+                           (long long)htls_test_handshake_timeout.count(),polls);
     fprintf(stderr,"htls_test_drive_connect: timeout waiting handshake (%llds, %zu polls)\n",
             (long long)htls_test_handshake_timeout.count(),polls);
     return false;
@@ -1368,6 +1392,8 @@ static bool htls_test_write_all(htls_context_t *context,const uint8_t *buffer,si
         }
         if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE) && (result!=HTLS_OK))
         {
+            htls_test_note_failure("write failed: result=%d tls_error=%s (%zu/%zu bytes)",
+                                   (int)result,htls_error_string(htls_get_error(context)),offset,length);
             return false;
         }
         htls_test_poll_backoff();
@@ -1375,6 +1401,8 @@ static bool htls_test_write_all(htls_context_t *context,const uint8_t *buffer,si
     }
     if(offset<length)
     {
+        htls_test_note_failure("write timeout after %llds (%zu/%zu bytes, %zu polls)",
+                               (long long)htls_test_data_timeout.count(),offset,length,polls);
         fprintf(stderr,"htls_test_write_all: timeout waiting data write (%llds, %zu/%zu bytes, %zu polls)\n",
                 (long long)htls_test_data_timeout.count(),offset,length,polls);
     }
@@ -1397,6 +1425,8 @@ static bool htls_test_read_all(htls_context_t *context,uint8_t *buffer,size_t le
         }
         if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE) && (result!=HTLS_OK) && (result!=HTLS_CLOSED))
         {
+            htls_test_note_failure("read failed: result=%d tls_error=%s (%zu/%zu bytes)",
+                                   (int)result,htls_error_string(htls_get_error(context)),offset,length);
             return false;
         }
         if((result==HTLS_CLOSED) && (read_length==0))
@@ -1409,6 +1439,8 @@ static bool htls_test_read_all(htls_context_t *context,uint8_t *buffer,size_t le
     }
     if(offset<length)
     {
+        htls_test_note_failure("read timeout after %llds (%zu/%zu bytes, %zu polls)",
+                               (long long)htls_test_data_timeout.count(),offset,length,polls);
         fprintf(stderr,"htls_test_read_all: timeout waiting data read (%llds, %zu/%zu bytes, %zu polls)\n",
                 (long long)htls_test_data_timeout.count(),offset,length,polls);
     }
@@ -1686,6 +1718,15 @@ typedef struct
     uint8_t master_key[48];
 }   htls_test_openssl_args_t;
 
+static void htls_test_openssl_capture_handshake(SSL *ssl,htls_test_openssl_args_t *args)
+{
+    SSL_SESSION *current_session=SSL_get0_session(ssl);
+    args->randoms_valid=(SSL_get_client_random(ssl,args->client_random,sizeof(args->client_random))>0)
+                        && (SSL_get_server_random(ssl,args->server_random,sizeof(args->server_random))>0);
+    args->master_key_valid=(current_session!=NULL)
+                           && (SSL_SESSION_get_master_key(current_session,args->master_key,sizeof(args->master_key))>0);
+}
+
 static void htls_test_openssl_server_thread(htls_test_openssl_args_t *args)
 {
     SSL *ssl=SSL_new(args->context);
@@ -1701,7 +1742,9 @@ static void htls_test_openssl_server_thread(htls_test_openssl_args_t *args)
     if(SSL_accept(ssl)!=1)
     {
         ERR_print_errors_fp(stderr);
+        htls_test_openssl_capture_handshake(ssl,args);
         SSL_free(ssl);
+        htls_test_interop_peer_finish(args->interop,&args->ok,false);
         return;
     }
     args->session_reused=(SSL_session_reused(ssl)==1);
@@ -1726,13 +1769,7 @@ static void htls_test_openssl_server_thread(htls_test_openssl_args_t *args)
     {
         SSL_shutdown(ssl);
     }
-    {
-        SSL_SESSION *current_session=SSL_get0_session(ssl);
-        args->randoms_valid=(SSL_get_client_random(ssl,args->client_random,sizeof(args->client_random))>0)
-                            && (SSL_get_server_random(ssl,args->server_random,sizeof(args->server_random))>0);
-        args->master_key_valid=(current_session!=NULL)
-                               && (SSL_SESSION_get_master_key(current_session,args->master_key,sizeof(args->master_key))>0);
-    }
+    htls_test_openssl_capture_handshake(ssl,args);
     SSL_free(ssl);
     htls_test_interop_peer_finish(args->interop,&args->ok,ok);
 }
@@ -1756,7 +1793,9 @@ static void htls_test_openssl_client_thread(htls_test_openssl_args_t *args)
     if(SSL_connect(ssl)!=1)
     {
         ERR_print_errors_fp(stderr);
+        htls_test_openssl_capture_handshake(ssl,args);
         SSL_free(ssl);
+        htls_test_interop_peer_finish(args->interop,&args->ok,false);
         return;
     }
     args->session_reused=(SSL_session_reused(ssl)==1);
@@ -1782,13 +1821,7 @@ static void htls_test_openssl_client_thread(htls_test_openssl_args_t *args)
     {
         SSL_shutdown(ssl);
     }
-    {
-        SSL_SESSION *current_session=SSL_get0_session(ssl);
-        args->randoms_valid=(SSL_get_client_random(ssl,args->client_random,sizeof(args->client_random))>0)
-                            && (SSL_get_server_random(ssl,args->server_random,sizeof(args->server_random))>0);
-        args->master_key_valid=(current_session!=NULL)
-                               && (SSL_SESSION_get_master_key(current_session,args->master_key,sizeof(args->master_key))>0);
-    }
+    htls_test_openssl_capture_handshake(ssl,args);
     SSL_free(ssl);
     htls_test_interop_peer_finish(args->interop,&args->ok,ok);
 }
@@ -2271,6 +2304,10 @@ static bool htls_test_client_against_openssl(const htls_test_certificate_t *cert
     uint8_t htls_master_secret[48];
     uint8_t htls_client_random[32];
     uint8_t htls_server_random[32];
+    size_t htls_dh_secret_length=0;
+    uint8_t htls_dh_secret_first=0;
+    size_t htls_premaster_length_diag=0;
+    uint8_t htls_premaster_first_diag=0;
     memset(htls_master_secret,0,sizeof(htls_master_secret));
     memset(htls_client_random,0,sizeof(htls_client_random));
     memset(htls_server_random,0,sizeof(htls_server_random));
@@ -2296,6 +2333,13 @@ static bool htls_test_client_against_openssl(const htls_test_certificate_t *cert
             memcpy(htls_master_secret,context->master_secret,sizeof(htls_master_secret));
             memcpy(htls_client_random,context->client_random,sizeof(htls_client_random));
             memcpy(htls_server_random,context->server_random,sizeof(htls_server_random));
+            if(context->dh_state!=NULL)
+            {
+                htls_dh_secret_length=context->dh_state->secret_length;
+                htls_dh_secret_first=(htls_dh_secret_length>0)?context->dh_state->htls_tls_secret[0]:0;
+            }
+            htls_premaster_length_diag=context->premaster_length;
+            htls_premaster_first_diag=(htls_premaster_length_diag>0)?context->premaster_secret[0]:0;
             htls_shutdown(context);
             htls_context_free(context);
         }
@@ -2316,12 +2360,13 @@ static bool htls_test_client_against_openssl(const htls_test_certificate_t *cert
     ok=ok && args.ok;
     if(!ok)
     {
-        fprintf(stderr,"client vs OpenSSL failed: max_version=0x%04x negotiated=0x%04x cipher=%s htls_error=%d(%s) openssl_peer_ok=%d ms_match=%d crand_match=%d srand_match=%d openssl_ms_valid=%d\n",
+        fprintf(stderr,"client vs OpenSSL failed: max_version=0x%04x negotiated=0x%04x cipher=%s htls_error=%d(%s) openssl_peer_ok=%d ms_match=%d crand_match=%d srand_match=%d openssl_ms_valid=%d dh_len=%zu dh_first=%02x premaster_len=%zu premaster_first=%02x\n",
                 (unsigned)config.max_version,(unsigned)client_negotiated_version,cipher,(int)client_error,htls_error_string(client_error),(int)args.ok,
                 (args.master_key_valid && (memcmp(htls_master_secret,args.master_key,48)==0))?1:0,
                 (args.randoms_valid && (memcmp(htls_client_random,args.client_random,32)==0))?1:0,
                 (args.randoms_valid && (memcmp(htls_server_random,args.server_random,32)==0))?1:0,
-                (int)args.master_key_valid);
+                (int)args.master_key_valid,htls_dh_secret_length,(unsigned)htls_dh_secret_first,
+                htls_premaster_length_diag,(unsigned)htls_premaster_first_diag);
     }
     if(extms!=NULL)
     {
@@ -17000,6 +17045,12 @@ static bool htls_test_quic_delayed_ack(const htls_test_certificate_t *certificat
     link.a_to_b.clear();
     link.b_to_a.clear();
 
+    /*
+     * 使用线程局部测试时钟精确验证延迟 ACK：
+     * 19ms 时不得发送 ACK，21ms 时发送，客户端 RTT 采样应为 21ms。
+     */
+    htls_internal_test_quic_time_snapshot();
+
     size_t written=0;
     ok=htls_quic_write(client,(const uint8_t *)"ping",4,&written)==HTLS_OK && (written==4);
     uint8_t buffer[16];
@@ -17023,45 +17074,50 @@ static bool htls_test_quic_delayed_ack(const htls_test_certificate_t *certificat
     htls_quic_recovery_stats_t stats;
     ok=ok && htls_quic_get_recovery_stats(client,&stats);
     uint64_t acked_before=stats.acked_packets;
-    ok=ok && (stats.acked_packets==acked_before);
 
-    /*
-     * 延迟 ACK 的发送窗口：ack delay（20ms）之后、PTO（约60ms）之前。
-     * 先等待 30ms，再以小步长驱动服务端定时器，直到链路出现新数据，
-     * 避免固定 sleep 落在 PTO 边界导致丢包重传。
-     */
-    size_t bytes_before_ack=link.b_to_a.size();
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
-    for(int i=0; (i<50) && ok && (link.b_to_a.size()==bytes_before_ack); i++)
+    htls_internal_test_quic_advance_time_us(19000);
     {
         htls_result_t timer_result=htls_quic_check_timers(server);
         if((timer_result!=HTLS_OK) && (timer_result!=HTLS_WANT_READ) && (timer_result!=HTLS_WANT_WRITE))
         {
             ok=false;
         }
-        if(link.b_to_a.size()!=bytes_before_ack)
-        {
-            break;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    ok=ok && (link.b_to_a.size()>bytes_before_ack);
-    std::chrono::steady_clock::time_point ack_wait_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
-    while(ok && (std::chrono::steady_clock::now()<ack_wait_deadline))
+    for(int i=0; (i<1000) && ok && !link.b_to_a.empty(); i++)
     {
         uint8_t discard[8];
         size_t discard_length=0;
-        (void)htls_quic_read(client,discard,sizeof(discard),&discard_length);
-        (void)htls_quic_check_timers(server);
-        ok=ok && htls_quic_get_recovery_stats(client,&stats);
-        if(stats.acked_packets>0)
+        htls_result_t read_result=htls_quic_read(client,discard,sizeof(discard),&discard_length);
+        if((read_result!=HTLS_OK) && (read_result!=HTLS_WANT_READ) && (read_result!=HTLS_WANT_WRITE) && (read_result!=HTLS_CLOSED))
         {
-            break;
+            ok=false;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
+    ok=ok && htls_quic_get_recovery_stats(client,&stats);
+    ok=ok && (stats.acked_packets==acked_before);
+
+    htls_internal_test_quic_advance_time_us(2000);
+    {
+        htls_result_t timer_result=htls_quic_check_timers(server);
+        if((timer_result!=HTLS_OK) && (timer_result!=HTLS_WANT_READ) && (timer_result!=HTLS_WANT_WRITE))
+        {
+            ok=false;
+        }
+    }
+    for(int i=0; (i<1000) && ok && !link.b_to_a.empty(); i++)
+    {
+        uint8_t discard[8];
+        size_t discard_length=0;
+        htls_result_t read_result=htls_quic_read(client,discard,sizeof(discard),&discard_length);
+        if((read_result!=HTLS_OK) && (read_result!=HTLS_WANT_READ) && (read_result!=HTLS_WANT_WRITE) && (read_result!=HTLS_CLOSED))
+        {
+            ok=false;
+        }
+    }
+    ok=ok && htls_quic_get_recovery_stats(client,&stats);
+    ok=ok && (stats.acked_packets>acked_before);
     ok=ok && stats.rtt_initialized && (stats.acked_packets>acked_before);
-    ok=ok && (stats.latest_rtt_us>=20000) && (stats.smoothed_rtt_us<=stats.latest_rtt_us);
+    ok=ok && (stats.latest_rtt_us==21000) && (stats.smoothed_rtt_us<=stats.latest_rtt_us);
     ok=ok && (stats.min_rtt_us<=stats.latest_rtt_us) && (stats.pacing_interval_us>0) && (stats.congestion_window>0);
     if(!ok)
     {
@@ -17070,6 +17126,7 @@ static bool htls_test_quic_delayed_ack(const htls_test_certificate_t *certificat
                 (unsigned long long)stats.latest_rtt_us,(unsigned long long)stats.smoothed_rtt_us,
                 (unsigned long long)stats.min_rtt_us,link.b_to_a.size());
     }
+    htls_internal_test_quic_clear_time();
     htls_quic_context_free(client);
     htls_quic_context_free(server);
     return ok;
@@ -17551,6 +17608,46 @@ static bool htls_test_quic_default_client_dcid(void)
     ok=ok && htls_quic_get_destination_connection_id(context,&dcid,&dcid_length)
        && (dcid_length==sizeof(explicit_dcid)) && (memcmp(dcid,explicit_dcid,sizeof(explicit_dcid))==0);
     htls_quic_context_free(context);
+    return ok;
+}
+
+static bool htls_test_quic_random_fallback(void)
+{
+    htls_quic_config_t config;
+    htls_quic_config_init(&config,HTLS_ROLE_CLIENT);
+    htls_quic_config_set_io(&config,htls_test_parser_dummy_read,htls_test_parser_dummy_write,NULL);
+    htls_internal_test_quic_force_random_failure(true);
+    htls_quic_context_t *context=htls_quic_context_create(&config);
+    bool ok=(context!=NULL);
+    if(context!=NULL)
+    {
+        const uint8_t *cid=NULL;
+        size_t cid_length=0;
+        ok=ok && htls_quic_get_destination_connection_id(context,&cid,&cid_length) && (cid_length>0);
+        bool nonzero=false;
+        for(size_t i=0; (i<cid_length) && ok; i++)
+        {
+            if(cid[i]!=0)
+            {
+                nonzero=true;
+                break;
+            }
+        }
+        ok=ok && nonzero;
+        ok=ok && htls_quic_get_source_connection_id(context,&cid,&cid_length) && (cid_length>0);
+        nonzero=false;
+        for(size_t i=0; (i<cid_length) && ok; i++)
+        {
+            if(cid[i]!=0)
+            {
+                nonzero=true;
+                break;
+            }
+        }
+        ok=ok && nonzero;
+        htls_quic_context_free(context);
+    }
+    htls_internal_test_quic_force_random_failure(false);
     return ok;
 }
 
@@ -19895,6 +19992,22 @@ static bool htls_test_context_buffer_one(size_t context_size,size_t context_alig
     {
         destroy_fn(heap_ctx);
     }
+    return ok;
+}
+
+static bool htls_test_dh_secret_trim(void)
+{
+    uint8_t secret[4]= {0x00,0x00,0x01,0x02};
+    size_t length=htls_internal_test_dh_secret_trim(secret,sizeof(secret));
+    bool ok=(length==2) && (secret[0]==0x01) && (secret[1]==0x02);
+
+    uint8_t single[1]= {0x05};
+    length=htls_internal_test_dh_secret_trim(single,sizeof(single));
+    ok=ok && (length==1) && (single[0]==0x05);
+
+    uint8_t zeros[3]= {0x00,0x00,0x00};
+    length=htls_internal_test_dh_secret_trim(zeros,sizeof(zeros));
+    ok=ok && (length==1) && (zeros[0]==0x00);
     return ok;
 }
 
@@ -23901,6 +24014,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"dtls config policy",[](){ return htls_test_dtls_config_policy(); }});
     tests.push_back({"ticket age clock",[&certificate](){ return htls_test_ticket_age_clock(&certificate); }});
     tests.push_back({"quic default client dcid",[&certificate](){(void)certificate; return htls_test_quic_default_client_dcid(); }});
+    tests.push_back({"quic random fallback",[&certificate](){(void)certificate; return htls_test_quic_random_fallback(); }});
     tests.push_back({"quic preferred address",[&certificate](){ return htls_test_quic_preferred_address(&certificate); }});
     tests.push_back({"quic migration",[&certificate](){ return htls_test_quic_migration(&certificate); }});
     tests.push_back({"quic stateless reset",[&certificate](){ return htls_test_quic_stateless_reset(&certificate); }});
@@ -23980,6 +24094,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"dtls 1.3 connection id update",[&certificate](){ return htls_test_dtls13_connection_id_update(&certificate); }});
     tests.push_back({"dtls 1.3 cookie",[&certificate](){ return htls_test_dtls13_cookie(&certificate); }});
     tests.push_back({"profile defaults",[](){ return htls_test_profile_defaults(); }});
+    tests.push_back({"dhe secret trim vector",[](){ return htls_test_dh_secret_trim(); }});
     tests.push_back({"hcrypto context buffers",[](){ return htls_test_hcrypto_context_buffers(); }});
     tests.push_back({"context size matrix",[](){ return htls_test_context_size_matrix(); }});
     tests.push_back({"3des vector",[](){ return htls_test_3des_vector(); }});
@@ -24116,6 +24231,7 @@ int main(int argc,const char *argv[])
     }
     std::vector<uint8_t> results(tests.size(),0);
     std::vector<uint64_t> elapsed_us(tests.size(),0);
+    std::vector<std::string> failure_details(tests.size());
     std::atomic<size_t> next_index(0);
     std::vector<std::thread> workers;
     for(size_t i=0; i<worker_count; i++)
@@ -24132,18 +24248,33 @@ int main(int argc,const char *argv[])
                 auto start_time=std::chrono::steady_clock::now();
                 htls_test_log("htls: %s start\r\n",tests[index].name.c_str());
                 htls_test_active_case=tests[index].name.c_str();
+                htls_test_clear_failure_detail();
                 try
                 {
                     results[index]=tests[index].function()?1:0;
                 }
+                catch(const std::exception &error)
+                {
+                    results[index]=0;
+                    htls_test_note_failure("uncaught exception: %s",error.what());
+                }
                 catch(...)
                 {
                     results[index]=0;
+                    htls_test_note_failure("uncaught exception: unknown");
                 }
                 htls_test_active_case=NULL;
                 auto end_time=std::chrono::steady_clock::now();
                 elapsed_us[index]=(uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(end_time-start_time).count();
+                if(htls_test_failure_detail[0]!='\0')
+                {
+                    failure_details[index]=htls_test_failure_detail;
+                }
                 htls_test_log("htls: %s done %s\r\n",tests[index].name.c_str(),results[index]?"ok":"failed");
+                if(!results[index] && !failure_details[index].empty())
+                {
+                    htls_test_log("htls: %s detail: %s\r\n",tests[index].name.c_str(),failure_details[index].c_str());
+                }
             }
         });
     }
@@ -24174,6 +24305,14 @@ int main(int argc,const char *argv[])
         if(!results[i])
         {
             failed++;
+            printf("htls: failed case group=%s elapsed=%llums",
+                   htls_test_group_of(tests[i].name),
+                   (unsigned long long)(elapsed_us[i]/1000));
+            if(!failure_details[i].empty())
+            {
+                printf(" detail=%s",failure_details[i].c_str());
+            }
+            printf("\r\n");
         }
     }
     printf("htls: summary passed=%zu total=%zu skipped=%zu failed=%zu\r\n",tests.size()-failed,tests.size(),skipped,failed);
