@@ -122,6 +122,7 @@ bool htls_internal_test_dtls13_out_of_order_message(htls_context_t *context,uint
 void htls_internal_test_dtls13_sequences(htls_context_t *context,uint64_t *read_epoch,uint64_t *read_sequence,uint64_t *write_epoch,uint64_t *write_sequence);
 bool htls_internal_test_dtls13_old_local_cid(htls_context_t *context,const uint8_t **cid,size_t *length);
 bool htls_internal_test_dtls13_post_handshake_bounds(htls_context_t *context,const uint8_t *content,size_t content_length);
+bool htls_internal_test_dtls13_replay_key_update(htls_context_t *context,bool force);
 bool htls_internal_test_dtls_replay_check(htls_context_t *context,uint16_t epoch,uint64_t sequence);
 void htls_internal_test_corrupt_transcript(htls_context_t *context);
 bool htls_internal_test_renegotiating(const htls_context_t *context);
@@ -1023,6 +1024,9 @@ typedef struct
     uint16_t dtls13_read_epoch;
     uint16_t dtls13_write_epoch;
     uint16_t dtls13_key_update_read_epoch; /**< 已处理KeyUpdate所在记录epoch */
+    uint16_t dtls13_last_read_wire_epoch; /**< 最近解密DTLS1.3记录的wire epoch */
+    uint16_t dtls13_rx_key_update_message_seq; /**< 当前记录中KeyUpdate的message_seq */
+    uint16_t dtls13_key_update_message_seq; /**< 已处理KeyUpdate的message_seq */
     uint8_t dtls13_local_cid[HTLS_DTLS13_CID_MAX];
     size_t dtls13_local_cid_length;
     uint8_t dtls13_old_local_cid[HTLS_DTLS13_CID_MAX];

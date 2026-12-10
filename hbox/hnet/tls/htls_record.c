@@ -1941,7 +1941,7 @@ static void htls_dtls_flight_capture_record(htls_context_t *context,uint8_t type
     }
 }
 
-static bool htls_dtls_replay_flight(htls_context_t *context)
+static bool htls_dtls_replay_flight_internal(htls_context_t *context,bool allow_stale_key_update)
 {
     htls_dtls_state_t *state=context->dtls_state;
     if((state==NULL) || !state->flags.flight_active || (state->flight_count==0)
@@ -1957,6 +1957,7 @@ static bool htls_dtls_replay_flight(htls_context_t *context)
     state->dtls13_flight_record_count=0;
     size_t position=0;
     size_t replayed=0;
+    size_t skipped=0;
     bool ok=true;
     bool keys_switched=false;
     size_t hash_length=(context->tls13_state!=NULL)?context->tls13_hash_length:0;
@@ -1973,6 +1974,16 @@ static bool htls_dtls_replay_flight(htls_context_t *context)
             break;
         }
         const uint8_t *fragment=state->flight_data+position+HTLS_DTLS_FLIGHT_RECORD_HEADER;
+        bool key_update_record=(type==HTLS_CONTENT_HANDSHAKE) && (length>0)
+                               && (fragment[0]==HTLS_HANDSHAKE_KEY_UPDATE);
+        if(context->flags.dtls13 && key_update_record
+                && !state->flags.dtls13_key_update_pending && !allow_stale_key_update)
+        {
+            /* 写epoch已推进后不得重放旧KeyUpdate，避免接收端二次更新密钥。 */
+            position+=HTLS_DTLS_FLIGHT_RECORD_HEADER+length;
+            skipped++;
+            continue;
+        }
         context->flags.write_encrypted=encrypted;
         if(context->flags.dtls13)
         {
@@ -2025,7 +2036,18 @@ static bool htls_dtls_replay_flight(htls_context_t *context)
     context->dtls_epoch=saved_epoch;
     state->dtls13_write_epoch=saved_dtls13_epoch;
     state->flags.flight_replaying=false;
+    if(ok && (replayed==0) && (skipped>0))
+    {
+        /* flight中仅剩已确认的KeyUpdate：清理，避免定时器反复空重放。 */
+        htls_dtls_flight_reset(context);
+        return true;
+    }
     return ok && (replayed>0);
+}
+
+static bool htls_dtls_replay_flight(htls_context_t *context)
+{
+    return htls_dtls_replay_flight_internal(context,false);
 }
 
 static htls_result_t htls_dtls_retransmit_flight(htls_context_t *context)
@@ -2908,13 +2930,19 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                     {
                         uint8_t request_update=data[offset+4];
                         bool update_secret=true;
+                        uint16_t key_update_wire_epoch=0;
+                        uint16_t key_update_message_seq=0;
                         if(context->flags.dtls13 && (context->dtls_state!=NULL))
                         {
                             htls_dtls_state_t *state=context->dtls_state;
-                            if(state->flags.dtls13_key_update_received
-                                    && (state->dtls13_key_update_read_epoch==record_epoch))
+                            key_update_wire_epoch=state->dtls13_last_read_wire_epoch;
+                            key_update_message_seq=state->dtls13_rx_key_update_message_seq;
+                            bool current_generation=(key_update_wire_epoch&0x03)==(state->dtls13_read_epoch&0x03);
+                            bool stale_sequence=state->flags.dtls13_key_update_received
+                                                && ((int16_t)(key_update_message_seq-state->dtls13_key_update_message_seq)<=0);
+                            if(!current_generation || stale_sequence)
                             {
-                                /* 同epoch重传的KeyUpdate：仅回ACK，不重复更新密钥。 */
+                                /* 旧generation或旧message_seq的KeyUpdate重传：仅回ACK，不重复更新密钥。 */
                                 update_secret=false;
                             }
                         }
@@ -2931,6 +2959,7 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                                 context->read_sequence=0;
                                 state->flags.dtls13_key_update_received=true;
                                 state->dtls13_key_update_read_epoch=record_epoch;
+                                state->dtls13_key_update_message_seq=key_update_message_seq;
                             }
                         }
                         if((request_update==1) && !context->flags.dtls13)
@@ -3336,6 +3365,10 @@ static void htls_dtls13_prepare_inner_content(htls_context_t *context,uint8_t in
                 && ((HTLS_DTLS_HANDSHAKE_HEADER_LENGTH+hs.length)<=*content_length)
                 && ((4+hs.length)<=context->handshake_capacity))
         {
+            if((hs.type==HTLS_HANDSHAKE_KEY_UPDATE) && (context->dtls_state!=NULL))
+            {
+                context->dtls_state->dtls13_rx_key_update_message_seq=hs.message_seq;
+            }
             context->handshake_buffer[0]=hs.type;
             context->handshake_buffer[1]=(uint8_t)(hs.length>>16);
             context->handshake_buffer[2]=(uint8_t)(hs.length>>8);
@@ -3522,6 +3555,7 @@ static int htls_pump(htls_context_t *context)
                     }
                     else
                     {
+                        state->dtls13_last_read_wire_epoch=(uint16_t)header.epoch;
                         bool replay_drop=false;
                         if((record_epoch>=3) && (inner_type!=HTLS_DTLS13_CONTENT_ACK))
                         {
@@ -3736,6 +3770,51 @@ bool htls_internal_test_dtls13_old_local_cid(htls_context_t *context,const uint8
     *cid=context->dtls_state->dtls13_old_local_cid;
     *length=context->dtls_state->dtls13_old_local_cid_length;
     return true;
+}
+
+bool htls_internal_test_dtls13_replay_key_update(htls_context_t *context,bool force)
+{
+    htls_dtls_state_t *state=(context!=NULL)?context->dtls_state:NULL;
+    if((state==NULL) || !context->flags.dtls13
+            || (context->htls_tls_state!=HTLS_STATE_CONNECTED)
+            || state->flags.dtls13_key_update_pending
+            || (state->dtls13_write_epoch==0))
+    {
+        return false;
+    }
+    uint16_t generation=(uint16_t)(state->dtls13_write_epoch-1);
+    uint16_t message_seq=(uint16_t)((context->dtls_write_message_seq>0)
+                                    ?(context->dtls_write_message_seq-1):0);
+    uint8_t fragment[HTLS_DTLS_HANDSHAKE_HEADER_LENGTH+1];
+    htls_dtls_handshake_header_t handshake_header;
+    memset(&handshake_header,0,sizeof(handshake_header));
+    handshake_header.type=HTLS_HANDSHAKE_KEY_UPDATE;
+    handshake_header.length=1;
+    handshake_header.message_seq=message_seq;
+    handshake_header.fragment_offset=0;
+    handshake_header.fragment_length=1;
+    size_t header_length=0;
+    if(!htls_dtls_handshake_header_build(fragment,sizeof(fragment),&handshake_header,&header_length)
+            || (header_length!=HTLS_DTLS_HANDSHAKE_HEADER_LENGTH))
+    {
+        return false;
+    }
+    fragment[header_length]=0;
+    state->flight_length=0;
+    state->flight_count=0;
+    state->flight_offsets[0]=0;
+    state->flags.flight_overflow=false;
+    state->flags.flight_active=false;
+    uint16_t saved_epoch=state->dtls13_write_epoch;
+    state->dtls13_write_epoch=generation;
+    htls_dtls_flight_capture_record(context,HTLS_CONTENT_HANDSHAKE,generation,true,fragment,header_length+1);
+    state->dtls13_write_epoch=saved_epoch;
+    if(!state->flags.flight_active || (state->flight_count==0))
+    {
+        return false;
+    }
+    state->flight_sent_time=htls_dtls_now_ms();
+    return htls_dtls_replay_flight_internal(context,force);
 }
 
 bool htls_internal_test_dtls13_post_handshake_bounds(htls_context_t *context,const uint8_t *content,size_t content_length)

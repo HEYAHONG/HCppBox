@@ -12723,6 +12723,7 @@ typedef struct
     bool inject_truncated_header;           /**< 注入1字节DTLS1.3短头 */
     bool duplicate_key_update;              /**< 复制首个客户端KeyUpdate */
     bool delay_key_update_retransmit;       /**< 延迟驱动以触发KeyUpdate重传 */
+    bool replay_key_update_after_ack;       /**< ACK推进写epoch后强制重放KeyUpdate */
     bool use_dtls_profile;                  /**< 使用htls_dtls_config_init_profile */
     htls_dtls_profile_t dtls_profile;       /**< DTLS profile */
     uint32_t retransmit_timeout_ms;         /**< 重传超时，0表示默认 */
@@ -13454,6 +13455,58 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
                     }
                     htls_test_poll_backoff();
                 }
+            }
+            if(ok && options.replay_key_update_after_ack && (key_round==0))
+            {
+                stage="keyupdate-replay";
+                htls_context_t *client_tls=htls_dtls_get_tls_context(client);
+                htls_context_t *server_tls=htls_dtls_get_tls_context(server);
+                uint64_t before_write_epoch=0;
+                uint64_t before_write_sequence=0;
+                uint64_t before_server_read_epoch=0;
+                htls_internal_test_dtls13_sequences(client_tls,NULL,NULL,&before_write_epoch,&before_write_sequence);
+                htls_internal_test_dtls13_sequences(server_tls,&before_server_read_epoch,NULL,NULL,NULL);
+                /* 写epoch已推进：正常重放跳过KeyUpdate，不产生新记录。 */
+                ok=ok && htls_internal_test_dtls13_replay_key_update(client_tls,false);
+                uint64_t skipped_write_sequence=0;
+                htls_internal_test_dtls13_sequences(client_tls,NULL,NULL,NULL,&skipped_write_sequence);
+                ok=ok && (skipped_write_sequence==before_write_sequence);
+                /* 强制以当前写密钥重放旧generation KeyUpdate，接收端不得再次更新。 */
+                ok=ok && htls_internal_test_dtls13_replay_key_update(client_tls,true);
+                uint64_t forced_write_sequence=0;
+                htls_internal_test_dtls13_sequences(client_tls,NULL,NULL,NULL,&forced_write_sequence);
+                ok=ok && (forced_write_sequence>before_write_sequence);
+                for(size_t i=0; (i<50) && ok; i++)
+                {
+                    uint8_t discard[8];
+                    size_t discard_length=0;
+                    htls_result_t result=htls_dtls_read(server,discard,sizeof(discard),&discard_length);
+                    if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                    {
+                        ok=false;
+                    }
+                    htls_test_poll_backoff();
+                }
+                uint64_t after_server_read_epoch=0;
+                htls_internal_test_dtls13_sequences(server_tls,&after_server_read_epoch,NULL,NULL,NULL);
+                ok=ok && (after_server_read_epoch==before_server_read_epoch);
+                /* 同一message_seq再次到达（乱序的“原始”记录）：仍不得更新。 */
+                ok=ok && htls_internal_test_dtls13_replay_key_update(client_tls,true);
+                for(size_t i=0; (i<50) && ok; i++)
+                {
+                    uint8_t discard[8];
+                    size_t discard_length=0;
+                    htls_result_t result=htls_dtls_read(server,discard,sizeof(discard),&discard_length);
+                    if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                    {
+                        ok=false;
+                    }
+                    htls_test_poll_backoff();
+                }
+                uint64_t repeated_server_read_epoch=0;
+                htls_internal_test_dtls13_sequences(server_tls,&repeated_server_read_epoch,NULL,NULL,NULL);
+                ok=ok && (repeated_server_read_epoch==before_server_read_epoch)
+                   && (before_write_epoch>3);
             }
             if(ok && options.verify_key_update_sequence)
             {
@@ -14258,6 +14311,17 @@ static bool htls_test_dtls13_key_update_retransmit(const htls_test_certificate_t
     options.dtls13=true;
     options.key_update_rounds=1;
     options.delay_key_update_retransmit=true;
+    options.retransmit_timeout_ms=100;
+    return htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_GCM_SHA256,options);
+}
+
+static bool htls_test_dtls13_key_update_ack_replay(const htls_test_certificate_t *certificate)
+{
+    htls_test_dtls_pair_options_t options;
+    memset(&options,0,sizeof(options));
+    options.dtls13=true;
+    options.key_update_rounds=1;
+    options.replay_key_update_after_ack=true;
     options.retransmit_timeout_ms=100;
     return htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_GCM_SHA256,options);
 }
@@ -24794,6 +24858,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"dtls1.2 anti-replay after decrypt",[&certificate](){ return htls_test_dtls12_anti_replay_after_decrypt(&certificate); }});
     tests.push_back({"dtls1.3 truncated header",[&certificate](){ return htls_test_dtls13_truncated_header(&certificate); }});
     tests.push_back({"dtls1.3 key update retransmit",[&certificate](){ return htls_test_dtls13_key_update_retransmit(&certificate); }});
+    tests.push_back({"dtls1.3 key update ack replay",[&certificate](){ return htls_test_dtls13_key_update_ack_replay(&certificate); }});
     tests.push_back({"dtls1.3 post-handshake anti-replay",[&certificate](){ return htls_test_dtls13_post_handshake_anti_replay(&certificate); }});
     tests.push_back({"dtls 1.2 resumption",[&certificate](){ return htls_test_dtls_resumption(&certificate); }});
     tests.push_back({"dtls 1.2 wire version",[&certificate](){ return htls_test_dtls_wire_version(&certificate); }});
