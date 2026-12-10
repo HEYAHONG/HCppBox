@@ -1237,7 +1237,7 @@ static void haes_gcm_compute_j0(const haes_gcm_context_t *ctx,const uint8_t *iv,
     uint8_t y[HAES_BLOCK_SIZE]= {0};
     haes_gcm_ghash_data(y,ctx->h,iv,iv_length);
     uint8_t length_block[HAES_BLOCK_SIZE]= {0};
-    haes_gcm_put64(length_block,(uint64_t)iv_length*8);
+    haes_gcm_put64(length_block+8,(uint64_t)iv_length*8);
     haes_gcm_ghash_block(y,ctx->h,length_block);
     memcpy(j0,y,sizeof(y));
 }

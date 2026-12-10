@@ -236,14 +236,16 @@ int hchacha20_test(int argc,const char *argv[])
         static const char tag_hex[]="1ae10b594f09e26a7e902ecbd0600691";
         size_t plaintext_length=strlen(plaintext);
         uint8_t ciphertext[160];
-        uint8_t tag[16];
+        uint8_t expected_tag[16];
+        uint8_t computed_tag[16];
         uint8_t output[160];
         bool aead_ok=hchacha20_test_hex(ciphertext_hex,ciphertext,plaintext_length);
-        aead_ok=aead_ok && hchacha20_test_hex(tag_hex,tag,sizeof(tag));
-        aead_ok=aead_ok && hchacha20_poly1305_encrypt(key,nonce,aad,sizeof(aad),(const uint8_t *)plaintext,plaintext_length,output,tag);
+        aead_ok=aead_ok && hchacha20_test_hex(tag_hex,expected_tag,sizeof(expected_tag));
+        aead_ok=aead_ok && hchacha20_poly1305_encrypt(key,nonce,aad,sizeof(aad),(const uint8_t *)plaintext,plaintext_length,output,computed_tag);
         aead_ok=aead_ok && (memcmp(output,ciphertext,plaintext_length)==0);
+        aead_ok=aead_ok && (memcmp(computed_tag,expected_tag,sizeof(expected_tag))==0);
         memset(output,0,sizeof(output));
-        aead_ok=aead_ok && hchacha20_poly1305_decrypt(key,nonce,aad,sizeof(aad),ciphertext,plaintext_length,tag,output);
+        aead_ok=aead_ok && hchacha20_poly1305_decrypt(key,nonce,aad,sizeof(aad),ciphertext,plaintext_length,expected_tag,output);
         aead_ok=aead_ok && (memcmp(output,plaintext,plaintext_length)==0);
         printf("hcrypto chacha20-poly1305: %s\r\n",aead_ok?"ok":"failed");
         if(!aead_ok)

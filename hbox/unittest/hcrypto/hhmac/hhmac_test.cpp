@@ -16,10 +16,100 @@
 #include <vector>
 #include "hbox.h"
 
+static bool hhmac_test_hex(const char *hex,uint8_t *value,size_t value_length)
+{
+    if(strlen(hex)!=value_length*2)
+    {
+        return false;
+    }
+    for(size_t i=0; i<value_length; i++)
+    {
+        unsigned int byte=0;
+        if(sscanf(&hex[i*2],"%02x",&byte)!=1)
+        {
+            return false;
+        }
+        value[i]=(uint8_t)byte;
+    }
+    return true;
+}
+
 int hhmac_test(int argc,const char *argv[])
 {
     (void)argc;
     (void)argv;
+    bool ok=true;
+    {
+        static const struct
+        {
+            const char *algorithm;
+            const char *key;
+            const char *message;
+            const char *output;
+        } vectors[]=
+        {
+            {
+                "SHA1",
+                "000102030405060708090A0B0C0D0E0F10111213",
+                "Sample message for keylen<blocklen",
+                "4C99FF0CB1B31BD33F8431DBAF4D17FCD356A807"
+            },
+            {
+                "SHA1",
+                "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F",
+                "Sample message for keylen=blocklen",
+                "5FD596EE78D5553C8FF4E72D266DFD192366DA29"
+            },
+            {
+                "SHA256",
+                "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F",
+                "Sample message for keylen<blocklen",
+                "A28CF43130EE696A98F14A37678B56BCFCBDD9E5CF69717FECF5480F0EBDF790"
+            },
+            {
+                "SHA256",
+                "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F",
+                "Sample message for keylen=blocklen",
+                "8BB9A1DB9806F20DF7F77B82138C7914D174D59E13DC4D0169C9057B133E1D62"
+            }
+        };
+        for(size_t i=0; i<(sizeof(vectors)/sizeof(vectors[0])); i++)
+        {
+            uint8_t key[128];
+            uint8_t expected[64];
+            size_t key_length=strlen(vectors[i].key)/2;
+            size_t output_length=strlen(vectors[i].output)/2;
+            bool match=hhmac_test_hex(vectors[i].key,key,key_length)
+                       && hhmac_test_hex(vectors[i].output,expected,output_length);
+            if(match && (strcmp(vectors[i].algorithm,"SHA1")==0))
+            {
+                hhmac_sha1_context_t ctx;
+                hhmac_sha1_starts(&ctx,key,key_length);
+                hhmac_sha1_update(&ctx,(const uint8_t *)vectors[i].message,strlen(vectors[i].message));
+                hhmac_sha1_finish(&ctx);
+                match=(sizeof(ctx.hash_result)==output_length)
+                      && (memcmp(ctx.hash_result,expected,output_length)==0);
+            }
+            else if(match && (strcmp(vectors[i].algorithm,"SHA256")==0))
+            {
+                hhmac_sha2_sha256_context_t ctx;
+                hhmac_sha2_sha256_starts(&ctx,key,key_length);
+                hhmac_sha2_sha256_update(&ctx,(const uint8_t *)vectors[i].message,strlen(vectors[i].message));
+                hhmac_sha2_sha256_finish(&ctx);
+                match=(sizeof(ctx.hash_result)==output_length)
+                      && (memcmp(ctx.hash_result,expected,output_length)==0);
+            }
+            else
+            {
+                match=false;
+            }
+            printf("hcrypto hmac-%s kat %d: %s\r\n",vectors[i].algorithm,(int)i,match?"ok":"failed");
+            if(!match)
+            {
+                ok=false;
+            }
+        }
+    }
     {
         const char *key="1234567890";
         const char *message="123455666";
@@ -135,7 +225,7 @@ int hhmac_test(int argc,const char *argv[])
         }
     }
 
-    return 0;
+    return ok?0:1;
 }
 
 int main(int argc,const char *argv[])
