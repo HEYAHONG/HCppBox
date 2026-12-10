@@ -147,6 +147,16 @@ static bool hp_oid_eq(const uint8_t *value,size_t length,const uint8_t *expected
     return (length==expected_length) && (memcmp(value,expected,length)==0);
 }
 
+static bool hp_constant_time_equals(const uint8_t *left,const uint8_t *right,size_t length)
+{
+    uint8_t difference=0;
+    for(size_t i=0; i<length; i++)
+    {
+        difference|=(uint8_t)(left[i]^right[i]);
+    }
+    return difference==0;
+}
+
 static bool hp_read_algid(hp_reader_t *alg,const uint8_t **oid,size_t *oid_length,hp_reader_t *params,bool *has_params,bool *params_sequence)
 {
     if(!hp_read_oid(alg,oid,oid_length))
@@ -457,9 +467,10 @@ static bool hp_decrypt_pbes2(hp_reader_t *params,const uint8_t *password,size_t 
     {
         return false;
     }
-    if(key_length!=0)
+    if((key_length!=0) && (key_length!=cipher_key_length))
     {
-        cipher_key_length=key_length;
+        //PBKDF2 keyLength必须与加密算法OID一致
+        return false;
     }
     const uint8_t *iv=enc_params.data;
     size_t iv_length=enc_params.length;
@@ -746,12 +757,20 @@ static bool hp_password_to_bmp(const uint8_t *password,size_t password_length,ui
     return true;
 }
 
-static bool hp_verify_mac(hp_reader_t *mac_data,const uint8_t *password,size_t password_length,const uint8_t *auth_safe,size_t auth_safe_length)
+typedef enum
+{
+    HP_MAC_RESULT_OK=0,
+    HP_MAC_RESULT_ERROR=1,
+    HP_MAC_RESULT_UNSUPPORTED_PBMAC1=2
+} hp_mac_result_t;
+
+static hp_mac_result_t hp_verify_mac(hp_reader_t *mac_data,const uint8_t *password,size_t password_length,const uint8_t *auth_safe,size_t auth_safe_length)
 {
     static const uint8_t oid_sha1[]={0x2B,0x0E,0x03,0x02,0x1A};
     static const uint8_t oid_sha256[]={0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01};
     static const uint8_t oid_sha384[]={0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x02};
     static const uint8_t oid_sha512[]={0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x03};
+    static const uint8_t oid_pbmac1[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x05,0x0E};
     hp_reader_t digest_info;
     hp_reader_t alg;
     const uint8_t *digest_oid=NULL;
@@ -765,7 +784,11 @@ static bool hp_verify_mac(hp_reader_t *mac_data,const uint8_t *password,size_t p
             || !hp_read_algid(&alg,&digest_oid,&digest_oid_length,&params,&has_params,&params_sequence)
             || !hp_read_octets(&digest_info,&digest,&digest_length))
     {
-        return false;
+        return HP_MAC_RESULT_ERROR;
+    }
+    if(hp_oid_eq(digest_oid,digest_oid_length,oid_pbmac1,sizeof(oid_pbmac1)))
+    {
+        return HP_MAC_RESULT_UNSUPPORTED_PBMAC1;
     }
     uint8_t hash=0;
     if(hp_oid_eq(digest_oid,digest_oid_length,oid_sha256,sizeof(oid_sha256)))
@@ -786,42 +809,42 @@ static bool hp_verify_mac(hp_reader_t *mac_data,const uint8_t *password,size_t p
     }
     else
     {
-        return false;
+        return HP_MAC_RESULT_ERROR;
     }
     const uint8_t *salt=NULL;
     size_t salt_length=0;
     if(!hp_read_octets(mac_data,&salt,&salt_length))
     {
-        return false;
+        return HP_MAC_RESULT_ERROR;
     }
     uint32_t iterations=1;
     if(mac_data->offset<mac_data->length)
     {
         if(!hp_read_integer(mac_data,&iterations))
         {
-            return false;
+            return HP_MAC_RESULT_ERROR;
         }
     }
     uint8_t password_bmp[256];
     size_t password_bmp_length=0;
     if(!hp_password_to_bmp(password,password_length,password_bmp,&password_bmp_length))
     {
-        return false;
+        return HP_MAC_RESULT_ERROR;
     }
     uint8_t mac_key[64];
     if(!hp_pkcs12_kdf(hash,password_bmp,password_bmp_length,salt,salt_length,iterations,3,mac_key,hp_hash_length(hash)))
     {
         memset(password_bmp,0,sizeof(password_bmp));
-        return false;
+        return HP_MAC_RESULT_ERROR;
     }
     uint8_t mac[64];
     bool ok=hp_hmac(hash,mac_key,hp_hash_length(hash),auth_safe,auth_safe_length,mac)
             && (digest_length==hp_hash_length(hash))
-            && (memcmp(mac,digest,digest_length)==0);
+            && hp_constant_time_equals(mac,digest,digest_length);
     memset(password_bmp,0,sizeof(password_bmp));
     memset(mac_key,0,sizeof(mac_key));
     memset(mac,0,sizeof(mac));
-    return ok;
+    return ok?HP_MAC_RESULT_OK:HP_MAC_RESULT_ERROR;
 }
 
 bool hpkcs8_decrypt(const uint8_t *encrypted_der,size_t encrypted_length,const uint8_t *password,size_t password_length,uint8_t **plain_der,size_t *plain_length)
@@ -952,8 +975,7 @@ static bool hp_parse_safe_bag(hp_reader_t *bag,const uint8_t *password,size_t pa
         {
             return false;
         }
-        (void)hp_add_certificate(result,cert_der,cert_length);
-        return true;
+        return hp_add_certificate(result,cert_der,cert_length);
     }
     return true;
 }
@@ -1050,8 +1072,12 @@ static bool hp_parse_content_info(hp_reader_t *ci,const uint8_t *password,size_t
     return false;
 }
 
-bool hpkcs12_parse(const uint8_t *pfx,size_t pfx_length,const uint8_t *password,size_t password_length,hpkcs12_result_t *result)
+bool hpkcs12_parse_ex(const uint8_t *pfx,size_t pfx_length,const uint8_t *password,size_t password_length,hpkcs12_result_t *result,hpkcs12_parse_status_t *status)
 {
+    if(status!=NULL)
+    {
+        *status=HPKCS12_PARSE_STATUS_ERROR;
+    }
     if((pfx==NULL) || (pfx_length==0) || (result==NULL))
     {
         return false;
@@ -1077,8 +1103,24 @@ bool hpkcs12_parse(const uint8_t *pfx,size_t pfx_length,const uint8_t *password,
     if(sequence.offset<sequence.length)
     {
         hp_reader_t mac_data;
-        if(!hp_read_sequence(&sequence,&mac_data)
-                || !hp_verify_mac(&mac_data,password,password_length,auth_safe_der,auth_safe_length))
+        if(!hp_read_sequence(&sequence,&mac_data))
+        {
+            memset(auth_safe_der,0,auth_safe_length);
+            hfree(auth_safe_der);
+            return false;
+        }
+        hp_mac_result_t mac_result=hp_verify_mac(&mac_data,password,password_length,auth_safe_der,auth_safe_length);
+        if(mac_result==HP_MAC_RESULT_UNSUPPORTED_PBMAC1)
+        {
+            if(status!=NULL)
+            {
+                *status=HPKCS12_PARSE_STATUS_UNSUPPORTED_PBMAC1;
+            }
+            memset(auth_safe_der,0,auth_safe_length);
+            hfree(auth_safe_der);
+            return false;
+        }
+        if(mac_result!=HP_MAC_RESULT_OK)
         {
             memset(auth_safe_der,0,auth_safe_length);
             hfree(auth_safe_der);
@@ -1117,7 +1159,16 @@ bool hpkcs12_parse(const uint8_t *pfx,size_t pfx_length,const uint8_t *password,
     {
         hpkcs12_result_free(result);
     }
+    else if(status!=NULL)
+    {
+        *status=HPKCS12_PARSE_STATUS_OK;
+    }
     return ok;
+}
+
+bool hpkcs12_parse(const uint8_t *pfx,size_t pfx_length,const uint8_t *password,size_t password_length,hpkcs12_result_t *result)
+{
+    return hpkcs12_parse_ex(pfx,pfx_length,password,password_length,result,NULL);
 }
 
 void hpkcs12_result_free(hpkcs12_result_t *result)

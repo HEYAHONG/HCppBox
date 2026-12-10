@@ -227,6 +227,8 @@
 
 支持 PKCS#8 EncryptedPrivateKeyInfo（PBES2 + PBKDF2 + AES-CBC）与 PKCS#12 PFX（keyBag、pkcs8ShroudedKeyBag、certBag）。
 
+PFX 存在 MAC 时进行校验；MAC 使用 id-PBMAC1 时通过 `hpkcs12_parse_ex` 返回 `HPKCS12_PARSE_STATUS_UNSUPPORTED_PBMAC1`。证书数量超过 `HPKCS12_MAX_CERTIFICATES` 时解析失败。
+
 ## DSA
 
 - [hdsa.h](hdsa.h)

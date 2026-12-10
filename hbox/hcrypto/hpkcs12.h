@@ -30,6 +30,15 @@ typedef struct
     size_t certificate_count;
 }   hpkcs12_result_t;
 
+/** \brief PKCS#12解析状态
+ */
+typedef enum
+{
+    HPKCS12_PARSE_STATUS_OK                     = 0,    /**< 解析成功 */
+    HPKCS12_PARSE_STATUS_ERROR                  = 1,    /**< 解析失败 */
+    HPKCS12_PARSE_STATUS_UNSUPPORTED_PBMAC1     = 2     /**< MAC使用id-PBMAC1,当前不支持 */
+}   hpkcs12_parse_status_t;
+
 /** \brief 解密PKCS#8 EncryptedPrivateKeyInfo
  *
  * 支持PBES2 + PBKDF2 + AES-CBC。
@@ -47,7 +56,7 @@ bool hpkcs8_decrypt(const uint8_t *encrypted_der,size_t encrypted_length,const u
 /** \brief 解析PKCS#12 PFX
  *
  * 支持data/encryptedData认证安全容器、keyBag、pkcs8ShroudedKeyBag、certBag。
- * 当前不校验PKCS#12 MAC。
+ * 存在MAC时校验MAC;MAC使用id-PBMAC1时返回不支持。
  *
  * \param pfx const uint8_t* PFX DER
  * \param pfx_length size_t 长度
@@ -57,6 +66,15 @@ bool hpkcs8_decrypt(const uint8_t *encrypted_der,size_t encrypted_length,const u
  * \return bool 是否成功
  */
 bool hpkcs12_parse(const uint8_t *pfx,size_t pfx_length,const uint8_t *password,size_t password_length,hpkcs12_result_t *result);
+
+/** \brief 解析PKCS#12 PFX并返回状态
+ *
+ * 额外通过status区分普通解析失败与不支持的PBMAC1。
+ *
+ * \param status hpkcs12_parse_status_t* 状态输出(可为NULL)
+ * \return bool 是否成功
+ */
+bool hpkcs12_parse_ex(const uint8_t *pfx,size_t pfx_length,const uint8_t *password,size_t password_length,hpkcs12_result_t *result,hpkcs12_parse_status_t *status);
 
 /** \brief 释放解析结果
  */
