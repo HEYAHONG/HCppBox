@@ -557,6 +557,7 @@ bool htls_internal_test_selected_identity_valid(htls_context_t *context,uint16_t
 bool htls_internal_test_selected_identity_value(uint16_t selected_identity,bool psk_available);
 bool htls_internal_test_cert_signature_allowed(htls_context_t *context,const uint8_t *certificate,size_t certificate_length);
 void htls_internal_test_omit_etm_extension(htls_context_t *context);
+void htls_internal_test_omit_ems_extension(htls_context_t *context,bool omit);
 void htls_internal_test_set_renegotiation_mode(htls_context_t *context,uint8_t mode);
 void htls_internal_test_set_ech_corrupt_confirmation(bool corrupt);
 void htls_internal_test_set_ech_corrupt_mode(htls_context_t *context,uint8_t mode);
@@ -1205,6 +1206,7 @@ struct htls_context
     bool forced_server_psk_ke;
     bool forced_dh_group_valid;
     bool test_omit_etm_extension;
+    bool test_omit_ems_extension;
     uint8_t renegotiation_test_mode;
     uint16_t forced_hrr_group;
     uint8_t compressed_certificate_test_mode;

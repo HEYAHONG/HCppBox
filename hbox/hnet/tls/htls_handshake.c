@@ -134,6 +134,14 @@ void htls_internal_test_omit_etm_extension(htls_context_t *context)
     }
 }
 
+void htls_internal_test_omit_ems_extension(htls_context_t *context,bool omit)
+{
+    if(context!=NULL)
+    {
+        context->test_omit_ems_extension=omit;
+    }
+}
+
 #if HTLS_ENABLE_INTERNAL_TEST_API
 #if defined(_MSC_VER)
 #define HTLS_TEST_THREAD_LOCAL __declspec(thread)
@@ -1672,6 +1680,7 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
                     && htls_cipher_suite_allowed(context,entry.cipher_suite)
                     && htls_cipher_suite_setup(context,entry.cipher_suite)
                     && htls_negotiate_encrypt_then_mac(context,entry.cipher_suite,context->flags.peer_encrypt_then_mac)
+                    && (context->flags.use_extended_master_secret==entry.flags.use_extended_master_secret)
                     && htls_session_revocation_valid(context,&entry))
             {
                 context->flags.resuming=true;
@@ -1707,6 +1716,7 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
                     && htls_cipher_suite_allowed(context,entry.cipher_suite)
                     && htls_cipher_suite_setup(context,entry.cipher_suite)
                     && htls_negotiate_encrypt_then_mac(context,entry.cipher_suite,context->flags.peer_encrypt_then_mac)
+                    && (context->flags.use_extended_master_secret==entry.flags.use_extended_master_secret)
                     && htls_session_revocation_valid(context,&entry))
             {
                 context->flags.resuming=true;
@@ -5378,8 +5388,13 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
             }
             if(tls12_offered)
             {
-                htls_writer_u16(&ext_writer,HTLS_EXTENSION_EXTENDED_MASTER_SECRET);
-                htls_writer_u16(&ext_writer,0);
+#if HTLS_ENABLE_INTERNAL_TEST_API
+                if(!context->test_omit_ems_extension)
+#endif
+                {
+                    htls_writer_u16(&ext_writer,HTLS_EXTENSION_EXTENDED_MASTER_SECRET);
+                    htls_writer_u16(&ext_writer,0);
+                }
             }
         }
         htls_writer_u16(&ext_writer,HTLS_EXTENSION_RENEGOTIATION_INFO);
@@ -9245,6 +9260,8 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
     bool has_supported_version=false;
     bool has_psk=false;
     bool has_cookie=false;
+    bool has_psk_modes_extension=false;
+    bool psk_modes_empty=false;
     bool psk_modes_ke=false;
     bool psk_modes_dhe=false;
     bool has_external_psk=false;
@@ -9477,6 +9494,7 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
             }
             else if(ext_type==HTLS_EXTENSION_PSK_KEY_EXCHANGE_MODES)
             {
+                has_psk_modes_extension=true;
                 htls_reader_t mode_reader;
                 htls_reader_init(&mode_reader,ext_data,ext_length);
                 uint8_t mode_length=htls_reader_u8(&mode_reader);
@@ -9486,6 +9504,7 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
                     htls_set_error(context,HTLS_ERROR_DECODE);
                     return false;
                 }
+                psk_modes_empty=(mode_length==0);
                 while(mode_reader.htls_tls_offset+1<=mode_reader.htls_tls_length)
                 {
                     uint8_t mode=htls_reader_u8(&mode_reader);
@@ -9763,10 +9782,25 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
         htls_set_error(context,HTLS_ERROR_PROTOCOL);
         return false;
     }
-    if(!has_supported_version || (context->tls13_peer_sig_alg_count==0) || (context->tls13_supported_group_count==0))
+    if(!has_supported_version || (context->tls13_supported_group_count==0))
     {
         htls_set_error(context,HTLS_ERROR_MISSING_EXTENSION);
         return false;
+    }
+    bool missing_signature_algorithms=(context->tls13_peer_sig_alg_count==0);
+    if(has_psk)
+    {
+        /* RFC 8446 4.2.9：使用PSK时必须协商密钥交换模式，不能静默回退完整握手。 */
+        if(!has_psk_modes_extension)
+        {
+            htls_set_error(context,HTLS_ERROR_MISSING_EXTENSION);
+            return false;
+        }
+        if(psk_modes_empty || (!psk_modes_ke && !psk_modes_dhe))
+        {
+            htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+            return false;
+        }
     }
     if(has_psk && psk_modes_dhe && !psk_modes_ke && !has_key_share_extension)
     {
@@ -9970,6 +10004,12 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
         }
         context->flags.tls13_psk_selected=false;
         context->flags.tls13_psk_ke=false;
+    }
+    if(missing_signature_algorithms && !(psk_verified && (selected==psk_suite)))
+    {
+        /* 仅PSK恢复可省略signature_algorithms，完整握手仍然必需。 */
+        htls_set_error(context,HTLS_ERROR_MISSING_EXTENSION);
+        return false;
     }
     if(!htls_context_apply_server_certificate(context,context->flags.server_name_set?context->server_name:NULL,true))
     {
