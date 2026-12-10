@@ -34,7 +34,12 @@ int heddsa_test(int argc,const char *argv[])
         ed25519_test_sign[2]= {0};
         for(size_t i=0; i<sizeof(ed25519_test_sign)/sizeof(ed25519_test_sign[0]); i++)
         {
-            hed25519_edsign_sec_generate(ed25519_test_sign[i].sec);
+            if(!hed25519_edsign_sec_generate_ex(ed25519_test_sign[i].sec))
+            {
+                printf("hcrypto ed25519: generate key %d failed!\r\n",(int)i);
+                ok=false;
+                continue;
+            }
             hed25519_edsign_sec_to_pub(NULL,ed25519_test_sign[i].pub,ed25519_test_sign[i].sec);
             hed25519_edsign_sign(ed25519_test_sign[i].sig,NULL,ed25519_test_sign[i].pub,ed25519_test_sign[i].sec,message,sizeof(message));
             hed25519_edsign_verify_state_t verify= {0};

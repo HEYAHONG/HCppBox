@@ -119,7 +119,11 @@ int hed448_test(int argc,const char *argv[])
         uint8_t message[64];
         static const uint8_t context[]= {0x01,0x02,0x03,0x04};
         hgetrandom(message,sizeof(message),0);
-        hed448_sec_generate(secret);
+        if(!hed448_sec_generate_ex(secret))
+        {
+            printf("hcrypto ed448: random key generate failed!\r\n");
+            ok=false;
+        }
         hed448_sec_to_pub(&ctx,pub,secret);
         hed448_sign_with_context(&ctx,signature,pub,secret,message,sizeof(message),context,sizeof(context));
         if(!hed448_verify_with_context(&ctx,signature,pub,message,sizeof(message),context,sizeof(context)))
