@@ -2578,6 +2578,28 @@ static htls_result_t htls_send_alert(htls_context_t *context,uint8_t level,uint8
     return htls_flush(context);
 }
 
+#if HTLS_ENABLE_INTERNAL_TEST_API
+bool htls_internal_test_send_alert(htls_context_t *context,uint8_t level,uint8_t description,const uint8_t *extra,size_t extra_length)
+{
+    if((context==NULL) || ((extra==NULL) && (extra_length>0)) || (extra_length>16))
+    {
+        return false;
+    }
+    uint8_t alert[2+16];
+    alert[0]=level;
+    alert[1]=description;
+    if(extra_length>0)
+    {
+        memcpy(alert+2,extra,extra_length);
+    }
+    if(!htls_record_append(context,HTLS_CONTENT_ALERT,alert,2+extra_length))
+    {
+        return false;
+    }
+    return htls_flush(context)==HTLS_OK;
+}
+#endif
+
 static void htls_try_send_fatal_alert(htls_context_t *context)
 {
     if((context==NULL) || context->flags.alert_sent || context->flags.peer_fatal_alert)
@@ -2816,16 +2838,27 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
 
     if(type==HTLS_CONTENT_ALERT)
     {
-        if(data_length < 2)
+        if(data_length!=2)
         {
-            return htls_protocol_fail(context,HTLS_ERROR_PROTOCOL);
+            return htls_protocol_fail(context,HTLS_ERROR_DECODE);
         }
-        if(data[1]==0)
+        uint8_t level=data[0];
+        uint8_t description=data[1];
+        if(description==0)
         {
             context->flags.closed=true;
             context->htls_tls_state=HTLS_STATE_CLOSED;
             htls_net_close(&context->htls_tls_net);
             return 0;
+        }
+        if(level==1)
+        {
+            /* warning级别告警不终止连接，user_canceled按RFC 8446忽略。 */
+            return 0;
+        }
+        if(level!=2)
+        {
+            return htls_protocol_fail(context,HTLS_ERROR_DECODE);
         }
         context->flags.peer_fatal_alert=true;
         context->htls_tls_state=HTLS_STATE_ERROR;
