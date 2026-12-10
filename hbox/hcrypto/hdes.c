@@ -139,6 +139,15 @@ static void hdes_xor_block(uint8_t *a,const uint8_t *b)
 
 void hdes_cbc_encrypt(const hdes_key_t *ctx,const uint8_t *iv,const uint8_t *in,uint8_t *out,size_t length,bool enc)
 {
+    (void)hdes_cbc_encrypt_ex(ctx,iv,in,out,length,enc);
+}
+
+int hdes_cbc_encrypt_ex(const hdes_key_t *ctx,const uint8_t *iv,const uint8_t *in,uint8_t *out,size_t length,bool enc)
+{
+    if((ctx==NULL) || (iv==NULL) || ((length%HDES_BLOCK_SIZE)!=0) || ((length>0) && ((in==NULL) || (out==NULL))))
+    {
+        return -1;
+    }
     uint8_t chain[8];
     memcpy(chain,iv,8);
     for(size_t off=0; off<length; off+=8)
@@ -160,6 +169,7 @@ void hdes_cbc_encrypt(const hdes_key_t *ctx,const uint8_t *iv,const uint8_t *in,
             memcpy(chain,in+off,8);
         }
     }
+    return 0;
 }
 
 int hdes3_set_key_ede(const uint8_t key[HDES3_KEY_SIZE],hdes3_key_t *ctx)
@@ -187,6 +197,15 @@ void hdes3_decrypt_block(const hdes3_key_t *ctx,const uint8_t in[8],uint8_t out[
 
 void hdes3_cbc_encrypt(const hdes3_key_t *ctx,const uint8_t *iv,const uint8_t *in,uint8_t *out,size_t length,bool enc)
 {
+    (void)hdes3_cbc_encrypt_ex(ctx,iv,in,out,length,enc);
+}
+
+int hdes3_cbc_encrypt_ex(const hdes3_key_t *ctx,const uint8_t *iv,const uint8_t *in,uint8_t *out,size_t length,bool enc)
+{
+    if((ctx==NULL) || (iv==NULL) || ((length%HDES_BLOCK_SIZE)!=0) || ((length>0) && ((in==NULL) || (out==NULL))))
+    {
+        return -1;
+    }
     uint8_t chain[8];
     memcpy(chain,iv,8);
     for(size_t off=0; off<length; off+=8)
@@ -208,4 +227,5 @@ void hdes3_cbc_encrypt(const hdes3_key_t *ctx,const uint8_t *iv,const uint8_t *i
             memcpy(chain,in+off,8);
         }
     }
+    return 0;
 }

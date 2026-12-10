@@ -23,6 +23,12 @@ void hrng_mt_srand(hrng_mt_context_t *ctx,uint32_t seed)
     {
         ctx->mt[mti] =(1812433253UL * (ctx->mt[mti-1] ^ (ctx->mt[mti-1] >> 30)) + mti);
     }
+    /*
+     * 标记数组已重新填充，使首次rand直接使用用户种子生成的状态。
+     */
+    ctx->mti=sizeof(ctx->mt)/sizeof(ctx->mt[0]);
+    ctx->mag01[0]=0;
+    ctx->mag01[1]=HRNG_MT_MATRIX_A;
 }
 
 uint32_t hrng_mt_rand(hrng_mt_context_t *ctx)
