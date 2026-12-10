@@ -525,6 +525,12 @@ htls_quic_state_t htls_quic_get_state(const htls_quic_context_t *context);
 /** \brief 是否已连接 */
 bool htls_quic_is_connected(const htls_quic_context_t *context);
 
+/** \brief 设置非阻塞I/O（同步到底层QUIC TLS上下文） */
+void htls_quic_set_nonblocking(htls_quic_context_t *context,bool nonblocking);
+
+/** \brief 获取非阻塞I/O标志 */
+bool htls_quic_is_nonblocking(const htls_quic_context_t *context);
+
 /** \brief 设置空闲超时（运行期） */
 void htls_quic_set_idle_timeout(htls_quic_context_t *context,uint32_t idle_timeout_ms);
 

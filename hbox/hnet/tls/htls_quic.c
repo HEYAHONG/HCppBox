@@ -12,6 +12,8 @@
 #define HTLS_QUIC_VERSION_1                 0x00000001U
 #define HTLS_QUIC_FRAME_BUFFER_SIZE         1400
 #define HTLS_QUIC_DEFAULT_CID_LENGTH        8
+#define HTLS_QUIC_CONNECT_MAX_ITERATIONS    100000
+#define HTLS_QUIC_READ_MAX_ITERATIONS       100000
 
 #define HTLS_QUIC_STREAM_PRESENT_BYTES      ((HTLS_QUIC_STREAM_BUFFER_SIZE+7)/8)
 
@@ -23,6 +25,18 @@ typedef struct
     uint64_t base_offset;                   /**< 缓冲索引0对应的绝对CRYPTO偏移 */
     bool heap_allocated;
 }   htls_quic_crypto_buffer_t;
+
+#define HTLS_QUIC_PENDING_CONTROL_COUNT     4
+
+typedef struct
+{
+    bool htls_quic_used;
+    uint8_t packet_type;
+    htls_quic_packet_number_space_t space;
+    bool ack_eliciting;
+    size_t payload_length;
+    uint8_t payload[HTLS_QUIC_FRAME_BUFFER_SIZE];
+}   htls_quic_pending_control_t;
 
 typedef struct
 {
@@ -183,10 +197,12 @@ struct htls_quic_context
     uint64_t version_negotiation_count;
     uint8_t initial_crypto[2048];
     size_t initial_crypto_length;
+    uint8_t pending_crypto[2048];
     size_t pending_crypto_length;
     uint64_t pending_crypto_offset;
     uint8_t pending_crypto_level;
     bool pending_crypto_valid;
+    htls_quic_pending_control_t pending_control[HTLS_QUIC_PENDING_CONTROL_COUNT];
     bool preferred_address_present;
     uint8_t preferred_address_ipv4[4];
     uint16_t preferred_address_port;
@@ -257,6 +273,111 @@ struct htls_quic_context
         unsigned in_timers:1;
     } flags;
 };
+
+static htls_result_t htls_quic_send_packet(htls_quic_context_t *context,uint8_t type,htls_quic_packet_number_space_t space,uint8_t *payload,size_t payload_length,bool ack_eliciting);
+static htls_result_t htls_quic_send_frame(htls_quic_context_t *context,uint8_t type,htls_quic_packet_number_space_t space,const htls_quic_frame_t *frame);
+static bool htls_quic_frame_is_ack_eliciting(uint8_t type);
+
+static bool htls_quic_nonblocking(const htls_quic_context_t *context)
+{
+    return (context!=NULL) && context->htls_quic_config.tls.flags.nonblocking;
+}
+
+static bool htls_quic_pending_control_push(htls_quic_context_t *context,uint8_t packet_type,htls_quic_packet_number_space_t space,const htls_quic_frame_t *frame)
+{
+    uint8_t payload[HTLS_QUIC_FRAME_BUFFER_SIZE];
+    size_t payload_length=0;
+    if(!htls_quic_frame_encode(payload,sizeof(payload),frame,&payload_length))
+    {
+        return false;
+    }
+    size_t slot=HTLS_QUIC_PENDING_CONTROL_COUNT;
+    for(size_t i=0; i<HTLS_QUIC_PENDING_CONTROL_COUNT; i++)
+    {
+        htls_quic_pending_control_t *pending=&context->pending_control[i];
+        if(pending->htls_quic_used
+                && (pending->packet_type==packet_type)
+                && (pending->space==space)
+                && (pending->payload_length==payload_length)
+                && (memcmp(pending->payload,payload,payload_length)==0))
+        {
+            return true;
+        }
+        if(!pending->htls_quic_used && (slot==HTLS_QUIC_PENDING_CONTROL_COUNT))
+        {
+            slot=i;
+        }
+    }
+    if(slot>=HTLS_QUIC_PENDING_CONTROL_COUNT)
+    {
+        return false;
+    }
+    htls_quic_pending_control_t *pending=&context->pending_control[slot];
+    pending->htls_quic_used=true;
+    pending->packet_type=packet_type;
+    pending->space=space;
+    pending->ack_eliciting=htls_quic_frame_is_ack_eliciting(frame->type);
+    pending->payload_length=payload_length;
+    memcpy(pending->payload,payload,payload_length);
+    return true;
+}
+
+static bool htls_quic_flush_control_frames(htls_quic_context_t *context)
+{
+    if(context==NULL)
+    {
+        return true;
+    }
+    for(size_t i=0; i<HTLS_QUIC_PENDING_CONTROL_COUNT; i++)
+    {
+        htls_quic_pending_control_t *pending=&context->pending_control[i];
+        if(!pending->htls_quic_used)
+        {
+            continue;
+        }
+        htls_result_t result=htls_quic_send_packet(context,pending->packet_type,pending->space,pending->payload,pending->payload_length,pending->ack_eliciting);
+        if(result==HTLS_WANT_WRITE)
+        {
+            return false;
+        }
+        pending->htls_quic_used=false;
+        if(result==HTLS_ERROR)
+        {
+            continue;
+        }
+    }
+    return true;
+}
+
+static bool htls_quic_has_pending_output(const htls_quic_context_t *context)
+{
+    if(context==NULL)
+    {
+        return false;
+    }
+    if(context->pending_crypto_valid)
+    {
+        return true;
+    }
+    for(size_t i=0; i<HTLS_QUIC_PENDING_CONTROL_COUNT; i++)
+    {
+        if(context->pending_control[i].htls_quic_used)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static htls_result_t htls_quic_send_control_frame(htls_quic_context_t *context,uint8_t type,htls_quic_packet_number_space_t space,const htls_quic_frame_t *frame)
+{
+    htls_result_t result=htls_quic_send_frame(context,type,space,frame);
+    if((result==HTLS_WANT_WRITE) && htls_quic_nonblocking(context))
+    {
+        (void)htls_quic_pending_control_push(context,type,space,frame);
+    }
+    return result;
+}
 
 static uint64_t htls_quic_real_now_ms(void)
 {
@@ -2346,11 +2467,11 @@ static bool htls_quic_crypto_buffer_append(htls_quic_context_t *context,uint8_t 
 {
     if(!context->pending_crypto_valid)
     {
-        if(length>sizeof(context->initial_crypto))
+        if(length>sizeof(context->pending_crypto))
         {
             return false;
         }
-        memcpy(context->initial_crypto,data,length);
+        memcpy(context->pending_crypto,data,length);
         context->pending_crypto_length=length;
         context->pending_crypto_offset=offset;
         context->pending_crypto_level=level;
@@ -2359,11 +2480,11 @@ static bool htls_quic_crypto_buffer_append(htls_quic_context_t *context,uint8_t 
     }
     if((context->pending_crypto_level!=level)
             || (offset!=(context->pending_crypto_offset+context->pending_crypto_length))
-            || ((context->pending_crypto_length+length)>sizeof(context->initial_crypto)))
+            || ((context->pending_crypto_length+length)>sizeof(context->pending_crypto)))
     {
         return false;
     }
-    memcpy(context->initial_crypto+context->pending_crypto_length,data,length);
+    memcpy(context->pending_crypto+context->pending_crypto_length,data,length);
     context->pending_crypto_length+=length;
     return true;
 }
@@ -2374,7 +2495,7 @@ static bool htls_quic_flush_pending_crypto(htls_quic_context_t *context)
     {
         return true;
     }
-    size_t sent=htls_quic_send_crypto_range(context,context->pending_crypto_level,context->pending_crypto_offset,context->initial_crypto,context->pending_crypto_length);
+    size_t sent=htls_quic_send_crypto_range(context,context->pending_crypto_level,context->pending_crypto_offset,context->pending_crypto,context->pending_crypto_length);
     if(sent>=context->pending_crypto_length)
     {
         context->pending_crypto_valid=false;
@@ -2383,7 +2504,7 @@ static bool htls_quic_flush_pending_crypto(htls_quic_context_t *context)
     }
     if(sent>0)
     {
-        memmove(context->initial_crypto,context->initial_crypto+sent,context->pending_crypto_length-sent);
+        memmove(context->pending_crypto,context->pending_crypto+sent,context->pending_crypto_length-sent);
         context->pending_crypto_offset+=sent;
         context->pending_crypto_length-=sent;
     }
@@ -2406,12 +2527,19 @@ static bool htls_quic_tls_crypto_write(htls_context_t *tls,uint8_t level,const u
         memcpy(context->initial_crypto+context->initial_crypto_length,data,length);
         context->initial_crypto_length+=length;
     }
-    size_t sent=htls_quic_send_crypto_range(context,level,context->crypto_send_offset[level],data,length);
-    if(sent<length)
+    if(context->pending_crypto_valid)
     {
-        /* 仅服务端因反放大限制延迟发送；客户端仍按原语义返回失败，避免复用Initial缓冲。 */
-        if((context->htls_quic_config.role!=HTLS_ROLE_SERVER)
-                || !htls_quic_crypto_buffer_append(context,level,context->crypto_send_offset[level]+sent,data+sent,length-sent))
+        /* 已在等待底层可写，仅追加到待发送缓冲，保持CRYPTO偏移连续。 */
+        if(!htls_quic_crypto_buffer_append(context,level,context->crypto_send_offset[level],data,length))
+        {
+            return false;
+        }
+    }
+    else
+    {
+        size_t sent=htls_quic_send_crypto_range(context,level,context->crypto_send_offset[level],data,length);
+        if((sent<length)
+                && !htls_quic_crypto_buffer_append(context,level,context->crypto_send_offset[level]+sent,data+sent,length-sent))
         {
             return false;
         }
@@ -2443,8 +2571,10 @@ static htls_result_t htls_quic_drive_tls(htls_quic_context_t *context)
     {
         return HTLS_ERROR;
     }
+    bool nonblocking=htls_quic_nonblocking(context);
+    size_t max_iterations=nonblocking?10000:16;
     htls_result_t result=HTLS_WANT_READ;
-    for(size_t i=0; i<16; i++)
+    for(size_t i=0; i<max_iterations; i++)
     {
         result=htls_connect(context->htls_quic_tls);
         htls_quic_refresh_keys(context);
@@ -2454,6 +2584,10 @@ static htls_result_t htls_quic_drive_tls(htls_quic_context_t *context)
             return HTLS_ERROR;
         }
         if(result==HTLS_WANT_READ || result==HTLS_WANT_WRITE)
+        {
+            break;
+        }
+        if(nonblocking && (context->htls_quic_tls->htls_tls_state==HTLS_STATE_CONNECTED))
         {
             break;
         }
@@ -2518,7 +2652,8 @@ static htls_result_t htls_quic_drive_tls(htls_quic_context_t *context)
             htls_quic_frame_t done;
             memset(&done,0,sizeof(done));
             done.type=HTLS_QUIC_FRAME_HANDSHAKE_DONE;
-            if(htls_quic_send_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&done)==HTLS_OK)
+            htls_result_t done_result=htls_quic_send_control_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&done);
+            if((done_result==HTLS_OK) || ((done_result==HTLS_WANT_WRITE) && htls_quic_nonblocking(context)))
             {
                 context->flags.handshake_done_sent=true;
             }
@@ -3181,7 +3316,8 @@ static htls_result_t htls_quic_process_timers_internal(htls_quic_context_t *cont
         htls_quic_frame_t done;
         memset(&done,0,sizeof(done));
         done.type=HTLS_QUIC_FRAME_HANDSHAKE_DONE;
-        if(htls_quic_send_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&done)==HTLS_OK)
+        htls_result_t done_result=htls_quic_send_control_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&done);
+        if((done_result==HTLS_OK) || ((done_result==HTLS_WANT_WRITE) && htls_quic_nonblocking(context)))
         {
             context->flags.handshake_done_sent=true;
         }
@@ -3689,7 +3825,7 @@ static void htls_quic_handle_path_challenge(htls_quic_context_t *context,const h
     memset(&response,0,sizeof(response));
     response.type=HTLS_QUIC_FRAME_PATH_RESPONSE;
     memcpy(response.u.path_challenge.data,frame->u.path_challenge.data,8);
-    (void)htls_quic_send_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&response);
+    (void)htls_quic_send_control_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&response);
 }
 
 static void htls_quic_handle_path_response(htls_quic_context_t *context,const htls_quic_frame_t *frame)
@@ -3928,6 +4064,7 @@ static void htls_quic_send_blocked_frames(htls_quic_context_t *context,const htl
     memset(&frame,0,sizeof(frame));
     frame.type=HTLS_QUIC_FRAME_DATA_BLOCKED;
     frame.u.max_data.maximum=limit;
+    /* 阻塞通知属于提示性帧，流控恢复后可依据后续事件重建。 */
     (void)htls_quic_send_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&frame);
     if(stream!=NULL)
     {
@@ -3935,6 +4072,7 @@ static void htls_quic_send_blocked_frames(htls_quic_context_t *context,const htl
         frame.type=HTLS_QUIC_FRAME_STREAM_DATA_BLOCKED;
         frame.u.max_stream_data.stream_id=stream->stream_id;
         frame.u.max_stream_data.maximum=limit;
+        /* 阻塞通知可在后续发送尝试中重建。 */
         (void)htls_quic_send_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&frame);
     }
 }
@@ -3959,6 +4097,7 @@ static void htls_quic_stream_send_credit(htls_quic_context_t *context,htls_quic_
         frame.type=HTLS_QUIC_FRAME_MAX_STREAMS_UNI;
         frame.u.max_streams.maximum=context->local_max_streams_uni;
     }
+    /* 流数上限可在后续流创建时重新通告。 */
     (void)htls_quic_send_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&frame);
 }
 
@@ -4370,6 +4509,7 @@ static void htls_quic_handle_stop_sending(htls_quic_context_t *context,const htl
     reset.u.reset_stream.stream_id=stream->stream_id;
     reset.u.reset_stream.error_code=frame->u.stop_sending.error_code;
     reset.u.reset_stream.final_size=stream->send_offset;
+    /* 对端可重发STOP_SENDING；重置状态保留，不依赖本次发送成功。 */
     (void)htls_quic_send_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&reset);
     stream->reset_sent=true;
     stream->reset_error_code=frame->u.stop_sending.error_code;
@@ -5050,7 +5190,7 @@ static void htls_quic_transport_close(htls_quic_context_t *context,uint64_t erro
                 space=HTLS_QUIC_PN_SPACE_INITIAL;
             }
         }
-        (void)htls_quic_send_frame(context,level,space,&close_frame);
+        (void)htls_quic_send_control_frame(context,level,space,&close_frame);
         context->htls_quic_state=HTLS_QUIC_STATE_CLOSING;
         uint64_t pto_ms=htls_quic_pto_us(context)/1000;
         if(pto_ms<50)
@@ -5680,6 +5820,75 @@ void htls_quic_context_free(htls_quic_context_t *context)
     }
 }
 
+static htls_result_t htls_quic_connect_nonblocking(htls_quic_context_t *context)
+{
+    (void)htls_quic_process_timers_internal(context);
+    (void)htls_quic_flush_pending_crypto(context);
+    (void)htls_quic_flush_control_frames(context);
+    if((context->htls_quic_state==HTLS_QUIC_STATE_CLOSED) || (context->htls_quic_state==HTLS_QUIC_STATE_CLOSING) || (context->htls_quic_state==HTLS_QUIC_STATE_DRAINING))
+    {
+        return HTLS_CLOSED;
+    }
+    if(context->htls_quic_state==HTLS_QUIC_STATE_IDLE)
+    {
+        htls_quic_set_state(context,HTLS_QUIC_STATE_HANDSHAKE);
+        if(context->htls_quic_config.role==HTLS_ROLE_CLIENT)
+        {
+            htls_result_t result=htls_quic_drive_tls(context);
+            if(result==HTLS_ERROR)
+            {
+                return HTLS_ERROR;
+            }
+            (void)htls_quic_flush_pending_crypto(context);
+            (void)htls_quic_flush_control_frames(context);
+            if(htls_quic_has_pending_output(context))
+            {
+                return HTLS_WANT_WRITE;
+            }
+            if(context->htls_quic_state==HTLS_QUIC_STATE_CONNECTED)
+            {
+                return HTLS_OK;
+            }
+        }
+    }
+    for(size_t i=0; i<HTLS_QUIC_CONNECT_MAX_ITERATIONS; i++)
+    {
+        htls_result_t pump_result=htls_quic_pump(context);
+        if(pump_result==HTLS_ERROR)
+        {
+            return HTLS_ERROR;
+        }
+        if(pump_result==HTLS_CLOSED)
+        {
+            return HTLS_CLOSED;
+        }
+        htls_result_t drive_result=htls_quic_drive_tls(context);
+        if(drive_result==HTLS_ERROR)
+        {
+            return HTLS_ERROR;
+        }
+        (void)htls_quic_flush_pending_crypto(context);
+        (void)htls_quic_flush_control_frames(context);
+        if(htls_quic_has_pending_output(context))
+        {
+            return HTLS_WANT_WRITE;
+        }
+        if(context->htls_quic_state==HTLS_QUIC_STATE_CONNECTED)
+        {
+            return HTLS_OK;
+        }
+        if((context->htls_quic_state==HTLS_QUIC_STATE_CLOSING) || (context->htls_quic_state==HTLS_QUIC_STATE_DRAINING) || (context->htls_quic_state==HTLS_QUIC_STATE_CLOSED))
+        {
+            return HTLS_CLOSED;
+        }
+        if(pump_result==HTLS_WANT_READ)
+        {
+            return HTLS_WANT_READ;
+        }
+    }
+    return HTLS_WANT_READ;
+}
+
 htls_result_t htls_quic_connect(htls_quic_context_t *context)
 {
     if(context==NULL)
@@ -5693,6 +5902,10 @@ htls_result_t htls_quic_connect(htls_quic_context_t *context)
     if(context->htls_quic_state==HTLS_QUIC_STATE_CLOSED)
     {
         return HTLS_CLOSED;
+    }
+    if(htls_quic_nonblocking(context))
+    {
+        return htls_quic_connect_nonblocking(context);
     }
     (void)htls_quic_process_timers_internal(context);
     (void)htls_quic_flush_pending_crypto(context);
@@ -5739,6 +5952,13 @@ static htls_result_t htls_quic_stream_send_data(htls_quic_context_t *context,htl
 {
     *written_length=0;
     (void)htls_quic_process_timers_internal(context);
+    if(htls_quic_nonblocking(context))
+    {
+        if(!htls_quic_flush_pending_crypto(context) || !htls_quic_flush_control_frames(context))
+        {
+            return HTLS_WANT_WRITE;
+        }
+    }
     if((stream==NULL) || stream->reset_sent || stream->fin_sent
             || ((!stream->htls_quic_bidirectional) && (!stream->local_initiated)))
     {
@@ -5838,6 +6058,7 @@ htls_result_t htls_quic_stream_open(htls_quic_context_t *context,bool bidirectio
             memset(&frame,0,sizeof(frame));
             frame.type=HTLS_QUIC_FRAME_STREAMS_BLOCKED_BIDI;
             frame.u.max_streams.maximum=context->peer_max_streams_bidi;
+            /* 调用方收到WANT_WRITE后可重试，阻塞帧可重建。 */
             (void)htls_quic_send_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&frame);
             return HTLS_WANT_WRITE;
         }
@@ -5851,6 +6072,7 @@ htls_result_t htls_quic_stream_open(htls_quic_context_t *context,bool bidirectio
             memset(&frame,0,sizeof(frame));
             frame.type=HTLS_QUIC_FRAME_STREAMS_BLOCKED_UNI;
             frame.u.max_streams.maximum=context->peer_max_streams_uni;
+            /* 调用方收到WANT_WRITE后可重试，阻塞帧可重建。 */
             (void)htls_quic_send_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&frame);
             return HTLS_WANT_WRITE;
         }
@@ -5892,6 +6114,53 @@ htls_result_t htls_quic_stream_write(htls_quic_context_t *context,uint64_t strea
         }
     }
     return htls_quic_stream_send_data(context,stream,buffer,length,fin,written_length);
+}
+
+static htls_result_t htls_quic_stream_read_nonblocking(htls_quic_context_t *context,uint64_t stream_id,uint8_t *buffer,size_t length,size_t *read_length,bool *fin)
+{
+    for(size_t attempt=0; attempt<HTLS_QUIC_READ_MAX_ITERATIONS; attempt++)
+    {
+        htls_result_t result=htls_quic_pump(context);
+        if(result==HTLS_ERROR)
+        {
+            return HTLS_ERROR;
+        }
+        if(result==HTLS_CLOSED)
+        {
+            return HTLS_CLOSED;
+        }
+        htls_result_t drive_result=htls_quic_drive_tls(context);
+        if(drive_result==HTLS_ERROR)
+        {
+            return HTLS_ERROR;
+        }
+        if(!htls_quic_flush_pending_crypto(context) || !htls_quic_flush_control_frames(context))
+        {
+            return HTLS_WANT_WRITE;
+        }
+        if((context->htls_quic_state==HTLS_QUIC_STATE_CLOSED) || (context->htls_quic_state==HTLS_QUIC_STATE_CLOSING) || (context->htls_quic_state==HTLS_QUIC_STATE_DRAINING))
+        {
+            return HTLS_CLOSED;
+        }
+        htls_quic_stream_t *stream=htls_quic_stream_find(context,stream_id);
+        if((stream!=NULL) && (stream->rx_read_offset<stream->recv_offset))
+        {
+            return htls_quic_stream_read(context,stream_id,buffer,length,read_length,fin);
+        }
+        if((stream!=NULL) && stream->fin_received && (stream->rx_read_offset>=stream->final_size) && (length>0))
+        {
+            return HTLS_WANT_READ;
+        }
+        if((stream!=NULL) && stream->reset_received)
+        {
+            return HTLS_CLOSED;
+        }
+        if(result==HTLS_WANT_READ)
+        {
+            break;
+        }
+    }
+    return HTLS_WANT_READ;
 }
 
 htls_result_t htls_quic_stream_read(htls_quic_context_t *context,uint64_t stream_id,uint8_t *buffer,size_t length,size_t *read_length,bool *fin)
@@ -5941,16 +6210,22 @@ htls_result_t htls_quic_stream_read(htls_quic_context_t *context,uint64_t stream
             memset(&frame,0,sizeof(frame));
             frame.type=HTLS_QUIC_FRAME_MAX_DATA;
             frame.u.max_data.maximum=context->local_advertised_max_data;
+            /* 流控窗口可依据后续读取重新计算并通告。 */
             (void)htls_quic_send_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&frame);
             memset(&frame,0,sizeof(frame));
             frame.type=HTLS_QUIC_FRAME_MAX_STREAM_DATA;
             frame.u.max_stream_data.stream_id=stream_id;
             frame.u.max_stream_data.maximum=stream->recv_limit;
+            /* 流级窗口可依据后续读取重新计算并通告。 */
             (void)htls_quic_send_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&frame);
         }
         htls_quic_stream_compact(stream);
             htls_quic_stream_maybe_release(context,stream);
         return HTLS_OK;
+    }
+    if(htls_quic_nonblocking(context))
+    {
+        return htls_quic_stream_read_nonblocking(context,stream_id,buffer,length,read_length,fin);
     }
     htls_result_t result=htls_quic_pump(context);
     if(result==HTLS_ERROR)
@@ -6123,7 +6398,16 @@ htls_result_t htls_quic_check_timers(htls_quic_context_t *context)
     {
         return HTLS_ERROR;
     }
-    return htls_quic_process_timers_internal(context);
+    htls_result_t result=htls_quic_process_timers_internal(context);
+    if(!htls_quic_nonblocking(context) || (result==HTLS_ERROR) || (result==HTLS_CLOSED))
+    {
+        return result;
+    }
+    if(!htls_quic_flush_pending_crypto(context) || !htls_quic_flush_control_frames(context))
+    {
+        return HTLS_WANT_WRITE;
+    }
+    return result;
 }
 
 bool htls_quic_get_connection_stats(const htls_quic_context_t *context,htls_quic_connection_stats_t *stats)
@@ -6333,7 +6617,7 @@ htls_result_t htls_quic_close(htls_quic_context_t *context,uint64_t error_code,c
     frame.u.connection_close.error_code=error_code;
     frame.u.connection_close.reason=(const uint8_t *)reason;
     frame.u.connection_close.reason_length=(reason!=NULL)?strlen(reason):0;
-    (void)htls_quic_send_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&frame);
+    (void)htls_quic_send_control_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&frame);
     context->htls_quic_state=HTLS_QUIC_STATE_CLOSING;
     uint64_t pto_ms=htls_quic_pto_us(context)/1000;
     if(pto_ms<50)
@@ -6385,6 +6669,7 @@ htls_result_t htls_quic_shutdown(htls_quic_context_t *context)
         htls_quic_frame_t frame;
         memset(&frame,0,sizeof(frame));
         frame.type=HTLS_QUIC_FRAME_CONNECTION_CLOSE;
+        /* 关闭前尽力发送一次，随后立即释放本地网络。 */
         (void)htls_quic_send_frame(context,HTLS_QUIC_PACKET_ONE_RTT,HTLS_QUIC_PN_SPACE_APPLICATION,&frame);
     }
     context->htls_quic_state=HTLS_QUIC_STATE_CLOSED;
@@ -6400,6 +6685,24 @@ htls_quic_state_t htls_quic_get_state(const htls_quic_context_t *context)
 bool htls_quic_is_connected(const htls_quic_context_t *context)
 {
     return (context!=NULL) && (context->htls_quic_state==HTLS_QUIC_STATE_CONNECTED);
+}
+
+void htls_quic_set_nonblocking(htls_quic_context_t *context,bool nonblocking)
+{
+    if(context==NULL)
+    {
+        return;
+    }
+    context->htls_quic_config.tls.flags.nonblocking=nonblocking;
+    if(context->htls_quic_tls!=NULL)
+    {
+        htls_set_nonblocking(context->htls_quic_tls,nonblocking);
+    }
+}
+
+bool htls_quic_is_nonblocking(const htls_quic_context_t *context)
+{
+    return htls_quic_nonblocking(context);
 }
 
 void htls_quic_set_idle_timeout(htls_quic_context_t *context,uint32_t idle_timeout_ms)

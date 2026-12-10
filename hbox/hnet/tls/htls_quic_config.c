@@ -50,6 +50,15 @@ void htls_quic_config_set_io(htls_quic_config_t *config,htls_net_read_callback_t
     htls_net_set_stream(&config->tls.net,false);
 }
 
+void htls_quic_config_set_nonblocking(htls_quic_config_t *config,bool nonblocking)
+{
+    if(config==NULL)
+    {
+        return;
+    }
+    config->tls.flags.nonblocking=nonblocking;
+}
+
 void htls_quic_config_set_idle_timeout(htls_quic_config_t *config,uint32_t idle_timeout_ms)
 {
     if(config==NULL)

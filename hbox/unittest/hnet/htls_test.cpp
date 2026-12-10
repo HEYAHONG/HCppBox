@@ -2390,6 +2390,12 @@ typedef struct
     bool corrupt_client_record;
     bool block_client_ccs;
     bool client_ccs_blocked;
+    bool block_client_writes;
+    bool block_server_writes;
+    size_t client_write_calls;
+    size_t server_write_calls;
+    size_t client_zero_writes;
+    size_t server_zero_writes;
 }   htls_test_memory_link_t;
 
 typedef struct
@@ -2433,6 +2439,24 @@ static int htls_test_memory_read(htls_net_t *net,uint8_t *buffer,size_t length)
 static int htls_test_memory_write(htls_net_t *net,const uint8_t *buffer,size_t length)
 {
     htls_test_memory_endpoint_t *endpoint=(htls_test_memory_endpoint_t *)htls_net_get_user(net);
+    if(endpoint->from_a)
+    {
+        endpoint->link->client_write_calls++;
+        if(endpoint->link->block_client_writes)
+        {
+            endpoint->link->client_zero_writes++;
+            return 0;
+        }
+    }
+    else
+    {
+        endpoint->link->server_write_calls++;
+        if(endpoint->link->block_server_writes)
+        {
+            endpoint->link->server_zero_writes++;
+            return 0;
+        }
+    }
     if(endpoint->from_a && endpoint->link->block_client_ccs && (length>0)
             && (buffer[0]==HTLS_CONTENT_CHANGE_CIPHER_SPEC))
     {
@@ -5057,6 +5081,65 @@ static bool htls_test_tls13_nonblocking_ccs(const htls_test_certificate_t *certi
     }
     htls_test_memory_session_free(&session);
     return ok;
+}
+
+static bool htls_test_tls_nonblocking_io(const htls_test_certificate_t *certificate,uint16_t version)
+{
+    htls_test_memory_session_t session;
+    bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,
+            NULL,0,0,0,HTLS_REVOCATION_NONE,NULL,NULL,version,version);
+    if(!ok)
+    {
+        return false;
+    }
+    htls_set_nonblocking(session.client,true);
+    htls_set_nonblocking(session.server,true);
+    uint8_t probe=0;
+    size_t probe_length=1;
+    session.link.block_client_writes=true;
+    htls_result_t connect_result=htls_connect(session.client);
+    ok=ok && (connect_result==HTLS_WANT_WRITE) && (session.link.client_zero_writes>0);
+    session.link.block_client_writes=false;
+    ok=ok && htls_test_memory_session_connect(&session);
+    ok=ok && (htls_get_version(session.client)==version);
+
+    std::vector<uint8_t> payload(3000);
+    for(size_t i=0; i<payload.size(); i++)
+    {
+        payload[i]=(uint8_t)(i*7+1);
+    }
+    size_t write_calls_before=session.link.client_write_calls;
+    size_t written=0;
+    ok=ok && (htls_write(session.client,payload.data(),payload.size(),&written)==HTLS_OK)
+       && (written==payload.size());
+    ok=ok && (session.link.client_write_calls>write_calls_before+1);
+    std::vector<uint8_t> received(payload.size());
+    size_t read_length=0;
+    ok=ok && (htls_read(session.server,received.data(),received.size(),&read_length)==HTLS_OK)
+       && (read_length==payload.size()) && (memcmp(received.data(),payload.data(),payload.size())==0);
+    probe_length=1;
+    ok=ok && (htls_read(session.server,&probe,1,&probe_length)==HTLS_WANT_READ) && (probe_length==0);
+
+    session.link.block_client_writes=true;
+    written=0;
+    ok=ok && (htls_write(session.client,(const uint8_t *)"blocked",7,&written)==HTLS_WANT_WRITE);
+    session.link.block_client_writes=false;
+    size_t flushed=0;
+    ok=ok && (htls_write(session.client,NULL,0,&flushed)==HTLS_OK);
+    uint8_t buffer[8]= {0};
+    ok=ok && htls_test_read_all(session.server,buffer,7) && (memcmp(buffer,"blocked",7)==0);
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_tls12_nonblocking_io(const htls_test_certificate_t *certificate)
+{
+    return htls_test_tls_nonblocking_io(certificate,HTLS_VERSION_TLS12);
+}
+
+static bool htls_test_tls13_nonblocking_io(const htls_test_certificate_t *certificate)
+{
+    return htls_test_tls_nonblocking_io(certificate,HTLS_VERSION_TLS13);
 }
 
 static bool htls_test_memory_pair(const htls_test_certificate_t *certificate)
@@ -12600,6 +12683,12 @@ typedef struct
     bool record_server_sent;
     std::vector<std::vector<uint8_t> > server_sent;
     size_t drop_client_key_update;
+    bool block_client_writes;
+    bool block_server_writes;
+    size_t client_write_calls;
+    size_t server_write_calls;
+    size_t client_zero_writes;
+    size_t server_zero_writes;
 }   htls_test_dtls_link_t;
 
 typedef struct
@@ -12650,6 +12739,8 @@ typedef struct
     bool use_server_chain;                  /**< 使用leaf+intermediate+root证书链 */
     std::vector<std::vector<uint8_t> > *client_sent_out; /**< 输出客户端发送数据报 */
     std::vector<std::vector<uint8_t> > *server_sent_out; /**< 输出服务端发送数据报 */
+    bool nonblocking;                       /**< 客户端/服务端启用非阻塞 */
+    bool expect_client_write_block;         /**< 握手首写阻塞后恢复 */
 }   htls_test_dtls_pair_options_t;
 
 static int htls_test_dtls_read(htls_net_t *net,uint8_t *buffer,size_t length)
@@ -12686,6 +12777,24 @@ static int htls_test_dtls_write(htls_net_t *net,const uint8_t *buffer,size_t len
         return -1;
     }
     htls_test_dtls_link_t *link=endpoint->link;
+    if(endpoint->from_a)
+    {
+        link->client_write_calls++;
+        if(link->block_client_writes)
+        {
+            link->client_zero_writes++;
+            return 0;
+        }
+    }
+    else
+    {
+        link->server_write_calls++;
+        if(link->block_server_writes)
+        {
+            link->server_zero_writes++;
+            return 0;
+        }
+    }
     if(endpoint->from_a)
     {
         if(link->record_client_sent)
@@ -12955,6 +13064,16 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
     htls_dtls_context_t *client=htls_dtls_context_create(&client_config);
     htls_dtls_context_t *server=htls_dtls_context_create(&server_config);
     bool ok=(client!=NULL) && (server!=NULL);
+    if(ok && options.nonblocking)
+    {
+        htls_dtls_set_nonblocking(client,true);
+        htls_dtls_set_nonblocking(server,true);
+    }
+    bool client_write_blocked=false;
+    if(ok && options.expect_client_write_block)
+    {
+        link.block_client_writes=true;
+    }
     const char *stage="init";
     static const uint8_t early_bytes[8]={'z','e','r','o','r','t','t','1'};
     if(ok && options.write_early_data)
@@ -12995,7 +13114,15 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
         {
             client_connected=true;
         }
-        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        else if(result==HTLS_WANT_WRITE)
+        {
+            if(link.block_client_writes)
+            {
+                client_write_blocked=true;
+                link.block_client_writes=false;
+            }
+        }
+        else if(result!=HTLS_WANT_READ)
         {
             ok=false;
         }
@@ -13014,6 +13141,14 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
         }
     }
     ok=ok && client_connected && server_connected;
+    ok=ok && (!options.expect_client_write_block || client_write_blocked);
+    if(ok && options.nonblocking)
+    {
+        uint8_t probe[1];
+        size_t probe_length=0;
+        htls_result_t probe_result=htls_dtls_read(client,probe,sizeof(probe),&probe_length);
+        ok=ok && (probe_length==0) && ((probe_result==HTLS_WANT_READ) || (probe_result==HTLS_WANT_WRITE));
+    }
     if(ok && options.write_early_data)
     {
         bool client_accepted=htls_is_early_data_accepted(htls_dtls_get_tls_context(client));
@@ -14513,7 +14648,15 @@ typedef struct htls_test_quic_link
     size_t drop_a_to_b;
     size_t drop_b_to_a;
     size_t drop_zero_rtt;                   /**< 丢弃前N个客户端0-RTT数据报 */
-    htls_test_quic_link():drop_a_to_b(0),drop_b_to_a(0),drop_zero_rtt(0)
+    bool block_client_writes;
+    bool block_server_writes;
+    size_t client_write_calls;
+    size_t server_write_calls;
+    size_t client_zero_writes;
+    size_t server_zero_writes;
+    htls_test_quic_link():drop_a_to_b(0),drop_b_to_a(0),drop_zero_rtt(0),
+        block_client_writes(false),block_server_writes(false),
+        client_write_calls(0),server_write_calls(0),client_zero_writes(0),server_zero_writes(0)
     {
     }
 }   htls_test_quic_link_t;
@@ -14559,6 +14702,12 @@ static int htls_test_quic_write(htls_net_t *net,const uint8_t *buffer,size_t len
     }
     if(endpoint->from_a)
     {
+        endpoint->link->client_write_calls++;
+        if(endpoint->link->block_client_writes)
+        {
+            endpoint->link->client_zero_writes++;
+            return 0;
+        }
         if((endpoint->link->drop_zero_rtt>0) && (length>0) && ((buffer[0]&0xF0)==0xD0))
         {
             endpoint->link->drop_zero_rtt--;
@@ -14573,6 +14722,12 @@ static int htls_test_quic_write(htls_net_t *net,const uint8_t *buffer,size_t len
     }
     else
     {
+        endpoint->link->server_write_calls++;
+        if(endpoint->link->block_server_writes)
+        {
+            endpoint->link->server_zero_writes++;
+            return 0;
+        }
         if(endpoint->link->drop_b_to_a>0)
         {
             endpoint->link->drop_b_to_a--;
@@ -14862,6 +15017,134 @@ static bool htls_test_quic_ack_range_bounded(void)
     htls_quic_context_free(context);
     /* 处理超大ACK范围应在有限时间内返回，而不是遍历2^64个包号。 */
     return elapsed<2000000ULL;
+}
+
+static bool htls_test_quic_config_pair(const htls_test_certificate_t *certificate,htls_test_quic_link_t *link,
+                                       htls_test_quic_endpoint_t *client_endpoint,htls_test_quic_endpoint_t *server_endpoint,
+                                       htls_quic_context_t **client,htls_quic_context_t **server)
+{
+    static const char *alpn_protocols[]={"hq-interop"};
+    static const uint8_t client_cid[4]={0x11,0x22,0x33,0x44};
+    static const uint8_t server_cid[4]={0x55,0x66,0x77,0x88};
+    client_endpoint->link=link;
+    client_endpoint->from_a=true;
+    server_endpoint->link=link;
+    server_endpoint->from_a=false;
+
+    htls_quic_config_t client_config;
+    (void)htls_quic_config_init_profile(&client_config,HTLS_ROLE_CLIENT,HTLS_QUIC_PROFILE_DEFAULT);
+    client_config.tls.trust_anchor=certificate->certificate.data();
+    client_config.tls.trust_anchor_length=certificate->certificate.size();
+    client_config.tls.server_name="localhost";
+    htls_tls_config_set_alpn(&client_config.tls,alpn_protocols,1);
+    htls_quic_config_set_io(&client_config,htls_test_quic_read,htls_test_quic_write,client_endpoint);
+    htls_quic_config_set_initial_connection_id(&client_config,client_cid,sizeof(client_cid),false);
+    htls_quic_config_set_initial_connection_id(&client_config,server_cid,sizeof(server_cid),true);
+
+    htls_quic_config_t server_config;
+    (void)htls_quic_config_init_profile(&server_config,HTLS_ROLE_SERVER,HTLS_QUIC_PROFILE_DEFAULT);
+    server_config.tls.certificate=certificate->certificate.data();
+    server_config.tls.certificate_length=certificate->certificate.size();
+    server_config.tls.rsa_n=certificate->rsa_n.data();
+    server_config.tls.rsa_n_length=certificate->rsa_n.size();
+    server_config.tls.rsa_e=certificate->rsa_e.data();
+    server_config.tls.rsa_e_length=certificate->rsa_e.size();
+    server_config.tls.rsa_d=certificate->rsa_d.data();
+    server_config.tls.rsa_d_length=certificate->rsa_d.size();
+    HTLS_TEST_SET_RSA_CRT(server_config.tls,*certificate);
+    htls_tls_config_set_alpn(&server_config.tls,alpn_protocols,1);
+    htls_quic_config_set_io(&server_config,htls_test_quic_read,htls_test_quic_write,server_endpoint);
+    htls_quic_config_set_initial_connection_id(&server_config,server_cid,sizeof(server_cid),false);
+
+    *client=htls_quic_context_create(&client_config);
+    *server=htls_quic_context_create(&server_config);
+    return (*client!=NULL) && (*server!=NULL);
+}
+
+static bool htls_test_quic_connect_pair(htls_quic_context_t *client,htls_quic_context_t *server)
+{
+    bool client_connected=false;
+    bool server_connected=false;
+    bool ok=true;
+    for(size_t i=0; (i<200000) && ok && !(client_connected && server_connected); i++)
+    {
+        htls_result_t result=htls_quic_connect(client);
+        if(result==HTLS_OK) client_connected=true;
+        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE)) ok=false;
+        result=htls_quic_connect(server);
+        if(result==HTLS_OK) server_connected=true;
+        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE)) ok=false;
+        if(!(client_connected && server_connected)) htls_test_poll_backoff();
+    }
+    return ok && client_connected && server_connected;
+}
+
+static bool htls_test_quic_nonblocking_handshake(const htls_test_certificate_t *certificate)
+{
+    htls_test_quic_link_t link;
+    htls_test_quic_endpoint_t client_endpoint;
+    htls_test_quic_endpoint_t server_endpoint;
+    htls_quic_context_t *client=NULL;
+    htls_quic_context_t *server=NULL;
+    bool ok=htls_test_quic_config_pair(certificate,&link,&client_endpoint,&server_endpoint,&client,&server);
+    if(ok)
+    {
+        htls_quic_set_nonblocking(client,true);
+        htls_quic_set_nonblocking(server,true);
+        ok=ok && htls_quic_is_nonblocking(client) && htls_quic_is_nonblocking(server);
+        link.block_client_writes=true;
+        htls_result_t result=htls_quic_connect(client);
+        ok=ok && (result==HTLS_WANT_WRITE) && (link.client_zero_writes>0);
+        link.block_client_writes=false;
+        ok=ok && htls_test_quic_connect_pair(client,server);
+        ok=ok && htls_quic_is_connected(client) && htls_quic_is_connected(server);
+    }
+    if(client!=NULL) htls_quic_context_free(client);
+    if(server!=NULL) htls_quic_context_free(server);
+    return ok;
+}
+
+static bool htls_test_quic_nonblocking_control_close(const htls_test_certificate_t *certificate)
+{
+    htls_test_quic_link_t link;
+    htls_test_quic_endpoint_t client_endpoint;
+    htls_test_quic_endpoint_t server_endpoint;
+    htls_quic_context_t *client=NULL;
+    htls_quic_context_t *server=NULL;
+    bool ok=htls_test_quic_config_pair(certificate,&link,&client_endpoint,&server_endpoint,&client,&server);
+    if(ok)
+    {
+        htls_quic_set_nonblocking(client,true);
+        htls_quic_set_nonblocking(server,true);
+        ok=ok && htls_test_quic_connect_pair(client,server);
+        link.block_client_writes=true;
+        ok=ok && (htls_quic_close(client,0x123,"done")==HTLS_OK) && (link.client_zero_writes>0);
+        link.block_client_writes=false;
+        ok=ok && (htls_quic_check_timers(client)!=HTLS_ERROR);
+        bool close_seen=false;
+        for(size_t i=0; (i<200000) && ok && !close_seen; i++)
+        {
+            uint8_t buffer[8];
+            size_t read_length=0;
+            htls_result_t result=htls_quic_read(server,buffer,sizeof(buffer),&read_length);
+            if(result==HTLS_ERROR)
+            {
+                ok=false;
+                break;
+            }
+            htls_quic_connection_stats_t stats;
+            memset(&stats,0,sizeof(stats));
+            if(htls_quic_get_connection_stats(server,&stats))
+            {
+                close_seen=stats.close_received && (stats.close_error_code==0x123);
+            }
+            if(!close_seen) htls_test_poll_backoff();
+        }
+        ok=ok && close_seen;
+    }
+    if(client!=NULL) htls_quic_context_free(client);
+    if(server!=NULL) htls_quic_context_free(server);
+    return ok;
 }
 
 static bool htls_test_quic_profile_pair(const htls_test_certificate_t *certificate,htls_quic_profile_t profile)
@@ -20166,6 +20449,20 @@ static bool htls_test_nonblocking_flag(const htls_test_certificate_t *certificat
     htls_dtls_config_init(&dtls_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
     htls_dtls_config_set_nonblocking(&dtls_config,true);
     ok=ok && dtls_config.tls.flags.nonblocking;
+    htls_quic_config_t quic_config;
+    htls_quic_config_init(&quic_config,HTLS_ROLE_CLIENT);
+    ok=ok && !quic_config.tls.flags.nonblocking;
+    htls_quic_config_set_nonblocking(&quic_config,true);
+    ok=ok && quic_config.tls.flags.nonblocking;
+    htls_quic_config_set_io(&quic_config,htls_test_parser_dummy_read,htls_test_parser_dummy_write,NULL);
+    htls_quic_context_t *quic=htls_quic_context_create(&quic_config);
+    ok=ok && (quic!=NULL) && htls_quic_is_nonblocking(quic);
+    if(quic!=NULL)
+    {
+        htls_quic_set_nonblocking(quic,false);
+        ok=ok && !htls_quic_is_nonblocking(quic);
+        htls_quic_context_free(quic);
+    }
     return ok;
 }
 
@@ -20187,6 +20484,26 @@ static bool htls_test_dtls_explicit_timers(const htls_test_certificate_t *certif
         htls_dtls_context_free(context);
     }
     return ok;
+}
+
+static bool htls_test_dtls_nonblocking_io(const htls_test_certificate_t *certificate,bool dtls13)
+{
+    htls_test_dtls_pair_options_t options = {};
+    options.dtls13=dtls13;
+    options.nonblocking=true;
+    options.expect_client_write_block=true;
+    uint16_t suite=dtls13?HTLS_CIPHER_AES_128_GCM_SHA256:HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256;
+    return htls_test_dtls_memory_pair_ex(certificate,suite,options);
+}
+
+static bool htls_test_dtls12_nonblocking_io(const htls_test_certificate_t *certificate)
+{
+    return htls_test_dtls_nonblocking_io(certificate,false);
+}
+
+static bool htls_test_dtls13_nonblocking_io(const htls_test_certificate_t *certificate)
+{
+    return htls_test_dtls_nonblocking_io(certificate,true);
 }
 
 static bool htls_test_profile_defaults(void)
@@ -24260,6 +24577,12 @@ int main(int argc,const char *argv[])
     tests.push_back({"profile defaults",[](){ return htls_test_profile_defaults(); }});
     tests.push_back({"tls1.3 nonblocking ccs",[&certificate](){ return htls_test_tls13_nonblocking_ccs(&certificate); }});
     tests.push_back({"tls12 nonblocking flag",[&certificate](){ return htls_test_nonblocking_flag(&certificate); }});
+    tests.push_back({"tls1.2 nonblocking io",[&certificate](){ return htls_test_tls12_nonblocking_io(&certificate); }});
+    tests.push_back({"tls1.3 nonblocking io",[&certificate](){ return htls_test_tls13_nonblocking_io(&certificate); }});
+    tests.push_back({"dtls 1.2 nonblocking io",[&certificate](){ return htls_test_dtls12_nonblocking_io(&certificate); }});
+    tests.push_back({"dtls 1.3 nonblocking io",[&certificate](){ return htls_test_dtls13_nonblocking_io(&certificate); }});
+    tests.push_back({"quic nonblocking handshake",[&certificate](){ return htls_test_quic_nonblocking_handshake(&certificate); }});
+    tests.push_back({"quic nonblocking control close",[&certificate](){ return htls_test_quic_nonblocking_control_close(&certificate); }});
     tests.push_back({"dtls 1.2 explicit timer",[&certificate](){ return htls_test_dtls_explicit_timers(&certificate); }});
     tests.push_back({"dhe secret trim vector",[](){ return htls_test_dh_secret_trim(); }});
     tests.push_back({"hcrypto context buffers",[](){ return htls_test_hcrypto_context_buffers(); }});
