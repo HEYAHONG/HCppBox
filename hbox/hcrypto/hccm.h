@@ -50,7 +50,7 @@ int hccm_set_key(hccm_context_t *ctx,const uint8_t *userKey,const int bits,const
  * \param nonce const uint8_t* 随机数（7~13字节）
  * \param nonce_length size_t 随机数长度
  * \param aad const uint8_t* 附加认证数据
- * \param aad_length size_t 附加认证数据长度
+ * \param aad_length size_t 附加认证数据长度（最大65535）
  * \param in const uint8_t* 明文
  * \param length size_t 明文长度
  * \param out uint8_t* 密文

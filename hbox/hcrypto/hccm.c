@@ -111,6 +111,24 @@ static bool hccm_core(const hccm_context_t *ctx,const uint8_t *nonce,size_t nonc
     {
         return false;
     }
+    /*
+     * AAD长度在CCM编码中占用2字节，超长会被静默截断，此处直接拒绝。
+     */
+    if(aad_length>0xFFFF)
+    {
+        return false;
+    }
+    if((aad_length>0) && (aad==NULL))
+    {
+        return false;
+    }
+    if(length>0)
+    {
+        if((in==NULL) || (out==NULL))
+        {
+            return false;
+        }
+    }
     size_t l=15-nonce_length;
     if((l<8) && (length >= ((size_t)1<<(8*l))))
     {
@@ -123,8 +141,11 @@ static bool hccm_core(const hccm_context_t *ctx,const uint8_t *nonce,size_t nonc
     const uint8_t *plaintext=in;
     if(!encrypt)
     {
-        memcpy(out,in,length);
-        hccm_ctr_crypt(ctx,nonce,nonce_length,1,out,length);
+        if(length>0)
+        {
+            memcpy(out,in,length);
+            hccm_ctr_crypt(ctx,nonce,nonce_length,1,out,length);
+        }
         plaintext=out;
     }
     memset(state,0,sizeof(state));
@@ -165,7 +186,7 @@ static bool hccm_core(const hccm_context_t *ctx,const uint8_t *nonce,size_t nonc
     if(encrypt)
     {
         memcpy((uint8_t *)tag,computed,ctx->tag_length);
-        if((length>0) && (out!=NULL))
+        if(length>0)
         {
             memcpy(out,in,length);
             hccm_ctr_crypt(ctx,nonce,nonce_length,1,out,length);
@@ -179,7 +200,7 @@ static bool hccm_core(const hccm_context_t *ctx,const uint8_t *nonce,size_t nonc
             diff|=(uint8_t)(computed[i]^tag[i]);
         }
         ok=(diff==0);
-        if(!ok)
+        if(!ok && (length>0))
         {
             memset(out,0,length);
         }
