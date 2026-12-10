@@ -13,7 +13,7 @@
 
 int hhmac_md4_starts(hhmac_md4_context_t *ctx,const uint8_t *key,size_t key_len)
 {
-    if(ctx==NULL || key == NULL || key_len == 0)
+    if(ctx==NULL || (key == NULL && key_len > 0))
     {
         return -1;
     }
@@ -98,7 +98,7 @@ int hhmac_md4_finish(hhmac_md4_context_t  *ctx)
 
 int hhmac_md5_starts(hhmac_md5_context_t *ctx,const uint8_t *key,size_t key_len)
 {
-    if(ctx==NULL || key == NULL || key_len == 0)
+    if(ctx==NULL || (key == NULL && key_len > 0))
     {
         return -1;
     }
@@ -183,7 +183,7 @@ int hhmac_md5_finish(hhmac_md5_context_t  *ctx)
 
 int hhmac_sha1_starts(hhmac_sha1_context_t *ctx,const uint8_t *key,size_t key_len)
 {
-    if(ctx==NULL || key == NULL || key_len == 0)
+    if(ctx==NULL || (key == NULL && key_len > 0))
     {
         return -1;
     }
@@ -267,7 +267,7 @@ int hhmac_sha1_finish(hhmac_sha1_context_t  *ctx)
 
 int hhmac_sha2_sha224_starts(hhmac_sha2_sha224_context_t *ctx,const uint8_t *key,size_t key_len)
 {
-    if(ctx==NULL || key == NULL || key_len == 0)
+    if(ctx==NULL || (key == NULL && key_len > 0))
     {
         return -1;
     }
@@ -351,7 +351,7 @@ int hhmac_sha2_sha224_finish(hhmac_sha2_sha224_context_t  *ctx)
 
 int hhmac_sha2_sha256_starts(hhmac_sha2_sha256_context_t *ctx,const uint8_t *key,size_t key_len)
 {
-    if(ctx==NULL || key == NULL || key_len == 0)
+    if(ctx==NULL || (key == NULL && key_len > 0))
     {
         return -1;
     }
@@ -435,7 +435,7 @@ int hhmac_sha2_sha256_finish(hhmac_sha2_sha256_context_t  *ctx)
 
 int hhmac_sha2_sha384_starts(hhmac_sha2_sha384_context_t *ctx,const uint8_t *key,size_t key_len)
 {
-    if(ctx==NULL || key == NULL || key_len == 0)
+    if(ctx==NULL || (key == NULL && key_len > 0))
     {
         return -1;
     }
@@ -519,7 +519,7 @@ int hhmac_sha2_sha384_finish(hhmac_sha2_sha384_context_t  *ctx)
 
 int hhmac_sha2_sha512_starts(hhmac_sha2_sha512_context_t *ctx,const uint8_t *key,size_t key_len)
 {
-    if(ctx==NULL || key == NULL || key_len == 0)
+    if(ctx==NULL || (key == NULL && key_len > 0))
     {
         return -1;
     }
@@ -603,7 +603,7 @@ int hhmac_sha2_sha512_finish(hhmac_sha2_sha512_context_t  *ctx)
 
 int hhmac_sm3_starts(hhmac_sm3_context_t *ctx,const uint8_t *key,size_t key_len)
 {
-    if(ctx==NULL || key == NULL || key_len == 0)
+    if(ctx==NULL || (key == NULL && key_len > 0))
     {
         return -1;
     }
@@ -687,7 +687,7 @@ int hhmac_sm3_finish(hhmac_sm3_context_t  *ctx)
 
 int hhmac_ripemd160_starts(hhmac_ripemd160_context_t *ctx,const uint8_t *key,size_t key_len)
 {
-    if(ctx==NULL || key == NULL || key_len == 0)
+    if(ctx==NULL || (key == NULL && key_len > 0))
     {
         return -1;
     }

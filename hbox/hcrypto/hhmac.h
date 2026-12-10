@@ -21,6 +21,10 @@ extern "C"
 {
 #endif // __cplusplus
 
+/*
+ * HMAC起始函数的key允许为空：key_len为0时key可为NULL，按RFC 2104使用全零密钥块。
+ */
+
 typedef struct hhmac_md4_context hhmac_md4_context_t;
 struct hhmac_md4_context
 {

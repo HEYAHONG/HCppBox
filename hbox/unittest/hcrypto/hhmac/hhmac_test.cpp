@@ -225,6 +225,52 @@ int hhmac_test(int argc,const char *argv[])
         }
     }
 
+    {
+        static const struct
+        {
+            const char *algorithm;
+            const char *message;
+            const char *output;
+        } empty_key_vectors[]=
+        {
+            {"SHA1","","fbdb1d1b18aa6c08324b7d64b71fb76370690e1d"},
+            {"SHA1","abc","9b4a918f398d74d3e367970aba3cbe54e4d2b5d9"},
+            {"SHA256","","b613679a0814d9ec772f95d778c35fc5ff1697c493715653c6c712144292c5ad"},
+            {"SHA256","abc","fd7adb152c05ef80dccf50a1fa4c05d5a3ec6da95575fc312ae7c5d091836351"}
+        };
+        for(size_t i=0; i<(sizeof(empty_key_vectors)/sizeof(empty_key_vectors[0])); i++)
+        {
+            uint8_t expected[64];
+            size_t output_length=strlen(empty_key_vectors[i].output)/2;
+            bool match=hhmac_test_hex(empty_key_vectors[i].output,expected,output_length);
+            if(match && (strcmp(empty_key_vectors[i].algorithm,"SHA1")==0))
+            {
+                hhmac_sha1_context_t ctx;
+                match=(hhmac_sha1_starts(&ctx,NULL,0)==0)
+                      && (hhmac_sha1_update(&ctx,(const uint8_t *)empty_key_vectors[i].message,strlen(empty_key_vectors[i].message))==0)
+                      && (hhmac_sha1_finish(&ctx)==0)
+                      && (memcmp(ctx.hash_result,expected,output_length)==0);
+            }
+            else if(match && (strcmp(empty_key_vectors[i].algorithm,"SHA256")==0))
+            {
+                hhmac_sha2_sha256_context_t ctx;
+                match=(hhmac_sha2_sha256_starts(&ctx,NULL,0)==0)
+                      && (hhmac_sha2_sha256_update(&ctx,(const uint8_t *)empty_key_vectors[i].message,strlen(empty_key_vectors[i].message))==0)
+                      && (hhmac_sha2_sha256_finish(&ctx)==0)
+                      && (memcmp(ctx.hash_result,expected,output_length)==0);
+            }
+            else
+            {
+                match=false;
+            }
+            printf("hcrypto hmac-%s empty key %d: %s\r\n",empty_key_vectors[i].algorithm,(int)i,match?"ok":"failed");
+            if(!match)
+            {
+                ok=false;
+            }
+        }
+    }
+
     return ok?0:1;
 }
 
