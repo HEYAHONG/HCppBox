@@ -1015,6 +1015,54 @@ static bool htls_record_unprotect(htls_context_t *context,uint8_t type,uint16_t 
     return false;
 }
 
+/* DTLS单条记录的保守开销（记录头+显式nonce/IV+MAC/tag+CBC填充）。 */
+static size_t htls_dtls_record_overhead(const htls_context_t *context)
+{
+    size_t overhead=HTLS_DTLS_RECORD_HEADER_LENGTH;
+    if(context->flags.dtls13)
+    {
+        /* 0-RTT使用独立密钥，无论write_encrypted均按受保护记录预留开销。 */
+        size_t cid_length=(context->dtls_state!=NULL)?context->dtls_state->dtls13_peer_cid_length:0;
+        size_t tag_length=(context->suite_info!=NULL)?context->suite_info->tag_length:16;
+        overhead=1+cid_length+2+2+1+tag_length;
+        return overhead;
+    }
+    if(!context->flags.write_encrypted)
+    {
+        return overhead;
+    }
+    size_t tag_length=(context->suite_info!=NULL)?context->suite_info->tag_length:16;
+    size_t mac_length=context->mac_key_length;
+    htls_protection_t protection=(context->suite_info!=NULL)?context->suite_info->htls_tls_protection:HTLS_PROTECTION_CBC;
+    switch(protection)
+    {
+    case HTLS_PROTECTION_GCM:
+    case HTLS_PROTECTION_CCM:
+        overhead+=8+tag_length;
+        break;
+    case HTLS_PROTECTION_CHACHA20_POLY1305:
+        overhead+=tag_length;
+        break;
+    case HTLS_PROTECTION_CBC:
+    {
+        size_t block_size=context->htls_tls_protection.cbc.block_size;
+        if(block_size==0)
+        {
+            block_size=16;
+        }
+        overhead+=block_size+block_size+mac_length;
+    }
+    break;
+    case HTLS_PROTECTION_RC4:
+        overhead+=mac_length;
+        break;
+    default:
+        overhead+=8+tag_length+mac_length;
+        break;
+    }
+    return overhead;
+}
+
 static size_t htls_tx_record_size(const htls_context_t *context)
 {
     size_t size=context->max_record_size;
@@ -1025,6 +1073,20 @@ static size_t htls_tx_record_size(const htls_context_t *context)
     if(size==0)
     {
         size=HTLS_MAX_PLAINTEXT;
+    }
+    if(context->flags.dtls)
+    {
+        size_t max_datagram=context->dtls_max_datagram_size;
+        if(max_datagram==0)
+        {
+            max_datagram=1200;
+        }
+        size_t overhead=htls_dtls_record_overhead(context);
+        size_t limit=(max_datagram>overhead)?(max_datagram-overhead):1;
+        if(limit<size)
+        {
+            size=limit;
+        }
     }
     return size;
 }
@@ -3626,9 +3688,10 @@ static int htls_pump(htls_context_t *context)
             if(context->rx_length>=total)
             {
                 if(context->flags.read_encrypted
-                        && (header.epoch<context->dtls_read_epoch))
+                        && (header.type!=HTLS_CONTENT_CHANGE_CIPHER_SPEC)
+                        && (header.epoch!=context->dtls_read_epoch))
                 {
-                    /* 旧epoch记录（如重传的明文flight）：丢弃。 */
+                    /* 非当前epoch记录（含伪造的未来epoch）：认证前丢弃，不推进读epoch/序号。 */
                     size_t consumed=total;
                     if(context->rx_length > consumed)
                     {
@@ -3651,11 +3714,12 @@ static int htls_pump(htls_context_t *context)
                     context->rx_length-=consumed;
                     return 0;
                 }
-                if(header.type!=HTLS_CONTENT_CHANGE_CIPHER_SPEC)
+                if(context->flags.read_encrypted
+                        && (header.type!=HTLS_CONTENT_CHANGE_CIPHER_SPEC))
                 {
-                    context->dtls_read_epoch=header.epoch;
+                    /* 仅当前epoch记录可用于解密；读epoch只由CCS处理推进。 */
+                    context->dtls_read_sequence=header.sequence;
                 }
-                context->dtls_read_sequence=header.sequence;
                 int result=htls_process_record(context,header.type,header.version,header.epoch,context->rx_buffer+HTLS_DTLS_RECORD_HEADER_LENGTH,header.length);
                 if(replay_checked && (result==0))
                 {

@@ -12797,6 +12797,8 @@ typedef struct
     bool tamper_client_application;         /**< 篡改首个客户端应用数据记录 */
     bool inject_invalid_datagram;           /**< 注入无法解密的DTLS1.2记录 */
     bool inject_forged_high_sequence;       /**< 注入高序号伪造DTLS1.2记录 */
+    bool inject_future_epoch;               /**< 注入未来epoch的伪造DTLS1.2记录 */
+    size_t bulk_write_size;                 /**< 握手后写出的应用数据长度，0表示不测试 */
     bool inject_truncated_header;           /**< 注入1字节DTLS1.3短头 */
     bool duplicate_key_update;              /**< 复制首个客户端KeyUpdate */
     bool delay_key_update_retransmit;       /**< 延迟驱动以触发KeyUpdate重传 */
@@ -13316,6 +13318,25 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
             ok=!client_reused && !server_reused;
         }
     }
+    if(ok && options.inject_future_epoch)
+    {
+        stage="future-epoch";
+        htls_context_t *client_tls=htls_dtls_get_tls_context(client);
+        uint16_t before_epoch=client_tls->dtls_read_epoch;
+        std::vector<uint8_t> forged(13,0);
+        forged[0]=HTLS_CONTENT_HANDSHAKE;
+        forged[1]=(uint8_t)(HTLS_DTLS_VERSION_1_2>>8);
+        forged[2]=(uint8_t)HTLS_DTLS_VERSION_1_2;
+        forged[3]=(uint8_t)((before_epoch+1)>>8);
+        forged[4]=(uint8_t)(before_epoch+1);
+        link.b_to_a.push_back(forged);
+        uint8_t discard[8];
+        size_t discard_length=0;
+        htls_result_t result=htls_dtls_read(client,discard,sizeof(discard),&discard_length);
+        /* 未认证的未来epoch记录必须丢弃，且不得推进读epoch。 */
+        ok=ok && (result!=HTLS_ERROR) && (discard_length==0)
+           && (client_tls->dtls_read_epoch==before_epoch);
+    }
     if(ok && (options.inject_invalid_datagram || options.inject_forged_high_sequence || options.inject_truncated_header))
     {
         if(options.inject_truncated_header)
@@ -13622,6 +13643,41 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
             ok=ok && read_length==4 && memcmp(buffer,"kupd",4)==0;
         }
         }
+    }
+    if(ok && (options.bulk_write_size>0))
+    {
+        stage="bulk-write";
+        std::vector<uint8_t> outgoing(options.bulk_write_size);
+        std::vector<uint8_t> incoming(options.bulk_write_size);
+        for(size_t i=0; i<outgoing.size(); i++)
+        {
+            outgoing[i]=(uint8_t)(i*29+7);
+        }
+        if(options.client_sent_out!=NULL)
+        {
+            /* 仅保留应用数据阶段的发送记录，便于校验数据报大小。 */
+            link.client_sent.clear();
+        }
+        size_t written=0;
+        ok=htls_dtls_write(client,outgoing.data(),outgoing.size(),&written)==HTLS_OK
+           && (written==outgoing.size());
+        size_t read_length=0;
+        for(size_t i=0; (i<400000) && ok && read_length<incoming.size(); i++)
+        {
+            size_t current=0;
+            htls_result_t result=htls_dtls_read(server,incoming.data()+read_length,incoming.size()-read_length,&current);
+            read_length+=current;
+            if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+            {
+                ok=false;
+            }
+            if(read_length<incoming.size())
+            {
+                htls_test_poll_backoff();
+            }
+        }
+        ok=ok && (read_length==incoming.size())
+           && (memcmp(outgoing.data(),incoming.data(),incoming.size())==0);
     }
     if(options.client_sent_out!=NULL)
     {
@@ -14045,6 +14101,67 @@ static bool htls_test_dtls12_ccs_epoch(const htls_test_certificate_t *certificat
     options.inject_ccs_epoch=5;
     options.retransmit_timeout_ms=100;
     return htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256,options);
+}
+
+static bool htls_test_dtls12_future_epoch(const htls_test_certificate_t *certificate)
+{
+    htls_test_dtls_pair_options_t options;
+    memset(&options,0,sizeof(options));
+    options.inject_future_epoch=true;
+    options.retransmit_timeout_ms=100;
+    return htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256,options);
+}
+
+static bool htls_test_dtls_max_datagram(const htls_test_certificate_t *certificate,bool dtls13,uint16_t mtu,size_t bytes)
+{
+    htls_test_dtls_pair_options_t options;
+    memset(&options,0,sizeof(options));
+    options.dtls13=dtls13;
+    options.client_mtu=mtu;
+    options.server_mtu=mtu;
+    options.retransmit_timeout_ms=100;
+    options.bulk_write_size=bytes;
+    options.record_client_sent=true;
+    std::vector<std::vector<uint8_t> > sent;
+    options.client_sent_out=&sent;
+    uint16_t suite=dtls13?HTLS_CIPHER_AES_128_GCM_SHA256:HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256;
+    if(!htls_test_dtls_memory_pair_ex(certificate,suite,options))
+    {
+        return false;
+    }
+    bool ok=true;
+    size_t application_records=0;
+    for(size_t i=0; i<sent.size(); i++)
+    {
+        if(sent[i].size()>mtu)
+        {
+            ok=false;
+        }
+        if(!sent[i].empty()
+                && ((sent[i][0]==HTLS_CONTENT_APPLICATION_DATA)
+                    || ((sent[i][0]&0xE0)==0x20)))
+        {
+            application_records++;
+        }
+    }
+    /* 应用数据必须被拆分为多条记录。 */
+    return ok && (application_records>=2);
+}
+
+static bool htls_test_dtls12_max_datagram(const htls_test_certificate_t *certificate)
+{
+    return htls_test_dtls_max_datagram(certificate,false,1200,2000)
+           && htls_test_dtls_max_datagram(certificate,false,1200,4000)
+           && htls_test_dtls_max_datagram(certificate,false,512,2000)
+           && htls_test_dtls_max_datagram(certificate,false,256,1000);
+}
+
+static bool htls_test_dtls13_max_datagram(const htls_test_certificate_t *certificate)
+{
+    return htls_test_dtls_max_datagram(certificate,true,1200,2000)
+           && htls_test_dtls_max_datagram(certificate,true,1200,4000)
+           && htls_test_dtls_max_datagram(certificate,true,512,2000)
+           && htls_test_dtls_max_datagram(certificate,true,256,1000);
 }
 
 static bool htls_test_dtls_flight_resequence(const htls_test_certificate_t *certificate,bool dtls13)
@@ -24985,6 +25102,9 @@ int main(int argc,const char *argv[])
     tests.push_back({"dtls 1.3 ack/order validation",[&certificate](){(void)certificate; return htls_test_dtls13_ack_order_validation(); }});
     tests.push_back({"dtls 1.3 epoch0 retransmit",[&certificate](){ return htls_test_dtls13_epoch0_retransmit(&certificate); }});
     tests.push_back({"dtls 1.2 ccs epoch",[&certificate](){ return htls_test_dtls12_ccs_epoch(&certificate); }});
+    tests.push_back({"dtls 1.2 future epoch ignored",[&certificate](){ return htls_test_dtls12_future_epoch(&certificate); }});
+    tests.push_back({"dtls 1.2 max datagram",[&certificate](){ return htls_test_dtls12_max_datagram(&certificate); }});
+    tests.push_back({"dtls 1.3 max datagram",[&certificate](){ return htls_test_dtls13_max_datagram(&certificate); }});
     tests.push_back({"dtls 1.2 flight resequence",[&certificate](){ return htls_test_dtls_flight_resequence(&certificate,false); }});
     tests.push_back({"dtls 1.3 flight resequence",[&certificate](){ return htls_test_dtls_flight_resequence(&certificate,true); }});
     tests.push_back({"dtls 1.3 post-handshake retransmit",[&certificate](){ return htls_test_dtls13_post_handshake_retransmit(&certificate); }});
