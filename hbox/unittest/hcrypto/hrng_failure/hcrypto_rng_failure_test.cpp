@@ -9,15 +9,20 @@
 #include <string.h>
 #include "hbox.h"
 
+#if defined(HDEFAULTS_OS_LINUX_SYSCALL32_getrandom) || defined(HDEFAULTS_OS_LINUX_SYSCALL64_getrandom) || defined(HDEFAULTS_OS_FREEBSD_SYSCALL_getrandom)
+#define HBOX_TEST_RNG_INJECTION_SUPPORTED 1
 #if defined(HDEFAULTS_OS_LINUX_SYSCALL32_getrandom)
 #define HBOX_TEST_GETRANDOM_NUMBER HDEFAULTS_OS_LINUX_SYSCALL32_getrandom
 #elif defined(HDEFAULTS_OS_LINUX_SYSCALL64_getrandom)
 #define HBOX_TEST_GETRANDOM_NUMBER HDEFAULTS_OS_LINUX_SYSCALL64_getrandom
-#elif defined(HDEFAULTS_OS_FREEBSD_SYSCALL_getrandom)
-#define HBOX_TEST_GETRANDOM_NUMBER HDEFAULTS_OS_FREEBSD_SYSCALL_getrandom
 #else
-#error "hgetrandom syscall number is not available"
+#define HBOX_TEST_GETRANDOM_NUMBER HDEFAULTS_OS_FREEBSD_SYSCALL_getrandom
 #endif
+#else
+#define HBOX_TEST_RNG_INJECTION_SUPPORTED 0
+#endif
+
+#if HBOX_TEST_RNG_INJECTION_SUPPORTED
 
 static const hdefaults_api_table_t *g_saved_api_table=NULL;
 
@@ -489,8 +494,14 @@ static bool hbox_test_pkcs1_rng_failure(void)
     return ok;
 }
 
+#endif // HBOX_TEST_RNG_INJECTION_SUPPORTED
+
 int hbox_test_rng_failure(void)
 {
+#if !HBOX_TEST_RNG_INJECTION_SUPPORTED
+    printf("hcrypto rng failure: 当前平台不支持 getrandom 失败注入，跳过\r\n");
+    return 0;
+#else
     bool ok=true;
     const hruntime_symbol_t *symbol=hruntime_symbol_find("hpkcs1_check_padding_ex");
     if((symbol==NULL) || (symbol->symbol_addr!=(uintptr_t)&hpkcs1_check_padding_ex))
@@ -507,6 +518,7 @@ int hbox_test_rng_failure(void)
     ok=(hbox_test_pkcs1_rng_failure() && ok);
     printf("hcrypto rng failure: %s\r\n",ok?"ok":"failed");
     return ok?0:1;
+#endif
 }
 
 int main(int argc,const char *argv[])
