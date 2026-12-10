@@ -56,16 +56,18 @@ static void hed25519_sm_pack(uint8_t *r, const uint8_t *k)
     hed25519_pp(r, &p);
 }
 
-void hed25519_edsign_sec_generate(hed25519_edsign_secret_key_t secret)
+bool hed25519_edsign_sec_generate_ex(hed25519_edsign_secret_key_t secret)
 {
     if(secret==NULL)
     {
-        return;
+        return false;
     }
-    for(size_t i=0; i<sizeof(hed25519_edsign_secret_key_t); i++)
-    {
-        secret[i]=((unsigned)hed25519_rand()%0x100);
-    }
+    return hed25519_rand_bytes(secret,sizeof(hed25519_edsign_secret_key_t));
+}
+
+void hed25519_edsign_sec_generate(hed25519_edsign_secret_key_t secret)
+{
+    (void)hed25519_edsign_sec_generate_ex(secret);
 }
 
 void hed25519_edsign_sec_to_pub(hed25519_sha512_config_t  *cfg,hed25519_edsign_public_key_t pub, const hed25519_edsign_public_key_t secret)

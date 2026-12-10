@@ -7,15 +7,19 @@
  * License:   MIT
  **************************************************************/
 #include "hpkcs1.h"
+#include "../hsecurezero.h"
 
 #ifndef HPKCS1_RAND
 #define HPKCS1_RAND hpkcs1_rand
 #include "hdefaults.h"
 static int hpkcs1_rand(void)
 {
-    int ret=0;
-    hgetrandom(&ret,sizeof(ret),0);
-    return ret;
+    uint32_t value=0;
+    if(hgetrandom(&value,sizeof(value),0) != (hgetrandom_ssize_t)sizeof(value))
+    {
+        return -1;
+    }
+    return (int)(value % 0x100u);
 }
 #endif // HPKCS1_RAND
 
@@ -65,11 +69,21 @@ bool hpkcs1_padding(uint8_t *data_block,size_t data_block_length,const uint8_t *
     case HPKCS1_BT_TYPE_2:
     default:
     {
-        for(size_t i=0; i<ps_length; i++)
+        for(size_t i=0; i<ps_length;)
         {
-            uint8_t temp=0;
-            while(0==(temp=(uint8_t)HPKCS1_RAND()));
+            int rand_value=HPKCS1_RAND();
+            if(rand_value<0)
+            {
+                hsecure_zero(data_block,data_block_length);
+                return false;
+            }
+            uint8_t temp=(uint8_t)rand_value;
+            if(temp==0)
+            {
+                continue;
+            }
             data_block[2+i]=temp;
+            i++;
         }
     }
     break;

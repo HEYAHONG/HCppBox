@@ -27,6 +27,14 @@ typedef uint8_t hed25519_edsign_secret_key_t[HED25519_EDSIGN_SECRET_KEY_SIZE];
 
 void hed25519_edsign_sec_generate(hed25519_edsign_secret_key_t secret);
 
+/** \brief 生成Ed25519私钥(可返回失败)
+ *
+ * \param secret hed25519_edsign_secret_key_t 私钥
+ * \return bool 是否成功,失败时secret被清零
+ *
+ */
+bool hed25519_edsign_sec_generate_ex(hed25519_edsign_secret_key_t secret);
+
 #define HED25519_EDSIGN_PUBLIC_KEY_SIZE     (32)
 
 typedef uint8_t hed25519_edsign_public_key_t[HED25519_EDSIGN_PUBLIC_KEY_SIZE];

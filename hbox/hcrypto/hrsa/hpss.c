@@ -7,6 +7,7 @@
  * License:   MIT
  **************************************************************/
 #include "hpss.h"
+#include "../hsecurezero.h"
 #include "../../hdefaults.h"
 #include "../hsha.h"
 #include "hrsa1024.h"
@@ -489,12 +490,27 @@ bool hpss_sign(hpss_context_t *ctx,hpss_hash_algorithm_t hash,const uint8_t *mes
 {
     uint8_t salt[HPSS_MAX_SALT_BYTES];
     size_t hash_length=hpss_hash_length(hash);
+    size_t key_bytes=hpss_key_bits(key)/8;
     if((ctx==NULL) || (hash_length==0))
     {
         return false;
     }
-    hgetrandom(salt,hash_length,0);
-    return hpss_sign_with_salt(ctx,hash,message,message_length,key,salt,hash_length,signature,signature_length);
+    if(hgetrandom(salt,hash_length,0) != (hgetrandom_ssize_t)hash_length)
+    {
+        hsecure_zero(salt,sizeof(salt));
+        if(signature_length!=NULL)
+        {
+            *signature_length=0;
+        }
+        if((signature!=NULL) && (key_bytes>0) && (key_bytes<=HPSS_MAX_KEY_BYTES))
+        {
+            hsecure_zero(signature,key_bytes);
+        }
+        return false;
+    }
+    bool ok=hpss_sign_with_salt(ctx,hash,message,message_length,key,salt,hash_length,signature,signature_length);
+    hsecure_zero(salt,sizeof(salt));
+    return ok;
 }
 
 static bool hpss_verify_core(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_key_t *key,const uint8_t *signature,size_t signature_length)

@@ -7,6 +7,7 @@
  * License:   MIT
  **************************************************************/
 #include "hecdsa256.h"
+#include "../hsecurezero.h"
 
 #define HECDSA256_NUM_DIGITS        (HECDSA256_BYTES / sizeof(uint64_t))
 #define HECDSA256_MAX_RETRY         (16)
@@ -71,7 +72,11 @@ struct hecdsa256_point_t
 static int hecdsa256_get_random_number(uint64_t * vli)
 {
 #ifndef HECDSA256_RAND
-    hgetrandom(vli,sizeof(uint64_t) * HECDSA256_NUM_DIGITS,0);
+    if(hgetrandom(vli,sizeof(uint64_t) * HECDSA256_NUM_DIGITS,0) != (hgetrandom_ssize_t)(sizeof(uint64_t) * HECDSA256_NUM_DIGITS))
+    {
+        hsecure_zero(vli,sizeof(uint64_t) * HECDSA256_NUM_DIGITS);
+        return 0;
+    }
 #else
     uint64_t v;
     int i;
@@ -692,7 +697,10 @@ int hecdsa256_ecdh256_keygen(const hecdsa256_curve_t *curve,const hecdsa256_publ
     uint64_t lrandom[HECDSA256_NUM_DIGITS];
 
     if(!hecdsa256_get_random_number(lrandom))
+    {
+        hsecure_zero(lrandom,sizeof(lrandom));
         return 0;
+    }
     hecdsa256_ecc_point_decompress(curve,&lpublic, public_key);
     hecdsa256_ecc_bytes2native(lprivate, private_key);
     hecdsa256_eccpoint_mult(curve,&product, &lpublic, lprivate, lrandom);
@@ -744,7 +752,12 @@ int hecdsa256_keygen(const hecdsa256_curve_t *curve,hecdsa256_public_key_t publi
     do
     {
         if(!hecdsa256_get_random_number(lprivate) || (retry++ >= HECDSA256_MAX_RETRY))
+        {
+            hsecure_zero(lprivate,sizeof(lprivate));
+            hsecure_zero(private_key,HECDSA256_PRIVATE_KEY_SIZE);
+            hsecure_zero(public_key,HECDSA256_PUBLIC_KEY_SIZE);
             return 0;
+        }
         hecdsa256_ecc_native2bytes(private_key,lprivate);
     }
     while(!hecdsa256_public_key_from_private(curve,public_key,private_key));
@@ -785,7 +798,11 @@ int hecdsa256_sign(const hecdsa256_curve_t *curve,const hecdsa256_private_key_t 
     do
     {
         if(!hecdsa256_get_random_number(k) || (retry++ >= HECDSA256_MAX_RETRY))
+        {
+            hsecure_zero(k,sizeof(k));
+            hsecure_zero(signature,HECDSA256_SIGNATURE_SIZE);
             return 0;
+        }
         if(hecdsa256_vli_iszero(k))
             continue;
         if(hecdsa256_vli_cmp(curve->n, k) != 1)

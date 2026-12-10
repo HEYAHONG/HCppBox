@@ -7,12 +7,30 @@
  * License:   MIT
  **************************************************************/
 #include "hed25519_getrandom.h"
+#include "../../hsecurezero.h"
+
+bool hed25519_rand_bytes(void *buffer,size_t length)
+{
+    if((buffer==NULL) || (length==0))
+    {
+        return false;
+    }
+    if((intptr_t)HED25519_GETRANDOM(buffer,length,0) != (intptr_t)length)
+    {
+        hsecure_zero(buffer,length);
+        return false;
+    }
+    return true;
+}
 
 int hed25519_rand(void)
 {
-    int ret=0;
-    HED25519_GETRANDOM(&ret,sizeof(ret),0);
-    return ((unsigned int)ret)%(HED25519_RAND_MAX);
+    uint32_t value=0;
+    if(!hed25519_rand_bytes(&value,sizeof(value)))
+    {
+        return -1;
+    }
+    return (int)(value%(uint32_t)HED25519_RAND_MAX);
 }
 
 

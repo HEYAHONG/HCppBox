@@ -7,6 +7,7 @@
  * License:   MIT
  **************************************************************/
 #include "hed448.h"
+#include "../hsecurezero.h"
 #include "../../hdefaults.h"
 #include "../hbignum.h"
 #include "../hsha.h"
@@ -376,13 +377,23 @@ static void hed448_expand_secret(const hed448_secret_key_t secret,uint8_t expand
     expanded[55]|=0x80;
 }
 
-void hed448_sec_generate(hed448_secret_key_t secret)
+bool hed448_sec_generate_ex(hed448_secret_key_t secret)
 {
     if(secret==NULL)
     {
-        return;
+        return false;
     }
-    hgetrandom(secret,HED448_SECRET_KEY_SIZE,0);
+    if(hgetrandom(secret,HED448_SECRET_KEY_SIZE,0) != (hgetrandom_ssize_t)HED448_SECRET_KEY_SIZE)
+    {
+        hsecure_zero(secret,HED448_SECRET_KEY_SIZE);
+        return false;
+    }
+    return true;
+}
+
+void hed448_sec_generate(hed448_secret_key_t secret)
+{
+    (void)hed448_sec_generate_ex(secret);
 }
 
 void hed448_sec_to_pub(hed448_context_t *ctx,hed448_public_key_t pub,const hed448_secret_key_t secret)

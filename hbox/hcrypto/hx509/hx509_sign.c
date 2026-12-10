@@ -10,6 +10,7 @@
 #include "../../hdefaults.h"
 #include "../hasn1.h"
 #include "../hrsa.h"
+#include "../hsecurezero.h"
 
 static bool hx509_sign_rsa_private(size_t bits,const hx509_private_key_t *key,const uint8_t *input,uint8_t *output)
 {
@@ -258,14 +259,25 @@ static bool hx509_tbs_sign_rsa_pss(const uint8_t *tbs,size_t tbs_length,const hx
         pss_key.qinv_length=key->rsa_qinv_length;
     }
     uint8_t salt[HPSS_MAX_SALT_BYTES];
-    hgetrandom(salt,salt_length,0);
+    if(hgetrandom(salt,salt_length,0) != (hgetrandom_ssize_t)salt_length)
+    {
+        hsecure_zero(salt,sizeof(salt));
+        if(signature_length!=NULL)
+        {
+            *signature_length=0;
+        }
+        return false;
+    }
     hpss_context_t *ctx=hpss_context_create();
     if(ctx==NULL)
     {
+        hsecure_zero(salt,sizeof(salt));
         return false;
     }
     bool ok=hpss_sign_with_salt_ex(ctx,hash,mgf1_hash,tbs,tbs_length,&pss_key,salt,salt_length,signature,signature_length);
     hpss_context_destroy(ctx);
+    hsecure_zero(salt,sizeof(salt));
+    hsecure_zero(&pss_key,sizeof(pss_key));
     return ok;
 }
 

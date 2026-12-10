@@ -8,6 +8,7 @@
  **************************************************************/
 #include "hsm2.h"
 #include "../hsm3.h"
+#include "../hsecurezero.h"
 
 #define HSM2_NUM_DIGITS        (HSM2_BYTES / sizeof(uint64_t))
 #define HSM2_MAX_RETRY         (16)
@@ -76,7 +77,11 @@ static void hsm2_ecc_point_decompress(const hsm2_curve_t *curve,struct hsm2_poin
 static int hsm2_get_random_number(uint64_t * vli)
 {
 #ifndef HSM2_RAND
-    hgetrandom(vli,sizeof(uint64_t) * HSM2_NUM_DIGITS,0);
+    if(hgetrandom(vli,sizeof(uint64_t) * HSM2_NUM_DIGITS,0) != (hgetrandom_ssize_t)(sizeof(uint64_t) * HSM2_NUM_DIGITS))
+    {
+        hsecure_zero(vli,sizeof(uint64_t) * HSM2_NUM_DIGITS);
+        return 0;
+    }
 #else
     uint64_t v;
     int i;
@@ -725,7 +730,12 @@ int hsm2_keygen(const hsm2_curve_t *curve,hsm2_public_key_t public_key, hsm2_pri
     do
     {
         if(!hsm2_get_random_number(lprivate) || (retry++ >= HSM2_MAX_RETRY))
+        {
+            hsecure_zero(lprivate,sizeof(lprivate));
+            hsecure_zero(private_key,HSM2_PRIVATE_KEY_SIZE);
+            hsecure_zero(public_key,HSM2_PUBLIC_KEY_SIZE);
             return 0;
+        }
         hsm2_ecc_native2bytes(private_key,lprivate);
     }
     while(!hsm2_public_key_from_private(curve,public_key,private_key));
@@ -821,6 +831,9 @@ int hsm2_sign_hash(const hsm2_curve_t *curve,const hsm2_private_key_t private_ke
     {
         if(!hsm2_get_random_number(k) || (retry++ >= HSM2_MAX_RETRY))
         {
+            hsecure_zero(k,sizeof(k));
+            hsecure_zero(random,sizeof(random));
+            hsecure_zero(signature,HSM2_SIGNATURE_SIZE);
             return 0;
         }
         hsm2_ecc_native2bytes(random,k);

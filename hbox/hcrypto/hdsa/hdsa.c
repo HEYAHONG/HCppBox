@@ -9,6 +9,7 @@
 #include "hdsa.h"
 #include "../../hdefaults.h"
 #include "../hsha.h"
+#include "../hsecurezero.h"
 
 size_t hdsa_hash_length(hdsa_hash_algorithm_t hash)
 {
@@ -142,7 +143,11 @@ static bool hdsa_random_k(huint1024_t *k,const huint1024_t *q,size_t q_length)
     {
         return false;
     }
-    hgetrandom(buffer,q_length,0);
+    if(hgetrandom(buffer,q_length,0) != (hgetrandom_ssize_t)q_length)
+    {
+        hsecure_zero(buffer,sizeof(buffer));
+        return false;
+    }
     huint1024_load_be(&t,buffer,q_length);
     huint1024_load_uint32(&one,1);
     huint1024_sub(&q_minus_one,q,&one);
@@ -217,7 +222,16 @@ bool hdsa_sign(hdsa_context_t *ctx,const hdsa_key_t *key,const uint8_t *digest,s
 
     for(size_t retry=0; retry<16; retry++)
     {
-        if(!hdsa_random_k(&k,&q,key->q_length) || huint1024_t_is_zero(&k))
+        if(!hdsa_random_k(&k,&q,key->q_length))
+        {
+            hsecure_zero(signature,key->q_length*2);
+            if(signature_length!=NULL)
+            {
+                *signature_length=0;
+            }
+            return false;
+        }
+        if(huint1024_t_is_zero(&k))
         {
             continue;
         }

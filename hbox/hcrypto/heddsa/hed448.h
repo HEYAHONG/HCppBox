@@ -51,6 +51,14 @@ typedef uint8_t hed448_signature_t[HED448_SIGNATURE_SIZE];
  */
 void hed448_sec_generate(hed448_secret_key_t secret);
 
+/** \brief 生成Ed448私钥(可返回失败)
+ *
+ * \param secret hed448_secret_key_t 私钥
+ * \return bool 是否成功,失败时secret被清零
+ *
+ */
+bool hed448_sec_generate_ex(hed448_secret_key_t secret);
+
 /** \brief 由Ed448私钥计算公钥
  *
  * \param ctx hed448_context_t* 上下文
