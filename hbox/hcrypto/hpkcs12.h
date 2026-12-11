@@ -36,7 +36,8 @@ typedef enum
 {
     HPKCS12_PARSE_STATUS_OK                     = 0,    /**< 解析成功 */
     HPKCS12_PARSE_STATUS_ERROR                  = 1,    /**< 解析失败 */
-    HPKCS12_PARSE_STATUS_UNSUPPORTED_PBMAC1     = 2     /**< MAC使用id-PBMAC1,当前不支持 */
+    HPKCS12_PARSE_STATUS_UNSUPPORTED_PBMAC1     = 2,    /**< MAC使用id-PBMAC1,当前不支持 */
+    HPKCS12_PARSE_STATUS_TOO_MANY_CERTS         = 3     /**< 证书数量超过HPKCS12_MAX_CERTIFICATES */
 }   hpkcs12_parse_status_t;
 
 /** \brief 解密PKCS#8 EncryptedPrivateKeyInfo
@@ -57,6 +58,7 @@ bool hpkcs8_decrypt(const uint8_t *encrypted_der,size_t encrypted_length,const u
  *
  * 支持data/encryptedData认证安全容器、keyBag、pkcs8ShroudedKeyBag、certBag。
  * 存在MAC时校验MAC;MAC使用id-PBMAC1时返回不支持。
+ * 证书数量超过HPKCS12_MAX_CERTIFICATES时返回false并释放result。
  *
  * \param pfx const uint8_t* PFX DER
  * \param pfx_length size_t 长度
@@ -69,7 +71,9 @@ bool hpkcs12_parse(const uint8_t *pfx,size_t pfx_length,const uint8_t *password,
 
 /** \brief 解析PKCS#12 PFX并返回状态
  *
- * 额外通过status区分普通解析失败与不支持的PBMAC1。
+ * 额外通过status区分普通解析失败、不支持的PBMAC1与证书数量超限。
+ * 证书数量超限时返回false,status为HPKCS12_PARSE_STATUS_TOO_MANY_CERTS,
+ * result保留已解析的密钥与前HPKCS12_MAX_CERTIFICATES张证书,调用者仍需hpkcs12_result_free释放。
  *
  * \param status hpkcs12_parse_status_t* 状态输出(可为NULL)
  * \return bool 是否成功

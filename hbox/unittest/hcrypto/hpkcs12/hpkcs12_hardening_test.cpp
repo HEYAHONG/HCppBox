@@ -183,15 +183,21 @@ static std::vector<uint8_t> hp_test_oid(std::initializer_list<uint8_t> content)
     return hp_test_tlv(0x06,value);
 }
 
-static std::vector<uint8_t> hp_test_pfx(size_t cert_count,bool pbmac1)
+static std::vector<uint8_t> hp_test_pfx(size_t cert_count,bool pbmac1,bool with_key=false)
 {
     static const std::vector<uint8_t> oid_data=hp_test_oid({0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x07,0x01});
+    static const std::vector<uint8_t> oid_key_bag=hp_test_oid({0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x0C,0x0A,0x01,0x01});
     static const std::vector<uint8_t> oid_cert_bag=hp_test_oid({0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x0C,0x0A,0x01,0x03});
     static const std::vector<uint8_t> oid_x509=hp_test_oid({0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x09,0x16,0x01});
     std::vector<uint8_t> cert_der={0x30,0x03,0x02,0x01,0x00};
     std::vector<uint8_t> cert_bag=hp_test_tlv(0x30,hp_test_concat(oid_x509,hp_test_tlv(0xA0,hp_test_tlv(0x04,cert_der))));
     std::vector<uint8_t> safe_bag=hp_test_tlv(0x30,hp_test_concat(oid_cert_bag,hp_test_tlv(0xA0,cert_bag)));
     std::vector<uint8_t> safe_contents_content;
+    if(with_key)
+    {
+        std::vector<uint8_t> key_bag=hp_test_tlv(0x30,hp_test_concat(oid_key_bag,hp_test_tlv(0xA0,cert_der)));
+        safe_contents_content.insert(safe_contents_content.end(),key_bag.begin(),key_bag.end());
+    }
     for(size_t i=0; i<cert_count; i++)
     {
         safe_contents_content.insert(safe_contents_content.end(),safe_bag.begin(),safe_bag.end());
@@ -232,13 +238,23 @@ int hpkcs12_hardening_test(int argc,const char *argv[])
         ok=count_ok && ok;
     }
     {
-        std::vector<uint8_t> pfx=hp_test_pfx(HPKCS12_MAX_CERTIFICATES+1,false);
+        std::vector<uint8_t> pfx=hp_test_pfx(HPKCS12_MAX_CERTIFICATES+1,false,true);
         hpkcs12_result_t result;
         hpkcs12_parse_status_t status=HPKCS12_PARSE_STATUS_OK;
         bool parsed=hpkcs12_parse_ex(pfx.data(),pfx.size(),NULL,0,&result,&status);
-        bool reject=(!parsed) && (status==HPKCS12_PARSE_STATUS_ERROR) && (result.certificate_count==0);
-        printf("hcrypto pkcs12 hardening: overflow certificates reject=%d status=%d\r\n",(int)reject,(int)status);
-        ok=reject && ok;
+        bool keep=(!parsed) && (status==HPKCS12_PARSE_STATUS_TOO_MANY_CERTS)
+                  && (result.certificate_count==HPKCS12_MAX_CERTIFICATES)
+                  && (result.key_der!=NULL) && (result.key_length==5);
+        printf("hcrypto pkcs12 hardening: overflow keep key/certs=%d status=%d\r\n",(int)keep,(int)status);
+        hpkcs12_result_free(&result);
+        ok=keep && ok;
+
+        hpkcs12_result_t legacy_result;
+        bool legacy=hpkcs12_parse(pfx.data(),pfx.size(),NULL,0,&legacy_result);
+        bool legacy_ok=(!legacy) && (legacy_result.certificate_count==0) && (legacy_result.key_der==NULL);
+        printf("hcrypto pkcs12 hardening: overflow legacy parse=%d\r\n",(int)legacy_ok);
+        hpkcs12_result_free(&legacy_result);
+        ok=legacy_ok && ok;
     }
     {
         std::vector<uint8_t> pfx=hp_test_pfx(1,true);
