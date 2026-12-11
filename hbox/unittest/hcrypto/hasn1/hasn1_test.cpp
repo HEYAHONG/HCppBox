@@ -127,9 +127,9 @@ int hasn1_test(int argc,const char *argv[])
             },NULL,0,bin_pem,len);
 
             {
-                hrsa2048_public_key_t pubkey= {0};
+                hrsa2048_public_key_t pubkey= {};
                 hrsa2048_public_key_load_from_asn1_private_key(&pubkey,bin_pem,len);
-                hrsa2048_private_key_t prikey= {0};
+                hrsa2048_private_key_t prikey= {};
                 hrsa2048_private_key_load_from_asn1_private_key(&prikey,bin_pem,len);
                 {
 

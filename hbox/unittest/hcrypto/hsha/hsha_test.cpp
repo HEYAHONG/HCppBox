@@ -90,7 +90,7 @@ int hsha_test(int argc,const char *argv[])
             }
             else
             {
-                hsha1_context_t ctx= {0};
+                hsha1_context_t ctx= {};
                 hsha1_sha_t sha1= {0};
                 hsha1_starts(&ctx);
                 for(size_t i=0; i<1000; i++)
@@ -146,7 +146,7 @@ int hsha_test(int argc,const char *argv[])
             }
             else
             {
-                hsha2_sha224_context_t ctx= {0};
+                hsha2_sha224_context_t ctx= {};
                 hsha2_sha224_t sha2= {0};
                 hsha2_sha224_starts(&ctx);
                 for(size_t i=0; i<1000; i++)
@@ -203,7 +203,7 @@ int hsha_test(int argc,const char *argv[])
             }
             else
             {
-                hsha2_sha256_context_t ctx= {0};
+                hsha2_sha256_context_t ctx= {};
                 hsha2_sha256_t sha2= {0};
                 hsha2_sha256_starts(&ctx);
                 for(size_t i=0; i<1000; i++)
@@ -279,7 +279,7 @@ int hsha_test(int argc,const char *argv[])
             }
             else
             {
-                hsha2_sha384_context_t ctx= {0};
+                hsha2_sha384_context_t ctx= {};
                 hsha2_sha384_t sha2= {0};
                 hsha2_sha384_starts(&ctx);
                 for(size_t i=0; i<1000; i++)
@@ -357,7 +357,7 @@ int hsha_test(int argc,const char *argv[])
             }
             else
             {
-                hsha2_sha512_context_t ctx= {0};
+                hsha2_sha512_context_t ctx= {};
                 hsha2_sha512_t sha2= {0};
                 hsha2_sha512_starts(&ctx);
                 for(size_t i=0; i<1000; i++)

@@ -24433,7 +24433,7 @@ static bool htls_test_memory_suite_list_boundary(const htls_test_certificate_t *
 {
     static const uint8_t key_a[16]={0xe0,0xe1,0xe2,0xe3,0xe4,0xe5,0xe6,0xe7,0xe8,0xe9,0xea,0xeb,0xec,0xed,0xee,0xef};
     static const uint8_t identity_a[]="boundary-identity";
-    static const htls_psk_entry_t entries[1]={{identity_a,sizeof(identity_a)-1,key_a,sizeof(key_a)}};
+    static const htls_psk_entry_t entries[1]={{{identity_a},sizeof(identity_a)-1,key_a,sizeof(key_a)}};
     htls_test_memory_session_t session;
     bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,NULL,0,0,0,
                                           HTLS_REVOCATION_NONE,NULL,NULL,HTLS_VERSION_TLS10,HTLS_VERSION_TLS13,NULL,0,false,
@@ -24450,8 +24450,8 @@ static bool htls_test_memory_psk_wrong_key(const htls_test_certificate_t *certif
     static const uint8_t key_a[16]={0xc0,0xc1,0xc2,0xc3,0xc4,0xc5,0xc6,0xc7,0xc8,0xc9,0xca,0xcb,0xcc,0xcd,0xce,0xcf};
     static const uint8_t key_b[16]={0xd0,0xd1,0xd2,0xd3,0xd4,0xd5,0xd6,0xd7,0xd8,0xd9,0xda,0xdb,0xdc,0xdd,0xde,0xdf};
     static const uint8_t identity[]="identity-shared";
-    static const htls_psk_entry_t client_entries[1]={{identity,sizeof(identity)-1,key_a,sizeof(key_a)}};
-    static const htls_psk_entry_t server_entries[1]={{identity,sizeof(identity)-1,key_b,sizeof(key_b)}};
+    static const htls_psk_entry_t client_entries[1]={{{identity},sizeof(identity)-1,key_a,sizeof(key_a)}};
+    static const htls_psk_entry_t server_entries[1]={{{identity},sizeof(identity)-1,key_b,sizeof(key_b)}};
     uint16_t suites[1]={HTLS_CIPHER_PSK_AES128_GCM_SHA256};
     htls_test_memory_session_t session;
     bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,suites,1,0,0,
@@ -24489,12 +24489,12 @@ static bool htls_test_memory_psk_multi_identity(const htls_test_certificate_t *c
     static const uint8_t identity_b[]="identity-b";
     static const htls_psk_entry_t server_entries[2]=
     {
-        {identity_a,sizeof(identity_a)-1,key_a,sizeof(key_a)},
-        {identity_b,sizeof(identity_b)-1,key_b,sizeof(key_b)}
+        {{identity_a},sizeof(identity_a)-1,key_a,sizeof(key_a)},
+        {{identity_b},sizeof(identity_b)-1,key_b,sizeof(key_b)}
     };
     static const htls_psk_entry_t client_entries[1]=
     {
-        {identity_b,sizeof(identity_b)-1,key_b,sizeof(key_b)}
+        {{identity_b},sizeof(identity_b)-1,key_b,sizeof(key_b)}
     };
     uint16_t suites[1]={suite};
     htls_test_memory_session_t session;

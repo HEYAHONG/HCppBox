@@ -209,7 +209,7 @@ int hdefaults_test(int argc,const char *argv[])
 #endif
 
     {
-        hthrd_t th1= {0};
+        hthrd_t th1= {};
         auto func=[](void *arg)->int
         {
             (void)arg;

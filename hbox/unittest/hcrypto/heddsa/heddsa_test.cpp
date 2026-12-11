@@ -144,7 +144,7 @@ int heddsa_test(int argc,const char *argv[])
             hed25519_edsign_public_key_t pub;
             hed25519_edsign_signature_t  sig;
         }
-        ed25519_test_sign[2]= {0};
+        ed25519_test_sign[2]= {};
         for(size_t i=0; i<sizeof(ed25519_test_sign)/sizeof(ed25519_test_sign[0]); i++)
         {
             if(!hed25519_edsign_sec_generate_ex(ed25519_test_sign[i].sec))

@@ -112,7 +112,7 @@ int hecdsa_test(int argc,const char *argv[])
             hecdsa256_public_key_t pub_key;
             hecdsa256_private_key_t pri_key;
             hecdsa256_signature_t signature;
-        } ecdsa_test_sign[2]= {0};
+        } ecdsa_test_sign[2]= {};
         for(size_t i=0; i<sizeof(ecdsa_test_sign)/sizeof(ecdsa_test_sign[0]); i++)
         {
             printf("hcrypto ecdsa256: keygen %i!\r\n",(int)i);
@@ -136,7 +136,7 @@ int hecdsa_test(int argc,const char *argv[])
         {
             ok=false;
         }
-        hecdsa256_shared_key_t shared_key[2]= {0};
+        hecdsa256_shared_key_t shared_key[2]= {};
         hecdsa256_ecdh256_keygen(NULL,ecdsa_test_sign[0].pub_key,ecdsa_test_sign[1].pri_key,shared_key[0]);
         hecdsa256_ecdh256_keygen(NULL,ecdsa_test_sign[1].pub_key,ecdsa_test_sign[0].pri_key,shared_key[1]);
         bool shared_same=(memcmp(shared_key[0],shared_key[1],sizeof(hecdsa256_shared_key_t))==0);
@@ -175,7 +175,7 @@ int hecdsa_test(int argc,const char *argv[])
         hecdsa256_private_key_t bob_private;
         hecdsa256_public_key_t bob_public;
         hecdsa256_public_key_t bob_public_expected;
-        hecdsa256_shared_key_t shared_key[2]= {0};
+        hecdsa256_shared_key_t shared_key[2]= {};
         hecdsa256_shared_key_t shared_key_expected;
         bool data_ok=hecdsa_test_hex("D5F23319FDA25F88C1245BB1EC62A6D3E7B63BBE6BE6E4A37F4045EAB0D092A7",alice_private,sizeof(alice_private))
                      && hecdsa_test_hex("03972B596591DCF427A51B3664346A7363608743EDF3EAD5277EC431526B626675",alice_public_expected,sizeof(alice_public_expected))
