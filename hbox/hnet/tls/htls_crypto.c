@@ -958,6 +958,58 @@ static bool htls_tls13_binder_from_hash(bool dtls13,uint8_t prf_hash,const uint8
     return true;
 }
 
+static void htls_dtls13_clear_old_read_keys(htls_context_t *context)
+{
+    htls_dtls_state_t *state=(context!=NULL)?context->dtls_state:NULL;
+    if(state==NULL)
+    {
+        return;
+    }
+    htls_secure_zero(state->dtls13_old_read_enc_key,sizeof(state->dtls13_old_read_enc_key));
+    htls_secure_zero(state->dtls13_old_read_sn_key,sizeof(state->dtls13_old_read_sn_key));
+    htls_secure_zero(state->dtls13_old_read_iv,sizeof(state->dtls13_old_read_iv));
+    htls_secure_zero(&state->dtls13_old_read_protection,sizeof(state->dtls13_old_read_protection));
+    state->dtls13_old_read_sequence=0;
+    state->dtls13_old_replay_highest=0;
+    state->dtls13_old_replay_bitmap=0;
+    state->flags.dtls13_old_read_valid=false;
+}
+
+/*
+ * DTLS1.3切换读密钥前保留上一代读密钥与独立抗重放窗口，用于解密对端重传的旧epoch记录。
+ */
+static void htls_dtls13_snapshot_old_read_keys(htls_context_t *context)
+{
+    htls_dtls_state_t *state=context->dtls_state;
+    size_t key_length=context->tls13_key_length;
+    if((state==NULL) || (context->suite_info==NULL) || (context->tls13_state==NULL)
+            || (key_length==0) || (key_length>sizeof(state->dtls13_old_read_enc_key)))
+    {
+        htls_dtls13_clear_old_read_keys(context);
+        return;
+    }
+    htls_dtls13_clear_old_read_keys(context);
+    memcpy(state->dtls13_old_read_enc_key,context->read_enc_key,key_length);
+    memcpy(state->dtls13_old_read_sn_key,context->tls13_state->read_sn_key,key_length);
+    memcpy(state->dtls13_old_read_iv,context->read_iv,sizeof(state->dtls13_old_read_iv));
+    if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_GCM)
+    {
+        state->dtls13_old_read_protection.gcm.htls_tls_read=context->htls_tls_protection.gcm.htls_tls_read;
+    }
+    else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_CCM)
+    {
+        state->dtls13_old_read_protection.ccm.htls_tls_read=context->htls_tls_protection.ccm.htls_tls_read;
+    }
+    state->dtls13_old_read_epoch=state->dtls13_read_epoch;
+    state->dtls13_old_read_sequence=context->read_sequence;
+    if(state->replay_epoch==state->dtls13_old_read_epoch)
+    {
+        state->dtls13_old_replay_highest=state->replay_highest;
+        state->dtls13_old_replay_bitmap=state->replay_bitmap;
+    }
+    state->flags.dtls13_old_read_valid=true;
+}
+
 static bool htls_tls13_update_traffic_secret(htls_context_t *context,bool write)
 {
     uint8_t *secret=write?context->tls13_write_traffic_secret:context->tls13_read_traffic_secret;
@@ -972,8 +1024,16 @@ static bool htls_tls13_update_traffic_secret(htls_context_t *context,bool write)
         return false;
     }
     memcpy(secret,next,hash_length);
+    if(!write && context->flags.dtls13)
+    {
+        htls_dtls13_snapshot_old_read_keys(context);
+    }
     if(!htls_tls13_install_traffic_keys(context,write,secret,hash_length))
     {
+        if(!write && context->flags.dtls13)
+        {
+            htls_dtls13_clear_old_read_keys(context);
+        }
         htls_secure_zero(next,sizeof(next));
         return false;
     }

@@ -1039,6 +1039,7 @@ typedef struct
         unsigned dtls13_key_update_ack_received:1; /**< KeyUpdate已ACK，等待前序记录确认 */
         unsigned dtls13_key_update_reply_pending:1; /**< 待发送对request_update的回复 */
         unsigned dtls13_key_update_received:1; /**< 已处理当前epoch的KeyUpdate */
+        unsigned dtls13_old_read_valid:1; /**< 已保留上一代读密钥 */
         unsigned dtls13_peer_cid_offered:1;   /**< 对端已提供connection_id扩展 */
         unsigned dtls13_last_write_handshake:1; /**< 最后一个记录为握手记录 */
         unsigned flight_replaying:1;     /**< 正在重放flight，抑制再次捕获 */
@@ -1066,6 +1067,14 @@ typedef struct
     htls_dtls_interval_t reassembly_intervals[HTLS_DTLS_REASSEMBLY_INTERVALS];
     uint16_t dtls13_read_epoch;
     uint16_t dtls13_write_epoch;
+    uint16_t dtls13_old_read_epoch;     /**< 保留的上一代读密钥epoch */
+    uint64_t dtls13_old_read_sequence;  /**< 上一代读记录序号 */
+    uint64_t dtls13_old_replay_highest; /**< 上一代读抗重放最高序号 */
+    uint64_t dtls13_old_replay_bitmap;  /**< 上一代读抗重放位图 */
+    uint8_t dtls13_old_read_enc_key[HTLS_MAX_KEY];
+    uint8_t dtls13_old_read_sn_key[HTLS_MAX_KEY];
+    uint8_t dtls13_old_read_iv[12];
+    htls_protection_state_t dtls13_old_read_protection; /**< 上一代读保护上下文 */
     uint16_t dtls13_key_update_read_epoch; /**< 已处理KeyUpdate所在记录epoch */
     uint16_t dtls13_last_read_wire_epoch; /**< 最近解密DTLS1.3记录的wire epoch */
     uint16_t dtls13_rx_key_update_message_seqs[HTLS_DTLS13_KEY_UPDATES_PER_RECORD]; /**< 当前记录中KeyUpdate的message_seq */

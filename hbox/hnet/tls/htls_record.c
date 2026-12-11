@@ -1677,7 +1677,27 @@ static bool htls_dtls13_record_unprotect(htls_context_t *context,uint8_t *record
     }
     bool early=(parsed->epoch==1) && !context->flags.tls13_early_data_ended
                && (context->tls13_state!=NULL) && context->tls13_state->early_flags.initialized;
-    uint64_t expected=early?context->tls13_state->early_read_sequence:context->read_sequence;
+    bool previous=false;
+    if(!early)
+    {
+        uint16_t wire_epoch=(uint16_t)(parsed->epoch&0x03);
+        if(wire_epoch==(uint16_t)(state->dtls13_read_epoch&0x03))
+        {
+            /* 当前epoch。 */
+        }
+        else if(state->flags.dtls13_old_read_valid
+                && (wire_epoch==(uint16_t)(state->dtls13_old_read_epoch&0x03)))
+        {
+            /* 仅接受保留的上一代读密钥；更旧或未来epoch拒绝。 */
+            previous=true;
+        }
+        else
+        {
+            return false;
+        }
+    }
+    uint64_t expected=early?context->tls13_state->early_read_sequence
+                           :(previous?state->dtls13_old_read_sequence:context->read_sequence);
     uint64_t wire_mask=parsed->has_sequence16?0xFFFFULL:0xFFULL;
     uint8_t header[64];
     if(parsed->header_length>sizeof(header))
@@ -1689,7 +1709,8 @@ static bool htls_dtls13_record_unprotect(htls_context_t *context,uint8_t *record
     uint8_t sample[16];
     memset(sample,0,sizeof(sample));
     memcpy(sample,payload,(payload_length<sizeof(sample))?payload_length:sizeof(sample));
-    const uint8_t *sn_key=early?context->tls13_state->early_sn_key:context->tls13_state->read_sn_key;
+    const uint8_t *sn_key=early?context->tls13_state->early_sn_key
+                          :(previous?state->dtls13_old_read_sn_key:context->tls13_state->read_sn_key);
     size_t sn_key_length=early?context->tls13_state->early_key_length:context->tls13_key_length;
     if((context->suite_info->htls_tls_protection==HTLS_PROTECTION_GCM) || (context->suite_info->htls_tls_protection==HTLS_PROTECTION_CCM))
     {
@@ -1738,6 +1759,10 @@ static bool htls_dtls13_record_unprotect(htls_context_t *context,uint8_t *record
     {
         htls_tls13_nonce(context->tls13_state->early_read_iv,candidate,nonce);
     }
+    else if(previous)
+    {
+        htls_tls13_nonce(state->dtls13_old_read_iv,candidate,nonce);
+    }
     else
     {
         htls_tls13_nonce(context->read_iv,candidate,nonce);
@@ -1745,16 +1770,19 @@ static bool htls_dtls13_record_unprotect(htls_context_t *context,uint8_t *record
     bool ok=false;    if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_GCM)
     {
         ok=early?haes_gcm_decrypt(&context->tls13_state->early_protection.gcm.htls_tls_read,nonce,sizeof(nonce),header,parsed->header_length,payload,cipher_length,payload+cipher_length,payload)
-           :haes_gcm_decrypt(&context->htls_tls_protection.gcm.htls_tls_read,nonce,sizeof(nonce),header,parsed->header_length,payload,cipher_length,payload+cipher_length,payload);
+           :(previous?haes_gcm_decrypt(&state->dtls13_old_read_protection.gcm.htls_tls_read,nonce,sizeof(nonce),header,parsed->header_length,payload,cipher_length,payload+cipher_length,payload)
+                     :haes_gcm_decrypt(&context->htls_tls_protection.gcm.htls_tls_read,nonce,sizeof(nonce),header,parsed->header_length,payload,cipher_length,payload+cipher_length,payload));
     }
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_CHACHA20_POLY1305)
     {
-        ok=hchacha20_poly1305_decrypt(early?context->tls13_state->early_key:context->read_enc_key,nonce,header,parsed->header_length,payload,cipher_length,payload+cipher_length,payload);
+        ok=hchacha20_poly1305_decrypt(early?context->tls13_state->early_key
+                                      :(previous?state->dtls13_old_read_enc_key:context->read_enc_key),nonce,header,parsed->header_length,payload,cipher_length,payload+cipher_length,payload);
     }
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_CCM)
     {
         ok=early?hccm_decrypt(&context->tls13_state->early_protection.ccm.htls_tls_read,nonce,sizeof(nonce),header,parsed->header_length,payload,cipher_length,payload+cipher_length,payload)
-           :hccm_decrypt(&context->htls_tls_protection.ccm.htls_tls_read,nonce,sizeof(nonce),header,parsed->header_length,payload,cipher_length,payload+cipher_length,payload);
+           :(previous?hccm_decrypt(&state->dtls13_old_read_protection.ccm.htls_tls_read,nonce,sizeof(nonce),header,parsed->header_length,payload,cipher_length,payload+cipher_length,payload)
+                     :hccm_decrypt(&context->htls_tls_protection.ccm.htls_tls_read,nonce,sizeof(nonce),header,parsed->header_length,payload,cipher_length,payload+cipher_length,payload));
     }
     if(!ok)
     {
@@ -1786,19 +1814,19 @@ static bool htls_dtls13_record_unprotect(htls_context_t *context,uint8_t *record
     {
         context->tls13_state->early_read_sequence=candidate+1;
     }
+    else if(previous)
+    {
+        state->dtls13_old_read_sequence=candidate+1;
+    }
     else
     {
         context->read_sequence=candidate+1;
-        if((parsed->epoch!=0) && ((parsed->epoch&0x03)==(state->dtls13_read_epoch&0x03)))
-        {
-            /* 当前epoch。 */
-        }
     }
     *content=payload;
     *content_length=length;
     if(record_epoch!=NULL)
     {
-        *record_epoch=early?1:state->dtls13_read_epoch;
+        *record_epoch=early?1:(previous?state->dtls13_old_read_epoch:state->dtls13_read_epoch);
     }
     if(record_sequence!=NULL)
     {
@@ -2267,65 +2295,85 @@ static void htls_dtls_cookie_compute(htls_context_t *context,const uint8_t *clie
     *output_length=sizeof(hash);
 }
 
-static bool htls_dtls_replay_check_ex(htls_context_t *context,uint16_t epoch,uint64_t sequence,bool commit)
+static bool htls_dtls_replay_window_check(uint16_t epoch,uint64_t sequence,size_t window,bool commit,
+                                          uint16_t *window_epoch,uint64_t *window_highest,uint64_t *window_bitmap)
 {
-    htls_dtls_state_t *state=context->dtls_state;
-    size_t window=context->dtls_anti_replay_window;
-    if(state==NULL)
-    {
-        return true;
-    }
     if((window==0) || (window>64))
     {
         return false;
     }
-    if(epoch>state->replay_epoch)
+    if(epoch>*window_epoch)
     {
         if(commit)
         {
-            state->replay_epoch=epoch;
-            state->replay_highest=sequence;
-            state->replay_bitmap=1;
+            *window_epoch=epoch;
+            *window_highest=sequence;
+            *window_bitmap=1;
         }
         return true;
     }
-    if(epoch<state->replay_epoch)
+    if(epoch<*window_epoch)
     {
         return false;
     }
-    if(sequence>state->replay_highest)
+    if(sequence>*window_highest)
     {
         if(commit)
         {
-            uint64_t difference=sequence-state->replay_highest;
+            uint64_t difference=sequence-*window_highest;
             if(difference>=64)
             {
-                state->replay_bitmap=0;
+                *window_bitmap=0;
             }
             else
             {
-                state->replay_bitmap <<= difference;
+                *window_bitmap <<= difference;
             }
-            state->replay_bitmap|=1;
-            state->replay_highest=sequence;
+            *window_bitmap|=1;
+            *window_highest=sequence;
         }
         return true;
     }
-    uint64_t difference=state->replay_highest-sequence;
+    uint64_t difference=*window_highest-sequence;
     if(difference>=window)
     {
         return false;
     }
     uint64_t bit=((uint64_t)1)<<difference;
-    if(state->replay_bitmap & bit)
+    if(*window_bitmap & bit)
     {
         return false;
     }
     if(commit)
     {
-        state->replay_bitmap|=bit;
+        *window_bitmap|=bit;
     }
     return true;
+}
+
+static bool htls_dtls_replay_check_ex(htls_context_t *context,uint16_t epoch,uint64_t sequence,bool commit)
+{
+    htls_dtls_state_t *state=context->dtls_state;
+    if(state==NULL)
+    {
+        return true;
+    }
+    return htls_dtls_replay_window_check(epoch,sequence,context->dtls_anti_replay_window,commit,
+                                         &state->replay_epoch,&state->replay_highest,&state->replay_bitmap);
+}
+
+static bool htls_dtls13_old_replay_check(htls_context_t *context,uint64_t sequence,bool commit)
+{
+    htls_dtls_state_t *state=context->dtls_state;
+    if((state==NULL) || !state->flags.dtls13_old_read_valid)
+    {
+        return false;
+    }
+    return htls_dtls_replay_window_check(state->dtls13_old_read_epoch,sequence,
+                                         context->dtls_anti_replay_window,commit,
+                                         &state->dtls13_old_read_epoch,
+                                         &state->dtls13_old_replay_highest,
+                                         &state->dtls13_old_replay_bitmap);
 }
 
 static bool htls_dtls_replay_check(htls_context_t *context,uint16_t epoch,uint64_t sequence)
@@ -3891,10 +3939,14 @@ static int htls_pump(htls_context_t *context)
                     {
                         state->dtls13_last_read_wire_epoch=(uint16_t)header.epoch;
                         bool replay_drop=false;
+                        bool old_epoch=state->flags.dtls13_old_read_valid
+                                       && ((uint16_t)record_epoch==state->dtls13_old_read_epoch);
                         if((record_epoch>=3) && (inner_type!=HTLS_DTLS13_CONTENT_ACK))
                         {
-                            /* DTLS1.3后握手消息（KeyUpdate/NST等）同样纳入抗重放。 */
-                            replay_drop=!htls_dtls_replay_check(context,(uint16_t)record_epoch,record_sequence);
+                            /* DTLS1.3后握手消息（KeyUpdate/NST等）同样纳入抗重放；旧epoch使用独立窗口。 */
+                            replay_drop=old_epoch
+                                        ?!htls_dtls13_old_replay_check(context,record_sequence,true)
+                                        :!htls_dtls_replay_check(context,(uint16_t)record_epoch,record_sequence);
                         }
                         if(replay_drop)
                         {

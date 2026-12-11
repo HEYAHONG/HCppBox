@@ -559,6 +559,7 @@ void htls_dtls_context_deinit(htls_dtls_context_t *context)
     }
     if(context->htls_dtls_tls!=NULL)
     {
+        htls_dtls13_clear_old_read_keys(context->htls_dtls_tls);
         if((context->htls_dtls_tls->dtls_state!=NULL)
                 && (context->htls_dtls_tls->dtls_state->flight_extra!=NULL))
         {
