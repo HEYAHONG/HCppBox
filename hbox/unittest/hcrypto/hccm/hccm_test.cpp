@@ -115,6 +115,55 @@ static bool hccm_test_cavs_decrypt(void)
     return ok;
 }
 
+static bool hccm_test_aad_long_kat(void)
+{
+    /*
+     * AAD >= 0xFF00 时按RFC 3610使用 0xFF 0xFE + 4字节长度编码。
+     * 向量由OpenSSL 3.5.5生成：key=4041...4f, nonce=1011...1c,
+     * plaintext=2021...3f, aad[i]=i&0xff, tag=16。
+     */
+    static const uint8_t expect_cipher[sizeof(hccm_test_plain)]=
+    {
+        0x69,0x91,0x5D,0xAD,0x1E,0x84,0xC6,0x37,0x6A,0x68,0xC2,0x96,0x7E,0x4D,0xAB,0x61,
+        0x5A,0xE0,0xFD,0x1F,0xAE,0xC4,0x4C,0xC4,0x84,0x82,0x85,0x29,0x46,0x3C,0xCF,0x72
+    };
+    static const struct
+    {
+        size_t aad_length;
+        uint8_t tag[16];
+    } vectors[]=
+    {
+        {0xFF00,{0x6E,0xC4,0x4A,0x5F,0xF0,0xA0,0x03,0x1D,0xAC,0xB6,0xFB,0x00,0x19,0xE0,0x9D,0xFE}},
+        {0xFFFF,{0x32,0x87,0x44,0x5B,0x23,0x44,0x53,0xC2,0xA3,0xF9,0xFE,0x2F,0xF0,0x81,0xA7,0xF5}},
+    };
+    uint8_t nonce[13];
+    for(size_t i=0; i<sizeof(nonce); i++)
+    {
+        nonce[i]=(uint8_t)(0x10+i);
+    }
+    hccm_context_t ctx;
+    bool ok=(hccm_set_key(&ctx,hccm_test_key,128,16)==0);
+    for(size_t v=0; (v<(sizeof(vectors)/sizeof(vectors[0]))) && ok; v++)
+    {
+        std::vector<uint8_t> aad(vectors[v].aad_length);
+        for(size_t i=0; i<aad.size(); i++)
+        {
+            aad[i]=(uint8_t)i;
+        }
+        uint8_t cipher[sizeof(hccm_test_plain)]={0};
+        uint8_t tag[16]={0};
+        bool match=hccm_encrypt(&ctx,nonce,sizeof(nonce),aad.data(),aad.size(),hccm_test_plain,sizeof(hccm_test_plain),cipher,tag);
+        match=match && (memcmp(cipher,expect_cipher,sizeof(expect_cipher))==0)
+              && (memcmp(tag,vectors[v].tag,sizeof(vectors[v].tag))==0);
+        uint8_t plain[sizeof(hccm_test_plain)]={0};
+        match=match && hccm_decrypt(&ctx,nonce,sizeof(nonce),aad.data(),aad.size(),cipher,sizeof(cipher),vectors[v].tag,plain)
+              && (memcmp(plain,hccm_test_plain,sizeof(hccm_test_plain))==0);
+        printf("hcrypto ccm aad=%d kat: %s\r\n",(int)vectors[v].aad_length,match?"ok":"failed");
+        ok=match&&ok;
+    }
+    return ok;
+}
+
 static bool hccm_test_limits(void)
 {
     bool ok=true;
@@ -130,21 +179,29 @@ static bool hccm_test_limits(void)
     ok=(ok && (hccm_set_key(&ctx,hccm_test_key,128,16)==0));
 
     std::vector<uint8_t> aad_ok(65535);
-    std::vector<uint8_t> aad_too_long(65536);
+    std::vector<uint8_t> aad_4byte(65536);
     for(size_t i=0; i<aad_ok.size(); i++)
     {
         aad_ok[i]=(uint8_t)(i*7+1);
     }
-    for(size_t i=0; i<aad_too_long.size(); i++)
+    for(size_t i=0; i<aad_4byte.size(); i++)
     {
-        aad_too_long[i]=(uint8_t)(i*11+3);
+        aad_4byte[i]=(uint8_t)(i*11+3);
     }
     bool aad_ok_result=hccm_encrypt(&ctx,nonce,sizeof(nonce),aad_ok.data(),aad_ok.size(),NULL,0,NULL,tag);
     bool aad_max_decrypt=hccm_decrypt(&ctx,nonce,sizeof(nonce),aad_ok.data(),aad_ok.size(),NULL,0,tag,NULL);
-    bool aad_too_long_result=hccm_encrypt(&ctx,nonce,sizeof(nonce),aad_too_long.data(),aad_too_long.size(),NULL,0,NULL,tag);
-    bool aad_reject=!aad_too_long_result;
-    printf("hcrypto ccm aad limit: 65535=%s 65536-reject=%s\r\n",(aad_ok_result && aad_max_decrypt)?"ok":"failed",aad_reject?"ok":"failed");
-    ok=(ok && aad_ok_result && aad_max_decrypt && aad_reject);
+    bool aad_4byte_result=hccm_encrypt(&ctx,nonce,sizeof(nonce),aad_4byte.data(),aad_4byte.size(),NULL,0,NULL,tag);
+    bool aad_4byte_decrypt=hccm_decrypt(&ctx,nonce,sizeof(nonce),aad_4byte.data(),aad_4byte.size(),NULL,0,tag,NULL);
+    bool aad_overflow_reject=true;
+#if SIZE_MAX > 0xFFFFFFFFu
+    static const uint8_t aad_dummy=0;
+    aad_overflow_reject=!hccm_encrypt(&ctx,nonce,sizeof(nonce),&aad_dummy,(size_t)0xFFFFFFFFu+1,NULL,0,NULL,tag);
+#endif
+    printf("hcrypto ccm aad limit: 65535=%s 65536=%s overflow-reject=%s\r\n",
+           (aad_ok_result && aad_max_decrypt)?"ok":"failed",
+           (aad_4byte_result && aad_4byte_decrypt)?"ok":"failed",
+           aad_overflow_reject?"ok":"failed");
+    ok=(ok && aad_ok_result && aad_max_decrypt && aad_4byte_result && aad_4byte_decrypt && aad_overflow_reject);
 
     bool null_ok=true;
     null_ok=null_ok && !hccm_encrypt(&ctx,nonce,sizeof(nonce),NULL,0,NULL,sizeof(pt),out,tag);
@@ -182,6 +239,7 @@ int hccm_test(int argc,const char *argv[])
     (void)argv;
     bool ok=true;
     ok=(ok && hccm_test_kat());
+    ok=(ok && hccm_test_aad_long_kat());
     ok=(ok && hccm_test_cavs_decrypt());
     ok=(ok && hccm_test_limits());
     return ok?0:1;

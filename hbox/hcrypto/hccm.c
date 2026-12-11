@@ -112,12 +112,15 @@ static bool hccm_core(const hccm_context_t *ctx,const uint8_t *nonce,size_t nonc
         return false;
     }
     /*
-     * AAD长度在CCM编码中占用2字节，超长会被静默截断，此处直接拒绝。
+     * RFC 3610: AAD长度小于0xFF00时使用2字节编码，否则使用
+     * 0xFF 0xFE + 4字节编码；超出4字节范围直接拒绝。
      */
-    if(aad_length>0xFFFF)
+#if SIZE_MAX > 0xFFFFFFFFu
+    if(aad_length>0xFFFFFFFFu)
     {
         return false;
     }
+#endif
     if((aad_length>0) && (aad==NULL))
     {
         return false;
@@ -160,10 +163,25 @@ static bool hccm_core(const hccm_context_t *ctx,const uint8_t *nonce,size_t nonc
     hccm_mac_bytes(ctx,state,partial,&used,b0,sizeof(b0));
     if(aad_length>0)
     {
-        uint8_t length_bytes[2];
-        length_bytes[0]=(uint8_t)(aad_length>>8);
-        length_bytes[1]=(uint8_t)aad_length;
-        hccm_mac_bytes(ctx,state,partial,&used,length_bytes,sizeof(length_bytes));
+        uint8_t length_bytes[6];
+        size_t length_bytes_length=0;
+        if(aad_length < 0xFF00)
+        {
+            length_bytes[0]=(uint8_t)(aad_length>>8);
+            length_bytes[1]=(uint8_t)aad_length;
+            length_bytes_length=2;
+        }
+        else
+        {
+            length_bytes[0]=0xFF;
+            length_bytes[1]=0xFE;
+            length_bytes[2]=(uint8_t)(aad_length>>24);
+            length_bytes[3]=(uint8_t)(aad_length>>16);
+            length_bytes[4]=(uint8_t)(aad_length>>8);
+            length_bytes[5]=(uint8_t)aad_length;
+            length_bytes_length=6;
+        }
+        hccm_mac_bytes(ctx,state,partial,&used,length_bytes,length_bytes_length);
         hccm_mac_bytes(ctx,state,partial,&used,aad,aad_length);
         hccm_mac_flush(ctx,state,partial,&used);
     }
