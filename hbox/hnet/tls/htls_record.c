@@ -1243,8 +1243,13 @@ static bool htls_dtls13_record_protect(htls_context_t *context,uint8_t inner_typ
     size_t sequence_offset=1+state->dtls13_peer_cid_length;
     header[sequence_offset]^=mask[0];
     header[sequence_offset+1]^=mask[1];
-    if((inner_type==HTLS_CONTENT_HANDSHAKE) && (state->dtls13_flight_record_count<HTLS_DTLS13_ACK_MAX))
+    if(inner_type==HTLS_CONTENT_HANDSHAKE)
     {
+        if(state->dtls13_flight_record_count>=HTLS_DTLS_FLIGHT_MAX_RECORDS)
+        {
+            htls_set_error(context,HTLS_ERROR_INTERNAL);
+            return false;
+        }
         state->dtls13_flight_epochs[state->dtls13_flight_record_count]=epoch;
         state->dtls13_flight_sequences[state->dtls13_flight_record_count]=sequence;
         state->dtls13_flight_record_count++;
@@ -1852,7 +1857,7 @@ static bool htls_record_append(htls_context_t *context,uint8_t type,const uint8_
             memcpy(record+header_length,fragment,fragment_length);
         }
         if((type==HTLS_CONTENT_HANDSHAKE) && (context->dtls_state!=NULL)
-                && (context->dtls_state->dtls13_flight_record_count<HTLS_DTLS13_ACK_MAX))
+                && (context->dtls_state->dtls13_flight_record_count<HTLS_DTLS_FLIGHT_MAX_RECORDS))
         {
             context->dtls_state->dtls13_flight_epochs[context->dtls_state->dtls13_flight_record_count]=0;
             context->dtls_state->dtls13_flight_sequences[context->dtls_state->dtls13_flight_record_count]=sequence;
@@ -3454,16 +3459,18 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
     return 0;
 }
 
-static void htls_dtls13_ack_add(htls_context_t *context,uint64_t epoch,uint64_t sequence)
+static bool htls_dtls13_ack_add(htls_context_t *context,uint64_t epoch,uint64_t sequence)
 {
     htls_dtls_state_t *state=(context!=NULL)?context->dtls_state:NULL;
-    if((state==NULL) || (state->dtls13_ack_count>=HTLS_DTLS13_ACK_MAX))
+    if((state==NULL) || (state->dtls13_ack_count>=HTLS_DTLS_FLIGHT_MAX_RECORDS))
     {
-        return;
+        htls_set_error(context,HTLS_ERROR_INTERNAL);
+        return false;
     }
     state->dtls13_ack_epochs[state->dtls13_ack_count]=epoch;
     state->dtls13_ack_sequences[state->dtls13_ack_count]=sequence;
     state->dtls13_ack_count++;
+    return true;
 }
 
 static htls_result_t htls_dtls13_send_ack(htls_context_t *context)
@@ -3473,7 +3480,7 @@ static htls_result_t htls_dtls13_send_ack(htls_context_t *context)
     {
         return HTLS_OK;
     }
-    uint8_t body[2+HTLS_DTLS13_ACK_MAX*16];
+    uint8_t body[2+HTLS_DTLS_FLIGHT_MAX_RECORDS*16];
     size_t offset=0;
     size_t bytes=state->dtls13_ack_count*16;
     body[offset++]=(uint8_t)(bytes>>8);
@@ -3735,7 +3742,10 @@ static int htls_pump(htls_context_t *context)
                             context->flags.dtls13_skip_ack=false;
                             if((result==0) && !skip_ack && (header.type==HTLS_CONTENT_HANDSHAKE))
                             {
-                                htls_dtls13_ack_add(context,0,header.sequence);
+                                if(!htls_dtls13_ack_add(context,0,header.sequence))
+                                {
+                                    return HTLS_ERROR;
+                                }
                                 htls_result_t ack_result=htls_dtls13_send_ack(context);
                                 if(ack_result==HTLS_ERROR)
                                 {
@@ -3866,7 +3876,10 @@ static int htls_pump(htls_context_t *context)
                         }
                         if((result==0) && !skip_ack && (inner_type==HTLS_CONTENT_HANDSHAKE))
                         {
-                            htls_dtls13_ack_add(context,record_epoch,record_sequence);
+                            if(!htls_dtls13_ack_add(context,record_epoch,record_sequence))
+                            {
+                                return HTLS_ERROR;
+                            }
                             htls_result_t ack_result=htls_dtls13_send_ack(context);
                             if(ack_result==HTLS_ERROR)
                             {

@@ -14435,6 +14435,9 @@ typedef struct
     bool record_server_sent;
     std::vector<std::vector<uint8_t> > server_sent;
     size_t drop_client_key_update;
+    size_t drop_server_record_number;
+    size_t server_record_count;
+    bool drop_server_record_done;
     bool drop_server_key_update_reply;
     bool server_key_update_ack_sent;
     bool block_client_writes;
@@ -14491,6 +14494,8 @@ typedef struct
     uint16_t inject_ccs_epoch;              /**< 注入指定epoch的伪造CCS，0表示不注入 */
     bool inject_forged_ccs;                 /**< 握手前注入当前epoch(0)的伪造CCS */
     bool drop_server_key_update_reply;      /**< 丢弃server对request_update的回复数据报 */
+    size_t drop_server_record_number;       /**< 丢弃server第N个记录（1起），0表示不丢弃 */
+    bool *drop_server_record_done_out;      /**< 输出是否实际执行了记录丢弃 */
     bool simultaneous_key_update;           /**< 两端同时发起KeyUpdate */
     bool record_client_sent;                /**< 记录客户端发送的数据报 */
     bool drop_first_key_update;             /**< 丢弃首个客户端KeyUpdate */
@@ -14613,6 +14618,29 @@ static int htls_test_dtls_write(htls_net_t *net,const uint8_t *buffer,size_t len
     {
         link->server_sent.push_back(std::vector<uint8_t>(buffer,buffer+length));
     }
+    if((link->drop_server_record_number>0) && !link->drop_server_record_done
+            && (length>=5) && ((buffer[0]&0xE0)==0x20))
+    {
+        size_t offset=0;
+        size_t records=0;
+        while((offset+5)<=length)
+        {
+            size_t record_length=((size_t)buffer[offset+3]<<8)|buffer[offset+4];
+            size_t record_end=offset+5+record_length;
+            if(record_end>length)
+            {
+                break;
+            }
+            records++;
+            offset=record_end;
+        }
+        link->server_record_count+=records;
+        if((records>0) && (link->server_record_count>=link->drop_server_record_number))
+        {
+            link->drop_server_record_done=true;
+            return (int)length;
+        }
+    }
     if(link->drop_server_key_update_reply)
     {
         if(!link->server_key_update_ack_sent)
@@ -14682,6 +14710,9 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
     link.record_client_sent=options.record_client_sent;
     link.record_server_sent=(options.server_sent_out!=NULL);
     link.drop_client_key_update=0;
+    link.drop_server_record_number=options.drop_server_record_number;
+    link.server_record_count=0;
+    link.drop_server_record_done=false;
 
     htls_certificate_t chain[3];
     memset(chain,0,sizeof(chain));
@@ -15624,6 +15655,10 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
     if(options.server_sent_out!=NULL)
     {
         *options.server_sent_out=link.server_sent;
+    }
+    if(options.drop_server_record_done_out!=NULL)
+    {
+        *options.drop_server_record_done_out=link.drop_server_record_done;
     }
     if(!ok)
     {
@@ -16772,6 +16807,112 @@ static bool htls_test_dtls13_key_update_ack_replay(const htls_test_certificate_t
     options.key_update_rounds=1;
     options.replay_key_update_after_ack=true;
     options.retransmit_timeout_ms=100;
+    return htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_GCM_SHA256,options);
+}
+
+static bool htls_test_dtls13_flight_ack_capacity(const htls_test_certificate_t *certificate)
+{
+    htls_test_dtls_pair_options_t options;
+    memset(&options,0,sizeof(options));
+    options.dtls13=true;
+    options.server_mtu=256;
+    options.use_server_chain=true;
+    options.retransmit_timeout_ms=20;
+    options.drop_server_record_number=18;
+    bool dropped=false;
+    options.drop_server_record_done_out=&dropped;
+    bool ok=htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_GCM_SHA256,options);
+    return ok && dropped;
+}
+
+static bool htls_test_dtls13_key_update_abandon_step(htls_test_dtls_link_t *link,htls_dtls_context_t *client,
+                                                     htls_dtls_context_t *server,void *usr)
+{
+    (void)usr;
+    htls_context_t *ct=htls_dtls_get_tls_context(client);
+    htls_context_t *st=htls_dtls_get_tls_context(server);
+    if((link==NULL) || (ct==NULL) || (st==NULL) || (ct->dtls_state==NULL) || (st->dtls_state==NULL))
+    {
+        return false;
+    }
+    htls_dtls_state_t *cs=ct->dtls_state;
+    htls_dtls_state_t *ss=st->dtls_state;
+    auto read_both=[&](void)->bool
+    {
+        uint8_t buffer[2048];
+        size_t length=0;
+        htls_result_t result=htls_dtls_read(client,buffer,sizeof(buffer),&length);
+        if((result==HTLS_ERROR) || (result==HTLS_CLOSED))
+        {
+            return false;
+        }
+        length=0;
+        result=htls_dtls_read(server,buffer,sizeof(buffer),&length);
+        return (result!=HTLS_ERROR) && (result!=HTLS_CLOSED);
+    };
+    /* 排空握手阶段残留的ACK与重传。 */
+    for(size_t i=0; (i<200) && (cs->flags.flight_active || ss->flags.flight_active); i++)
+    {
+        if(!read_both())
+        {
+            return false;
+        }
+        htls_test_poll_backoff();
+    }
+    link->a_to_b.clear();
+    link->b_to_a.clear();
+    ct->dtls_max_retransmit=2;
+    cs->retransmit_count=0;
+    cs->rto_ms=1;
+    bool ok=(htls_key_update(ct,true)==HTLS_OK) && cs->flags.dtls13_key_update_pending;
+    link->a_to_b.clear();
+    for(size_t i=0; ok && (i<8) && cs->flags.dtls13_key_update_pending; i++)
+    {
+        cs->rto_ms=1;
+        cs->flight_sent_time=0;
+        htls_result_t result=htls_dtls_check_timers(client);
+        if(result==HTLS_ERROR)
+        {
+            ok=false;
+            break;
+        }
+        link->a_to_b.clear();
+    }
+    ok=ok && !cs->flags.dtls13_key_update_pending && !cs->flags.dtls13_key_update_ack_received;
+    /* 放弃flight后必须允许重新发起KeyUpdate。 */
+    ok=ok && (htls_key_update(ct,false)==HTLS_OK) && cs->flags.dtls13_key_update_pending;
+    for(size_t i=0; ok && (i<2000) && cs->flags.dtls13_key_update_pending; i++)
+    {
+        ok=read_both();
+        htls_test_poll_backoff();
+    }
+    ok=ok && !cs->flags.dtls13_key_update_pending;
+    /* 对端后续的request_update仍应收到回复。 */
+    uint64_t server_write_before=ss->dtls13_write_epoch;
+    ok=ok && (htls_key_update(st,true)==HTLS_OK) && ss->flags.dtls13_key_update_pending;
+    for(size_t i=0; ok && (i<2000); i++)
+    {
+        ok=read_both();
+        if(!ss->flags.dtls13_key_update_pending && !cs->flags.dtls13_key_update_pending
+                && !cs->flags.dtls13_key_update_reply_pending)
+        {
+            break;
+        }
+        htls_test_poll_backoff();
+    }
+    ok=ok && !ss->flags.dtls13_key_update_pending
+       && (ss->dtls13_write_epoch>server_write_before)
+       && !cs->flags.dtls13_key_update_reply_pending;
+    return ok;
+}
+
+static bool htls_test_dtls13_key_update_abandon(const htls_test_certificate_t *certificate)
+{
+    htls_test_dtls_pair_options_t options;
+    memset(&options,0,sizeof(options));
+    options.dtls13=true;
+    options.retransmit_timeout_ms=100;
+    options.post_connect=htls_test_dtls13_key_update_abandon_step;
     return htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_GCM_SHA256,options);
 }
 
@@ -27607,6 +27748,8 @@ int main(int argc,const char *argv[])
     tests.push_back({"dtls1.3 truncated header",[&certificate](){ return htls_test_dtls13_truncated_header(&certificate); }});
     tests.push_back({"dtls1.3 key update retransmit",[&certificate](){ return htls_test_dtls13_key_update_retransmit(&certificate); }});
     tests.push_back({"dtls1.3 key update ack replay",[&certificate](){ return htls_test_dtls13_key_update_ack_replay(&certificate); }});
+    tests.push_back({"dtls1.3 key update abandon retry",[&certificate](){ return htls_test_dtls13_key_update_abandon(&certificate); }});
+    tests.push_back({"dtls1.3 flight ack capacity",[&certificate](){ return htls_test_dtls13_flight_ack_capacity(&certificate); }});
     tests.push_back({"dtls1.3 post-handshake anti-replay",[&certificate](){ return htls_test_dtls13_post_handshake_anti_replay(&certificate); }});
     tests.push_back({"dtls 1.3 NST/KeyUpdate ack order",[&certificate](){ return htls_test_dtls13_nst_key_update_ack_order(&certificate); }});
     tests.push_back({"dtls 1.2 resumption",[&certificate](){ return htls_test_dtls_resumption(&certificate); }});

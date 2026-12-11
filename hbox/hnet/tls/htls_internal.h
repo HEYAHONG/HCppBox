@@ -1005,10 +1005,6 @@ typedef struct
 #define HTLS_DTLS_COOKIE_MAX_LENGTH     64
 #endif
 
-#ifndef HTLS_DTLS13_ACK_MAX
-#define HTLS_DTLS13_ACK_MAX             16
-#endif
-
 #ifndef HTLS_DTLS13_CID_MAX
 #define HTLS_DTLS13_CID_MAX             20
 #endif
@@ -1071,11 +1067,11 @@ typedef struct
     size_t dtls13_peer_cid_length;
     uint8_t dtls13_spare_cid[HTLS_DTLS13_CID_MAX];
     size_t dtls13_spare_cid_length;
-    uint64_t dtls13_ack_epochs[HTLS_DTLS13_ACK_MAX];
-    uint64_t dtls13_ack_sequences[HTLS_DTLS13_ACK_MAX];
+    uint64_t dtls13_ack_epochs[HTLS_DTLS_FLIGHT_MAX_RECORDS];
+    uint64_t dtls13_ack_sequences[HTLS_DTLS_FLIGHT_MAX_RECORDS];
     size_t dtls13_ack_count;
-    uint64_t dtls13_flight_epochs[HTLS_DTLS13_ACK_MAX];
-    uint64_t dtls13_flight_sequences[HTLS_DTLS13_ACK_MAX];
+    uint64_t dtls13_flight_epochs[HTLS_DTLS_FLIGHT_MAX_RECORDS];
+    uint64_t dtls13_flight_sequences[HTLS_DTLS_FLIGHT_MAX_RECORDS];
     size_t dtls13_flight_record_count;
     uint64_t dtls13_key_update_epoch;
     uint64_t dtls13_key_update_sequence;
