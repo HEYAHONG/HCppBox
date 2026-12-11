@@ -90,12 +90,14 @@ void hlibc_env_init(void)
                 env_strings++;
                 item_index++;
             }
-#if !defined(HDEFAULTS_OS_UNIX)
             else
             {
+#if !defined(HDEFAULTS_OS_UNIX)
                 all_copy_ok=false;
-            }
 #endif
+                /* 超过静态数组容量：停止复制，避免游标不推进导致死循环。 */
+                break;
+            }
         }
 #if  !defined(HDEFAULTS_OS_UNIX)
         if(all_copy_ok)
