@@ -36,33 +36,19 @@ static void hhpke_suite_id(uint8_t sid[10],uint16_t kem,uint16_t kdf,uint16_t ae
 {
     memcpy(sid,"HPKE",4);hhpke_store16(sid+4,kem);hhpke_store16(sid+6,kdf);hhpke_store16(sid+8,aead);
 }
-static bool hhpke_hmac(const uint8_t *key,size_t key_length,const uint8_t *data,size_t length,uint8_t out[32])
-{
-    hhmac_sha2_sha256_context_t hmac;
-    if(hhmac_sha2_sha256_starts(&hmac,key,key_length)!=0) return false;
-    if((length>0)&&(hhmac_sha2_sha256_update(&hmac,data,length)!=0)) return false;
-    if(hhmac_sha2_sha256_finish(&hmac)!=0) return false;
-    memcpy(out,hmac.hash_result,32);
-    return true;
-}
-static bool hhpke_extract(const uint8_t *salt,size_t salt_length,const uint8_t *ikm,size_t ikm_length,uint8_t prk[32])
-{
-    uint8_t zero[32]={0};
-    if(salt==NULL || salt_length==0){salt=zero;salt_length=32;}
-    return hhpke_hmac(salt,salt_length,ikm,ikm_length,prk);
-}
-static bool hhpke_expand(const uint8_t prk[32],const uint8_t *info,size_t info_length,uint8_t *out,size_t out_length)
+static bool hhpke_expand(const uint8_t prk[32],const uint8_t *prefix,size_t prefix_length,const uint8_t *info,size_t info_length,uint8_t *out,size_t out_length)
 {
     size_t done=0;uint8_t t[32];size_t t_length=0;uint8_t counter=1;
     while(done<out_length)
     {
-        uint8_t block[32+255+1+1];size_t offset=0;
-        if(t_length>0){memcpy(block,t,t_length);offset+=t_length;}
-        if(info_length>255) return false;
-        if(offset+info_length+1>sizeof(block)) return false;
-        if(info_length>0){memcpy(block+offset,info,info_length);offset+=info_length;}
-        block[offset++]=counter;
-        if(!hhpke_hmac(prk,32,block,offset,t)) return false;
+        hhmac_sha2_sha256_context_t hmac;
+        if(hhmac_sha2_sha256_starts(&hmac,prk,32)!=0) return false;
+        if((t_length>0)&&(hhmac_sha2_sha256_update(&hmac,t,t_length)!=0)) return false;
+        if((prefix_length>0)&&(hhmac_sha2_sha256_update(&hmac,prefix,prefix_length)!=0)) return false;
+        if((info_length>0)&&(hhmac_sha2_sha256_update(&hmac,info,info_length)!=0)) return false;
+        if(hhmac_sha2_sha256_update(&hmac,&counter,1)!=0) return false;
+        if(hhmac_sha2_sha256_finish(&hmac)!=0) return false;
+        memcpy(t,hmac.hash_result,32);
         size_t copy=(out_length-done<32)?(out_length-done):32;
         memcpy(out+done,t,copy);done+=copy;t_length=32;counter++;
     }
@@ -70,24 +56,29 @@ static bool hhpke_expand(const uint8_t prk[32],const uint8_t *info,size_t info_l
 }
 static bool hhpke_labeled_extract(const uint8_t *salt,size_t salt_length,const uint8_t *suite,size_t suite_length,const char *label,const uint8_t *ikm,size_t ikm_length,uint8_t out[32])
 {
-    size_t label_length=strlen(label);uint8_t buffer[7+10+255+512];size_t offset=0;
-    memcpy(buffer+offset,"HPKE-v1",7);offset+=7;
-    memcpy(buffer+offset,suite,suite_length);offset+=suite_length;
-    if(offset+label_length+ikm_length>sizeof(buffer)) return false;
-    memcpy(buffer+offset,label,label_length);offset+=label_length;
-    if(ikm_length>0){memcpy(buffer+offset,ikm,ikm_length);offset+=ikm_length;}
-    return hhpke_extract(salt,salt_length,buffer,offset,out);
+    static const uint8_t version[]="HPKE-v1";
+    uint8_t zero[32]={0};
+    if(salt==NULL || salt_length==0){salt=zero;salt_length=32;}
+    hhmac_sha2_sha256_context_t hmac;
+    if(hhmac_sha2_sha256_starts(&hmac,salt,salt_length)!=0) return false;
+    if(hhmac_sha2_sha256_update(&hmac,version,7)!=0) return false;
+    if((suite_length>0)&&(hhmac_sha2_sha256_update(&hmac,suite,suite_length)!=0)) return false;
+    size_t label_length=strlen(label);
+    if((label_length>0)&&(hhmac_sha2_sha256_update(&hmac,(const uint8_t *)label,label_length)!=0)) return false;
+    if((ikm_length>0)&&(hhmac_sha2_sha256_update(&hmac,ikm,ikm_length)!=0)) return false;
+    if(hhmac_sha2_sha256_finish(&hmac)!=0) return false;
+    memcpy(out,hmac.hash_result,32);
+    return true;
 }
 static bool hhpke_labeled_expand(const uint8_t prk[32],const uint8_t *suite,size_t suite_length,const char *label,const uint8_t *info,size_t info_length,uint8_t *out,size_t out_length)
 {
-    size_t label_length=strlen(label);uint8_t buffer[2+7+10+255+512];size_t offset=0;
-    hhpke_store16(buffer,(uint16_t)out_length);offset=2;
-    memcpy(buffer+offset,"HPKE-v1",7);offset+=7;
-    memcpy(buffer+offset,suite,suite_length);offset+=suite_length;
-    if(offset+label_length+info_length>sizeof(buffer)) return false;
-    memcpy(buffer+offset,label,label_length);offset+=label_length;
-    if(info_length>0){memcpy(buffer+offset,info,info_length);offset+=info_length;}
-    return hhpke_expand(prk,buffer,offset,out,out_length);
+    size_t label_length=strlen(label);uint8_t prefix[2+7+10+255];size_t offset=0;
+    hhpke_store16(prefix,(uint16_t)out_length);offset=2;
+    memcpy(prefix+offset,"HPKE-v1",7);offset+=7;
+    memcpy(prefix+offset,suite,suite_length);offset+=suite_length;
+    if(offset+label_length>sizeof(prefix)) return false;
+    memcpy(prefix+offset,label,label_length);offset+=label_length;
+    return hhpke_expand(prk,prefix,offset,info,info_length,out,out_length);
 }
 static bool hhpke_schedule(hhpke_context_t *ctx,uint8_t mode,const uint8_t *shared_secret,size_t shared_length,const uint8_t *psk,size_t psk_length,const uint8_t *psk_id,size_t psk_id_length,const uint8_t *info,size_t info_length,uint16_t aead_id)
 {
