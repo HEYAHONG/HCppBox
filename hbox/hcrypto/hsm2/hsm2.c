@@ -757,6 +757,7 @@ int hsm2_public_key_from_private(const hsm2_curve_t *curve,hsm2_public_key_t pub
     hsm2_ecc_bytes2native(lprivate,private_key);
     if(hsm2_vli_iszero(lprivate) || (hsm2_vli_cmp(curve->n,lprivate) != 1))
     {
+        hsecure_zero(lprivate,sizeof(lprivate));
         return 0;
     }
     memcpy(&curve_g.x,curve->x,sizeof(curve->x));
@@ -764,11 +765,13 @@ int hsm2_public_key_from_private(const hsm2_curve_t *curve,hsm2_public_key_t pub
     hsm2_eccpoint_mult(curve,&lpublic,&curve_g,lprivate,NULL);
     if(hsm2_eccpoint_iszero(&lpublic))
     {
+        hsecure_zero(lprivate,sizeof(lprivate));
         return 0;
     }
     public_key[0] = 0x04;
     hsm2_ecc_native2bytes(public_key + 1,lpublic.x);
     hsm2_ecc_native2bytes(public_key + 1 + HSM2_BYTES,lpublic.y);
+    hsecure_zero(lprivate,sizeof(lprivate));
     return 1;
 }
 
@@ -793,6 +796,7 @@ int hsm2_keygen(const hsm2_curve_t *curve,hsm2_public_key_t public_key, hsm2_pri
         hsm2_ecc_native2bytes(private_key,lprivate);
     }
     while(!hsm2_public_key_from_private(curve,public_key,private_key));
+    hsecure_zero(lprivate,sizeof(lprivate));
     return 1;
 }
 
@@ -808,6 +812,7 @@ int hsm2_sign_digest(const hsm2_curve_t *curve,const hsm2_private_key_t private_
     uint64_t sum[HSM2_NUM_DIGITS];
     struct hsm2_point_t p;
     struct hsm2_point_t curve_g;
+    int result=0;
 
     if((private_key == NULL) || (digest == NULL) || (random == NULL) || (signature == NULL))
     {
@@ -820,19 +825,19 @@ int hsm2_sign_digest(const hsm2_curve_t *curve,const hsm2_private_key_t private_
     hsm2_ecc_bytes2native(d,private_key);
     if(hsm2_vli_iszero(d) || (hsm2_vli_cmp(curve->n,d) != 1))
     {
-        return 0;
+        goto cleanup;
     }
     hsm2_ecc_bytes2native(k,random);
     if(hsm2_vli_iszero(k))
     {
-        return 0;
+        goto cleanup;
     }
     if(hsm2_vli_cmp(curve->n,k) != 1)
     {
         hsm2_vli_sub(k,k,curve->n);
         if(hsm2_vli_iszero(k))
         {
-            return 0;
+            goto cleanup;
         }
     }
     hsm2_ecc_bytes2native(e,digest);
@@ -842,19 +847,19 @@ int hsm2_sign_digest(const hsm2_curve_t *curve,const hsm2_private_key_t private_
     hsm2_eccpoint_mult(curve,&p,&curve_g,k,NULL);
     if(hsm2_eccpoint_iszero(&p))
     {
-        return 0;
+        goto cleanup;
     }
     hsm2_vli_modmult(tmp,p.x,one,curve->n);
     hsm2_vli_modadd(r,e,tmp,curve->n);
     if(hsm2_vli_iszero(r))
     {
-        return 0;
+        goto cleanup;
     }
     {
         uint64_t carry = hsm2_vli_add(sum,r,k);
         if(carry || (hsm2_vli_cmp(sum,curve->n) == 0))
         {
-            return 0;
+            goto cleanup;
         }
     }
     hsm2_vli_modadd(tmp,one,d,curve->n);
@@ -864,11 +869,22 @@ int hsm2_sign_digest(const hsm2_curve_t *curve,const hsm2_private_key_t private_
     hsm2_vli_modmult(s,s,tmp,curve->n);
     if(hsm2_vli_iszero(s))
     {
-        return 0;
+        goto cleanup;
     }
     hsm2_ecc_native2bytes(signature,r);
     hsm2_ecc_native2bytes(signature + HSM2_BYTES,s);
-    return 1;
+    result=1;
+cleanup:
+    hsecure_zero(k,sizeof(k));
+    hsecure_zero(d,sizeof(d));
+    hsecure_zero(e,sizeof(e));
+    hsecure_zero(r,sizeof(r));
+    hsecure_zero(s,sizeof(s));
+    hsecure_zero(tmp,sizeof(tmp));
+    hsecure_zero(one,sizeof(one));
+    hsecure_zero(sum,sizeof(sum));
+    hsecure_zero(&p,sizeof(p));
+    return result;
 }
 
 int hsm2_sign_hash(const hsm2_curve_t *curve,const hsm2_private_key_t private_key,const hsm2_digest_t digest,hsm2_signature_t signature)
@@ -893,6 +909,8 @@ int hsm2_sign_hash(const hsm2_curve_t *curve,const hsm2_private_key_t private_ke
         hsm2_ecc_native2bytes(random,k);
         if(hsm2_sign_digest(curve,private_key,digest,random,signature))
         {
+            hsecure_zero(k,sizeof(k));
+            hsecure_zero(random,sizeof(random));
             return 1;
         }
     }

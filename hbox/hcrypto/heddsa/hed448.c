@@ -11,6 +11,7 @@
 #include "../../hdefaults.h"
 #include "../hbignum.h"
 #include "../hsha.h"
+#include "../hconstanttime.h"
 
 #define HED448_SCALAR_BITS      (448)
 
@@ -547,7 +548,7 @@ bool hed448_verify_with_context(hed448_context_t *ctx,const hed448_signature_t s
         return false;
     }
 
-    return memcmp(encoded_lhs,encoded_rhs,HED448_PUBLIC_KEY_SIZE)==0;
+    return hconstant_time_memcmp(encoded_lhs,encoded_rhs,HED448_PUBLIC_KEY_SIZE)==0;
 }
 
 bool hed448_verify(hed448_context_t *ctx,const hed448_signature_t signature,const hed448_public_key_t pub,const void *message,size_t len)

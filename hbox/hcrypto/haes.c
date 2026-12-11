@@ -7,6 +7,7 @@
  * License:   MIT
  **************************************************************/
 #include "haes.h"
+#include "hconstanttime.h"
 
 # define HAES_GETU32(pt) (((uint32_t)(pt)[0] << 24) ^ ((uint32_t)(pt)[1] << 16) ^ ((uint32_t)(pt)[2] <<  8) ^ ((uint32_t)(pt)[3]))
 # define HAES_PUTU32(ct, st) { (ct)[0] = (uint8_t)((st) >> 24); (ct)[1] = (uint8_t)((st) >> 16); (ct)[2] = (uint8_t)((st) >>  8); (ct)[3] = (uint8_t)(st); }
@@ -1333,12 +1334,7 @@ bool haes_gcm_decrypt(const haes_gcm_context_t *ctx,const uint8_t *iv,size_t iv_
     haes_gcm_compute_j0(ctx,iv,iv_length,j0);
     uint8_t computed_tag[HAES_BLOCK_SIZE];
     haes_gcm_compute_tag(ctx,j0,aad,aad_length,in,length,computed_tag);
-    uint8_t difference=0;
-    for(size_t i=0; i<HAES_BLOCK_SIZE; i++)
-    {
-        difference|=(uint8_t)(computed_tag[i]^tag[i]);
-    }
-    if(difference!=0)
+    if(hconstant_time_memcmp(computed_tag,tag,HAES_BLOCK_SIZE)!=0)
     {
         return false;
     }

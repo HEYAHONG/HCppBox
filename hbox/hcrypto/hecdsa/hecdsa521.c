@@ -706,6 +706,7 @@ int hecdsa521_public_key_from_private(const hecdsa521_curve_t *curve,hecdsa521_p
     hecdsa521_ecc_bytes2native(lprivate,private_key);
     if(hecdsa521_vli_iszero(lprivate) || (hecdsa521_vli_cmp(curve->n,lprivate) != 1))
     {
+        hsecure_zero(lprivate,sizeof(lprivate));
         return 0;
     }
     memcpy(&curve_g.x,curve->x,sizeof(curve->x));
@@ -713,10 +714,12 @@ int hecdsa521_public_key_from_private(const hecdsa521_curve_t *curve,hecdsa521_p
     hecdsa521_eccpoint_mult(curve,&lpublic,&curve_g,lprivate,NULL);
     if(hecdsa521_eccpoint_iszero(&lpublic))
     {
+        hsecure_zero(lprivate,sizeof(lprivate));
         return 0;
     }
     hecdsa521_ecc_native2bytes(public_key + 1,lpublic.x);
     public_key[0] = 2 + (lpublic.y[0] & 0x01);
+    hsecure_zero(lprivate,sizeof(lprivate));
     return 1;
 }
 
@@ -741,6 +744,7 @@ int hecdsa521_keygen(const hecdsa521_curve_t *curve,hecdsa521_public_key_t publi
         hecdsa521_ecc_native2bytes(private_key,lprivate);
     }
     while(!hecdsa521_public_key_from_private(curve,public_key,private_key));
+    hsecure_zero(lprivate,sizeof(lprivate));
     return 1;
 }
 
@@ -807,6 +811,10 @@ int hecdsa521_sign(const hecdsa521_curve_t *curve,const hecdsa521_private_key_t 
     hecdsa521_vli_modinv(k, k, curve->n);
     hecdsa521_vli_modmult(s, s, k, curve->n);
     hecdsa521_ecc_native2bytes(signature + HECDSA521_BYTES, s);
+    hsecure_zero(k,sizeof(k));
+    hsecure_zero(tmp,sizeof(tmp));
+    hsecure_zero(s,sizeof(s));
+    hsecure_zero(&p,sizeof(p));
 
     return 1;
 }

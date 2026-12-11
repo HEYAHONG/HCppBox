@@ -9,6 +9,7 @@
 #include "hx509.h"
 #include "../../hdefaults.h"
 #include "../hasn1.h"
+#include "../hconstanttime.h"
 #include "hx509_time.h"
 
 static int64_t hx509_ocsp_days_from_civil(int year,int month,int day)
@@ -181,7 +182,7 @@ bool hx509_certificate_check_ocsp_at(const uint8_t *cert_der,size_t cert_length,
     {
         return false;
     }
-    if((hash_length!=single.issuer_name_hash.length) || (memcmp(hash,single.issuer_name_hash.data,hash_length)!=0))
+    if((hash_length!=single.issuer_name_hash.length) || (hconstant_time_memcmp(hash,single.issuer_name_hash.data,hash_length)!=0))
     {
         return false;
     }
@@ -202,7 +203,7 @@ bool hx509_certificate_check_ocsp_at(const uint8_t *cert_der,size_t cert_length,
     {
         return false;
     }
-    if((hash_length!=single.issuer_key_hash.length) || (memcmp(hash,single.issuer_key_hash.data,hash_length)!=0))
+    if((hash_length!=single.issuer_key_hash.length) || (hconstant_time_memcmp(hash,single.issuer_key_hash.data,hash_length)!=0))
     {
         return false;
     }

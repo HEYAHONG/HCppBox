@@ -11,6 +11,7 @@
 #include "hhmac.h"
 #include "haes.h"
 #include "hdes.h"
+#include "hconstanttime.h"
 #include "../hdefaults.h"
 
 typedef struct
@@ -146,16 +147,6 @@ static bool hp_read_oid(hp_reader_t *r,const uint8_t **value,size_t *value_lengt
 static bool hp_oid_eq(const uint8_t *value,size_t length,const uint8_t *expected,size_t expected_length)
 {
     return (length==expected_length) && (memcmp(value,expected,length)==0);
-}
-
-static bool hp_constant_time_equals(const uint8_t *left,const uint8_t *right,size_t length)
-{
-    uint8_t difference=0;
-    for(size_t i=0; i<length; i++)
-    {
-        difference|=(uint8_t)(left[i]^right[i]);
-    }
-    return difference==0;
 }
 
 static bool hp_read_algid(hp_reader_t *alg,const uint8_t **oid,size_t *oid_length,hp_reader_t *params,bool *has_params,bool *params_sequence)
@@ -838,7 +829,7 @@ static hp_mac_result_t hp_verify_mac(hp_reader_t *mac_data,const uint8_t *passwo
     uint8_t mac[64];
     bool ok=hp_hmac(hash,mac_key,hp_hash_length(hash),auth_safe,auth_safe_length,mac)
             && (digest_length==hp_hash_length(hash))
-            && hp_constant_time_equals(mac,digest,digest_length);
+            && (hconstant_time_memcmp(mac,digest,digest_length)==0);
     memset(password_bmp,0,sizeof(password_bmp));
     memset(mac_key,0,sizeof(mac_key));
     memset(mac,0,sizeof(mac));

@@ -204,6 +204,7 @@ bool hdsa_sign(hdsa_context_t *ctx,const hdsa_key_t *key,const uint8_t *digest,s
 {
     huint1024_t q,one,z,k,w,x,r,s,xr,sum;
     uint8_t buffer[HDSA_MAX_Q_BYTES];
+    bool result=false;
 
     if((ctx==NULL) || !hdsa_key_check(key,true) || (digest==NULL) || (signature==NULL) || (signature_length==NULL))
     {
@@ -225,11 +226,8 @@ bool hdsa_sign(hdsa_context_t *ctx,const hdsa_key_t *key,const uint8_t *digest,s
         if(!hdsa_random_k(&k,&q,key->q_length))
         {
             hsecure_zero(signature,key->q_length*2);
-            if(signature_length!=NULL)
-            {
-                *signature_length=0;
-            }
-            return false;
+            *signature_length=0;
+            goto cleanup;
         }
         if(huint1024_t_is_zero(&k))
         {
@@ -261,9 +259,22 @@ bool hdsa_sign(hdsa_context_t *ctx,const hdsa_key_t *key,const uint8_t *digest,s
         huint1024_store_be(&r,signature,key->q_length);
         huint1024_store_be(&s,&signature[key->q_length],key->q_length);
         *signature_length=key->q_length*2;
-        return true;
+        result=true;
+        break;
     }
-    return false;
+cleanup:
+    hsecure_zero(&q,sizeof(q));
+    hsecure_zero(&one,sizeof(one));
+    hsecure_zero(&z,sizeof(z));
+    hsecure_zero(&k,sizeof(k));
+    hsecure_zero(&w,sizeof(w));
+    hsecure_zero(&x,sizeof(x));
+    hsecure_zero(&r,sizeof(r));
+    hsecure_zero(&s,sizeof(s));
+    hsecure_zero(&xr,sizeof(xr));
+    hsecure_zero(&sum,sizeof(sum));
+    hsecure_zero(buffer,sizeof(buffer));
+    return result;
 }
 
 bool hdsa_verify(hdsa_context_t *ctx,const hdsa_key_t *key,const uint8_t *digest,size_t digest_length,const uint8_t *signature,size_t signature_length)

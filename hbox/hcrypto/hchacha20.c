@@ -7,6 +7,7 @@
  * License:   MIT
  **************************************************************/
 #include "hchacha20.h"
+#include "hconstanttime.h"
 
 #define HCHACHA20_GET_UINT32_LE( data, offset )              \
     (                                                      \
@@ -344,12 +345,7 @@ bool hchacha20_poly1305_decrypt(const uint8_t key[32],const uint8_t nonce[12],co
     }
     uint8_t computed_tag[16];
     hchacha20_poly1305_tag(key,nonce,aad,aad_length,in,length,computed_tag);
-    uint8_t difference=0;
-    for(size_t i=0; i<sizeof(computed_tag); i++)
-    {
-        difference|=(uint8_t)(computed_tag[i]^tag[i]);
-    }
-    if(difference!=0)
+    if(hconstant_time_memcmp(computed_tag,tag,sizeof(computed_tag))!=0)
     {
         return false;
     }

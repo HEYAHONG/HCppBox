@@ -7,6 +7,7 @@
  * License:   MIT
  **************************************************************/
 #include "hccm.h"
+#include "hconstanttime.h"
 
 #define HCCM_BLOCK_SIZE HAES_BLOCK_SIZE
 
@@ -212,12 +213,7 @@ static bool hccm_core(const hccm_context_t *ctx,const uint8_t *nonce,size_t nonc
     }
     else
     {
-        uint8_t diff=0;
-        for(size_t i=0; i<ctx->tag_length; i++)
-        {
-            diff|=(uint8_t)(computed[i]^tag[i]);
-        }
-        ok=(diff==0);
+        ok=(hconstant_time_memcmp(computed,tag,ctx->tag_length)==0);
         if(!ok && (length>0))
         {
             memset(out,0,length);
