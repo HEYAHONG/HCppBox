@@ -1785,7 +1785,8 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
                     && htls_cipher_suite_setup(context,entry.cipher_suite)
                     && htls_negotiate_encrypt_then_mac(context,entry.cipher_suite,context->flags.peer_encrypt_then_mac)
                     && (context->flags.use_extended_master_secret==entry.flags.use_extended_master_secret)
-                    && htls_session_revocation_valid(context,&entry))
+                    && htls_session_revocation_valid(context,&entry)
+                    && htls_session_entry_binding_matches(context,&entry))
             {
                 context->flags.resuming=true;
                 /* RFC 5077：票据恢复时回显客户端ClientHello中的Session ID。 */
@@ -4819,13 +4820,13 @@ static htls_result_t htls_send_new_session_ticket(htls_context_t *context)
     entry.flags.use_extended_master_secret=context->flags.use_extended_master_secret;
     entry.htls_tls_timestamp=htls_time_now();
     htls_session_entry_set_revocation(context,&entry);
-    uint8_t ticket[256];
+    uint8_t ticket[HTLS_MAX_SESSION_TICKET];
     size_t ticket_length=0;
     if(!htls_ticket_encrypt(context,&entry,ticket,&ticket_length))
     {
         return HTLS_OK;
     }
-    uint8_t body[512];
+    uint8_t body[HTLS_MAX_SESSION_TICKET+64];
     htls_writer_t writer;
     htls_writer_init(&writer,body,sizeof(body));
     htls_writer_u8(&writer,0);
@@ -4882,13 +4883,13 @@ static htls_result_t htls_tls13_send_new_session_ticket(htls_context_t *context)
     }
     entry.htls_tls_timestamp=htls_time_now();
     htls_session_entry_set_revocation(context,&entry);
-    uint8_t ticket[256];
+    uint8_t ticket[HTLS_MAX_SESSION_TICKET];
     size_t ticket_length=0;
     if(!htls_ticket_encrypt(context,&entry,ticket,&ticket_length))
     {
         return HTLS_OK;
     }
-    uint8_t body[512];
+    uint8_t body[HTLS_MAX_SESSION_TICKET+64];
     htls_writer_t writer;
     htls_writer_init(&writer,body,sizeof(body));
     htls_writer_u32(&writer,entry.ticket_lifetime);
@@ -10039,6 +10040,7 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
             if(htls_ticket_decrypt(context,psk_ticket,psk_ticket_length,&psk_entry)
                     && psk_entry.flags.tls13 && psk_entry.flags.valid
                     && htls_session_revocation_valid(context,&psk_entry)
+                    && htls_session_entry_binding_matches(context,&psk_entry)
                     && htls_tls13_ticket_age_valid(context,&psk_entry,psk_ticket_age))
             {
                 uint8_t psk[HTLS_MAX_HASH_LENGTH];

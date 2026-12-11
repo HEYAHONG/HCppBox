@@ -63,6 +63,11 @@ static inline bool htls_copy_host(char *output,size_t output_size,const char *ho
 #define HTLS_MAX_EARLY_DATA     65535
 #endif // HTLS_MAX_EARLY_DATA
 
+/* 会话票据上限：需容纳48字节密钥、ALPN/SNI绑定及GCM开销。 */
+#ifndef HTLS_MAX_SESSION_TICKET
+#define HTLS_MAX_SESSION_TICKET 768
+#endif // HTLS_MAX_SESSION_TICKET
+
 /* 非EtM CBC每条失败记录最多做256次MAC计算，以每连接预算限制CPU放大。 */
 #ifndef HTLS_CBC_MAX_MAC_FAILURES
 #define HTLS_CBC_MAX_MAC_FAILURES   32
@@ -562,7 +567,7 @@ typedef struct
     uint8_t prf_hash;
     int64_t htls_tls_timestamp;
     int64_t revocation_check_time;
-    uint8_t htls_tls_ticket[256];
+    uint8_t htls_tls_ticket[HTLS_MAX_SESSION_TICKET];
     size_t ticket_length;
     uint8_t resumption_secret[48];
     uint8_t ticket_nonce[16];
@@ -570,6 +575,10 @@ typedef struct
     uint32_t ticket_age_add;
     uint32_t ticket_lifetime;
     uint32_t max_early_data;
+    uint8_t alpn[256];
+    size_t alpn_length;
+    uint8_t sni[256];
+    size_t sni_length;
     uint64_t htls_tls_sequence;
 }   htls_session_entry_t;
 
@@ -578,6 +587,8 @@ typedef struct
 extern "C" {
 #endif
 bool htls_internal_test_ticket_age_valid(htls_context_t *context,const htls_session_entry_t *entry,uint32_t obfuscated_age,uint64_t now);
+bool htls_internal_test_session_cache_put(htls_session_cache_t *cache,const htls_session_entry_t *entry);
+bool htls_internal_test_ticket_decrypt(htls_context_t *context,const uint8_t *ticket,size_t ticket_length,htls_session_entry_t *entry);
 bool htls_internal_test_hrr_tls12_clear(htls_context_t *context);
 bool htls_internal_test_record_version_valid(htls_context_t *context,uint16_t version);
 bool htls_internal_test_cbc_bad_record(htls_context_t *context,size_t nonce);
@@ -969,7 +980,7 @@ typedef struct
 
 typedef struct
 {
-    uint8_t htls_tls_ticket[256];
+    uint8_t htls_tls_ticket[HTLS_MAX_SESSION_TICKET];
     size_t htls_tls_length;
     struct
     {

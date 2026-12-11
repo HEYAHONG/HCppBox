@@ -540,6 +540,29 @@ static void htls_session_entry_set_revocation(const htls_context_t *context,htls
     }
 }
 
+static bool htls_session_entry_binding_matches(const htls_context_t *context,const htls_session_entry_t *entry)
+{
+    if((context==NULL) || (entry==NULL))
+    {
+        return false;
+    }
+    size_t alpn_length=strlen(context->alpn_protocol);
+    size_t sni_length=context->flags.server_name_set?strlen(context->server_name):0;
+    if((entry->alpn_length!=alpn_length) || (entry->sni_length!=sni_length))
+    {
+        return false;
+    }
+    if((alpn_length>0) && (memcmp(entry->alpn,context->alpn_protocol,alpn_length)!=0))
+    {
+        return false;
+    }
+    if((sni_length>0) && (memcmp(entry->sni,context->server_name,sni_length)!=0))
+    {
+        return false;
+    }
+    return true;
+}
+
 static void htls_session_cache_invalidate_context(htls_context_t *context)
 {
     if((context==NULL) || (context->htls_tls_config.session_cache==NULL))
@@ -598,6 +621,14 @@ static bool htls_session_ticket_enabled(const htls_tls_config_t *config)
     return htls_session_ticket_key_count(config)>0;
 }
 
+/* 票据版本：4为TLS1.3，5为TLS1.2；旧版票据不含ALPN/SNI绑定，拒绝恢复。 */
+#define HTLS_TICKET_VERSION_TLS13   4
+#define HTLS_TICKET_VERSION_TLS12   5
+#define HTLS_TICKET_FLAG_REVOCATION 0x01
+#define HTLS_TICKET_FLAG_ALPN       0x02
+#define HTLS_TICKET_FLAG_SNI        0x04
+#define HTLS_TICKET_FLAG_EMS        0x08
+
 static bool htls_ticket_encrypt(htls_context_t *context,const htls_session_entry_t *entry,uint8_t *ticket,size_t *ticket_length)
 {
     const uint8_t *ticket_key=htls_session_ticket_key_at(&context->htls_tls_config,0);
@@ -610,13 +641,28 @@ static bool htls_ticket_encrypt(htls_context_t *context,const htls_session_entry
     {
         return false;
     }
-    uint8_t plain[192];
+    size_t alpn_length=strlen(context->alpn_protocol);
+    size_t sni_length=context->flags.server_name_set?strlen(context->server_name):0;
+    if((alpn_length>255) || (sni_length>255))
+    {
+        return false;
+    }
+    uint8_t plain[HTLS_MAX_SESSION_TICKET];
     size_t plain_length=0;
+    uint8_t flags=(entry->flags.revocation_checked?HTLS_TICKET_FLAG_REVOCATION:0);
+    if(alpn_length>0)
+    {
+        flags|=HTLS_TICKET_FLAG_ALPN;
+    }
+    if(sni_length>0)
+    {
+        flags|=HTLS_TICKET_FLAG_SNI;
+    }
     if(entry->flags.tls13)
     {
-        plain[plain_length++]=3;
+        plain[plain_length++]=HTLS_TICKET_VERSION_TLS13;
+        plain[plain_length++]=flags;
         plain[plain_length++]=entry->prf_hash;
-        plain[plain_length++]=0;
         htls_ticket_put16(&plain[plain_length],entry->cipher_suite);
         plain_length+=2;
         plain[plain_length++]=(uint8_t)entry->id_length;
@@ -626,7 +672,6 @@ static bool htls_ticket_encrypt(htls_context_t *context,const htls_session_entry
         plain_length+=sizeof(entry->resumption_secret);
         htls_ticket_put64(&plain[plain_length],entry->htls_tls_timestamp);
         plain_length+=8;
-        plain[plain_length++]=entry->flags.revocation_checked?1:0;
         htls_ticket_put64(&plain[plain_length],entry->revocation_check_time);
         plain_length+=8;
         plain[plain_length++]=(uint8_t)entry->ticket_nonce_length;
@@ -641,9 +686,13 @@ static bool htls_ticket_encrypt(htls_context_t *context,const htls_session_entry
     }
     else
     {
-        plain[plain_length++]=2;
+        if(entry->flags.use_extended_master_secret)
+        {
+            flags|=HTLS_TICKET_FLAG_EMS;
+        }
+        plain[plain_length++]=HTLS_TICKET_VERSION_TLS12;
+        plain[plain_length++]=flags;
         plain[plain_length++]=entry->prf_hash;
-        plain[plain_length++]=entry->flags.use_extended_master_secret?1:0;
         htls_ticket_put16(&plain[plain_length],entry->cipher_suite);
         plain_length+=2;
         plain[plain_length++]=(uint8_t)entry->id_length;
@@ -653,9 +702,22 @@ static bool htls_ticket_encrypt(htls_context_t *context,const htls_session_entry
         plain_length+=sizeof(entry->master_secret);
         htls_ticket_put64(&plain[plain_length],entry->htls_tls_timestamp);
         plain_length+=8;
-        plain[plain_length++]=entry->flags.revocation_checked?1:0;
         htls_ticket_put64(&plain[plain_length],entry->revocation_check_time);
         plain_length+=8;
+    }
+    plain[plain_length++]=(uint8_t)alpn_length;
+    memcpy(&plain[plain_length],context->alpn_protocol,alpn_length);
+    plain_length+=alpn_length;
+    plain[plain_length++]=(uint8_t)sni_length;
+    if(sni_length>0)
+    {
+        memcpy(&plain[plain_length],context->server_name,sni_length);
+        plain_length+=sni_length;
+    }
+    if((12+plain_length+16)>HTLS_MAX_SESSION_TICKET)
+    {
+        htls_secure_zero(plain,sizeof(plain));
+        return false;
     }
 
     haes_gcm_context_t gcm;
@@ -689,7 +751,7 @@ static bool htls_ticket_decrypt_with_key(htls_context_t *context,const uint8_t *
         return false;
     }
     size_t cipher_length=ticket_length-12-16;
-    if(cipher_length>192)
+    if(cipher_length>HTLS_MAX_SESSION_TICKET)
     {
         return false;
     }
@@ -698,25 +760,32 @@ static bool htls_ticket_decrypt_with_key(htls_context_t *context,const uint8_t *
     {
         return false;
     }
-    uint8_t plain[192];
+    uint8_t plain[HTLS_MAX_SESSION_TICKET];
     if(!haes_gcm_decrypt(&gcm,ticket,12,NULL,0,ticket+12,cipher_length,ticket+12+cipher_length,plain))
     {
         return false;
     }
     bool ok=false;
     size_t offset=0;
-    if((cipher_length>=1+1+1+2+1+48+8) && (plain[offset]==3))
+    if(cipher_length>=1)
     {
-        uint8_t version=plain[offset++];
-        (void)version;
-        memset(entry,0,sizeof(*entry));
-        entry->prf_hash=plain[offset++];
-        entry->flags.use_extended_master_secret=(plain[offset++]!=0);
-        entry->cipher_suite=htls_ticket_get16(&plain[offset]);
-        offset+=2;
-        size_t id_length=plain[offset++];
-        if((id_length<=32) && ((offset+id_length+48+8+9+1)<=cipher_length))
+        uint8_t format=plain[offset++];
+        if(format==HTLS_TICKET_VERSION_TLS13)
         {
+            if(cipher_length<(1+1+1+2+1))
+            {
+                goto done;
+            }
+            uint8_t flags=plain[offset++];
+            memset(entry,0,sizeof(*entry));
+            entry->prf_hash=plain[offset++];
+            entry->cipher_suite=htls_ticket_get16(&plain[offset]);
+            offset+=2;
+            size_t id_length=plain[offset++];
+            if((id_length>32) || ((offset+id_length+48+8+8+1)>cipher_length))
+            {
+                goto done;
+            }
             memcpy(entry->id,&plain[offset],id_length);
             entry->id_length=id_length;
             offset+=id_length;
@@ -724,52 +793,77 @@ static bool htls_ticket_decrypt_with_key(htls_context_t *context,const uint8_t *
             offset+=48;
             entry->htls_tls_timestamp=htls_ticket_get64(&plain[offset]);
             offset+=8;
-            entry->flags.revocation_checked=(plain[offset++]!=0);
+            entry->flags.revocation_checked=((flags&HTLS_TICKET_FLAG_REVOCATION)!=0);
             entry->revocation_check_time=htls_ticket_get64(&plain[offset]);
             offset+=8;
             size_t nonce_length=plain[offset++];
-            if((nonce_length<=sizeof(entry->ticket_nonce)) && ((offset+nonce_length+12)==cipher_length))
+            if((nonce_length>sizeof(entry->ticket_nonce)) || ((offset+nonce_length+13)>cipher_length))
             {
-                memcpy(entry->ticket_nonce,&plain[offset],nonce_length);
-                entry->ticket_nonce_length=nonce_length;
-                offset+=nonce_length;
-                entry->ticket_age_add=htls_ticket_get32(&plain[offset]);
-                offset+=4;
-                entry->ticket_lifetime=htls_ticket_get32(&plain[offset]);
-                offset+=4;
-                entry->max_early_data=htls_ticket_get32(&plain[offset]);
-                offset+=4;
-                entry->flags.tls13=true;
-                int64_t now=htls_time_now();
-                uint64_t lifetime=entry->ticket_lifetime;
-                if(lifetime==0)
-                {
-                    lifetime=86400;
-                }
-                if(lifetime>604800)
-                {
-                    lifetime=604800;
-                }
-                if((entry->htls_tls_timestamp<=now+300) && ((now-entry->htls_tls_timestamp)<=(int64_t)lifetime))
-                {
-                    entry->flags.valid=true;
-                    ok=true;
-                }
+                goto done;
+            }
+            memcpy(entry->ticket_nonce,&plain[offset],nonce_length);
+            entry->ticket_nonce_length=nonce_length;
+            offset+=nonce_length;
+            entry->ticket_age_add=htls_ticket_get32(&plain[offset]);
+            offset+=4;
+            entry->ticket_lifetime=htls_ticket_get32(&plain[offset]);
+            offset+=4;
+            entry->max_early_data=htls_ticket_get32(&plain[offset]);
+            offset+=4;
+            size_t alpn_length=plain[offset++];
+            if((offset+alpn_length+1)>cipher_length)
+            {
+                goto done;
+            }
+            memcpy(entry->alpn,&plain[offset],alpn_length);
+            entry->alpn_length=alpn_length;
+            offset+=alpn_length;
+            size_t sni_length=plain[offset++];
+            if((offset+sni_length)!=cipher_length)
+            {
+                goto done;
+            }
+            memcpy(entry->sni,&plain[offset],sni_length);
+            entry->sni_length=sni_length;
+            if(((flags&HTLS_TICKET_FLAG_ALPN)!=0)!=(alpn_length>0)
+                    || ((flags&HTLS_TICKET_FLAG_SNI)!=0)!=(sni_length>0))
+            {
+                goto done;
+            }
+            entry->flags.tls13=true;
+            int64_t now=htls_time_now();
+            uint64_t lifetime=entry->ticket_lifetime;
+            if(lifetime==0)
+            {
+                lifetime=86400;
+            }
+            if(lifetime>604800)
+            {
+                lifetime=604800;
+            }
+            if((entry->htls_tls_timestamp<=now+300) && ((now-entry->htls_tls_timestamp)<=(int64_t)lifetime))
+            {
+                entry->flags.valid=true;
+                ok=true;
             }
         }
-    }
-    else if((cipher_length>=1+1+1+2+1+48+8) && ((plain[offset]==1) || (plain[offset]==2)))
-    {
-        uint8_t version=plain[offset++];
-        memset(entry,0,sizeof(*entry));
-        entry->prf_hash=plain[offset++];
-        entry->flags.use_extended_master_secret=(plain[offset++]!=0);
-        entry->cipher_suite=htls_ticket_get16(&plain[offset]);
-        offset+=2;
-        size_t id_length=plain[offset++];
-        size_t trailing=8+((version>=2)?9:0);
-        if((id_length<=32) && ((offset+id_length+48+trailing)==cipher_length))
+        else if(format==HTLS_TICKET_VERSION_TLS12)
         {
+            if(cipher_length<(1+1+1+2+1))
+            {
+                goto done;
+            }
+            uint8_t flags=plain[offset++];
+            memset(entry,0,sizeof(*entry));
+            entry->prf_hash=plain[offset++];
+            entry->flags.use_extended_master_secret=((flags&HTLS_TICKET_FLAG_EMS)!=0);
+            entry->cipher_suite=htls_ticket_get16(&plain[offset]);
+            offset+=2;
+            size_t id_length=plain[offset++];
+            if((id_length>32) || ((offset+id_length+48+8+8+1)>cipher_length))
+            {
+                goto done;
+            }
             memcpy(entry->id,&plain[offset],id_length);
             entry->id_length=id_length;
             offset+=id_length;
@@ -777,10 +871,28 @@ static bool htls_ticket_decrypt_with_key(htls_context_t *context,const uint8_t *
             offset+=48;
             entry->htls_tls_timestamp=htls_ticket_get64(&plain[offset]);
             offset+=8;
-            if(version>=2)
+            entry->flags.revocation_checked=((flags&HTLS_TICKET_FLAG_REVOCATION)!=0);
+            entry->revocation_check_time=htls_ticket_get64(&plain[offset]);
+            offset+=8;
+            size_t alpn_length=plain[offset++];
+            if((offset+alpn_length+1)>cipher_length)
             {
-                entry->flags.revocation_checked=(plain[offset++]!=0);
-                entry->revocation_check_time=htls_ticket_get64(&plain[offset]);
+                goto done;
+            }
+            memcpy(entry->alpn,&plain[offset],alpn_length);
+            entry->alpn_length=alpn_length;
+            offset+=alpn_length;
+            size_t sni_length=plain[offset++];
+            if((offset+sni_length)!=cipher_length)
+            {
+                goto done;
+            }
+            memcpy(entry->sni,&plain[offset],sni_length);
+            entry->sni_length=sni_length;
+            if(((flags&HTLS_TICKET_FLAG_ALPN)!=0)!=(alpn_length>0)
+                    || ((flags&HTLS_TICKET_FLAG_SNI)!=0)!=(sni_length>0))
+            {
+                goto done;
             }
             int64_t now=htls_time_now();
             if((entry->htls_tls_timestamp<=now+300) && ((now-entry->htls_tls_timestamp)<=86400))
@@ -790,6 +902,7 @@ static bool htls_ticket_decrypt_with_key(htls_context_t *context,const uint8_t *
             }
         }
     }
+done:
     htls_secure_zero(plain,sizeof(plain));
     return ok;
 }
@@ -1032,6 +1145,20 @@ bool htls_early_data_replay_check(htls_context_t *context,const uint8_t *ticket_
 }
 
 #if HTLS_ENABLE_INTERNAL_TEST_API
+bool htls_internal_test_session_cache_put(htls_session_cache_t *cache,const htls_session_entry_t *entry)
+{
+    return htls_session_cache_put(cache,entry);
+}
+
+bool htls_internal_test_ticket_decrypt(htls_context_t *context,const uint8_t *ticket,size_t ticket_length,htls_session_entry_t *entry)
+{
+    if(context==NULL)
+    {
+        return false;
+    }
+    return htls_ticket_decrypt(context,ticket,ticket_length,entry);
+}
+
 void htls_internal_test_advance_replay_cache_time(uint64_t milliseconds)
 {
     htls_replay_lock_acquire();
