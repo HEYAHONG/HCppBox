@@ -1,9 +1,6 @@
 /* Camellia block cipher (RFC 3713). Core adapted from LibTomCrypt (Unlicense). */
 #include "hcamellia.h"
 #include "string.h"
-typedef uint32_t ulong32;
-typedef uint64_t ulong64;
-typedef unsigned char uchar;
 #define LTC_INLINE inline
 #define XMEMCPY memcpy
 #define zeromem(p,l) memset((p),0,(l))
@@ -14,13 +11,13 @@ typedef unsigned char uchar;
 #define LTC_ARGCHK(x) do { if(!(x)) return CRYPT_INVALID_ARG; } while(0)
 #define LTC_ARRAY_SIZE(x) (sizeof(x)/sizeof((x)[0]))
 #define LTC_UNUSED_PARAM(x) (void)(x)
-#define ROLc(x,n) (ulong32)(((x)<<(n))|((x)>>(32-(n))))
-#define RORc(x,n) (ulong32)(((x)>>(n))|((x)<<(32-(n))))
+#define ROLc(x,n) (uint32_t)(((x)<<(n))|((x)>>(32-(n))))
+#define RORc(x,n) (uint32_t)(((x)>>(n))|((x)<<(32-(n))))
 #define ROL(x,n) ROLc(x,n)
 #define CONST64(x) UINT64_C(x)
-#define LOAD64H(y,x) do { const unsigned char *p=(const unsigned char*)(x); (y)=((ulong64)p[0]<<56)|((ulong64)p[1]<<48)|((ulong64)p[2]<<40)|((ulong64)p[3]<<32)|((ulong64)p[4]<<24)|((ulong64)p[5]<<16)|((ulong64)p[6]<<8)|((ulong64)p[7]); } while(0)
+#define LOAD64H(y,x) do { const unsigned char *p=(const unsigned char*)(x); (y)=((uint64_t)p[0]<<56)|((uint64_t)p[1]<<48)|((uint64_t)p[2]<<40)|((uint64_t)p[3]<<32)|((uint64_t)p[4]<<24)|((uint64_t)p[5]<<16)|((uint64_t)p[6]<<8)|((uint64_t)p[7]); } while(0)
 #define STORE64H(x,y) do { unsigned char *p=(unsigned char*)(y); (p)[0]=(unsigned char)((x)>>56); (p)[1]=(unsigned char)((x)>>48); (p)[2]=(unsigned char)((x)>>40); (p)[3]=(unsigned char)((x)>>32); (p)[4]=(unsigned char)((x)>>24); (p)[5]=(unsigned char)((x)>>16); (p)[6]=(unsigned char)((x)>>8); (p)[7]=(unsigned char)(x); } while(0)
-static const ulong32 SP1110[] = {
+static const uint32_t SP1110[] = {
 0x70707000, 0x82828200, 0x2c2c2c00, 0xececec00, 0xb3b3b300, 0x27272700, 0xc0c0c000, 0xe5e5e500,
 0xe4e4e400, 0x85858500, 0x57575700, 0x35353500, 0xeaeaea00, 0x0c0c0c00, 0xaeaeae00, 0x41414100,
 0x23232300, 0xefefef00, 0x6b6b6b00, 0x93939300, 0x45454500, 0x19191900, 0xa5a5a500, 0x21212100,
@@ -55,7 +52,7 @@ static const ulong32 SP1110[] = {
 0x15151500, 0xe3e3e300, 0xadadad00, 0xf4f4f400, 0x77777700, 0xc7c7c700, 0x80808000, 0x9e9e9e00,
 };
 
-static const ulong32 SP0222[] = {
+static const uint32_t SP0222[] = {
 0x00e0e0e0, 0x00050505, 0x00585858, 0x00d9d9d9, 0x00676767, 0x004e4e4e, 0x00818181, 0x00cbcbcb,
 0x00c9c9c9, 0x000b0b0b, 0x00aeaeae, 0x006a6a6a, 0x00d5d5d5, 0x00181818, 0x005d5d5d, 0x00828282,
 0x00464646, 0x00dfdfdf, 0x00d6d6d6, 0x00272727, 0x008a8a8a, 0x00323232, 0x004b4b4b, 0x00424242,
@@ -90,7 +87,7 @@ static const ulong32 SP0222[] = {
 0x002a2a2a, 0x00c7c7c7, 0x005b5b5b, 0x00e9e9e9, 0x00eeeeee, 0x008f8f8f, 0x00010101, 0x003d3d3d,
 };
 
-static const ulong32 SP3033[] = {
+static const uint32_t SP3033[] = {
 0x38003838, 0x41004141, 0x16001616, 0x76007676, 0xd900d9d9, 0x93009393, 0x60006060, 0xf200f2f2,
 0x72007272, 0xc200c2c2, 0xab00abab, 0x9a009a9a, 0x75007575, 0x06000606, 0x57005757, 0xa000a0a0,
 0x91009191, 0xf700f7f7, 0xb500b5b5, 0xc900c9c9, 0xa200a2a2, 0x8c008c8c, 0xd200d2d2, 0x90009090,
@@ -125,7 +122,7 @@ static const ulong32 SP3033[] = {
 0x8a008a8a, 0xf100f1f1, 0xd600d6d6, 0x7a007a7a, 0xbb00bbbb, 0xe300e3e3, 0x40004040, 0x4f004f4f,
 };
 
-static const ulong32 SP4404[] = {
+static const uint32_t SP4404[] = {
 0x70700070, 0x2c2c002c, 0xb3b300b3, 0xc0c000c0, 0xe4e400e4, 0x57570057, 0xeaea00ea, 0xaeae00ae,
 0x23230023, 0x6b6b006b, 0x45450045, 0xa5a500a5, 0xeded00ed, 0x4f4f004f, 0x1d1d001d, 0x92920092,
 0x86860086, 0xafaf00af, 0x7c7c007c, 0x1f1f001f, 0x3e3e003e, 0xdcdc00dc, 0x5e5e005e, 0x0b0b000b,
@@ -160,7 +157,7 @@ static const ulong32 SP4404[] = {
 0x28280028, 0x7b7b007b, 0xc9c900c9, 0xc1c100c1, 0xe3e300e3, 0xf4f400f4, 0xc7c700c7, 0x9e9e009e,
 };
 
-static const ulong64 key_sigma[] = {
+static const uint64_t key_sigma[] = {
    CONST64(0xA09E667F3BCC908B),
    CONST64(0xB67AE8584CAA73B2),
    CONST64(0xC6EF372FE94F82BE),
@@ -169,9 +166,9 @@ static const ulong64 key_sigma[] = {
    CONST64(0xB05688C2B3E6C1FD)
 };
 
-static ulong64 F(ulong64 x)
+static uint64_t F(uint64_t x)
 {
-   ulong32 D, U;
+   uint32_t D, U;
 
 #define loc(i) ((8-i)*8)
 
@@ -181,7 +178,7 @@ static ulong64 F(ulong64 x)
    D ^= U;
    U = D ^ RORc(U, 8);
 
-   return ((ulong64)U) | (((ulong64)D) << CONST64(32));
+   return ((uint64_t)U) | (((uint64_t)D) << CONST64(32));
 }
 
 static void rot_128(const unsigned char *in, unsigned count, unsigned char *out)
@@ -200,7 +197,7 @@ static int s_hcamellia_setup(const unsigned char *key, int keylen, int num_round
 {
    unsigned char T[48], kA[16], kB[16], kR[16], kL[16];
    int           x;
-   ulong64       A, B;
+   uint64_t       A, B;
 
 
    /* Valid sizes (in bytes) are 16, 24, 32 */
@@ -427,8 +424,8 @@ static int s_hcamellia_setup(const unsigned char *key, int keylen, int num_round
 
 static int s_hcamellia_encrypt(const unsigned char *pt, unsigned char *ct, const hcamellia_context_t *ctx)
 {
-   ulong64 L, R;
-   ulong32 a, b;
+   uint64_t L, R;
+   uint32_t a, b;
 
    LOAD64H(L, pt+0); LOAD64H(R, pt+8);
    L ^= ctx->kw[0];
@@ -443,18 +440,18 @@ static int s_hcamellia_encrypt(const unsigned char *pt, unsigned char *ct, const
    L ^= F(R ^ ctx->k[5]);
 
    /* FL */
-   a = (ulong32)(L >> 32);
-   b = (ulong32)(L & 0xFFFFFFFFUL);
-   b ^= ROL((a & (ulong32)(ctx->kl[0] >> 32)), 1);
+   a = (uint32_t)(L >> 32);
+   b = (uint32_t)(L & 0xFFFFFFFFUL);
+   b ^= ROL((a & (uint32_t)(ctx->kl[0] >> 32)), 1);
    a ^= b | (ctx->kl[0] & 0xFFFFFFFFU);
-   L = (((ulong64)a) << 32) | b;
+   L = (((uint64_t)a) << 32) | b;
 
    /* FL^-1 */
-   a = (ulong32)(R >> 32);
-   b = (ulong32)(R & 0xFFFFFFFFUL);
+   a = (uint32_t)(R >> 32);
+   b = (uint32_t)(R & 0xFFFFFFFFUL);
    a ^= b | (ctx->kl[1] & 0xFFFFFFFFU);
-   b ^= ROL((a & (ulong32)(ctx->kl[1] >> 32)), 1);
-   R = (((ulong64)a) << 32) | b;
+   b ^= ROL((a & (uint32_t)(ctx->kl[1] >> 32)), 1);
+   R = (((uint64_t)a) << 32) | b;
 
    /* second 6 rounds */
    R ^= F(L ^ ctx->k[6]);
@@ -465,18 +462,18 @@ static int s_hcamellia_encrypt(const unsigned char *pt, unsigned char *ct, const
    L ^= F(R ^ ctx->k[11]);
 
    /* FL */
-   a = (ulong32)(L >> 32);
-   b = (ulong32)(L & 0xFFFFFFFFUL);
-   b ^= ROL((a & (ulong32)(ctx->kl[2] >> 32)), 1);
+   a = (uint32_t)(L >> 32);
+   b = (uint32_t)(L & 0xFFFFFFFFUL);
+   b ^= ROL((a & (uint32_t)(ctx->kl[2] >> 32)), 1);
    a ^= b | (ctx->kl[2] & 0xFFFFFFFFU);
-   L = (((ulong64)a) << 32) | b;
+   L = (((uint64_t)a) << 32) | b;
 
    /* FL^-1 */
-   a = (ulong32)(R >> 32);
-   b = (ulong32)(R & 0xFFFFFFFFUL);
+   a = (uint32_t)(R >> 32);
+   b = (uint32_t)(R & 0xFFFFFFFFUL);
    a ^= b | (ctx->kl[3] & 0xFFFFFFFFU);
-   b ^= ROL((a & (ulong32)(ctx->kl[3] >> 32)), 1);
-   R = (((ulong64)a) << 32) | b;
+   b ^= ROL((a & (uint32_t)(ctx->kl[3] >> 32)), 1);
+   R = (((uint64_t)a) << 32) | b;
 
    /* third 6 rounds */
    R ^= F(L ^ ctx->k[12]);
@@ -489,18 +486,18 @@ static int s_hcamellia_encrypt(const unsigned char *pt, unsigned char *ct, const
    /* next FL */
    if (ctx->R == 24) {
       /* FL */
-      a = (ulong32)(L >> 32);
-      b = (ulong32)(L & 0xFFFFFFFFUL);
-      b ^= ROL((a & (ulong32)(ctx->kl[4] >> 32)), 1);
+      a = (uint32_t)(L >> 32);
+      b = (uint32_t)(L & 0xFFFFFFFFUL);
+      b ^= ROL((a & (uint32_t)(ctx->kl[4] >> 32)), 1);
       a ^= b | (ctx->kl[4] & 0xFFFFFFFFU);
-      L = (((ulong64)a) << 32) | b;
+      L = (((uint64_t)a) << 32) | b;
 
       /* FL^-1 */
-      a = (ulong32)(R >> 32);
-      b = (ulong32)(R & 0xFFFFFFFFUL);
+      a = (uint32_t)(R >> 32);
+      b = (uint32_t)(R & 0xFFFFFFFFUL);
       a ^= b | (ctx->kl[5] & 0xFFFFFFFFU);
-      b ^= ROL((a & (ulong32)(ctx->kl[5] >> 32)), 1);
-      R = (((ulong64)a) << 32) | b;
+      b ^= ROL((a & (uint32_t)(ctx->kl[5] >> 32)), 1);
+      R = (((uint64_t)a) << 32) | b;
 
       /* fourth 6 rounds */
       R ^= F(L ^ ctx->k[18]);
@@ -521,8 +518,8 @@ static int s_hcamellia_encrypt(const unsigned char *pt, unsigned char *ct, const
 
 static int s_hcamellia_decrypt(const unsigned char *ct, unsigned char *pt, const hcamellia_context_t *ctx)
 {
-   ulong64 L, R;
-   ulong32 a, b;
+   uint64_t L, R;
+   uint32_t a, b;
 
    LOAD64H(R, ct+0); LOAD64H(L, ct+8);
    L ^= ctx->kw[3];
@@ -539,18 +536,18 @@ static int s_hcamellia_decrypt(const unsigned char *ct, unsigned char *pt, const
       R ^= F(L ^ ctx->k[18]);
 
       /* FL */
-      a = (ulong32)(L >> 32);
-      b = (ulong32)(L & 0xFFFFFFFFUL);
+      a = (uint32_t)(L >> 32);
+      b = (uint32_t)(L & 0xFFFFFFFFUL);
       a ^= b | (ctx->kl[4] & 0xFFFFFFFFU);
-      b ^= ROL((a & (ulong32)(ctx->kl[4] >> 32)), 1);
-      L = (((ulong64)a) << 32) | b;
+      b ^= ROL((a & (uint32_t)(ctx->kl[4] >> 32)), 1);
+      L = (((uint64_t)a) << 32) | b;
 
       /* FL^-1 */
-      a = (ulong32)(R >> 32);
-      b = (ulong32)(R & 0xFFFFFFFFUL);
-      b ^= ROL((a & (ulong32)(ctx->kl[5] >> 32)), 1);
+      a = (uint32_t)(R >> 32);
+      b = (uint32_t)(R & 0xFFFFFFFFUL);
+      b ^= ROL((a & (uint32_t)(ctx->kl[5] >> 32)), 1);
       a ^= b | (ctx->kl[5] & 0xFFFFFFFFU);
-      R = (((ulong64)a) << 32) | b;
+      R = (((uint64_t)a) << 32) | b;
 
    }
 
@@ -563,18 +560,18 @@ static int s_hcamellia_decrypt(const unsigned char *ct, unsigned char *pt, const
    R ^= F(L ^ ctx->k[12]);
 
    /* FL */
-   a = (ulong32)(L >> 32);
-   b = (ulong32)(L & 0xFFFFFFFFUL);
+   a = (uint32_t)(L >> 32);
+   b = (uint32_t)(L & 0xFFFFFFFFUL);
    a ^= b | (ctx->kl[2] & 0xFFFFFFFFU);
-   b ^= ROL((a & (ulong32)(ctx->kl[2] >> 32)), 1);
-   L = (((ulong64)a) << 32) | b;
+   b ^= ROL((a & (uint32_t)(ctx->kl[2] >> 32)), 1);
+   L = (((uint64_t)a) << 32) | b;
 
    /* FL^-1 */
-   a = (ulong32)(R >> 32);
-   b = (ulong32)(R & 0xFFFFFFFFUL);
-   b ^= ROL((a & (ulong32)(ctx->kl[3] >> 32)), 1);
+   a = (uint32_t)(R >> 32);
+   b = (uint32_t)(R & 0xFFFFFFFFUL);
+   b ^= ROL((a & (uint32_t)(ctx->kl[3] >> 32)), 1);
    a ^= b | (ctx->kl[3] & 0xFFFFFFFFU);
-   R = (((ulong64)a) << 32) | b;
+   R = (((uint64_t)a) << 32) | b;
 
    /* second 6 rounds */
    L ^= F(R ^ ctx->k[11]);
@@ -585,18 +582,18 @@ static int s_hcamellia_decrypt(const unsigned char *ct, unsigned char *pt, const
    R ^= F(L ^ ctx->k[6]);
 
    /* FL */
-   a = (ulong32)(L >> 32);
-   b = (ulong32)(L & 0xFFFFFFFFUL);
+   a = (uint32_t)(L >> 32);
+   b = (uint32_t)(L & 0xFFFFFFFFUL);
    a ^= b | (ctx->kl[0] & 0xFFFFFFFFU);
-   b ^= ROL((a & (ulong32)(ctx->kl[0] >> 32)), 1);
-   L = (((ulong64)a) << 32) | b;
+   b ^= ROL((a & (uint32_t)(ctx->kl[0] >> 32)), 1);
+   L = (((uint64_t)a) << 32) | b;
 
    /* FL^-1 */
-   a = (ulong32)(R >> 32);
-   b = (ulong32)(R & 0xFFFFFFFFUL);
-   b ^= ROL((a & (ulong32)(ctx->kl[1] >> 32)), 1);
+   a = (uint32_t)(R >> 32);
+   b = (uint32_t)(R & 0xFFFFFFFFUL);
+   b ^= ROL((a & (uint32_t)(ctx->kl[1] >> 32)), 1);
    a ^= b | (ctx->kl[1] & 0xFFFFFFFFU);
-   R = (((ulong64)a) << 32) | b;
+   R = (((uint64_t)a) << 32) | b;
 
    /* first 6 rounds */
    L ^= F(R ^ ctx->k[5]);

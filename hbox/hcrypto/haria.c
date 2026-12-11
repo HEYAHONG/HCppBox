@@ -1,8 +1,6 @@
 /* ARIA block cipher (RFC 5794). Core adapted from LibTomCrypt (Unlicense). */
 #include "haria.h"
 #include "string.h"
-typedef uint32_t ulong32;
-typedef unsigned char uchar;
 #define LTC_INLINE inline
 #define XMEMCPY memcpy
 #define zeromem(p,l) memset((p),0,(l))
