@@ -168,7 +168,7 @@ int hblake2b_update(hblake2b_context_t *ctx,const uint8_t *input,size_t ilen)
 
 int hblake2b_finish(hblake2b_context_t *ctx,uint8_t *output,size_t output_length)
 {
-    if((ctx==NULL)||(output==NULL)||(output_length==0)||(output_length>ctx->output_length))
+    if((ctx==NULL)||(output==NULL)||(output_length!=ctx->output_length))
     {
         return -1;
     }
@@ -322,7 +322,7 @@ int hblake2s_update(hblake2s_context_t *ctx,const uint8_t *input,size_t ilen)
 
 int hblake2s_finish(hblake2s_context_t *ctx,uint8_t *output,size_t output_length)
 {
-    if((ctx==NULL)||(output==NULL)||(output_length==0)||(output_length>ctx->output_length))
+    if((ctx==NULL)||(output==NULL)||(output_length!=ctx->output_length))
     {
         return -1;
     }

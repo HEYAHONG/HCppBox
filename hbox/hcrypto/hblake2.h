@@ -45,14 +45,84 @@ struct hblake2s_context
     size_t output_length;
 };
 
+/** \brief BLAKE2b初始化
+ *
+ * \param ctx hblake2b_context_t* 上下文
+ * \param output_length size_t 摘要长度，范围为1~HBLAKE2B_MAX_OUTPUT_SIZE，并决定后续finish的输出长度
+ * \return int 0=未出错
+ *
+ */
 int hblake2b_starts(hblake2b_context_t *ctx,size_t output_length);
+
+/** \brief BLAKE2b更新
+ *
+ * \param ctx hblake2b_context_t* 上下文
+ * \param input const uint8_t* 输入数据
+ * \param ilen size_t 输入数据长度
+ * \return int 0=未出错
+ *
+ */
 int hblake2b_update(hblake2b_context_t *ctx,const uint8_t *input,size_t ilen);
+
+/** \brief BLAKE2b完成
+ *
+ * \param ctx hblake2b_context_t* 上下文
+ * \param output uint8_t* 输出缓冲区
+ * \param output_length size_t 输出长度，必须等于初始化时指定的摘要长度
+ * \return int 0=未出错，摘要长度不匹配时返回-1
+ *
+ */
 int hblake2b_finish(hblake2b_context_t *ctx,uint8_t *output,size_t output_length);
+
+/** \brief BLAKE2b计算
+ *
+ * \param input const uint8_t* 输入数据
+ * \param ilen size_t 输入数据长度
+ * \param output uint8_t* 输出缓冲区
+ * \param output_length size_t 摘要长度，范围为1~HBLAKE2B_MAX_OUTPUT_SIZE
+ * \return int 0=未出错
+ *
+ */
 int hblake2b(const uint8_t *input,size_t ilen,uint8_t *output,size_t output_length);
 
+/** \brief BLAKE2s初始化
+ *
+ * \param ctx hblake2s_context_t* 上下文
+ * \param output_length size_t 摘要长度，范围为1~HBLAKE2S_MAX_OUTPUT_SIZE，并决定后续finish的输出长度
+ * \return int 0=未出错
+ *
+ */
 int hblake2s_starts(hblake2s_context_t *ctx,size_t output_length);
+
+/** \brief BLAKE2s更新
+ *
+ * \param ctx hblake2s_context_t* 上下文
+ * \param input const uint8_t* 输入数据
+ * \param ilen size_t 输入数据长度
+ * \return int 0=未出错
+ *
+ */
 int hblake2s_update(hblake2s_context_t *ctx,const uint8_t *input,size_t ilen);
+
+/** \brief BLAKE2s完成
+ *
+ * \param ctx hblake2s_context_t* 上下文
+ * \param output uint8_t* 输出缓冲区
+ * \param output_length size_t 输出长度，必须等于初始化时指定的摘要长度
+ * \return int 0=未出错，摘要长度不匹配时返回-1
+ *
+ */
 int hblake2s_finish(hblake2s_context_t *ctx,uint8_t *output,size_t output_length);
+
+/** \brief BLAKE2s计算
+ *
+ * \param input const uint8_t* 输入数据
+ * \param ilen size_t 输入数据长度
+ * \param output uint8_t* 输出缓冲区
+ * \param output_length size_t 摘要长度，范围为1~HBLAKE2S_MAX_OUTPUT_SIZE
+ * \return int 0=未出错
+ *
+ */
 int hblake2s(const uint8_t *input,size_t ilen,uint8_t *output,size_t output_length);
 
 #ifdef __cplusplus

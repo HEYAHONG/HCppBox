@@ -96,6 +96,52 @@ int hblake2_test(int argc,const char *argv[])
         printf("hcrypto blake2s256 output size test: %s\r\n",same?"ok":"failed");
         ok=(ok && same);
     }
+    {
+        uint8_t expected[32];
+        uint8_t output[32]= {0};
+        bool same=hblake2_test_hex("BDDD813C634239723171EF3FEE98579B94964E3BB1CB3E427262C8C068D52319",expected,sizeof(expected))
+                  && (hblake2b((const uint8_t *)"abc",3,output,sizeof(output))==0)
+                  && (memcmp(output,expected,sizeof(expected))==0);
+        printf("hcrypto blake2b256 kat test: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+    {
+        hblake2b_context_t ctx;
+        uint8_t expected[32];
+        uint8_t output[32]= {0};
+        uint8_t short_output[16];
+        memset(short_output,0xAA,sizeof(short_output));
+        bool same=hblake2_test_hex("BDDD813C634239723171EF3FEE98579B94964E3BB1CB3E427262C8C068D52319",expected,sizeof(expected))
+                  && (hblake2b_starts(&ctx,sizeof(expected))==0)
+                  && (hblake2b_update(&ctx,(const uint8_t *)"abc",3)==0)
+                  && (hblake2b_finish(&ctx,short_output,sizeof(short_output))!=0);
+        for(size_t i=0; i<sizeof(short_output); i++)
+        {
+            same=(same && (short_output[i]==0xAA));
+        }
+        same=(same && (hblake2b_finish(&ctx,output,sizeof(output))==0))
+             && (memcmp(output,expected,sizeof(expected))==0);
+        printf("hcrypto blake2b256 exact output length test: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+    {
+        hblake2s_context_t ctx;
+        uint8_t expected[16];
+        uint8_t output[16]= {0};
+        uint8_t short_output[8];
+        memset(short_output,0xAA,sizeof(short_output));
+        bool same=hblake2_test_hex("64550D6FFE2C0A01A14ABA1EADE0200C",expected,sizeof(expected))
+                  && (hblake2s_starts(&ctx,sizeof(expected))==0)
+                  && (hblake2s_finish(&ctx,short_output,sizeof(short_output))!=0);
+        for(size_t i=0; i<sizeof(short_output); i++)
+        {
+            same=(same && (short_output[i]==0xAA));
+        }
+        same=(same && (hblake2s_finish(&ctx,output,sizeof(output))==0))
+             && (memcmp(output,expected,sizeof(expected))==0);
+        printf("hcrypto blake2s128 exact output length test: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
     return ok?0:1;
 }
 
