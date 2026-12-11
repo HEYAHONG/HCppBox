@@ -111,6 +111,39 @@ int hpss_test(int argc,const char *argv[])
             printf("hcrypto pss: sign/verify ok!\r\n");
         }
     }
+    {
+        printf("hcrypto pss: salt length/large salt start!\r\n");
+        uint8_t salt[200];
+        uint8_t signature[256];
+        size_t signature_length=0;
+        for(size_t i=0; i<sizeof(salt); i++)
+        {
+            salt[i]=(uint8_t)(i+1);
+        }
+        bool salt_ok=hpss_sign_with_salt(&ctx,HPSS_HASH_SHA256,message,sizeof(message),&key,salt,sizeof(salt),signature,&signature_length);
+        salt_ok = salt_ok && hpss_verify_with_salt_length_ex(&ctx,HPSS_HASH_SHA256,HPSS_HASH_SHA256,message,sizeof(message),&key,signature,signature_length,sizeof(salt));
+        salt_ok = salt_ok && (!hpss_verify_with_salt_length_ex(&ctx,HPSS_HASH_SHA256,HPSS_HASH_SHA256,message,sizeof(message),&key,signature,signature_length,32));
+        salt_ok = salt_ok && (!hpss_verify_with_salt_length_ex(&ctx,HPSS_HASH_SHA256,HPSS_HASH_SHA256,(const uint8_t *)"abd",3,&key,signature,signature_length,sizeof(salt)));
+        printf("hcrypto pss: salt length/large salt %s\r\n",salt_ok?"ok":"failed");
+        ok = salt_ok && ok;
+    }
+    {
+        printf("hcrypto pss: trailer field start!\r\n");
+        uint8_t hash[32];
+        uint8_t salt[32];
+        uint8_t em[256];
+        for(size_t i=0; i<sizeof(salt); i++)
+        {
+            salt[i]=(uint8_t)(0xA0+i);
+        }
+        bool trailer_ok=(hsha2_sha256(message,sizeof(message),hash)==0);
+        trailer_ok = trailer_ok && hpss_emsa_pss_encode_ex(&ctx,HPSS_HASH_SHA256,HPSS_HASH_SHA256,hash,sizeof(hash),2047,salt,sizeof(salt),em,sizeof(em));
+        trailer_ok = trailer_ok && hpss_emsa_pss_verify_ex(&ctx,HPSS_HASH_SHA256,HPSS_HASH_SHA256,hash,sizeof(hash),2047,em,sizeof(em));
+        em[sizeof(em)-1]=0xBD;
+        trailer_ok = trailer_ok && (!hpss_emsa_pss_verify_ex(&ctx,HPSS_HASH_SHA256,HPSS_HASH_SHA256,hash,sizeof(hash),2047,em,sizeof(em)));
+        printf("hcrypto pss: trailer field %s\r\n",trailer_ok?"ok":"failed");
+        ok = trailer_ok && ok;
+    }
     return ok?0:1;
 }
 

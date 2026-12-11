@@ -23,7 +23,7 @@ extern "C"
 
 #define HPSS_MAX_KEY_BYTES      (512)
 #define HPSS_MAX_HASH_BYTES     (64)
-#define HPSS_MAX_SALT_BYTES     (64)
+#define HPSS_MAX_SALT_BYTES     (HPSS_MAX_KEY_BYTES)
 
 typedef union
 {
@@ -176,6 +176,12 @@ bool hpss_verify(hpss_context_t *ctx,hpss_hash_algorithm_t hash,const uint8_t *m
 /** \brief RSA-PSS验签(可指定MGF1摘要)
  */
 bool hpss_verify_ex(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_key_t *key,const uint8_t *signature,size_t signature_length);
+
+/** \brief RSA-PSS验签(校验盐长度并指定MGF1摘要)
+ *
+ * \param salt_length size_t 签名参数中要求的盐长度
+ */
+bool hpss_verify_with_salt_length_ex(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_key_t *key,const uint8_t *signature,size_t signature_length,size_t salt_length);
 
 
 /** \brief 获取hpss上下文所需缓冲区大小 */

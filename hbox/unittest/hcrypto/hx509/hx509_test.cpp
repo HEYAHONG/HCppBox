@@ -545,12 +545,38 @@ static bool hx509_test_rsa_pkcs1_strict(void)
     return ok && valid_ok && bt0_reject && short_ps_reject && trailing_reject;
 }
 
+static bool hx509_test_pss_salt_length(void)
+{
+    size_t length=strlen(hx509_test_pss_self)/2;
+    uint8_t *der=(uint8_t *)hmalloc(length);
+    bool ok=(der!=NULL) && hx509_test_hex(hx509_test_pss_self,der,length);
+    ok = ok && hx509_certificate_verify_self(der,length);
+    size_t pattern_index=SIZE_MAX;
+    for(size_t i=0; (i+5)<=length; i++)
+    {
+        if((der[i]==0xA2) && (der[i+1]==0x03) && (der[i+2]==0x02) && (der[i+3]==0x01) && (der[i+4]==0x20))
+        {
+            pattern_index=i;
+        }
+    }
+    ok = ok && (pattern_index!=SIZE_MAX);
+    if(ok)
+    {
+        der[pattern_index+4]=0x14;
+        ok = !hx509_certificate_verify_self(der,length);
+    }
+    printf("hcrypto hx509: pss salt length %s\r\n",ok?"ok":"failed");
+    if(der!=NULL) hfree(der);
+    return ok;
+}
+
 int hx509_test(int argc,const char *argv[])
 {
     (void)argc;
     (void)argv;
     bool ok=true;
 
+    ok = hx509_test_pss_salt_length() && ok;
     ok = hx509_test_certificate("rsa",hx509_test_rsa,(hx509_signature_algorithm_t)4,(hx509_digest_algorithm_t)4) && ok;
     ok = hx509_test_certificate("ec",hx509_test_ec,(hx509_signature_algorithm_t)16,(hx509_digest_algorithm_t)4) && ok;
     ok = hx509_test_certificate("ed25519",hx509_test_ed25519,(hx509_signature_algorithm_t)23,(hx509_digest_algorithm_t)0) && ok;

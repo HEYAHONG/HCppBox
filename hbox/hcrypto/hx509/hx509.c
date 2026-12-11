@@ -14,6 +14,7 @@
 #include "../hsm3.h"
 #include "../hrsa.h"
 #include "../hecdsa.h"
+#include "../hconstanttime.h"
 #include "../hdsa.h"
 #include "../hrsa/hpss.h"
 #include "../hsm2.h"
@@ -539,7 +540,7 @@ static bool hx509_rsa_verify(hx509_digest_algorithm_t digest,const uint8_t *hash
     {
         return false;
     }
-    return (octet.value_length == hash_length) && (memcmp(octet.value,hash,hash_length)==0);
+    return (octet.value_length == hash_length) && (hconstant_time_memcmp(octet.value,hash,hash_length)==0);
 }
 
 
@@ -1193,7 +1194,7 @@ static bool hx509_rsa_pss_verify(const hasn1_file_pem_slice_t *signature_algorit
     {
         return false;
     }
-    bool ok=hpss_verify_ex(ctx,hash,mgf1_hash,message,message_length,&pss_key,signature_value,signature_length)!=0;
+    bool ok=hpss_verify_with_salt_length_ex(ctx,hash,mgf1_hash,message,message_length,&pss_key,signature_value,signature_length,params.salt_length)!=0;
     hpss_context_destroy(ctx);
     return ok;
 }

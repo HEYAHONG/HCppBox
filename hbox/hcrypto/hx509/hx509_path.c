@@ -209,7 +209,7 @@ static int hx509_path_validate_nodes(hx509_path_node_t *chain,size_t count,int64
         {
             return HX509_PATH_VALIDATION_ERROR_CRITICAL_EXTENSION;
         }
-        if(params->purpose!=HX509_PURPOSE_ANY)
+        if((i==0) && (params->purpose!=HX509_PURPOSE_ANY))
         {
             static const uint8_t oid_extended_key_usage[]={0x55,0x1D,0x25};
             const uint8_t *purpose_oid=NULL;
@@ -229,7 +229,8 @@ static int hx509_path_validate_nodes(hx509_path_node_t *chain,size_t count,int64
         }
         bool is_ca=false;
         int path_length=-1;
-        if(!hx509_certificate_basic_constraints_get(chain[i].der,chain[i].length,&is_ca,&path_length) || !is_ca)
+        bool is_anchor=chain[i].anchor || hx509_path_is_anchor(chain[i].der,chain[i].length,params);
+        if((!is_anchor) && (!hx509_certificate_basic_constraints_get(chain[i].der,chain[i].length,&is_ca,&path_length) || !is_ca))
         {
             return HX509_PATH_VALIDATION_ERROR_NOT_CA;
         }

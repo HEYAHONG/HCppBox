@@ -8,6 +8,7 @@
  **************************************************************/
 #include "hpss.h"
 #include "../hsecurezero.h"
+#include "../hconstanttime.h"
 #include "../../hdefaults.h"
 #include "../hsha.h"
 #include "hrsa1024.h"
@@ -150,13 +151,14 @@ static bool hpss_emsa_pss_encode_core(hpss_context_t *ctx,hpss_hash_algorithm_t 
         return false;
     }
 
-    memset(ctx->db,0,8);
-    memcpy(&ctx->db[8],mhash,hash_length);
+    uint8_t mprime[8+HPSS_MAX_HASH_BYTES+HPSS_MAX_KEY_BYTES];
+    memset(mprime,0,8);
+    memcpy(&mprime[8],mhash,hash_length);
     if(salt_length>0)
     {
-        memcpy(&ctx->db[8+hash_length],salt,salt_length);
+        memcpy(&mprime[8+hash_length],salt,salt_length);
     }
-    if(!hpss_digest(hash,ctx->db,8+hash_length+salt_length,ctx->h))
+    if(!hpss_digest(hash,mprime,8+hash_length+salt_length,ctx->h))
     {
         return false;
     }
@@ -197,7 +199,7 @@ bool hpss_emsa_pss_encode_ex(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss
     return hpss_emsa_pss_encode_core(ctx,hash,mgf1_hash,mhash,mhash_length,em_bits,salt,salt_length,em,em_length);
 }
 
-static bool hpss_emsa_pss_verify_core(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *mhash,size_t mhash_length,size_t em_bits,const uint8_t *em,size_t em_length)
+static bool hpss_emsa_pss_verify_core(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *mhash,size_t mhash_length,size_t em_bits,const uint8_t *em,size_t em_length,size_t expected_salt_length,bool enforce_salt_length)
 {
     size_t hash_length=hpss_hash_length(hash);
 
@@ -253,32 +255,33 @@ static bool hpss_emsa_pss_verify_core(hpss_context_t *ctx,hpss_hash_algorithm_t 
     }
     index++;
     size_t salt_length=db_length-index;
-    if(salt_length>HPSS_MAX_SALT_BYTES)
+    if((salt_length>HPSS_MAX_SALT_BYTES) || (enforce_salt_length && (salt_length!=expected_salt_length)))
     {
         return false;
     }
 
-    memset(ctx->db,0,8);
-    memcpy(&ctx->db[8],mhash,hash_length);
+    uint8_t mprime[8+HPSS_MAX_HASH_BYTES+HPSS_MAX_KEY_BYTES];
+    memset(mprime,0,8);
+    memcpy(&mprime[8],mhash,hash_length);
     if(salt_length>0)
     {
-        memmove(&ctx->db[8+hash_length],&ctx->db[index],salt_length);
+        memmove(&mprime[8+hash_length],&ctx->db[index],salt_length);
     }
-    if(!hpss_digest(hash,ctx->db,8+hash_length+salt_length,ctx->mhash))
+    if(!hpss_digest(hash,mprime,8+hash_length+salt_length,ctx->mhash))
     {
         return false;
     }
-    return memcmp(ctx->h,ctx->mhash,hash_length)==0;
+    return hconstant_time_memcmp(ctx->h,ctx->mhash,hash_length)==0;
 }
 
 bool hpss_emsa_pss_verify(hpss_context_t *ctx,hpss_hash_algorithm_t hash,const uint8_t *mhash,size_t mhash_length,size_t em_bits,const uint8_t *em,size_t em_length)
 {
-    return hpss_emsa_pss_verify_core(ctx,hash,hash,mhash,mhash_length,em_bits,em,em_length);
+    return hpss_emsa_pss_verify_core(ctx,hash,hash,mhash,mhash_length,em_bits,em,em_length,0,false);
 }
 
 bool hpss_emsa_pss_verify_ex(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *mhash,size_t mhash_length,size_t em_bits,const uint8_t *em,size_t em_length)
 {
-    return hpss_emsa_pss_verify_core(ctx,hash,mgf1_hash,mhash,mhash_length,em_bits,em,em_length);
+    return hpss_emsa_pss_verify_core(ctx,hash,mgf1_hash,mhash,mhash_length,em_bits,em,em_length,0,false);
 }
 
 size_t hpss_key_bits(const hpss_key_t *key)
@@ -513,7 +516,7 @@ bool hpss_sign(hpss_context_t *ctx,hpss_hash_algorithm_t hash,const uint8_t *mes
     return ok;
 }
 
-static bool hpss_verify_core(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_key_t *key,const uint8_t *signature,size_t signature_length)
+static bool hpss_verify_core_ex(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_key_t *key,const uint8_t *signature,size_t signature_length,size_t expected_salt_length,bool enforce_salt_length)
 {
     size_t hash_length=hpss_hash_length(hash);
     size_t bits=hpss_key_bits(key);
@@ -534,17 +537,22 @@ static bool hpss_verify_core(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss
     {
         return false;
     }
-    return hpss_emsa_pss_verify_core(ctx,hash,mgf1_hash,ctx->mhash,hash_length,bits-1,ctx->em,bits/8);
+    return hpss_emsa_pss_verify_core(ctx,hash,mgf1_hash,ctx->mhash,hash_length,bits-1,ctx->em,bits/8,expected_salt_length,enforce_salt_length);
 }
 
 bool hpss_verify(hpss_context_t *ctx,hpss_hash_algorithm_t hash,const uint8_t *message,size_t message_length,const hpss_key_t *key,const uint8_t *signature,size_t signature_length)
 {
-    return hpss_verify_core(ctx,hash,hash,message,message_length,key,signature,signature_length);
+    return hpss_verify_core_ex(ctx,hash,hash,message,message_length,key,signature,signature_length,0,false);
 }
 
 bool hpss_verify_ex(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_key_t *key,const uint8_t *signature,size_t signature_length)
 {
-    return hpss_verify_core(ctx,hash,mgf1_hash,message,message_length,key,signature,signature_length);
+    return hpss_verify_core_ex(ctx,hash,mgf1_hash,message,message_length,key,signature,signature_length,0,false);
+}
+
+bool hpss_verify_with_salt_length_ex(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_key_t *key,const uint8_t *signature,size_t signature_length,size_t salt_length)
+{
+    return hpss_verify_core_ex(ctx,hash,mgf1_hash,message,message_length,key,signature,signature_length,salt_length,true);
 }
 
 size_t hpss_context_size(void)
@@ -576,7 +584,7 @@ void hpss_context_deinit(hpss_context_t *ctx)
 {
     if(ctx!=NULL)
     {
-        memset(ctx,0,sizeof(*ctx));
+        hsecure_zero(ctx,sizeof(*ctx));
     }
 }
 
