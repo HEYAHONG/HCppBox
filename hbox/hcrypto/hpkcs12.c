@@ -495,7 +495,7 @@ static bool hp_digest(uint8_t hash,const uint8_t *data,size_t length,uint8_t *ou
 static bool hp_pkcs12_kdf(uint8_t hash,const uint8_t *password,size_t password_length,const uint8_t *salt,size_t salt_length,uint32_t iterations,uint8_t id,uint8_t *output,size_t output_length)
 {
     size_t u=hp_hash_length(hash);
-    size_t v=64;
+    size_t v=(hash>=2)?128:64;
     if((u==0) || (iterations==0))
     {
         return false;
@@ -507,8 +507,8 @@ static bool hp_pkcs12_kdf(uint8_t hash,const uint8_t *password,size_t password_l
         return false;
     }
     uint8_t i_buffer[512];
-    uint8_t hash_input[576];
-    uint8_t d[64];
+    uint8_t hash_input[128+512];
+    uint8_t d[128];
     uint8_t a[64];
     for(size_t i=0; i<s_length; i++)
     {
@@ -545,7 +545,7 @@ static bool hp_pkcs12_kdf(uint8_t hash,const uint8_t *password,size_t password_l
         }
         memcpy(output+offset,a,copy_length);
         offset+=copy_length;
-        uint8_t b[64];
+        uint8_t b[128];
         for(size_t j=0; j<v; j++)
         {
             b[j]=a[j%u];
@@ -559,9 +559,6 @@ static bool hp_pkcs12_kdf(uint8_t hash,const uint8_t *password,size_t password_l
                 i_buffer[j+k-1]=(uint8_t)value;
                 carry=value>>8;
             }
-        }
-        if(offset<24)
-        {
         }
     }
     memset(i_buffer,0,sizeof(i_buffer));

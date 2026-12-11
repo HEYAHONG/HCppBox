@@ -62,6 +62,65 @@ static const char empty_p12_hex[]=
 ;
 static const size_t empty_p12_hex_length=1715;
 
+/* OpenSSL生成的PKCS#12样本,密码为"testpass",MAC分别使用sha384与sha512。 */
+static const char mac_sha384_p12_hex[]=
+    "308204850201033082042b06092a864886f70d010701a082041c04820418308204143082029a06092a864886f70d0107"
+    "06a082028b308202870201003082028006092a864886f70d010701305f06092a864886f70d01050d3052303106092a86"
+    "4886f70d01050c302404108eedb9558bd564ee8ce862749e1d338c02020800300c06082a864886f70d02090500301d06"
+    "0960864801650304012a041060f419b0a5fcb2a3e09673572c47ba5f808202102910002d5527456552696f34c0582c4f"
+    "d9cd113939294ad634c1da89ace3c17e8b0be5064472dd4a4fb004424c40f9106bc04d00fd4d5949b92e001b3779b6c7"
+    "ce521be53ad6597ac69093dd0c451a81890a58f41773afdc64d5ffaed9724e3811ab4758e68d5f20cb5ee912eb1f4c40"
+    "66f084a564ae675e829731db5f90d465fd2840404f8091f64d7e27d2111d5453a6e765f2ccccdc10a383d8ef631daea1"
+    "d646290d460beb2b4bf393b38e5f7df723134fbaa2c2a3eb984482c1f8ff5835c4ca80cc95713b6e8ab3846491abb7f1"
+    "3a50cef9daa67318ae97ba1475fdba1cd120ce4d360cb92278f3e76075ef5d5cd2cb43165cbfe21f10cbed8c48b3e217"
+    "a637bb373b5fb8b324392e8b0079d153f93558b357e86d432c48853adee161eb0031233634d2373ecdd77bd4a587378c"
+    "9cb7687c6d6b239958590f07a95081c0604c8a83f4ea23c53c3b4f59c7aa9e7a4d921e734fc681d1b077230e45bbde73"
+    "d07a68530a59ff8bcb110ed39ed9a4d9106de2bf9fc381df42a8345620c90f1beda3cd89f2b36f4f060f08ec13064f3c"
+    "0dbf1cce1cf41f67bb5cb872857ca055058a0169affc983bb51ef30132bbc677991560843553dd553626f5be3bd524d5"
+    "b2f2265cee90258449cb0f7adfe64a3724bbbc21cb8d18cf6ff5afc1b39db28f3e82c98fe62f1686b92f71af4ceae80a"
+    "ad0e1ddcda3f6e88650b525ee1cf92b7e79bd146114fa765a822928df0b912e63082017206092a864886f70d010701a0"
+    "8201630482015f3082015b30820157060b2a864886f70d010c0a0102a081f73081f4305f06092a864886f70d01050d30"
+    "52303106092a864886f70d01050c30240410c684ea7d8e896ab2fcfcb538c3dd3bbf02020800300c06082a864886f70d"
+    "02090500301d060960864801650304012a0410241698e629ea0c39c7d617777984d3c7048190cb708039d5ceca597f93"
+    "3ac8cd42029f9a39c8ea716a2f442484920a5880e068158fcfaa04e40991fbdc2c662db80ce72605bce1143d55567f6e"
+    "497d1f16f9b6dfb39fec14eaf0d66e8517ecdc5148c08e63756ad2d9001ca5a226b789cd4a12d2bedd335a9a7e2998c9"
+    "3ddb645c1f85d3a088e33a64fec689371d484487abd16402461f527e66e2a82c2a2fd885de6b314e302306092a864886"
+    "f70d010915311604146c39e77980d1be3c8ac4f66652610f9912342430302706092a864886f70d010914311a1e180070"
+    "003100320020006d006100630020007400650073007430513041300d0609608648016503040202050004302d7ada921e"
+    "de41c179810ab3649dbcaabfbd9294af2c345dc06375f8fa815bf98b76bda46f82aa06a62f83a9bbbc95ee04088252cf"
+    "3c2e895f3d02020800"
+;
+static const size_t mac_sha384_p12_hex_length=1161;
+
+static const char mac_sha512_p12_hex[]=
+    "308204950201033082042b06092a864886f70d010701a082041c04820418308204143082029a06092a864886f70d0107"
+    "06a082028b308202870201003082028006092a864886f70d010701305f06092a864886f70d01050d3052303106092a86"
+    "4886f70d01050c30240410c16e50e8e1fc4e150c6634b6f597437602020800300c06082a864886f70d02090500301d06"
+    "0960864801650304012a041039c81cf483276773d43aba1d929c9ae5808202103b80508b6961a3939f218fd71258b266"
+    "1c0ba911985d3fc33f75727536a760deb97ca401a9c2d371479ddba80d6e58b095fba85c151f3bc55ffb5807fe402684"
+    "af752ecc859873da2fc6fb71579f837e313d8b4e97773f0f7a1c8158b5ac0a240f69a6be838d3ce88b1d1bed34f7b124"
+    "2afc0e299830c09786e4efd264d39dbb6e74900dd942eb428dc5d6a6b67792515cebc8c24ef41a7462e7546232d112a5"
+    "985aa00d607a22623d9a3426fd047d542f17f98c845965e1d4dd7c6a34c7cc2146205989a3721eda61c71530754965fb"
+    "965509764aafda89eeefc998fa488209387ec8cdf8a10fb83e44699cf5f9a6289b03d59dba4b8b75a2f91203660cdace"
+    "3fee3991677a94e19f8dff5eabea02689ae333aca3aed8e1e4f0f4b739bb9c53c979961628f4b7d0f4b642c5d7de97ac"
+    "65ae86b318142096d6b7129a81552f713684e1e83e41e6d637bb1e7513eacef916ea9557ce398daff04961d831f52aa4"
+    "8254b71ffe3fe7793d98aa3729632ed915f7721d3fa9d2a158b3939c7b3420011243e54ed81ca622f7159db437f70557"
+    "c27cc681249a05bf0c54a93a9f8a0112e15f6f98d93d6c3b54875c78ba19b016d607ab7720ca825645e6150b203b608d"
+    "799bc73a93620f1c9969f27c6ebb4712af1e0580740a5a3c5a99a6f34c6787388aa06367a7c4063e1e2cd6136e581994"
+    "639286d8f6d775a0b150ff1bdcc9f951f495d2caef78ab68c3bcdaa3d8042f253082017206092a864886f70d010701a0"
+    "8201630482015f3082015b30820157060b2a864886f70d010c0a0102a081f73081f4305f06092a864886f70d01050d30"
+    "52303106092a864886f70d01050c302404107b4d180369388bcb047d95810a16445602020800300c06082a864886f70d"
+    "02090500301d060960864801650304012a041043420bfedfb7c3a2d77d937ed4771e460481907fa4bff312147d31395e"
+    "349521c4dea8cc67da0708d978afc57105a4d7bd28e5d613864f419788fd5d78c50b61a7d9f558f8273e3be346a49d7b"
+    "86615b11f653b960cc7f867b97f8b2dcfaa318fa7fa2dfc049ac9f0c200bf937eeb1e2299ea1cc41b91eaf4e3dd6eef7"
+    "08fe06b3a2a2c397fb2d6f93dd518493625e686f075088765a343510b53431eb62eb07ad6ed6314e302306092a864886"
+    "f70d010915311604146c39e77980d1be3c8ac4f66652610f9912342430302706092a864886f70d010914311a1e180070"
+    "003100320020006d006100630020007400650073007430613051300d0609608648016503040203050004408c5205b645"
+    "4865413a6f4df138ac34cfc5aabda33ea2d8b2338442ae98fca3a0f036d376747b13e66fd8555924c6c8c89a9258ac5a"
+    "3a07d32d033fa720a5d6e204089be5f2a8403c7ed702020800"
+;
+static const size_t mac_sha512_p12_hex_length=1177;
+
 static bool hp_test_decode(const char *hex,size_t hex_length,std::vector<uint8_t> &out)
 {
     if(strlen(hex)!=(hex_length*2))
@@ -189,6 +248,42 @@ int hpkcs12_hardening_test(int argc,const char *argv[])
         bool unsupported=(!parsed) && (status==HPKCS12_PARSE_STATUS_UNSUPPORTED_PBMAC1);
         printf("hcrypto pkcs12 hardening: PBMAC1 unsupported=%d status=%d\r\n",(int)unsupported,(int)status);
         ok=unsupported && ok;
+    }
+    {
+        static const uint8_t password[]="testpass";
+        static const uint8_t wrong_password[]="wrongpass";
+        std::vector<uint8_t> pfx;
+        bool decode_ok=hp_test_decode(mac_sha384_p12_hex,mac_sha384_p12_hex_length,pfx);
+        hpkcs12_result_t result;
+        hpkcs12_parse_status_t status=HPKCS12_PARSE_STATUS_ERROR;
+        bool parsed=decode_ok && hpkcs12_parse_ex(pfx.data(),pfx.size(),password,sizeof(password)-1,&result,&status);
+        bool sha384_ok=parsed && (status==HPKCS12_PARSE_STATUS_OK)
+                       && (result.key_der!=NULL) && (result.certificate_count==1);
+        printf("hcrypto pkcs12 hardening: MAC sha384=%d status=%d\r\n",(int)sha384_ok,(int)status);
+        hpkcs12_result_free(&result);
+        status=HPKCS12_PARSE_STATUS_OK;
+        bool wrong=decode_ok && (!hpkcs12_parse_ex(pfx.data(),pfx.size(),wrong_password,sizeof(wrong_password)-1,&result,&status));
+        bool sha384_wrong=wrong && (status==HPKCS12_PARSE_STATUS_ERROR);
+        printf("hcrypto pkcs12 hardening: MAC sha384 wrong-password=%d\r\n",(int)sha384_wrong);
+        ok=sha384_ok && sha384_wrong && ok;
+    }
+    {
+        static const uint8_t password[]="testpass";
+        static const uint8_t wrong_password[]="wrongpass";
+        std::vector<uint8_t> pfx;
+        bool decode_ok=hp_test_decode(mac_sha512_p12_hex,mac_sha512_p12_hex_length,pfx);
+        hpkcs12_result_t result;
+        hpkcs12_parse_status_t status=HPKCS12_PARSE_STATUS_ERROR;
+        bool parsed=decode_ok && hpkcs12_parse_ex(pfx.data(),pfx.size(),password,sizeof(password)-1,&result,&status);
+        bool sha512_ok=parsed && (status==HPKCS12_PARSE_STATUS_OK)
+                       && (result.key_der!=NULL) && (result.certificate_count==1);
+        printf("hcrypto pkcs12 hardening: MAC sha512=%d status=%d\r\n",(int)sha512_ok,(int)status);
+        hpkcs12_result_free(&result);
+        status=HPKCS12_PARSE_STATUS_OK;
+        bool wrong=decode_ok && (!hpkcs12_parse_ex(pfx.data(),pfx.size(),wrong_password,sizeof(wrong_password)-1,&result,&status));
+        bool sha512_wrong=wrong && (status==HPKCS12_PARSE_STATUS_ERROR);
+        printf("hcrypto pkcs12 hardening: MAC sha512 wrong-password=%d\r\n",(int)sha512_wrong);
+        ok=sha512_ok && sha512_wrong && ok;
     }
     {
         std::vector<uint8_t> pfx;
