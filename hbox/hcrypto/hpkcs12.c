@@ -265,6 +265,35 @@ static size_t hp_hash_length(uint8_t hash)
     return 20;
 }
 
+static bool hp_hmac_hash_from_oid(const uint8_t *oid,size_t oid_length,uint8_t *hash)
+{
+    static const uint8_t oid_hmac_sha1[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x02,0x07};
+    static const uint8_t oid_hmac_sha256[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x02,0x09};
+    static const uint8_t oid_hmac_sha384[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x02,0x0A};
+    static const uint8_t oid_hmac_sha512[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x02,0x0B};
+    if(hp_oid_eq(oid,oid_length,oid_hmac_sha1,sizeof(oid_hmac_sha1)))
+    {
+        *hash=0;
+        return true;
+    }
+    if(hp_oid_eq(oid,oid_length,oid_hmac_sha256,sizeof(oid_hmac_sha256)))
+    {
+        *hash=1;
+        return true;
+    }
+    if(hp_oid_eq(oid,oid_length,oid_hmac_sha384,sizeof(oid_hmac_sha384)))
+    {
+        *hash=2;
+        return true;
+    }
+    if(hp_oid_eq(oid,oid_length,oid_hmac_sha512,sizeof(oid_hmac_sha512)))
+    {
+        *hash=3;
+        return true;
+    }
+    return false;
+}
+
 static bool hp_pbkdf2(uint8_t hash,const uint8_t *password,size_t password_length,const uint8_t *salt,size_t salt_length,uint32_t iterations,uint8_t *output,size_t output_length)
 {
     size_t hash_length=hp_hash_length(hash);
@@ -753,6 +782,126 @@ typedef enum
     HP_MAC_RESULT_UNSUPPORTED_PBMAC1=2
 } hp_mac_result_t;
 
+static hp_mac_result_t hp_verify_pbmac1(const uint8_t *params,size_t params_length,const uint8_t *password,size_t password_length,const uint8_t *auth_safe,size_t auth_safe_length,const uint8_t *digest,size_t digest_length)
+{
+    static const uint8_t oid_pbkdf2[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x05,0x0C};
+    hp_reader_t pbmac1;
+    pbmac1.data=params;
+    pbmac1.length=params_length;
+    pbmac1.offset=0;
+    hp_reader_t kdf_alg;
+    hp_reader_t mac_alg;
+    if(!hp_read_sequence(&pbmac1,&kdf_alg) || !hp_read_sequence(&pbmac1,&mac_alg) || (pbmac1.offset!=pbmac1.length))
+    {
+        return HP_MAC_RESULT_ERROR;
+    }
+    const uint8_t *kdf_oid=NULL;
+    size_t kdf_oid_length=0;
+    hp_reader_t kdf_params;
+    bool has_kdf_params=false;
+    bool kdf_params_sequence=false;
+    if(!hp_read_algid(&kdf_alg,&kdf_oid,&kdf_oid_length,&kdf_params,&has_kdf_params,&kdf_params_sequence))
+    {
+        return HP_MAC_RESULT_ERROR;
+    }
+    if(!hp_oid_eq(kdf_oid,kdf_oid_length,oid_pbkdf2,sizeof(oid_pbkdf2)))
+    {
+        return HP_MAC_RESULT_UNSUPPORTED_PBMAC1;
+    }
+    if(!has_kdf_params || !kdf_params_sequence || (kdf_alg.offset!=kdf_alg.length))
+    {
+        return HP_MAC_RESULT_ERROR;
+    }
+    const uint8_t *salt=NULL;
+    size_t salt_length=0;
+    uint32_t iterations=0;
+    uint32_t key_length=0;
+    bool has_key_length=false;
+    if(!hp_read_octets(&kdf_params,&salt,&salt_length) || !hp_read_integer(&kdf_params,&iterations))
+    {
+        return HP_MAC_RESULT_ERROR;
+    }
+    if(kdf_params.offset<kdf_params.length)
+    {
+        hasn1_ber_type_t type;
+        const uint8_t *value=NULL;
+        size_t value_length=0;
+        size_t saved=kdf_params.offset;
+        if(hp_next(&kdf_params,&type,&value,&value_length,NULL,NULL) && hp_is_universal(&type,HASN1_BER_TYPE_TAG_INTEGER,false))
+        {
+            kdf_params.offset=saved;
+            if(!hp_read_integer(&kdf_params,&key_length))
+            {
+                return HP_MAC_RESULT_ERROR;
+            }
+            has_key_length=true;
+        }
+        else
+        {
+            kdf_params.offset=saved;
+        }
+    }
+    uint8_t kdf_hash=0;
+    if(kdf_params.offset<kdf_params.length)
+    {
+        hp_reader_t prf_alg;
+        const uint8_t *prf_oid=NULL;
+        size_t prf_oid_length=0;
+        hp_reader_t prf_params;
+        bool has_prf_params=false;
+        bool prf_params_sequence=false;
+        if(!hp_read_sequence(&kdf_params,&prf_alg)
+                || !hp_read_algid(&prf_alg,&prf_oid,&prf_oid_length,&prf_params,&has_prf_params,&prf_params_sequence)
+                || (prf_alg.offset!=prf_alg.length)
+                || (has_prf_params && (prf_params_sequence || (prf_params.length!=0))))
+        {
+            return HP_MAC_RESULT_ERROR;
+        }
+        if(!hp_hmac_hash_from_oid(prf_oid,prf_oid_length,&kdf_hash))
+        {
+            return HP_MAC_RESULT_UNSUPPORTED_PBMAC1;
+        }
+    }
+    if(kdf_params.offset!=kdf_params.length)
+    {
+        return HP_MAC_RESULT_ERROR;
+    }
+    //RFC 9579要求keyLength存在且在20..64范围内
+    if(!has_key_length || (key_length<20) || (key_length>64))
+    {
+        return HP_MAC_RESULT_ERROR;
+    }
+    const uint8_t *mac_oid=NULL;
+    size_t mac_oid_length=0;
+    hp_reader_t mac_params;
+    bool has_mac_params=false;
+    bool mac_params_sequence=false;
+    uint8_t mac_hash=0;
+    if(!hp_read_algid(&mac_alg,&mac_oid,&mac_oid_length,&mac_params,&has_mac_params,&mac_params_sequence)
+            || (mac_alg.offset!=mac_alg.length)
+            || (has_mac_params && (mac_params_sequence || (mac_params.length!=0))))
+    {
+        return HP_MAC_RESULT_ERROR;
+    }
+    if(!hp_hmac_hash_from_oid(mac_oid,mac_oid_length,&mac_hash))
+    {
+        return HP_MAC_RESULT_UNSUPPORTED_PBMAC1;
+    }
+    uint8_t key[64];
+    if(!hp_pbkdf2(kdf_hash,password,password_length,salt,salt_length,iterations,key,key_length))
+    {
+        memset(key,0,sizeof(key));
+        return HP_MAC_RESULT_ERROR;
+    }
+    uint8_t mac[64];
+    bool ok=hp_hmac(mac_hash,key,key_length,auth_safe,auth_safe_length,mac)
+            && (digest_length==hp_hash_length(mac_hash))
+            && (hconstant_time_memcmp(mac,digest,digest_length)==0);
+    memset(key,0,sizeof(key));
+    memset(mac,0,sizeof(mac));
+    return ok?HP_MAC_RESULT_OK:HP_MAC_RESULT_ERROR;
+}
+
 static hp_mac_result_t hp_verify_mac(hp_reader_t *mac_data,const uint8_t *password,size_t password_length,const uint8_t *auth_safe,size_t auth_safe_length)
 {
     static const uint8_t oid_sha1[]={0x2B,0x0E,0x03,0x02,0x1A};
@@ -771,13 +920,37 @@ static hp_mac_result_t hp_verify_mac(hp_reader_t *mac_data,const uint8_t *passwo
     size_t digest_length=0;
     if(!hp_read_sequence(mac_data,&digest_info) || !hp_read_sequence(&digest_info,&alg)
             || !hp_read_algid(&alg,&digest_oid,&digest_oid_length,&params,&has_params,&params_sequence)
-            || !hp_read_octets(&digest_info,&digest,&digest_length))
+            || (alg.offset!=alg.length)
+            || !hp_read_octets(&digest_info,&digest,&digest_length)
+            || (digest_info.offset!=digest_info.length))
+    {
+        return HP_MAC_RESULT_ERROR;
+    }
+    const uint8_t *salt=NULL;
+    size_t salt_length=0;
+    if(!hp_read_octets(mac_data,&salt,&salt_length))
+    {
+        return HP_MAC_RESULT_ERROR;
+    }
+    uint32_t iterations=1;
+    if(mac_data->offset<mac_data->length)
+    {
+        if(!hp_read_integer(mac_data,&iterations))
+        {
+            return HP_MAC_RESULT_ERROR;
+        }
+    }
+    if(mac_data->offset!=mac_data->length)
     {
         return HP_MAC_RESULT_ERROR;
     }
     if(hp_oid_eq(digest_oid,digest_oid_length,oid_pbmac1,sizeof(oid_pbmac1)))
     {
-        return HP_MAC_RESULT_UNSUPPORTED_PBMAC1;
+        if(!has_params || !params_sequence)
+        {
+            return HP_MAC_RESULT_ERROR;
+        }
+        return hp_verify_pbmac1(params.data,params.length,password,password_length,auth_safe,auth_safe_length,digest,digest_length);
     }
     uint8_t hash=0;
     if(hp_oid_eq(digest_oid,digest_oid_length,oid_sha256,sizeof(oid_sha256)))
@@ -799,20 +972,6 @@ static hp_mac_result_t hp_verify_mac(hp_reader_t *mac_data,const uint8_t *passwo
     else
     {
         return HP_MAC_RESULT_ERROR;
-    }
-    const uint8_t *salt=NULL;
-    size_t salt_length=0;
-    if(!hp_read_octets(mac_data,&salt,&salt_length))
-    {
-        return HP_MAC_RESULT_ERROR;
-    }
-    uint32_t iterations=1;
-    if(mac_data->offset<mac_data->length)
-    {
-        if(!hp_read_integer(mac_data,&iterations))
-        {
-            return HP_MAC_RESULT_ERROR;
-        }
     }
     uint8_t password_bmp[256];
     size_t password_bmp_length=0;

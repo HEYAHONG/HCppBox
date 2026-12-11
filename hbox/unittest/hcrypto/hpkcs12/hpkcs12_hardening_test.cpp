@@ -406,9 +406,10 @@ int hpkcs12_hardening_test(int argc,const char *argv[])
         hpkcs12_result_t result;
         hpkcs12_parse_status_t status=HPKCS12_PARSE_STATUS_OK;
         bool parsed=hpkcs12_parse_ex(pfx.data(),pfx.size(),NULL,0,&result,&status);
-        bool unsupported=(!parsed) && (status==HPKCS12_PARSE_STATUS_UNSUPPORTED_PBMAC1);
-        printf("hcrypto pkcs12 hardening: PBMAC1 unsupported=%d status=%d\r\n",(int)unsupported,(int)status);
-        ok=unsupported && ok;
+        bool rejected=(!parsed) && (status==HPKCS12_PARSE_STATUS_ERROR);
+        printf("hcrypto pkcs12 hardening: PBMAC1 malformed reject=%d status=%d\r\n",(int)rejected,(int)status);
+        hpkcs12_result_free(&result);
+        ok=rejected && ok;
     }
     {
         static const uint8_t password[]="testpass";
