@@ -2007,15 +2007,6 @@ static int hsha3_shake_finish(hsha3_context_t *ctx,uint8_t *output, size_t olen)
 {
     int ret = -1;
 
-    if (ctx->olen > 0)
-    {
-        if (ctx->olen > olen)
-        {
-            ret = -1;
-            return ret;
-        }
-    }
-
     ABSORB(ctx, ctx->index, HSHA3_SHAKE_XOR_BYTE);
     ABSORB(ctx, ctx->max_block_size - 1, 0x80);
     hsha3_keccak_f1600(ctx);
@@ -2305,7 +2296,7 @@ int hsha3_shake128_starts(hsha3_shake128_context_t *ctx)
         return -1;
     }
     memset(ctx,0,sizeof(hsha3_shake128_context_t));
-    ctx->olen=sizeof(hsha3_shake128_t);
+    ctx->olen=0;
     ctx->max_block_size=sizeof(hsha3_shake128_message_block_t);
     return 0;
 }
@@ -2325,7 +2316,7 @@ int hsha3_shake128_update(hsha3_shake128_context_t *ctx,const uint8_t *input,siz
 
 int hsha3_shake128_finish(hsha3_shake128_context_t *ctx,hsha3_shake128_t output,size_t output_len)
 {
-    if(ctx==NULL || output == NULL || output_len < sizeof(hsha3_shake128_t) )
+    if(ctx==NULL || output == NULL || output_len == 0)
     {
         return -1;
     }
@@ -2369,7 +2360,7 @@ int hsha3_shake256_starts(hsha3_shake256_context_t *ctx)
         return -1;
     }
     memset(ctx,0,sizeof(hsha3_shake256_context_t));
-    ctx->olen=sizeof(hsha3_shake256_t);
+    ctx->olen=0;
     ctx->max_block_size=sizeof(hsha3_shake256_message_block_t);
     return 0;
 }
@@ -2389,7 +2380,7 @@ int hsha3_shake256_update(hsha3_shake256_context_t *ctx,const uint8_t *input,siz
 
 int hsha3_shake256_finish(hsha3_shake256_context_t *ctx,hsha3_shake256_t output,size_t output_len)
 {
-    if(ctx==NULL || output == NULL || output_len < sizeof(hsha3_shake256_t) )
+    if(ctx==NULL || output == NULL || output_len == 0)
     {
         return -1;
     }

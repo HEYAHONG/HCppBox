@@ -612,7 +612,7 @@ int hsha3_shake128_update(hsha3_shake128_context_t *ctx,const uint8_t *input,siz
  *
  * \param ctx hsha3_shake128_context_t* sha3_shake128上下文指针
  * \param output hsha3_shake128_t 输出SHA3 shake128
- * \param output_len size_t 输出长度(需要大于等于最小长度)
+ * \param output_len size_t 输出长度(大于等于1,可超过内部块长度)
  * \return int 0=未出错
  *
  */
@@ -623,7 +623,7 @@ int hsha3_shake128_finish(hsha3_shake128_context_t *ctx,hsha3_shake128_t output,
  * \param input const uint8_t* 输入数据
  * \param ilen size_t    输入数据长度
  * \param output hsha3_shake128_t 输出SHA3 shake128
- * \param output_len size_t 输出长度(需要大于等于最小长度)
+ * \param output_len size_t 输出长度(大于等于1,可超过内部块长度)
  * \return int 0=未出错
  *
  */
@@ -667,7 +667,7 @@ int hsha3_shake256_update(hsha3_shake256_context_t *ctx,const uint8_t *input,siz
  *
  * \param ctx hsha3_shake256_context_t* sha3_shake256上下文指针
  * \param output hsha3_shake256_t 输出SHA3 shake256
- * \param output_len size_t 输出长度(需要大于等于最小长度)
+ * \param output_len size_t 输出长度(大于等于1,可超过内部块长度)
  * \return int 0=未出错
  *
  */
@@ -678,7 +678,7 @@ int hsha3_shake256_finish(hsha3_shake256_context_t *ctx,hsha3_shake256_t output,
  * \param input const uint8_t* 输入数据
  * \param ilen size_t    输入数据长度
  * \param output hsha3_shake256_t 输出SHA3 shake256
- * \param output_len size_t 输出长度(需要大于等于最小长度)
+ * \param output_len size_t 输出长度(大于等于1,可超过内部块长度)
  * \return int 0=未出错
  *
  */

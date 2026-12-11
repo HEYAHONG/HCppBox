@@ -636,6 +636,43 @@ int hsha_test(int argc,const char *argv[])
             }
         }
 
+        {
+            uint8_t shake128[1]= {0};
+            uint8_t shake256[1]= {0};
+            bool same=(hsha3_shake128((const uint8_t *)"",0,shake128,sizeof(shake128))==0)
+                      && (shake128[0]==0x7F)
+                      && (hsha3_shake256((const uint8_t *)"",0,shake256,sizeof(shake256))==0)
+                      && (shake256[0]==0x46);
+            printf("hcrypto sha3 shake 1-byte output test: %s\r\n",same?"ok":"failed");
+            if(!same)
+            {
+                ok=false;
+            }
+        }
+        {
+            const char *input_hex="8D8001E2C096F1B88E7C9224A086EFD4797FBF74A8033A2D422A2B6B8F6747E4";
+            const char *output_hex=
+                "2E975F6A8A14F0704D51B13667D8195C219F71E6345696C49FA4B9D08E9225D3"
+                "D39393425152C97E71DD24601C11ABCFA0F12F53C680BD3AE757B8134A9C10D4"
+                "29615869217FDD5885C4DB174985703A6D6DE94A667EAC3023443A8337AE1BC6"
+                "01B76D7D38EC3C34463105F0D3949D78E562A039E4469548B609395DE5A4FD43"
+                "C46CA9FD6EE29ADA5EFC07D84D553249450DAB4A49C483DED250C9338F85CD93"
+                "7AE66BB436F3B4026E859FDA1CA571432F3BFC09E7C03CA4D183B741111CA048"
+                "3D0EDABC03FEB23B17EE48E844BA2408D9DCFD0139D2E8C7310125AEE801C61A"
+                "B7900D1EFC47C078281766F361C5E6111346235E1DC38325666C";
+            uint8_t input[32];
+            uint8_t expected[250];
+            uint8_t output[250]= {0};
+            bool same=hsha_test_hex(input_hex,input,sizeof(input))
+                      && hsha_test_hex(output_hex,expected,sizeof(expected))
+                      && (hsha3_shake256(input,sizeof(input),output,sizeof(output))==0)
+                      && (memcmp(output,expected,sizeof(expected))==0);
+            printf("hcrypto sha3 shake256 250-byte kat test: %s\r\n",same?"ok":"failed");
+            if(!same)
+            {
+                ok=false;
+            }
+        }
     }
 
     {
