@@ -41,11 +41,11 @@ size_t hbase64_encode(char *encoding,size_t encoding_length,const uint8_t*value,
 
 /** \brief 编码
  *
- * \param encoding char* 编码数据缓冲区
- * \param encoding_length size_t 编码数据缓冲区长度
+ * \param encoding char* 编码数据缓冲区，当其为NULL时仅返回所需长度（含'\0'）不做处理
+ * \param encoding_length size_t 编码数据缓冲区长度，必须包含'\0'所需空间
  * \param uint8_t*value const 待编码数据缓冲区
  * \param value_length size_t 待编码数据缓冲区长度
- * \return size_t 编码长度(含'\0')
+ * \return size_t 编码长度(含'\0')，缓冲区不足时返回0且不写入数据
  *
  */
 size_t hbase64_encode_with_null_terminator(char *encoding,size_t encoding_length,const uint8_t*value,size_t value_length);

@@ -8,7 +8,19 @@
  **************************************************************/
 #include "hbase16.h"
 
-static uint8_t hbase16_decode_single_char(char  code)
+static bool hbase16_is_space(char code)
+{
+    return (code==' ') || (code=='\t') || (code=='\r') || (code=='\n') || (code=='\v') || (code=='\f');
+}
+
+static bool hbase16_is_valid_char(char code)
+{
+    return (code >= '0' && code <= '9')
+           || (code >= 'A' && code <= 'F')
+           || (code >= 'a' && code <= 'f');
+}
+
+static uint8_t hbase16_decode_single_char(char code)
 {
     if(code >= '0' && code <= '9')
     {
@@ -24,18 +36,43 @@ static uint8_t hbase16_decode_single_char(char  code)
     }
     return 0;
 }
-static uint8_t hbase16_decode_single_data(const char * code,size_t code_len)
+
+/** \brief 解析下一个字节
+ *
+ * \param encoding const char* 待解码数据
+ * \param encoding_length size_t 待解码数据长度
+ * \param index size_t* 当前解析位置
+ * \param value uint8_t* 解析结果，可为NULL
+ * \return int 1=解析成功,0=已到末尾,-1=编码非法
+ */
+static int hbase16_decode_next(const char *encoding,size_t encoding_length,size_t *index,uint8_t *value)
 {
-    uint8_t ret=0;
-    if(code!=NULL &&code_len>0)
+    size_t i=*index;
+    while(i < encoding_length && hbase16_is_space(encoding[i]))
     {
-        for(size_t i=0; i<code_len; i++)
-        {
-            ret<<=4;
-            ret+=hbase16_decode_single_char(code[i]);
-        }
+        i++;
     }
-    return ret;
+    if(i >= encoding_length)
+    {
+        *index=i;
+        return 0;
+    }
+    if(encoding[i]=='0' && (i+1) < encoding_length && (encoding[i+1]=='x' || encoding[i+1]=='X'))
+    {
+        //跳过0x,0X
+        i+=2;
+    }
+    if((encoding_length-i) < 2 || !hbase16_is_valid_char(encoding[i]) || !hbase16_is_valid_char(encoding[i+1]))
+    {
+        *index=i;
+        return -1;
+    }
+    if(value!=NULL)
+    {
+        *value=(uint8_t)((hbase16_decode_single_char(encoding[i])<<4)|hbase16_decode_single_char(encoding[i+1]));
+    }
+    *index=i+2;
+    return 1;
 }
 
 size_t hbase16_decode(uint8_t *value,size_t value_length,const char *encoding,size_t encoding_length)
@@ -45,60 +82,31 @@ size_t hbase16_decode(uint8_t *value,size_t value_length,const char *encoding,si
         return 0;
     }
     size_t len=0;
-    size_t single_data_start=0;
-    size_t single_data_length=0;
-    for(size_t i=0; i<encoding_length; i++)
+    size_t index=0;
+    int ret=0;
+    while((ret=hbase16_decode_next(encoding,encoding_length,&index,NULL))==1)
     {
-        if(encoding[i]=='0' && (encoding[i+1]=='x' || encoding[i+1]=='X'))
+        len++;
+    }
+    if(ret < 0)
+    {
+        //存在非法字符或者奇数个字符
+        return 0;
+    }
+    if(value==NULL)
+    {
+        return len;
+    }
+    index=0;
+    size_t written=0;
+    uint8_t byte=0;
+    while(hbase16_decode_next(encoding,encoding_length,&index,&byte)==1)
+    {
+        if(written < value_length)
         {
-            if(single_data_length>0)
-            {
-                if(value !=NULL && value_length > len)
-                {
-                    value[len]=hbase16_decode_single_data(&encoding[single_data_start],single_data_length);
-                }
-                len++;
-            }
-            //跳过0x,0X
-            i+=2;
-            single_data_start=i;
-            single_data_length=0;
-            continue;
+            value[written]=byte;
         }
-        if(encoding[i]==' ')
-        {
-            //跳过空格
-            if(single_data_length>0)
-            {
-                if(value !=NULL && value_length > len)
-                {
-                    value[len]=hbase16_decode_single_data(&encoding[single_data_start],single_data_length);
-                }
-                len++;
-            }
-            i++;
-            single_data_start=i;
-            single_data_length=0;
-            continue;
-        }
-        if(single_data_length >=1)
-        {
-            /*
-             * 已经满足两个有效字符
-             */
-            single_data_length++;
-            {
-                if(value !=NULL && value_length > len)
-                {
-                    value[len]=hbase16_decode_single_data(&encoding[single_data_start],single_data_length);
-                }
-                len++;
-            }
-            i++;
-            single_data_start=i;
-            single_data_length=0;
-        }
-        single_data_length++;
+        written++;
     }
     return len;
 }
@@ -131,12 +139,12 @@ size_t hbase16_encode(char *encoding,size_t encoding_length,const uint8_t*value,
     {
         if(encoding!=NULL)
         {
-            if((bytes_encode+1)*2 >= encoding_length)
+            if(encoding_length-bytes_encode*2 < 2)
             {
                 break;
             }
-            encoding[i*2+0]=hbase16_encode_single_char((value[i]>>4)&0xF);
-            encoding[i*2+1]=hbase16_encode_single_char((value[i]>>0)&0xF);
+            encoding[bytes_encode*2+0]=hbase16_encode_single_char((value[i]>>4)&0xF);
+            encoding[bytes_encode*2+1]=hbase16_encode_single_char((value[i]>>0)&0xF);
         }
         bytes_encode++;
     }
@@ -145,15 +153,16 @@ size_t hbase16_encode(char *encoding,size_t encoding_length,const uint8_t*value,
 
 size_t hbase16_encode_with_null_terminator(char *encoding,size_t encoding_length,const uint8_t*value,size_t value_length)
 {
-    size_t len=hbase16_encode(encoding,encoding_length,value,value_length);
-    len+=1;//添加'\0'字符长度
-    if(len > encoding_length)
+    size_t required=hbase16_encode(NULL,0,value,value_length)+1;
+    if(encoding==NULL)
     {
-        len=encoding_length;
+        return required;
     }
-    if(encoding!=NULL)
+    if(encoding_length < required)
     {
-        encoding[len-1]='\0';
+        return 0;
     }
-    return len;
+    hbase16_encode(encoding,encoding_length,value,value_length);
+    encoding[required-1]='\0';
+    return required;
 }

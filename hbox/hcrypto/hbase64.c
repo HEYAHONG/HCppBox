@@ -239,21 +239,18 @@ size_t hbase64_encode(char *encoding,size_t encoding_length,const uint8_t*value,
 
 size_t hbase64_encode_with_null_terminator(char *encoding,size_t encoding_length,const uint8_t*value,size_t value_length)
 {
-    if(encoding_length==0)
+    size_t required=hbase64_encode(NULL,0,value,value_length)+1;//添加'\0'字符长度
+    if(encoding==NULL)
+    {
+        return required;
+    }
+    if(encoding_length < required)
     {
         return 0;
     }
-    size_t len=hbase64_encode(encoding,encoding_length,value,value_length);
-    len+=1;//添加'\0'字符长度
-    if(len > encoding_length)
-    {
-        len=encoding_length;
-    }
-    if((encoding!=NULL) && (len>0))
-    {
-        encoding[len-1]='\0';
-    }
-    return len;
+    hbase64_encode(encoding,encoding_length,value,value_length);
+    encoding[required-1]='\0';
+    return required;
 }
 
 size_t hbase64_get_encoding_length(const char *encoding)

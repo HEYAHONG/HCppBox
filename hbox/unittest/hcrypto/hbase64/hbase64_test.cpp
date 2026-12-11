@@ -200,6 +200,45 @@ int hbase64_test(int argc,const char *argv[])
             ok=false;
         }
     }
+    {
+        char buffer[5]= {'X','X','X','X','X'};
+        size_t out_len=hbase64_encode_with_null_terminator(buffer,sizeof(buffer),(const uint8_t *)"A",1);
+        bool same=(out_len==5) && (strcmp(buffer,"QQ==")==0);
+        printf("hcrypto base64 exact terminator capacity test: len=%d %s\r\n",(int)out_len,same?"ok":"failed");
+        if(!same)
+        {
+            ok=false;
+        }
+    }
+    {
+        char buffer[4]= {'X','X','X','X'};
+        size_t out_len=hbase64_encode_with_null_terminator(buffer,sizeof(buffer),(const uint8_t *)"A",1);
+        bool same=(out_len==0) && (buffer[0]=='X') && (buffer[1]=='X') && (buffer[2]=='X') && (buffer[3]=='X');
+        printf("hcrypto base64 exact encoding capacity test: len=%d %s\r\n",(int)out_len,same?"ok":"failed");
+        if(!same)
+        {
+            ok=false;
+        }
+    }
+    {
+        char buffer[3]= {'X','X','X'};
+        size_t out_len=hbase64_encode_with_null_terminator(buffer,sizeof(buffer),(const uint8_t *)"A",1);
+        bool same=(out_len==0) && (buffer[0]=='X') && (buffer[1]=='X') && (buffer[2]=='X');
+        printf("hcrypto base64 short capacity test: len=%d %s\r\n",(int)out_len,same?"ok":"failed");
+        if(!same)
+        {
+            ok=false;
+        }
+    }
+    {
+        size_t out_len=hbase64_encode_with_null_terminator(NULL,0,(const uint8_t *)"A",1);
+        bool same=(out_len==5);
+        printf("hcrypto base64 null terminator length test: len=%d %s\r\n",(int)out_len,same?"ok":"failed");
+        if(!same)
+        {
+            ok=false;
+        }
+    }
 
     return ok?0:1;
 }
