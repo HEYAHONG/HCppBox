@@ -21,6 +21,10 @@ extern "C"
 #define HPKCS12_MAX_CERTIFICATES 16
 #endif
 
+#ifndef HPKCS12_MAX_KDF_ITERATIONS
+#define HPKCS12_MAX_KDF_ITERATIONS 10000000u
+#endif
+
 typedef struct
 {
     uint8_t *key_der;

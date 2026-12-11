@@ -277,7 +277,7 @@ static size_t hp_hash_length(uint8_t hash)
 static bool hp_pbkdf2(uint8_t hash,const uint8_t *password,size_t password_length,const uint8_t *salt,size_t salt_length,uint32_t iterations,uint8_t *output,size_t output_length)
 {
     size_t hash_length=hp_hash_length(hash);
-    if((iterations==0) || (hash_length==0) || ((salt_length+4)>256))
+    if((iterations==0) || (iterations>HPKCS12_MAX_KDF_ITERATIONS) || (hash_length==0) || ((salt_length+4)>256))
     {
         return false;
     }
@@ -497,7 +497,7 @@ static bool hp_pkcs12_kdf(uint8_t hash,const uint8_t *password,size_t password_l
 {
     size_t u=hp_hash_length(hash);
     size_t v=(hash>=2)?128:64;
-    if((u==0) || (iterations==0))
+    if((u==0) || (iterations==0) || (iterations>HPKCS12_MAX_KDF_ITERATIONS))
     {
         return false;
     }
