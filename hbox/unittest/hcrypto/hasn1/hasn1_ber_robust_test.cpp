@@ -104,6 +104,55 @@ int hasn1_ber_robust_test(int argc,const char *argv[])
         ok=length_ok && parse_ok && ok;
     }
     {
+        const uint8_t truncated_zero[]={0x30,0x80,0x00};
+        const uint8_t truncated_nonzero[]={0x30,0x80,0x01,0x00};
+        hasn1_ber_length_t length={0};
+        bool reject=(hasn1_ber_length_get(&length,truncated_zero,sizeof(truncated_zero))==0)
+                    && (hasn1_ber_length_get(&length,truncated_nonzero,sizeof(truncated_nonzero))==0);
+        printf("hcrypto asn1 robust: indefinite truncated reject=%d\r\n",(int)reject);
+        ok=reject && ok;
+    }
+    {
+        static const struct
+        {
+            uint64_t value;
+            size_t encoded_length;
+            uint8_t encoded[3];
+        } cases[]=
+        {
+            {0,1,{0x00,0x00,0x00}},
+            {127,1,{0x7F,0x00,0x00}},
+            {128,2,{0x81,0x80,0x00}},
+            {255,2,{0x81,0xFF,0x00}},
+            {256,3,{0x82,0x01,0x00}},
+            {65535,3,{0x82,0xFF,0xFF}},
+        };
+        bool encode_ok=true;
+        for(size_t i=0; i<(sizeof(cases)/sizeof(cases[0])); i++)
+        {
+            uint8_t buffer[8]={0x04,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA};
+            hasn1_ber_length_t length;
+            length.length=cases[i].value;
+            size_t encoded_length=hasn1_ber_length_set(&length,buffer,sizeof(buffer));
+            if((encoded_length!=cases[i].encoded_length)
+                    || (memcmp(&buffer[1],cases[i].encoded,cases[i].encoded_length)!=0))
+            {
+                encode_ok=false;
+            }
+        }
+        printf("hcrypto asn1 robust: length encode=%d\r\n",(int)encode_ok);
+        ok=encode_ok && ok;
+    }
+    {
+        uint8_t buffer[4]={0x04,0x5A,0x5A,0x5A};
+        hasn1_ber_length_t length;
+        length.length=65536;
+        size_t encoded_length=hasn1_ber_length_set(&length,buffer,sizeof(buffer));
+        bool short_ok=(encoded_length==0) && (buffer[1]==0x5A) && (buffer[2]==0x5A) && (buffer[3]==0x5A);
+        printf("hcrypto asn1 robust: length encode short=%d\r\n",(int)short_ok);
+        ok=short_ok && ok;
+    }
+    {
         const uint8_t truncated_tag[]={0x1F,0x80};
         bool reject=!hasn1_ber_robust_parse(truncated_tag,sizeof(truncated_tag));
         printf("hcrypto asn1 robust: truncated tag reject=%d\r\n",(int)reject);

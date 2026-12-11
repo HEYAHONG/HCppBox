@@ -69,7 +69,7 @@ static bool hasn1_x509_cursor_next(hasn1_x509_cursor_t *cursor,hasn1_x509_tlv_t 
         }
         offset+=count;
     }
-    if((offset+length)>cursor->length)
+    if((offset>cursor->length) || (length>(cursor->length-offset)))
     {
         return false;
     }

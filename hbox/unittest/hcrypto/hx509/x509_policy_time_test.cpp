@@ -604,6 +604,14 @@ static bool x509_test_name_constraints_unit(void)
         printf("hcrypto x509 nc unit: email permit=%d exclude=%d subject=%d\r\n",(int)permit,(int)exclude,(int)subject);
         ok=permit && (!exclude) && (!subject) && ok;
     }
+    {
+        static const uint8_t nc_wrapped_length_32[]={0x30,0x84,0xFF,0xFF,0xFF,0xFA};
+        static const uint8_t nc_wrapped_length_64[]={0x30,0x88,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xF6};
+        bool reject=!hasn1_x509_name_constraints_check_ex(nc_wrapped_length_32,sizeof(nc_wrapped_length_32),NULL,0,NULL,0)
+                    && !hasn1_x509_name_constraints_check_ex(nc_wrapped_length_64,sizeof(nc_wrapped_length_64),NULL,0,NULL,0);
+        printf("hcrypto x509 nc unit: wrapped length reject=%d\r\n",(int)reject);
+        ok=reject && ok;
+    }
     return ok;
 }
 

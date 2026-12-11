@@ -336,6 +336,26 @@ int hpkcs12_hardening_test(int argc,const char *argv[])
         }
         ok=rejected && ok;
     }
+    {
+        static const uint8_t wrapped_length_32[]={0x30,0x84,0xFF,0xFF,0xFF,0xFA};
+        static const uint8_t wrapped_length_64[]={0x30,0x88,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xF6};
+        const uint8_t *vectors[]={wrapped_length_32,wrapped_length_64};
+        const size_t vector_lengths[]={sizeof(wrapped_length_32),sizeof(wrapped_length_64)};
+        bool rejected=true;
+        for(size_t i=0; i<(sizeof(vectors)/sizeof(vectors[0])); i++)
+        {
+            std::vector<uint8_t> content=hp_test_tlv(0x02,{0x03});
+            content.insert(content.end(),vectors[i],vectors[i]+vector_lengths[i]);
+            std::vector<uint8_t> pfx=hp_test_tlv(0x30,content);
+            hpkcs12_result_t result;
+            hpkcs12_parse_status_t status=HPKCS12_PARSE_STATUS_OK;
+            bool parsed=hpkcs12_parse_ex(pfx.data(),pfx.size(),NULL,0,&result,&status);
+            rejected=rejected && (!parsed) && (status==HPKCS12_PARSE_STATUS_ERROR);
+            hpkcs12_result_free(&result);
+        }
+        printf("hcrypto pkcs12 hardening: wrapped length reject=%d\r\n",(int)rejected);
+        ok=rejected && ok;
+    }
 
     return ok?0:1;
 }

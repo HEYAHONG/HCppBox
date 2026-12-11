@@ -220,7 +220,7 @@ size_t hasn1_ber_length_get( hasn1_ber_length_t *length,const uint8_t *data,size
             return 0;
         }
         bool value_end_found=false;
-        for(size_t i=0; i<(data_length-1); i++)
+        for(size_t i=0; (i+2)<data_length; i++)
         {
             if(data[1+i]==0x00 && data[1+i+1]==0x00)
             {
@@ -285,7 +285,7 @@ size_t hasn1_ber_length_set(const hasn1_ber_length_t *length,uint8_t *data,size_
 
     if(length!=NULL)
     {
-        if(length->length > 0x80)
+        if(length->length >= 0x80)
         {
             size_t bytes_need=0;
             {
@@ -300,9 +300,9 @@ size_t hasn1_ber_length_set(const hasn1_ber_length_t *length,uint8_t *data,size_
                 }
                 bytes_need=(8*sizeof(length->length)-clz)/8 + (((8*sizeof(length->length)-clz)%8!=0)?1:0);
             }
-            if(bytes_need + 1 > data_length )
+            if(bytes_need + 1 <= data_length )
             {
-                data[0]=(0x80 & bytes_need);
+                data[0]=(0x80 | bytes_need);
                 for(size_t i=0; i<bytes_need; i++)
                 {
                     data[1+i]=(0xff &(length->length >> ((bytes_need-1-i)*8)));

@@ -38,8 +38,9 @@ static bool hp_next(hp_reader_t *r,hasn1_ber_type_t *type,const uint8_t **value,
     {
         return false;
     }
+    size_t remaining=r->length-r->offset;
     size_t header=type_length+length_length;
-    if((header+(size_t)length.length)>(r->length-r->offset))
+    if((header>remaining) || (length.length>(uint64_t)(remaining-header)))
     {
         return false;
     }
