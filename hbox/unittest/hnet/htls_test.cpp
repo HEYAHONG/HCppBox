@@ -2404,7 +2404,7 @@ typedef struct
     bool from_a;
 }   htls_test_memory_endpoint_t;
 
-typedef struct
+typedef struct htls_test_memory_session
 {
     htls_test_memory_link_t link = {};
     htls_test_memory_endpoint_t client_endpoint;
@@ -9779,7 +9779,7 @@ static bool htls_test_peer_spki_on_demand(const htls_test_certificate_t *certifi
     htls_test_memory_session_free(&session);
 
     /* 强制分配失败必须明确报错，不得崩溃或静默截断。 */
-    htls_test_memory_session_t failure;
+    htls_test_memory_session_t failure = {};
     ok=ok && htls_test_memory_session_init(&failure,certificate,"localhost",HTLS_VERIFY_NONE,false,NULL,0,0,0,
                                            HTLS_REVOCATION_NONE,NULL,NULL,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,
                                            NULL,0,false,0,0,NULL,NULL,NULL,NULL,NULL,0,NULL,0,NULL,0,NULL,0,NULL,0,false,
