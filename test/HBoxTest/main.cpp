@@ -283,7 +283,7 @@ static int hdefaults_test(int argc,const char *argv[])
 #endif
 
     {
-        hthrd_t th1= {0};
+        hthrd_t th1= {};
         auto func=[](void *arg)->int
         {
             printf("hdefaults thread(sub):start\r\n");
@@ -2167,7 +2167,7 @@ static int hruntime_test(int argc,const char *argv[])
                 },(void *)helloworld_obj);
                 for(size_t i=0; i < hcoff_fileheader_section_count_get(&hdr) ; i++)
                 {
-                    hcoff_sectionheader_t sectionheader= {0};
+                    hcoff_sectionheader_t sectionheader= {};
                     if(hcoff_sectionheader_read(&sectionheader,i,&input_file))
                     {
                         char section_name[64]= {0};
@@ -2342,7 +2342,7 @@ static int hruntime_test(int argc,const char *argv[])
                         void *pe_image_buffer=hmmap(NULL,pe_image_size,HMMAN_PROT_READ | HMMAN_PROT_WRITE | HMMAN_PROT_EXEC,HMMAN_MAP_ANONYMOUS | HMMAN_MAP_SHARED,(-1),0);
                         if(pe_image_buffer!=NULL)
                         {
-                            hcoff_pe_image_t pe_image= {0};
+                            hcoff_pe_image_t pe_image= {};
                             if(hcoff_pe_image_init(&pe_image,&input_file,pe_image_buffer,pe_image_size))
                             {
                                 printf("hcoff pe image:load ok,relocated=%s,entry=%p\r\n",pe_image.relocated?"true":"false",hcoff_pe_image_entry_point(&pe_image));
@@ -2395,7 +2395,7 @@ static int hruntime_test(int argc,const char *argv[])
                     if(arm_image_buffer!=NULL)
                     {
                         hcoff_namespace_t ns= {0};
-                        hcoff_namespace_relocatable_t relocatable= {0};
+                        hcoff_namespace_relocatable_t relocatable= {};
                         if(hcoff_namespace_relocatable_init(&ns,&relocatable,&input_file,arm_image_buffer,arm_image_size))
                         {
                             const hruntime_symbol_t *foo=hcoff_namespace_symbol_find(&ns,"arm_foo");
@@ -3991,9 +3991,9 @@ static int hcrypto_test(int argc,const char *argv[])
             },NULL,0,bin_pem,len);
 
             {
-                hrsa2048_public_key_t pubkey= {0};
+                hrsa2048_public_key_t pubkey= {};
                 hrsa2048_public_key_load_from_asn1_private_key(&pubkey,bin_pem,len);
-                hrsa2048_private_key_t prikey= {0};
+                hrsa2048_private_key_t prikey= {};
                 hrsa2048_private_key_load_from_asn1_private_key(&prikey,bin_pem,len);
                 {
 
@@ -4709,7 +4709,7 @@ static int hcrypto_test(int argc,const char *argv[])
             }
             else
             {
-                hsha1_context_t ctx= {0};
+                hsha1_context_t ctx= {};
                 hsha1_sha_t sha1= {0};
                 hsha1_starts(&ctx);
                 for(size_t i=0; i<1000; i++)
@@ -4755,7 +4755,7 @@ static int hcrypto_test(int argc,const char *argv[])
             }
             else
             {
-                hsha2_sha224_context_t ctx= {0};
+                hsha2_sha224_context_t ctx= {};
                 hsha2_sha224_t sha2= {0};
                 hsha2_sha224_starts(&ctx);
                 for(size_t i=0; i<1000; i++)
@@ -4802,7 +4802,7 @@ static int hcrypto_test(int argc,const char *argv[])
             }
             else
             {
-                hsha2_sha256_context_t ctx= {0};
+                hsha2_sha256_context_t ctx= {};
                 hsha2_sha256_t sha2= {0};
                 hsha2_sha256_starts(&ctx);
                 for(size_t i=0; i<1000; i++)
@@ -4868,7 +4868,7 @@ static int hcrypto_test(int argc,const char *argv[])
             }
             else
             {
-                hsha2_sha384_context_t ctx= {0};
+                hsha2_sha384_context_t ctx= {};
                 hsha2_sha384_t sha2= {0};
                 hsha2_sha384_starts(&ctx);
                 for(size_t i=0; i<1000; i++)
@@ -4936,7 +4936,7 @@ static int hcrypto_test(int argc,const char *argv[])
             }
             else
             {
-                hsha2_sha512_context_t ctx= {0};
+                hsha2_sha512_context_t ctx= {};
                 hsha2_sha512_t sha2= {0};
                 hsha2_sha512_starts(&ctx);
                 for(size_t i=0; i<1000; i++)
@@ -5504,7 +5504,7 @@ static int hcrypto_test(int argc,const char *argv[])
             hecdsa256_public_key_t pub_key;
             hecdsa256_private_key_t pri_key;
             hecdsa256_signature_t signature;
-        } ecdsa_test_sign[2]= {0};
+        } ecdsa_test_sign[2]= {};
         for(size_t i=0; i<sizeof(ecdsa_test_sign)/sizeof(ecdsa_test_sign[0]); i++)
         {
             printf("hcrypto ecdsa256: keygen %i!\r\n",(int)i);
@@ -5522,7 +5522,7 @@ static int hcrypto_test(int argc,const char *argv[])
             }
         }
         printf("hcrypto ecdsa256: verify 1 using signature 0 ret=%d\r\n",hecdsa256_verify(NULL,ecdsa_test_sign[1].pub_key,hash,ecdsa_test_sign[0].signature));
-        hecdsa256_shared_key_t shared_key[2]= {0};
+        hecdsa256_shared_key_t shared_key[2]= {};
         hecdsa256_ecdh256_keygen(NULL,ecdsa_test_sign[0].pub_key,ecdsa_test_sign[1].pri_key,shared_key[0]);
         hecdsa256_ecdh256_keygen(NULL,ecdsa_test_sign[1].pub_key,ecdsa_test_sign[0].pri_key,shared_key[1]);
         printf("hcrypto ecdsa256: shared_key %s\r\n",memcmp(shared_key[0],shared_key[1],sizeof(hecdsa256_shared_key_t))==0?"ok":"failed");
@@ -5539,7 +5539,7 @@ static int hcrypto_test(int argc,const char *argv[])
             hed25519_edsign_public_key_t pub;
             hed25519_edsign_signature_t  sig;
         }
-        ed25519_test_sign[2]= {0};
+        ed25519_test_sign[2]= {};
         for(size_t i=0; i<sizeof(ed25519_test_sign)/sizeof(ed25519_test_sign[0]); i++)
         {
             hed25519_edsign_sec_generate(ed25519_test_sign[i].sec);

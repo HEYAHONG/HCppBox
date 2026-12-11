@@ -12,8 +12,8 @@ static const size_t w=128;//宽
 static const size_t h=64;//高
 static const size_t w_bytes=w/8+((w%8)?1:0);
 static const size_t h_bytes=h;
-static uint8_t VRAM[w_bytes][h_bytes]= {0};
-static hgui_pixel_t pixel= {0};
+static uint8_t VRAM[w_bytes][h_bytes]= {};
+static hgui_pixel_t pixel= {};
 static uint32_t backcolor=0xFFFAF208;//背景色
 static uint32_t frontcolor=0xFF000000;//前景色
 static uint32_t dotsize=2;//点大小
@@ -87,7 +87,7 @@ static void monochromscreen_pixel_init()
     pixel.mode=HGUI_PIXEL_MODE_CALLBACK;
     pixel.pixel=[](ssize_t x,ssize_t y) -> hgui_pixel_t
     {
-        hgui_pixel_t ret={0};
+        hgui_pixel_t ret={};
         ret.mode=HGUI_PIXEL_MODE_32_BITS;
         x/=dotsize;
         y/=dotsize;

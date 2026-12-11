@@ -14,7 +14,7 @@ extern "C"
 
 static const size_t w=320;
 static const size_t h=240;
-static uint32_t VRAM[w][h]= {0};
+static uint32_t VRAM[w][h]= {};
 static hgui_pixel_t pixel;
 
 static bool hgui_event_process(uint8_t type,void *eventparam,size_t eventparam_length,void *usr)
@@ -46,7 +46,7 @@ int main()
         pixel.mode=HGUI_PIXEL_MODE_CALLBACK;
         pixel.pixel=[](ssize_t x,ssize_t y) -> hgui_pixel_t
         {
-            hgui_pixel_t ret={0};
+            hgui_pixel_t ret={};
             ret.mode=HGUI_PIXEL_MODE_32_BITS;
             if(x<w && y <h)
             {

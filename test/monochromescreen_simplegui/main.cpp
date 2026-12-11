@@ -1429,7 +1429,7 @@ HMI_SCREEN_OBJECT screen_variable_box=
 
 static SGUI_CURVE_STRUCT screen_curve_object= {};
 static SGUI_BOOL screen_curve_point_used[CURVE_POINT_MUN_MAX]= {0};
-static SGUI_CURVE_POINT screen_curve_point_array[CURVE_POINT_MUN_MAX]= {0};
+static SGUI_CURVE_POINT screen_curve_point_array[CURVE_POINT_MUN_MAX]= {};
 static SGUI_INT screen_curve_argument=0;
 
 static SGUI_CURVE_POINT* screen_curve_new_point(void)
@@ -1691,7 +1691,7 @@ HMI_SCREEN_OBJECT screen_curve=
  */
 #define     REALTIME_GRAPH_POINT_COUNT          (25)
 
-static SGUI_RTGRAPH_POINT screen_realtime_graph_point[REALTIME_GRAPH_POINT_COUNT]= {0};
+static SGUI_RTGRAPH_POINT screen_realtime_graph_point[REALTIME_GRAPH_POINT_COUNT]= {};
 static SGUI_RTGRAPH screen_realtime_graph_object= {};
 static int screen_realtime_graph_value=0;
 static unsigned int screen_realtime_graph_phase=0;
