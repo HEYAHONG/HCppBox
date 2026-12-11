@@ -7,6 +7,7 @@
  * License:   MIT
  **************************************************************/
 #include "../hrsa.h"
+#include "../hsecurezero.h"
 #include "hdefaults.h"
 
 #ifndef HRSA_KEYGEN_MAX_ATTEMPTS
@@ -248,11 +249,12 @@ static bool hrsa##bits##_generate_prime(hrsa##bits##_keygen_context_t *ctx,size_
         return false; \
     } \
     uint8_t bytes[HRSA_KEYGEN_MAX_PRIME_BYTES]; \
+    bool generated = false; \
     for(size_t attempt = 0; attempt < HRSA_KEYGEN_MAX_ATTEMPTS; attempt++) \
     { \
         if(hgetrandom(bytes,bytes_length,0) != (hgetrandom_ssize_t)bytes_length) \
         { \
-            return false; \
+            break; \
         } \
         bytes[0] |= 0xC0; \
         bytes[bytes_length-1] |= 0x01; \
@@ -273,10 +275,12 @@ static bool hrsa##bits##_generate_prime(hrsa##bits##_keygen_context_t *ctx,size_
         huint##wbits##_load_be(prime,bytes,bytes_length); \
         if(hrsa##bits##_is_prime(ctx,prime)) \
         { \
-            return true; \
+            generated = true; \
+            break; \
         } \
     } \
-    return false; \
+    hsecure_zero(bytes,sizeof(bytes)); \
+    return generated; \
 } \
 static bool hrsa##bits##_inverse_exponent(hrsa##bits##_keygen_context_t *ctx,const huint##wbits##_t *exponent,const huint##wbits##_t *modulus,huint##wbits##_t *result) \
 { \
@@ -332,14 +336,18 @@ bool hrsa##bits##_keygen_with_exponent(hrsa##bits##_keygen_context_t *ctx,hrsa##
     huint##wbits##_t *dq = &ctx->dq; \
     huint##wbits##_t *qinv = &ctx->qinv; \
     huint##wbits##_t *tmp = ctx->tmp; \
+    uint8_t buffer[HRSA_KEYGEN_MAX_BYTES]; \
+    size_t n_length = sizeof(huint##bits##_t); \
+    size_t prime_length = n_length/2; \
+    bool ret = false; \
     huint##wbits##_load_uint32(&tmp[0],1); \
     huint##wbits##_load_uint32(e,exponent); \
     for(size_t attempt = 0; attempt < 16; attempt++) \
     { \
-        if(!hrsa##bits##_generate_prime(ctx,bits/2,p)) return false; \
+        if(!hrsa##bits##_generate_prime(ctx,bits/2,p)) goto exit; \
         do \
         { \
-            if(!hrsa##bits##_generate_prime(ctx,bits/2,q)) return false; \
+            if(!hrsa##bits##_generate_prime(ctx,bits/2,q)) goto exit; \
         } \
         while(huint##wbits##_compare(p,q) == 0); \
         huint##wbits##_load_uint32(&tmp[0],1); \
@@ -354,9 +362,6 @@ bool hrsa##bits##_keygen_with_exponent(hrsa##bits##_keygen_context_t *ctx,hrsa##
         huint##wbits##_sub(&tmp[9],&tmp[1],&tmp[0]); \
         huint##wbits##_copy(&tmp[13],&tmp[8]); \
         huint##wbits##_power_mod(&tmp[8],&tmp[10],&tmp[11],&tmp[12],qinv,&tmp[13],&tmp[9],p); \
-        uint8_t buffer[HRSA_KEYGEN_MAX_BYTES]; \
-        size_t n_length = sizeof(huint##bits##_t); \
-        size_t prime_length = n_length/2; \
         if(public_key != NULL) \
         { \
             huint##wbits##_store_be(n,buffer,n_length); \
@@ -391,9 +396,13 @@ bool hrsa##bits##_keygen_with_exponent(hrsa##bits##_keygen_context_t *ctx,hrsa##
             huint##wbits##_store_be(qinv,buffer,prime_length); \
             huint##bits##_load_be(&private_key_crt->qinv,buffer,prime_length); \
         } \
-        return true; \
+        ret = true; \
+        break; \
     } \
-    return false; \
+exit: \
+    hsecure_zero(buffer,sizeof(buffer)); \
+    hsecure_zero(ctx,sizeof(*ctx)); \
+    return ret; \
 } \
 bool hrsa##bits##_keygen(hrsa##bits##_keygen_context_t *ctx,hrsa##bits##_public_key_t *public_key,hrsa##bits##_private_key_t *private_key,hrsa##bits##_private_key_crt_t *private_key_crt) \
 { \

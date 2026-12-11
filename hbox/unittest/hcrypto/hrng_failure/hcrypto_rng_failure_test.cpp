@@ -595,6 +595,28 @@ static bool hbox_test_ed25519_rng_failure(void)
     return ok;
 }
 
+static bool hbox_test_rsa_keygen_rng_failure(void)
+{
+    bool ok=true;
+    hrsa1024_keygen_context_t keygen_context;
+    hrsa1024_public_key_t public_key;
+    hrsa1024_private_key_t private_key;
+    hrsa1024_private_key_crt_t private_key_crt;
+    memset(&keygen_context,0xAA,sizeof(keygen_context));
+    memset(&public_key,0xAA,sizeof(public_key));
+    memset(&private_key,0xAA,sizeof(private_key));
+    memset(&private_key_crt,0xAA,sizeof(private_key_crt));
+    hbox_test_rng_failure_install();
+    bool keygen_ok=hrsa1024_keygen(&keygen_context,&public_key,&private_key,&private_key_crt);
+    hbox_test_rng_failure_restore();
+    if(keygen_ok || !hbox_test_is_zero(&keygen_context,sizeof(keygen_context)))
+    {
+        printf("hcrypto rng failure: rsa keygen failure not handled!\r\n");
+        ok=false;
+    }
+    return ok;
+}
+
 static bool hbox_test_pkcs1_rng_failure(void)
 {
     bool ok=true;
@@ -654,6 +676,7 @@ int hbox_test_rng_failure(void)
     ok=(hbox_test_pss_rng_failure() && ok);
     ok=(hbox_test_ed448_rng_failure() && ok);
     ok=(hbox_test_ed25519_rng_failure() && ok);
+    ok=(hbox_test_rsa_keygen_rng_failure() && ok);
     ok=(hbox_test_pkcs1_rng_failure() && ok);
     printf("hcrypto rng failure: %s\r\n",ok?"ok":"failed");
     return ok?0:1;
