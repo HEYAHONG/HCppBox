@@ -70,25 +70,43 @@ static const struct
     {13,16,{0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,0x18,0x19,0x1A,0x1B,0x1C},{0xDF,0xCF,0xDB,0x96,0xE9,0x00,0x35,0x76,0x28,0x7B,0xAE,0x82,0x6A,0x2D,0xE7,0x99},{0x69,0x91,0x5D,0xAD,0x1E,0x84,0xC6,0x37,0x6A,0x68,0xC2,0x96,0x7E,0x4D,0xAB,0x61,0x5A,0xE0,0xFD,0x1F,0xAE,0xC4,0x4C,0xC4,0x84,0x82,0x85,0x29,0x46,0x3C,0xCF,0x72}}
 };
 
+static bool hccm_test_kat_one(size_t i)
+{
+    hccm_context_t ctx;
+    bool match=(hccm_set_key(&ctx,hccm_test_key,128,hccm_test_vectors[i].tag_length)==0);
+    uint8_t cipher[sizeof(hccm_test_plain)]={0};
+    uint8_t tag[16]={0};
+    match=match && hccm_encrypt(&ctx,hccm_test_vectors[i].nonce,hccm_test_vectors[i].nonce_length,hccm_test_aad,sizeof(hccm_test_aad),hccm_test_plain,sizeof(hccm_test_plain),cipher,tag);
+    match=match && (memcmp(cipher,hccm_test_vectors[i].cipher,sizeof(hccm_test_plain))==0)
+          && (memcmp(tag,hccm_test_vectors[i].tag,hccm_test_vectors[i].tag_length)==0);
+    uint8_t plain[sizeof(hccm_test_plain)]={0};
+    match=match && hccm_decrypt(&ctx,hccm_test_vectors[i].nonce,hccm_test_vectors[i].nonce_length,hccm_test_aad,sizeof(hccm_test_aad),cipher,sizeof(cipher),hccm_test_vectors[i].tag,plain);
+    match=match && (memcmp(plain,hccm_test_plain,sizeof(hccm_test_plain))==0);
+    printf("hcrypto ccm kat nonce=%d tag=%d: %s\r\n",(int)hccm_test_vectors[i].nonce_length,(int)hccm_test_vectors[i].tag_length,match?"ok":"failed");
+    return match;
+}
+
 static bool hccm_test_kat(void)
 {
     bool ok=true;
     for(size_t i=0; i<(sizeof(hccm_test_vectors)/sizeof(hccm_test_vectors[0])); i++)
     {
-        hccm_context_t ctx;
-        bool match=(hccm_set_key(&ctx,hccm_test_key,128,hccm_test_vectors[i].tag_length)==0);
-        uint8_t cipher[sizeof(hccm_test_plain)]={0};
-        uint8_t tag[16]={0};
-        match=match && hccm_encrypt(&ctx,hccm_test_vectors[i].nonce,hccm_test_vectors[i].nonce_length,hccm_test_aad,sizeof(hccm_test_aad),hccm_test_plain,sizeof(hccm_test_plain),cipher,tag);
-        match=match && (memcmp(cipher,hccm_test_vectors[i].cipher,sizeof(hccm_test_plain))==0)
-              && (memcmp(tag,hccm_test_vectors[i].tag,hccm_test_vectors[i].tag_length)==0);
-        uint8_t plain[sizeof(hccm_test_plain)]={0};
-        match=match && hccm_decrypt(&ctx,hccm_test_vectors[i].nonce,hccm_test_vectors[i].nonce_length,hccm_test_aad,sizeof(hccm_test_aad),cipher,sizeof(cipher),hccm_test_vectors[i].tag,plain);
-        match=match && (memcmp(plain,hccm_test_plain,sizeof(hccm_test_plain))==0);
-        printf("hcrypto ccm kat nonce=%d tag=%d: %s\r\n",(int)hccm_test_vectors[i].nonce_length,(int)hccm_test_vectors[i].tag_length,match?"ok":"failed");
-        if(!match)
+        ok=hccm_test_kat_one(i) && ok;
+    }
+    return ok;
+}
+
+/*
+ * nonce长度为8..11时l为7..4，长度上限计算在32位平台上不能越过size_t位宽。
+ */
+static bool hccm_test_nonce_8_11_kat(void)
+{
+    bool ok=true;
+    for(size_t i=0; i<(sizeof(hccm_test_vectors)/sizeof(hccm_test_vectors[0])); i++)
+    {
+        if((hccm_test_vectors[i].nonce_length>=8) && (hccm_test_vectors[i].nonce_length<=11))
         {
-            ok=false;
+            ok=hccm_test_kat_one(i) && ok;
         }
     }
     return ok;
@@ -239,6 +257,7 @@ int hccm_test(int argc,const char *argv[])
     (void)argv;
     bool ok=true;
     ok=(ok && hccm_test_kat());
+    ok=(ok && hccm_test_nonce_8_11_kat());
     ok=(ok && hccm_test_aad_long_kat());
     ok=(ok && hccm_test_cavs_decrypt());
     ok=(ok && hccm_test_limits());

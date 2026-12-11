@@ -133,7 +133,7 @@ static bool hccm_core(const hccm_context_t *ctx,const uint8_t *nonce,size_t nonc
         }
     }
     size_t l=15-nonce_length;
-    if((l<8) && (length >= ((size_t)1<<(8*l))))
+    if((l<sizeof(size_t)) && (length >= ((size_t)1<<(8*l))))
     {
         return false;
     }
