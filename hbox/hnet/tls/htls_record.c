@@ -1965,6 +1965,22 @@ static void htls_dtls_flight_reset(htls_context_t *context)
     }
 }
 
+static void htls_dtls13_abandon_flight(htls_context_t *context)
+{
+    htls_dtls_state_t *state=context->dtls_state;
+    if(state==NULL)
+    {
+        return;
+    }
+    /* 不再等待KeyUpdate的ACK，允许后续重新发起。 */
+    state->flags.dtls13_key_update_pending=false;
+    state->flags.dtls13_key_update_reply_pending=false;
+    state->dtls13_key_update_epoch=0;
+    state->dtls13_key_update_sequence=0;
+    state->dtls13_key_update_sequence_count=0;
+    htls_dtls_flight_reset(context);
+}
+
 #define HTLS_DTLS_FLIGHT_RECORD_HEADER 6
 
 static void htls_dtls_flight_capture_record(htls_context_t *context,uint8_t type,uint16_t epoch,bool encrypted,const uint8_t *data,size_t length)
@@ -2159,7 +2175,7 @@ static htls_result_t htls_dtls_retransmit_flight(htls_context_t *context)
         if(context->htls_tls_state==HTLS_STATE_CONNECTED)
         {
             /* 后握手flight达到重传上限：放弃并释放，不影响已建立连接。 */
-            htls_dtls_flight_reset(context);
+            htls_dtls13_abandon_flight(context);
             return HTLS_OK;
         }
         htls_set_error(context,HTLS_ERROR_IO);
@@ -2208,7 +2224,7 @@ static void htls_dtls_retransmit_flight_now(htls_context_t *context)
         /* 已重传足够次数，避免双方互相触发无限重传。 */
         if(context->htls_tls_state==HTLS_STATE_CONNECTED)
         {
-            htls_dtls_flight_reset(context);
+            htls_dtls13_abandon_flight(context);
         }
         return;
     }
@@ -3559,20 +3575,25 @@ static void htls_dtls13_process_ack(htls_context_t *context,const uint8_t *body,
         }
         if(!blocked)
         {
-            state->flags.dtls13_key_update_pending=false;
-            state->flags.dtls13_key_update_ack_received=false;
             if(htls_tls13_update_traffic_secret(context,true))
             {
+                state->flags.dtls13_key_update_pending=false;
+                state->flags.dtls13_key_update_ack_received=false;
                 state->dtls13_write_epoch=(uint16_t)(state->dtls13_write_epoch+1);
                 /* RFC 9147：新epoch记录序号从0开始。 */
                 context->write_sequence=0;
+                state->dtls13_key_update_epoch=0;
+                state->dtls13_key_update_sequence=0;
+                state->dtls13_key_update_sequence_count=0;
+                if(state->flags.dtls13_key_update_reply_pending)
+                {
+                    send_key_update_reply=true;
+                }
             }
-            state->dtls13_key_update_epoch=0;
-            state->dtls13_key_update_sequence=0;
-            state->dtls13_key_update_sequence_count=0;
-            if(state->flags.dtls13_key_update_reply_pending)
+            else
             {
-                send_key_update_reply=true;
+                /* 密钥更新失败时保留pending，不得静默地按成功处理。 */
+                htls_set_error(context,HTLS_ERROR_INTERNAL);
             }
         }
     }
