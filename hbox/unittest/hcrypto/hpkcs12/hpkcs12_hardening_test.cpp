@@ -184,6 +184,34 @@ static const char pbes1_2des_p12_hex[]=
 ;
 static const size_t pbes1_2des_p12_hex_length=1592;
 
+/* OpenSSL生成的PBES1样本,密码为"测试"(BMPString可表示)。 */
+static const char bmp_password_p12_hex[]=
+    "308204510201033082041706092a864886f70d010701a082040804820404308204003082021f06092a864886f70d010706a0"
+    "8202103082020c0201003082020506092a864886f70d010701301c060a2a864886f70d010c0103300e040810b687dfa5c8f4"
+    "8202020800808201d877aee26419d9b095c1dda0510fe194ae4cc3adac95f60e37897a3ae888e53d399e7570d0276fa7a4b1"
+    "6d0b5d0399de153fb0e0c7f8e0c3d5ccdd89328d98330612e18cc3e27d4371b4518e23b04cd9620bab4044b1b70f55d5c87f"
+    "2e89418774e022efab9f2e81048e88aed4f81d0bd4c6e8dac2053256b90813588a8b7466f6abb005fedc87675f308307a4d3"
+    "0ffe215003d5b414be889db1bdd869e36f5973ca0658061c93377f48d7690e0d96ca3be51567715682cfe440d38f31408e12"
+    "e54e0506a87144e8ad1b0521873d1a814adcf2faa70d83f09d4723e367be28112254d86b1bc7961d6e7dd59db4ed7b3cb3d8"
+    "a93cd4f72f82119e51ab3ebf00ac82a6bafaaf2134ca132a6e638420ec1719a6cf9b6c126e5106042fef6dd9e8e9264d8442"
+    "9bc3126a7b543df5618a7bcef9cc4086851c4bb3d8ab597155498121ecd6600754de868a39c08d802654f947b9470d40796c"
+    "4a527b615ec040b4bded0e46acf096b225a9cd190256577566695f932c34271c68bae1b9a345ee5d78c5db98f624b22e1aee"
+    "a3575e7454b2360971c479957814bc4246a8815f924bc053b1d20fc35554eb0f6deab9b80c026b67d71da8149024466a3904"
+    "daecc085d2accb35c7896a6995fdc9174bfe82cbfd4feff021d991bd20f4bb308201d906092a864886f70d010701a08201ca"
+    "048201c6308201c2308201be060b2a864886f70d010c0a0102a082018630820182301c060a2a864886f70d010c0103300e04"
+    "083b3f29bf5ebd36b8020208000482016070866bedf02cbb2d98c9132e268945295863e867fd4f3aedabf645bc3d66034ca6"
+    "f2c28895f6f0bb9335e1d2948be812c180d704793621c259c9918d751d67da64c5f0418d62a1cd3a6ffe1f397051666b2a04"
+    "b00a0b1a2206cdac81f39a5c094f119042cba59010d09e83fad35a94e4699436c7a0606480ea46239f9a8f0abd099447a9f4"
+    "9cfe594f4cfbbe99af4257e2662ee2f20114513b7e1e5b1c4b0c830192dc0dbb8fe64a53fd7e14a90e110fad1ae0f3eaae2a"
+    "645715211a26668c6115b475a2aeb79caa04182d788be0319c34c5cdb54aaa7495e04e45384cb60b116bbc5ba34705cd4f28"
+    "014fbf46ce0985d9d6311372d7107f38c19293bbfd18242a319d15040a5c0dbf2353351a4551cab1363af32449a8a9afec83"
+    "7082c9d8aef1d12da95b14a0554943f28366a8215bf799be933325c3bbd4c4899e9f57a5b4ca986b88c1b01e997569695b75"
+    "de1cb246bd06879564921afa177f33eb7f14703125302306092a864886f70d010915311604144afe89f5f2b4c337f25e2798"
+    "4a4dc79b258faf6c30313021300906052b0e03021a050004141df4c59fb2f7db9d61f3d146bf152fe3734ca6210408a98ffa"
+    "2cfdab6b4502020800"
+;
+static const size_t bmp_password_p12_hex_length=1109;
+
 static bool hp_test_decode(const char *hex,size_t hex_length,std::vector<uint8_t> &out)
 {
     if(strlen(hex)!=(hex_length*2))
@@ -390,6 +418,26 @@ int hpkcs12_hardening_test(int argc,const char *argv[])
             hpkcs12_result_free(&result);
             ok=pbes1_ok && pbes1_wrong && ok;
         }
+    }
+    {
+        static const uint8_t bmp_password[]={0xE6,0xB5,0x8B,0xE8,0xAF,0x95};
+        static const uint8_t non_bmp_password[]={0xE6,0xB5,0x8B,0xE8,0xAF,0x95,0xF0,0x9F,0x98,0x80};
+        std::vector<uint8_t> pfx;
+        bool decode_ok=hp_test_decode(bmp_password_p12_hex,bmp_password_p12_hex_length,pfx);
+        hpkcs12_result_t result;
+        hpkcs12_parse_status_t status=HPKCS12_PARSE_STATUS_ERROR;
+        bool parsed=decode_ok && hpkcs12_parse_ex(pfx.data(),pfx.size(),bmp_password,sizeof(bmp_password),&result,&status);
+        bool bmp_ok=parsed && (status==HPKCS12_PARSE_STATUS_OK)
+                    && (result.key_der!=NULL) && (result.key_length>0)
+                    && (result.certificate_count==1) && (result.certificate_ders[0]!=NULL);
+        hpkcs12_result_free(&result);
+        status=HPKCS12_PARSE_STATUS_OK;
+        bool rejected=decode_ok && (!hpkcs12_parse_ex(pfx.data(),pfx.size(),non_bmp_password,sizeof(non_bmp_password),&result,&status))
+                      && (status==HPKCS12_PARSE_STATUS_ERROR);
+        printf("hcrypto pkcs12 hardening: BMP password=%d non-BMP reject=%d status=%d\r\n",
+               (int)bmp_ok,(int)rejected,(int)status);
+        hpkcs12_result_free(&result);
+        ok=bmp_ok && rejected && ok;
     }
     {
         std::vector<uint8_t> pfx=hp_test_pfx(1,false,false,false,0xFFFFFFFFu);

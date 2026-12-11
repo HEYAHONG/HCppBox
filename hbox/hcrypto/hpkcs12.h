@@ -70,6 +70,9 @@ bool hpkcs8_decrypt(const uint8_t *encrypted_der,size_t encrypted_length,const u
  * \param password_length size_t 密码长度
  * \param result hpkcs12_result_t* 输出
  * \return bool 是否成功
+ *
+ * 注意:PKCS#12 MAC与PBES1口令使用BMPString,无法表示非BMP字符(如UTF-8四字节字符),
+ * 包含此类字符的密码会被拒绝。
  */
 bool hpkcs12_parse(const uint8_t *pfx,size_t pfx_length,const uint8_t *password,size_t password_length,hpkcs12_result_t *result);
 
@@ -81,6 +84,9 @@ bool hpkcs12_parse(const uint8_t *pfx,size_t pfx_length,const uint8_t *password,
  *
  * \param status hpkcs12_parse_status_t* 状态输出(可为NULL)
  * \return bool 是否成功
+ *
+ * 注意:PKCS#12 MAC与PBES1口令使用BMPString,无法表示非BMP字符(如UTF-8四字节字符),
+ * 包含此类字符的密码会被拒绝。
  */
 bool hpkcs12_parse_ex(const uint8_t *pfx,size_t pfx_length,const uint8_t *password,size_t password_length,hpkcs12_result_t *result,hpkcs12_parse_status_t *status);
 
