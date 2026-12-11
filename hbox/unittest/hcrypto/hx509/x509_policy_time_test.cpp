@@ -302,6 +302,32 @@ static const uint8_t nc_dir[]={
     0x06, 0x03, 0x55, 0x04, 0x03, 0x0C, 0x07, 0x41, 0x6C, 0x6C, 0x6F, 0x77,
     0x65, 0x64,
 };
+static const uint8_t nc_dir_explicit_permit[]={
+    0x30, 0x1A, 0xA0, 0x18, 0x30, 0x16, 0xA4, 0x14, 0x30, 0x12, 0x31, 0x10,
+    0x30, 0x0E, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0C, 0x07, 0x41, 0x6C, 0x6C,
+    0x6F, 0x77, 0x65, 0x64,
+};
+static const uint8_t nc_dir_explicit_exclude[]={
+    0x30, 0x1A, 0xA1, 0x18, 0x30, 0x16, 0xA4, 0x14, 0x30, 0x12, 0x31, 0x10,
+    0x30, 0x0E, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0C, 0x07, 0x41, 0x6C, 0x6C,
+    0x6F, 0x77, 0x65, 0x64,
+};
+static const uint8_t nc_email_permit[]={
+    0x30, 0x11, 0xA0, 0x0F, 0x30, 0x0D, 0x81, 0x0B, 0x65, 0x78, 0x61, 0x6D,
+    0x70, 0x6C, 0x65, 0x2E, 0x63, 0x6F, 0x6D,
+};
+static const uint8_t nc_email_exclude[]={
+    0x30, 0x11, 0xA1, 0x0F, 0x30, 0x0D, 0x81, 0x0B, 0x65, 0x78, 0x61, 0x6D,
+    0x70, 0x6C, 0x65, 0x2E, 0x63, 0x6F, 0x6D,
+};
+static const uint8_t san_email[]={
+    0x30, 0x12, 0x81, 0x10, 0x75, 0x73, 0x65, 0x72, 0x40, 0x65, 0x78, 0x61,
+    0x6D, 0x70, 0x6C, 0x65, 0x2E, 0x63, 0x6F, 0x6D,
+};
+static const uint8_t san_dns[]={
+    0x30, 0x11, 0x82, 0x0F, 0x77, 0x77, 0x77, 0x2E, 0x65, 0x78, 0x61, 0x6D,
+    0x70, 0x6C, 0x65, 0x2E, 0x63, 0x6F, 0x6D,
+};
 static const uint8_t subject_dir_ok[]={
     0x30, 0x12, 0x31, 0x10, 0x30, 0x0E, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0C,
     0x07, 0x41, 0x6C, 0x6C, 0x6F, 0x77, 0x65, 0x64,
@@ -310,6 +336,111 @@ static const uint8_t subject_dir_bad[]={
     0x30, 0x10, 0x31, 0x0E, 0x30, 0x0C, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0C,
     0x05, 0x4F, 0x74, 0x68, 0x65, 0x72,
 };
+static const uint8_t subject_cn_intermediate[]={
+    0x30, 0x22, 0x31, 0x20, 0x30, 0x1E, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0C,
+    0x17, 0x45, 0x78, 0x61, 0x6D, 0x70, 0x6C, 0x65, 0x20, 0x49, 0x6E, 0x74,
+    0x65, 0x72, 0x6D, 0x65, 0x64, 0x69, 0x61, 0x74, 0x65, 0x20, 0x43, 0x41,
+};
+static const uint8_t subject_email_bypass[]={
+    0x30, 0x21, 0x31, 0x1F, 0x30, 0x1D, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86,
+    0xF7, 0x0D, 0x01, 0x09, 0x01, 0x16, 0x10, 0x75, 0x73, 0x65, 0x72, 0x40,
+    0x65, 0x78, 0x61, 0x6D, 0x70, 0x6C, 0x65, 0x2E, 0x63, 0x6F, 0x6D,
+};
+
+/* 真实证书: directoryName约束使用EXPLICIT [4] Name结构。 */
+static const char x509_dir_nc_ca[]=
+    "30820215308201baa00302010202147f9135fea5778f0722cf0ca34ca274a8e10c99df300a06082a8648ce3d04030230"
+    "3b310b30090603550406130255533110300e060355040a0c074578616d706c65311a301806035504030c114469722043"
+    "6f6e73747261696e74204341301e170d3236313231313035313833395a170d3336313230383035313833395a303b310b"
+    "30090603550406130255533110300e060355040a0c074578616d706c65311a301806035504030c1144697220436f6e73"
+    "747261696e742043413059301306072a8648ce3d020106082a8648ce3d03010703420004be462417e63982ad881a36d0"
+    "a81fbbd72a5bcf03e735cb78929cb0744d36efd417d91cc72add9c2bd3988b58c7e0a758e421921e0ed179155a51eb1b"
+    "3487558aa3819b308198300f0603551d130101ff040530030101ff300e0603551d0f0101ff040403020106301d060355"
+    "1d0e04160414e297d69280b2e433287db97f5cd16b3b6d48fa5430560603551d1e0101ff044c304aa0253023a421301f"
+    "310b30090603550406130255533110300e060355040a0c074578616d706c65a121301fa41d301b310b30090603550406"
+    "13025553310c300a060355040a0c03426164300a06082a8648ce3d040302034900304602210098b4cb2a38878c66ea0e"
+    "9e4f79e326c4ec00c81c75f0224799246b18a7414fc6022100f020c113e610fb13b49ccfc3db9cf87fde21e1b815f61f"
+    "71144348b35a025e62"
+;
+static const size_t x509_dir_nc_ca_length=537;
+static const char x509_dir_nc_leaf_ok[]=
+    "308201b030820156a003020102021419415478339947e4ff24df9a8c54b89b17a7ef2d300a06082a8648ce3d04030230"
+    "3b310b30090603550406130255533110300e060355040a0c074578616d706c65311a301806035504030c114469722043"
+    "6f6e73747261696e74204341301e170d3236313231313035313834345a170d3336313230383035313834345a3031310b"
+    "30090603550406130255533110300e060355040a0c074578616d706c653110300e06035504030c074c656166204f4b30"
+    "59301306072a8648ce3d020106082a8648ce3d0301070342000417c641087a02a8db26249c88a8f3ab45d22ded04e22c"
+    "0f9a76ddd208b3fe2f8764471d0815fd29bf049ae7ea6a06d83f03c9c426aed63efd798c454a998ded0aa3423040301d"
+    "0603551d0e04160414fdd694095eaed79acf17f66eb7361ea375422977301f0603551d23041830168014e297d69280b2"
+    "e433287db97f5cd16b3b6d48fa54300a06082a8648ce3d0403020348003045022100fe44f57d8ccacdd5a46854ff2aee"
+    "8a9ef0082f272990287bf7e75c00adbfc372022061d6b7dbc86a35cc79e2d235c502e9ac46157524698d5df66e35e910"
+    "7338f84c"
+;
+static const size_t x509_dir_nc_leaf_ok_length=436;
+static const char x509_dir_nc_leaf_excluded[]=
+    "308201ad30820153a003020102021419415478339947e4ff24df9a8c54b89b17a7ef2e300a06082a8648ce3d04030230"
+    "3b310b30090603550406130255533110300e060355040a0c074578616d706c65311a301806035504030c114469722043"
+    "6f6e73747261696e74204341301e170d3236313231313035313834345a170d3336313230383035313834345a302e310b"
+    "3009060355040613025553310c300a060355040a0c034261643111300f06035504030c084c6561662042616430593013"
+    "06072a8648ce3d020106082a8648ce3d0301070342000417c641087a02a8db26249c88a8f3ab45d22ded04e22c0f9a76"
+    "ddd208b3fe2f8764471d0815fd29bf049ae7ea6a06d83f03c9c426aed63efd798c454a998ded0aa3423040301d060355"
+    "1d0e04160414fdd694095eaed79acf17f66eb7361ea375422977301f0603551d23041830168014e297d69280b2e43328"
+    "7db97f5cd16b3b6d48fa54300a06082a8648ce3d0403020348003045022029999a34527a4cd0ae6b1b5085ca7922ad98"
+    "71617988fc36a455381a39dc8756022100acc865d2e93bab9e30ca30a4dcafb5e9c89c9ed74440af90e4899b6bdf3f71"
+    "69"
+;
+static const size_t x509_dir_nc_leaf_excluded_length=433;
+static const char x509_dir_nc_leaf_other[]=
+    "308201b030820157a003020102021419415478339947e4ff24df9a8c54b89b17a7ef2f300a06082a8648ce3d04030230"
+    "3b310b30090603550406130255533110300e060355040a0c074578616d706c65311a301806035504030c114469722043"
+    "6f6e73747261696e74204341301e170d3236313231313035313834345a170d3336313230383035313834345a3032310b"
+    "3009060355040613025553310e300c060355040a0c054f746865723113301106035504030c0a4c656166204f74686572"
+    "3059301306072a8648ce3d020106082a8648ce3d0301070342000417c641087a02a8db26249c88a8f3ab45d22ded04e2"
+    "2c0f9a76ddd208b3fe2f8764471d0815fd29bf049ae7ea6a06d83f03c9c426aed63efd798c454a998ded0aa342304030"
+    "1d0603551d0e04160414fdd694095eaed79acf17f66eb7361ea375422977301f0603551d23041830168014e297d69280"
+    "b2e433287db97f5cd16b3b6d48fa54300a06082a8648ce3d0403020347003044022062479d4944761c51e5c5acfe71da"
+    "5c722e934277edd16a5b1f9c94e69c9dd34c02203139186c50b421e8f0dd4d65de9a542cf3d188085481a1afac24f73c"
+    "48ab660e"
+;
+static const size_t x509_dir_nc_leaf_other_length=436;
+
+/* 真实证书: 父CA限制DNS, 子证书无SAN且CN非主机名。 */
+static const char x509_dns_nc_ca[]=
+    "308201db30820180a00302010202144eb3c145a06b89fce20917eb82d5fd949268e41c300a06082a8648ce3d04030230"
+    "3b310b30090603550406130255533110300e060355040a0c074578616d706c65311a301806035504030c11444e532043"
+    "6f6e73747261696e74204341301e170d3236313231313035313834375a170d3336313230383035313834375a303b310b"
+    "30090603550406130255533110300e060355040a0c074578616d706c65311a301806035504030c11444e5320436f6e73"
+    "747261696e742043413059301306072a8648ce3d020106082a8648ce3d0301070342000416884b861b086e3ebad56298"
+    "a634b365bcb45aa9a1d18053372d22e44d240fb1935e4e884de1f00e336d24b0616a03a0d61e346905175eedd4684a26"
+    "c6bc4696a3623060300f0603551d130101ff040530030101ff300e0603551d0f0101ff040403020106301d0603551d0e"
+    "041604145fd54e962819b884a5f9b959e78ab59f3db0f654301e0603551d1e0101ff04143012a010300e820c2e657861"
+    "6d706c652e636f6d300a06082a8648ce3d0403020349003046022100b0277d1f3aa8e8dc0504b454c1a90c87cb7c88fa"
+    "8693f8048bdbde4ef40d82d7022100dca88b983d8669c87b103192b51410242efd86fa5302505c7710fe8fed0a4c0e"
+;
+static const size_t x509_dns_nc_ca_length=479;
+static const char x509_dns_nc_inter[]=
+    "308201a130820147a00302010202141ff4a174f62455854e128d60e47ffa5cd8412a77300a06082a8648ce3d04030230"
+    "3b310b30090603550406130255533110300e060355040a0c074578616d706c65311a301806035504030c11444e532043"
+    "6f6e73747261696e74204341301e170d3236313231313035313834375a170d3336313230383035313834375a30223120"
+    "301e06035504030c174578616d706c6520496e7465726d6564696174652043413059301306072a8648ce3d020106082a"
+    "8648ce3d0301070342000417c641087a02a8db26249c88a8f3ab45d22ded04e22c0f9a76ddd208b3fe2f8764471d0815"
+    "fd29bf049ae7ea6a06d83f03c9c426aed63efd798c454a998ded0aa3423040301d0603551d0e04160414fdd694095eae"
+    "d79acf17f66eb7361ea375422977301f0603551d230418301680145fd54e962819b884a5f9b959e78ab59f3db0f65430"
+    "0a06082a8648ce3d040302034800304502210081191adc1229c15650ca84d4b72d29e2b28069c25999da3862b5177425"
+    "603fbe0220725ac20fdd8a3986388ed10c8da8cd1176f471b34589974da4c86d8179492cf0"
+;
+static const size_t x509_dns_nc_inter_length=421;
+static const char x509_dns_nc_leaf_bad[]=
+    "308201963082013ca00302010202141ff4a174f62455854e128d60e47ffa5cd8412a78300a06082a8648ce3d04030230"
+    "3b310b30090603550406130255533110300e060355040a0c074578616d706c65311a301806035504030c11444e532043"
+    "6f6e73747261696e74204341301e170d3236313231313035313834375a170d3336313230383035313834375a30173115"
+    "301306035504030c0c7777772e6576696c2e636f6d3059301306072a8648ce3d020106082a8648ce3d03010703420004"
+    "17c641087a02a8db26249c88a8f3ab45d22ded04e22c0f9a76ddd208b3fe2f8764471d0815fd29bf049ae7ea6a06d83f"
+    "03c9c426aed63efd798c454a998ded0aa3423040301d0603551d0e04160414fdd694095eaed79acf17f66eb7361ea375"
+    "422977301f0603551d230418301680145fd54e962819b884a5f9b959e78ab59f3db0f654300a06082a8648ce3d040302"
+    "0348003045022034a242d805f037810d31464438764f87ceb9820d014baa69412de685d60aa817022100fb1d4ede3fc7"
+    "21f3f0ce902ca834a8a0ec30ae10f8a46389303255950b2ec48f"
+;
+static const size_t x509_dns_nc_leaf_bad_length=410;
 
 typedef struct
 {
@@ -334,6 +465,16 @@ static bool x509_test_decode(const x509_test_blob_t *blob,std::vector<uint8_t> &
         out[i]=(uint8_t)byte;
     }
     return true;
+}
+
+static bool x509_test_name_constraints_cert(const char *name,const x509_test_blob_t *leaf_blob,const x509_test_blob_t *issuer_blob,bool expected)
+{
+    std::vector<uint8_t> leaf;
+    std::vector<uint8_t> issuer;
+    bool decoded=x509_test_decode(leaf_blob,leaf) && x509_test_decode(issuer_blob,issuer);
+    bool result=decoded && hx509_certificate_name_constraints_check(leaf.data(),leaf.size(),issuer.data(),issuer.size());
+    printf("hcrypto x509 nc cert: %s=%d\r\n",name,(int)result);
+    return decoded && (result==expected);
 }
 
 static hx509_path_validation_result_t x509_test_validate_path(const x509_test_blob_t *leaf_blob,const x509_test_blob_t *anchor_blob,int64_t validation_time,const x509_test_blob_t *crl_blob)
@@ -427,6 +568,42 @@ static bool x509_test_name_constraints_unit(void)
         printf("hcrypto x509 nc unit: subject dir ok=%d bad=%d\r\n",(int)subject_ok,(int)subject_bad);
         ok=subject_ok && (!subject_bad) && ok;
     }
+    {
+        size_t permit_len=sizeof(nc_dir_explicit_permit);
+        size_t exclude_len=sizeof(nc_dir_explicit_exclude);
+        size_t ok_len=sizeof(subject_dir_ok);
+        size_t bad_len=sizeof(subject_dir_bad);
+        bool permit_ok=hasn1_x509_name_constraints_check_ex(nc_dir_explicit_permit,permit_len,NULL,0,subject_dir_ok,ok_len);
+        bool permit_bad=hasn1_x509_name_constraints_check_ex(nc_dir_explicit_permit,permit_len,NULL,0,subject_dir_bad,bad_len);
+        bool exclude_ok=hasn1_x509_name_constraints_check_ex(nc_dir_explicit_exclude,exclude_len,NULL,0,subject_dir_ok,ok_len);
+        bool exclude_bad=hasn1_x509_name_constraints_check_ex(nc_dir_explicit_exclude,exclude_len,NULL,0,subject_dir_bad,bad_len);
+        printf("hcrypto x509 nc unit: explicit dir permit=%d/%d exclude=%d/%d\r\n",
+               (int)permit_ok,(int)permit_bad,(int)exclude_ok,(int)exclude_bad);
+        ok=permit_ok && (!permit_bad) && (!exclude_ok) && exclude_bad && ok;
+    }
+    {
+        size_t nc_len=sizeof(nc_dns);
+        size_t intermediate_len=sizeof(subject_cn_intermediate);
+        size_t ok_len=sizeof(subject_cn_ok);
+        size_t bad_len=sizeof(subject_cn_bad);
+        bool non_host=hasn1_x509_name_constraints_check_ex(nc_dns,nc_len,NULL,0,subject_cn_intermediate,intermediate_len);
+        bool host_ok=hasn1_x509_name_constraints_check_ex(nc_dns,nc_len,NULL,0,subject_cn_ok,ok_len);
+        bool host_bad=hasn1_x509_name_constraints_check_ex(nc_dns,nc_len,NULL,0,subject_cn_bad,bad_len);
+        printf("hcrypto x509 nc unit: subject cn non-host=%d ok=%d bad=%d\r\n",(int)non_host,(int)host_ok,(int)host_bad);
+        ok=non_host && host_ok && (!host_bad) && ok;
+    }
+    {
+        size_t permit_len=sizeof(nc_email_permit);
+        size_t exclude_len=sizeof(nc_email_exclude);
+        size_t san_len=sizeof(san_email);
+        size_t dns_len=sizeof(san_dns);
+        size_t subject_len=sizeof(subject_email_bypass);
+        bool permit=hasn1_x509_name_constraints_check_ex(nc_email_permit,permit_len,san_email,san_len,NULL,0);
+        bool exclude=hasn1_x509_name_constraints_check_ex(nc_email_exclude,exclude_len,san_email,san_len,NULL,0);
+        bool subject=hasn1_x509_name_constraints_check_ex(nc_email_exclude,exclude_len,san_dns,dns_len,subject_email_bypass,subject_len);
+        printf("hcrypto x509 nc unit: email permit=%d exclude=%d subject=%d\r\n",(int)permit,(int)exclude,(int)subject);
+        ok=permit && (!exclude) && (!subject) && ok;
+    }
     return ok;
 }
 
@@ -487,6 +664,26 @@ int x509_policy_time_test(int argc,const char *argv[])
         bool path= x509_test_validate_path(&othername_leaf,&othername_inter,(int64_t)1623024000,NULL)==HX509_PATH_VALIDATION_OK;
         printf("hcrypto x509 nc: othername unit=%d path=%d\r\n",(int)unit,(int)path);
         ok=unit && path && ok;
+    }
+    {
+        static const x509_test_blob_t dir_ca={x509_dir_nc_ca,x509_dir_nc_ca_length};
+        static const x509_test_blob_t dir_leaf_ok={x509_dir_nc_leaf_ok,x509_dir_nc_leaf_ok_length};
+        static const x509_test_blob_t dir_leaf_excluded={x509_dir_nc_leaf_excluded,x509_dir_nc_leaf_excluded_length};
+        static const x509_test_blob_t dir_leaf_other={x509_dir_nc_leaf_other,x509_dir_nc_leaf_other_length};
+        bool valid=x509_test_name_constraints_cert("dir-permit", &dir_leaf_ok,&dir_ca,true)
+                   && x509_test_name_constraints_cert("dir-excluded",&dir_leaf_excluded,&dir_ca,false)
+                   && x509_test_name_constraints_cert("dir-other",&dir_leaf_other,&dir_ca,false);
+        printf("hcrypto x509 nc: path dir=%d\r\n",(int)valid);
+        ok=valid && ok;
+    }
+    {
+        static const x509_test_blob_t dns_ca={x509_dns_nc_ca,x509_dns_nc_ca_length};
+        static const x509_test_blob_t dns_inter={x509_dns_nc_inter,x509_dns_nc_inter_length};
+        static const x509_test_blob_t dns_leaf_bad={x509_dns_nc_leaf_bad,x509_dns_nc_leaf_bad_length};
+        bool valid=x509_test_name_constraints_cert("dns-cn-non-host",&dns_inter,&dns_ca,true)
+                   && x509_test_name_constraints_cert("dns-cn-out",&dns_leaf_bad,&dns_ca,false);
+        printf("hcrypto x509 nc: path dns cn=%d\r\n",(int)valid);
+        ok=valid && ok;
     }
     ok=x509_test_name_constraints_unit() && ok;
     return ok?0:1;

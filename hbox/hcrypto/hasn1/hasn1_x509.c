@@ -268,7 +268,26 @@ static bool hasn1_x509_email_match(const uint8_t *base,size_t base_length,const 
             return hasn1_x509_string_equals(base,base_length,name,name_length);
         }
     }
-    return hasn1_x509_dns_match(base,base_length,name,name_length);
+    const uint8_t *host=name;
+    size_t host_length=name_length;
+    for(size_t i=0; i<name_length; i++)
+    {
+        if(name[i]=='@')
+        {
+            host=&name[i+1];
+            host_length=name_length-i-1;
+            break;
+        }
+    }
+    if(base_length==0)
+    {
+        return false;
+    }
+    if(base[0]=='.')
+    {
+        return hasn1_x509_string_ends_with(host,host_length,base,base_length);
+    }
+    return hasn1_x509_string_equals(base,base_length,host,host_length);
 }
 
 static bool hasn1_x509_uri_match(const uint8_t *base,size_t base_length,const uint8_t *name,size_t name_length)
@@ -320,8 +339,21 @@ static bool hasn1_x509_ip_match(const uint8_t *base,size_t base_length,const uin
     return true;
 }
 
+static void hasn1_x509_name_unwrap(const uint8_t **data,size_t *length)
+{
+    hasn1_x509_cursor_t cursor={*data,*length};
+    hasn1_x509_tlv_t tlv;
+    if(hasn1_x509_cursor_next(&cursor,&tlv) && hasn1_x509_is_sequence(&tlv) && (tlv.raw_length==*length))
+    {
+        *data=tlv.value;
+        *length=tlv.value_length;
+    }
+}
+
 static bool hasn1_x509_dn_match(const uint8_t *base,size_t base_length,const uint8_t *name,size_t name_length)
 {
+    hasn1_x509_name_unwrap(&base,&base_length);
+    hasn1_x509_name_unwrap(&name,&name_length);
     hasn1_x509_cursor_t base_cursor={base,base_length};
     hasn1_x509_cursor_t name_cursor={name,name_length};
     size_t base_count=0;
@@ -380,6 +412,43 @@ static bool hasn1_x509_ipv4_parse(const uint8_t *data,size_t length,uint8_t addr
     return part==4;
 }
 
+static bool hasn1_x509_dns_name_is_valid(const uint8_t *data,size_t length)
+{
+    if((length==0) || (length>253))
+    {
+        return false;
+    }
+    size_t label_length=0;
+    for(size_t i=0; i<length; i++)
+    {
+        uint8_t c=data[i];
+        if(c=='.')
+        {
+            if((label_length==0) || (data[i-1]=='-'))
+            {
+                return false;
+            }
+            label_length=0;
+            continue;
+        }
+        bool alnum=((c>='0') && (c<='9')) || ((c>='A') && (c<='Z')) || ((c>='a') && (c<='z'));
+        if(!alnum && (c!='-'))
+        {
+            return false;
+        }
+        if((label_length==0) && (c=='-'))
+        {
+            return false;
+        }
+        label_length++;
+        if(label_length>63)
+        {
+            return false;
+        }
+    }
+    return (label_length>0) && (data[length-1]!='-');
+}
+
 static bool hasn1_x509_name_constraints_check_name(const hasn1_x509_tlv_t *permitted,const hasn1_x509_tlv_t *excluded,const uint8_t *name,size_t name_length,uint8_t type);
 
 static bool hasn1_x509_subject_dn_check(const hasn1_x509_tlv_t *permitted,const hasn1_x509_tlv_t *excluded,const uint8_t *subject_dn,size_t subject_dn_length)
@@ -410,7 +479,6 @@ static bool hasn1_x509_subject_dn_check(const hasn1_x509_tlv_t *permitted,const 
                 return false;
             }
             static const uint8_t oid_cn[]={0x55,0x04,0x03};
-            static const uint8_t oid_email[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x09,0x01};
             if((oid.value_length==sizeof(oid_cn)) && (memcmp(oid.value,oid_cn,sizeof(oid_cn))==0))
             {
                 uint8_t address[4];
@@ -421,12 +489,46 @@ static bool hasn1_x509_subject_dn_check(const hasn1_x509_tlv_t *permitted,const 
                         return false;
                     }
                 }
-                else if(!hasn1_x509_name_constraints_check_name(permitted,excluded,value.value,value.value_length,2))
+                else if(hasn1_x509_dns_name_is_valid(value.value,value.value_length)
+                        && !hasn1_x509_name_constraints_check_name(permitted,excluded,value.value,value.value_length,2))
                 {
                     return false;
                 }
             }
-            else if((oid.value_length==sizeof(oid_email)) && (memcmp(oid.value,oid_email,sizeof(oid_email))==0))
+        }
+    }
+    return true;
+}
+
+static bool hasn1_x509_subject_email_check(const hasn1_x509_tlv_t *permitted,const hasn1_x509_tlv_t *excluded,const uint8_t *subject_dn,size_t subject_dn_length)
+{
+    hasn1_x509_cursor_t cursor={subject_dn,subject_dn_length};
+    hasn1_x509_tlv_t name;
+    if(!hasn1_x509_cursor_next(&cursor,&name) || !hasn1_x509_is_sequence(&name))
+    {
+        return false;
+    }
+    hasn1_x509_cursor_t rdns={name.value,name.value_length};
+    hasn1_x509_tlv_t rdn;
+    while(hasn1_x509_cursor_next(&rdns,&rdn))
+    {
+        hasn1_x509_cursor_t attributes={rdn.value,rdn.value_length};
+        hasn1_x509_tlv_t attribute;
+        while(hasn1_x509_cursor_next(&attributes,&attribute))
+        {
+            hasn1_x509_cursor_t fields={attribute.value,attribute.value_length};
+            hasn1_x509_tlv_t oid;
+            hasn1_x509_tlv_t value;
+            if(!hasn1_x509_cursor_next(&fields,&oid) || !hasn1_x509_is_oid(&oid))
+            {
+                return false;
+            }
+            if(!hasn1_x509_cursor_next(&fields,&value))
+            {
+                return false;
+            }
+            static const uint8_t oid_email[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x09,0x01};
+            if((oid.value_length==sizeof(oid_email)) && (memcmp(oid.value,oid_email,sizeof(oid_email))==0))
             {
                 if(!hasn1_x509_name_constraints_check_name(permitted,excluded,value.value,value.value_length,1))
                 {
@@ -582,6 +684,10 @@ bool hasn1_x509_name_constraints_check_ex(const uint8_t *name_constraints,size_t
         }
         has_subject=true;
         if(!hasn1_x509_name_constraints_check_name(permitted,excluded,subject_name.value,subject_name.value_length,4))
+        {
+            return false;
+        }
+        if(!hasn1_x509_subject_email_check(permitted,excluded,subject_dn,subject_dn_length))
         {
             return false;
         }

@@ -54,8 +54,8 @@ bool hasn1_x509_name_constraints_check(const uint8_t *name_constraints,size_t na
 
 /** \brief 检查名称约束(同时使用Subject DN)
  *
- * 无SubjectAltName时使用Subject DN中的CN/emailAddress检查DNS/IP/email约束,
- * 并始终使用Subject DN检查directoryName约束。
+ * 始终使用Subject DN中的emailAddress检查email约束,并始终使用Subject DN检查directoryName约束。
+ * 无SubjectAltName时,仅当Subject DN中的CN为合法DNS主机名或IPv4地址时才检查对应的DNS/IP约束。
  *
  * \param name_constraints const uint8_t* NameConstraints扩展值DER
  * \param name_constraints_length size_t 长度
