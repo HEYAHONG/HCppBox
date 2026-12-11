@@ -38,6 +38,28 @@ find_package(OpenSSL QUIET)
 find_package(Threads QUIET)
 find_package(PkgConfig QUIET)
 
+# OpenSSL 3.0.x没有OPENSSL_NO_QUIC宏但没有QUIC API，按实际能力探测。
+include(CheckCSourceCompiles)
+if(OPENSSL_FOUND)
+    set(CMAKE_REQUIRED_INCLUDES ${OPENSSL_INCLUDE_DIR})
+    set(CMAKE_REQUIRED_LIBRARIES OpenSSL::SSL OpenSSL::Crypto)
+    check_c_source_compiles("
+        #include <openssl/ssl.h>
+        #include <openssl/quic.h>
+        int main(void) {
+            const SSL_METHOD *method = OSSL_QUIC_client_method();
+            return method == 0;
+        }
+    " HBOX_HTLS_OPENSSL_HAS_QUIC)
+    unset(CMAKE_REQUIRED_INCLUDES)
+    unset(CMAKE_REQUIRED_LIBRARIES)
+endif()
+if(HBOX_HTLS_OPENSSL_HAS_QUIC)
+    message(STATUS "htls_test: OpenSSL QUIC interop enabled")
+else()
+    message(STATUS "htls_test: OpenSSL has no QUIC API; QUIC interop tests will skip")
+endif()
+
 # 第三方互操作后端可由构建选项强制关闭，用于验证“缺库仅跳过”路径。
 if(NOT DEFINED HBOX_HTLS_DISABLE_NGTCP2)
     set(HBOX_HTLS_DISABLE_NGTCP2 OFF)
@@ -166,6 +188,11 @@ if(OPENSSL_FOUND AND Threads_FOUND)
             HTLS_ENABLE_INTERNAL_TEST_API=1
             HTLS_TEST_GROUP="${HBOX_HTLS_TEST_GROUP}"
         )
+        if(HBOX_HTLS_OPENSSL_HAS_QUIC)
+            target_compile_definitions(${HBOX_HTLS_TEST_TARGET} PRIVATE HTLS_HAVE_OPENSSL_QUIC=1)
+        else()
+            target_compile_definitions(${HBOX_HTLS_TEST_TARGET} PRIVATE HTLS_HAVE_OPENSSL_QUIC=0)
+        endif()
         target_link_libraries(${HBOX_HTLS_TEST_TARGET} OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
         if(WIN32)
             target_link_libraries(${HBOX_HTLS_TEST_TARGET} ws2_32)
@@ -190,6 +217,7 @@ if(OPENSSL_FOUND AND Threads_FOUND)
         set_tests_properties(${HBOX_HTLS_TEST_TARGET} PROPERTIES
             PROCESSORS ${HBOX_UNITTEST_PROCESSORS}
             TIMEOUT 3600
+            SKIP_RETURN_CODE 77
             ENVIRONMENT "HTLS_TEST_THREADS=${HBOX_HTLS_TEST_GROUP_THREADS}"
         )
         # 互操作组默认独占运行（避免与纯内存组争抢 CPU/对端线程）；纯内存组仍并行。
