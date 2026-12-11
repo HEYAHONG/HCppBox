@@ -57,7 +57,17 @@ typedef socklen_t htls_test_socklen_t;
 #include <openssl/err.h>
 #include <openssl/pem.h>
 #include <openssl/bio.h>
+#if !defined(_WIN32) && !defined(HTLS_HAVE_OPENSSL_QUIC)
 #if !defined(OPENSSL_NO_QUIC) && (OPENSSL_VERSION_NUMBER >= 0x30200000L)
+#define HTLS_HAVE_OPENSSL_QUIC 1
+#else
+#define HTLS_HAVE_OPENSSL_QUIC 0
+#endif
+#endif
+#if !defined(HTLS_HAVE_OPENSSL_QUIC)
+#define HTLS_HAVE_OPENSSL_QUIC 0
+#endif
+#if !defined(_WIN32) && HTLS_HAVE_OPENSSL_QUIC
 #include <openssl/quic.h>
 #endif
 
@@ -1343,6 +1353,24 @@ static void htls_test_note_failure(const char *format,...)
     va_list args;
     va_start(args,format);
     (void)vsnprintf(htls_test_failure_detail,sizeof(htls_test_failure_detail),format,args);
+    va_end(args);
+}
+
+/*
+ * 当前用例的跳过原因：能力缺失时由用例记录，runner据此把用例计入skipped。
+ */
+static thread_local char htls_test_skip_reason[256]= {0};
+
+static void htls_test_clear_skip(void)
+{
+    htls_test_skip_reason[0]='\0';
+}
+
+static void htls_test_note_skip(const char *format,...)
+{
+    va_list args;
+    va_start(args,format);
+    (void)vsnprintf(htls_test_skip_reason,sizeof(htls_test_skip_reason),format,args);
     va_end(args);
 }
 
@@ -9386,7 +9414,8 @@ static bool htls_test_tls12_dsa_client_auth(const htls_test_certificate_t *certi
     htls_test_dsa_material_t dsa;
     if(!htls_test_make_dsa_material(dsa))
     {
-        return false;
+        htls_test_note_skip("OpenSSL lacks DSA key generation");
+        return true;
     }
     if(bad_key && !dsa.x.empty())
     {
@@ -9467,7 +9496,8 @@ static bool htls_test_tls12_sm2_client_auth(const htls_test_certificate_t *certi
     htls_test_sm2_material_t sm2;
     if(!htls_test_make_sm2_material(sm2))
     {
-        return false;
+        htls_test_note_skip("OpenSSL lacks SM2 key generation");
+        return true;
     }
     if(bad_key && !sm2.private_key.empty())
     {
@@ -20161,7 +20191,7 @@ static bool htls_test_quic_idle_timeout_matrix(const htls_test_certificate_t *ce
     return true;
 }
 
-#if !defined(_WIN32) && !defined(OPENSSL_NO_QUIC)
+#if !defined(_WIN32) && HTLS_HAVE_OPENSSL_QUIC
 static bool htls_test_quic_openssl_client_interop(const htls_test_certificate_t *certificate)
 {
     static const char *alpn_protocols[]={"hq-interop"};
@@ -20526,7 +20556,7 @@ static bool htls_test_quic_ngtcp2_client_interop(const htls_test_certificate_t *
 {
 #if !defined(HTLS_HAVE_NGTCP2)
     (void)certificate;
-    fprintf(stderr,"skip: libngtcp2 not found (HTLS_HAVE_NGTCP2 disabled)\n");
+    htls_test_note_skip("libngtcp2 not found (HTLS_HAVE_NGTCP2 disabled)");
     return true;
 #else
     static const char *alpn_protocols[]={"hq-interop"};
@@ -20534,7 +20564,7 @@ static bool htls_test_quic_ngtcp2_client_interop(const htls_test_certificate_t *
     htls_test_socket_t sockets[2];
     if(!htls_test_udp_socket_pair(sockets))
     {
-        fprintf(stderr,"skip: libngtcp2 interop requires UDP socketpair\n");
+        htls_test_note_skip("libngtcp2 interop requires UDP socketpair");
         return true;
     }
     htls_test_set_nonblocking(sockets[0]);
@@ -20559,7 +20589,7 @@ static bool htls_test_quic_ngtcp2_client_interop(const htls_test_certificate_t *
     bool ok=htls_test_ngtcp2::client_init(&client,sockets[0],"hq-interop");
     if(!ok)
     {
-        fprintf(stderr,"skip: libngtcp2 runtime init failed: %s\n",client.error.c_str());
+        htls_test_note_skip("libngtcp2 runtime init failed: %s",client.error.c_str());
         htls_test_ngtcp2::close_endpoint(&client);
         htls_test_socket_close(sockets[0]);
         htls_test_socket_close(sockets[1]);
@@ -20819,7 +20849,7 @@ static bool htls_test_quic_ngtcp2_server_interop(const htls_test_certificate_t *
 {
 #if !defined(HTLS_HAVE_NGTCP2)
     (void)certificate;
-    fprintf(stderr,"skip: libngtcp2 not found (HTLS_HAVE_NGTCP2 disabled)\n");
+    htls_test_note_skip("libngtcp2 not found (HTLS_HAVE_NGTCP2 disabled)");
     return true;
 #else
     static const char *alpn_protocols[]={"hq-interop"};
@@ -20828,7 +20858,7 @@ static bool htls_test_quic_ngtcp2_server_interop(const htls_test_certificate_t *
     htls_test_socket_t sockets[2];
     if(!htls_test_udp_socket_pair(sockets))
     {
-        fprintf(stderr,"skip: libngtcp2 interop requires UDP socketpair\n");
+        htls_test_note_skip("libngtcp2 interop requires UDP socketpair");
         return true;
     }
     htls_test_set_nonblocking(sockets[0]);
@@ -20848,7 +20878,7 @@ static bool htls_test_quic_ngtcp2_server_interop(const htls_test_certificate_t *
     bool ok=htls_test_ngtcp2::server_init(&server,sockets[1],"hq-interop",certificate->x509,certificate->private_key);
     if(!ok)
     {
-        fprintf(stderr,"skip: libngtcp2 runtime init failed: %s\n",server.error.c_str());
+        htls_test_note_skip("libngtcp2 runtime init failed: %s",server.error.c_str());
         htls_test_ngtcp2::close_endpoint(&server);
         htls_test_socket_close(sockets[0]);
         htls_test_socket_close(sockets[1]);
@@ -21056,13 +21086,13 @@ static bool htls_test_dtls13_wolfssl_client_interop(const htls_test_certificate_
 {
 #if !defined(HTLS_HAVE_WOLFSSL)
     (void)certificate;
-    fprintf(stderr,"skip: wolfSSL not found (HTLS_HAVE_WOLFSSL disabled)\n");
+    htls_test_note_skip("wolfSSL not found (HTLS_HAVE_WOLFSSL disabled)");
     return true;
 #else
     htls_test_socket_t sockets[2];
     if(!htls_test_udp_socket_pair(sockets))
     {
-        fprintf(stderr,"skip: wolfSSL DTLS interop requires UDP socketpair\n");
+        htls_test_note_skip("wolfSSL DTLS interop requires UDP socketpair");
         return true;
     }
     htls_test_set_nonblocking(sockets[0]);
@@ -21279,7 +21309,7 @@ static bool htls_test_dtls13_wolfssl_client_interop(const htls_test_certificate_
     htls_thread.join();
     if(wolf_init_failed)
     {
-        fprintf(stderr,"skip: wolfSSL runtime init failed: %s\n",interop.error);
+        htls_test_note_skip("wolfSSL runtime init failed: %s",interop.error);
         htls_test_socket_close(sockets[0]);
         htls_test_socket_close(sockets[1]);
         return true;
@@ -21296,13 +21326,13 @@ static bool htls_test_dtls13_wolfssl_server_interop(const htls_test_certificate_
 {
     (void)certificate;
 #if !defined(HTLS_HAVE_WOLFSSL)
-    fprintf(stderr,"skip: wolfSSL not found (HTLS_HAVE_WOLFSSL disabled)\n");
+    htls_test_note_skip("wolfSSL not found (HTLS_HAVE_WOLFSSL disabled)");
     return true;
 #else
     htls_test_socket_t sockets[2];
     if(!htls_test_udp_socket_pair(sockets))
     {
-        fprintf(stderr,"skip: wolfSSL DTLS interop requires UDP socketpair\n");
+        htls_test_note_skip("wolfSSL DTLS interop requires UDP socketpair");
         return true;
     }
     htls_test_set_nonblocking(sockets[0]);
@@ -21515,7 +21545,7 @@ static bool htls_test_dtls13_wolfssl_server_interop(const htls_test_certificate_
     htls_thread.join();
     if(wolf_init_failed)
     {
-        fprintf(stderr,"skip: wolfSSL runtime init failed: %s\n",interop.error);
+        htls_test_note_skip("wolfSSL runtime init failed: %s",interop.error);
         htls_test_socket_close(sockets[0]);
         htls_test_socket_close(sockets[1]);
         return true;
@@ -23909,7 +23939,7 @@ static bool htls_test_server_against_openssl_psk(uint16_t version,const char *op
         SSL_CTX_free(probe);
         if(!available)
         {
-            fprintf(stderr,"skip: OpenSSL RSA-PSK client cipher unavailable: %s\n",openssl_cipher);
+            htls_test_note_skip("OpenSSL RSA-PSK client cipher unavailable: %s",openssl_cipher);
             htls_test_socket_close(sockets[0]);
             htls_test_socket_close(sockets[1]);
             return true;
@@ -23994,7 +24024,7 @@ static bool htls_test_client_against_openssl_rsa_psk(const htls_test_certificate
         SSL_CTX_free(probe);
         if(!available)
         {
-            fprintf(stderr,"skip: OpenSSL RSA-PSK server cipher unavailable: %s\n",openssl_cipher);
+            htls_test_note_skip("OpenSSL RSA-PSK server cipher unavailable: %s",openssl_cipher);
             htls_test_socket_close(sockets[0]);
             htls_test_socket_close(sockets[1]);
             return true;
@@ -25043,6 +25073,81 @@ static bool htls_test_openssl_at_least(int major,int minor)
     return (current_major>major) || ((current_major==major) && (current_minor>=minor));
 }
 
+typedef struct
+{
+    bool rsa;
+    bool ec;
+    bool chain;
+    bool ed25519;
+    bool ed448;
+    bool pss;
+    bool p224;
+    bool secp256k1;
+    bool brainpool_p256;
+    bool p256_extra;
+    bool brainpool_p384;
+    bool brainpool_p512;
+}   htls_test_capabilities_t;
+
+/*
+ * 按启动时实际生成成功的证书能力，判断用例是否依赖缺失能力。
+ * 返回NULL表示能力可用。
+ */
+static const char *htls_test_capability_skip_reason(const std::string &name,const htls_test_capabilities_t &capabilities)
+{
+    const auto has=[&](const char *text)->bool { return name.find(text)!=std::string::npos; };
+    if(!capabilities.rsa)
+    {
+        return "RSA certificate";
+    }
+    if(!capabilities.ec && has("ECDSA"))
+    {
+        return "EC certificate";
+    }
+    if(!capabilities.ed25519 && (has("Ed25519") || has("ed25519")))
+    {
+        return "Ed25519 certificate";
+    }
+    if(!capabilities.ed448 && (has("Ed448") || has("ed448")))
+    {
+        return "Ed448 certificate";
+    }
+    if(!capabilities.pss && has("RSA-PSS"))
+    {
+        return "RSA-PSS certificate";
+    }
+    if(!capabilities.p224 && has("P-224"))
+    {
+        return "P-224 certificate";
+    }
+    if(!capabilities.p256_extra && has("certificate store/sni/chain"))
+    {
+        return "P-256 certificate";
+    }
+    if(!capabilities.secp256k1 && has("secp256k1"))
+    {
+        return "secp256k1 certificate";
+    }
+    if(!capabilities.brainpool_p256 && (has("brainpoolP256")
+            || (has("brainpool") && !has("P384") && !has("P512"))))
+    {
+        return "brainpoolP256r1 certificate";
+    }
+    if(!capabilities.brainpool_p384 && has("brainpoolP384"))
+    {
+        return "brainpoolP384r1 certificate";
+    }
+    if(!capabilities.brainpool_p512 && has("brainpoolP512"))
+    {
+        return "brainpoolP512r1 certificate";
+    }
+    if(!capabilities.chain && (has("mTLS") || has("client auth") || has("chain") || has("flight")))
+    {
+        return "certificate chain";
+    }
+    return NULL;
+}
+
 /*
  * 用例日志输出：多线程并发时保证每条日志作为完整一行写入。
  */
@@ -25245,20 +25350,68 @@ int main(int argc,const char *argv[])
     }
 
     htls_test_certificate_t certificate {};
-    if(!htls_test_certificate_generate(&certificate) || !htls_test_ec_certificate_generate(&certificate) || !htls_test_chain_generate(&certificate)
-            || !htls_test_eddsa_certificate_generate(&certificate,0) || !htls_test_eddsa_certificate_generate(&certificate,1)
-            || !htls_test_pss_certificate_generate(&certificate,false) || !htls_test_pss_certificate_generate(&certificate,true)
-            || !htls_test_extra_ec_certificate_generate(&certificate.extra_ec[0],NID_secp224r1,HTLS_EC_CURVE_P224,7,28,"localhost")
-            || !htls_test_extra_ec_certificate_generate(&certificate.extra_ec[1],NID_secp256k1,HTLS_EC_CURVE_SECP256K1,8,32,"localhost")
-            || !htls_test_extra_ec_certificate_generate(&certificate.extra_ec[2],NID_brainpoolP256r1,HTLS_EC_CURVE_BRAINPOOL_P256R1,9,32,"localhost")
-            || !htls_test_extra_ec_certificate_generate(&certificate.extra_ec[3],NID_X9_62_prime256v1,HTLS_EC_CURVE_P256,10,32,"other.example")
-            || !htls_test_extra_ec_certificate_generate(&certificate.extra_ec[4],NID_brainpoolP384r1,HTLS_EC_CURVE_BRAINPOOL_P384R1,11,48,"localhost")
-            || !htls_test_extra_ec_certificate_generate(&certificate.extra_ec[5],NID_brainpoolP512r1,HTLS_EC_CURVE_BRAINPOOL_P512R1,12,64,"localhost"))
+    htls_test_capabilities_t capabilities {};
+    const char *openssl_version=OpenSSL_version(OPENSSL_VERSION);
+    capabilities.rsa=htls_test_certificate_generate(&certificate);
+    if(!capabilities.rsa)
     {
-        printf("htls: certificate generation failed\r\n");
-        htls_test_certificate_free(&certificate);
-        htls_test_socket_deinit();
-        return 1;
+        printf("htls: skipped: OpenSSL %s lacks RSA certificate capability\r\n",openssl_version);
+    }
+    capabilities.ec=htls_test_ec_certificate_generate(&certificate);
+    if(!capabilities.ec)
+    {
+        printf("htls: skipped: OpenSSL %s lacks EC certificate capability\r\n",openssl_version);
+    }
+    capabilities.chain=capabilities.rsa && htls_test_chain_generate(&certificate);
+    if(!capabilities.chain)
+    {
+        printf("htls: skipped: OpenSSL %s lacks certificate chain capability\r\n",openssl_version);
+    }
+    capabilities.ed25519=htls_test_eddsa_certificate_generate(&certificate,0);
+    if(!capabilities.ed25519)
+    {
+        printf("htls: skipped: OpenSSL %s lacks Ed25519 certificate capability\r\n",openssl_version);
+    }
+    capabilities.ed448=htls_test_eddsa_certificate_generate(&certificate,1);
+    if(!capabilities.ed448)
+    {
+        printf("htls: skipped: OpenSSL %s lacks Ed448 certificate capability\r\n",openssl_version);
+    }
+    capabilities.pss=htls_test_pss_certificate_generate(&certificate,false)
+                    && htls_test_pss_certificate_generate(&certificate,true);
+    if(!capabilities.pss)
+    {
+        printf("htls: skipped: OpenSSL %s lacks RSA-PSS certificate capability\r\n",openssl_version);
+    }
+    capabilities.p224=htls_test_extra_ec_certificate_generate(&certificate.extra_ec[0],NID_secp224r1,HTLS_EC_CURVE_P224,7,28,"localhost");
+    if(!capabilities.p224)
+    {
+        printf("htls: skipped: OpenSSL %s lacks P-224 certificate capability\r\n",openssl_version);
+    }
+    capabilities.secp256k1=htls_test_extra_ec_certificate_generate(&certificate.extra_ec[1],NID_secp256k1,HTLS_EC_CURVE_SECP256K1,8,32,"localhost");
+    if(!capabilities.secp256k1)
+    {
+        printf("htls: skipped: OpenSSL %s lacks secp256k1 certificate capability\r\n",openssl_version);
+    }
+    capabilities.brainpool_p256=htls_test_extra_ec_certificate_generate(&certificate.extra_ec[2],NID_brainpoolP256r1,HTLS_EC_CURVE_BRAINPOOL_P256R1,9,32,"localhost");
+    if(!capabilities.brainpool_p256)
+    {
+        printf("htls: skipped: OpenSSL %s lacks brainpoolP256r1 certificate capability\r\n",openssl_version);
+    }
+    capabilities.p256_extra=htls_test_extra_ec_certificate_generate(&certificate.extra_ec[3],NID_X9_62_prime256v1,HTLS_EC_CURVE_P256,10,32,"other.example");
+    if(!capabilities.p256_extra)
+    {
+        printf("htls: skipped: OpenSSL %s lacks P-256 certificate capability\r\n",openssl_version);
+    }
+    capabilities.brainpool_p384=htls_test_extra_ec_certificate_generate(&certificate.extra_ec[4],NID_brainpoolP384r1,HTLS_EC_CURVE_BRAINPOOL_P384R1,11,48,"localhost");
+    if(!capabilities.brainpool_p384)
+    {
+        printf("htls: skipped: OpenSSL %s lacks brainpoolP384r1 certificate capability\r\n",openssl_version);
+    }
+    capabilities.brainpool_p512=htls_test_extra_ec_certificate_generate(&certificate.extra_ec[5],NID_brainpoolP512r1,HTLS_EC_CURVE_BRAINPOOL_P512R1,12,64,"localhost");
+    if(!capabilities.brainpool_p512)
+    {
+        printf("htls: skipped: OpenSSL %s lacks brainpoolP512r1 certificate capability\r\n",openssl_version);
     }
 
     static const char *rsa_ciphers[]=
@@ -26320,7 +26473,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"quic stateless reset",[&certificate](){ return htls_test_quic_stateless_reset(&certificate); }});
     tests.push_back({"quic graceful close",[&certificate](){ return htls_test_quic_graceful_close(&certificate); }});
     tests.push_back({"quic idle timeout matrix",[&certificate](){ return htls_test_quic_idle_timeout_matrix(&certificate); }});
-#if !defined(_WIN32) && !defined(OPENSSL_NO_QUIC)
+#if !defined(_WIN32) && HTLS_HAVE_OPENSSL_QUIC
     tests.push_back({"quic openssl client interop",[&certificate](){ return htls_test_quic_openssl_client_interop(&certificate); }});
 #endif
     tests.push_back({"quic negative matrix",[&certificate](){ return htls_test_quic_negative_matrix(&certificate); }});
@@ -26481,7 +26634,7 @@ int main(int argc,const char *argv[])
     }
 
     /*
-     * 按 OpenSSL 版本跳过依赖较新能力的互操作用例；跳过不计为失败。
+     * 按 OpenSSL 版本与启动时探测到的证书能力跳过对应用例；跳过不计为失败。
      */
     size_t skipped=0;
     {
@@ -26495,7 +26648,8 @@ int main(int argc,const char *argv[])
             {
                 reason="requires OpenSSL>=3.5";
             }
-            else if((tests[i].name.find("brainpool")!=std::string::npos)
+            else if((tests[i].name.find("TLS1.3")!=std::string::npos)
+                    && (tests[i].name.find("brainpool")!=std::string::npos)
                     && (tests[i].name.find("vs OpenSSL")!=std::string::npos)
                     && !htls_test_openssl_at_least(3,2))
             {
@@ -26503,7 +26657,15 @@ int main(int argc,const char *argv[])
             }
             if(reason!=NULL)
             {
-                printf("htls: skip %s (%s)\r\n",tests[i].name.c_str(),reason);
+                printf("htls: skipped: %s (%s)\r\n",tests[i].name.c_str(),reason);
+                skipped++;
+                continue;
+            }
+            const char *capability=htls_test_capability_skip_reason(tests[i].name,capabilities);
+            if(capability!=NULL)
+            {
+                printf("htls: skipped: %s (OpenSSL %s lacks %s)\r\n",
+                       tests[i].name.c_str(),openssl_version,capability);
                 skipped++;
                 continue;
             }
@@ -26512,10 +26674,10 @@ int main(int argc,const char *argv[])
         tests.swap(runnable);
         if(tests.empty())
         {
-            printf("htls: summary passed=0 total=0 skipped=%zu failed=0\r\n",skipped);
+            printf("htls: summary passed=0 total=%zu skipped=%zu failed=0\r\n",skipped,skipped);
             htls_test_certificate_free(&certificate);
             htls_test_socket_deinit();
-            return 0;
+            return 77;
         }
     }
 
@@ -26554,6 +26716,7 @@ int main(int argc,const char *argv[])
     std::vector<uint8_t> results(tests.size(),0);
     std::vector<uint64_t> elapsed_us(tests.size(),0);
     std::vector<std::string> failure_details(tests.size());
+    std::vector<std::string> skip_reasons(tests.size());
     std::atomic<size_t> next_index(0);
     std::vector<std::thread> workers;
     for(size_t i=0; i<worker_count; i++)
@@ -26571,9 +26734,19 @@ int main(int argc,const char *argv[])
                 htls_test_log("htls: %s start\r\n",tests[index].name.c_str());
                 htls_test_active_case=tests[index].name.c_str();
                 htls_test_clear_failure_detail();
+                htls_test_clear_skip();
                 try
                 {
-                    results[index]=tests[index].function()?1:0;
+                    bool passed=tests[index].function();
+                    if(passed && (htls_test_skip_reason[0]!='\0'))
+                    {
+                        results[index]=2;
+                        skip_reasons[index]=htls_test_skip_reason;
+                    }
+                    else
+                    {
+                        results[index]=passed?1:0;
+                    }
                 }
                 catch(const std::exception &error)
                 {
@@ -26592,8 +26765,9 @@ int main(int argc,const char *argv[])
                 {
                     failure_details[index]=htls_test_failure_detail;
                 }
-                htls_test_log("htls: %s done %s\r\n",tests[index].name.c_str(),results[index]?"ok":"failed");
-                if(!results[index] && !failure_details[index].empty())
+                const char *status=(results[index]==1)?"ok":((results[index]==2)?"skipped":"failed");
+                htls_test_log("htls: %s done %s\r\n",tests[index].name.c_str(),status);
+                if((results[index]==0) && !failure_details[index].empty())
                 {
                     htls_test_log("htls: %s detail: %s\r\n",tests[index].name.c_str(),failure_details[index].c_str());
                 }
@@ -26620,13 +26794,25 @@ int main(int argc,const char *argv[])
         }
     }
 
+    size_t passed=0;
+    size_t skipped_run=0;
     size_t failed=0;
     for(size_t i=0; i<tests.size(); i++)
     {
-        printf("htls: %s %s\r\n",tests[i].name.c_str(),results[i]?"ok":"failed");
-        if(!results[i])
+        if(results[i]==1)
+        {
+            passed++;
+            printf("htls: %s ok\r\n",tests[i].name.c_str());
+        }
+        else if(results[i]==2)
+        {
+            skipped_run++;
+            printf("htls: %s skipped (%s)\r\n",tests[i].name.c_str(),skip_reasons[i].c_str());
+        }
+        else
         {
             failed++;
+            printf("htls: %s failed\r\n",tests[i].name.c_str());
             printf("htls: failed case group=%s elapsed=%llums",
                    htls_test_group_of(tests[i].name),
                    (unsigned long long)(elapsed_us[i]/1000));
@@ -26637,12 +26823,18 @@ int main(int argc,const char *argv[])
             printf("\r\n");
         }
     }
-    printf("htls: summary passed=%zu total=%zu skipped=%zu failed=%zu\r\n",tests.size()-failed,tests.size(),skipped,failed);
+    size_t skipped_total=skipped+skipped_run;
+    size_t total=tests.size()+skipped;
+    printf("htls: summary passed=%zu total=%zu skipped=%zu failed=%zu\r\n",passed,total,skipped_total,failed);
 
     htls_test_certificate_free(&certificate);
     htls_test_socket_deinit();
 #if defined(HTLS_HAVE_WOLFSSL)
     htls_wolfssl_dtls13_deinit();
 #endif
+    if((failed==0) && (passed==0))
+    {
+        return 77;
+    }
     return failed==0?0:(int)((failed>255)?255:failed);
 }
