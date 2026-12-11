@@ -239,13 +239,17 @@ size_t hbase64_encode(char *encoding,size_t encoding_length,const uint8_t*value,
 
 size_t hbase64_encode_with_null_terminator(char *encoding,size_t encoding_length,const uint8_t*value,size_t value_length)
 {
+    if(encoding_length==0)
+    {
+        return 0;
+    }
     size_t len=hbase64_encode(encoding,encoding_length,value,value_length);
     len+=1;//添加'\0'字符长度
     if(len > encoding_length)
     {
         len=encoding_length;
     }
-    if(encoding!=NULL)
+    if((encoding!=NULL) && (len>0))
     {
         encoding[len-1]='\0';
     }

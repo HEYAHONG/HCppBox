@@ -190,6 +190,16 @@ int hbase64_test(int argc,const char *argv[])
             ok=false;
         }
     }
+    {
+        char buffer[1]={'X'};
+        size_t out_len=hbase64_encode_with_null_terminator(buffer,0,(const uint8_t *)"A",1);
+        bool same=(out_len==0) && (buffer[0]=='X');
+        printf("hcrypto base64 zero capacity test: len=%d %s\r\n",(int)out_len,same?"ok":"failed");
+        if(!same)
+        {
+            ok=false;
+        }
+    }
 
     return ok?0:1;
 }
