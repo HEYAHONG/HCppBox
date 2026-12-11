@@ -63,6 +63,11 @@ static inline bool htls_copy_host(char *output,size_t output_size,const char *ho
 #define HTLS_MAX_EARLY_DATA     65535
 #endif // HTLS_MAX_EARLY_DATA
 
+/* 非EtM CBC每条失败记录最多做256次MAC计算，以每连接预算限制CPU放大。 */
+#ifndef HTLS_CBC_MAX_MAC_FAILURES
+#define HTLS_CBC_MAX_MAC_FAILURES   32
+#endif // HTLS_CBC_MAX_MAC_FAILURES
+
 #ifndef HTLS_SESSION_CACHE_TICKETS_PER_HOST
 #define HTLS_SESSION_CACHE_TICKETS_PER_HOST 4
 #endif // HTLS_SESSION_CACHE_TICKETS_PER_HOST
@@ -143,6 +148,7 @@ bool htls_internal_test_dtls13_out_of_order_message(htls_context_t *context,uint
 void htls_internal_test_dtls13_sequences(htls_context_t *context,uint64_t *read_epoch,uint64_t *read_sequence,uint64_t *write_epoch,uint64_t *write_sequence);
 bool htls_internal_test_dtls13_old_local_cid(htls_context_t *context,const uint8_t **cid,size_t *length);
 bool htls_internal_test_dtls13_post_handshake_bounds(htls_context_t *context,const uint8_t *content,size_t content_length);
+bool htls_internal_test_dtls13_process_post_handshake(htls_context_t *context,const uint8_t *content,size_t content_length);
 bool htls_internal_test_dtls13_replay_key_update(htls_context_t *context,bool force);
 bool htls_internal_test_dtls13_ack_record(htls_context_t *context,uint64_t epoch,uint64_t sequence);
 bool htls_internal_test_dtls13_send_ticket(htls_context_t *context);
@@ -558,6 +564,7 @@ extern "C" {
 bool htls_internal_test_ticket_age_valid(htls_context_t *context,const htls_session_entry_t *entry,uint32_t obfuscated_age,uint64_t now);
 bool htls_internal_test_hrr_tls12_clear(htls_context_t *context);
 bool htls_internal_test_record_version_valid(htls_context_t *context,uint16_t version);
+bool htls_internal_test_cbc_bad_record(htls_context_t *context,size_t nonce);
 bool htls_internal_test_selected_identity_valid(htls_context_t *context,uint16_t selected_identity);
 bool htls_internal_test_selected_identity_value(uint16_t selected_identity,bool psk_available);
 bool htls_internal_test_cert_signature_allowed(htls_context_t *context,const uint8_t *certificate,size_t certificate_length);
@@ -1009,6 +1016,10 @@ typedef struct
 #define HTLS_DTLS13_CID_MAX             20
 #endif
 
+#ifndef HTLS_DTLS13_KEY_UPDATES_PER_RECORD
+#define HTLS_DTLS13_KEY_UPDATES_PER_RECORD  8
+#endif
+
 typedef struct
 {
     uint32_t htls_dtls_offset;
@@ -1057,7 +1068,9 @@ typedef struct
     uint16_t dtls13_write_epoch;
     uint16_t dtls13_key_update_read_epoch; /**< 已处理KeyUpdate所在记录epoch */
     uint16_t dtls13_last_read_wire_epoch; /**< 最近解密DTLS1.3记录的wire epoch */
-    uint16_t dtls13_rx_key_update_message_seq; /**< 当前记录中KeyUpdate的message_seq */
+    uint16_t dtls13_rx_key_update_message_seqs[HTLS_DTLS13_KEY_UPDATES_PER_RECORD]; /**< 当前记录中KeyUpdate的message_seq */
+    size_t dtls13_rx_key_update_count;   /**< 当前记录中KeyUpdate数量 */
+    size_t dtls13_rx_key_update_index;   /**< 当前记录中已处理的KeyUpdate数量 */
     uint16_t dtls13_key_update_message_seq; /**< 已处理KeyUpdate的message_seq */
     uint8_t dtls13_local_cid[HTLS_DTLS13_CID_MAX];
     size_t dtls13_local_cid_length;
@@ -1267,6 +1280,7 @@ struct htls_context
 
     uint64_t read_sequence;
     uint64_t write_sequence;
+    uint32_t cbc_mac_failures;
     uint16_t dtls_epoch;
     uint16_t dtls_read_epoch;
     uint64_t dtls_read_sequence;
