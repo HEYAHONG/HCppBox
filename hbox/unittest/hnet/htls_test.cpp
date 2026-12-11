@@ -16810,6 +16810,151 @@ static bool htls_test_dtls13_key_update_ack_replay(const htls_test_certificate_t
     return htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_GCM_SHA256,options);
 }
 
+static bool htls_test_dtls13_old_read_step(htls_test_dtls_link_t *link,htls_dtls_context_t *client,
+                                           htls_dtls_context_t *server,void *usr)
+{
+    (void)usr;
+    htls_context_t *ct=htls_dtls_get_tls_context(client);
+    htls_context_t *st=htls_dtls_get_tls_context(server);
+    if((link==NULL) || (ct==NULL) || (st==NULL) || (ct->dtls_state==NULL) || (st->dtls_state==NULL))
+    {
+        return false;
+    }
+    htls_dtls_state_t *cs=ct->dtls_state;
+    htls_dtls_state_t *ss=st->dtls_state;
+    bool ok=true;
+    uint8_t buffer[256];
+    auto read_one=[&](htls_dtls_context_t *ctx,size_t *length)->bool
+    {
+        *length=0;
+        htls_result_t result=htls_dtls_read(ctx,buffer,sizeof(buffer),length);
+        return (result!=HTLS_ERROR) && (result!=HTLS_CLOSED);
+    };
+    /* 排空握手阶段的ACK与重传。 */
+    for(size_t i=0; (i<200) && (cs->flags.flight_active || ss->flags.flight_active); i++)
+    {
+        size_t length=0;
+        if(!read_one(client,&length) || !read_one(server,&length))
+        {
+            return false;
+        }
+        htls_test_poll_backoff();
+    }
+    link->a_to_b.clear();
+    link->b_to_a.clear();
+    uint64_t client_write_epoch=0;
+    uint64_t server_read_epoch=0;
+    htls_internal_test_dtls13_sequences(ct,NULL,NULL,&client_write_epoch,NULL);
+    htls_internal_test_dtls13_sequences(st,&server_read_epoch,NULL,NULL,NULL);
+    ok=ok && !cs->flags.dtls13_key_update_pending && !ss->flags.dtls13_key_update_pending;
+
+    /* 客户端发送KeyUpdate；服务端切换读密钥，ACK丢失。 */
+    ok=ok && (htls_key_update(ct,false)==HTLS_OK);
+    ok=ok && cs->flags.dtls13_key_update_pending && (cs->dtls13_write_epoch==client_write_epoch);
+    size_t length=0;
+    ok=ok && read_one(server,&length);
+    ok=ok && (ss->dtls13_read_epoch==server_read_epoch+1)
+       && ss->flags.dtls13_old_read_valid
+       && (ss->dtls13_old_read_epoch==(uint16_t)server_read_epoch);
+    ok=ok && !link->b_to_a.empty();
+    link->b_to_a.clear();
+
+    /* 客户端写epoch未推进：旧epoch应用数据先滞留在网络中。 */
+    size_t written=0;
+    ok=ok && (htls_dtls_write(client,(const uint8_t *)"old1",4,&written)==HTLS_OK) && (written==4);
+    if(!ok || link->a_to_b.empty())
+    {
+        return false;
+    }
+    std::vector<uint8_t> delayed=link->a_to_b.back();
+    link->a_to_b.clear();
+
+    /* ACK仍丢失：RTO以旧epoch重传KeyUpdate（新记录序号）。 */
+    ok=ok && cs->flags.dtls13_key_update_pending;
+    cs->rto_ms=50;
+    cs->flight_sent_time=0;
+    ok=ok && (htls_dtls_check_timers(client)!=HTLS_ERROR);
+    ok=ok && (cs->dtls13_write_epoch==client_write_epoch);
+    if(!ok || link->a_to_b.empty())
+    {
+        return false;
+    }
+    std::vector<uint8_t> retransmitted=link->a_to_b.back();
+    link->a_to_b.clear();
+    link->a_to_b.push_back(retransmitted);
+    length=0;
+    ok=ok && read_one(server,&length);
+    ok=ok && (ss->dtls13_read_epoch==server_read_epoch+1);
+    ok=ok && !link->b_to_a.empty(); /* 旧epoch重传被接受并回ACK */
+    std::vector<std::vector<uint8_t> > acks=link->b_to_a;
+    link->b_to_a.clear();
+
+    /* 同一旧epoch记录再次到达：独立抗重放窗口丢弃，不产生ACK。 */
+    link->a_to_b.push_back(retransmitted);
+    length=0;
+    ok=ok && read_one(server,&length);
+    ok=ok && link->b_to_a.empty() && (length==0)
+       && (ss->dtls13_read_epoch==server_read_epoch+1);
+
+    /* 投递重传记录的ACK，客户端推进写epoch。 */
+    link->b_to_a=acks;
+    for(size_t i=0; (i<16) && ok && cs->flags.dtls13_key_update_pending; i++)
+    {
+        length=0;
+        ok=ok && read_one(client,&length);
+    }
+    ok=ok && !cs->flags.dtls13_key_update_pending
+       && (cs->dtls13_write_epoch==client_write_epoch+1);
+
+    /* 新epoch应用数据正常，主抗重放窗口推进到新epoch。 */
+    written=0;
+    ok=ok && (htls_dtls_write(client,(const uint8_t *)"new1",4,&written)==HTLS_OK) && (written==4);
+    length=0;
+    ok=ok && read_one(server,&length);
+    ok=ok && (length==4) && (memcmp(buffer,"new1",4)==0)
+       && (ss->dtls13_read_epoch==server_read_epoch+1);
+
+    /* 主窗口已推进：滞留的旧epoch应用数据仍由独立窗口接受。 */
+    link->a_to_b.push_back(delayed);
+    length=0;
+    ok=ok && read_one(server,&length);
+    ok=ok && (length==4) && (memcmp(buffer,"old1",4)==0)
+       && (ss->dtls13_read_epoch==server_read_epoch+1);
+
+    /* 旧epoch应用数据重放：独立窗口丢弃。 */
+    link->a_to_b.push_back(delayed);
+    length=0;
+    ok=ok && read_one(server,&length);
+    ok=ok && (length==0) && (ss->dtls13_read_epoch==server_read_epoch+1);
+
+    /* 第二次KeyUpdate更新快照，更旧epoch记录必须拒绝。 */
+    link->a_to_b.clear();
+    link->b_to_a.clear();
+    ok=ok && (htls_key_update(ct,false)==HTLS_OK);
+    length=0;
+    ok=ok && read_one(server,&length);
+    ok=ok && (ss->dtls13_read_epoch==server_read_epoch+2)
+       && ss->flags.dtls13_old_read_valid
+       && (ss->dtls13_old_read_epoch==(uint16_t)(server_read_epoch+1));
+    link->b_to_a.clear();
+    link->a_to_b.push_back(retransmitted);
+    length=0;
+    ok=ok && read_one(server,&length);
+    ok=ok && link->b_to_a.empty() && (length==0)
+       && (ss->dtls13_read_epoch==server_read_epoch+2);
+    return ok;
+}
+
+static bool htls_test_dtls13_old_read_keys(const htls_test_certificate_t *certificate)
+{
+    htls_test_dtls_pair_options_t options;
+    memset(&options,0,sizeof(options));
+    options.dtls13=true;
+    options.retransmit_timeout_ms=100;
+    options.post_connect=htls_test_dtls13_old_read_step;
+    return htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_GCM_SHA256,options);
+}
+
 static bool htls_test_dtls13_flight_ack_capacity(const htls_test_certificate_t *certificate)
 {
     htls_test_dtls_pair_options_t options;
@@ -27891,6 +28036,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"dtls1.3 key update retransmit",[&certificate](){ return htls_test_dtls13_key_update_retransmit(&certificate); }});
     tests.push_back({"dtls1.3 key update ack replay",[&certificate](){ return htls_test_dtls13_key_update_ack_replay(&certificate); }});
     tests.push_back({"dtls1.3 key update abandon retry",[&certificate](){ return htls_test_dtls13_key_update_abandon(&certificate); }});
+    tests.push_back({"dtls1.3 old epoch read keys",[&certificate](){ return htls_test_dtls13_old_read_keys(&certificate); }});
     tests.push_back({"dtls1.3 flight ack capacity",[&certificate](){ return htls_test_dtls13_flight_ack_capacity(&certificate); }});
     tests.push_back({"dtls1.3 post-handshake anti-replay",[&certificate](){ return htls_test_dtls13_post_handshake_anti_replay(&certificate); }});
     tests.push_back({"dtls1.3 multiple KeyUpdate in one record",[&certificate](){ return htls_test_dtls13_multi_key_update(&certificate); }});
