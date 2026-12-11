@@ -9304,6 +9304,7 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
     context->flags.ocsp_stapling_requested=false;
     bool has_key_share=false;
     bool has_key_share_extension=false;
+    bool has_supported_groups_extension=false;
     bool has_supported_version=false;
     bool has_psk=false;
     bool has_cookie=false;
@@ -9436,6 +9437,7 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
             }
             else if(ext_type==HTLS_EXTENSION_SUPPORTED_GROUPS)
             {
+                has_supported_groups_extension=true;
                 htls_reader_t group_reader;
                 htls_reader_init(&group_reader,ext_data,ext_length);
                 uint16_t list_length=htls_reader_u16(&group_reader);
@@ -9827,6 +9829,12 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
     if(context->flags.tls13_hrr_sent && !has_cookie)
     {
         htls_set_error(context,HTLS_ERROR_PROTOCOL);
+        return false;
+    }
+    if(has_supported_groups_extension != has_key_share_extension)
+    {
+        /* RFC 8446 9.2：supported_groups与key_share必须同时出现；空key_share允许。 */
+        htls_set_error(context,HTLS_ERROR_MISSING_EXTENSION);
         return false;
     }
     if(!has_supported_version || (!has_psk && (context->tls13_supported_group_count==0)))

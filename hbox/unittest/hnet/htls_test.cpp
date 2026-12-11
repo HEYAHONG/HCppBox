@@ -9436,6 +9436,76 @@ static bool htls_test_tls13_psk_ke_without_groups(const htls_test_certificate_t 
     return ok;
 }
 
+static bool htls_test_tls13_groups_key_share_pairing(const htls_test_certificate_t *certificate)
+{
+    bool all_ok=true;
+    /* 完整握手保留supported_groups但删除key_share：missing_extension而非HRR。 */
+    {
+        htls_test_memory_session_t session;
+        bool ok=htls_test_memory_simple_tls_init(&session,certificate,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,
+                NULL,0,NULL,0,NULL);
+        std::vector<uint8_t> message;
+        std::vector<uint8_t> body;
+        ok=ok && htls_test_memory_capture_client_flight(&session,&message);
+        ok=ok && htls_test_handshake_body_from_flight(message,HTLS_HANDSHAKE_CLIENT_HELLO,&body);
+        ok=ok && htls_test_body_remove_extension(body,HTLS_EXTENSION_KEY_SHARE);
+        ok=ok && !htls_internal_test_parse_tls13_client_hello(session.server,body.data(),body.size())
+           && (htls_get_error(session.server)==HTLS_ERROR_MISSING_EXTENSION);
+        htls_test_memory_session_free(&session);
+        all_ok=all_ok && ok;
+    }
+    /* PSK+DHE提供key_share但缺少supported_groups：missing_extension而非protocol错误。 */
+    {
+        htls_test_memory_session_t session;
+        bool ok=htls_test_memory_simple_tls_init(&session,certificate,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,
+                htls_test_external_psk_a,sizeof(htls_test_external_psk_a),
+                htls_test_external_psk_identity,sizeof(htls_test_external_psk_identity)-1,NULL);
+        if(ok)
+        {
+            session.client->htls_tls_config.psk_key_exchange_modes=HTLS_TLS13_PSK_DHE_KE;
+            session.server->htls_tls_config.psk_key_exchange_modes=HTLS_TLS13_PSK_DHE_KE;
+        }
+        std::vector<uint8_t> message;
+        std::vector<uint8_t> body;
+        ok=ok && htls_test_memory_capture_client_flight(&session,&message);
+        ok=ok && htls_test_handshake_body_from_flight(message,HTLS_HANDSHAKE_CLIENT_HELLO,&body);
+        ok=ok && htls_test_body_remove_extension(body,HTLS_EXTENSION_SUPPORTED_GROUPS);
+        ok=ok && !htls_internal_test_parse_tls13_client_hello(session.server,body.data(),body.size())
+           && (htls_get_error(session.server)==HTLS_ERROR_MISSING_EXTENSION);
+        htls_test_memory_session_free(&session);
+        all_ok=all_ok && ok;
+    }
+    /* 同时提供supported_groups与key_share的完整ClientHello仍然合法。 */
+    {
+        htls_test_memory_session_t session;
+        bool ok=htls_test_memory_simple_tls_init(&session,certificate,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,
+                NULL,0,NULL,0,NULL);
+        std::vector<uint8_t> message;
+        std::vector<uint8_t> body;
+        ok=ok && htls_test_memory_capture_client_flight(&session,&message);
+        ok=ok && htls_test_handshake_body_from_flight(message,HTLS_HANDSHAKE_CLIENT_HELLO,&body);
+        ok=ok && htls_internal_test_parse_tls13_client_hello(session.server,body.data(),body.size());
+        htls_test_memory_session_free(&session);
+        all_ok=all_ok && ok;
+    }
+    /* 空key_share列表属于合法配对，由后续HRR补充。 */
+    {
+        htls_test_memory_session_t session;
+        bool ok=htls_test_memory_simple_tls_init(&session,certificate,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,
+                NULL,0,NULL,0,NULL);
+        std::vector<uint8_t> message;
+        std::vector<uint8_t> body;
+        ok=ok && htls_test_memory_capture_client_flight(&session,&message);
+        ok=ok && htls_test_handshake_body_from_flight(message,HTLS_HANDSHAKE_CLIENT_HELLO,&body);
+        std::vector<uint8_t> empty_shares(2,0);
+        ok=ok && htls_test_body_set_extension(body,HTLS_EXTENSION_KEY_SHARE,empty_shares);
+        ok=ok && htls_internal_test_parse_tls13_client_hello(session.server,body.data(),body.size());
+        htls_test_memory_session_free(&session);
+        all_ok=all_ok && ok;
+    }
+    return all_ok;
+}
+
 static bool htls_test_tls13_custom_extension_order(const htls_test_certificate_t *certificate)
 {
     htls_test_custom_extension_state_t state;
@@ -27183,6 +27253,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"tls1.3 missing extension alert",[&certificate](){ return htls_test_tls13_missing_extension(&certificate); }});
     tests.push_back({"tls1.3 psk client hello rules",[&certificate](){ return htls_test_tls13_psk_client_hello_rules(&certificate); }});
     tests.push_back({"tls1.3 PSK KE without groups",[&certificate](){ return htls_test_tls13_psk_ke_without_groups(&certificate); }});
+    tests.push_back({"tls1.3 supported_groups key_share pairing",[&certificate](){ return htls_test_tls13_groups_key_share_pairing(&certificate); }});
     tests.push_back({"tls1.2 EMS resumption consistency",[&certificate](){ return htls_test_tls12_ems_resume_mismatch(&certificate); }});
     tests.push_back({"tls1.2 EMS ServerHello mismatch",[&certificate](){ return htls_test_tls12_ems_server_hello_mismatch(&certificate); }});
     tests.push_back({"tls1.2 EMS renegotiation",[&certificate](){ return htls_test_tls12_ems_renegotiation(&certificate); }});
