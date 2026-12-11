@@ -63,7 +63,7 @@ static void hccm_ctr_crypt(const hccm_context_t *ctx,const uint8_t *nonce,size_t
         memcpy(a+1,nonce,nonce_length);
         for(size_t i=0; i<l; i++)
         {
-            a[HCCM_BLOCK_SIZE-1-i]=(uint8_t)(counter>>(8*i));
+            a[HCCM_BLOCK_SIZE-1-i]=(uint8_t)((uint64_t)counter>>(8*i));
         }
         haes_encrypt(a,s,&ctx->key);
         size_t count=length>HCCM_BLOCK_SIZE?HCCM_BLOCK_SIZE:length;
@@ -158,7 +158,7 @@ static bool hccm_core(const hccm_context_t *ctx,const uint8_t *nonce,size_t nonc
     memcpy(b0+1,nonce,nonce_length);
     for(size_t i=0; i<l; i++)
     {
-        b0[HCCM_BLOCK_SIZE-1-i]=(uint8_t)(length>>(8*i));
+        b0[HCCM_BLOCK_SIZE-1-i]=(uint8_t)((uint64_t)length>>(8*i));
     }
     hccm_mac_bytes(ctx,state,partial,&used,b0,sizeof(b0));
     if(aad_length>0)
