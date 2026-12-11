@@ -107,6 +107,45 @@ int hsm2_test(int argc,const char *argv[])
         ok=(ok && verify_ok);
     }
 
+    {
+        const uint8_t message[]="SM2 point validation test";
+        hsm2_signature_t signature;
+        bool sign_ok=hsm2_sign(&hsm2_curve_sm2,private_key,NULL,0,message,sizeof(message)-1,signature);
+        bool verify_ok=sign_ok && hsm2_verify(&hsm2_curve_sm2,public_key,NULL,0,message,sizeof(message)-1,signature);
+        printf("hcrypto sm2 point validation normal: %s\r\n",verify_ok?"ok":"failed");
+        ok=(ok && verify_ok);
+
+        hsm2_public_key_t invalid_prefix;
+        memcpy(invalid_prefix,public_key,sizeof(invalid_prefix));
+        invalid_prefix[0]=0x06;
+        bool prefix_reject=(!hsm2_verify(&hsm2_curve_sm2,invalid_prefix,NULL,0,message,sizeof(message)-1,signature));
+        printf("hcrypto sm2 point validation invalid prefix: %s\r\n",prefix_reject?"ok":"failed");
+        ok=(ok && prefix_reject);
+
+        hsm2_public_key_t invalid_x;
+        memcpy(invalid_x,public_key,sizeof(invalid_x));
+        static const char sm2_p[]="FFFFFFFEFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00000000FFFFFFFFFFFFFFFF";
+        bool p_ok=hsm2_test_hex(sm2_p,invalid_x+1,HSM2_BYTES);
+        bool x_reject=p_ok && (!hsm2_verify(&hsm2_curve_sm2,invalid_x,NULL,0,message,sizeof(message)-1,signature));
+        printf("hcrypto sm2 point validation x>=p: %s\r\n",x_reject?"ok":"failed");
+        ok=(ok && x_reject);
+
+        hsm2_public_key_t non_residue;
+        memset(non_residue,0,sizeof(non_residue));
+        non_residue[0]=0x02;
+        non_residue[HSM2_BYTES]=0x02;
+        bool residue_reject=(!hsm2_verify(&hsm2_curve_sm2,non_residue,NULL,0,message,sizeof(message)-1,signature));
+        printf("hcrypto sm2 point validation non-residue: %s\r\n",residue_reject?"ok":"failed");
+        ok=(ok && residue_reject);
+
+        hsm2_public_key_t off_curve;
+        memcpy(off_curve,public_key,sizeof(off_curve));
+        off_curve[HSM2_PUBLIC_KEY_SIZE-1]^=0x01;
+        bool curve_reject=(!hsm2_verify(&hsm2_curve_sm2,off_curve,NULL,0,message,sizeof(message)-1,signature));
+        printf("hcrypto sm2 point validation off-curve: %s\r\n",curve_reject?"ok":"failed");
+        ok=(ok && curve_reject);
+    }
+
     return ok?0:1;
 }
 

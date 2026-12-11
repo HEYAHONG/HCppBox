@@ -68,7 +68,8 @@ struct hsm2_point_t
 
 static void hsm2_ecc_bytes2native(uint64_t * native, const uint8_t * bytes);
 static void hsm2_ecc_native2bytes(uint8_t * bytes, const uint64_t * native);
-static void hsm2_ecc_point_decompress(const hsm2_curve_t *curve,struct hsm2_point_t * point, const uint8_t * compressed);
+static bool hsm2_ecc_point_decompress(const hsm2_curve_t *curve,struct hsm2_point_t * point, const uint8_t * compressed);
+static bool hsm2_ecc_point_is_valid(const hsm2_curve_t *curve,const struct hsm2_point_t * point);
 
 #ifndef HSM2_RAND
 #include "hdefaults.h"
@@ -292,21 +293,27 @@ static void hsm2_vli_modsub(uint64_t * result,const uint64_t * left,const uint64
         hsm2_vli_add(result, result, mod);
 }
 
-static void hsm2_ecc_point_decode(const hsm2_curve_t *curve,struct hsm2_point_t * point, const uint8_t * public_key)
+static bool hsm2_ecc_point_decode(const hsm2_curve_t *curve,struct hsm2_point_t * point, const uint8_t * public_key)
 {
     if(curve==NULL)
     {
         curve=&hsm2_curve_sm2;
     }
+    if((point==NULL) || (public_key==NULL))
+    {
+        return false;
+    }
     if((public_key[0] == 0x02) || (public_key[0] == 0x03))
     {
-        hsm2_ecc_point_decompress(curve,point,public_key);
+        return hsm2_ecc_point_decompress(curve,point,public_key);
     }
-    else
+    if(public_key[0] != 0x04)
     {
-        hsm2_ecc_bytes2native(point->x,public_key + 1);
-        hsm2_ecc_bytes2native(point->y,public_key + 1 + HSM2_BYTES);
+        return false;
     }
+    hsm2_ecc_bytes2native(point->x,public_key + 1);
+    hsm2_ecc_bytes2native(point->y,public_key + 1 + HSM2_BYTES);
+    return hsm2_ecc_point_is_valid(curve,point);
 }
 
 static void hsm2_vli_modmult(uint64_t * result, const uint64_t * left, const uint64_t * right,const uint64_t * mod);
@@ -616,22 +623,69 @@ static void hsm2_mod_sqrt(const hsm2_curve_t *curve,uint64_t * a)
     hsm2_vli_set(a, result);
 }
 
-static void hsm2_ecc_point_decompress(const hsm2_curve_t *curve,struct hsm2_point_t * point, const uint8_t * compressed)
+static bool hsm2_ecc_point_is_valid(const hsm2_curve_t *curve,const struct hsm2_point_t * point)
 {
+    uint64_t x[HSM2_NUM_DIGITS];
+    uint64_t y[HSM2_NUM_DIGITS];
+    uint64_t lhs[HSM2_NUM_DIGITS];
+    uint64_t rhs[HSM2_NUM_DIGITS];
+
+    if((curve==NULL) || (point==NULL))
+    {
+        return false;
+    }
+    if((hsm2_vli_cmp(curve->p,point->x) != 1) || (hsm2_vli_cmp(curve->p,point->y) != 1))
+    {
+        return false;
+    }
+    hsm2_vli_set(x,point->x);
+    hsm2_vli_set(y,point->y);
+    hsm2_vli_modSquare_fast(curve,lhs,y);
+    hsm2_vli_modSquare_fast(curve,rhs,x);
+    hsm2_vli_modsub(rhs,rhs,curve->a_inv,curve->p);
+    hsm2_vli_modMult_fast(curve,rhs,rhs,x);
+    hsm2_vli_modadd(rhs,rhs,curve->b,curve->p);
+    return hsm2_vli_cmp(lhs,rhs)==0;
+}
+
+static bool hsm2_ecc_point_decompress(const hsm2_curve_t *curve,struct hsm2_point_t * point, const uint8_t * compressed)
+{
+    uint64_t rhs[HSM2_NUM_DIGITS];
+    uint64_t check[HSM2_NUM_DIGITS];
 
     if(curve==NULL)
     {
         curve=&hsm2_curve_sm2;
     }
-
+    if((point==NULL) || (compressed==NULL))
+    {
+        return false;
+    }
     hsm2_ecc_bytes2native(point->x, compressed + 1);
+    if(hsm2_vli_cmp(curve->p,point->x) != 1)
+    {
+        return false;
+    }
     hsm2_vli_modSquare_fast(curve,point->y, point->x);
     hsm2_vli_modsub(point->y, point->y, curve->a_inv, curve->p);
     hsm2_vli_modMult_fast(curve,point->y, point->y, point->x);
     hsm2_vli_modadd(point->y, point->y, curve->b, curve->p);
+    hsm2_vli_set(rhs,point->y);
     hsm2_mod_sqrt(curve,point->y);
+    hsm2_vli_modSquare_fast(curve,check,point->y);
+    if(hsm2_vli_cmp(check,rhs) != 0)
+    {
+        return false;
+    }
     if((point->y[0] & 0x01) != (compressed[0] & 0x01))
+    {
         hsm2_vli_sub(point->y, curve->p, point->y);
+        if(hsm2_vli_cmp(curve->p,point->y) != 1)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 static void hsm2_vli_modmult(uint64_t * result, const uint64_t * left, const uint64_t * right,const uint64_t * mod)
@@ -871,7 +925,10 @@ int hsm2_verify_hash(const hsm2_curve_t *curve,const hsm2_public_key_t public_ke
     memcpy(&curve_g.x,curve->x,sizeof(curve->x));
     memcpy(&curve_g.y,curve->y,sizeof(curve->y));
 
-    hsm2_ecc_point_decode(curve,&lpublic,public_key);
+    if(!hsm2_ecc_point_decode(curve,&lpublic,public_key))
+    {
+        return 0;
+    }
     hsm2_ecc_bytes2native(r,signature);
     hsm2_ecc_bytes2native(s,signature + HSM2_BYTES);
     if(hsm2_vli_iszero(r) || hsm2_vli_iszero(s))
@@ -983,7 +1040,10 @@ int hsm2_digest(const hsm2_curve_t *curve,const hsm2_public_key_t public_key,con
     hsm2_ecc_native2bytes(b_bytes,curve->b);
     hsm2_ecc_native2bytes(gx_bytes,curve->x);
     hsm2_ecc_native2bytes(gy_bytes,curve->y);
-    hsm2_ecc_point_decode(curve,&point,public_key);
+    if(!hsm2_ecc_point_decode(curve,&point,public_key))
+    {
+        return 0;
+    }
     hsm2_ecc_native2bytes(px_bytes,point.x);
     hsm2_ecc_native2bytes(py_bytes,point.y);
 
