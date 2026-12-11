@@ -22459,6 +22459,65 @@ static bool htls_test_hex_decode(const char *hex,uint8_t *out,size_t out_length)
     return true;
 }
 
+static bool htls_test_rsa_pkcs1_strict(void)
+{
+    static const char *n_hex="d9bc1a9e64b825f8d3f55f03328bcc94225971bc3512af38c68f53d3a3c881514083237ad6cbeabbb051e38d9447e9d4fef984a5196388b2d87a0c7788c4bf2954007ef69fed2470851f74fc3cb32028efaac39ee6f6cf3a810e6bdf64cd0722611c5a31b1b109672b4b4579d88c3e9ba8aa7d39317809750d7f8f1354e66655";
+    static const char *d_hex="27ea11bf239b966a6d00b8302fddecdce3071e906ff242e8d78d82c2736dd836faea8f607f6bd6561dd6852e79164dc95c0c85c2764b06ce325cfd58145c6ce6620e33b4e67126bad82343f31bab36b92ddf504701afbb9927953f0412261e2a7e3196e102074a571bfeb160d1381b92d471f18a3c7082e0ccf8c143bcc2fde9";
+    static const uint8_t sha256_prefix[]=
+    {
+        0x30,0x31,0x30,0x0D,0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01,0x05,0x00,0x04,0x20
+    };
+    static const uint8_t e[3]= {0x01,0x00,0x01};
+    static const uint8_t message[]="hcrypto rsa pkcs1 strict";
+    uint8_t n[128];
+    uint8_t d[128];
+    bool ok=htls_test_hex_decode(n_hex,n,sizeof(n)) && htls_test_hex_decode(d_hex,d,sizeof(d));
+    if(!ok)
+    {
+        return false;
+    }
+    uint8_t hash[32];
+    uint8_t digest_info[64];
+    ok=(hsha2_sha256(message,sizeof(message)-1,hash)==0);
+    memcpy(digest_info,sha256_prefix,sizeof(sha256_prefix));
+    memcpy(&digest_info[sizeof(sha256_prefix)],hash,sizeof(hash));
+    size_t digest_info_length=sizeof(sha256_prefix)+sizeof(hash);
+
+    hrsa1024_private_key_t private_key;
+    memset(&private_key,0,sizeof(private_key));
+    hrsa1024_private_key_load_n(&private_key,n,sizeof(n));
+    hrsa1024_private_key_load_d(&private_key,d,sizeof(d));
+    hrsa1024_context_t context;
+    uint8_t block[HRSA1024_DATA_BLOCK_BYTES];
+    uint8_t signature[128];
+
+    memset(block,0,sizeof(block));
+    block[1]=HPKCS1_BT_TYPE_1;
+    memset(&block[2],0xFF,sizeof(block)-3-digest_info_length);
+    block[sizeof(block)-1-digest_info_length]=0;
+    memcpy(&block[sizeof(block)-digest_info_length],digest_info,digest_info_length);
+    bool valid_ok=hrsa1024_encipher(&context,signature,block,&private_key)
+                 && htls_internal_test_rsa_verify_hash(4,n,sizeof(n),e,sizeof(e),hash,sizeof(hash),signature,sizeof(signature));
+
+    memset(block,0,sizeof(block));
+    block[1]=HPKCS1_BT_TYPE_0;
+    memcpy(&block[sizeof(block)-digest_info_length],digest_info,digest_info_length);
+    bool bt0_reject=hrsa1024_encipher(&context,signature,block,&private_key)
+                    && !htls_internal_test_rsa_verify_hash(4,n,sizeof(n),e,sizeof(e),hash,sizeof(hash),signature,sizeof(signature));
+
+    memset(block,0,sizeof(block));
+    block[1]=HPKCS1_BT_TYPE_1;
+    memset(&block[2],0xFF,4);
+    block[2+4]=0;
+    memcpy(&block[3+4],digest_info,digest_info_length);
+    bool short_ps_reject=hrsa1024_encipher(&context,signature,block,&private_key)
+                         && !htls_internal_test_rsa_verify_hash(4,n,sizeof(n),e,sizeof(e),hash,sizeof(hash),signature,sizeof(signature));
+
+    printf("hcrypto rsa pkcs1 strict tls: valid=%s bt0=%s short-ps=%s\r\n",
+           valid_ok?"ok":"failed",bt0_reject?"ok":"failed",short_ps_reject?"ok":"failed");
+    return ok && valid_ok && bt0_reject && short_ps_reject;
+}
+
 static bool htls_test_mlkem_vector(void)
 {
     /* NIST ACVP ML-KEM-768 FIPS 203 官方向量 (keyGen tcId 26/27, encap tcId 26/27, decap tcId 86/87) */
@@ -26358,6 +26417,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"dtls 1.2 explicit timer",[&certificate](){ return htls_test_dtls_explicit_timers(&certificate); }});
     tests.push_back({"dhe secret trim vector",[](){ return htls_test_dh_secret_trim(); }});
     tests.push_back({"hcrypto context buffers",[](){ return htls_test_hcrypto_context_buffers(); }});
+    tests.push_back({"hcrypto rsa pkcs1 strict",[](){ return htls_test_rsa_pkcs1_strict(); }});
     tests.push_back({"context size matrix",[](){ return htls_test_context_size_matrix(); }});
     tests.push_back({"3des vector",[](){ return htls_test_3des_vector(); }});
     tests.push_back({"ccm vector",[](){ return htls_test_ccm_vector(); }});

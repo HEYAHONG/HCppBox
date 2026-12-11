@@ -511,7 +511,7 @@ static bool hx509_rsa_verify(hx509_digest_algorithm_t digest,const uint8_t *hash
     }
     const uint8_t *digest_info=NULL;
     size_t digest_info_length=0;
-    if(!hpkcs1_check_padding(data_block,key_bytes,&digest_info,&digest_info_length))
+    if(!hpkcs1_check_padding_ex(data_block,key_bytes,&digest_info,&digest_info_length,HPKCS1_BT_TYPE_1,true))
     {
         return false;
     }
@@ -532,6 +532,10 @@ static bool hx509_rsa_verify(hx509_digest_algorithm_t digest,const uint8_t *hash
         return false;
     }
     if(!hx509_cursor_next(&sequence_cursor,&octet) || !hx509_tlv_is_octet_string(&octet))
+    {
+        return false;
+    }
+    if((cursor.length != 0) || (sequence_cursor.length != 0))
     {
         return false;
     }

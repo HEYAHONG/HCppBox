@@ -166,6 +166,7 @@ bool htls_internal_test_dhe_psk_parse(htls_context_t *context,uint16_t suite,con
 const uint8_t *htls_internal_test_ffdhe2048(size_t *length);
 
 size_t htls_internal_test_dh_secret_trim(uint8_t *secret,size_t length);
+bool htls_internal_test_rsa_verify_hash(uint8_t hash_algorithm,const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *hash,size_t hash_length,const uint8_t *signature,size_t signature_length);
 
 /* QUIC 测试时钟：线程局部，用于确定性时序用例。 */
 void htls_internal_test_quic_time_snapshot(void);

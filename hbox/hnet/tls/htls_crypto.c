@@ -1430,7 +1430,7 @@ static bool htls_rsa_verify_hash(uint8_t hash_algorithm,const uint8_t *n,size_t 
     }
     const uint8_t *value=NULL;
     size_t value_length=0;
-    if(!hpkcs1_check_padding(data_block,key_bytes,&value,&value_length))
+    if(!hpkcs1_check_padding_ex(data_block,key_bytes,&value,&value_length,HPKCS1_BT_TYPE_1,true))
     {
         return false;
     }
@@ -1599,7 +1599,7 @@ static bool htls_rsa_verify_raw(const uint8_t *n,size_t n_length,const uint8_t *
     }
     const uint8_t *value=NULL;
     size_t value_length=0;
-    if(!hpkcs1_check_padding(data_block,key_bytes,&value,&value_length))
+    if(!hpkcs1_check_padding_ex(data_block,key_bytes,&value,&value_length,HPKCS1_BT_TYPE_1,true))
     {
         return false;
     }
@@ -1877,6 +1877,11 @@ static size_t htls_dh_secret_trim(uint8_t *secret,size_t length)
 size_t htls_internal_test_dh_secret_trim(uint8_t *secret,size_t length)
 {
     return htls_dh_secret_trim(secret,length);
+}
+
+bool htls_internal_test_rsa_verify_hash(uint8_t hash_algorithm,const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *hash,size_t hash_length,const uint8_t *signature,size_t signature_length)
+{
+    return htls_rsa_verify_hash(hash_algorithm,n,n_length,e,e_length,hash,hash_length,signature,signature_length);
 }
 #endif
 

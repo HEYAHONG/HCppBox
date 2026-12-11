@@ -166,6 +166,40 @@ static bool hrsa_test_pkcs1_padding(void)
     block[10]=0;
     ok=ok && hpkcs1_check_padding_ex(block,sizeof(block),&data,&data_length,HPKCS1_BT_TYPE_2,true);
 
+    memset(block,0,sizeof(block));
+    block[0]=HPKCS1_BT_TYPE_0;
+    block[1]=HPKCS1_BT_TYPE_0;
+    block[10]=0x30;
+    data=NULL;
+    data_length=0;
+    ok=ok && hpkcs1_check_padding(block,sizeof(block),&data,&data_length);
+    ok=ok && !hpkcs1_check_padding_ex(block,sizeof(block),&data,&data_length,HPKCS1_BT_TYPE_1,true);
+
+    memset(block,0,sizeof(block));
+    block[0]=HPKCS1_BT_TYPE_0;
+    block[1]=HPKCS1_BT_TYPE_1;
+    memset(&block[2],0xFF,7);
+    block[9]=0;
+    for(size_t i=0; i<48; i++)
+    {
+        block[10+i]=(uint8_t)(0x70+i);
+    }
+    ok=ok && !hpkcs1_check_padding_ex(block,sizeof(block),&data,&data_length,HPKCS1_BT_TYPE_1,true);
+
+    memset(block,0,sizeof(block));
+    block[0]=HPKCS1_BT_TYPE_0;
+    block[1]=HPKCS1_BT_TYPE_1;
+    memset(&block[2],0xFF,8);
+    block[10]=0;
+    for(size_t i=0; i<48; i++)
+    {
+        block[11+i]=(uint8_t)(0x80+i);
+    }
+    data=NULL;
+    data_length=0;
+    ok=ok && hpkcs1_check_padding_ex(block,sizeof(block),&data,&data_length,HPKCS1_BT_TYPE_1,true);
+    ok=ok && (data_length==(sizeof(block)-11)) && (data==&block[11]);
+
     printf("hcrypto rsa pkcs1 padding test: %s\r\n",ok?"ok":"failed");
     return ok;
 }
