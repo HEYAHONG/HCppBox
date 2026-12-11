@@ -2834,8 +2834,15 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                     /* 重传的CCS：忽略，不重复递增epoch。 */
                     return 0;
                 }
-                if(context->htls_tls_state==HTLS_STATE_CONNECTED)
+                bool expected=!context->flags.dtls13
+                              && ((context->htls_tls_role==HTLS_ROLE_CLIENT)
+                                  ?((context->htls_tls_state==HTLS_STATE_CLIENT_WAIT_CHANGE_CIPHER_SPEC)
+                                    || (context->htls_tls_state==HTLS_STATE_CLIENT_RESUME_WAIT_CHANGE_CIPHER_SPEC))
+                                  :((context->htls_tls_state==HTLS_STATE_SERVER_WAIT_CHANGE_CIPHER_SPEC)
+                                    || (context->htls_tls_state==HTLS_STATE_SERVER_RESUME_WAIT_CHANGE_CIPHER_SPEC)));
+                if(!expected)
                 {
+                    /* 非预期握手状态下的CCS：静默丢弃，不改变读状态。 */
                     return 0;
                 }
             }
@@ -2900,6 +2907,23 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
         if(level==1)
         {
             /* warning级别告警不终止连接，user_canceled按RFC 8446忽略。 */
+            if((description==100) && context->flags.renegotiating
+                    && !context->flags.tls13 && !context->flags.dtls)
+            {
+                /* 对端拒绝重协商：中止重协商并恢复已建立连接。 */
+                htls_renegotiation_free(context);
+                context->flags.renegotiating=false;
+                context->flags.reneg_read_switched=false;
+                context->flags.reneg_write_switched=false;
+                context->flags.sent_change_cipher_spec=false;
+                context->flags.peer_change_cipher_spec=false;
+                context->flags.reneg_client_verify_set=false;
+                context->flags.reneg_server_verify_set=false;
+                context->handshake_length=0;
+                context->application_offset=0;
+                context->application_length=0;
+                context->htls_tls_state=HTLS_STATE_CONNECTED;
+            }
             return 0;
         }
         if(level!=2)

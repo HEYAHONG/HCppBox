@@ -3081,6 +3081,42 @@ static bool htls_test_tls12_renegotiation_data(const htls_test_certificate_t *ce
     return ok;
 }
 
+static bool htls_test_tls12_no_renegotiation_alert(const htls_test_certificate_t *certificate)
+{
+    static const uint16_t suite=HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256;
+    htls_test_memory_session_t session;
+    bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,
+            &suite,1,0,0,HTLS_REVOCATION_NONE,NULL,NULL,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12);
+    ok=ok && htls_test_memory_session_connect(&session);
+    ok=ok && (htls_renegotiate(session.client)==HTLS_OK);
+    ok=ok && htls_internal_test_send_alert(session.server,1,100,NULL,0);
+    /* 客户端必须中止重协商并回到CONNECTED，而不是永远WANT_*。 */
+    for(size_t i=0; (i<5000) && ok && htls_internal_test_renegotiating(session.client); i++)
+    {
+        (void)htls_connect(session.client);
+        uint8_t tmp=0;
+        size_t read_length=0;
+        htls_result_t result=htls_read(session.client,&tmp,1,&read_length);
+        if((result==HTLS_ERROR) || (result==HTLS_CLOSED))
+        {
+            ok=false;
+        }
+        if((i%32)==31)
+        {
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+    }
+    ok=ok && !htls_internal_test_renegotiating(session.client);
+    ok=ok && (session.client->htls_tls_state==HTLS_STATE_CONNECTED);
+    /* 中止时已发出的ClientHello由服务端按策略拒绝，不进入重协商。 */
+    session.server->htls_tls_config.flags.no_renegotiation=true;
+    uint8_t buffer[16];
+    ok=ok && htls_test_write_all(session.client,(const uint8_t *)"after",5);
+    ok=ok && htls_test_read_all(session.server,buffer,5) && (memcmp(buffer,"after",5)==0);
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
 static bool htls_test_tls12_renegotiation(const htls_test_certificate_t *certificate)
 {
     static const uint16_t suite=HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256;
@@ -14027,6 +14063,7 @@ typedef struct
     htls_session_cache_t *server_cache;     /**< 服务端会话缓存 */
     int expect_reuse;                       /**< 0不检查，1期望未恢复，2期望恢复 */
     uint16_t inject_ccs_epoch;              /**< 注入指定epoch的伪造CCS，0表示不注入 */
+    bool inject_forged_ccs;                 /**< 握手前注入当前epoch(0)的伪造CCS */
     bool drop_server_key_update_reply;      /**< 丢弃server对request_update的回复数据报 */
     bool simultaneous_key_update;           /**< 两端同时发起KeyUpdate */
     bool record_client_sent;                /**< 记录客户端发送的数据报 */
@@ -14405,14 +14442,15 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
     }
     bool client_connected=false;
     bool server_connected=false;
-    if(ok && (options.inject_ccs_epoch!=0))
+    if(ok && ((options.inject_ccs_epoch!=0) || options.inject_forged_ccs))
     {
+        uint16_t ccs_epoch=options.inject_forged_ccs?0:options.inject_ccs_epoch;
         std::vector<uint8_t> ccs(14,0);
         ccs[0]=20;
         ccs[1]=(uint8_t)(HTLS_DTLS_VERSION_1_2>>8);
         ccs[2]=(uint8_t)HTLS_DTLS_VERSION_1_2;
-        ccs[3]=(uint8_t)(options.inject_ccs_epoch>>8);
-        ccs[4]=(uint8_t)options.inject_ccs_epoch;
+        ccs[3]=(uint8_t)(ccs_epoch>>8);
+        ccs[4]=(uint8_t)ccs_epoch;
         ccs[11]=0;
         ccs[12]=1;
         ccs[13]=1;
@@ -15555,6 +15593,15 @@ static bool htls_test_dtls12_ccs_epoch(const htls_test_certificate_t *certificat
     htls_test_dtls_pair_options_t options;
     memset(&options,0,sizeof(options));
     options.inject_ccs_epoch=5;
+    options.retransmit_timeout_ms=100;
+    return htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256,options);
+}
+
+static bool htls_test_dtls12_forged_ccs(const htls_test_certificate_t *certificate)
+{
+    htls_test_dtls_pair_options_t options;
+    memset(&options,0,sizeof(options));
+    options.inject_forged_ccs=true;
     options.retransmit_timeout_ms=100;
     return htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256,options);
 }
@@ -26253,6 +26300,7 @@ int main(int argc,const char *argv[])
     }});
     tests.push_back({"tls12 renegotiation",[&certificate](){ return htls_test_tls12_renegotiation(&certificate); }});
     tests.push_back({"tls12 renegotiation negative",[&certificate](){ return htls_test_tls12_renegotiation_negative(&certificate); }});
+    tests.push_back({"tls12 no_renegotiation alert",[&certificate](){ return htls_test_tls12_no_renegotiation_alert(&certificate); }});
     tests.push_back({"tls12 renegotiation data",[&certificate](){ return htls_test_tls12_renegotiation_data(&certificate); }});
     tests.push_back({"tls12 renegotiation vs OpenSSL",[&certificate](){ return htls_test_tls12_renegotiation_vs_openssl(&certificate); }});
     tests.push_back({"memory nonblocking",[&certificate](){ return htls_test_memory_pair(&certificate); }});
@@ -26757,6 +26805,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"dtls 1.3 ack/order validation",[&certificate](){(void)certificate; return htls_test_dtls13_ack_order_validation(); }});
     tests.push_back({"dtls 1.3 epoch0 retransmit",[&certificate](){ return htls_test_dtls13_epoch0_retransmit(&certificate); }});
     tests.push_back({"dtls 1.2 ccs epoch",[&certificate](){ return htls_test_dtls12_ccs_epoch(&certificate); }});
+    tests.push_back({"dtls 1.2 forged ccs ignored",[&certificate](){ return htls_test_dtls12_forged_ccs(&certificate); }});
     tests.push_back({"dtls 1.2 future epoch ignored",[&certificate](){ return htls_test_dtls12_future_epoch(&certificate); }});
     tests.push_back({"dtls 1.2 max datagram",[&certificate](){ return htls_test_dtls12_max_datagram(&certificate); }});
     tests.push_back({"dtls 1.3 max datagram",[&certificate](){ return htls_test_dtls13_max_datagram(&certificate); }});
