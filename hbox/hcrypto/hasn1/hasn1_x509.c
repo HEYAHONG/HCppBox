@@ -290,23 +290,88 @@ static bool hasn1_x509_email_match(const uint8_t *base,size_t base_length,const 
     return hasn1_x509_string_equals(base,base_length,host,host_length);
 }
 
-static bool hasn1_x509_uri_match(const uint8_t *base,size_t base_length,const uint8_t *name,size_t name_length)
+static bool hasn1_x509_uri_host(const uint8_t *name,size_t name_length,const uint8_t **host,size_t *host_length)
 {
     size_t offset=0;
-    for(size_t i=0; i<name_length; i++)
+    bool has_authority=false;
+    if((name_length>0) && (((name[0]>='A') && (name[0]<='Z')) || ((name[0]>='a') && (name[0]<='z'))))
     {
-        if((name[i]==':') && ((i+2)<name_length) && (name[i+1]=='/') && (name[i+2]=='/'))
+        for(size_t i=1; (i+2)<name_length; i++)
         {
-            offset=i+3;
-            break;
+            uint8_t c=name[i];
+            if((c==':') && (name[i+1]=='/') && (name[i+2]=='/'))
+            {
+                offset=i+3;
+                has_authority=true;
+                break;
+            }
+            bool scheme_char=((c>='A') && (c<='Z')) || ((c>='a') && (c<='z'))
+                             || ((c>='0') && (c<='9')) || (c=='+') || (c=='-') || (c=='.');
+            if(!scheme_char)
+            {
+                break;
+            }
         }
     }
+    if(!has_authority)
+    {
+        return false;
+    }
     size_t end=offset;
-    while((end<name_length) && (name[end]!='/') && (name[end]!=':') && (name[end]!='?') && (name[end]!='#'))
+    while((end<name_length) && (name[end]!='/') && (name[end]!='?') && (name[end]!='#'))
     {
         end++;
     }
-    return hasn1_x509_dns_match(base,base_length,&name[offset],end-offset);
+    size_t host_start=offset;
+    for(size_t i=offset; i<end; i++)
+    {
+        if(name[i]=='@')
+        {
+            host_start=i+1;
+        }
+    }
+    if((host_start<end) && (name[host_start]=='['))
+    {
+        size_t i=host_start+1;
+        while((i<end) && (name[i]!=']'))
+        {
+            i++;
+        }
+        if(i>=end)
+        {
+            return false;
+        }
+        *host=&name[host_start+1];
+        *host_length=i-host_start-1;
+        return (*host_length>0);
+    }
+    size_t host_end=end;
+    for(size_t i=host_start; i<end; i++)
+    {
+        if(name[i]==':')
+        {
+            host_end=i;
+            break;
+        }
+    }
+    *host=&name[host_start];
+    *host_length=host_end-host_start;
+    return (*host_length>0);
+}
+
+static bool hasn1_x509_uri_host_match(const uint8_t *base,size_t base_length,const uint8_t *name,size_t name_length)
+{
+    const uint8_t *host=NULL;
+    size_t host_length=0;
+    if((base_length==0) || !hasn1_x509_uri_host(name,name_length,&host,&host_length))
+    {
+        return false;
+    }
+    if(base[0]=='.')
+    {
+        return (host_length>base_length) && hasn1_x509_string_ends_with(host,host_length,base,base_length);
+    }
+    return hasn1_x509_string_equals(base,base_length,host,host_length);
 }
 
 static bool hasn1_x509_ip_match(const uint8_t *base,size_t base_length,const uint8_t *name,size_t name_length)
@@ -593,7 +658,7 @@ static bool hasn1_x509_general_name_list_check(const hasn1_x509_tlv_t *tagged,co
             match=hasn1_x509_dn_match(subtree.data,subtree.length,name,name_length);
             break;
         case 6:
-            match=hasn1_x509_uri_match(subtree.data,subtree.length,name,name_length);
+            match=hasn1_x509_uri_host_match(subtree.data,subtree.length,name,name_length);
             break;
         case 7:
             match=hasn1_x509_ip_match(subtree.data,subtree.length,name,name_length);
