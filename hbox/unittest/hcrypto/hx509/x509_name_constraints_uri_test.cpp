@@ -68,6 +68,17 @@ int x509_name_constraints_uri_test(int argc,const char *argv[])
     ok=(x509_uri_test_check("example.com","https://evil.example.com",false,true) && ok);
     ok=(x509_uri_test_check("2001:db8::1","https://[2001:db8::1]/",true,true) && ok);
     ok=(x509_uri_test_check("2001:db8::1","https://[2001:db8::2]/",true,false) && ok);
+    ok=(x509_uri_test_check("2001:db8::1","https://[2001:db8::1]:443/path",true,true) && ok);
+    ok=(x509_uri_test_check("example.com","https://[2001:db8::1]:443/path",true,false) && ok);
+    ok=(x509_uri_test_check("Example.COM","HTTPS://USER:PASS@EXAMPLE.COM:443/path",true,true) && ok);
+    ok=(x509_uri_test_check("example.com","https://user@evil@example.com:443/path",true,true) && ok);
+    ok=(x509_uri_test_check("example.com","https://example.com",true,true) && ok);
+    ok=(x509_uri_test_check("example.com","example.com",true,false) && ok);
+    ok=(x509_uri_test_check("2001","https://2001:db8::1/path",true,false) && ok);
+    ok=(x509_uri_test_check("example.com","https://example.com:abc/path",true,false) && ok);
+    ok=(x509_uri_test_check("example.com","https://example.com:65536/path",true,false) && ok);
+    ok=(x509_uri_test_check(".example.com","https://user@evil.example.com:443/path",true,true) && ok);
+    ok=(x509_uri_test_check(".example.com","https://user@example.com:443/path",true,false) && ok);
 
     printf("hcrypto x509 uri name constraints: %s\r\n",ok?"ok":"failed");
     return ok?0:1;

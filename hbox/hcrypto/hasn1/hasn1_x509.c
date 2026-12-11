@@ -261,33 +261,84 @@ static bool hasn1_x509_dns_match(const uint8_t *base,size_t base_length,const ui
 
 static bool hasn1_x509_email_match(const uint8_t *base,size_t base_length,const uint8_t *name,size_t name_length)
 {
-    for(size_t i=0; i<base_length; i++)
-    {
-        if(base[i]=='@')
-        {
-            return hasn1_x509_string_equals(base,base_length,name,name_length);
-        }
-    }
-    const uint8_t *host=name;
-    size_t host_length=name_length;
-    for(size_t i=0; i<name_length; i++)
-    {
-        if(name[i]=='@')
-        {
-            host=&name[i+1];
-            host_length=name_length-i-1;
-            break;
-        }
-    }
     if(base_length==0)
     {
         return false;
     }
-    if(base[0]=='.')
+    size_t base_at=base_length;
+    for(size_t i=base_length; i>0; i--)
     {
-        return hasn1_x509_string_ends_with(host,host_length,base,base_length);
+        if(base[i-1]=='@')
+        {
+            base_at=i-1;
+            break;
+        }
     }
-    return hasn1_x509_string_equals(base,base_length,host,host_length);
+    size_t name_at=name_length;
+    for(size_t i=name_length; i>0; i--)
+    {
+        if(name[i-1]=='@')
+        {
+            name_at=i-1;
+            break;
+        }
+    }
+    const uint8_t *host=name;
+    size_t host_length=name_length;
+    if(name_at<name_length)
+    {
+        host=&name[name_at+1];
+        host_length=name_length-name_at-1;
+    }
+    if(base_at==base_length)
+    {
+        if(base[0]=='.')
+        {
+            return (host_length>base_length) && hasn1_x509_string_ends_with(host,host_length,base,base_length);
+        }
+        return (host_length>0) && hasn1_x509_string_equals(base,base_length,host,host_length);
+    }
+    if(name_at>=name_length)
+    {
+        return false;
+    }
+    if(base_at>0)
+    {
+        if(base_at!=name_at)
+        {
+            return false;
+        }
+        if(memcmp(base,name,base_at)!=0)
+        {
+            return false;
+        }
+    }
+    const uint8_t *base_host=&base[base_at+1];
+    size_t base_host_length=base_length-base_at-1;
+    return (base_host_length>0) && (host_length>0)
+           && hasn1_x509_string_equals(base_host,base_host_length,host,host_length);
+}
+
+static bool hasn1_x509_uri_port_valid(const uint8_t *port,size_t port_length)
+{
+    if(port_length==0)
+    {
+        return false;
+    }
+    uint32_t value=0;
+    for(size_t i=0; i<port_length; i++)
+    {
+        if((port[i]<'0') || (port[i]>'9'))
+        {
+            return false;
+        }
+        value=value*10+(port[i]-'0');
+        if(value>65535)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 static bool hasn1_x509_uri_host(const uint8_t *name,size_t name_length,const uint8_t **host,size_t *host_length)
@@ -341,18 +392,38 @@ static bool hasn1_x509_uri_host(const uint8_t *name,size_t name_length,const uin
         {
             return false;
         }
+        size_t after_bracket=i+1;
+        if(after_bracket<end)
+        {
+            if((name[after_bracket]!=':')
+                    || !hasn1_x509_uri_port_valid(&name[after_bracket+1],end-after_bracket-1))
+            {
+                return false;
+            }
+        }
         *host=&name[host_start+1];
         *host_length=i-host_start-1;
         return (*host_length>0);
     }
     size_t host_end=end;
+    size_t port_start=end;
+    size_t colon_count=0;
     for(size_t i=host_start; i<end; i++)
     {
         if(name[i]==':')
         {
-            host_end=i;
-            break;
+            if(colon_count==0)
+            {
+                host_end=i;
+                port_start=i+1;
+            }
+            colon_count++;
         }
+    }
+    if((colon_count>1)
+            || ((colon_count==1) && !hasn1_x509_uri_port_valid(&name[port_start],end-port_start)))
+    {
+        return false;
     }
     *host=&name[host_start];
     *host_length=host_end-host_start;
@@ -842,6 +913,7 @@ static bool hasn1_x509_dns_name_is_valid(const uint8_t *data,size_t length)
 }
 
 static bool hasn1_x509_name_constraints_check_name(const hasn1_x509_tlv_t *permitted,const hasn1_x509_tlv_t *excluded,const uint8_t *name,size_t name_length,uint8_t type);
+static bool hasn1_x509_name_constraints_has_type(const hasn1_x509_tlv_t *permitted,const hasn1_x509_tlv_t *excluded,uint8_t type);
 
 static bool hasn1_x509_subject_dn_check(const hasn1_x509_tlv_t *permitted,const hasn1_x509_tlv_t *excluded,const uint8_t *subject_dn,size_t subject_dn_length)
 {
@@ -874,6 +946,12 @@ static bool hasn1_x509_subject_dn_check(const hasn1_x509_tlv_t *permitted,const 
             if((oid.value_length==sizeof(oid_cn)) && (memcmp(oid.value,oid_cn,sizeof(oid_cn))==0))
             {
                 uint8_t address[4];
+                const uint8_t *dns_name=value.value;
+                size_t dns_name_length=value.value_length;
+                if((dns_name_length>1) && (dns_name[dns_name_length-1]=='.'))
+                {
+                    dns_name_length--;
+                }
                 if(hasn1_x509_ipv4_parse(value.value,value.value_length,address))
                 {
                     if(!hasn1_x509_name_constraints_check_name(permitted,excluded,address,sizeof(address),7))
@@ -881,10 +959,36 @@ static bool hasn1_x509_subject_dn_check(const hasn1_x509_tlv_t *permitted,const 
                         return false;
                     }
                 }
-                else if(hasn1_x509_dns_name_is_valid(value.value,value.value_length)
-                        && !hasn1_x509_name_constraints_check_name(permitted,excluded,value.value,value.value_length,2))
+                else if(hasn1_x509_dns_name_is_valid(dns_name,dns_name_length))
                 {
-                    return false;
+                    if(!hasn1_x509_name_constraints_check_name(permitted,excluded,dns_name,dns_name_length,2))
+                    {
+                        return false;
+                    }
+                }
+                else
+                {
+                    bool has_wildcard=false;
+                    bool wildcard_dns=true;
+                    for(size_t i=0; i<dns_name_length; i++)
+                    {
+                        uint8_t c=dns_name[i];
+                        if(c=='*')
+                        {
+                            has_wildcard=true;
+                            continue;
+                        }
+                        if(!((c>='0') && (c<='9')) && !((c>='A') && (c<='Z'))
+                                && !((c>='a') && (c<='z')) && (c!='-') && (c!='.'))
+                        {
+                            wildcard_dns=false;
+                            break;
+                        }
+                    }
+                    if(has_wildcard && wildcard_dns && hasn1_x509_name_constraints_has_type(permitted,excluded,2))
+                    {
+                        return false;
+                    }
                 }
             }
         }
@@ -956,6 +1060,30 @@ static bool hasn1_x509_general_subtree_next(hasn1_x509_cursor_t *cursor,hasn1_x5
     subtree->data=base.value;
     subtree->length=base.value_length;
     return true;
+}
+
+static bool hasn1_x509_general_name_list_has_type(const hasn1_x509_tlv_t *tagged,uint8_t type)
+{
+    if((tagged==NULL) || !tagged->constructed)
+    {
+        return false;
+    }
+    hasn1_x509_cursor_t cursor={tagged->value,tagged->value_length};
+    hasn1_x509_general_subtree_t subtree;
+    while(hasn1_x509_general_subtree_next(&cursor,&subtree))
+    {
+        if(subtree.type==type)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool hasn1_x509_name_constraints_has_type(const hasn1_x509_tlv_t *permitted,const hasn1_x509_tlv_t *excluded,uint8_t type)
+{
+    return hasn1_x509_general_name_list_has_type(permitted,type)
+           || hasn1_x509_general_name_list_has_type(excluded,type);
 }
 
 static bool hasn1_x509_general_name_list_check(const hasn1_x509_tlv_t *tagged,const uint8_t *name,size_t name_length,uint8_t type)
@@ -1308,7 +1436,7 @@ bool hasn1_x509_crl_parse(const uint8_t *der,size_t der_length,hasn1_x509_crl_t 
     return true;
 }
 
-static bool hasn1_x509_crl_get_revoked(const uint8_t *der,size_t der_length,hasn1_x509_tlv_t *revoked)
+static bool hasn1_x509_crl_get_revoked(const uint8_t *der,size_t der_length,hasn1_x509_tlv_t *revoked,bool *has_revoked)
 {
     hasn1_x509_cursor_t cursor={der,der_length};
     hasn1_x509_tlv_t sequence;
@@ -1349,21 +1477,29 @@ static bool hasn1_x509_crl_get_revoked(const uint8_t *der,size_t der_length,hasn
     }
     if(!hasn1_x509_cursor_next(&tbs_cursor,&field))
     {
-        return false;
+        *has_revoked=false;
+        return true;
     }
     if(hasn1_x509_is_time(&field))
     {
         if(!hasn1_x509_cursor_next(&tbs_cursor,&field))
         {
-            return false;
+            *has_revoked=false;
+            return true;
         }
     }
-    if(!hasn1_x509_is_sequence(&field))
+    if(hasn1_x509_is_sequence(&field))
     {
-        return false;
+        *revoked=field;
+        *has_revoked=true;
+        return true;
     }
-    *revoked=field;
-    return true;
+    if(hasn1_x509_is_context(&field,0))
+    {
+        *has_revoked=false;
+        return true;
+    }
+    return false;
 }
 
 bool hasn1_x509_crl_is_revoked(const uint8_t *der,size_t der_length,const uint8_t *serial,size_t serial_length,bool *revoked)
@@ -1373,7 +1509,12 @@ bool hasn1_x509_crl_is_revoked(const uint8_t *der,size_t der_length,const uint8_
         return false;
     }
     hasn1_x509_tlv_t revoked_list;
-    if(!hasn1_x509_crl_get_revoked(der,der_length,&revoked_list))
+    bool has_revoked=false;
+    if(!hasn1_x509_crl_get_revoked(der,der_length,&revoked_list,&has_revoked))
+    {
+        return false;
+    }
+    if(!has_revoked)
     {
         *revoked=false;
         return true;
