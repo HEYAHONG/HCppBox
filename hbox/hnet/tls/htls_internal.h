@@ -144,6 +144,10 @@ void htls_internal_test_dtls13_sequences(htls_context_t *context,uint64_t *read_
 bool htls_internal_test_dtls13_old_local_cid(htls_context_t *context,const uint8_t **cid,size_t *length);
 bool htls_internal_test_dtls13_post_handshake_bounds(htls_context_t *context,const uint8_t *content,size_t content_length);
 bool htls_internal_test_dtls13_replay_key_update(htls_context_t *context,bool force);
+bool htls_internal_test_dtls13_ack_record(htls_context_t *context,uint64_t epoch,uint64_t sequence);
+bool htls_internal_test_dtls13_send_ticket(htls_context_t *context);
+bool htls_internal_test_tls13_external_psk_binder(htls_context_t *context,const uint8_t *body,size_t body_length,size_t prefix_length,
+        const uint8_t *psk,size_t psk_length,uint8_t *binder,size_t *binder_length);
 bool htls_internal_test_range_valid(size_t offset,size_t length,size_t total);
 bool htls_internal_test_dtls_replay_check(htls_context_t *context,uint16_t epoch,uint64_t sequence);
 size_t htls_internal_test_certificate_chain_limit(size_t configured);
@@ -559,6 +563,7 @@ bool htls_internal_test_selected_identity_value(uint16_t selected_identity,bool 
 bool htls_internal_test_cert_signature_allowed(htls_context_t *context,const uint8_t *certificate,size_t certificate_length);
 void htls_internal_test_omit_etm_extension(htls_context_t *context);
 void htls_internal_test_omit_ems_extension(htls_context_t *context,bool omit);
+void htls_internal_test_force_ems_extension(htls_context_t *context,bool force);
 void htls_internal_test_set_renegotiation_mode(htls_context_t *context,uint8_t mode);
 void htls_internal_test_set_ech_corrupt_confirmation(bool corrupt);
 void htls_internal_test_set_ech_corrupt_mode(htls_context_t *context,uint8_t mode);
@@ -1024,6 +1029,7 @@ typedef struct
         unsigned cookie_verified:1;     /**< 服务端已校验客户端cookie */
         unsigned reassembly_active:1;   /**< 正在重组握手消息 */
         unsigned dtls13_key_update_pending:1; /**< 已发送KeyUpdate，等待ACK */
+        unsigned dtls13_key_update_ack_received:1; /**< KeyUpdate已ACK，等待前序记录确认 */
         unsigned dtls13_key_update_reply_pending:1; /**< 待发送对request_update的回复 */
         unsigned dtls13_key_update_received:1; /**< 已处理当前epoch的KeyUpdate */
         unsigned dtls13_peer_cid_offered:1;   /**< 对端已提供connection_id扩展 */
@@ -1209,6 +1215,7 @@ struct htls_context
     bool forced_dh_group_valid;
     bool test_omit_etm_extension;
     bool test_omit_ems_extension;
+    bool test_force_ems_extension;
     uint8_t renegotiation_test_mode;
     uint16_t forced_hrr_group;
     uint8_t compressed_certificate_test_mode;

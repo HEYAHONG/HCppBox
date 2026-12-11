@@ -142,6 +142,14 @@ void htls_internal_test_omit_ems_extension(htls_context_t *context,bool omit)
     }
 }
 
+void htls_internal_test_force_ems_extension(htls_context_t *context,bool force)
+{
+    if(context!=NULL)
+    {
+        context->test_force_ems_extension=force;
+    }
+}
+
 #if HTLS_ENABLE_INTERNAL_TEST_API
 #if defined(_MSC_VER)
 #define HTLS_TEST_THREAD_LOCAL __declspec(thread)
@@ -1180,6 +1188,7 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
     bool supports_uncompressed=false;
     bool has_signature_algorithms_extension=false;
     bool reneg_ext_seen=false;
+    bool reneg_previous_ems=context->flags.renegotiating && context->flags.use_extended_master_secret;
     context->flags.use_extended_master_secret=false;
     context->flags.peer_encrypt_then_mac=false;
     context->flags.encrypt_then_mac=false;
@@ -1547,6 +1556,12 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
     if(context->flags.renegotiating && !reneg_ext_seen)
     {
         /* RFC5746 4.4：重协商必须携带renegotiation_info扩展，仅SCSV不足。 */
+        htls_set_error(context,HTLS_ERROR_PROTOCOL);
+        return false;
+    }
+    if(context->flags.renegotiating && (context->flags.use_extended_master_secret!=reneg_previous_ems))
+    {
+        /* RFC7627 5.3：重协商必须继承原会话的EMS状态。 */
         htls_set_error(context,HTLS_ERROR_PROTOCOL);
         return false;
     }
@@ -2143,6 +2158,7 @@ static bool htls_parse_server_hello(htls_context_t *context,const uint8_t *body,
         memcpy(context->master_secret,context->resume_master_secret,sizeof(context->master_secret));
     }
 
+    bool reneg_previous_ems=context->flags.renegotiating && context->flags.use_extended_master_secret;
     context->flags.use_extended_master_secret=false;
     context->flags.encrypt_then_mac=false;
     size_t extensions_remaining=reader.htls_tls_length-reader.htls_tls_offset;
@@ -2291,6 +2307,19 @@ static bool htls_parse_server_hello(htls_context_t *context,const uint8_t *body,
                 return false;
             }
         }
+    }
+    if(context->flags.renegotiating && (context->flags.use_extended_master_secret!=reneg_previous_ems))
+    {
+        /* RFC7627 5.3：重协商必须继承原会话的EMS状态。 */
+        htls_set_error(context,HTLS_ERROR_PROTOCOL);
+        return false;
+    }
+    if(context->flags.resuming
+            && (context->flags.use_extended_master_secret!=context->flags.resume_use_extended_master_secret))
+    {
+        /* RFC7627 5.3：恢复时ServerHello的EMS必须与缓存会话一致。 */
+        htls_set_error(context,HTLS_ERROR_PROTOCOL);
+        return false;
     }
     if(!htls_negotiate_encrypt_then_mac(context,suite,context->flags.encrypt_then_mac))
     {
@@ -5388,8 +5417,11 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
             }
             if(tls12_offered)
             {
+                bool offer_ems=!context->flags.renegotiating || context->flags.use_extended_master_secret;
 #if HTLS_ENABLE_INTERNAL_TEST_API
-                if(!context->test_omit_ems_extension)
+                if(offer_ems && !context->test_omit_ems_extension)
+#else
+                if(offer_ems)
 #endif
                 {
                     htls_writer_u16(&ext_writer,HTLS_EXTENSION_EXTENDED_MASTER_SECRET);
@@ -5648,7 +5680,18 @@ static bool htls_build_server_hello(htls_context_t *context,uint8_t *body,size_t
         htls_writer_u16(&ext_writer,2);
         htls_writer_u16(&ext_writer,context->htls_tls_config.max_record_size);
     }
-    if(context->flags.use_extended_master_secret)
+    bool include_ems=context->flags.use_extended_master_secret;
+#if HTLS_ENABLE_INTERNAL_TEST_API
+    if(context->test_omit_ems_extension)
+    {
+        include_ems=false;
+    }
+    if(context->test_force_ems_extension)
+    {
+        include_ems=true;
+    }
+#endif
+    if(include_ems)
     {
         htls_writer_u16(&ext_writer,HTLS_EXTENSION_EXTENDED_MASTER_SECRET);
         htls_writer_u16(&ext_writer,0);
@@ -9782,8 +9825,9 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
         htls_set_error(context,HTLS_ERROR_PROTOCOL);
         return false;
     }
-    if(!has_supported_version || (context->tls13_supported_group_count==0))
+    if(!has_supported_version || (!has_psk && (context->tls13_supported_group_count==0)))
     {
+        /* RFC 8446 9.2：仅完整握手的ClientHello强制supported_groups。 */
         htls_set_error(context,HTLS_ERROR_MISSING_EXTENSION);
         return false;
     }
@@ -10831,6 +10875,34 @@ bool htls_internal_test_parse_encrypted_extensions(htls_context_t *context,const
 bool htls_internal_test_parse_tls13_client_hello(htls_context_t *context,const uint8_t *body,size_t body_length)
 {
     return htls_tls13_parse_client_hello(context,body,body_length);
+}
+
+bool htls_internal_test_dtls13_send_ticket(htls_context_t *context)
+{
+    if((context==NULL) || !context->flags.dtls13)
+    {
+        return false;
+    }
+    return htls_tls13_send_new_session_ticket(context)!=HTLS_ERROR;
+}
+
+bool htls_internal_test_tls13_external_psk_binder(htls_context_t *context,const uint8_t *body,size_t body_length,size_t prefix_length,
+        const uint8_t *psk,size_t psk_length,uint8_t *binder,size_t *binder_length)
+{
+    if((context==NULL) || (body==NULL) || (psk==NULL) || (binder==NULL) || (binder_length==NULL))
+    {
+        return false;
+    }
+    uint8_t transcript_hash[HTLS_MAX_HASH_LENGTH];
+    size_t transcript_hash_length=0;
+    if(!htls_tls13_client_hello_prefix_hash(context,HTLS_PRF_SHA256,body,body_length,prefix_length,
+                                             transcript_hash,&transcript_hash_length))
+    {
+        return false;
+    }
+    *binder_length=transcript_hash_length;
+    return htls_tls13_binder_from_hash(context->flags.dtls13,HTLS_PRF_SHA256,psk,psk_length,
+                                       transcript_hash,transcript_hash_length,"ext binder",binder);
 }
 #endif
 

@@ -9163,11 +9163,245 @@ static bool htls_test_tls12_ems_resume_mismatch(const htls_test_certificate_t *c
     return all_ok;
 }
 
+static bool htls_test_tls12_ems_server_hello_mismatch(const htls_test_certificate_t *certificate)
+{
+    static const uint16_t suites[1]={HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256};
+    bool all_ok=true;
+    for(int mode=0; mode<2; mode++)
+    {
+        htls_session_cache_t *cache=htls_session_cache_create(4);
+        if(cache==NULL)
+        {
+            return false;
+        }
+        bool ok=true;
+        bool first_ems=(mode==0);
+        for(int round=0; (round<2) && ok; round++)
+        {
+            htls_test_memory_session_t session;
+            session=htls_test_memory_session_t();
+            session.client_endpoint.link=&session.link;
+            session.client_endpoint.from_a=true;
+            session.server_endpoint.link=&session.link;
+            session.server_endpoint.from_a=false;
+
+            htls_tls_config_t client_config;
+            htls_tls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+            htls_tls_config_set_io(&client_config,htls_test_memory_read,htls_test_memory_write,&session.client_endpoint);
+            htls_tls_config_set_verify(&client_config,HTLS_VERIFY_PEER,certificate->certificate.data(),certificate->certificate.size(),"localhost",true);
+            htls_tls_config_set_session_cache(&client_config,cache);
+            client_config.cipher_suites=suites;
+            client_config.cipher_suite_count=1;
+            htls_tls_config_set_min_tls_version(&client_config,HTLS_VERSION_TLS12);
+            htls_tls_config_set_max_tls_version(&client_config,HTLS_VERSION_TLS12);
+
+            htls_tls_config_t server_config;
+            htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+            htls_tls_config_set_io(&server_config,htls_test_memory_read,htls_test_memory_write,&session.server_endpoint);
+            htls_tls_config_set_certificate(&server_config,certificate->certificate.data(),certificate->certificate.size(),NULL,0);
+            htls_tls_config_set_rsa_private_key(&server_config,
+                                            certificate->rsa_n.data(),certificate->rsa_n.size(),
+                                            certificate->rsa_e.data(),certificate->rsa_e.size(),
+                                            certificate->rsa_d.data(),certificate->rsa_d.size());
+            htls_tls_config_set_session_cache(&server_config,cache);
+            server_config.cipher_suites=suites;
+            server_config.cipher_suite_count=1;
+            htls_tls_config_set_min_tls_version(&server_config,HTLS_VERSION_TLS12);
+            htls_tls_config_set_max_tls_version(&server_config,HTLS_VERSION_TLS12);
+
+            session.client=htls_context_create(&client_config);
+            session.server=htls_context_create(&server_config);
+            ok=(session.client!=NULL) && (session.server!=NULL);
+            if(ok)
+            {
+                /* 两次都提供与缓存一致的EMS，让服务端进入恢复路径。 */
+                htls_internal_test_omit_ems_extension(session.client,!first_ems);
+                if(round==1)
+                {
+                    if(mode==0)
+                    {
+                        htls_internal_test_omit_ems_extension(session.server,true);
+                    }
+                    else
+                    {
+                        htls_internal_test_force_ems_extension(session.server,true);
+                    }
+                }
+            }
+            bool connected=ok && htls_test_memory_session_connect(&session);
+            if(round==0)
+            {
+                ok=ok && connected
+                   && !htls_is_session_reused(session.client)
+                   && (htls_is_extended_master_secret(session.client)==first_ems);
+            }
+            else
+            {
+                /* ServerHello的EMS与缓存不一致：客户端必须中止。 */
+                ok=ok && !connected
+                   && (htls_get_error(session.client)==HTLS_ERROR_PROTOCOL);
+            }
+            htls_test_memory_session_free(&session);
+        }
+        htls_session_cache_free(cache);
+        all_ok=all_ok && ok;
+    }
+    return all_ok;
+}
+
+static bool htls_test_tls12_ems_renegotiation(const htls_test_certificate_t *certificate)
+{
+    static const uint16_t suite=HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256;
+    bool all_ok=true;
+    /* 原会话使用EMS：重协商省略EMS必须被服务端拒绝。 */
+    {
+        htls_test_memory_session_t session;
+        bool init=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,
+                &suite,1,0,0,HTLS_REVOCATION_NONE,NULL,NULL,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12);
+        bool ok=init && htls_test_memory_session_connect(&session);
+        ok=ok && htls_is_extended_master_secret(session.client)
+           && htls_is_extended_master_secret(session.server);
+        if(ok)
+        {
+            htls_internal_test_omit_ems_extension(session.client,true);
+            ok=(htls_renegotiate(session.client)==HTLS_OK);
+            int drive=ok?htls_test_renegotiation_drive(&session,20000):-1;
+            ok=ok && (drive==-1);
+        }
+        htls_test_memory_session_free(&session);
+        all_ok=all_ok && ok;
+    }
+    /* 原会话使用EMS：正常重协商必须继续使用EMS。 */
+    {
+        htls_test_memory_session_t session;
+        bool init=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,
+                &suite,1,0,0,HTLS_REVOCATION_NONE,NULL,NULL,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12);
+        bool ok=init && htls_test_memory_session_connect(&session);
+        ok=ok && htls_is_extended_master_secret(session.client)
+           && htls_is_extended_master_secret(session.server);
+        ok=ok && (htls_renegotiate(session.client)==HTLS_OK);
+        int drive=ok?htls_test_renegotiation_drive(&session,20000):-1;
+        ok=ok && (drive==1)
+           && htls_is_extended_master_secret(session.client)
+           && htls_is_extended_master_secret(session.server);
+        if(ok)
+        {
+            uint8_t buffer[8];
+            ok=htls_test_write_all(session.client,(const uint8_t *)"ems",3) && htls_test_read_all(session.server,buffer,3)
+               && (memcmp(buffer,"ems",3)==0);
+        }
+        htls_test_memory_session_free(&session);
+        all_ok=all_ok && ok;
+    }
+    /* 原会话无EMS：重协商必须保持无EMS。 */
+    {
+        htls_test_memory_session_t session;
+        bool init=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,
+                &suite,1,0,0,HTLS_REVOCATION_NONE,NULL,NULL,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12);
+        bool ok=init;
+        if(ok)
+        {
+            htls_internal_test_omit_ems_extension(session.client,true);
+        }
+        ok=ok && htls_test_memory_session_connect(&session);
+        ok=ok && !htls_is_extended_master_secret(session.client)
+           && !htls_is_extended_master_secret(session.server);
+        if(ok)
+        {
+            htls_internal_test_omit_ems_extension(session.client,false);
+            ok=(htls_renegotiate(session.client)==HTLS_OK);
+            int drive=ok?htls_test_renegotiation_drive(&session,20000):-1;
+            ok=ok && (drive==1)
+               && !htls_is_extended_master_secret(session.client)
+               && !htls_is_extended_master_secret(session.server);
+        }
+        htls_test_memory_session_free(&session);
+        all_ok=all_ok && ok;
+    }
+    return all_ok;
+}
+
 static bool htls_test_tls13_psk_client_hello_rules(const htls_test_certificate_t *certificate)
 {
     return htls_test_tls13_resume_without_sigalgs(certificate)
            && htls_test_tls13_full_requires_sigalgs(certificate)
            && htls_test_tls13_psk_modes_strict(certificate);
+}
+
+static bool htls_test_tls13_psk_ke_without_groups(const htls_test_certificate_t *certificate)
+{
+    bool ok=true;
+    /* psk_ke-only ClientHello可省略supported_groups/key_share/signature_algorithms。 */
+    {
+        htls_test_memory_session_t session;
+        ok=htls_test_memory_simple_tls_init(&session,certificate,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,
+                htls_test_external_psk_a,sizeof(htls_test_external_psk_a),
+                htls_test_external_psk_identity,sizeof(htls_test_external_psk_identity)-1,NULL);
+        if(ok)
+        {
+            session.client->htls_tls_config.psk_key_exchange_modes=HTLS_TLS13_PSK_KE;
+            session.server->htls_tls_config.psk_key_exchange_modes=HTLS_TLS13_PSK_KE;
+        }
+        std::vector<uint8_t> message;
+        std::vector<uint8_t> body;
+        ok=ok && htls_test_memory_capture_client_flight(&session,&message);
+        ok=ok && htls_test_handshake_body_from_flight(message,HTLS_HANDSHAKE_CLIENT_HELLO,&body);
+        ok=ok && htls_test_body_remove_extension(body,HTLS_EXTENSION_SUPPORTED_GROUPS);
+        ok=ok && htls_test_body_remove_extension(body,HTLS_EXTENSION_KEY_SHARE);
+        ok=ok && htls_test_body_remove_extension(body,HTLS_EXTENSION_SIGNATURE_ALGORITHMS);
+        htls_test_psk_binder_offsets_t offsets;
+        memset(&offsets,0,sizeof(offsets));
+        if(ok)
+        {
+            /* 复用完整记录解析器定位binder；重建头部不参与binder计算。 */
+            std::vector<uint8_t> rebuilt(9+body.size());
+            rebuilt[0]=HTLS_CONTENT_HANDSHAKE;
+            rebuilt[1]=(uint8_t)(HTLS_VERSION_TLS12>>8);
+            rebuilt[2]=(uint8_t)HTLS_VERSION_TLS12;
+            size_t record_length=4+body.size();
+            rebuilt[3]=(uint8_t)(record_length>>8);
+            rebuilt[4]=(uint8_t)record_length;
+            rebuilt[5]=HTLS_HANDSHAKE_CLIENT_HELLO;
+            rebuilt[6]=(uint8_t)(body.size()>>16);
+            rebuilt[7]=(uint8_t)(body.size()>>8);
+            rebuilt[8]=(uint8_t)body.size();
+            memcpy(rebuilt.data()+9,body.data(),body.size());
+            ok=htls_test_find_client_psk_binder(rebuilt,&offsets);
+        }
+        if(ok)
+        {
+            size_t body_offset=9;
+            size_t prefix_length=offsets.binders_length_offset-body_offset;
+            uint8_t binder[32];
+            size_t binder_length=0;
+            ok=htls_internal_test_tls13_external_psk_binder(session.server,body.data(),body.size(),prefix_length,
+                    htls_test_external_psk_a,sizeof(htls_test_external_psk_a),binder,&binder_length)
+               && (binder_length==offsets.binder_length);
+            if(ok)
+            {
+                memcpy(body.data()+(offsets.binder_offset-body_offset),binder,binder_length);
+                ok=htls_internal_test_parse_tls13_client_hello(session.server,body.data(),body.size());
+            }
+        }
+        htls_test_memory_session_free(&session);
+    }
+    /* 完整握手缺少supported_groups仍必须拒绝。 */
+    {
+        htls_test_memory_session_t session;
+        bool init=htls_test_memory_simple_tls_init(&session,certificate,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,
+                NULL,0,NULL,0,NULL);
+        std::vector<uint8_t> message;
+        std::vector<uint8_t> body;
+        init=init && htls_test_memory_capture_client_flight(&session,&message);
+        init=init && htls_test_handshake_body_from_flight(message,HTLS_HANDSHAKE_CLIENT_HELLO,&body);
+        init=init && htls_test_body_remove_extension(body,HTLS_EXTENSION_SUPPORTED_GROUPS)
+             && htls_test_body_remove_extension(body,HTLS_EXTENSION_KEY_SHARE);
+        init=init && !htls_internal_test_parse_tls13_client_hello(session.server,body.data(),body.size())
+             && (htls_get_error(session.server)==HTLS_ERROR_MISSING_EXTENSION);
+        ok=ok && init;
+        htls_test_memory_session_free(&session);
+    }
+    return ok;
 }
 
 static bool htls_test_tls13_custom_extension_order(const htls_test_certificate_t *certificate)
@@ -14077,6 +14311,10 @@ typedef struct
     std::vector<std::vector<uint8_t> > *server_sent_out; /**< 输出服务端发送数据报 */
     bool nonblocking;                       /**< 客户端/服务端启用非阻塞 */
     bool expect_client_write_block;         /**< 握手首写阻塞后恢复 */
+    bool send_server_alert;                 /**< 握手后由服务端发送告警记录 */
+    bool (*post_connect)(htls_test_dtls_link_t *link,htls_dtls_context_t *client,
+                         htls_dtls_context_t *server,void *usr); /**< 握手完成后的注入步骤 */
+    void *post_connect_usr;                 /**< 注入步骤用户数据 */
 }   htls_test_dtls_pair_options_t;
 
 static int htls_test_dtls_read(htls_net_t *net,uint8_t *buffer,size_t length)
@@ -14500,6 +14738,10 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
         size_t probe_length=0;
         htls_result_t probe_result=htls_dtls_read(client,probe,sizeof(probe),&probe_length);
         ok=ok && (probe_length==0) && ((probe_result==HTLS_WANT_READ) || (probe_result==HTLS_WANT_WRITE));
+    }
+    if(ok && (options.post_connect!=NULL))
+    {
+        ok=options.post_connect(&link,client,server,options.post_connect_usr);
     }
     if(ok && options.write_early_data)
     {
@@ -15104,6 +15346,11 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
         }
         }
     }
+    if(ok && options.send_server_alert)
+    {
+        stage="server-alert";
+        ok=htls_internal_test_send_alert(htls_dtls_get_tls_context(server),1,0,NULL,0);
+    }
     if(ok && (options.bulk_write_size>0))
     {
         stage="bulk-write";
@@ -15576,6 +15823,117 @@ static bool htls_test_dtls13_ccm8_short(const htls_test_certificate_t *certifica
     options.dtls13=true;
     options.retransmit_timeout_ms=100;
     return htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_CCM_8_SHA256,options);
+}
+
+static bool htls_test_dtls13_short_records_are_padded(const std::vector<std::vector<uint8_t> > &datagrams,
+                                                      size_t *record_count,size_t *exact16_count)
+{
+    *record_count=0;
+    *exact16_count=0;
+    for(size_t i=0; i<datagrams.size(); i++)
+    {
+        const std::vector<uint8_t> &datagram=datagrams[i];
+        size_t offset=0;
+        while((offset+1)<=datagram.size())
+        {
+            uint8_t flags=datagram[offset];
+            if((flags&0xE0)!=0x20)
+            {
+                /* epoch 0记录使用经典DTLS头，跳过。 */
+                if((offset+13)>datagram.size())
+                {
+                    return false;
+                }
+                size_t classic_length=((size_t)datagram[offset+11]<<8)|datagram[offset+12];
+                if((offset+13+classic_length)>datagram.size())
+                {
+                    return false;
+                }
+                offset+=13+classic_length;
+                continue;
+            }
+            size_t header_length=1;
+            if((flags&0x10)!=0)
+            {
+                /* 本用例不启用connection_id。 */
+                return false;
+            }
+            header_length+=(flags&0x08)?2:1;
+            bool has_length=(flags&0x04)!=0;
+            if(has_length)
+            {
+                header_length+=2;
+            }
+            if((offset+header_length)>datagram.size())
+            {
+                return false;
+            }
+            size_t length=0;
+            if(has_length)
+            {
+                length=((size_t)datagram[offset+header_length-2]<<8)|datagram[offset+header_length-1];
+            }
+            else
+            {
+                length=datagram.size()-offset-header_length;
+            }
+            if((offset+header_length+length)>datagram.size())
+            {
+                return false;
+            }
+            if((flags&0x03)!=0)
+            {
+                (*record_count)++;
+                if(length<16)
+                {
+                    return false;
+                }
+                if(length==16)
+                {
+                    (*exact16_count)++;
+                }
+            }
+            offset+=header_length+length;
+        }
+    }
+    return true;
+}
+
+static bool htls_test_dtls13_short_record_padding(const htls_test_certificate_t *certificate)
+{
+    static const uint16_t suites[]=
+    {
+        HTLS_CIPHER_AES_128_GCM_SHA256,
+        HTLS_CIPHER_CHACHA20_POLY1305_SHA256,
+        HTLS_CIPHER_AES_128_CCM_SHA256,
+        HTLS_CIPHER_AES_128_CCM_8_SHA256
+    };
+    bool all_ok=true;
+    for(size_t i=0; i<sizeof(suites)/sizeof(suites[0]); i++)
+    {
+        htls_test_dtls_pair_options_t options;
+        memset(&options,0,sizeof(options));
+        std::vector<std::vector<uint8_t> > sent;
+        options.dtls13=true;
+        options.enable_ticket=true;
+        options.key_update_rounds=1;
+        options.key_update_request=true;
+        options.send_server_alert=true;
+        options.server_sent_out=&sent;
+        options.retransmit_timeout_ms=100;
+        bool ok=htls_test_dtls_memory_pair_ex(certificate,suites[i],options);
+        size_t record_count=0;
+        size_t exact16_count=0;
+        ok=ok && htls_test_dtls13_short_records_are_padded(sent,&record_count,&exact16_count);
+        ok=ok && (record_count>0);
+        if(suites[i]==HTLS_CIPHER_AES_128_CCM_8_SHA256)
+        {
+            /* 4字节应用数据与2字节告警的密文必须填充到16字节。 */
+            ok=ok && (exact16_count>0);
+        }
+        all_ok=all_ok && ok;
+    }
+    return all_ok;
 }
 
 static bool htls_test_dtls13_epoch0_retransmit(const htls_test_certificate_t *certificate)
@@ -16052,6 +16410,100 @@ static bool htls_test_dtls13_post_handshake_anti_replay(const htls_test_certific
     options.key_update_rounds=1;
     options.duplicate_key_update=true;
     options.retransmit_timeout_ms=100;
+    return htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_GCM_SHA256,options);
+}
+
+static bool htls_test_dtls13_nst_key_update_ack_order_step(htls_test_dtls_link_t *link,htls_dtls_context_t *client,
+                                                          htls_dtls_context_t *server,void *usr)
+{
+    (void)usr;
+    htls_context_t *ct=htls_dtls_get_tls_context(client);
+    htls_context_t *st=htls_dtls_get_tls_context(server);
+    if((link==NULL) || (ct==NULL) || (st==NULL) || (st->dtls_state==NULL))
+    {
+        return false;
+    }
+    htls_dtls_state_t *state=st->dtls_state;
+    bool ok=true;
+    /* 排空握手阶段的ACK。 */
+    for(size_t i=0; (i<200) && ok; i++)
+    {
+        uint8_t buffer[2048];
+        size_t length=0;
+        htls_result_t result=htls_dtls_read(client,buffer,sizeof(buffer),&length);
+        if((result==HTLS_ERROR) || (result==HTLS_CLOSED))
+        {
+            ok=false;
+            break;
+        }
+        length=0;
+        result=htls_dtls_read(server,buffer,sizeof(buffer),&length);
+        if((result==HTLS_ERROR) || (result==HTLS_CLOSED))
+        {
+            ok=false;
+            break;
+        }
+        htls_test_poll_backoff();
+    }
+    link->a_to_b.clear();
+    link->b_to_a.clear();
+    if(!ok)
+    {
+        return false;
+    }
+    /* 同一flight：NST在前，KeyUpdate在后。 */
+    ok=htls_internal_test_dtls13_send_ticket(st);
+    uint64_t nst_epoch=state->dtls13_last_write_epoch;
+    uint64_t nst_sequence=state->dtls13_last_write_sequence;
+    ok=ok && (htls_key_update(st,false)!=HTLS_ERROR);
+    uint64_t key_update_epoch=state->dtls13_key_update_epoch;
+    uint64_t key_update_sequence=state->dtls13_key_update_sequence;
+    uint64_t write_epoch_before=state->dtls13_write_epoch;
+    ok=ok && (nst_epoch==key_update_epoch) && (nst_sequence<key_update_sequence);
+    /* 只确认KeyUpdate；NST仍未确认时不得推进写密钥。 */
+    ok=ok && htls_internal_test_dtls13_ack_record(st,key_update_epoch,key_update_sequence);
+    ok=ok && (state->dtls13_write_epoch==write_epoch_before)
+       && state->flags.dtls13_key_update_pending;
+    /* 丢弃原始数据报，超时后重传。 */
+    link->b_to_a.clear();
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    ok=ok && (htls_dtls_check_timers(server)!=HTLS_ERROR);
+    /*
+     * NST必须以原epoch/原密钥重传。只有客户端成功解密并确认NST，
+     * 服务端才会在KeyUpdate之后推进写epoch。
+     */
+    for(size_t i=0; (i<2000) && ok && state->flags.dtls13_key_update_pending; i++)
+    {
+        uint8_t buffer[2048];
+        size_t length=0;
+        htls_result_t result=htls_dtls_read(client,buffer,sizeof(buffer),&length);
+        if((result==HTLS_ERROR) || (result==HTLS_CLOSED))
+        {
+            ok=false;
+            break;
+        }
+        length=0;
+        result=htls_dtls_read(server,buffer,sizeof(buffer),&length);
+        if((result==HTLS_ERROR) || (result==HTLS_CLOSED))
+        {
+            ok=false;
+            break;
+        }
+        htls_test_poll_backoff();
+    }
+    ok=ok && (state->dtls13_write_epoch>write_epoch_before)
+       && !state->flags.dtls13_key_update_pending;
+    return ok;
+}
+
+static bool htls_test_dtls13_nst_key_update_ack_order(const htls_test_certificate_t *certificate)
+{
+    htls_test_dtls_pair_options_t options;
+    memset(&options,0,sizeof(options));
+    options.dtls13=true;
+    options.enable_ticket=true;
+    options.retransmit_timeout_ms=100;
+    options.post_connect=htls_test_dtls13_nst_key_update_ack_order_step;
     return htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_GCM_SHA256,options);
 }
 
@@ -26516,7 +26968,10 @@ int main(int argc,const char *argv[])
     tests.push_back({"tls1.3 duplicate known extensions",[&certificate](){ return htls_test_tls13_duplicate_extension(&certificate); }});
     tests.push_back({"tls1.3 missing extension alert",[&certificate](){ return htls_test_tls13_missing_extension(&certificate); }});
     tests.push_back({"tls1.3 psk client hello rules",[&certificate](){ return htls_test_tls13_psk_client_hello_rules(&certificate); }});
+    tests.push_back({"tls1.3 PSK KE without groups",[&certificate](){ return htls_test_tls13_psk_ke_without_groups(&certificate); }});
     tests.push_back({"tls1.2 EMS resumption consistency",[&certificate](){ return htls_test_tls12_ems_resume_mismatch(&certificate); }});
+    tests.push_back({"tls1.2 EMS ServerHello mismatch",[&certificate](){ return htls_test_tls12_ems_server_hello_mismatch(&certificate); }});
+    tests.push_back({"tls1.2 EMS renegotiation",[&certificate](){ return htls_test_tls12_ems_renegotiation(&certificate); }});
     tests.push_back({"tls1.3 custom extension before pre_shared_key",[&certificate](){ return htls_test_tls13_custom_extension_order(&certificate); }});
     tests.push_back({"tls1.3 EncryptedExtensions strictness",[&certificate](){ return htls_test_tls13_encrypted_extensions_strict(&certificate); }});
     tests.push_back({"tls1.3 external PSK entries",[&certificate](){ return htls_test_tls13_external_psk_entries(&certificate); }});
@@ -26778,6 +27233,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"dtls1.3 key update retransmit",[&certificate](){ return htls_test_dtls13_key_update_retransmit(&certificate); }});
     tests.push_back({"dtls1.3 key update ack replay",[&certificate](){ return htls_test_dtls13_key_update_ack_replay(&certificate); }});
     tests.push_back({"dtls1.3 post-handshake anti-replay",[&certificate](){ return htls_test_dtls13_post_handshake_anti_replay(&certificate); }});
+    tests.push_back({"dtls 1.3 NST/KeyUpdate ack order",[&certificate](){ return htls_test_dtls13_nst_key_update_ack_order(&certificate); }});
     tests.push_back({"dtls 1.2 resumption",[&certificate](){ return htls_test_dtls_resumption(&certificate); }});
     tests.push_back({"dtls 1.2 wire version",[&certificate](){ return htls_test_dtls_wire_version(&certificate); }});
     tests.push_back({"dtls 1.2 client vs OpenSSL",[&certificate](){ return htls_test_dtls_client_against_openssl(&certificate); }});
@@ -26788,6 +27244,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"dtls 1.3 memory pair ChaCha20",[&certificate](){ return htls_test_dtls13_memory_pair(&certificate,HTLS_CIPHER_CHACHA20_POLY1305_SHA256); }});
     tests.push_back({"dtls 1.3 memory pair CCM",[&certificate](){ return htls_test_dtls13_memory_pair(&certificate,HTLS_CIPHER_AES_128_CCM_SHA256); }});
     tests.push_back({"dtls 1.3 memory pair CCM_8",[&certificate](){ return htls_test_dtls13_ccm8_short(&certificate); }});
+    tests.push_back({"dtls 1.3 short record padding",[&certificate](){ return htls_test_dtls13_short_record_padding(&certificate); }});
     tests.push_back({"dtls 1.3 key update sequence",[&certificate](){ return htls_test_dtls13_key_update_sequence(&certificate); }});
     tests.push_back({"dtls 1.3 resumption",[&certificate](){ return htls_test_dtls13_resumption(&certificate); }});
     tests.push_back({"dtls 1.3 0-RTT",[&certificate](){ return htls_test_dtls13_zero_rtt(&certificate); }});

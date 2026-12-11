@@ -1184,7 +1184,13 @@ static bool htls_dtls13_record_protect(htls_context_t *context,uint8_t inner_typ
     }
     htls_dtls_state_t *state=context->dtls_state;
     size_t header_length=1+state->dtls13_peer_cid_length+2+2;
-    size_t cipher_length=fragment_length+1+context->tag_length;
+    size_t inner_length=fragment_length+1;
+    /* RFC 9147 §4.2.3：header protection需至少16字节密文采样。 */
+    if((context->tag_length<16) && ((inner_length+context->tag_length)<16))
+    {
+        inner_length=16-context->tag_length;
+    }
+    size_t cipher_length=inner_length+context->tag_length;
     if((cipher_length>0xFFFF) || ((header_length+cipher_length)>output_capacity))
     {
         return false;
@@ -1203,7 +1209,10 @@ static bool htls_dtls13_record_protect(htls_context_t *context,uint8_t inner_typ
     }
     memcpy(ciphertext,fragment,fragment_length);
     ciphertext[fragment_length]=inner_type;
-    size_t inner_length=fragment_length+1;
+    if(inner_length>fragment_length+1)
+    {
+        memset(ciphertext+fragment_length+1,0,inner_length-fragment_length-1);
+    }
     uint8_t nonce[12];
     htls_tls13_nonce(context->write_iv,sequence,nonce);
     bool ok=false;
@@ -1933,6 +1942,7 @@ static void htls_dtls_flight_reset(htls_context_t *context)
     state->rto_ms=context->dtls_retransmit_timeout_ms;
     state->dtls13_flight_record_count=0;
     state->dtls13_ack_count=0;
+    state->flags.dtls13_key_update_ack_received=false;
     memset(state->dtls13_flight_epochs,0,sizeof(state->dtls13_flight_epochs));
     memset(state->dtls13_flight_sequences,0,sizeof(state->dtls13_flight_sequences));
     if(state->rto_ms==0)
@@ -2504,6 +2514,7 @@ static htls_result_t htls_dtls13_send_key_update(htls_context_t *context,bool re
     }
     /* 发送时不切换写密钥：收到ACK后才推进generation，与接收端保持一致。 */
     state->flags.dtls13_key_update_pending=true;
+    state->flags.dtls13_key_update_ack_received=false;
     state->dtls13_key_update_epoch=state->dtls13_last_write_epoch;
     state->dtls13_key_update_sequence=state->dtls13_last_write_sequence;
     state->dtls13_key_update_sequence_count=1;
@@ -3508,7 +3519,29 @@ static void htls_dtls13_process_ack(htls_context_t *context,const uint8_t *body,
         }
         if(key_update_acked)
         {
+            state->flags.dtls13_key_update_ack_received=true;
+        }
+    }
+    /*
+     * 同一flight中较早的记录仍使用旧写密钥；只有它们也确认后才能推进。
+     */
+    if(state->flags.dtls13_key_update_ack_received && state->flags.dtls13_key_update_pending)
+    {
+        bool blocked=false;
+        for(size_t j=0; j<state->dtls13_flight_record_count; j++)
+        {
+            if((state->dtls13_flight_epochs[j]==state->dtls13_key_update_epoch)
+                    && (state->dtls13_flight_sequences[j]!=UINT64_MAX)
+                    && (state->dtls13_flight_sequences[j]<state->dtls13_key_update_sequence))
+            {
+                blocked=true;
+                break;
+            }
+        }
+        if(!blocked)
+        {
             state->flags.dtls13_key_update_pending=false;
+            state->flags.dtls13_key_update_ack_received=false;
             if(htls_tls13_update_traffic_secret(context,true))
             {
                 state->dtls13_write_epoch=(uint16_t)(state->dtls13_write_epoch+1);
@@ -3541,6 +3574,26 @@ static void htls_dtls13_process_ack(htls_context_t *context,const uint8_t *body,
         htls_dtls13_try_send_key_update_reply(context);
     }
 }
+
+#if HTLS_ENABLE_INTERNAL_TEST_API
+bool htls_internal_test_dtls13_ack_record(htls_context_t *context,uint64_t epoch,uint64_t sequence)
+{
+    if((context==NULL) || !context->flags.dtls13)
+    {
+        return false;
+    }
+    uint8_t body[18];
+    body[0]=0;
+    body[1]=16;
+    for(size_t i=0; i<8; i++)
+    {
+        body[2+i]=(uint8_t)(epoch>>((7-i)*8));
+        body[10+i]=(uint8_t)(sequence>>((7-i)*8));
+    }
+    htls_dtls13_process_ack(context,body,sizeof(body));
+    return true;
+}
+#endif
 
 static void htls_dtls13_prepare_inner_content(htls_context_t *context,uint8_t inner_type,const uint8_t **content,size_t *content_length)
 {
