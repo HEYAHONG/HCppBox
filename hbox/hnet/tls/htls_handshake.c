@@ -604,9 +604,11 @@ static bool htls_custom_extension_build_message(htls_context_t *context,uint32_t
     {
         return true;
     }
+#if HTLS_ENABLE_INTERNAL_TEST_API
     size_t first_offset=0;
     size_t first_length=0;
     bool first_set=false;
+#endif
     for(size_t i=0;i<set->count;i++)
     {
         const htls_custom_extension_t *extension=&set->extensions[i];
@@ -637,12 +639,14 @@ static bool htls_custom_extension_build_message(htls_context_t *context,uint32_t
         writer->htls_tls_length+=length;
         writer->htls_tls_data[type_offset+2]=(uint8_t)(length>>8);
         writer->htls_tls_data[type_offset+3]=(uint8_t)length;
+#if HTLS_ENABLE_INTERNAL_TEST_API
         if(!first_set)
         {
             first_offset=type_offset;
             first_length=4+length;
             first_set=true;
         }
+#endif
         if(extension_context==HTLS_CUSTOM_EXTENSION_CLIENT_HELLO)
         {
             htls_custom_extension_mark_offered(context,extension->type);
