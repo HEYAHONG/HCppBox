@@ -225,7 +225,7 @@ static bool  hgui_scene1_app_update_callback(const hgui_scene1_app_t *app,void *
     return ret;
 }
 
-static hgui_scene1_app_status_t m_hgui_scene1_app_status= {0};
+static hgui_scene1_app_status_t m_hgui_scene1_app_status= {{0}};
 const hgui_scene1_app_t g_hgui_scene1_app=
 {
     (HGUI_SCENE1_APP_DRIVER),

@@ -79,7 +79,9 @@ void hlibc_env_init(void)
         extern char **environ;
         char ** env_strings=environ;
         size_t item_index=0;
+#if !defined(HDEFAULTS_OS_UNIX)
         bool all_copy_ok=true;
+#endif
         while(env_strings!=NULL && (*env_strings)!=NULL)
         {
             if(item_index < HLIBC_ENV_ITEM_COUNT)
@@ -88,10 +90,12 @@ void hlibc_env_init(void)
                 env_strings++;
                 item_index++;
             }
+#if !defined(HDEFAULTS_OS_UNIX)
             else
             {
                 all_copy_ok=false;
             }
+#endif
         }
 #if  !defined(HDEFAULTS_OS_UNIX)
         if(all_copy_ok)
