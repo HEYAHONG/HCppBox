@@ -415,6 +415,333 @@ static void hasn1_x509_name_unwrap(const uint8_t **data,size_t *length)
     }
 }
 
+static bool hasn1_x509_is_set(const hasn1_x509_tlv_t *tlv)
+{
+    return hasn1_x509_is_universal(tlv,17) && tlv->constructed;
+}
+
+static bool hasn1_x509_is_directory_string(uint32_t tag)
+{
+    switch(tag)
+    {
+    case 12: /* UTF8String */
+    case 19: /* PrintableString */
+    case 20: /* TeletexString */
+    case 22: /* IA5String */
+    case 26: /* VisibleString */
+    case 28: /* UniversalString */
+    case 30: /* BMPString */
+        return true;
+    default:
+        return false;
+    }
+}
+
+static bool hasn1_x509_directory_string_next(const uint8_t *data,size_t length,size_t *offset,uint32_t tag,uint32_t *codepoint,bool *error)
+{
+    if(*offset>=length)
+    {
+        return false;
+    }
+    if((tag==30) || (tag==28))
+    {
+        size_t width=(tag==30)?2:4;
+        if((length-*offset)<width)
+        {
+            *error=true;
+            return false;
+        }
+        uint32_t value=0;
+        for(size_t i=0; i<width; i++)
+        {
+            value=(value<<8)|data[*offset+i];
+        }
+        *offset+=width;
+        if((value>0x10FFFF) || ((value>=0xD800) && (value<=0xDFFF)))
+        {
+            *error=true;
+            return false;
+        }
+        *codepoint=value;
+        return true;
+    }
+    if(tag==12)
+    {
+        uint8_t first=data[(*offset)++];
+        if(first<0x80)
+        {
+            *codepoint=first;
+            return true;
+        }
+        size_t continuation=0;
+        uint32_t value=0;
+        if((first&0xE0)==0xC0)
+        {
+            continuation=1;
+            value=first&0x1F;
+        }
+        else if((first&0xF0)==0xE0)
+        {
+            continuation=2;
+            value=first&0x0F;
+        }
+        else if((first&0xF8)==0xF0)
+        {
+            continuation=3;
+            value=first&0x07;
+        }
+        else
+        {
+            *error=true;
+            return false;
+        }
+        if((length-*offset)<continuation)
+        {
+            *error=true;
+            return false;
+        }
+        for(size_t i=0; i<continuation; i++)
+        {
+            uint8_t next=data[(*offset)++];
+            if((next&0xC0)!=0x80)
+            {
+                *error=true;
+                return false;
+            }
+            value=(value<<6)|(next&0x3F);
+        }
+        if(((continuation==1) && (value<0x80))
+                || ((continuation==2) && (value<0x800))
+                || ((continuation==3) && (value<0x10000))
+                || (value>0x10FFFF)
+                || ((value>=0xD800) && (value<=0xDFFF)))
+        {
+            *error=true;
+            return false;
+        }
+        *codepoint=value;
+        return true;
+    }
+    *codepoint=data[(*offset)++];
+    return true;
+}
+
+typedef struct
+{
+    const uint8_t *data;
+    size_t length;
+    size_t offset;
+    uint32_t tag;
+    bool started;
+    bool has_pending;
+    uint32_t pending;
+    bool error;
+} hasn1_x509_norm_cursor_t;
+
+static bool hasn1_x509_norm_space(uint32_t codepoint)
+{
+    return (codepoint==' ') || ((codepoint>=0x09) && (codepoint<=0x0D));
+}
+
+static uint32_t hasn1_x509_norm_lower(uint32_t codepoint)
+{
+    if((codepoint>='A') && (codepoint<='Z'))
+    {
+        return codepoint-'A'+'a';
+    }
+    return codepoint;
+}
+
+static bool hasn1_x509_norm_next(hasn1_x509_norm_cursor_t *cursor,uint32_t *codepoint)
+{
+    if(cursor->has_pending)
+    {
+        *codepoint=cursor->pending;
+        cursor->has_pending=false;
+        cursor->started=true;
+        return true;
+    }
+    while(true)
+    {
+        uint32_t value=0;
+        if(!hasn1_x509_directory_string_next(cursor->data,cursor->length,&cursor->offset,cursor->tag,&value,&cursor->error))
+        {
+            return false;
+        }
+        if(!cursor->started)
+        {
+            if(hasn1_x509_norm_space(value))
+            {
+                continue;
+            }
+            cursor->started=true;
+            *codepoint=hasn1_x509_norm_lower(value);
+            return true;
+        }
+        if(hasn1_x509_norm_space(value))
+        {
+            do
+            {
+                if(!hasn1_x509_directory_string_next(cursor->data,cursor->length,&cursor->offset,cursor->tag,&value,&cursor->error))
+                {
+                    return false;
+                }
+            }
+            while(hasn1_x509_norm_space(value));
+            cursor->pending=hasn1_x509_norm_lower(value);
+            cursor->has_pending=true;
+            *codepoint=' ';
+            return true;
+        }
+        *codepoint=hasn1_x509_norm_lower(value);
+        return true;
+    }
+}
+
+static bool hasn1_x509_directory_string_equals(const hasn1_x509_tlv_t *a,const hasn1_x509_tlv_t *b)
+{
+    hasn1_x509_norm_cursor_t left={a->value,a->value_length,0,a->type_tag,false,false,0,false};
+    hasn1_x509_norm_cursor_t right={b->value,b->value_length,0,b->type_tag,false,false,0,false};
+    while(true)
+    {
+        uint32_t left_codepoint=0;
+        uint32_t right_codepoint=0;
+        bool left_next=hasn1_x509_norm_next(&left,&left_codepoint);
+        bool right_next=hasn1_x509_norm_next(&right,&right_codepoint);
+        if(left.error || right.error)
+        {
+            return false;
+        }
+        if(left_next!=right_next)
+        {
+            return false;
+        }
+        if(!left_next)
+        {
+            return true;
+        }
+        if(left_codepoint!=right_codepoint)
+        {
+            return false;
+        }
+    }
+}
+
+static bool hasn1_x509_attribute_value_equal(const hasn1_x509_tlv_t *a,const hasn1_x509_tlv_t *b)
+{
+    bool a_string=(a->type_class==0) && hasn1_x509_is_directory_string(a->type_tag);
+    bool b_string=(b->type_class==0) && hasn1_x509_is_directory_string(b->type_tag);
+    if(a_string && b_string)
+    {
+        return hasn1_x509_directory_string_equals(a,b);
+    }
+    return (a->type_class==b->type_class) && (a->type_tag==b->type_tag)
+           && (a->constructed==b->constructed) && (a->value_length==b->value_length)
+           && ((a->value_length==0) || (memcmp(a->value,b->value,a->value_length)==0));
+}
+
+static bool hasn1_x509_rdn_attribute_parse(const hasn1_x509_tlv_t *attribute,hasn1_x509_tlv_t *oid,hasn1_x509_tlv_t *value)
+{
+    if(!hasn1_x509_is_sequence(attribute))
+    {
+        return false;
+    }
+    hasn1_x509_cursor_t fields={attribute->value,attribute->value_length};
+    if(!hasn1_x509_cursor_next(&fields,oid) || !hasn1_x509_is_oid(oid))
+    {
+        return false;
+    }
+    if(!hasn1_x509_cursor_next(&fields,value) || (fields.length!=0))
+    {
+        return false;
+    }
+    return true;
+}
+
+static bool hasn1_x509_rdn_attribute_equal(const hasn1_x509_tlv_t *a,const hasn1_x509_tlv_t *b)
+{
+    hasn1_x509_tlv_t a_oid;
+    hasn1_x509_tlv_t a_value;
+    hasn1_x509_tlv_t b_oid;
+    hasn1_x509_tlv_t b_value;
+    if(!hasn1_x509_rdn_attribute_parse(a,&a_oid,&a_value)
+            || !hasn1_x509_rdn_attribute_parse(b,&b_oid,&b_value))
+    {
+        return false;
+    }
+    return (a_oid.value_length==b_oid.value_length)
+           && (memcmp(a_oid.value,b_oid.value,a_oid.value_length)==0)
+           && hasn1_x509_attribute_value_equal(&a_value,&b_value);
+}
+
+static bool hasn1_x509_rdn_equal(const hasn1_x509_tlv_t *a,const hasn1_x509_tlv_t *b)
+{
+    if(!hasn1_x509_is_set(a) || !hasn1_x509_is_set(b))
+    {
+        return false;
+    }
+    size_t a_count=0;
+    size_t b_count=0;
+    hasn1_x509_cursor_t a_cursor={a->value,a->value_length};
+    hasn1_x509_cursor_t b_cursor={b->value,b->value_length};
+    hasn1_x509_tlv_t attribute;
+    while(hasn1_x509_cursor_next(&a_cursor,&attribute))
+    {
+        if(!hasn1_x509_is_sequence(&attribute))
+        {
+            return false;
+        }
+        a_count++;
+    }
+    while(hasn1_x509_cursor_next(&b_cursor,&attribute))
+    {
+        if(!hasn1_x509_is_sequence(&attribute))
+        {
+            return false;
+        }
+        b_count++;
+    }
+    if(a_count!=b_count)
+    {
+        return false;
+    }
+    a_cursor.data=a->value;
+    a_cursor.length=a->value_length;
+    hasn1_x509_tlv_t current;
+    while(hasn1_x509_cursor_next(&a_cursor,&current))
+    {
+        size_t previous=0;
+        hasn1_x509_cursor_t previous_cursor={a->value,a->value_length};
+        hasn1_x509_tlv_t earlier;
+        while(hasn1_x509_cursor_next(&previous_cursor,&earlier))
+        {
+            if(earlier.raw==current.raw)
+            {
+                break;
+            }
+            if(hasn1_x509_rdn_attribute_equal(&earlier,&current))
+            {
+                previous++;
+            }
+        }
+        size_t matches=0;
+        b_cursor.data=b->value;
+        b_cursor.length=b->value_length;
+        while(hasn1_x509_cursor_next(&b_cursor,&attribute))
+        {
+            if(hasn1_x509_rdn_attribute_equal(&attribute,&current))
+            {
+                matches++;
+            }
+        }
+        if(matches<(previous+1))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool hasn1_x509_dn_match(const uint8_t *base,size_t base_length,const uint8_t *name,size_t name_length)
 {
     hasn1_x509_name_unwrap(&base,&base_length);
@@ -434,7 +761,7 @@ static bool hasn1_x509_dn_match(const uint8_t *base,size_t base_length,const uin
         {
             return false;
         }
-        if((base_rdn.raw_length!=name_rdn.raw_length) || (memcmp(base_rdn.raw,name_rdn.raw,base_rdn.raw_length)!=0))
+        if(!hasn1_x509_rdn_equal(&base_rdn,&name_rdn))
         {
             return false;
         }
