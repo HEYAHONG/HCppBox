@@ -68,6 +68,11 @@ static inline bool htls_copy_host(char *output,size_t output_size,const char *ho
 #define HTLS_CBC_MAX_MAC_FAILURES   32
 #endif // HTLS_CBC_MAX_MAC_FAILURES
 
+/* 每连接忽略的warning告警上限，超过后按协议错误关闭。 */
+#ifndef HTLS_MAX_IGNORED_WARNING_ALERTS
+#define HTLS_MAX_IGNORED_WARNING_ALERTS 16
+#endif
+
 #ifndef HTLS_SESSION_CACHE_TICKETS_PER_HOST
 #define HTLS_SESSION_CACHE_TICKETS_PER_HOST 4
 #endif // HTLS_SESSION_CACHE_TICKETS_PER_HOST
@@ -167,6 +172,7 @@ void htls_internal_test_set_custom_extension_mode(htls_context_t *context,uint8_
 bool htls_internal_test_send_alert(htls_context_t *context,uint8_t level,uint8_t description,const uint8_t *extra,size_t extra_length);
 bool htls_internal_test_send_key_update(htls_context_t *context,const uint8_t *body,size_t body_length);
 bool htls_internal_test_parse_encrypted_extensions(htls_context_t *context,const uint8_t *body,size_t body_length);
+bool htls_internal_test_tls13_default_cipher_suite(uint16_t suite,bool dtls13);
 bool htls_internal_test_parse_tls13_client_hello(htls_context_t *context,const uint8_t *body,size_t body_length);
 void htls_internal_test_set_peer_spki_mode(htls_context_t *context,uint8_t mode);
 void htls_internal_test_disable_certificate_compression(htls_context_t *context,bool disable);
@@ -233,7 +239,8 @@ htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 #define HTLS_EXTENSION_RECORD_SIZE_LIMIT    0x001C
 #define HTLS_EXTENSION_ENCRYPT_THEN_MAC     0x0016
 #define HTLS_EXTENSION_SERVER_CERTIFICATE_TYPE 20
-#define HTLS_EXTENSION_CLIENT_CERTIFICATE_TYPE 21
+#define HTLS_EXTENSION_CLIENT_CERTIFICATE_TYPE 19
+#define HTLS_EXTENSION_PADDING              21
 #define HTLS_EXTENSION_EXTENDED_MASTER_SECRET 0x0017
 #define HTLS_EXTENSION_RENEGOTIATION_INFO   0xFF01
 #define HTLS_EXTENSION_ENCRYPTED_CLIENT_HELLO 0xFE0D
@@ -483,6 +490,15 @@ static const uint16_t htls_tls13_default_cipher_suites[]=
     HTLS_CIPHER_CHACHA20_POLY1305_SHA256,
     HTLS_CIPHER_AES_128_CCM_SHA256,
     HTLS_CIPHER_AES_128_CCM_8_SHA256
+};
+
+/* DTLS1.3不含CCM_8：8字节标签缺少伪造上限。 */
+static const uint16_t htls_dtls13_default_cipher_suites[]=
+{
+    HTLS_CIPHER_AES_128_GCM_SHA256,
+    HTLS_CIPHER_AES_256_GCM_SHA384,
+    HTLS_CIPHER_CHACHA20_POLY1305_SHA256,
+    HTLS_CIPHER_AES_128_CCM_SHA256
 };
 
 /*
@@ -1228,6 +1244,7 @@ struct htls_context
     uint8_t error_queue[HTLS_ERROR_QUEUE_CAPACITY];
     uint8_t error_queue_head;
     uint8_t error_queue_count;
+    uint16_t ignored_warning_alerts; /**< 已忽略的warning告警计数 */
 #if HTLS_ENABLE_INTERNAL_TEST_API
     uint16_t forced_signature_algorithm;
     bool forced_server_psk_ke;

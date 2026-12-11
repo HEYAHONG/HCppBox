@@ -514,6 +514,24 @@ static bool htls_tls13_cipher_suite_supported(uint16_t suite)
     return (info!=NULL) && info->flags.tls13;
 }
 
+#if HTLS_ENABLE_INTERNAL_TEST_API
+bool htls_internal_test_tls13_default_cipher_suite(uint16_t suite,bool dtls13)
+{
+    const uint16_t *suites=dtls13?htls_dtls13_default_cipher_suites:htls_tls13_default_cipher_suites;
+    size_t count=dtls13
+                 ?(sizeof(htls_dtls13_default_cipher_suites)/sizeof(htls_dtls13_default_cipher_suites[0]))
+                 :(sizeof(htls_tls13_default_cipher_suites)/sizeof(htls_tls13_default_cipher_suites[0]));
+    for(size_t i=0; i<count; i++)
+    {
+        if(suites[i]==suite)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+#endif
+
 static bool htls_tls13_cipher_suite_setup(htls_context_t *context,uint16_t suite)
 {
     const htls_cipher_suite_info_t *info=htls_cipher_suite_info_get(suite);
@@ -1089,6 +1107,12 @@ static bool htls_cipher_suite_allowed(const htls_context_t *context,uint16_t sui
             && ((info->htls_tls_protection==HTLS_PROTECTION_CBC)
                 || (info->htls_tls_protection==HTLS_PROTECTION_RC4)))
     {
+        return false;
+    }
+    if((context->flags.dtls13) && (info!=NULL)
+            && (info->htls_tls_identifier==HTLS_CIPHER_AES_128_CCM_8_SHA256))
+    {
+        /* DTLS1.3不使用CCM_8：8字节标签缺少伪造上限。 */
         return false;
     }
     if((context->htls_tls_config.cipher_suites==NULL) || (context->htls_tls_config.cipher_suite_count==0))

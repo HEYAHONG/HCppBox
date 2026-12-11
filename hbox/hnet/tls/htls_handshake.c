@@ -52,7 +52,7 @@ static bool htls_extension_is_known(uint16_t type)
     case 18: /* signed_certificate_timestamp */
     case 19: /* client_certificate_type */
     case 20: /* server_certificate_type */
-    case 21: /* client_certificate_type */
+    case 21: /* padding */
     case 22: /* encrypt_then_mac */
     case 23: /* extended_master_secret */
     case 27: /* compress_certificate */
@@ -4929,9 +4929,15 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
         suite_count=0;
         if(context->max_version>=HTLS_VERSION_TLS13 && context->min_version<=HTLS_VERSION_TLS13)
         {
-            for(size_t i=0; (i<(sizeof(htls_tls13_default_cipher_suites)/sizeof(htls_tls13_default_cipher_suites[0]))) && (suite_count<sizeof(combined_suites)/sizeof(combined_suites[0])); i++)
+            const uint16_t *default_suites=context->flags.dtls13
+                                           ?htls_dtls13_default_cipher_suites
+                                           :htls_tls13_default_cipher_suites;
+            size_t default_count=context->flags.dtls13
+                                 ?(sizeof(htls_dtls13_default_cipher_suites)/sizeof(htls_dtls13_default_cipher_suites[0]))
+                                 :(sizeof(htls_tls13_default_cipher_suites)/sizeof(htls_tls13_default_cipher_suites[0]));
+            for(size_t i=0; (i<default_count) && (suite_count<sizeof(combined_suites)/sizeof(combined_suites[0])); i++)
             {
-                combined_suites[suite_count++]=htls_tls13_default_cipher_suites[i];
+                combined_suites[suite_count++]=default_suites[i];
             }
         }
         if(tls12_offered)

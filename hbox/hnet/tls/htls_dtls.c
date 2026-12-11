@@ -172,7 +172,18 @@ bool htls_dtls_config_check(const htls_dtls_config_t *config)
             {
                 return false;
             }
+            if((config->dtls_version==HTLS_DTLS_VERSION_1_3)
+                    && (config->tls.cipher_suites[i]==HTLS_CIPHER_AES_128_CCM_8_SHA256))
+            {
+                /* DTLS1.3显式配置CCM_8时直接拒绝。 */
+                return false;
+            }
         }
+    }
+    if((config->dtls_version==HTLS_DTLS_VERSION_1_3)
+            && (config->tls.single_cipher_suite==HTLS_CIPHER_AES_128_CCM_8_SHA256))
+    {
+        return false;
     }
     if((config->cookie_secret==NULL) && (config->cookie_secret_length>0))
     {

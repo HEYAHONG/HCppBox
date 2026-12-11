@@ -3015,6 +3015,13 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                 return htls_protocol_fail(context,HTLS_ERROR_ALERT_RECEIVED);
             }
             /* warning级别告警不终止连接，user_canceled按RFC 8446忽略。 */
+            if(context->ignored_warning_alerts>=HTLS_MAX_IGNORED_WARNING_ALERTS)
+            {
+                /* 过多被忽略的warning告警视为协议滥用。 */
+                context->htls_tls_state=HTLS_STATE_ERROR;
+                return htls_protocol_fail(context,HTLS_ERROR_PROTOCOL);
+            }
+            context->ignored_warning_alerts++;
             if((description==100) && context->flags.renegotiating
                     && !context->flags.tls13 && !context->flags.dtls)
             {
