@@ -90,6 +90,91 @@ static bool htls_extension_mark_known(uint64_t *seen,uint16_t type)
     return true;
 }
 
+typedef enum
+{
+    HTLS_EXTENSION_MESSAGE_TLS12_SERVER_HELLO,
+    HTLS_EXTENSION_MESSAGE_TLS13_SERVER_HELLO,
+    HTLS_EXTENSION_MESSAGE_TLS13_ENCRYPTED_EXTENSIONS
+}   htls_extension_message_t;
+
+static bool htls_extension_offered(const htls_context_t *context,uint16_t type)
+{
+    if((context==NULL) || (type>=64))
+    {
+        return false;
+    }
+    return ((context->offered_known_extensions>>type)&((uint64_t)1))!=0;
+}
+
+static bool htls_known_extension_allowed(uint16_t type,htls_extension_message_t message)
+{
+    switch(message)
+    {
+    case HTLS_EXTENSION_MESSAGE_TLS12_SERVER_HELLO:
+        switch(type)
+        {
+        case 0:  /* server_name */
+        case 1:  /* max_fragment_length */
+        case 5:  /* status_request */
+        case 11: /* ec_point_formats */
+        case 16: /* application_layer_protocol_negotiation */
+        case 19: /* client_certificate_type */
+        case 20: /* server_certificate_type */
+        case 22: /* encrypt_then_mac */
+        case 23: /* extended_master_secret */
+        case 28: /* record_size_limit */
+        case 35: /* session_ticket */
+        case 0xFF01: /* renegotiation_info */
+            return true;
+        default:
+            return false;
+        }
+    case HTLS_EXTENSION_MESSAGE_TLS13_SERVER_HELLO:
+        switch(type)
+        {
+        case 43: /* supported_versions */
+        case 51: /* key_share */
+        case 41: /* pre_shared_key */
+            return true;
+        default:
+            return false;
+        }
+    case HTLS_EXTENSION_MESSAGE_TLS13_ENCRYPTED_EXTENSIONS:
+        switch(type)
+        {
+        case 0:  /* server_name */
+        case 1:  /* max_fragment_length */
+        case 10: /* supported_groups */
+        case 16: /* application_layer_protocol_negotiation */
+        case 19: /* client_certificate_type */
+        case 20: /* server_certificate_type */
+        case 28: /* record_size_limit */
+        case 42: /* early_data */
+        case 54: /* connection_id */
+        case 57: /* quic_transport_parameters */
+        case 0xFE0D: /* encrypted_client_hello */
+            return true;
+        default:
+            return false;
+        }
+    }
+    return false;
+}
+
+static bool htls_server_extension_check(htls_context_t *context,uint16_t type,htls_extension_message_t message)
+{
+    if(!htls_extension_is_known(type))
+    {
+        return true;
+    }
+    if(!htls_extension_offered(context,type) || !htls_known_extension_allowed(type,message))
+    {
+        htls_set_error(context,HTLS_ERROR_UNSUPPORTED_EXTENSION);
+        return false;
+    }
+    return true;
+}
+
 static const uint16_t htls_tls12_default_signature_algorithms[]=
 {
     HTLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA256,
@@ -2277,6 +2362,10 @@ static bool htls_parse_server_hello(htls_context_t *context,const uint8_t *body,
                 }
                 else
                 {
+                    if(!htls_server_extension_check(context,ext_type,HTLS_EXTENSION_MESSAGE_TLS12_SERVER_HELLO))
+                    {
+                        return false;
+                    }
                     int custom_result=htls_custom_extension_parse_message(context,HTLS_CUSTOM_EXTENSION_SERVER_HELLO,ext_type,ext_data,ext_length);
                     if(custom_result<0)
                     {
@@ -5574,6 +5663,21 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
     if(!ext_writer.flags.ok)
     {
         return false;
+    }
+    context->offered_known_extensions=0;
+    for(size_t offset=0; (offset+4)<=ext_writer.htls_tls_length; )
+    {
+        uint16_t extension_type=(uint16_t)(((uint16_t)extensions[offset]<<8)|extensions[offset+1]);
+        uint16_t extension_length=(uint16_t)(((uint16_t)extensions[offset+2]<<8)|extensions[offset+3]);
+        if((offset+4+extension_length)>ext_writer.htls_tls_length)
+        {
+            return false;
+        }
+        if((extension_type<64) && htls_extension_is_known(extension_type))
+        {
+            context->offered_known_extensions|=((uint64_t)1)<<extension_type;
+        }
+        offset+=4+extension_length;
     }
     size_t extensions_start=writer.htls_tls_length;
     htls_writer_u16(&writer,(uint16_t)ext_writer.htls_tls_length);
@@ -10413,6 +10517,10 @@ static bool htls_tls13_parse_server_hello(htls_context_t *context,const uint8_t 
                 memcpy(context->dtls_state->dtls13_peer_cid,cid,cid_length);
                 context->dtls_state->dtls13_peer_cid_length=cid_length;
             }
+            else if(!htls_server_extension_check(context,ext_type,HTLS_EXTENSION_MESSAGE_TLS13_SERVER_HELLO))
+            {
+                return false;
+            }
         }
         if(!htls_extensions_finish(context,&ext_reader,&reader))
         {
@@ -10842,6 +10950,10 @@ static bool htls_tls13_parse_encrypted_extensions(htls_context_t *context,const 
         }
         else
         {
+            if(!htls_server_extension_check(context,ext_type,HTLS_EXTENSION_MESSAGE_TLS13_ENCRYPTED_EXTENSIONS))
+            {
+                return false;
+            }
             if(htls_custom_extension_registered(context,HTLS_CUSTOM_EXTENSION_ENCRYPTED_EXTENSIONS,ext_type)
                     && !htls_custom_extension_offered(context,ext_type))
             {

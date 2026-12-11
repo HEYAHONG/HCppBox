@@ -1199,6 +1199,7 @@ struct htls_context
     char server_name[256];
     uint8_t session_id[32];
     size_t session_id_length;
+    uint64_t offered_known_extensions; /**< ClientHello中已提供的已知扩展位图 */
     uint8_t resume_master_secret[48];
     uint16_t resume_cipher_suite;
     uint8_t resume_prf_hash;

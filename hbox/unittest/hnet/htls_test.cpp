@@ -9574,6 +9574,95 @@ static bool htls_test_tls13_encrypted_extensions_strict(const htls_test_certific
     return ok;
 }
 
+static bool htls_test_tls13_server_extension_offered_rules(const htls_test_certificate_t *certificate)
+{
+    bool all_ok=true;
+    static const uint16_t versions[2]={HTLS_VERSION_TLS13,HTLS_VERSION_TLS12};
+    /* ServerHello携带未在ClientHello中提供的已知扩展时必须中止。 */
+    for(size_t round=0; round<2; round++)
+    {
+        htls_test_memory_session_t session;
+        bool ok=htls_test_memory_simple_tls_init(&session,certificate,versions[round],versions[round],NULL,0,NULL,0,NULL);
+        std::vector<uint8_t> client_flight;
+        std::vector<uint8_t> server_flight;
+        htls_test_message_layout_t layout;
+        ok=ok && htls_test_memory_capture_client_flight(&session,&client_flight);
+        if(ok)
+        {
+            session.link.a_to_b.insert(session.link.a_to_b.end(),client_flight.begin(),client_flight.end());
+        }
+        ok=ok && htls_test_memory_capture_server_flight(&session,&server_flight);
+        size_t record_length=0;
+        if(ok && (server_flight.size()>=5))
+        {
+            record_length=5+htls_test_read_u16(server_flight,3);
+            ok=record_length<=server_flight.size();
+        }
+        else
+        {
+            ok=false;
+        }
+        std::vector<uint8_t> message;
+        if(ok)
+        {
+            message.assign(server_flight.begin(),server_flight.begin()+(std::ptrdiff_t)record_length);
+            ok=htls_test_message_extension_layout(message,2,&layout);
+        }
+        if(ok)
+        {
+            /* max_fragment_length未在ClientHello中提供。 */
+            static const uint8_t block[5]={0x00,0x01,0x00,0x01,0x01};
+            std::vector<uint8_t> bytes(block,block+sizeof(block));
+            ok=htls_test_message_grow(message,layout,layout.extensions_end,bytes,true);
+        }
+        if(ok)
+        {
+            session.link.b_to_a.insert(session.link.b_to_a.end(),message.begin(),message.end());
+            bool connected=false;
+            for(int i=0; i<20000; i++)
+            {
+                htls_result_t result=htls_connect(session.client);
+                if(result==HTLS_OK)
+                {
+                    connected=true;
+                    break;
+                }
+                if((result==HTLS_WANT_READ) && session.link.b_to_a.empty())
+                {
+                    break;
+                }
+                if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                {
+                    break;
+                }
+            }
+            htls_error_t error=htls_get_error(session.client);
+            uint8_t alert_description=0;
+            (void)htls_test_find_alert(session.link.a_to_b,NULL,&alert_description);
+            ok=!connected && (error==HTLS_ERROR_UNSUPPORTED_EXTENSION) && (alert_description==110);
+        }
+        htls_test_memory_session_free(&session);
+        all_ok=all_ok && ok;
+    }
+    /* EncryptedExtensions不允许出现key_share，未知扩展仍需忽略。 */
+    {
+        htls_test_memory_session_t session;
+        bool ok=htls_test_memory_simple_tls_init(&session,certificate,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,NULL,0,NULL,0,NULL);
+        std::vector<uint8_t> client_flight;
+        ok=ok && htls_test_memory_capture_client_flight(&session,&client_flight);
+        static const uint8_t empty_ee[2]={0x00,0x00};
+        ok=ok && htls_internal_test_parse_encrypted_extensions(session.client,empty_ee,sizeof(empty_ee));
+        static const uint8_t unknown_ee[8]={0x00,0x06,0x12,0x34,0x00,0x02,0xAA,0xBB};
+        ok=ok && htls_internal_test_parse_encrypted_extensions(session.client,unknown_ee,sizeof(unknown_ee));
+        static const uint8_t key_share_ee[10]={0x00,0x08,0x00,0x33,0x00,0x04,0x00,0x1D,0x00,0x00};
+        ok=ok && !htls_internal_test_parse_encrypted_extensions(session.client,key_share_ee,sizeof(key_share_ee))
+           && (htls_get_error(session.client)==HTLS_ERROR_UNSUPPORTED_EXTENSION);
+        htls_test_memory_session_free(&session);
+        all_ok=all_ok && ok;
+    }
+    return all_ok;
+}
+
 static bool htls_test_tls13_external_psk_binder_mismatch(const htls_test_certificate_t *certificate)
 {
     return htls_test_tls13_external_psk_case(certificate,0,0,
@@ -27259,6 +27348,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"tls1.2 EMS renegotiation",[&certificate](){ return htls_test_tls12_ems_renegotiation(&certificate); }});
     tests.push_back({"tls1.3 custom extension before pre_shared_key",[&certificate](){ return htls_test_tls13_custom_extension_order(&certificate); }});
     tests.push_back({"tls1.3 EncryptedExtensions strictness",[&certificate](){ return htls_test_tls13_encrypted_extensions_strict(&certificate); }});
+    tests.push_back({"tls1.3 unoffered server extension rejected",[&certificate](){ return htls_test_tls13_server_extension_offered_rules(&certificate); }});
     tests.push_back({"tls1.3 external PSK entries",[&certificate](){ return htls_test_tls13_external_psk_entries(&certificate); }});
     tests.push_back({"tls1.3 external PSK client vs OpenSSL",[&certificate](){ return htls_test_tls13_external_psk_client_against_openssl(&certificate); }});
     tests.push_back({"tls1.3 external PSK server vs OpenSSL",[&certificate](){ return htls_test_tls13_external_psk_server_against_openssl(&certificate); }});
