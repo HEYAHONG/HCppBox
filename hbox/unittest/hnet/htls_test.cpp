@@ -14276,6 +14276,7 @@ typedef struct
     bool early_data;                        /**< 启用0-RTT */
     bool early_allowed;                     /**< 服务端允许0-RTT */
     bool write_early_data;                  /**< 第二连接写入0-RTT数据 */
+    size_t early_data_length;               /**< 0-RTT载荷长度，0表示默认 */
     int expect_early_accepted;              /**< 0不检查，1接受，2拒绝 */
     int key_update_rounds;                  /**< 握手后KeyUpdate轮数 */
     bool key_update_request;                /**< KeyUpdate携带request_update */
@@ -14665,12 +14666,15 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
     }
     const char *stage="init";
     static const uint8_t early_bytes[8]={'z','e','r','o','r','t','t','1'};
+    size_t early_data_length=(options.early_data_length>0)
+                             ?((options.early_data_length<=sizeof(early_bytes))?options.early_data_length:sizeof(early_bytes))
+                             :sizeof(early_bytes);
     if(ok && options.write_early_data)
     {
         (void)htls_dtls_connect(client);
         size_t early_written=0;
-        ok=htls_write_early_data(htls_dtls_get_tls_context(client),early_bytes,sizeof(early_bytes),&early_written)==HTLS_OK
-           && (early_written==sizeof(early_bytes));
+        ok=htls_write_early_data(htls_dtls_get_tls_context(client),early_bytes,early_data_length,&early_written)==HTLS_OK
+           && (early_written==early_data_length);
         if(ok && options.early_replay_consume)
         {
             htls_context_t *client_tls=htls_dtls_get_tls_context(client);
@@ -14759,7 +14763,7 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
         {
             uint8_t early_buffer[16];
             size_t early_read=0;
-            for(size_t i=0; (i<200000) && ok && (early_read<sizeof(early_bytes)); i++)
+            for(size_t i=0; (i<200000) && ok && (early_read<early_data_length); i++)
             {
                 size_t current=0;
                 htls_result_t result=htls_dtls_read(server,early_buffer+early_read,sizeof(early_buffer)-early_read,&current);
@@ -14768,12 +14772,12 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
                 {
                     ok=false;
                 }
-                if(early_read<sizeof(early_bytes))
+                if(early_read<early_data_length)
                 {
                     htls_test_poll_backoff();
                 }
             }
-            ok=ok && (early_read==sizeof(early_bytes)) && (memcmp(early_buffer,early_bytes,sizeof(early_bytes))==0);
+            ok=ok && (early_read==early_data_length) && (memcmp(early_buffer,early_bytes,early_data_length)==0);
         }
     }
     if(ok && options.request_cid_update)
@@ -15823,6 +15827,108 @@ static bool htls_test_dtls13_ccm8_short(const htls_test_certificate_t *certifica
     options.dtls13=true;
     options.retransmit_timeout_ms=100;
     return htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_CCM_8_SHA256,options);
+}
+
+static bool htls_test_dtls13_early_records_padded(const std::vector<std::vector<uint8_t> > &datagrams,
+                                                 size_t *early_count)
+{
+    *early_count=0;
+    for(size_t i=0; i<datagrams.size(); i++)
+    {
+        const std::vector<uint8_t> &datagram=datagrams[i];
+        size_t offset=0;
+        while((offset+1)<=datagram.size())
+        {
+            uint8_t flags=datagram[offset];
+            if((flags&0xE0)!=0x20)
+            {
+                if((offset+13)>datagram.size())
+                {
+                    return false;
+                }
+                size_t classic_length=((size_t)datagram[offset+11]<<8)|datagram[offset+12];
+                if((offset+13+classic_length)>datagram.size())
+                {
+                    return false;
+                }
+                offset+=13+classic_length;
+                continue;
+            }
+            if((flags&0x10)!=0)
+            {
+                return false;
+            }
+            size_t header_length=1+(((flags&0x08)!=0)?2:1);
+            bool has_length=(flags&0x04)!=0;
+            if(has_length)
+            {
+                header_length+=2;
+            }
+            if((offset+header_length)>datagram.size())
+            {
+                return false;
+            }
+            size_t length=has_length
+                          ?(((size_t)datagram[offset+header_length-2]<<8)|datagram[offset+header_length-1])
+                          :(datagram.size()-offset-header_length);
+            if((offset+header_length+length)>datagram.size())
+            {
+                return false;
+            }
+            if((flags&0x03)==1)
+            {
+                /* epoch 1为0-RTT记录，header protection要求密文至少16字节。 */
+                if(length<16)
+                {
+                    return false;
+                }
+                (*early_count)++;
+            }
+            offset+=header_length+length;
+        }
+    }
+    return true;
+}
+
+static bool htls_test_dtls13_early_record_padding(const htls_test_certificate_t *certificate)
+{
+    htls_session_cache_t *client_cache=htls_session_cache_create(8);
+    htls_session_cache_t *server_cache=htls_session_cache_create(8);
+    if((client_cache==NULL) || (server_cache==NULL))
+    {
+        if(client_cache!=NULL) htls_session_cache_free(client_cache);
+        if(server_cache!=NULL) htls_session_cache_free(server_cache);
+        return false;
+    }
+    htls_test_dtls_pair_options_t options;
+    memset(&options,0,sizeof(options));
+    options.dtls13=true;
+    options.enable_ticket=true;
+    options.early_data=true;
+    options.early_allowed=true;
+    options.client_cache=client_cache;
+    options.server_cache=server_cache;
+    options.retransmit_timeout_ms=100;
+    options.expect_reuse=1;
+    bool ok=htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_CCM_8_SHA256,options);
+    ok=ok && (htls_session_cache_count(client_cache)>0);
+    for(size_t length=1; (length<=6) && ok; length++)
+    {
+        std::vector<std::vector<uint8_t> > sent;
+        options.write_early_data=true;
+        options.early_data_length=length;
+        options.record_client_sent=true;
+        options.client_sent_out=&sent;
+        options.expect_reuse=2;
+        options.expect_early_accepted=1;
+        ok=htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_CCM_8_SHA256,options);
+        size_t early_count=0;
+        ok=ok && htls_test_dtls13_early_records_padded(sent,&early_count);
+        ok=ok && (early_count>0);
+    }
+    htls_session_cache_free(client_cache);
+    htls_session_cache_free(server_cache);
+    return ok;
 }
 
 static bool htls_test_dtls13_short_records_are_padded(const std::vector<std::vector<uint8_t> > &datagrams,
@@ -27248,6 +27354,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"dtls 1.3 key update sequence",[&certificate](){ return htls_test_dtls13_key_update_sequence(&certificate); }});
     tests.push_back({"dtls 1.3 resumption",[&certificate](){ return htls_test_dtls13_resumption(&certificate); }});
     tests.push_back({"dtls 1.3 0-RTT",[&certificate](){ return htls_test_dtls13_zero_rtt(&certificate); }});
+    tests.push_back({"dtls 1.3 0-RTT short record padding",[&certificate](){ return htls_test_dtls13_early_record_padding(&certificate); }});
     tests.push_back({"dtls 1.3 0-RTT builtin cache",[&certificate](){ return htls_test_with_builtin_replay_cache([&](){ return htls_test_dtls13_zero_rtt_builtin_cache(&certificate,false); }); }});
     tests.push_back({"dtls 1.3 0-RTT builtin replay rejected",[&certificate](){ return htls_test_with_builtin_replay_cache([&](){ return htls_test_dtls13_zero_rtt_builtin_cache(&certificate,true); }); }});
     tests.push_back({"dtls 1.3 0-RTT rejected",[&certificate](){ return htls_test_dtls13_zero_rtt_reject(&certificate); }});

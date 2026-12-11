@@ -1315,7 +1315,13 @@ static bool htls_tls13_early_protect(htls_context_t *context,uint8_t inner_type,
         htls_dtls_state_t *state=context->dtls_state;
         size_t tag_length=context->suite_info->tag_length;
         size_t header_length=1+state->dtls13_peer_cid_length+2+2;
-        size_t cipher_length=fragment_length+1+tag_length;
+        size_t inner_length=fragment_length+1;
+        /* RFC 9147 §4.2.3：header protection需至少16字节密文采样。 */
+        if((tag_length<16) && ((inner_length+tag_length)<16))
+        {
+            inner_length=16-tag_length;
+        }
+        size_t cipher_length=inner_length+tag_length;
         if((tag_length==0) || (cipher_length>0xFFFF) || ((header_length+cipher_length)>output_capacity))
         {
             return false;
@@ -1333,7 +1339,10 @@ static bool htls_tls13_early_protect(htls_context_t *context,uint8_t inner_type,
         }
         memcpy(ciphertext,fragment,fragment_length);
         ciphertext[fragment_length]=inner_type;
-        size_t inner_length=fragment_length+1;
+        if(inner_length>fragment_length+1)
+        {
+            memset(ciphertext+fragment_length+1,0,inner_length-fragment_length-1);
+        }
         uint8_t nonce[12];
         htls_tls13_nonce(context->tls13_state->early_write_iv,sequence,nonce);
         bool ok=false;
@@ -1493,7 +1502,12 @@ static bool htls_tls13_early_unprotect(htls_context_t *context,uint8_t type,uint
 
 static bool htls_record_append_early(htls_context_t *context,uint8_t inner_type,const uint8_t *fragment,size_t fragment_length)
 {
-    size_t max_body=fragment_length+((context->suite_info!=NULL)?context->suite_info->tag_length:16)+1;
+    size_t tag_length=(context->suite_info!=NULL)?context->suite_info->tag_length:16;
+    size_t max_body=fragment_length+tag_length+1;
+    if(context->flags.dtls13 && (tag_length<16) && (max_body<16))
+    {
+        max_body=16;
+    }
     size_t header_length=5;
     if(context->flags.dtls13 && (context->dtls_state!=NULL))
     {
