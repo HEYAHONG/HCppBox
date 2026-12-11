@@ -206,6 +206,139 @@ static bool hbox_test_ecdsa_rng_failure(void)
     return ok;
 }
 
+#define HBOX_TEST_ECDSA_RNG_FAILURE(NAME,PREFIX) \
+static bool hbox_test_##NAME##_rng_failure(void) \
+{ \
+    bool ok=true; \
+    PREFIX##_hash_t hash={0}; \
+    PREFIX##_public_key_t pub={0}; \
+    PREFIX##_private_key_t pri={0}; \
+    PREFIX##_public_key_t peer_public={0}; \
+    PREFIX##_private_key_t peer_private={0}; \
+    PREFIX##_signature_t signature={0}; \
+    PREFIX##_shared_key_t shared={0}; \
+    PREFIX##_shared_key_t shared_peer={0}; \
+    hgetrandom(hash,sizeof(hash),0); \
+    if(!PREFIX##_keygen(NULL,pub,pri) \
+            || !PREFIX##_keygen(NULL,peer_public,peer_private) \
+            || !PREFIX##_sign(NULL,pri,hash,signature) \
+            || !PREFIX##_verify(NULL,pub,hash,signature) \
+            || !PREFIX##_ecdh256_keygen(NULL,peer_public,pri,shared) \
+            || !PREFIX##_ecdh256_keygen(NULL,pub,peer_private,shared_peer) \
+            || (memcmp(shared,shared_peer,sizeof(shared))!=0)) \
+    { \
+        printf("hcrypto rng failure: "#NAME" normal flow failed!\r\n"); \
+        return false; \
+    } \
+    memset(pub,0xAA,sizeof(pub)); \
+    memset(pri,0xAA,sizeof(pri)); \
+    hbox_test_rng_failure_install(); \
+    bool keygen_ok=PREFIX##_keygen(NULL,pub,pri); \
+    hbox_test_rng_failure_restore(); \
+    if(keygen_ok || !hbox_test_is_zero(pub,sizeof(pub)) || !hbox_test_is_zero(pri,sizeof(pri))) \
+    { \
+        printf("hcrypto rng failure: "#NAME" keygen failure not handled!\r\n"); \
+        ok=false; \
+    } \
+    if(!PREFIX##_keygen(NULL,pub,pri)) \
+    { \
+        printf("hcrypto rng failure: "#NAME" keygen recovery failed!\r\n"); \
+        return false; \
+    } \
+    memset(signature,0xAA,sizeof(signature)); \
+    hbox_test_rng_failure_install(); \
+    bool sign_ok=PREFIX##_sign(NULL,pri,hash,signature); \
+    hbox_test_rng_failure_restore(); \
+    if(sign_ok || !hbox_test_is_zero(signature,sizeof(signature))) \
+    { \
+        printf("hcrypto rng failure: "#NAME" sign failure not handled!\r\n"); \
+        ok=false; \
+    } \
+    if(!PREFIX##_sign(NULL,pri,hash,signature) || !PREFIX##_verify(NULL,pub,hash,signature)) \
+    { \
+        printf("hcrypto rng failure: "#NAME" sign recovery failed!\r\n"); \
+        ok=false; \
+    } \
+    memset(shared,0xAA,sizeof(shared)); \
+    hbox_test_rng_failure_install(); \
+    bool ecdh_ok=PREFIX##_ecdh256_keygen(NULL,peer_public,pri,shared); \
+    hbox_test_rng_failure_restore(); \
+    if(ecdh_ok || !hbox_test_is_zero(shared,sizeof(shared))) \
+    { \
+        printf("hcrypto rng failure: "#NAME" ecdh failure not handled!\r\n"); \
+        ok=false; \
+    } \
+    if(!PREFIX##_ecdh256_keygen(NULL,peer_public,pri,shared) \
+            || !PREFIX##_ecdh256_keygen(NULL,pub,peer_private,shared_peer) \
+            || (memcmp(shared,shared_peer,sizeof(shared))!=0)) \
+    { \
+        printf("hcrypto rng failure: "#NAME" ecdh recovery failed!\r\n"); \
+        ok=false; \
+    } \
+    return ok; \
+}
+
+HBOX_TEST_ECDSA_RNG_FAILURE(ecdsa224,hecdsa224)
+HBOX_TEST_ECDSA_RNG_FAILURE(ecdsa384,hecdsa384)
+HBOX_TEST_ECDSA_RNG_FAILURE(ecdsa512,hecdsa512)
+HBOX_TEST_ECDSA_RNG_FAILURE(ecdsa521,hecdsa521)
+
+static bool hbox_test_x25519_rng_failure(void)
+{
+    bool ok=true;
+    uint8_t public_key[HX25519_BYTES]={0};
+    uint8_t private_key[HX25519_BYTES]={0};
+    if(!hx25519_keygen(public_key,private_key))
+    {
+        printf("hcrypto rng failure: x25519 normal keygen failed!\r\n");
+        return false;
+    }
+    memset(public_key,0xAA,sizeof(public_key));
+    memset(private_key,0xAA,sizeof(private_key));
+    hbox_test_rng_failure_install();
+    bool keygen_ok=hx25519_keygen(public_key,private_key);
+    hbox_test_rng_failure_restore();
+    if(keygen_ok || !hbox_test_is_zero(public_key,sizeof(public_key)) || !hbox_test_is_zero(private_key,sizeof(private_key)))
+    {
+        printf("hcrypto rng failure: x25519 keygen failure not handled!\r\n");
+        ok=false;
+    }
+    if(!hx25519_keygen(public_key,private_key))
+    {
+        printf("hcrypto rng failure: x25519 keygen recovery failed!\r\n");
+        ok=false;
+    }
+    return ok;
+}
+
+static bool hbox_test_x448_rng_failure(void)
+{
+    bool ok=true;
+    uint8_t public_key[HX448_BYTES]={0};
+    uint8_t private_key[HX448_BYTES]={0};
+    if(!hx448_keygen(public_key,private_key))
+    {
+        printf("hcrypto rng failure: x448 normal keygen failed!\r\n");
+        return false;
+    }
+    memset(public_key,0xAA,sizeof(public_key));
+    memset(private_key,0xAA,sizeof(private_key));
+    hbox_test_rng_failure_install();
+    bool keygen_ok=hx448_keygen(public_key,private_key);
+    hbox_test_rng_failure_restore();
+    if(keygen_ok || !hbox_test_is_zero(public_key,sizeof(public_key)) || !hbox_test_is_zero(private_key,sizeof(private_key)))
+    {
+        printf("hcrypto rng failure: x448 keygen failure not handled!\r\n");
+        ok=false;
+    }
+    if(!hx448_keygen(public_key,private_key))
+    {
+        printf("hcrypto rng failure: x448 keygen recovery failed!\r\n");
+        ok=false;
+    }
+    return ok;
+}
+
 static bool hbox_test_dsa_rng_failure(void)
 {
     bool ok=true;
@@ -510,6 +643,12 @@ int hbox_test_rng_failure(void)
         ok=false;
     }
     ok=(hbox_test_ecdsa_rng_failure() && ok);
+    ok=(hbox_test_ecdsa224_rng_failure() && ok);
+    ok=(hbox_test_ecdsa384_rng_failure() && ok);
+    ok=(hbox_test_ecdsa512_rng_failure() && ok);
+    ok=(hbox_test_ecdsa521_rng_failure() && ok);
+    ok=(hbox_test_x25519_rng_failure() && ok);
+    ok=(hbox_test_x448_rng_failure() && ok);
     ok=(hbox_test_dsa_rng_failure() && ok);
     ok=(hbox_test_sm2_rng_failure() && ok);
     ok=(hbox_test_pss_rng_failure() && ok);

@@ -9,6 +9,7 @@
 #include "hx25519.h"
 #include "heddsa/hed25519/hed25519_f25519.h"
 #include "../hdefaults.h"
+#include "hsecurezero.h"
 
 static void hx25519_cswap(hed25519_f25519_t a,hed25519_f25519_t b,uint8_t swap)
 {
@@ -122,6 +123,8 @@ bool hx25519_keygen(uint8_t public_key[HX25519_BYTES],uint8_t private_key[HX2551
     }
     if(hgetrandom(private_key,HX25519_BYTES,0)!=(hgetrandom_ssize_t)HX25519_BYTES)
     {
+        hsecure_zero(private_key,HX25519_BYTES);
+        hsecure_zero(public_key,HX25519_BYTES);
         return false;
     }
     uint8_t base_point[HX25519_BYTES]= {9};

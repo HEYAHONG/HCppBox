@@ -8,6 +8,7 @@
  **************************************************************/
 #include "hecdsa512.h"
 #include "hecdsa512_curve_brainpoolP512r1.h"
+#include "../hsecurezero.h"
 
 #define HECDSA512_NUM_DIGITS        ((HECDSA512_BYTES+sizeof(uint64_t)-1)/sizeof(uint64_t))
 #define HECDSA512_MAX_RETRY         (16)
@@ -33,6 +34,7 @@ static int hecdsa512_get_random_number(uint64_t * vli)
     uint8_t bytes[HECDSA512_BYTES];
     if(hgetrandom(bytes,sizeof(bytes),0) != (hgetrandom_ssize_t)sizeof(bytes))
     {
+        hsecure_zero(bytes,sizeof(bytes));
         return 0;
     }
     /*
@@ -44,6 +46,7 @@ static int hecdsa512_get_random_number(uint64_t * vli)
     {
         vli[i/8] |= ((uint64_t)bytes[HECDSA512_BYTES-1-i]) << ((i%8)*8);
     }
+    hsecure_zero(bytes,sizeof(bytes));
     return 1;
 }
 
@@ -659,15 +662,30 @@ int hecdsa512_ecdh256_keygen(const hecdsa512_curve_t *curve,const hecdsa512_publ
     uint64_t lrandom[HECDSA512_NUM_DIGITS];
 
     if(!hecdsa512_get_random_number(lrandom))
+    {
+        hsecure_zero(lrandom,sizeof(lrandom));
+        hsecure_zero(lprivate,sizeof(lprivate));
+        hsecure_zero(shared_key,HECDSA512_SHARED_KEY_SIZE);
         return 0;
+    }
     if(!hecdsa512_ecc_point_decompress(curve,&lpublic, public_key))
     {
+        hsecure_zero(lrandom,sizeof(lrandom));
+        hsecure_zero(lprivate,sizeof(lprivate));
+        hsecure_zero(shared_key,HECDSA512_SHARED_KEY_SIZE);
         return 0;
     }
     hecdsa512_ecc_bytes2native(lprivate, private_key);
     hecdsa512_eccpoint_mult(curve,&product, &lpublic, lprivate, lrandom);
     hecdsa512_ecc_native2bytes(shared_key, product.x);
-    return !hecdsa512_eccpoint_iszero(&product);
+    bool ok=!hecdsa512_eccpoint_iszero(&product);
+    if(!ok)
+    {
+        hsecure_zero(shared_key,HECDSA512_SHARED_KEY_SIZE);
+    }
+    hsecure_zero(lrandom,sizeof(lrandom));
+    hsecure_zero(lprivate,sizeof(lprivate));
+    return ok;
 }
 
 
@@ -714,7 +732,12 @@ int hecdsa512_keygen(const hecdsa512_curve_t *curve,hecdsa512_public_key_t publi
     do
     {
         if(!hecdsa512_get_random_number(lprivate) || (retry++ >= HECDSA512_MAX_RETRY))
+        {
+            hsecure_zero(lprivate,sizeof(lprivate));
+            hsecure_zero(private_key,HECDSA512_PRIVATE_KEY_SIZE);
+            hsecure_zero(public_key,HECDSA512_PUBLIC_KEY_SIZE);
             return 0;
+        }
         hecdsa512_ecc_native2bytes(private_key,lprivate);
     }
     while(!hecdsa512_public_key_from_private(curve,public_key,private_key));
@@ -762,7 +785,11 @@ int hecdsa512_sign(const hecdsa512_curve_t *curve,const hecdsa512_private_key_t 
     do
     {
         if(!hecdsa512_get_random_number(k) || (retry++ >= HECDSA512_MAX_RETRY))
+        {
+            hsecure_zero(k,sizeof(k));
+            hsecure_zero(signature,HECDSA512_SIGNATURE_SIZE);
             return 0;
+        }
         if(hecdsa512_vli_iszero(k))
             continue;
         while(hecdsa512_vli_cmp(curve->n, k) != 1)

@@ -8,6 +8,7 @@
  **************************************************************/
 #include "hecdsa224.h"
 #include "hecdsa224_curve_secp224r1.h"
+#include "../hsecurezero.h"
 
 #define HECDSA224_NUM_DIGITS        ((HECDSA224_BYTES+sizeof(uint64_t)-1)/sizeof(uint64_t))
 #define HECDSA224_MAX_RETRY         (16)
@@ -33,6 +34,7 @@ static int hecdsa224_get_random_number(uint64_t * vli)
     uint8_t bytes[HECDSA224_BYTES];
     if(hgetrandom(bytes,sizeof(bytes),0) != (hgetrandom_ssize_t)sizeof(bytes))
     {
+        hsecure_zero(bytes,sizeof(bytes));
         return 0;
     }
     memset(vli,0,sizeof(uint64_t)*HECDSA224_NUM_DIGITS);
@@ -40,6 +42,7 @@ static int hecdsa224_get_random_number(uint64_t * vli)
     {
         vli[i/8] |= ((uint64_t)bytes[HECDSA224_BYTES-1-i]) << ((i%8)*8);
     }
+    hsecure_zero(bytes,sizeof(bytes));
     return 1;
 }
 
@@ -753,15 +756,30 @@ int hecdsa224_ecdh256_keygen(const hecdsa224_curve_t *curve,const hecdsa224_publ
     uint64_t lrandom[HECDSA224_NUM_DIGITS];
 
     if(!hecdsa224_get_random_number(lrandom))
+    {
+        hsecure_zero(lrandom,sizeof(lrandom));
+        hsecure_zero(lprivate,sizeof(lprivate));
+        hsecure_zero(shared_key,HECDSA224_SHARED_KEY_SIZE);
         return 0;
+    }
     if(!hecdsa224_ecc_point_decompress(curve,&lpublic, public_key))
     {
+        hsecure_zero(lrandom,sizeof(lrandom));
+        hsecure_zero(lprivate,sizeof(lprivate));
+        hsecure_zero(shared_key,HECDSA224_SHARED_KEY_SIZE);
         return 0;
     }
     hecdsa224_ecc_bytes2native(lprivate, private_key);
     hecdsa224_eccpoint_mult(curve,&product, &lpublic, lprivate, lrandom);
     hecdsa224_ecc_native2bytes(shared_key, product.x);
-    return !hecdsa224_eccpoint_iszero(&product);
+    bool ok=!hecdsa224_eccpoint_iszero(&product);
+    if(!ok)
+    {
+        hsecure_zero(shared_key,HECDSA224_SHARED_KEY_SIZE);
+    }
+    hsecure_zero(lrandom,sizeof(lrandom));
+    hsecure_zero(lprivate,sizeof(lprivate));
+    return ok;
 }
 
 
@@ -808,7 +826,12 @@ int hecdsa224_keygen(const hecdsa224_curve_t *curve,hecdsa224_public_key_t publi
     do
     {
         if(!hecdsa224_get_random_number(lprivate) || (retry++ >= HECDSA224_MAX_RETRY))
+        {
+            hsecure_zero(lprivate,sizeof(lprivate));
+            hsecure_zero(private_key,HECDSA224_PRIVATE_KEY_SIZE);
+            hsecure_zero(public_key,HECDSA224_PUBLIC_KEY_SIZE);
             return 0;
+        }
         hecdsa224_ecc_native2bytes(private_key,lprivate);
     }
     while(!hecdsa224_public_key_from_private(curve,public_key,private_key));
@@ -856,7 +879,11 @@ int hecdsa224_sign(const hecdsa224_curve_t *curve,const hecdsa224_private_key_t 
     do
     {
         if(!hecdsa224_get_random_number(k) || (retry++ >= HECDSA224_MAX_RETRY))
+        {
+            hsecure_zero(k,sizeof(k));
+            hsecure_zero(signature,HECDSA224_SIGNATURE_SIZE);
             return 0;
+        }
         if(hecdsa224_vli_iszero(k))
             continue;
         while(hecdsa224_vli_cmp(curve->n, k) != 1)

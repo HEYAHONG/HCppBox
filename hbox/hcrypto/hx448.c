@@ -9,6 +9,7 @@
 #include "hx448.h"
 #include "hbignum/huint1024.h"
 #include "../hdefaults.h"
+#include "hsecurezero.h"
 
 static void hx448_load_p(huint1024_t *p)
 {
@@ -185,6 +186,8 @@ bool hx448_keygen(uint8_t public_key[HX448_BYTES],uint8_t private_key[HX448_BYTE
     }
     if(hgetrandom(private_key,HX448_BYTES,0)!=(hgetrandom_ssize_t)HX448_BYTES)
     {
+        hsecure_zero(private_key,HX448_BYTES);
+        hsecure_zero(public_key,HX448_BYTES);
         return false;
     }
     uint8_t base_point[HX448_BYTES]= {5};
