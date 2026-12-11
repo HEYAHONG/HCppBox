@@ -3050,6 +3050,17 @@ static bool htls_test_tls12_renegotiation_negative(const htls_test_certificate_t
         }
         ok=ok && !htls_internal_test_renegotiating(session.server);
         ok=ok && (session.server->htls_tls_state==HTLS_STATE_CONNECTED);
+        ok=ok && (session.client->htls_tls_state==HTLS_STATE_CONNECTED);
+        /* 关闭拒绝策略后再次重协商，应使用上一完成握手的verify_data成功。 */
+        session.server->htls_tls_config.flags.no_renegotiation=false;
+        ok=ok && (htls_renegotiate(session.client)==HTLS_OK);
+        int drive=ok?htls_test_renegotiation_drive(&session,200000):-1;
+        ok=ok && (drive==1);
+        ok=ok && !htls_internal_test_renegotiating(session.client)
+           && !htls_internal_test_renegotiating(session.server);
+        uint8_t buffer[8];
+        ok=ok && htls_test_write_all(session.client,(const uint8_t *)"again",5);
+        ok=ok && htls_test_read_all(session.server,buffer,5) && (memcmp(buffer,"again",5)==0);
         htls_test_memory_session_free(&session);
     }
     return ok;
@@ -8621,6 +8632,27 @@ static bool htls_test_alert_semantics(const htls_test_certificate_t *certificate
         ok=ok && htls_test_read_all(session.server,&byte,1) && (byte=='a');
         htls_test_memory_session_free(&session);
         all_ok=all_ok && ok;
+    }
+
+    /* TLS1.3除user_canceled外的warning告警按fatal处理。 */
+    if(version>=HTLS_VERSION_TLS13)
+    {
+        static const uint8_t fatal_warnings[3]={47,51,10};
+        for(size_t i=0; i<sizeof(fatal_warnings)/sizeof(fatal_warnings[0]); i++)
+        {
+            htls_test_memory_session_t session;
+            bool ok=htls_test_memory_simple_tls_init(&session,certificate,version,version,NULL,0,NULL,0,NULL);
+            ok=ok && htls_test_memory_session_connect(&session);
+            ok=ok && htls_internal_test_send_alert(session.client,1,fatal_warnings[i],NULL,0);
+            uint8_t byte=0;
+            size_t read_length=0;
+            htls_result_t result=htls_read(session.server,&byte,1,&read_length);
+            ok=ok && (result==HTLS_ERROR) && (htls_get_error(session.server)==HTLS_ERROR_ALERT_RECEIVED);
+            ok=ok && (session.server->htls_tls_state==HTLS_STATE_ERROR);
+            ok=ok && session.server->flags.peer_fatal_alert;
+            htls_test_memory_session_free(&session);
+            all_ok=all_ok && ok;
+        }
     }
 
     /* fatal告警终止连接。 */
@@ -14313,6 +14345,9 @@ typedef struct
     bool nonblocking;                       /**< 客户端/服务端启用非阻塞 */
     bool expect_client_write_block;         /**< 握手首写阻塞后恢复 */
     bool send_server_alert;                 /**< 握手后由服务端发送告警记录 */
+    uint8_t server_alert_level;             /**< 注入的服务端告警级别，0表示不注入 */
+    uint8_t server_alert_description;       /**< 注入的服务端告警描述 */
+    int expect_client_alert;                /**< 0不检查，1致命错误，2正常关闭，3忽略后保持连接 */
     bool (*post_connect)(htls_test_dtls_link_t *link,htls_dtls_context_t *client,
                          htls_dtls_context_t *server,void *usr); /**< 握手完成后的注入步骤 */
     void *post_connect_usr;                 /**< 注入步骤用户数据 */
@@ -15355,6 +15390,39 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
         stage="server-alert";
         ok=htls_internal_test_send_alert(htls_dtls_get_tls_context(server),1,0,NULL,0);
     }
+    if(ok && (options.server_alert_level!=0))
+    {
+        stage="inject-server-alert";
+        htls_context_t *client_tls=htls_dtls_get_tls_context(client);
+        ok=htls_internal_test_send_alert(htls_dtls_get_tls_context(server),
+                                         options.server_alert_level,options.server_alert_description,NULL,0);
+        for(size_t i=0; (i<2000) && ok && !link.b_to_a.empty(); i++)
+        {
+            uint8_t alert_buffer[8];
+            size_t alert_read=0;
+            htls_result_t result=htls_dtls_read(client,alert_buffer,sizeof(alert_buffer),&alert_read);
+            if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE)
+                    && (result!=HTLS_ERROR) && (result!=HTLS_CLOSED))
+            {
+                ok=false;
+            }
+            htls_test_poll_backoff();
+        }
+        if(options.expect_client_alert==1)
+        {
+            ok=ok && (client_tls->htls_tls_state==HTLS_STATE_ERROR)
+               && (htls_get_error(client_tls)==HTLS_ERROR_ALERT_RECEIVED);
+        }
+        else if(options.expect_client_alert==2)
+        {
+            ok=ok && (client_tls->htls_tls_state==HTLS_STATE_CLOSED);
+        }
+        else if(options.expect_client_alert==3)
+        {
+            ok=ok && (client_tls->htls_tls_state==HTLS_STATE_CONNECTED)
+               && (htls_get_error(client_tls)==HTLS_ERROR_NONE);
+        }
+    }
     if(ok && (options.bulk_write_size>0))
     {
         stage="bulk-write";
@@ -16040,6 +16108,46 @@ static bool htls_test_dtls13_short_record_padding(const htls_test_certificate_t 
         all_ok=all_ok && ok;
     }
     return all_ok;
+}
+
+static bool htls_test_dtls13_warning_alerts(const htls_test_certificate_t *certificate)
+{
+    bool ok=true;
+    static const uint8_t fatal_warnings[3]={47,51,10};
+    for(size_t i=0; (i<sizeof(fatal_warnings)/sizeof(fatal_warnings[0])) && ok; i++)
+    {
+        htls_test_dtls_pair_options_t options;
+        memset(&options,0,sizeof(options));
+        options.dtls13=true;
+        options.retransmit_timeout_ms=100;
+        options.server_alert_level=1;
+        options.server_alert_description=fatal_warnings[i];
+        options.expect_client_alert=1;
+        ok=htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_GCM_SHA256,options);
+    }
+    {
+        /* user_canceled可作为warning忽略。 */
+        htls_test_dtls_pair_options_t options;
+        memset(&options,0,sizeof(options));
+        options.dtls13=true;
+        options.retransmit_timeout_ms=100;
+        options.server_alert_level=1;
+        options.server_alert_description=90;
+        options.expect_client_alert=3;
+        ok=ok && htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_GCM_SHA256,options);
+    }
+    {
+        /* close_notify正常关闭连接。 */
+        htls_test_dtls_pair_options_t options;
+        memset(&options,0,sizeof(options));
+        options.dtls13=true;
+        options.retransmit_timeout_ms=100;
+        options.server_alert_level=1;
+        options.server_alert_description=0;
+        options.expect_client_alert=2;
+        ok=ok && htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_GCM_SHA256,options);
+    }
+    return ok;
 }
 
 static bool htls_test_dtls13_epoch0_retransmit(const htls_test_certificate_t *certificate)
@@ -27384,6 +27492,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"dtls 1.3 connection id",[&certificate](){ return htls_test_dtls13_connection_id(&certificate); }});
     tests.push_back({"dtls 1.3 connection id update",[&certificate](){ return htls_test_dtls13_connection_id_update(&certificate); }});
     tests.push_back({"dtls 1.3 cookie",[&certificate](){ return htls_test_dtls13_cookie(&certificate); }});
+    tests.push_back({"dtls 1.3 warning alert semantics",[&certificate](){ return htls_test_dtls13_warning_alerts(&certificate); }});
     tests.push_back({"profile defaults",[](){ return htls_test_profile_defaults(); }});
     tests.push_back({"tls1.3 nonblocking ccs",[&certificate](){ return htls_test_tls13_nonblocking_ccs(&certificate); }});
     tests.push_back({"tls12 nonblocking flag",[&certificate](){ return htls_test_nonblocking_flag(&certificate); }});

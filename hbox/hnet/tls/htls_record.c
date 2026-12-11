@@ -2931,6 +2931,13 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
         }
         if(level==1)
         {
+            if((context->flags.tls13 || context->flags.dtls13) && (description!=90))
+            {
+                /* RFC 8446 6：TLS1.3仅close_notify与user_canceled可作为警告忽略。 */
+                context->flags.peer_fatal_alert=true;
+                context->htls_tls_state=HTLS_STATE_ERROR;
+                return htls_protocol_fail(context,HTLS_ERROR_ALERT_RECEIVED);
+            }
             /* warning级别告警不终止连接，user_canceled按RFC 8446忽略。 */
             if((description==100) && context->flags.renegotiating
                     && !context->flags.tls13 && !context->flags.dtls)
@@ -2942,8 +2949,6 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                 context->flags.reneg_write_switched=false;
                 context->flags.sent_change_cipher_spec=false;
                 context->flags.peer_change_cipher_spec=false;
-                context->flags.reneg_client_verify_set=false;
-                context->flags.reneg_server_verify_set=false;
                 context->handshake_length=0;
                 context->application_offset=0;
                 context->application_length=0;
