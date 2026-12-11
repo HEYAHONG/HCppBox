@@ -46,6 +46,10 @@ static bool hx509_cursor_next(hx509_cursor_t *cursor,hx509_tlv_t *tlv)
     {
         return false;
     }
+    if(cursor->data[type_length] == 0x80)
+    {
+        return false;
+    }
     hasn1_ber_length_t length;
     size_t length_length = hasn1_ber_length_get(&length,cursor->data,cursor->length);
     if(length_length == 0)
@@ -89,6 +93,13 @@ static bool hx509_tlv_is_octet_string(const hx509_tlv_t *tlv)
 {
     return (hasn1_ber_type_class_get(&tlv->type) == HASN1_BER_TYPE_CLASS_UNIVERSAL)
            && (hasn1_ber_type_tag_get(&tlv->type) == HASN1_BER_TYPE_TAG_OCTETSTRING);
+}
+
+static bool hx509_tlv_is_null(const hx509_tlv_t *tlv)
+{
+    return (hasn1_ber_type_class_get(&tlv->type) == HASN1_BER_TYPE_CLASS_UNIVERSAL)
+           && (hasn1_ber_type_tag_get(&tlv->type) == HASN1_BER_TYPE_TAG_NULL)
+           && (hasn1_ber_type_p_c_get(&tlv->type) == HASN1_BER_TYPE_PRIMITIVE);
 }
 
 static bool hx509_oid_equals(const uint8_t *value,size_t value_length,const uint8_t *oid,size_t oid_length)
@@ -531,6 +542,17 @@ static bool hx509_rsa_verify(hx509_digest_algorithm_t digest,const uint8_t *hash
     if(!hx509_cursor_next(&algorithm_cursor,&algorithm_oid) || !hx509_tlv_oid_equals(&algorithm_oid,digest_oid,digest_oid_length))
     {
         return false;
+    }
+    if(algorithm_cursor.length != 0)
+    {
+        hx509_tlv_t parameters;
+        if(!hx509_cursor_next(&algorithm_cursor,&parameters)
+                || !hx509_tlv_is_null(&parameters)
+                || (parameters.value_length != 0)
+                || (algorithm_cursor.length != 0))
+        {
+            return false;
+        }
     }
     if(!hx509_cursor_next(&sequence_cursor,&octet) || !hx509_tlv_is_octet_string(&octet))
     {

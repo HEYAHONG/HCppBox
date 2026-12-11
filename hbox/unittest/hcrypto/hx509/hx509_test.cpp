@@ -570,6 +570,139 @@ static bool hx509_test_pss_salt_length(void)
     return ok;
 }
 
+static bool hx509_test_ber_indefinite_reject(void)
+{
+    static const uint8_t algorithm_der[]=
+    {
+        0x30,0x0B,0x06,0x09,0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0A
+    };
+    static const uint8_t algorithm_ber[]=
+    {
+        0x30,0x80,0x06,0x09,0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0A,0x00,0x00
+    };
+    hx509_pss_parameters_t params;
+    bool der_ok=hx509_pss_parameters_parse(algorithm_der,sizeof(algorithm_der),&params);
+    bool ber_reject=!hx509_pss_parameters_parse(algorithm_ber,sizeof(algorithm_ber),&params);
+    printf("hcrypto hx509: ber indefinite der=%d ber-reject=%d\r\n",(int)der_ok,(int)ber_reject);
+    return der_ok && ber_reject;
+}
+
+static bool hx509_test_crl_revoked_structure(void)
+{
+    static const uint8_t serial[]={0x10,0x00};
+    size_t length=strlen(hx509_test_nc_crl)/2;
+    uint8_t *der=(uint8_t *)hmalloc(length);
+    bool ok=(der!=NULL) && hx509_test_hex(hx509_test_nc_crl,der,length);
+    if(ok)
+    {
+        bool revoked=false;
+        ok=hasn1_x509_crl_is_revoked(der,length,serial,sizeof(serial),&revoked) && revoked;
+        if(length>78)
+        {
+            der[78]=0x04;
+            revoked=false;
+            ok=ok && (!hasn1_x509_crl_is_revoked(der,length,serial,sizeof(serial),&revoked));
+        }
+        else
+        {
+            ok=false;
+        }
+    }
+    printf("hcrypto hx509: crl revoked structure %s\r\n",ok?"ok":"failed");
+    if(der!=NULL) hfree(der);
+    return ok;
+}
+
+static size_t hx509_test_digest_info(uint8_t *out,size_t out_size,size_t variant,const uint8_t *hash)
+{
+    static const uint8_t oid_sha256[]={0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01};
+    uint8_t algorithm[32];
+    size_t algorithm_length=sizeof(oid_sha256);
+    if(algorithm_length>sizeof(algorithm))
+    {
+        return 0;
+    }
+    memcpy(algorithm,oid_sha256,sizeof(oid_sha256));
+    switch(variant)
+    {
+    case 0:
+        algorithm[algorithm_length++]=0x05;
+        algorithm[algorithm_length++]=0x00;
+        break;
+    case 1:
+        break;
+    case 2:
+        algorithm[algorithm_length++]=0x02;
+        algorithm[algorithm_length++]=0x01;
+        algorithm[algorithm_length++]=0x01;
+        break;
+    case 3:
+        algorithm[algorithm_length++]=0x05;
+        algorithm[algorithm_length++]=0x01;
+        algorithm[algorithm_length++]=0x00;
+        break;
+    case 4:
+        algorithm[algorithm_length++]=0x05;
+        algorithm[algorithm_length++]=0x00;
+        algorithm[algorithm_length++]=0x05;
+        algorithm[algorithm_length++]=0x00;
+        break;
+    default:
+        return 0;
+    }
+    size_t content_length=2+algorithm_length+2+32;
+    if((out_size<(content_length+2)) || (algorithm_length>=128))
+    {
+        return 0;
+    }
+    size_t offset=0;
+    out[offset++]=0x30;
+    out[offset++]=(uint8_t)content_length;
+    out[offset++]=0x30;
+    out[offset++]=(uint8_t)algorithm_length;
+    memcpy(&out[offset],algorithm,algorithm_length);
+    offset+=algorithm_length;
+    out[offset++]=0x04;
+    out[offset++]=0x20;
+    memcpy(&out[offset],hash,32);
+    offset+=32;
+    return offset;
+}
+
+static bool hx509_test_rsa_digestinfo_parameters(void)
+{
+    uint8_t n[128];
+    uint8_t d[128];
+    uint8_t tbs[512];
+    size_t tbs_length=strlen(hx509_test_sign_tbs)/2;
+    bool ok=hx509_test_hex(hx509_test_sign_n,n,sizeof(n))
+            && hx509_test_hex(hx509_test_sign_d,d,sizeof(d))
+            && hx509_test_hex(hx509_test_sign_tbs,tbs,tbs_length);
+    if(!ok)
+    {
+        printf("hcrypto hx509: rsa digestinfo parameters data parse failed\r\n");
+        return false;
+    }
+    uint8_t hash[32];
+    ok=(hsha2_sha256(tbs,tbs_length,hash)==0);
+    bool expected[]={true,true,false,false,false};
+    for(size_t variant=0; variant<(sizeof(expected)/sizeof(expected[0])); variant++)
+    {
+        uint8_t digest_info[96];
+        uint8_t block[HRSA1024_DATA_BLOCK_BYTES];
+        size_t digest_info_length=hx509_test_digest_info(digest_info,sizeof(digest_info),variant,hash);
+        bool verified=false;
+        if(digest_info_length>0)
+        {
+            hx509_test_pkcs1_block(block,sizeof(block),HPKCS1_BT_TYPE_1,sizeof(block)-3-digest_info_length,digest_info,digest_info_length);
+            verified=hx509_test_verify_data_block(tbs,tbs_length,n,d,block);
+        }
+        printf("hcrypto hx509: rsa digestinfo parameters variant %u=%d\r\n",(unsigned int)variant,(int)verified);
+        ok=ok && (verified==expected[variant]);
+    }
+    return ok;
+}
+
 int hx509_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -577,6 +710,8 @@ int hx509_test(int argc,const char *argv[])
     bool ok=true;
 
     ok = hx509_test_pss_salt_length() && ok;
+    ok = hx509_test_ber_indefinite_reject() && ok;
+    ok = hx509_test_crl_revoked_structure() && ok;
     ok = hx509_test_certificate("rsa",hx509_test_rsa,(hx509_signature_algorithm_t)4,(hx509_digest_algorithm_t)4) && ok;
     ok = hx509_test_certificate("ec",hx509_test_ec,(hx509_signature_algorithm_t)16,(hx509_digest_algorithm_t)4) && ok;
     ok = hx509_test_certificate("ed25519",hx509_test_ed25519,(hx509_signature_algorithm_t)23,(hx509_digest_algorithm_t)0) && ok;
@@ -698,6 +833,7 @@ int hx509_test(int argc,const char *argv[])
     {
         printf("hcrypto hx509: rsa pkcs1 strict start!\r\n");
         ok = hx509_test_rsa_pkcs1_strict() && ok;
+        ok = hx509_test_rsa_digestinfo_parameters() && ok;
     }
 
     {
