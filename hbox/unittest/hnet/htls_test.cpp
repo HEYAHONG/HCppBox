@@ -13974,6 +13974,8 @@ typedef struct
     bool record_server_sent;
     std::vector<std::vector<uint8_t> > server_sent;
     size_t drop_client_key_update;
+    bool drop_server_key_update_reply;
+    bool server_key_update_ack_sent;
     bool block_client_writes;
     bool block_server_writes;
     size_t client_write_calls;
@@ -14025,6 +14027,8 @@ typedef struct
     htls_session_cache_t *server_cache;     /**< 服务端会话缓存 */
     int expect_reuse;                       /**< 0不检查，1期望未恢复，2期望恢复 */
     uint16_t inject_ccs_epoch;              /**< 注入指定epoch的伪造CCS，0表示不注入 */
+    bool drop_server_key_update_reply;      /**< 丢弃server对request_update的回复数据报 */
+    bool simultaneous_key_update;           /**< 两端同时发起KeyUpdate */
     bool record_client_sent;                /**< 记录客户端发送的数据报 */
     bool drop_first_key_update;             /**< 丢弃首个客户端KeyUpdate */
     bool verify_key_update_sequence;        /**< 校验KeyUpdate后新epoch序号为0 */
@@ -14138,6 +14142,21 @@ static int htls_test_dtls_write(htls_net_t *net,const uint8_t *buffer,size_t len
     if(link->record_server_sent)
     {
         link->server_sent.push_back(std::vector<uint8_t>(buffer,buffer+length));
+    }
+    if(link->drop_server_key_update_reply)
+    {
+        if(!link->server_key_update_ack_sent)
+        {
+            /* 首个数据报为请求ACK：保留。 */
+            link->server_key_update_ack_sent=true;
+        }
+        else
+        {
+            /* 第二个数据报为回复KeyUpdate：丢弃并结束注入。 */
+            link->drop_server_key_update_reply=false;
+            link->server_key_update_ack_sent=false;
+            return (int)length;
+        }
     }
     if(link->drop_server_packets>0)
     {
@@ -14686,10 +14705,107 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
             }
         }
         ok=ok && read_length==4 && memcmp(buffer,"pong",4)==0;
+        auto dtls_pump_ctx=[&](htls_dtls_context_t *ctx)->bool
+        {
+            uint8_t discard[8];
+            size_t discard_length=0;
+            htls_result_t result=htls_dtls_read(ctx,discard,sizeof(discard),&discard_length);
+            return (result==HTLS_OK) || (result==HTLS_WANT_READ) || (result==HTLS_WANT_WRITE);
+        };
         for(int key_round=0; (key_round<options.key_update_rounds) && ok; key_round++)
         {
             stage="keyupdate-send";
             htls_context_t *client_tls=htls_dtls_get_tls_context(client);
+            if(options.simultaneous_key_update && (key_round==0))
+            {
+                stage="keyupdate-simultaneous";
+                htls_context_t *server_tls=htls_dtls_get_tls_context(server);
+                uint64_t client_read_before=0;
+                uint64_t client_write_before=0;
+                uint64_t server_read_before=0;
+                uint64_t server_write_before=0;
+                htls_internal_test_dtls13_sequences(client_tls,&client_read_before,NULL,&client_write_before,NULL);
+                htls_internal_test_dtls13_sequences(server_tls,&server_read_before,NULL,&server_write_before,NULL);
+                ok=ok && (client_read_before==server_read_before)
+                   && (client_write_before==server_write_before);
+                ok=ok && (htls_key_update(client_tls,true)==HTLS_OK)
+                   && (htls_key_update(server_tls,true)==HTLS_OK);
+                ok=ok && client_tls->dtls_state->flags.dtls13_key_update_pending
+                   && server_tls->dtls_state->flags.dtls13_key_update_pending;
+                /* 服务端收到请求时自身KeyUpdate仍pending：只回ACK，回复延迟且不切写密钥。 */
+                ok=ok && dtls_pump_ctx(server);
+                ok=ok && (server_tls->dtls_state->dtls13_write_epoch==server_write_before)
+                   && (server_tls->dtls_state->dtls13_read_epoch==server_read_before+1)
+                   && server_tls->dtls_state->flags.dtls13_key_update_reply_pending;
+                /* 模拟网络乱序：先投递请求ACK，再投递对端KeyUpdate。 */
+                if(link.b_to_a.size()>=2)
+                {
+                    std::swap(link.b_to_a[0],link.b_to_a[1]);
+                }
+                /* 客户端处理自身ACK后发出延迟回复，并处理对端请求。 */
+                ok=ok && dtls_pump_ctx(client);
+                ok=ok && (client_tls->dtls_state->dtls13_write_epoch==client_write_before+1)
+                   && (client_tls->dtls_state->dtls13_read_epoch==client_read_before+1)
+                   && client_tls->dtls_state->flags.dtls13_key_update_pending
+                   && !client_tls->dtls_state->flags.dtls13_key_update_reply_pending;
+                /* 服务端处理客户端ACK与其延迟回复。 */
+                ok=ok && dtls_pump_ctx(server);
+                ok=ok && (server_tls->dtls_state->dtls13_write_epoch==server_write_before+1)
+                   && (server_tls->dtls_state->dtls13_read_epoch==server_read_before+2);
+                /* 再次乱序：先投递回复ACK，再投递回复KeyUpdate。 */
+                if(link.b_to_a.size()>=2)
+                {
+                    std::swap(link.b_to_a[0],link.b_to_a[1]);
+                }
+                ok=ok && dtls_pump_ctx(client);
+                ok=ok && dtls_pump_ctx(server);
+                ok=ok && (client_tls->dtls_state->dtls13_write_epoch==client_write_before+2)
+                   && (client_tls->dtls_state->dtls13_read_epoch==client_read_before+2)
+                   && (server_tls->dtls_state->dtls13_write_epoch==server_write_before+2)
+                   && (server_tls->dtls_state->dtls13_read_epoch==server_read_before+2)
+                   && !client_tls->dtls_state->flags.dtls13_key_update_pending
+                   && !server_tls->dtls_state->flags.dtls13_key_update_pending
+                   && !client_tls->dtls_state->flags.dtls13_key_update_reply_pending
+                   && !server_tls->dtls_state->flags.dtls13_key_update_reply_pending;
+                /* 后续双向应用数据必须可解。 */
+                written=0;
+                ok=ok && htls_dtls_write(client,(const uint8_t *)"simu",4,&written)==HTLS_OK && written==4;
+                read_length=0;
+                for(size_t i=0; (i<200000) && ok && read_length<4; i++)
+                {
+                    size_t current=0;
+                    htls_result_t result=htls_dtls_read(server,buffer+read_length,sizeof(buffer)-read_length,&current);
+                    read_length+=current;
+                    if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                    {
+                        ok=false;
+                    }
+                    if(read_length<4)
+                    {
+                        htls_test_poll_backoff();
+                    }
+                }
+                ok=ok && read_length==4 && memcmp(buffer,"simu",4)==0;
+                written=0;
+                ok=ok && htls_dtls_write(server,(const uint8_t *)"pong",4,&written)==HTLS_OK && written==4;
+                read_length=0;
+                for(size_t i=0; (i<200000) && ok && read_length<4; i++)
+                {
+                    size_t current=0;
+                    htls_result_t result=htls_dtls_read(client,buffer+read_length,sizeof(buffer)-read_length,&current);
+                    read_length+=current;
+                    if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                    {
+                        ok=false;
+                    }
+                    if(read_length<4)
+                    {
+                        htls_test_poll_backoff();
+                    }
+                }
+                ok=ok && read_length==4 && memcmp(buffer,"pong",4)==0;
+                continue;
+            }
             if((key_round==0) && options.duplicate_key_update)
             {
                 link.duplicate_next_client_record=true;
@@ -14697,6 +14813,11 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
             if((key_round==0) && options.drop_first_key_update)
             {
                 link.drop_client_key_update=1;
+            }
+            if((key_round==0) && options.drop_server_key_update_reply)
+            {
+                link.drop_server_key_update_reply=true;
+                link.server_key_update_ack_sent=false;
             }
             uint64_t before_server_write_epoch=0;
             uint64_t before_client_read_epoch=0;
@@ -14727,6 +14848,66 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
                 {
                     break;
                 }
+            }
+            if((key_round==0) && options.drop_server_key_update_reply)
+            {
+                stage="keyupdate-reply-loss";
+                htls_context_t *server_tls=htls_dtls_get_tls_context(server);
+                uint64_t pending_write_epoch=0;
+                htls_internal_test_dtls13_sequences(server_tls,NULL,NULL,&pending_write_epoch,NULL);
+                /* 回复Datagram已丢失：ACK前写epoch不得推进，且KeyUpdate保持pending可重传。 */
+                ok=ok && (pending_write_epoch==before_server_write_epoch)
+                   && server_tls->dtls_state->flags.dtls13_key_update_pending;
+                uint32_t wait_ms=(options.retransmit_timeout_ms>0)?options.retransmit_timeout_ms:1000;
+                std::this_thread::sleep_for(std::chrono::milliseconds(wait_ms+100));
+                ok=ok && (htls_dtls_check_timers(server)!=HTLS_ERROR);
+                /* 客户端接收重传的回复并回ACK。 */
+                for(size_t i=0; (i<100) && ok; i++)
+                {
+                    uint8_t discard[8];
+                    size_t discard_length=0;
+                    htls_result_t result=htls_dtls_read(client,discard,sizeof(discard),&discard_length);
+                    if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                    {
+                        ok=false;
+                    }
+                    htls_test_poll_backoff();
+                }
+                /* 服务端处理ACK后写epoch推进。 */
+                for(size_t i=0; (i<100) && ok; i++)
+                {
+                    uint8_t discard[8];
+                    size_t discard_length=0;
+                    htls_result_t result=htls_dtls_read(server,discard,sizeof(discard),&discard_length);
+                    if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                    {
+                        ok=false;
+                    }
+                    htls_test_poll_backoff();
+                }
+                uint64_t after_write_epoch=0;
+                htls_internal_test_dtls13_sequences(server_tls,NULL,NULL,&after_write_epoch,NULL);
+                ok=ok && (after_write_epoch>before_server_write_epoch)
+                   && !server_tls->dtls_state->flags.dtls13_key_update_pending;
+                /* 回复恢复后服务端新epoch数据必须可解。 */
+                written=0;
+                ok=ok && htls_dtls_write(server,(const uint8_t *)"srvu",4,&written)==HTLS_OK && written==4;
+                read_length=0;
+                for(size_t i=0; (i<200000) && ok && read_length<4; i++)
+                {
+                    size_t current=0;
+                    htls_result_t result=htls_dtls_read(client,buffer+read_length,sizeof(buffer)-read_length,&current);
+                    read_length+=current;
+                    if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                    {
+                        ok=false;
+                    }
+                    if(read_length<4)
+                    {
+                        htls_test_poll_backoff();
+                    }
+                }
+                ok=ok && read_length==4 && memcmp(buffer,"srvu",4)==0;
             }
             if((key_round==0) && options.delay_key_update_retransmit)
             {
@@ -14775,6 +14956,18 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
             }
             if(options.key_update_request)
             {
+                /* 驱动服务端处理回复KeyUpdate的ACK（ACK前写epoch不推进）。 */
+                for(size_t i=0; (i<100) && ok; i++)
+                {
+                    uint8_t discard[8];
+                    size_t discard_length=0;
+                    htls_result_t result=htls_dtls_read(server,discard,sizeof(discard),&discard_length);
+                    if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+                    {
+                        ok=false;
+                    }
+                    htls_test_poll_backoff();
+                }
                 /* DTLS1.3必须回复update_not_requested并同步推进双方generation。 */
                 uint64_t server_write_epoch=0;
                 uint64_t client_read_epoch=0;
@@ -15073,6 +15266,29 @@ static bool htls_test_dtls13_key_update_request(const htls_test_certificate_t *c
     options.dtls13=true;
     options.key_update_rounds=1;
     options.key_update_request=true;
+    options.retransmit_timeout_ms=100;
+    return htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_GCM_SHA256,options);
+}
+
+static bool htls_test_dtls13_key_update_reply_loss(const htls_test_certificate_t *certificate)
+{
+    htls_test_dtls_pair_options_t options;
+    memset(&options,0,sizeof(options));
+    options.dtls13=true;
+    options.key_update_rounds=1;
+    options.key_update_request=true;
+    options.drop_server_key_update_reply=true;
+    options.retransmit_timeout_ms=100;
+    return htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_GCM_SHA256,options);
+}
+
+static bool htls_test_dtls13_simultaneous_key_update(const htls_test_certificate_t *certificate)
+{
+    htls_test_dtls_pair_options_t options;
+    memset(&options,0,sizeof(options));
+    options.dtls13=true;
+    options.key_update_rounds=1;
+    options.simultaneous_key_update=true;
     options.retransmit_timeout_ms=100;
     return htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_GCM_SHA256,options);
 }
@@ -26535,6 +26751,8 @@ int main(int argc,const char *argv[])
     tests.push_back({"dtls 1.3 large flight loss",[&certificate](){ return htls_test_dtls_large_flight_loss(&certificate,true); }});
     tests.push_back({"dtls 1.3 KeyUpdate",[&certificate](){ return htls_test_dtls13_key_update(&certificate,1); }});
     tests.push_back({"dtls 1.3 KeyUpdate request",[&certificate](){ return htls_test_dtls13_key_update_request(&certificate); }});
+    tests.push_back({"dtls 1.3 KeyUpdate reply loss",[&certificate](){ return htls_test_dtls13_key_update_reply_loss(&certificate); }});
+    tests.push_back({"dtls 1.3 simultaneous KeyUpdate",[&certificate](){ return htls_test_dtls13_simultaneous_key_update(&certificate); }});
     tests.push_back({"dtls 1.3 KeyUpdate x2",[&certificate](){ return htls_test_dtls13_key_update(&certificate,2); }});
     tests.push_back({"dtls 1.3 ack/order validation",[&certificate](){(void)certificate; return htls_test_dtls13_ack_order_validation(); }});
     tests.push_back({"dtls 1.3 epoch0 retransmit",[&certificate](){ return htls_test_dtls13_epoch0_retransmit(&certificate); }});

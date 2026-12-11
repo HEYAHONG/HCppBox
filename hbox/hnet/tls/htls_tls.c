@@ -1596,21 +1596,7 @@ htls_result_t htls_key_update(htls_context_t *context,bool request_update)
     uint8_t body=request_update?1:0;
     if(context->flags.dtls13)
     {
-        if((context->dtls_state==NULL) || context->dtls_state->flags.dtls13_key_update_pending)
-        {
-            return HTLS_ERROR;
-        }
-        htls_result_t result=htls_send_post_handshake(context,HTLS_HANDSHAKE_KEY_UPDATE,&body,1);
-        if(result==HTLS_ERROR)
-        {
-            return HTLS_ERROR;
-        }
-        context->dtls_state->flags.dtls13_key_update_pending=true;
-        context->dtls_state->dtls13_key_update_epoch=context->dtls_state->dtls13_last_write_epoch;
-        context->dtls_state->dtls13_key_update_sequence=context->dtls_state->dtls13_last_write_sequence;
-        context->dtls_state->dtls13_key_update_sequence_count=1;
-        context->dtls_state->dtls13_key_update_sequences[0]=context->dtls_state->dtls13_last_write_sequence;
-        return result;
+        return htls_dtls13_send_key_update(context,request_update);
     }
     htls_result_t result=htls_send_post_handshake(context,HTLS_HANDSHAKE_KEY_UPDATE,&body,1);
     if(result==HTLS_ERROR)

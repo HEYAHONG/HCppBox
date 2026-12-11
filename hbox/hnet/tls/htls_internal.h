@@ -1024,6 +1024,7 @@ typedef struct
         unsigned cookie_verified:1;     /**< 服务端已校验客户端cookie */
         unsigned reassembly_active:1;   /**< 正在重组握手消息 */
         unsigned dtls13_key_update_pending:1; /**< 已发送KeyUpdate，等待ACK */
+        unsigned dtls13_key_update_reply_pending:1; /**< 待发送对request_update的回复 */
         unsigned dtls13_key_update_received:1; /**< 已处理当前epoch的KeyUpdate */
         unsigned dtls13_peer_cid_offered:1;   /**< 对端已提供connection_id扩展 */
         unsigned dtls13_last_write_handshake:1; /**< 最后一个记录为握手记录 */

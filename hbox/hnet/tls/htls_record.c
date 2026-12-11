@@ -1249,6 +1249,7 @@ static bool htls_dtls13_record_protect(htls_context_t *context,uint8_t inner_typ
 }
 
 static htls_result_t htls_flush(htls_context_t *context);
+static void htls_dtls13_try_send_key_update_reply(htls_context_t *context);
 static bool htls_dtls_flight_grow(htls_dtls_state_t *state,size_t required)
 {
     if((state==NULL) || (required<=state->flight_capacity))
@@ -2115,7 +2116,12 @@ static bool htls_dtls_replay_flight(htls_context_t *context)
 static htls_result_t htls_dtls_retransmit_flight(htls_context_t *context)
 {
     htls_dtls_state_t *state=context->dtls_state;
-    if((state==NULL) || !state->flags.flight_active || (state->flight_count==0))
+    if(state==NULL)
+    {
+        return HTLS_OK;
+    }
+    htls_dtls13_try_send_key_update_reply(context);
+    if(!state->flags.flight_active || (state->flight_count==0))
     {
         /* 无可用flight时无需处理；溢出时仍重传已捕获部分。 */
         return HTLS_OK;
@@ -2479,6 +2485,46 @@ static htls_result_t htls_send_handshake(htls_context_t *context,uint8_t type,co
 static htls_result_t htls_send_post_handshake(htls_context_t *context,uint8_t type,const uint8_t *body,size_t body_length)
 {
     return htls_send_handshake_internal(context,type,body,body_length,false);
+}
+
+static htls_result_t htls_dtls13_send_key_update(htls_context_t *context,bool request_update)
+{
+    htls_dtls_state_t *state=(context!=NULL)?context->dtls_state:NULL;
+    if((state==NULL) || !context->flags.dtls13
+            || (context->htls_tls_state!=HTLS_STATE_CONNECTED)
+            || state->flags.dtls13_key_update_pending)
+    {
+        return HTLS_ERROR;
+    }
+    uint8_t body=request_update?1:0;
+    htls_result_t result=htls_send_post_handshake(context,HTLS_HANDSHAKE_KEY_UPDATE,&body,1);
+    if(result==HTLS_ERROR)
+    {
+        return HTLS_ERROR;
+    }
+    /* 发送时不切换写密钥：收到ACK后才推进generation，与接收端保持一致。 */
+    state->flags.dtls13_key_update_pending=true;
+    state->dtls13_key_update_epoch=state->dtls13_last_write_epoch;
+    state->dtls13_key_update_sequence=state->dtls13_last_write_sequence;
+    state->dtls13_key_update_sequence_count=1;
+    state->dtls13_key_update_sequences[0]=state->dtls13_last_write_sequence;
+    return result;
+}
+
+static void htls_dtls13_try_send_key_update_reply(htls_context_t *context)
+{
+    htls_dtls_state_t *state=(context!=NULL)?context->dtls_state:NULL;
+    if((state==NULL) || !state->flags.dtls13_key_update_reply_pending
+            || state->flags.dtls13_key_update_pending)
+    {
+        return;
+    }
+    state->flags.dtls13_key_update_reply_pending=false;
+    if(htls_dtls13_send_key_update(context,false)==HTLS_ERROR)
+    {
+        /* 发送失败时保留待回复标记，由后续定时器/ACK处理重试。 */
+        state->flags.dtls13_key_update_reply_pending=true;
+    }
 }
 
 static htls_result_t htls_send_compat_change_cipher_spec(htls_context_t *context)
@@ -3067,20 +3113,23 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                         }
                         if((request_update==1) && update_secret)
                         {
-                            uint8_t reply=0;
-                            htls_result_t result=htls_send_post_handshake(context,HTLS_HANDSHAKE_KEY_UPDATE,&reply,1);
-                            if(result==HTLS_ERROR)
-                            {
-                                return -1;
-                            }
-                            if(!htls_tls13_update_traffic_secret(context,true))
-                            {
-                                return -1;
-                            }
                             if(context->flags.dtls13 && (context->dtls_state!=NULL))
                             {
-                                context->dtls_state->dtls13_write_epoch=(uint16_t)(context->dtls_state->dtls13_write_epoch+1);
-                                context->write_sequence=0;
+                                /* 先回请求ACK，再发送回复KeyUpdate，避免对端切换读密钥后无法解密。 */
+                                context->dtls_state->flags.dtls13_key_update_reply_pending=true;
+                            }
+                            else
+                            {
+                                uint8_t reply=0;
+                                htls_result_t result=htls_send_post_handshake(context,HTLS_HANDSHAKE_KEY_UPDATE,&reply,1);
+                                if(result==HTLS_ERROR)
+                                {
+                                    return -1;
+                                }
+                                if(!htls_tls13_update_traffic_secret(context,true))
+                                {
+                                    return -1;
+                                }
                             }
                         }
                     }
@@ -3400,6 +3449,7 @@ static void htls_dtls13_process_ack(htls_context_t *context,const uint8_t *body,
     }
     size_t count=list_length/16;
     bool all_flight_acked=(state->dtls13_flight_record_count>0);
+    bool send_key_update_reply=false;
     for(size_t i=0; i<count; i++)
     {
         const uint8_t *entry=body+2+i*16;
@@ -3444,6 +3494,10 @@ static void htls_dtls13_process_ack(htls_context_t *context,const uint8_t *body,
             state->dtls13_key_update_epoch=0;
             state->dtls13_key_update_sequence=0;
             state->dtls13_key_update_sequence_count=0;
+            if(state->flags.dtls13_key_update_reply_pending)
+            {
+                send_key_update_reply=true;
+            }
         }
     }
     for(size_t j=0; j<state->dtls13_flight_record_count; j++)
@@ -3456,6 +3510,11 @@ static void htls_dtls13_process_ack(htls_context_t *context,const uint8_t *body,
     if(all_flight_acked)
     {
         htls_dtls_flight_reset(context);
+    }
+    if(send_key_update_reply)
+    {
+        /* 当前KeyUpdate的ACK已处理完毕，再回复对端的request_update。 */
+        htls_dtls13_try_send_key_update_reply(context);
     }
 }
 
@@ -3696,6 +3755,8 @@ static int htls_pump(htls_context_t *context)
                             {
                                 return HTLS_ERROR;
                             }
+                            /* 请求ACK已写出，再发送延迟的回复KeyUpdate。 */
+                            htls_dtls13_try_send_key_update_reply(context);
                         }
                         }
                     }
