@@ -71,11 +71,59 @@ int hhmac_test(int argc,const char *argv[])
                 "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F",
                 "Sample message for keylen=blocklen",
                 "8BB9A1DB9806F20DF7F77B82138C7914D174D59E13DC4D0169C9057B133E1D62"
+            },
+            {
+                "SHA3-224",
+                "0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B",
+                "Hi There",
+                "3B16546BBC7BE2706A031DCAFD56373D9884367641D8C59AF3C860F7"
+            },
+            {
+                "SHA3-256",
+                "0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B",
+                "Hi There",
+                "BA85192310DFFA96E2A3A40E69774351140BB7185E1202CDCC917589F95E16BB"
+            },
+            {
+                "SHA3-384",
+                "0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B",
+                "Hi There",
+                "68D2DCF7FD4DDD0A2240C8A437305F61FB7334CFB5D0226E1BC27DC10A2E723A20D370B47743130E26AC7E3D532886BD"
+            },
+            {
+                "SHA3-512",
+                "0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B0B",
+                "Hi There",
+                "EB3FBD4B2EAAB8F5C504BD3A41465AACEC15770A7CABAC531E482F860B5EC7BA47CCB2C6F2AFCE8F88D22B6DC61380F23A668FD3888BB80537C0A0B86407689E"
+            },
+            {
+                "SHA3-224",
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                "Test Using Larger Than Block-Size Key - Hash Key First",
+                "5E73D57BD011F0F92FEF3C3B92EA4BCB4821C6D83C37DB34F29E0760"
+            },
+            {
+                "SHA3-256",
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                "Test Using Larger Than Block-Size Key - Hash Key First",
+                "49AD92B02124FDAC9627AE45E008A696182AB6BFB8470457777C744AEB9DF06F"
+            },
+            {
+                "SHA3-384",
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                "Test Using Larger Than Block-Size Key - Hash Key First",
+                "3E7B62D091D75F484892BC2ED26D7B0ED37C9529F0227197CC8522971EB6F7215DD4E0CC6EA306987E0CBFE914F3A916"
+            },
+            {
+                "SHA3-512",
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                "Test Using Larger Than Block-Size Key - Hash Key First",
+                "FAFC7B7FE3332CE153966B27F6586FA5B49EC5D8DFF3D7FD26A011451CA4C9DE437913879159D9C5181A9A6F377EF18B48399756DECEA695B04FE90A9D3B93D1"
             }
         };
         for(size_t i=0; i<(sizeof(vectors)/sizeof(vectors[0])); i++)
         {
-            uint8_t key[128];
+            uint8_t key[256];
             uint8_t expected[64];
             size_t key_length=strlen(vectors[i].key)/2;
             size_t output_length=strlen(vectors[i].output)/2;
@@ -96,6 +144,42 @@ int hhmac_test(int argc,const char *argv[])
                 hhmac_sha2_sha256_starts(&ctx,key,key_length);
                 hhmac_sha2_sha256_update(&ctx,(const uint8_t *)vectors[i].message,strlen(vectors[i].message));
                 hhmac_sha2_sha256_finish(&ctx);
+                match=(sizeof(ctx.hash_result)==output_length)
+                      && (memcmp(ctx.hash_result,expected,output_length)==0);
+            }
+            else if(match && (strcmp(vectors[i].algorithm,"SHA3-224")==0))
+            {
+                hhmac_sha3_224_context_t ctx;
+                hhmac_sha3_224_starts(&ctx,key,key_length);
+                hhmac_sha3_224_update(&ctx,(const uint8_t *)vectors[i].message,strlen(vectors[i].message));
+                hhmac_sha3_224_finish(&ctx);
+                match=(sizeof(ctx.hash_result)==output_length)
+                      && (memcmp(ctx.hash_result,expected,output_length)==0);
+            }
+            else if(match && (strcmp(vectors[i].algorithm,"SHA3-256")==0))
+            {
+                hhmac_sha3_256_context_t ctx;
+                hhmac_sha3_256_starts(&ctx,key,key_length);
+                hhmac_sha3_256_update(&ctx,(const uint8_t *)vectors[i].message,strlen(vectors[i].message));
+                hhmac_sha3_256_finish(&ctx);
+                match=(sizeof(ctx.hash_result)==output_length)
+                      && (memcmp(ctx.hash_result,expected,output_length)==0);
+            }
+            else if(match && (strcmp(vectors[i].algorithm,"SHA3-384")==0))
+            {
+                hhmac_sha3_384_context_t ctx;
+                hhmac_sha3_384_starts(&ctx,key,key_length);
+                hhmac_sha3_384_update(&ctx,(const uint8_t *)vectors[i].message,strlen(vectors[i].message));
+                hhmac_sha3_384_finish(&ctx);
+                match=(sizeof(ctx.hash_result)==output_length)
+                      && (memcmp(ctx.hash_result,expected,output_length)==0);
+            }
+            else if(match && (strcmp(vectors[i].algorithm,"SHA3-512")==0))
+            {
+                hhmac_sha3_512_context_t ctx;
+                hhmac_sha3_512_starts(&ctx,key,key_length);
+                hhmac_sha3_512_update(&ctx,(const uint8_t *)vectors[i].message,strlen(vectors[i].message));
+                hhmac_sha3_512_finish(&ctx);
                 match=(sizeof(ctx.hash_result)==output_length)
                       && (memcmp(ctx.hash_result,expected,output_length)==0);
             }

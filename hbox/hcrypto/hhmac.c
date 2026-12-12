@@ -769,3 +769,327 @@ int hhmac_ripemd160_finish(hhmac_ripemd160_context_t  *ctx)
     return 0;
 }
 
+int hhmac_sha3_224_starts(hhmac_sha3_224_context_t *ctx,const uint8_t *key,size_t key_len)
+{
+    if(ctx==NULL || (key == NULL && key_len > 0))
+    {
+        return -1;
+    }
+    bool is_key_hash=false;
+    memset(ctx,0,sizeof(*ctx));
+    if(key_len > sizeof(ctx->buffer))
+    {
+        hsha3_sha224_starts(&ctx->ctx);
+        hsha3_sha224_update(&ctx->ctx,key,key_len);
+        hsha3_sha224_finish(&ctx->ctx,ctx->hash_result);
+        is_key_hash=true;
+    }
+
+    {
+        memset(ctx->buffer,HHMAC_IPAD,sizeof(ctx->buffer));
+        const uint8_t *key_to_pad=key;
+        size_t  key_to_pad_size=key_len;
+        if(is_key_hash)
+        {
+            key_to_pad=ctx->hash_result;
+            key_to_pad_size=sizeof(ctx->hash_result);
+        }
+
+        for(size_t i=0; i<key_to_pad_size; i++)
+        {
+            ctx->buffer[i] ^= key_to_pad[i];
+        }
+    }
+
+    hsha3_sha224_starts(&ctx->ctx);
+    hsha3_sha224_update(&ctx->ctx,ctx->buffer,sizeof(ctx->buffer));
+
+    {
+        memset(ctx->buffer,HHMAC_OPAD,sizeof(ctx->buffer));
+        const uint8_t *key_to_pad=key;
+        size_t  key_to_pad_size=key_len;
+        if(is_key_hash)
+        {
+            key_to_pad=ctx->hash_result;
+            key_to_pad_size=sizeof(ctx->hash_result);
+        }
+
+        for(size_t i=0; i<key_to_pad_size; i++)
+        {
+            ctx->buffer[i] ^= key_to_pad[i];
+        }
+    }
+
+    return 0;
+}
+
+int hhmac_sha3_224_update(hhmac_sha3_224_context_t *ctx,const uint8_t *message,size_t message_len)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    if(message!=NULL && message_len > 0)
+    {
+        hsha3_sha224_update(&ctx->ctx,message,message_len);
+    }
+    return 0;
+}
+
+int hhmac_sha3_224_finish(hhmac_sha3_224_context_t  *ctx)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    hsha3_sha224_finish(&ctx->ctx,ctx->hash_result);
+    hsha3_sha224_starts(&ctx->ctx);
+    hsha3_sha224_update(&ctx->ctx,ctx->buffer,sizeof(ctx->buffer));
+    hsha3_sha224_update(&ctx->ctx,ctx->hash_result,sizeof(ctx->hash_result));
+    hsha3_sha224_finish(&ctx->ctx,ctx->hash_result);
+    return 0;
+}
+
+int hhmac_sha3_256_starts(hhmac_sha3_256_context_t *ctx,const uint8_t *key,size_t key_len)
+{
+    if(ctx==NULL || (key == NULL && key_len > 0))
+    {
+        return -1;
+    }
+    bool is_key_hash=false;
+    memset(ctx,0,sizeof(*ctx));
+    if(key_len > sizeof(ctx->buffer))
+    {
+        hsha3_sha256_starts(&ctx->ctx);
+        hsha3_sha256_update(&ctx->ctx,key,key_len);
+        hsha3_sha256_finish(&ctx->ctx,ctx->hash_result);
+        is_key_hash=true;
+    }
+
+    {
+        memset(ctx->buffer,HHMAC_IPAD,sizeof(ctx->buffer));
+        const uint8_t *key_to_pad=key;
+        size_t  key_to_pad_size=key_len;
+        if(is_key_hash)
+        {
+            key_to_pad=ctx->hash_result;
+            key_to_pad_size=sizeof(ctx->hash_result);
+        }
+
+        for(size_t i=0; i<key_to_pad_size; i++)
+        {
+            ctx->buffer[i] ^= key_to_pad[i];
+        }
+    }
+
+    hsha3_sha256_starts(&ctx->ctx);
+    hsha3_sha256_update(&ctx->ctx,ctx->buffer,sizeof(ctx->buffer));
+
+    {
+        memset(ctx->buffer,HHMAC_OPAD,sizeof(ctx->buffer));
+        const uint8_t *key_to_pad=key;
+        size_t  key_to_pad_size=key_len;
+        if(is_key_hash)
+        {
+            key_to_pad=ctx->hash_result;
+            key_to_pad_size=sizeof(ctx->hash_result);
+        }
+
+        for(size_t i=0; i<key_to_pad_size; i++)
+        {
+            ctx->buffer[i] ^= key_to_pad[i];
+        }
+    }
+
+    return 0;
+}
+
+int hhmac_sha3_256_update(hhmac_sha3_256_context_t *ctx,const uint8_t *message,size_t message_len)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    if(message!=NULL && message_len > 0)
+    {
+        hsha3_sha256_update(&ctx->ctx,message,message_len);
+    }
+    return 0;
+}
+
+int hhmac_sha3_256_finish(hhmac_sha3_256_context_t  *ctx)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    hsha3_sha256_finish(&ctx->ctx,ctx->hash_result);
+    hsha3_sha256_starts(&ctx->ctx);
+    hsha3_sha256_update(&ctx->ctx,ctx->buffer,sizeof(ctx->buffer));
+    hsha3_sha256_update(&ctx->ctx,ctx->hash_result,sizeof(ctx->hash_result));
+    hsha3_sha256_finish(&ctx->ctx,ctx->hash_result);
+    return 0;
+}
+
+int hhmac_sha3_384_starts(hhmac_sha3_384_context_t *ctx,const uint8_t *key,size_t key_len)
+{
+    if(ctx==NULL || (key == NULL && key_len > 0))
+    {
+        return -1;
+    }
+    bool is_key_hash=false;
+    memset(ctx,0,sizeof(*ctx));
+    if(key_len > sizeof(ctx->buffer))
+    {
+        hsha3_sha384_starts(&ctx->ctx);
+        hsha3_sha384_update(&ctx->ctx,key,key_len);
+        hsha3_sha384_finish(&ctx->ctx,ctx->hash_result);
+        is_key_hash=true;
+    }
+
+    {
+        memset(ctx->buffer,HHMAC_IPAD,sizeof(ctx->buffer));
+        const uint8_t *key_to_pad=key;
+        size_t  key_to_pad_size=key_len;
+        if(is_key_hash)
+        {
+            key_to_pad=ctx->hash_result;
+            key_to_pad_size=sizeof(ctx->hash_result);
+        }
+
+        for(size_t i=0; i<key_to_pad_size; i++)
+        {
+            ctx->buffer[i] ^= key_to_pad[i];
+        }
+    }
+
+    hsha3_sha384_starts(&ctx->ctx);
+    hsha3_sha384_update(&ctx->ctx,ctx->buffer,sizeof(ctx->buffer));
+
+    {
+        memset(ctx->buffer,HHMAC_OPAD,sizeof(ctx->buffer));
+        const uint8_t *key_to_pad=key;
+        size_t  key_to_pad_size=key_len;
+        if(is_key_hash)
+        {
+            key_to_pad=ctx->hash_result;
+            key_to_pad_size=sizeof(ctx->hash_result);
+        }
+
+        for(size_t i=0; i<key_to_pad_size; i++)
+        {
+            ctx->buffer[i] ^= key_to_pad[i];
+        }
+    }
+
+    return 0;
+}
+
+int hhmac_sha3_384_update(hhmac_sha3_384_context_t *ctx,const uint8_t *message,size_t message_len)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    if(message!=NULL && message_len > 0)
+    {
+        hsha3_sha384_update(&ctx->ctx,message,message_len);
+    }
+    return 0;
+}
+
+int hhmac_sha3_384_finish(hhmac_sha3_384_context_t  *ctx)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    hsha3_sha384_finish(&ctx->ctx,ctx->hash_result);
+    hsha3_sha384_starts(&ctx->ctx);
+    hsha3_sha384_update(&ctx->ctx,ctx->buffer,sizeof(ctx->buffer));
+    hsha3_sha384_update(&ctx->ctx,ctx->hash_result,sizeof(ctx->hash_result));
+    hsha3_sha384_finish(&ctx->ctx,ctx->hash_result);
+    return 0;
+}
+
+int hhmac_sha3_512_starts(hhmac_sha3_512_context_t *ctx,const uint8_t *key,size_t key_len)
+{
+    if(ctx==NULL || (key == NULL && key_len > 0))
+    {
+        return -1;
+    }
+    bool is_key_hash=false;
+    memset(ctx,0,sizeof(*ctx));
+    if(key_len > sizeof(ctx->buffer))
+    {
+        hsha3_sha512_starts(&ctx->ctx);
+        hsha3_sha512_update(&ctx->ctx,key,key_len);
+        hsha3_sha512_finish(&ctx->ctx,ctx->hash_result);
+        is_key_hash=true;
+    }
+
+    {
+        memset(ctx->buffer,HHMAC_IPAD,sizeof(ctx->buffer));
+        const uint8_t *key_to_pad=key;
+        size_t  key_to_pad_size=key_len;
+        if(is_key_hash)
+        {
+            key_to_pad=ctx->hash_result;
+            key_to_pad_size=sizeof(ctx->hash_result);
+        }
+
+        for(size_t i=0; i<key_to_pad_size; i++)
+        {
+            ctx->buffer[i] ^= key_to_pad[i];
+        }
+    }
+
+    hsha3_sha512_starts(&ctx->ctx);
+    hsha3_sha512_update(&ctx->ctx,ctx->buffer,sizeof(ctx->buffer));
+
+    {
+        memset(ctx->buffer,HHMAC_OPAD,sizeof(ctx->buffer));
+        const uint8_t *key_to_pad=key;
+        size_t  key_to_pad_size=key_len;
+        if(is_key_hash)
+        {
+            key_to_pad=ctx->hash_result;
+            key_to_pad_size=sizeof(ctx->hash_result);
+        }
+
+        for(size_t i=0; i<key_to_pad_size; i++)
+        {
+            ctx->buffer[i] ^= key_to_pad[i];
+        }
+    }
+
+    return 0;
+}
+
+int hhmac_sha3_512_update(hhmac_sha3_512_context_t *ctx,const uint8_t *message,size_t message_len)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    if(message!=NULL && message_len > 0)
+    {
+        hsha3_sha512_update(&ctx->ctx,message,message_len);
+    }
+    return 0;
+}
+
+int hhmac_sha3_512_finish(hhmac_sha3_512_context_t  *ctx)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    hsha3_sha512_finish(&ctx->ctx,ctx->hash_result);
+    hsha3_sha512_starts(&ctx->ctx);
+    hsha3_sha512_update(&ctx->ctx,ctx->buffer,sizeof(ctx->buffer));
+    hsha3_sha512_update(&ctx->ctx,ctx->hash_result,sizeof(ctx->hash_result));
+    hsha3_sha512_finish(&ctx->ctx,ctx->hash_result);
+    return 0;
+}
+
