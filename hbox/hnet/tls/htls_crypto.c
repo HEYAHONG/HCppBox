@@ -548,6 +548,30 @@ bool htls_internal_test_cipher_suite_info(uint16_t suite,uint8_t *prf_hash,uint8
     }
     return true;
 }
+
+static bool htls_test_suite_list_contains(const uint16_t *suites,size_t count,uint16_t suite)
+{
+    for(size_t i=0; i<count; i++)
+    {
+        if(suites[i]==suite)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool htls_internal_test_tls12_default_cipher_suite(uint16_t suite)
+{
+    return htls_test_suite_list_contains(htls_default_cipher_suites,
+                                         sizeof(htls_default_cipher_suites)/sizeof(htls_default_cipher_suites[0]),suite);
+}
+
+bool htls_internal_test_tls12_psk_cipher_suite(uint16_t suite)
+{
+    return htls_test_suite_list_contains(htls_psk_cipher_suites,
+                                         sizeof(htls_psk_cipher_suites)/sizeof(htls_psk_cipher_suites[0]),suite);
+}
 #endif
 
 static bool htls_tls13_cipher_suite_setup(htls_context_t *context,uint16_t suite)
