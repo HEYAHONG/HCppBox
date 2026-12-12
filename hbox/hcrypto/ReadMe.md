@@ -213,6 +213,8 @@ ISO 10118-3 Whirlpool 512-bit消息摘要。
 
 ## BLAKE2
 
+支持BLAKE2b/BLAKE2s（RFC 7693）及带密钥模式，密钥长度分别不超过64/32字节。
+
 - [hblake2.h](hblake2.h)
 - [hblake2.c](hblake2.c)
 
@@ -269,6 +271,34 @@ RFC 9861 KT128/256，支持自定义字符串。
 
 - [hpoly1305.h](hpoly1305.h)
 - [hpoly1305.c](hpoly1305.c)
+
+## CMAC
+
+AES-CMAC（RFC 4493），支持AES-128/192/256。
+
+- [hcmac.h](hcmac.h)
+- [hcmac.c](hcmac.c)
+
+## GMAC
+
+基于AES-GCM的GMAC，仅认证附加数据，支持AES-128/256。
+
+- [hgmac.h](hgmac.h)
+- [hgmac.c](hgmac.c)
+
+## KMAC
+
+NIST SP 800-185 KMAC128/KMAC256，支持自定义字符串。
+
+- [hkmac.h](hkmac.h)
+- [hkmac.c](hkmac.c)
+
+## SipHash
+
+SipHash-2-4与SipHash-1-3，128位密钥与64位标签。
+
+- [hsiphash.h](hsiphash.h)
+- [hsiphash.c](hsiphash.c)
 
 # 密钥封装 / 后量子
 

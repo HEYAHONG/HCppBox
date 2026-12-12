@@ -7,6 +7,8 @@
  * License:   MIT
  **************************************************************/
 #include "hblake2.h"
+#include "string.h"
+#include "hsecurezero.h"
 
 static const uint8_t hblake2_sigma[12][16]=
 {
@@ -97,9 +99,13 @@ static void hblake2b_compress(hblake2b_context_t *ctx,const uint8_t block[HBLAKE
     }
 }
 
-int hblake2b_starts(hblake2b_context_t *ctx,size_t output_length)
+static int hblake2b_init(hblake2b_context_t *ctx,size_t output_length,const uint8_t *key,size_t key_length)
 {
-    if((ctx==NULL)||(output_length==0)||(output_length>HBLAKE2B_MAX_OUTPUT_SIZE))
+    if((ctx==NULL)||(output_length==0)||(output_length>HBLAKE2B_MAX_OUTPUT_SIZE)||(key_length>HBLAKE2B_MAX_OUTPUT_SIZE))
+    {
+        return -1;
+    }
+    if((key==NULL)&&(key_length>0))
     {
         return -1;
     }
@@ -108,9 +114,24 @@ int hblake2b_starts(hblake2b_context_t *ctx,size_t output_length)
     {
         ctx->h[i]=hblake2b_iv[i];
     }
-    ctx->h[0]^=0x01010000ull^(uint64_t)output_length;
+    ctx->h[0]^=0x01010000ull^((uint64_t)key_length<<8)^(uint64_t)output_length;
     ctx->output_length=output_length;
+    if(key_length>0)
+    {
+        memcpy(ctx->buffer,key,key_length);
+        ctx->buffer_length=HBLAKE2B_BLOCK_SIZE;
+    }
     return 0;
+}
+
+int hblake2b_starts(hblake2b_context_t *ctx,size_t output_length)
+{
+    return hblake2b_init(ctx,output_length,NULL,0);
+}
+
+int hblake2b_starts_key(hblake2b_context_t *ctx,size_t output_length,const uint8_t *key,size_t key_length)
+{
+    return hblake2b_init(ctx,output_length,key,key_length);
 }
 
 static void hblake2b_add_counter(hblake2b_context_t *ctx,uint64_t value)
@@ -181,6 +202,8 @@ int hblake2b_finish(hblake2b_context_t *ctx,uint8_t *output,size_t output_length
         hblake2b_store64(&full[8*i],ctx->h[i]);
     }
     memcpy(output,full,output_length);
+    hsecure_zero(full,sizeof(full));
+    hsecure_zero(ctx->buffer,sizeof(ctx->buffer));
     return 0;
 }
 
@@ -190,6 +213,16 @@ int hblake2b(const uint8_t *input,size_t ilen,uint8_t *output,size_t output_leng
     int ret=hblake2b_starts(&ctx,output_length);
     if(ret==0) ret=hblake2b_update(&ctx,input,ilen);
     if(ret==0) ret=hblake2b_finish(&ctx,output,output_length);
+    return ret;
+}
+
+int hblake2b_keyed(const uint8_t *input,size_t ilen,const uint8_t *key,size_t key_length,uint8_t *output,size_t output_length)
+{
+    hblake2b_context_t ctx;
+    int ret=hblake2b_starts_key(&ctx,output_length,key,key_length);
+    if(ret==0) ret=hblake2b_update(&ctx,input,ilen);
+    if(ret==0) ret=hblake2b_finish(&ctx,output,output_length);
+    hsecure_zero(&ctx,sizeof(ctx));
     return ret;
 }
 
@@ -251,9 +284,13 @@ static void hblake2s_compress(hblake2s_context_t *ctx,const uint8_t block[HBLAKE
     }
 }
 
-int hblake2s_starts(hblake2s_context_t *ctx,size_t output_length)
+static int hblake2s_init(hblake2s_context_t *ctx,size_t output_length,const uint8_t *key,size_t key_length)
 {
-    if((ctx==NULL)||(output_length==0)||(output_length>HBLAKE2S_MAX_OUTPUT_SIZE))
+    if((ctx==NULL)||(output_length==0)||(output_length>HBLAKE2S_MAX_OUTPUT_SIZE)||(key_length>HBLAKE2S_MAX_OUTPUT_SIZE))
+    {
+        return -1;
+    }
+    if((key==NULL)&&(key_length>0))
     {
         return -1;
     }
@@ -262,9 +299,24 @@ int hblake2s_starts(hblake2s_context_t *ctx,size_t output_length)
     {
         ctx->h[i]=hblake2s_iv[i];
     }
-    ctx->h[0]^=0x01010000ul^(uint32_t)output_length;
+    ctx->h[0]^=0x01010000ul^((uint32_t)key_length<<8)^(uint32_t)output_length;
     ctx->output_length=output_length;
+    if(key_length>0)
+    {
+        memcpy(ctx->buffer,key,key_length);
+        ctx->buffer_length=HBLAKE2S_BLOCK_SIZE;
+    }
     return 0;
+}
+
+int hblake2s_starts(hblake2s_context_t *ctx,size_t output_length)
+{
+    return hblake2s_init(ctx,output_length,NULL,0);
+}
+
+int hblake2s_starts_key(hblake2s_context_t *ctx,size_t output_length,const uint8_t *key,size_t key_length)
+{
+    return hblake2s_init(ctx,output_length,key,key_length);
 }
 
 static void hblake2s_add_counter(hblake2s_context_t *ctx,uint32_t value)
@@ -335,6 +387,8 @@ int hblake2s_finish(hblake2s_context_t *ctx,uint8_t *output,size_t output_length
         hblake2s_store32(&full[4*i],ctx->h[i]);
     }
     memcpy(output,full,output_length);
+    hsecure_zero(full,sizeof(full));
+    hsecure_zero(ctx->buffer,sizeof(ctx->buffer));
     return 0;
 }
 
@@ -344,5 +398,15 @@ int hblake2s(const uint8_t *input,size_t ilen,uint8_t *output,size_t output_leng
     int ret=hblake2s_starts(&ctx,output_length);
     if(ret==0) ret=hblake2s_update(&ctx,input,ilen);
     if(ret==0) ret=hblake2s_finish(&ctx,output,output_length);
+    return ret;
+}
+
+int hblake2s_keyed(const uint8_t *input,size_t ilen,const uint8_t *key,size_t key_length,uint8_t *output,size_t output_length)
+{
+    hblake2s_context_t ctx;
+    int ret=hblake2s_starts_key(&ctx,output_length,key,key_length);
+    if(ret==0) ret=hblake2s_update(&ctx,input,ilen);
+    if(ret==0) ret=hblake2s_finish(&ctx,output,output_length);
+    hsecure_zero(&ctx,sizeof(ctx));
     return ret;
 }

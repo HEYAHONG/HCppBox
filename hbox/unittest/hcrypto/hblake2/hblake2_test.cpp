@@ -142,6 +142,205 @@ int hblake2_test(int argc,const char *argv[])
         printf("hcrypto blake2s128 exact output length test: %s\r\n",same?"ok":"failed");
         ok=(ok && same);
     }
+    {
+        uint8_t key[HBLAKE2B_MAX_OUTPUT_SIZE];
+        uint8_t message[HBLAKE2B_MAX_OUTPUT_SIZE];
+        uint8_t expected[HBLAKE2B_MAX_OUTPUT_SIZE];
+        uint8_t output[HBLAKE2B_MAX_OUTPUT_SIZE];
+        for(size_t i=0; i<sizeof(key); i++)
+        {
+            key[i]=(uint8_t)i;
+            message[i]=(uint8_t)i;
+        }
+        bool same=hblake2_test_hex("65676D800617972FBD87E4B9514E1C67402B7A331096D3BFAC22F1ABB95374ABC942F16E9AB0EAD33B87C91968A6E509E119FF07787B3EF483E1DCDCCF6E3022",expected,sizeof(expected))
+                  && (hblake2b_keyed(message,sizeof(message),key,sizeof(key),output,sizeof(output))==0)
+                  && (memcmp(output,expected,sizeof(expected))==0);
+        if(same)
+        {
+            hblake2b_context_t ctx;
+            same=(hblake2b_starts_key(&ctx,sizeof(expected),key,sizeof(key))==0);
+            size_t offset=0;
+            size_t chunk=1;
+            while(same && (offset<sizeof(message)))
+            {
+                size_t current=chunk;
+                if(current>sizeof(message)-offset)
+                {
+                    current=sizeof(message)-offset;
+                }
+                same=(hblake2b_update(&ctx,&message[offset],current)==0);
+                offset+=current;
+                chunk=(chunk%9)+1;
+            }
+            same=same && (hblake2b_finish(&ctx,output,sizeof(output))==0)
+                 && (memcmp(output,expected,sizeof(expected))==0);
+        }
+        printf("hcrypto blake2b keyed kat test: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+    {
+        uint8_t key[HBLAKE2B_MAX_OUTPUT_SIZE];
+        uint8_t expected[HBLAKE2B_MAX_OUTPUT_SIZE];
+        uint8_t output[HBLAKE2B_MAX_OUTPUT_SIZE];
+        for(size_t i=0; i<sizeof(key); i++)
+        {
+            key[i]=(uint8_t)i;
+        }
+        bool same=hblake2_test_hex("10EBB67700B1868EFB4417987ACF4690AE9D972FB7A590C2F02871799AAA4786B5E996E8F0F4EB981FC214B005F42D2FF4233499391653DF7AEFCBC13FC51568",expected,sizeof(expected))
+                  && (hblake2b_keyed(NULL,0,key,sizeof(key),output,sizeof(output))==0)
+                  && (memcmp(output,expected,sizeof(expected))==0);
+        printf("hcrypto blake2b keyed empty test: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+    {
+        uint8_t key[32];
+        uint8_t message[32];
+        uint8_t expected[32];
+        uint8_t output[32];
+        for(size_t i=0; i<sizeof(key); i++)
+        {
+            key[i]=(uint8_t)i;
+            message[i]=(uint8_t)i;
+        }
+        bool same=hblake2_test_hex("A95ABF3958953301223D10E1D0B865DD449956EACF234066892B1A02FA8EDA17",expected,sizeof(expected))
+                  && (hblake2b_keyed(message,20,key,20,output,sizeof(output))==0)
+                  && (memcmp(output,expected,sizeof(expected))==0);
+        printf("hcrypto blake2b keyed variable size test: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+    {
+        uint8_t key[16];
+        uint8_t message[16];
+        uint8_t expected[16];
+        uint8_t output[16];
+        for(size_t i=0; i<sizeof(key); i++)
+        {
+            key[i]=(uint8_t)i;
+            message[i]=(uint8_t)i;
+        }
+        bool same=hblake2_test_hex("5499E18053A4C5348EB72C0B6284CE34",expected,sizeof(expected))
+                  && (hblake2b_keyed(message,sizeof(message),key,sizeof(key),output,sizeof(output))==0)
+                  && (memcmp(output,expected,sizeof(expected))==0);
+        printf("hcrypto blake2b keyed short test: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+    {
+        uint8_t key[HBLAKE2S_MAX_OUTPUT_SIZE];
+        uint8_t message[HBLAKE2S_MAX_OUTPUT_SIZE];
+        uint8_t expected[HBLAKE2S_MAX_OUTPUT_SIZE];
+        uint8_t output[HBLAKE2S_MAX_OUTPUT_SIZE];
+        for(size_t i=0; i<sizeof(key); i++)
+        {
+            key[i]=(uint8_t)i;
+            message[i]=(uint8_t)i;
+        }
+        bool same=hblake2_test_hex("C03BC642B20959CBE133A0303E0C1ABFF3E31EC8E1A328EC8565C36DECFF5265",expected,sizeof(expected))
+                  && (hblake2s_keyed(message,sizeof(message),key,sizeof(key),output,sizeof(output))==0)
+                  && (memcmp(output,expected,sizeof(expected))==0);
+        if(same)
+        {
+            hblake2s_context_t ctx;
+            same=(hblake2s_starts_key(&ctx,sizeof(expected),key,sizeof(key))==0);
+            size_t offset=0;
+            size_t chunk=1;
+            while(same && (offset<sizeof(message)))
+            {
+                size_t current=chunk;
+                if(current>sizeof(message)-offset)
+                {
+                    current=sizeof(message)-offset;
+                }
+                same=(hblake2s_update(&ctx,&message[offset],current)==0);
+                offset+=current;
+                chunk=(chunk%7)+1;
+            }
+            same=same && (hblake2s_finish(&ctx,output,sizeof(output))==0)
+                 && (memcmp(output,expected,sizeof(expected))==0);
+        }
+        printf("hcrypto blake2s keyed kat test: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+    {
+        uint8_t key[HBLAKE2S_MAX_OUTPUT_SIZE];
+        uint8_t expected[HBLAKE2S_MAX_OUTPUT_SIZE];
+        uint8_t output[HBLAKE2S_MAX_OUTPUT_SIZE];
+        for(size_t i=0; i<sizeof(key); i++)
+        {
+            key[i]=(uint8_t)i;
+        }
+        bool same=hblake2_test_hex("48A8997DA407876B3D79C0D92325AD3B89CBB754D86AB71AEE047AD345FD2C49",expected,sizeof(expected))
+                  && (hblake2s_keyed(NULL,0,key,sizeof(key),output,sizeof(output))==0)
+                  && (memcmp(output,expected,sizeof(expected))==0);
+        printf("hcrypto blake2s keyed empty test: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+    {
+        uint8_t key[32];
+        uint8_t message[32];
+        uint8_t expected[32];
+        uint8_t output[32];
+        for(size_t i=0; i<sizeof(key); i++)
+        {
+            key[i]=(uint8_t)i;
+            message[i]=(uint8_t)i;
+        }
+        bool same=hblake2_test_hex("340B5854A2870DF0932F487CF235B065B0DB2881FE3CDE607FA6DF889E02A4DC",expected,sizeof(expected))
+                  && (hblake2s_keyed(message,20,key,20,output,sizeof(output))==0)
+                  && (memcmp(output,expected,sizeof(expected))==0)
+                  && hblake2_test_hex("45641DE149ED085B90F1171E48175D78",expected,16)
+                  && (hblake2s_keyed(message,16,key,16,output,16)==0)
+                  && (memcmp(output,expected,16)==0);
+        printf("hcrypto blake2s keyed variable size test: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+    {
+        uint8_t key[65]= {0};
+        uint8_t output[32];
+        uint8_t output2[32];
+        hblake2b_context_t bctx;
+        hblake2s_context_t sctx;
+        bool same=(hblake2b_starts_key(&bctx,32,key,sizeof(key))!=0)
+                  && (hblake2s_starts_key(&sctx,32,key,33)!=0)
+                  && (hblake2b_starts_key(&bctx,32,NULL,1)!=0)
+                  && (hblake2s_starts_key(&sctx,32,NULL,1)!=0)
+                  && (hblake2b_starts_key(&bctx,0,key,16)!=0)
+                  && (hblake2s_starts_key(&sctx,0,key,16)!=0)
+                  && (hblake2b_starts_key(&bctx,32,NULL,0)==0)
+                  && (hblake2b_finish(&bctx,output,sizeof(output))==0)
+                  && (hblake2b(NULL,0,output2,sizeof(output2))==0)
+                  && (memcmp(output,output2,sizeof(output))==0)
+                  && (hblake2s_starts_key(&sctx,32,NULL,0)==0)
+                  && (hblake2s_finish(&sctx,output,sizeof(output))==0)
+                  && (hblake2s(NULL,0,output2,sizeof(output2))==0)
+                  && (memcmp(output,output2,sizeof(output))==0);
+        printf("hcrypto blake2 keyed invalid parameters: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+    {
+        uint8_t key[32];
+        uint8_t message[16];
+        uint8_t expected[32];
+        uint8_t output[32];
+        for(size_t i=0; i<sizeof(key); i++)
+        {
+            key[i]=(uint8_t)i;
+        }
+        for(size_t i=0; i<sizeof(message); i++)
+        {
+            message[i]=(uint8_t)i;
+        }
+        bool same=hblake2_test_hex("CE33DB4739A80E3F3C29403576152DFEC9BD8C3BA0D1A4C2A65A2CBD85AA67F0",expected,sizeof(expected))
+                  && (hblake2b_keyed(message,sizeof(message),key,sizeof(key),output,sizeof(output))==0);
+        message[0]^=0x01;
+        same=same && (hblake2b_keyed(message,sizeof(message),key,sizeof(key),output,sizeof(output))==0)
+             && (memcmp(output,expected,sizeof(expected))!=0);
+        message[0]^=0x01;
+        key[0]^=0x01;
+        same=same && (hblake2b_keyed(message,sizeof(message),key,sizeof(key),output,sizeof(output))==0)
+             && (memcmp(output,expected,sizeof(expected))!=0);
+        printf("hcrypto blake2 keyed tamper test: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
     return ok?0:1;
 }
 
