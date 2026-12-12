@@ -65,14 +65,25 @@
 - [hccm.h](hccm.h)
 - [hccm.c](hccm.c)
 
+### ASCON-AEAD128
+
+支持NIST SP 800-232 ASCON-AEAD128，密钥、nonce与标签均为16字节。
+
+- [hascon.h](hascon.h)
+- [hascon.c](hascon.c)
+
 ### DES / 3DES
 
 - [hdes.h](hdes.h)
 - [hdes.c](hdes.c)
 - [hdesx.h](hdesx.h)
 - [hdesx.c](hdesx.c)
+- [hdes3_wrap.h](hdes3_wrap.h)
+- [hdes3_wrap.c](hdes3_wrap.c)
 
 支持 DES、3DES-EDE3-CBC与DESX-CBC/ECB。
+
+hdes3_wrap提供RFC 3217 3DES密钥封装，使用DES-EDE3-CBC、随机IV与SHA-1完整性校验。
 
 ### Blowfish
 
@@ -135,6 +146,20 @@
 
 - [hrc4.h](hrc4.h)
 - [hrc4.c](hrc4.c)
+
+### RC4-HMAC-MD5
+
+支持OpenSSL RC4-HMAC-MD5拼接模式，可用于TLS与兼容性测试。
+
+- [hrc4_hmac_md5.h](hrc4_hmac_md5.h)
+- [hrc4_hmac_md5.c](hrc4_hmac_md5.c)
+
+### NULL
+
+NULL密码不做任何变换，直接将输入复制到输出。
+
+- [hnull.h](hnull.h)
+- [hnull.c](hnull.c)
 
 ### ChaCha20
 
