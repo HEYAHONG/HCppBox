@@ -4,7 +4,7 @@
 非阻塞回调完成。TLS/DTLS/QUIC 均提供 `MIN` / `DEFAULT` / `FULL` 三种配置 profile；
 单连接上下文可内嵌 `htls_heap`，按配置承载低频缓冲。
 
-支持 TLS 1.2 的 RSA / ECDHE / X25519、AES-CBC / AES-GCM / ChaCha20-Poly1305、Encrypt-then-MAC、RSA/ECDSA/RSA-PSS/EdDSA mTLS，以及 TLS 1.3 1-RTT 握手（AES-GCM / ChaCha20-Poly1305 / AES-CCM/CCM8、HKDF、X25519/P-256/P-384/P-521/X448、HelloRetryRequest、兼容 ChangeCipherSpec、PSK-DHE 会话恢复、NewSessionTicket、证书压缩（zlib）、`signature_algorithms_cert`、RSA/ECDSA/EdDSA 服务器认证、RSA/ECDSA 客户端认证、KeyUpdate、Exporter）。支持证书链验证、ALPN、SNI、多服务器证书与证书存储、按客户端能力选择证书、自动链构建、Session ID / Session Ticket、OCSP stapling、PKCS#12 与加密私钥加载。
+支持 TLS 1.2 的 RSA / ECDHE / X25519、AES-CBC / AES-GCM / ChaCha20-Poly1305、Encrypt-then-MAC、RSA/ECDSA/RSA-PSS/EdDSA mTLS，以及 TLS 1.3 1-RTT 握手（AES-GCM / ChaCha20-Poly1305 / AES-CCM/CCM8、HKDF、X25519/P-256/P-384/P-521/X448、HelloRetryRequest、兼容 ChangeCipherSpec、PSK-DHE 会话恢复、NewSessionTicket、证书压缩（zlib）、`signature_algorithms_cert`、RSA/ECDSA/EdDSA 服务器认证、RSA/ECDSA 客户端认证、KeyUpdate、Exporter）。支持证书链验证、ALPN、SNI、多服务器证书与证书存储、按客户端能力选择证书、自动链构建、Session ID / Session Ticket、OCSP stapling、PKCS#12 与加密私钥加载。TLS1.2 另支持 RFC 5054 SRP（SRP-SHA、SRP-RSA、SRP-DSS，1024/1536/2048 位组，默认 2048），SRP 套件需显式配置，不进入默认套件列表，且不支持 DTLS。
 
 DTLS 支持 cookie/HRR、CID、ACK 与选择性重传、抗重放与 0-RTT；QUIC 支持 TLS 握手、
 0-RTT、多流与流控、丢包恢复/拥塞控制、CID/迁移/Retry。TLS1.2 支持安全重协商（RFC 5746）；
@@ -27,6 +27,8 @@ BIO 包装、错误历史、动态证书重载、自定义扩展与 PKCS#12 UTF-
 - [htls_internal.h](htls_internal.h)：内部定义
 - [htls_util.c](htls_util.c)：通用工具
 - [htls_dh_groups.h](htls_dh_groups.h)：有限域 DH 参数
+- [htls_srp.h](htls_srp.h)：RFC 5054 SRP 内部接口声明
+- [htls_srp.c](htls_srp.c)：RFC 5054 SRP 密钥交换实现（由 htls_tls.c 包含）
 - [htls_heap.h](htls_heap.h)：单连接无锁堆声明
 - [htls_heap.c](htls_heap.c)：单连接无锁堆实现（由 htls_tls.c 包含）
 - [htls_bio.h](htls_bio.h)：轻量 BIO 传输包装声明

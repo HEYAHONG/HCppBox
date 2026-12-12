@@ -2420,6 +2420,8 @@ typedef struct
     std::vector<uint8_t> b_to_a;
     std::vector<uint8_t> client_sent_bytes;
     bool corrupt_client_record;
+    bool corrupt_server_ske;
+    bool corrupt_client_cke;
     bool block_client_ccs;
     bool client_ccs_blocked;
     bool block_client_writes;
@@ -2444,6 +2446,8 @@ typedef struct htls_test_memory_session
     htls_certificate_t server_chain[2];
     htls_context_t *client;
     htls_context_t *server;
+    uint16_t srp_client_suite;
+    uint16_t srp_server_suite;
 }   htls_test_memory_session_t;
 
 static int htls_test_memory_read(htls_net_t *net,uint8_t *buffer,size_t length)
@@ -2514,6 +2518,20 @@ static int htls_test_memory_write(htls_net_t *net,const uint8_t *buffer,size_t l
     {
         queue[queue.size()-1]^=0x01;
         endpoint->link->corrupt_client_record=false;
+    }
+    if((!endpoint->from_a) && endpoint->link->corrupt_server_ske
+            && (write_length>=6) && (buffer[0]==HTLS_CONTENT_HANDSHAKE)
+            && (buffer[5]==HTLS_HANDSHAKE_SERVER_KEY_EXCHANGE))
+    {
+        queue[queue.size()-1]^=0x01;
+        endpoint->link->corrupt_server_ske=false;
+    }
+    if(endpoint->from_a && endpoint->link->corrupt_client_cke
+            && (write_length>=6) && (buffer[0]==HTLS_CONTENT_HANDSHAKE)
+            && (buffer[5]==HTLS_HANDSHAKE_CLIENT_KEY_EXCHANGE))
+    {
+        queue[queue.size()-1]^=0x01;
+        endpoint->link->corrupt_client_cke=false;
     }
     return (int)write_length;
 }
@@ -26212,7 +26230,16 @@ static bool htls_test_cipher_suite_id_mapping(void)
         {HTLS_CIPHER_PSK_CHACHA20_POLY1305_SHA256,0xCCAB},
         {HTLS_CIPHER_ECDHE_PSK_CHACHA20_POLY1305_SHA256,0xCCAC},
         {HTLS_CIPHER_DHE_PSK_CHACHA20_POLY1305_SHA256,0xCCAD},
-        {HTLS_CIPHER_RSA_PSK_CHACHA20_POLY1305_SHA256,0xCCAE}
+        {HTLS_CIPHER_RSA_PSK_CHACHA20_POLY1305_SHA256,0xCCAE},
+        {HTLS_CIPHER_SRP_SHA_3DES_EDE_CBC_SHA,0xC01A},
+        {HTLS_CIPHER_SRP_SHA_RSA_3DES_EDE_CBC_SHA,0xC01B},
+        {HTLS_CIPHER_SRP_SHA_DSS_3DES_EDE_CBC_SHA,0xC01C},
+        {HTLS_CIPHER_SRP_SHA_AES128_CBC_SHA,0xC01D},
+        {HTLS_CIPHER_SRP_SHA_RSA_AES128_CBC_SHA,0xC01E},
+        {HTLS_CIPHER_SRP_SHA_DSS_AES128_CBC_SHA,0xC01F},
+        {HTLS_CIPHER_SRP_SHA_AES256_CBC_SHA,0xC020},
+        {HTLS_CIPHER_SRP_SHA_RSA_AES256_CBC_SHA,0xC021},
+        {HTLS_CIPHER_SRP_SHA_DSS_AES256_CBC_SHA,0xC022}
     };
     for(size_t i=0; i<sizeof(mapping)/sizeof(mapping[0]); i++)
     {
@@ -26267,6 +26294,30 @@ static bool htls_test_cipher_suite_id_mapping(void)
     {
         return false;
     }
+    /* SRP套件的密钥交换类型必须精确映射。 */
+    static const struct
+    {
+        uint16_t suite;
+        uint8_t key_exchange;
+    } srp_mapping[]=
+    {
+        {HTLS_CIPHER_SRP_SHA_3DES_EDE_CBC_SHA,HTLS_KEY_EXCHANGE_SRP},
+        {HTLS_CIPHER_SRP_SHA_RSA_3DES_EDE_CBC_SHA,HTLS_KEY_EXCHANGE_SRP_RSA},
+        {HTLS_CIPHER_SRP_SHA_DSS_3DES_EDE_CBC_SHA,HTLS_KEY_EXCHANGE_SRP_DSS},
+        {HTLS_CIPHER_SRP_SHA_AES128_CBC_SHA,HTLS_KEY_EXCHANGE_SRP},
+        {HTLS_CIPHER_SRP_SHA_RSA_AES128_CBC_SHA,HTLS_KEY_EXCHANGE_SRP_RSA},
+        {HTLS_CIPHER_SRP_SHA_DSS_AES128_CBC_SHA,HTLS_KEY_EXCHANGE_SRP_DSS},
+        {HTLS_CIPHER_SRP_SHA_AES256_CBC_SHA,HTLS_KEY_EXCHANGE_SRP},
+        {HTLS_CIPHER_SRP_SHA_RSA_AES256_CBC_SHA,HTLS_KEY_EXCHANGE_SRP_RSA},
+        {HTLS_CIPHER_SRP_SHA_DSS_AES256_CBC_SHA,HTLS_KEY_EXCHANGE_SRP_DSS}
+    };
+    for(size_t i=0; i<sizeof(srp_mapping)/sizeof(srp_mapping[0]); i++)
+    {
+        if(htls_internal_test_cipher_suite_key_exchange(srp_mapping[i].suite)!=srp_mapping[i].key_exchange)
+        {
+            return false;
+        }
+    }
     /* Camellia 256位IANA套件使用SHA384。 */
     static const uint16_t camellia_256[]=
     {
@@ -26284,6 +26335,429 @@ static bool htls_test_cipher_suite_id_mapping(void)
         }
     }
     return true;
+}
+
+static bool htls_test_hex_decode(const char *hex,std::vector<uint8_t> &output)
+{
+    output.clear();
+    if(hex==NULL)
+    {
+        return false;
+    }
+    size_t length=strlen(hex);
+    if((length%2)!=0)
+    {
+        return false;
+    }
+    for(size_t i=0; i<length; i+=2)
+    {
+        int high=0,low=0;
+        char a=hex[i],b=hex[i+1];
+        if((a>='0')&&(a<='9')) high=a-'0';
+        else if((a>='a')&&(a<='f')) high=a-'a'+10;
+        else if((a>='A')&&(a<='F')) high=a-'A'+10;
+        else return false;
+        if((b>='0')&&(b<='9')) low=b-'0';
+        else if((b>='a')&&(b<='f')) low=b-'a'+10;
+        else if((b>='A')&&(b<='F')) low=b-'A'+10;
+        else return false;
+        output.push_back((uint8_t)((high<<4)|low));
+    }
+    return true;
+}
+
+typedef struct
+{
+    std::string username;
+    std::vector<uint8_t> salt;
+    std::vector<uint8_t> verifier;
+    bool reject;
+}   htls_test_srp_material_t;
+
+static bool htls_test_srp_verifier_callback(void *usr,const char *username,const uint8_t **salt,size_t *salt_length,
+        const uint8_t **verifier,size_t *verifier_length)
+{
+    htls_test_srp_material_t *material=(htls_test_srp_material_t *)usr;
+    if((material==NULL) || material->reject || (username==NULL)
+            || (material->username!=username))
+    {
+        return false;
+    }
+    *salt=material->salt.data();
+    *salt_length=material->salt.size();
+    *verifier=material->verifier.data();
+    *verifier_length=material->verifier.size();
+    return true;
+}
+
+static bool htls_test_srp_material_init(htls_test_srp_material_t &material,const char *username,const char *password,uint16_t bits)
+{
+    material=htls_test_srp_material_t();
+    material.username=username;
+    material.salt.resize(16);
+    for(size_t i=0;i<material.salt.size();i++)
+    {
+        material.salt[i]=(uint8_t)(0xA0+i);
+    }
+    material.verifier.resize((size_t)bits/8);
+    size_t verifier_length=0;
+    if(htls_srp_create_verifier(username,password,material.salt.data(),material.salt.size(),bits,
+                                material.verifier.data(),material.verifier.size(),&verifier_length)!=0)
+    {
+        return false;
+    }
+    material.verifier.resize(verifier_length);
+    return true;
+}
+
+static bool htls_test_srp_memory_session_init(htls_test_memory_session_t *session,htls_test_srp_material_t *material,
+        const htls_test_certificate_t *certificate,const htls_test_dsa_material_t *dsa,
+        uint16_t suite,uint16_t bits,const char *client_username,const char *client_password,
+        const char *server_username)
+{
+    *session=htls_test_memory_session_t();
+    session->client_endpoint.link=&session->link;
+    session->client_endpoint.from_a=true;
+    session->server_endpoint.link=&session->link;
+    session->server_endpoint.from_a=false;
+
+    htls_tls_config_t client_config;
+    htls_tls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    client_config.net.flags.stream=true;
+    if(certificate!=NULL)
+    {
+        bool dss_suite=(suite==HTLS_CIPHER_SRP_SHA_DSS_3DES_EDE_CBC_SHA)
+                       || (suite==HTLS_CIPHER_SRP_SHA_DSS_AES128_CBC_SHA)
+                       || (suite==HTLS_CIPHER_SRP_SHA_DSS_AES256_CBC_SHA);
+        if(dss_suite && (dsa!=NULL))
+        {
+            client_config.trust_anchor=dsa->certificate.data();
+            client_config.trust_anchor_length=dsa->certificate.size();
+        }
+        else
+        {
+            client_config.trust_anchor=certificate->certificate.data();
+            client_config.trust_anchor_length=certificate->certificate.size();
+        }
+    }
+    client_config.server_name="localhost";
+    client_config.verify_mode=HTLS_VERIFY_DEFAULT;
+    session->srp_client_suite=suite;
+    session->srp_server_suite=suite;
+    client_config.cipher_suites=&session->srp_client_suite;
+    client_config.cipher_suite_count=1;
+    client_config.min_version=HTLS_VERSION_TLS12;
+    client_config.max_version=HTLS_VERSION_TLS12;
+    htls_tls_config_set_srp_client(&client_config,client_username,client_password);
+    client_config.net.read_callback=htls_test_memory_read;
+    client_config.net.write_callback=htls_test_memory_write;
+    client_config.net.user=&session->client_endpoint;
+
+    htls_tls_config_t server_config;
+    htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+    server_config.net.flags.stream=true;
+    server_config.cipher_suites=&session->srp_server_suite;
+    server_config.cipher_suite_count=1;
+    server_config.min_version=HTLS_VERSION_TLS12;
+    server_config.max_version=HTLS_VERSION_TLS12;
+    htls_tls_config_set_srp_server(&server_config,htls_test_srp_verifier_callback,material);
+    htls_tls_config_set_srp_group(&server_config,bits);
+    if((suite==HTLS_CIPHER_SRP_SHA_RSA_3DES_EDE_CBC_SHA)
+            || (suite==HTLS_CIPHER_SRP_SHA_RSA_AES128_CBC_SHA)
+            || (suite==HTLS_CIPHER_SRP_SHA_RSA_AES256_CBC_SHA))
+    {
+        if(certificate==NULL)
+        {
+            return false;
+        }
+        server_config.certificate=certificate->certificate.data();
+        server_config.certificate_length=certificate->certificate.size();
+        server_config.rsa_n=certificate->rsa_n.data();
+        server_config.rsa_n_length=certificate->rsa_n.size();
+        server_config.rsa_e=certificate->rsa_e.data();
+        server_config.rsa_e_length=certificate->rsa_e.size();
+        server_config.rsa_d=certificate->rsa_d.data();
+        server_config.rsa_d_length=certificate->rsa_d.size();
+        HTLS_TEST_SET_RSA_CRT(server_config,*certificate);
+    }
+    else if((suite==HTLS_CIPHER_SRP_SHA_DSS_3DES_EDE_CBC_SHA)
+            || (suite==HTLS_CIPHER_SRP_SHA_DSS_AES128_CBC_SHA)
+            || (suite==HTLS_CIPHER_SRP_SHA_DSS_AES256_CBC_SHA))
+    {
+        if(dsa==NULL)
+        {
+            return false;
+        }
+        server_config.certificate=dsa->certificate.data();
+        server_config.certificate_length=dsa->certificate.size();
+        server_config.dsa_p=dsa->p.data();
+        server_config.dsa_p_length=dsa->p.size();
+        server_config.dsa_q=dsa->q.data();
+        server_config.dsa_q_length=dsa->q.size();
+        server_config.dsa_g=dsa->g.data();
+        server_config.dsa_g_length=dsa->g.size();
+        server_config.dsa_x=dsa->x.data();
+        server_config.dsa_x_length=dsa->x.size();
+    }
+    server_config.net.read_callback=htls_test_memory_read;
+    server_config.net.write_callback=htls_test_memory_write;
+    server_config.net.user=&session->server_endpoint;
+
+    session->client=htls_context_create(&client_config);
+    session->server=htls_context_create(&server_config);
+    return (session->client!=NULL) && (session->server!=NULL);
+}
+
+static bool htls_test_srp_roundtrip(htls_test_memory_session_t *session)
+{
+    bool ok=htls_test_memory_session_connect(session);
+    if(ok)
+    {
+        ok=htls_test_write_all(session->client,(const uint8_t *)"ping",4);
+    }
+    if(ok)
+    {
+        uint8_t buffer[8];
+        ok=htls_test_read_all(session->server,buffer,4) && (memcmp(buffer,"ping",4)==0);
+    }
+    if(ok)
+    {
+        ok=htls_test_write_all(session->server,(const uint8_t *)"pong",4);
+    }
+    if(ok)
+    {
+        uint8_t buffer[8];
+        ok=htls_test_read_all(session->client,buffer,4) && (memcmp(buffer,"pong",4)==0);
+    }
+    return ok;
+}
+
+static bool htls_test_srp_memory_pair(const htls_test_certificate_t *certificate,const htls_test_dsa_material_t *dsa,uint16_t suite)
+{
+    htls_test_srp_material_t material;
+    if(!htls_test_srp_material_init(material,"alice","password123",1024))
+    {
+        return false;
+    }
+    htls_test_memory_session_t session;
+    bool ok=htls_test_srp_memory_session_init(&session,&material,certificate,dsa,suite,1024,
+                                              "alice","password123","alice");
+    ok=ok && htls_test_srp_roundtrip(&session);
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_srp_negative(const htls_test_certificate_t *certificate,int mode)
+{
+    htls_test_srp_material_t material;
+    if(!htls_test_srp_material_init(material,"alice","password123",1024))
+    {
+        return false;
+    }
+    if(mode==3)
+    {
+        material.reject=true;
+    }
+    htls_test_memory_session_t session;
+    const char *client_username=(mode==2)?"bob":"alice";
+    const char *client_password=(mode==0)?"wrong-password":"password123";
+    uint16_t suite=HTLS_CIPHER_SRP_SHA_AES128_CBC_SHA;
+    bool ok=htls_test_srp_memory_session_init(&session,&material,certificate,NULL,suite,1024,
+                                              client_username,client_password,"alice");
+    if(ok && (mode==4))
+    {
+        session.link.corrupt_server_ske=true;
+    }
+    if(ok && (mode==5))
+    {
+        session.link.corrupt_client_cke=true;
+    }
+    /* 所有负向用例必须握手失败。 */
+    bool connected=ok && htls_test_memory_session_connect(&session);
+    htls_test_memory_session_free(&session);
+    return ok && !connected;
+}
+
+static int htls_test_srp_dummy_read(htls_net_t *net,uint8_t *buffer,size_t length)
+{
+    (void)net; (void)buffer; (void)length;
+    return 0;
+}
+
+static int htls_test_srp_dummy_write(htls_net_t *net,const uint8_t *buffer,size_t length)
+{
+    (void)net; (void)buffer; (void)length;
+    return 0;
+}
+
+static bool htls_test_srp_vector(uint16_t bits,const char *verifier_hex,const char *a_hex,const char *b_hex,
+                                 const char *a_expected_hex,const char *b_expected_hex,const char *k_expected_hex)
+{
+    std::vector<uint8_t> verifier,a,b,a_expected,b_expected,k_expected;
+    if(!htls_test_hex_decode(verifier_hex,verifier) || !htls_test_hex_decode(a_hex,a)
+            || !htls_test_hex_decode(b_hex,b) || !htls_test_hex_decode(a_expected_hex,a_expected)
+            || !htls_test_hex_decode(b_expected_hex,b_expected) || !htls_test_hex_decode(k_expected_hex,k_expected))
+    {
+        return false;
+    }
+    htls_test_srp_material_t material;
+    material.username="alice";
+    {
+        std::vector<uint8_t> salt;
+        if(!htls_test_hex_decode("beb25379d1a8581eb5a727673a2441ee",salt))
+        {
+            return false;
+        }
+        material.salt=salt;
+    }
+    material.verifier=verifier;
+
+    htls_tls_config_t client_config;
+    htls_tls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    client_config.min_version=HTLS_VERSION_TLS12;
+    client_config.max_version=HTLS_VERSION_TLS12;
+    htls_tls_config_set_srp_client(&client_config,"alice","password123");
+    client_config.net.read_callback=htls_test_srp_dummy_read;
+    client_config.net.write_callback=htls_test_srp_dummy_write;
+    htls_context_t *client=htls_context_create(&client_config);
+    if(client==NULL)
+    {
+        return false;
+    }
+    htls_internal_test_set_srp_private(client,a.data(),a.size());
+
+    htls_tls_config_t server_config;
+    htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+    server_config.min_version=HTLS_VERSION_TLS12;
+    server_config.max_version=HTLS_VERSION_TLS12;
+    htls_tls_config_set_srp_server(&server_config,htls_test_srp_verifier_callback,&material);
+    htls_tls_config_set_srp_group(&server_config,bits);
+    server_config.net.read_callback=htls_test_srp_dummy_read;
+    server_config.net.write_callback=htls_test_srp_dummy_write;
+    htls_context_t *server=htls_context_create(&server_config);
+    if(server==NULL)
+    {
+        htls_context_free(client);
+        return false;
+    }
+    htls_internal_test_set_srp_private(server,b.data(),b.size());
+
+    const uint8_t *modulus=NULL;
+    size_t modulus_length=0;
+    bool ok=htls_srp_group_get(bits,&modulus,&modulus_length)
+            && htls_srp_server_set_username(server,(const uint8_t *)"alice",5);
+    uint8_t params[800];
+    size_t params_length=0;
+    ok=ok && htls_srp_server_generate(server,params,sizeof(params),&params_length);
+    ok=ok && (server->srp_state->public_key_length==b_expected.size())
+       && (memcmp(server->srp_state->public_key,b_expected.data(),b_expected.size())==0);
+    ok=ok && htls_srp_client_compute(client,modulus,modulus_length,
+                                     (const uint8_t *)"\x02",1,
+                                     material.salt.data(),material.salt.size(),
+                                     server->srp_state->public_key,server->srp_state->public_key_length);
+    ok=ok && (client->srp_state->public_key_length==a_expected.size())
+       && (memcmp(client->srp_state->public_key,a_expected.data(),a_expected.size())==0);
+    ok=ok && (client->premaster_length==k_expected.size())
+       && (memcmp(client->premaster_secret,k_expected.data(),k_expected.size())==0);
+    ok=ok && htls_srp_server_compute(server,client->srp_state->public_key,client->srp_state->public_key_length);
+    ok=ok && (server->premaster_length==client->premaster_length)
+       && (memcmp(server->premaster_secret,client->premaster_secret,client->premaster_length)==0);
+
+    /* B%N==0与A%N==0必须拒绝。 */
+    ok=ok && !htls_srp_client_compute(client,modulus,modulus_length,(const uint8_t *)"\x02",1,
+                                      material.salt.data(),material.salt.size(),modulus,modulus_length);
+    std::vector<uint8_t> zero(modulus_length,0);
+    ok=ok && !htls_srp_server_compute(server,zero.data(),zero.size());
+    ok=ok && !htls_srp_server_compute(server,modulus,modulus_length);
+
+    /* 错误密码产生不同premaster（使用相同a与B）。 */
+    {
+        htls_tls_config_t wrong_config=client_config;
+        htls_tls_config_set_srp_client(&wrong_config,"alice","wrong-password");
+        wrong_config.net.read_callback=htls_test_srp_dummy_read;
+        wrong_config.net.write_callback=htls_test_srp_dummy_write;
+        htls_context_t *wrong=htls_context_create(&wrong_config);
+        ok=ok && (wrong!=NULL);
+        if(wrong!=NULL)
+        {
+            htls_internal_test_set_srp_private(wrong,a.data(),a.size());
+            ok=ok && htls_srp_client_compute(wrong,modulus,modulus_length,(const uint8_t *)"\x02",1,
+                                             material.salt.data(),material.salt.size(),
+                                             server->srp_state->public_key,server->srp_state->public_key_length);
+            ok=ok && ((wrong->premaster_length!=k_expected.size())
+                      || (memcmp(wrong->premaster_secret,k_expected.data(),k_expected.size())!=0));
+            htls_context_free(wrong);
+        }
+    }
+
+    htls_context_free(client);
+    htls_context_free(server);
+    return ok;
+}
+
+static bool htls_test_srp_rfc5054_vector(void)
+{
+    bool ok=true;
+    ok=ok && htls_test_srp_vector(1024,
+        "7e273de8696ffc4f4e337d05b4b375beb0dde1569e8fa00a9886d8129bada1f1822223ca1a605b530e379ba4729fdc59f105b4787e5186f5c671085a1447b52a48cf1970b4fb6f8400bbf4cebfbb168152e08ab5ea53d15c1aff87b2b9da6e04e058ad51cc72bfc9033b564e26480d78e955a5e29e7ab245db2be315e2099afb",
+        "60975527035cf2ad1989806f0407210bc81edc04e2762a56afd529ddda2d4393",
+        "e487cb59d31ac550471e81f00f6928e01dda08e974a004f49e61f5d105284d20",
+        "61d5e490f6f1b79547b0704c436f523dd0e560f0c64115bb72557ec44352e8903211c04692272d8b2d1a5358a2cf1b6e0bfcf99f921530ec8e39356179eae45e42ba92aeaced825171e1e8b9af6d9c03e1327f44be087ef06530e69f66615261eef54073ca11cf5858f0edfdfe15efeab349ef5d76988a3672fac47b0769447b",
+        "bd0c61512c692c0cb6d041fa01bb152d4916a1e77af46ae105393011baf38964dc46a0670dd125b95a981652236f99d9b681cbf87837ec996c6da04453728610d0c6ddb58b318885d7d82c7f8deb75ce7bd4fbaa37089e6f9c6059f388838e7a00030b331eb76840910440b1b27aaeaeeb4012b7d7665238a8e3fb004b117b58",
+        "b0dc82babcf30674ae450c0287745e7990a3381f63b387aaf271a10d233861e359b48220f7c4693c9ae12b0a6f67809f0876e2d013800d6c41bb59b6d5979b5c00a172b4a2a5903a0bdcaf8a709585eb2afafa8f3499b200210dcc1f10eb33943cd67fc88a2f39a4be5bec4ec0a3212dc346d7e474b29ede8a469ffeca686e5a");
+    ok=ok && htls_test_srp_vector(2048,
+        "960c64fa1148b0074457e3eb45db6f7929b368cd06c6c582fb39e5961178c8946d940da78bdc3e73f1a60cdbc7bba2fbd83d31bc3906e986038455b81fb881fed4f8119b312138ce17afc09b12ba91c9a49f2ab593993255138f6ec39e95f67294248df9d95aae72ace37b95a747c6b35112e68b0f33a3c57563e0f75415084b5c6594179cb97a10aceac6338d1def7dce73a0bd3689d5fef55ebed63cbb4ac5b049e53a9d9b5075ab32f771f5ea881b92d29cd27348328f3f9235b2a58cf43262365c1b1dd6b7d96bc2df3ae70e1009e2cfea30115dc2260c17c54bbf4af223c773ee4bcf6dbee2990cb484e38addfd0df6be7727ce1875ebccf15f538b310c",
+        "60975527035cf2ad1989806f0407210bc81edc04e2762a56afd529ddda2d4393",
+        "e487cb59d31ac550471e81f00f6928e01dda08e974a004f49e61f5d105284d20",
+        "4b700f8d48e69c9aae40c684ac7c7c03121e2b7602eb4c3514804ccada0ed4019193a351ecc65a6f854ede91eb096e721b22d701c7adc64e9cedacd75f2e26bb2f5e45dd53dc8dbeafffe82aa49fca0573444691212537a73cf80e25039258205a7edf4749b30adaf25877c62fcd09d6613598bcd4baf2a9727a53706a278148992b2abb23ad5d512d269e16ca11bc0895b5a3b5ec4721cde40a8c39c796e94f0be86dbbeb33da7037018983921aba3f5053195d5ac1da4e567e3c0e75d9e0609f92e850657b2be4771f415b9cacc5c1ecedc30133bf6474f5022c6519d780760ca4d8d3b966b034bd73877c1b3b33f474b9c3c5299a1968f3e6cd3bfe84445a",
+        "aab0634eed624d0ac76a049be922fb3c0d7a31cedf03fb18fc9f8995cac7cb120965f98bd8dec74358a036c798dd3681db3f15302979d09c62bb5f5e1fa5bf37c9678e9f0a4649355ea1474a0980a1cef5a5b71882b14048fdb4045bf3e94236f7c94e065dffd21b7cb2dd652ec941b351f7869a64090a4e912114fc9052ae85cdf58b38deb2345789de6342da0fb3c9f90ba68d402387adaff8b4fdf6109295831e2ab28dd194d66420f3bf3b1606c8876b7554ad3961cc23cc333574e2568f4bc0de41495ab9b56aa5b2d864e019e1829e9f2ec1bfd55d683d3055845a373abf3b831d531202b0e4d6e7c59e0872a220d176a647b8d1008779cd5665a7f613",
+        "58e16e05962b713f484fa1c4dddeed4b3ca907d1022a7ef23422b5cef93c9d584764f31334ce15e2b0076f3337ada1e209a0aa0413ee83d1228bc01c295e0702effaa52426feae8cd490c653f19e8afca31d3a1465a8ed8209d1b33480fb2568fab3f4243d5e23579af903183b24ee8c8b2debab3fda13a73d8c0ff5a60a696bfe92685814cda5bf1cf8237eb419fff7c91911eac75bafb19a501181f64aa222be3f05eccc23fc7ecb32030ba5a9eb8c2565333a23633d070b1f5fb26b56f2a511d3d0e03840626eab5d63dec8a655672eb14f008e8b0f53a1cd5118a533586c1f14f978c4ab2ccb0a6b897d45b83ee366daa753a040fc430b95db1b874f971d");
+    return ok;
+}
+
+static bool htls_test_srp_memory_suites(const htls_test_certificate_t *certificate)
+{
+    htls_test_dsa_material_t dsa;
+    if(!htls_test_make_dsa_material(dsa))
+    {
+        return false;
+    }
+    static const uint16_t suites[]=
+    {
+        HTLS_CIPHER_SRP_SHA_3DES_EDE_CBC_SHA,
+        HTLS_CIPHER_SRP_SHA_AES128_CBC_SHA,
+        HTLS_CIPHER_SRP_SHA_AES256_CBC_SHA,
+        HTLS_CIPHER_SRP_SHA_RSA_3DES_EDE_CBC_SHA,
+        HTLS_CIPHER_SRP_SHA_RSA_AES128_CBC_SHA,
+        HTLS_CIPHER_SRP_SHA_RSA_AES256_CBC_SHA,
+        HTLS_CIPHER_SRP_SHA_DSS_3DES_EDE_CBC_SHA,
+        HTLS_CIPHER_SRP_SHA_DSS_AES128_CBC_SHA,
+        HTLS_CIPHER_SRP_SHA_DSS_AES256_CBC_SHA
+    };
+    bool ok=true;
+    for(size_t i=0; i<sizeof(suites)/sizeof(suites[0]); i++)
+    {
+        bool is_dss=(suites[i]==HTLS_CIPHER_SRP_SHA_DSS_3DES_EDE_CBC_SHA)
+                    || (suites[i]==HTLS_CIPHER_SRP_SHA_DSS_AES128_CBC_SHA)
+                    || (suites[i]==HTLS_CIPHER_SRP_SHA_DSS_AES256_CBC_SHA);
+        ok=ok && htls_test_srp_memory_pair(certificate,is_dss?&dsa:NULL,suites[i]);
+        if(!ok)
+        {
+            return false;
+        }
+    }
+    return ok;
+}
+
+static bool htls_test_srp_negatives(const htls_test_certificate_t *certificate)
+{
+    static const int modes[]={0,2,3,4,5};
+    bool ok=true;
+    for(size_t i=0; (i<sizeof(modes)/sizeof(modes[0])) && ok; i++)
+    {
+        ok=htls_test_srp_negative(certificate,modes[i]);
+    }
+    return ok;
 }
 
 static bool htls_test_tls12_block_cipher_matrix(const htls_test_certificate_t *certificate)
@@ -29749,6 +30223,9 @@ int main(int argc,const char *argv[])
     tests.push_back({"3des vector",[](){ return htls_test_3des_vector(); }});
     tests.push_back({"ccm vector",[](){ return htls_test_ccm_vector(); }});
     tests.push_back({"tls12 cipher suite id mapping",[](){ return htls_test_cipher_suite_id_mapping(); }});
+    tests.push_back({"srp rfc5054 vector",[](){ return htls_test_srp_rfc5054_vector(); }});
+    tests.push_back({"srp memory pair suites",[&certificate](){ return htls_test_srp_memory_suites(&certificate); }});
+    tests.push_back({"srp negative cases",[&certificate](){ return htls_test_srp_negatives(&certificate); }});
     tests.push_back({"fuzz smoke",[&certificate](){ return htls_test_fuzz_smoke(&certificate); }});
 
     if((filter!=NULL) && (strcmp(filter,"--groups")==0))
