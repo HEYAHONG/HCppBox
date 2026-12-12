@@ -166,6 +166,79 @@ void haes_ofb_encrypt(const uint8_t *in, uint8_t *out,const size_t length, const
  */
 int haes_ofb_encrypt_ex(const uint8_t *in, uint8_t *out,const size_t length, const haes_key_t *key, uint8_t *ivec, size_t *num);
 
+typedef struct haes_xts_context haes_xts_context_t;
+struct haes_xts_context
+{
+    haes_key_t key1;                        /**< 数据密钥K1加密密钥 */
+    haes_key_t key1_dec;                    /**< 数据密钥K1解密密钥 */
+    haes_key_t key2;                        /**< tweak密钥K2加密密钥 */
+};
+
+/** \brief AES-XTS初始化密钥（IEEE P1619 / SP 800-38E）
+ *
+ * userKey按K1||K2排列，长度为2*bits/8字节。bits为数据密钥长度，
+ * 128对应AES-128-XTS（K1、K2各16字节），256对应AES-256-XTS（各32字节）。
+ *
+ * \param ctx haes_xts_context_t* XTS上下文
+ * \param userKey const uint8_t* 双密钥数据
+ * \param bits int 数据密钥长度，仅支持128/256
+ * \return int 0表示成功，-1表示参数非法
+ *
+ */
+int haes_xts_set_key(haes_xts_context_t *ctx,const uint8_t *userKey,const int bits);
+
+/** \brief AES-XTS加密单个数据单元
+ *
+ * 支持16字节整倍数以及非整倍数（ciphertext stealing）。tweak为128位
+ * 数据单元序号（小端字节序），函数不会修改调用者的tweak。
+ *
+ * \param in const uint8_t* 输入数据
+ * \param out uint8_t* 输出数据，允许与in相同
+ * \param length size_t 数据长度，必须不小于16字节
+ * \param ctx const haes_xts_context_t* XTS上下文
+ * \param tweak const uint8_t* 16字节tweak
+ *
+ */
+void haes_xts_encrypt(const uint8_t *in,uint8_t *out,const size_t length,const haes_xts_context_t *ctx,const uint8_t tweak[HAES_BLOCK_SIZE]);
+
+/** \brief AES-XTS加密单个数据单元（参数非法时返回-1）
+ *
+ * \param in const uint8_t* 输入数据
+ * \param out uint8_t* 输出数据，允许与in相同
+ * \param length size_t 数据长度，必须不小于16字节
+ * \param ctx const haes_xts_context_t* XTS上下文
+ * \param tweak const uint8_t* 16字节tweak
+ * \return int 0表示成功，-1表示参数非法
+ *
+ */
+int haes_xts_encrypt_ex(const uint8_t *in,uint8_t *out,const size_t length,const haes_xts_context_t *ctx,const uint8_t tweak[HAES_BLOCK_SIZE]);
+
+/** \brief AES-XTS解密单个数据单元
+ *
+ * 支持16字节整倍数以及非整倍数（ciphertext stealing）。tweak为128位
+ * 数据单元序号（小端字节序），函数不会修改调用者的tweak。
+ *
+ * \param in const uint8_t* 输入数据
+ * \param out uint8_t* 输出数据，允许与in相同
+ * \param length size_t 数据长度，必须不小于16字节
+ * \param ctx const haes_xts_context_t* XTS上下文
+ * \param tweak const uint8_t* 16字节tweak
+ *
+ */
+void haes_xts_decrypt(const uint8_t *in,uint8_t *out,const size_t length,const haes_xts_context_t *ctx,const uint8_t tweak[HAES_BLOCK_SIZE]);
+
+/** \brief AES-XTS解密单个数据单元（参数非法时返回-1）
+ *
+ * \param in const uint8_t* 输入数据
+ * \param out uint8_t* 输出数据，允许与in相同
+ * \param length size_t 数据长度，必须不小于16字节
+ * \param ctx const haes_xts_context_t* XTS上下文
+ * \param tweak const uint8_t* 16字节tweak
+ * \return int 0表示成功，-1表示参数非法
+ *
+ */
+int haes_xts_decrypt_ex(const uint8_t *in,uint8_t *out,const size_t length,const haes_xts_context_t *ctx,const uint8_t tweak[HAES_BLOCK_SIZE]);
+
 typedef struct haes_gcm_context haes_gcm_context_t;
 struct haes_gcm_context
 {
