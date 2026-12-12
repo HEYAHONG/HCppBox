@@ -549,6 +549,44 @@ bool htls_internal_test_cipher_suite_info(uint16_t suite,uint8_t *prf_hash,uint8
     return true;
 }
 
+bool htls_internal_test_cipher_suite_parameters(uint16_t suite,uint8_t *prf_hash,uint8_t *mac_hash,uint8_t *mac_key_length,uint8_t *enc_key_length,uint8_t *fixed_iv_length,uint8_t *tag_length,uint8_t *protection)
+{
+    const htls_cipher_suite_info_t *info=htls_cipher_suite_info_get(suite);
+    if(info==NULL)
+    {
+        return false;
+    }
+    if(prf_hash!=NULL)
+    {
+        *prf_hash=info->prf_hash;
+    }
+    if(mac_hash!=NULL)
+    {
+        *mac_hash=info->mac_hash;
+    }
+    if(mac_key_length!=NULL)
+    {
+        *mac_key_length=info->mac_key_length;
+    }
+    if(enc_key_length!=NULL)
+    {
+        *enc_key_length=info->enc_key_length;
+    }
+    if(fixed_iv_length!=NULL)
+    {
+        *fixed_iv_length=info->fixed_iv_length;
+    }
+    if(tag_length!=NULL)
+    {
+        *tag_length=info->tag_length;
+    }
+    if(protection!=NULL)
+    {
+        *protection=info->htls_tls_protection;
+    }
+    return true;
+}
+
 uint8_t htls_internal_test_cipher_suite_key_exchange(uint16_t suite)
 {
     const htls_cipher_suite_info_t *info=htls_cipher_suite_info_get(suite);
@@ -2286,7 +2324,13 @@ static bool htls_derive_keys(htls_context_t *context)
             bool is_camellia=(sid==HTLS_CIPHER_RSA_CAMELLIA_128_CBC_SHA)||(sid==HTLS_CIPHER_RSA_CAMELLIA_256_CBC_SHA)
                              ||(sid==HTLS_CIPHER_DHE_RSA_CAMELLIA_128_CBC_SHA)||(sid==HTLS_CIPHER_DHE_RSA_CAMELLIA_256_CBC_SHA)
                              ||(sid==HTLS_CIPHER_ECDHE_RSA_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_ECDHE_RSA_CAMELLIA_256_CBC_SHA256)
-                             ||(sid==HTLS_CIPHER_ECDHE_ECDSA_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_ECDHE_ECDSA_CAMELLIA_256_CBC_SHA256);
+                             ||(sid==HTLS_CIPHER_ECDHE_ECDSA_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_ECDHE_ECDSA_CAMELLIA_256_CBC_SHA256)
+                             ||(sid==HTLS_CIPHER_RSA_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_RSA_CAMELLIA_256_CBC_SHA256)
+                             ||(sid==HTLS_CIPHER_DHE_RSA_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DHE_RSA_CAMELLIA_256_CBC_SHA256)
+                             ||(sid==HTLS_CIPHER_PSK_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_PSK_CAMELLIA_256_CBC_SHA384)
+                             ||(sid==HTLS_CIPHER_DHE_PSK_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DHE_PSK_CAMELLIA_256_CBC_SHA384)
+                             ||(sid==HTLS_CIPHER_RSA_PSK_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_RSA_PSK_CAMELLIA_256_CBC_SHA384)
+                             ||(sid==HTLS_CIPHER_ECDHE_PSK_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_ECDHE_PSK_CAMELLIA_256_CBC_SHA384);
             if(is_aria)
             {
                 context->htls_tls_protection.cbc.block_size=16;
@@ -2388,12 +2432,30 @@ static bool htls_derive_keys(htls_context_t *context)
         }
         else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_GCM)
         {
-            if(haes_gcm_set_key(&context->htls_tls_protection.gcm.htls_tls_read,context->read_enc_key,(int)(context->enc_key_length*8))!=0)
+            uint16_t sid=context->suite_info->htls_tls_identifier;
+            bool is_aria=(sid==HTLS_CIPHER_DHE_RSA_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DHE_RSA_ARIA_256_GCM_SHA384)
+                         ||(sid==HTLS_CIPHER_ECDHE_ECDSA_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_ECDHE_ECDSA_ARIA_256_GCM_SHA384)
+                         ||(sid==HTLS_CIPHER_ECDHE_RSA_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_ECDHE_RSA_ARIA_256_GCM_SHA384)
+                         ||(sid==HTLS_CIPHER_PSK_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_PSK_ARIA_256_GCM_SHA384)
+                         ||(sid==HTLS_CIPHER_DHE_PSK_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DHE_PSK_ARIA_256_GCM_SHA384)
+                         ||(sid==HTLS_CIPHER_RSA_PSK_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_RSA_PSK_ARIA_256_GCM_SHA384);
+            if(is_aria)
+            {
+                context->htls_tls_protection.gcm.read_is_aria=true;
+                context->htls_tls_protection.gcm.write_is_aria=true;
+                if((haria_gcm_set_key(&context->htls_tls_protection.gcm.aria_read,context->read_enc_key,context->enc_key_length)!=0)
+                        || (haria_gcm_set_key(&context->htls_tls_protection.gcm.aria_write,context->write_enc_key,context->enc_key_length)!=0))
+                {
+                    htls_secure_zero(key_block,sizeof(key_block));
+                    return false;
+                }
+            }
+            else if(haes_gcm_set_key(&context->htls_tls_protection.gcm.htls_tls_read,context->read_enc_key,(int)(context->enc_key_length*8))!=0)
             {
                 htls_secure_zero(key_block,sizeof(key_block));
                 return false;
             }
-            if(haes_gcm_set_key(&context->htls_tls_protection.gcm.htls_tls_write,context->write_enc_key,(int)(context->enc_key_length*8))!=0)
+            else if(haes_gcm_set_key(&context->htls_tls_protection.gcm.htls_tls_write,context->write_enc_key,(int)(context->enc_key_length*8))!=0)
             {
                 htls_secure_zero(key_block,sizeof(key_block));
                 return false;
@@ -2456,6 +2518,10 @@ static void htls_reneg_compose(htls_context_t *context)
         case HTLS_PROTECTION_GCM:
             context->htls_tls_protection.gcm.htls_tls_read=read_spec->protection.gcm.htls_tls_read;
             context->htls_tls_protection.gcm.htls_tls_write=write_spec->protection.gcm.htls_tls_write;
+            context->htls_tls_protection.gcm.aria_read=read_spec->protection.gcm.aria_read;
+            context->htls_tls_protection.gcm.aria_write=write_spec->protection.gcm.aria_write;
+            context->htls_tls_protection.gcm.read_is_aria=read_spec->protection.gcm.read_is_aria;
+            context->htls_tls_protection.gcm.write_is_aria=write_spec->protection.gcm.write_is_aria;
             break;
         case HTLS_PROTECTION_CCM:
             context->htls_tls_protection.ccm.htls_tls_read=read_spec->protection.ccm.htls_tls_read;

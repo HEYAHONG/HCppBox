@@ -337,6 +337,24 @@ static bool htls_record_protect_rc4(htls_context_t *context,uint8_t type,const u
     return true;
 }
 
+static bool htls_record_gcm_encrypt(htls_context_t *context,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *input,size_t length,uint8_t *output,uint8_t *tag)
+{
+    if(context->htls_tls_protection.gcm.write_is_aria)
+    {
+        return haria_gcm_encrypt(&context->htls_tls_protection.gcm.aria_write,nonce,nonce_length,aad,aad_length,input,length,output,tag);
+    }
+    return haes_gcm_encrypt(&context->htls_tls_protection.gcm.htls_tls_write,nonce,nonce_length,aad,aad_length,input,length,output,tag);
+}
+
+static bool htls_record_gcm_decrypt(htls_context_t *context,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *input,size_t length,const uint8_t *tag,uint8_t *output)
+{
+    if(context->htls_tls_protection.gcm.read_is_aria)
+    {
+        return haria_gcm_decrypt(&context->htls_tls_protection.gcm.aria_read,nonce,nonce_length,aad,aad_length,input,length,tag,output);
+    }
+    return haes_gcm_decrypt(&context->htls_tls_protection.gcm.htls_tls_read,nonce,nonce_length,aad,aad_length,input,length,tag,output);
+}
+
 static bool htls_record_protect_gcm(htls_context_t *context,uint8_t type,const uint8_t *fragment,size_t fragment_length,uint8_t *output,size_t output_capacity,size_t *output_length)
 {
     if(context->flags.dtls)
@@ -361,7 +379,7 @@ static bool htls_record_protect_gcm(htls_context_t *context,uint8_t type,const u
         htls_dtls_record_aad(type,HTLS_DTLS_VERSION_1_2,context->dtls_epoch,seq,fragment_length,aad);
         uint8_t *ciphertext=output+8;
         uint8_t *tag=ciphertext+fragment_length;
-        if(!haes_gcm_encrypt(&context->htls_tls_protection.gcm.htls_tls_write,nonce,sizeof(nonce),aad,sizeof(aad),fragment,fragment_length,ciphertext,tag))
+        if(!htls_record_gcm_encrypt(context,nonce,sizeof(nonce),aad,sizeof(aad),fragment,fragment_length,ciphertext,tag))
         {
             return false;
         }
@@ -384,7 +402,7 @@ static bool htls_record_protect_gcm(htls_context_t *context,uint8_t type,const u
     htls_record_aad(context->write_sequence,type,htls_record_version(context),fragment_length,aad);
     uint8_t *ciphertext=output+8;
     uint8_t *tag=ciphertext+fragment_length;
-    if(!haes_gcm_encrypt(&context->htls_tls_protection.gcm.htls_tls_write,nonce,sizeof(nonce),aad,sizeof(aad),fragment,fragment_length,ciphertext,tag))
+    if(!htls_record_gcm_encrypt(context,nonce,sizeof(nonce),aad,sizeof(aad),fragment,fragment_length,ciphertext,tag))
     {
         return false;
     }
@@ -760,7 +778,7 @@ static bool htls_record_unprotect_gcm(htls_context_t *context,uint8_t type,uint1
         uint8_t aad[13];
         htls_dtls_record_aad(type,version,context->dtls_read_epoch,context->dtls_read_sequence,cipher_length,aad);
         uint8_t *plain=(uint8_t *)(payload+8);
-        if(!haes_gcm_decrypt(&context->htls_tls_protection.gcm.htls_tls_read,nonce,sizeof(nonce),aad,sizeof(aad),payload+8,cipher_length,tag,plain))
+        if(!htls_record_gcm_decrypt(context,nonce,sizeof(nonce),aad,sizeof(aad),payload+8,cipher_length,tag,plain))
         {
             htls_set_error(context,HTLS_ERROR_DECRYPT);
             return false;
@@ -798,7 +816,7 @@ static bool htls_record_unprotect_gcm(htls_context_t *context,uint8_t type,uint1
     uint8_t aad[13];
     htls_record_aad(context->read_sequence,type,version,cipher_length,aad);
     uint8_t *plain=(uint8_t *)(payload+8);
-    if(!haes_gcm_decrypt(&context->htls_tls_protection.gcm.htls_tls_read,nonce,sizeof(nonce),aad,sizeof(aad),payload+8,cipher_length,tag,plain))
+    if(!htls_record_gcm_decrypt(context,nonce,sizeof(nonce),aad,sizeof(aad),payload+8,cipher_length,tag,plain))
     {
         htls_set_error(context,HTLS_ERROR_DECRYPT);
         return false;

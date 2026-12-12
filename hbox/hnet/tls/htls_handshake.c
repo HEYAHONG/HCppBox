@@ -5327,7 +5327,7 @@ static htls_result_t htls_tls13_send_new_session_ticket(htls_context_t *context)
 
 static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t capacity,size_t *body_length)
 {
-    uint16_t combined_suites[64];
+    uint16_t combined_suites[96];
     const uint16_t *suites=context->htls_tls_config.cipher_suites;
     size_t suite_count=context->htls_tls_config.cipher_suite_count;
     bool tls12_offered=(context->min_version<=HTLS_VERSION_TLS12) && (context->max_version>=HTLS_VERSION_TLS12);
