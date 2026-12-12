@@ -6603,6 +6603,77 @@ static void htls_ech_transcript_restore(htls_context_t *context,const htls_ech_t
 
 typedef struct
 {
+    uint8_t client_public[HTLS_X25519MLKEM768_CLIENT_SHARE_BYTES];
+    uint8_t mlkem_private[HTLS_X25519MLKEM768_MLKEM_PRIVATE_BYTES];
+    uint8_t x25519_private[HTLS_X25519MLKEM768_X25519_BYTES];
+}   htls_ech_hybrid_keys_t;
+
+static htls_tls13_hybrid_state_t *htls_ech_hybrid_state(htls_context_t *context)
+{
+    if((context==NULL) || (context->tls13_state==NULL))
+    {
+        return NULL;
+    }
+    return context->tls13_state->hybrid_state;
+}
+
+static bool htls_ech_hybrid_keys_save(htls_context_t *context,htls_ech_hybrid_keys_t *keys)
+{
+    htls_tls13_hybrid_state_t *state=htls_ech_hybrid_state(context);
+    if((state==NULL) || (keys==NULL))
+    {
+        return false;
+    }
+    memcpy(keys->client_public,state->client_public,sizeof(keys->client_public));
+    memcpy(keys->mlkem_private,state->mlkem_private,sizeof(keys->mlkem_private));
+    memcpy(keys->x25519_private,state->x25519_private,sizeof(keys->x25519_private));
+    return true;
+}
+
+static bool htls_ech_hybrid_keys_restore(htls_context_t *context,const htls_ech_hybrid_keys_t *keys)
+{
+    htls_tls13_hybrid_state_t *state=htls_ech_hybrid_state(context);
+    if((state==NULL) || (keys==NULL))
+    {
+        return false;
+    }
+    memcpy(state->client_public,keys->client_public,sizeof(state->client_public));
+    memcpy(state->mlkem_private,keys->mlkem_private,sizeof(state->mlkem_private));
+    memcpy(state->x25519_private,keys->x25519_private,sizeof(state->x25519_private));
+    return true;
+}
+
+static void htls_ech_hybrid_keys_clear(htls_ech_hybrid_keys_t *keys)
+{
+    if(keys!=NULL)
+    {
+        htls_secure_zero(keys,sizeof(*keys));
+    }
+}
+
+static bool htls_ech_hybrid_fallback(htls_context_t *context,htls_ech_hybrid_keys_t *keys)
+{
+    htls_tls13_hybrid_state_t *state=htls_ech_hybrid_state(context);
+    if((state==NULL) || (keys==NULL))
+    {
+        htls_set_error(context,HTLS_ERROR_PROTOCOL);
+        return false;
+    }
+    /* ServerHello已按inner解析，保留server_share，仅恢复outer客户端密钥。 */
+    uint8_t server_share[HTLS_X25519MLKEM768_SERVER_SHARE_BYTES];
+    memcpy(server_share,state->server_share,sizeof(server_share));
+    if(!htls_ech_hybrid_keys_restore(context,keys))
+    {
+        return false;
+    }
+    memcpy(state->server_share,server_share,sizeof(server_share));
+    htls_secure_zero(server_share,sizeof(server_share));
+    htls_ech_hybrid_keys_clear(keys);
+    return true;
+}
+
+typedef struct
+{
     htls_ech_transcript_snapshot_t pre_ch;
     uint8_t *outer_ch;
     size_t outer_ch_length;
@@ -6614,6 +6685,7 @@ typedef struct
     uint8_t outer_key_share_public[5][133];
     size_t outer_key_share_public_lengths[5];
     size_t outer_key_share_count;
+    htls_ech_hybrid_keys_t *outer_hybrid;
     /* HRR + ECH：跨第一/第二ClientHello保留HPKE上下文与参数。 */
     hhpke_context_t hpke;
     bool hpke_ready;
@@ -6669,6 +6741,12 @@ void htls_ech_context_cleanup(htls_context_t *context)
     {
         hhpke_cleanup(&state->hpke);
     }
+    if(state->outer_hybrid!=NULL)
+    {
+        htls_ech_hybrid_keys_clear(state->outer_hybrid);
+        hfree(state->outer_hybrid);
+        state->outer_hybrid=NULL;
+    }
     htls_secure_zero(state,sizeof(*state));
     hfree(state);
     context->tls13_state->ech_state=NULL;
@@ -6698,18 +6776,13 @@ static htls_result_t htls_ech_client_send_hello(htls_context_t *context,bool sec
         htls_set_error(context,HTLS_ERROR_INVALID_ARGUMENT);
         return HTLS_ERROR;
     }
-    if(context->htls_tls_config.flags.hybrid_kem)
-    {
-        /* outer构建会重生成key share；混合组状态尚未快照，ECH+hybrid暂不支持。 */
-        htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
-        return HTLS_ERROR;
-    }
     const htls_ech_config_t *config=&ech->configs[0];
     if((config->raw_length==0) || (config->public_name_length==0))
     {
         htls_set_error(context,HTLS_ERROR_DECODE);
         return HTLS_ERROR;
     }
+    bool hybrid_kem=context->htls_tls_config.flags.hybrid_kem;
     if((context->session_id_length>0) || context->flags.tls13_resume_requested
             || context->flags.ticket_requested || context->htls_tls_config.flags.early_data
             || ((context->ticket_state!=NULL) && (context->client_ticket_length>0)))
@@ -6746,12 +6819,22 @@ static htls_result_t htls_ech_client_send_hello(htls_context_t *context,bool sec
     context->flags.ticket_requested=false;
     context->htls_tls_config.flags.early_data=false;
     htls_result_t result=HTLS_ERROR;
-    uint8_t *work=(uint8_t *)hmalloc(HTLS_MAX_HANDSHAKE*5+128);
+    size_t work_size=HTLS_MAX_HANDSHAKE*5+128;
+    if(hybrid_kem)
+    {
+        work_size+=sizeof(htls_ech_hybrid_keys_t);
+    }
+    uint8_t *work=(uint8_t *)hmalloc(work_size);
     uint8_t *compressed=(work!=NULL)?work:NULL;
     uint8_t *extensions=(work!=NULL)?(work+HTLS_MAX_HANDSHAKE):NULL;
     uint8_t *outer_body=(work!=NULL)?(work+HTLS_MAX_HANDSHAKE*2):NULL;
     uint8_t *sealed=(work!=NULL)?(work+HTLS_MAX_HANDSHAKE*3):NULL;
     uint8_t *inner_full=(work!=NULL)?(work+HTLS_MAX_HANDSHAKE*4):NULL;
+    htls_ech_hybrid_keys_t *inner_hybrid=NULL;
+    if((work!=NULL) && hybrid_kem)
+    {
+        inner_hybrid=(htls_ech_hybrid_keys_t *)(work+HTLS_MAX_HANDSHAKE*5+128);
+    }
     if(work==NULL)
     {
         goto done;
@@ -6790,6 +6873,10 @@ static htls_result_t htls_ech_client_send_hello(htls_context_t *context,bool sec
     memcpy(saved_key_share_private_lengths,context->tls13_state->key_share_private_lengths,sizeof(saved_key_share_private_lengths));
     memcpy(saved_key_share_public,context->tls13_state->key_share_public,sizeof(saved_key_share_public));
     memcpy(saved_key_share_public_lengths,context->tls13_state->key_share_public_lengths,sizeof(saved_key_share_public_lengths));
+    if(hybrid_kem && !htls_ech_hybrid_keys_save(context,inner_hybrid))
+    {
+        goto done;
+    }
     /* outer ClientHello（SNI=public_name） */
     context->htls_tls_config.server_name=config->public_name;
     uint8_t *outer=context->message_buffer+4;
@@ -6810,6 +6897,23 @@ static htls_result_t htls_ech_client_send_hello(htls_context_t *context,bool sec
         memcpy(ech_state->outer_key_share_private_lengths,context->tls13_state->key_share_private_lengths,sizeof(ech_state->outer_key_share_private_lengths));
         memcpy(ech_state->outer_key_share_public,context->tls13_state->key_share_public,sizeof(ech_state->outer_key_share_public));
         memcpy(ech_state->outer_key_share_public_lengths,context->tls13_state->key_share_public_lengths,sizeof(ech_state->outer_key_share_public_lengths));
+        if(hybrid_kem)
+        {
+            if(ech_state->outer_hybrid==NULL)
+            {
+                ech_state->outer_hybrid=(htls_ech_hybrid_keys_t *)hmalloc(sizeof(*ech_state->outer_hybrid));
+                if(ech_state->outer_hybrid==NULL)
+                {
+                    htls_set_error(context,HTLS_ERROR_INTERNAL);
+                    goto done;
+                }
+            }
+            if(!htls_ech_hybrid_keys_save(context,ech_state->outer_hybrid))
+            {
+                htls_set_error(context,HTLS_ERROR_INTERNAL);
+                goto done;
+            }
+        }
     }
     if(transcript_inner)
     {
@@ -6819,6 +6923,10 @@ static htls_result_t htls_ech_client_send_hello(htls_context_t *context,bool sec
         memcpy(context->tls13_state->key_share_private_lengths,saved_key_share_private_lengths,sizeof(saved_key_share_private_lengths));
         memcpy(context->tls13_state->key_share_public,saved_key_share_public,sizeof(saved_key_share_public));
         memcpy(context->tls13_state->key_share_public_lengths,saved_key_share_public_lengths,sizeof(saved_key_share_public_lengths));
+        if(hybrid_kem && !htls_ech_hybrid_keys_restore(context,inner_hybrid))
+        {
+            goto done;
+        }
     }
     uint8_t outer_random[32];
     htls_random(context,outer_random,sizeof(outer_random));
@@ -6993,7 +7101,7 @@ done:
     context->htls_tls_config.flags.early_data=saved_early;
     if(work!=NULL)
     {
-        htls_secure_zero(work,HTLS_MAX_HANDSHAKE*5+128);
+        htls_secure_zero(work,work_size);
         hfree(work);
     }
     return result;
@@ -7743,10 +7851,19 @@ static htls_result_t htls_client_step(htls_context_t *context)
                     /* parse_server_hello已用inner key_share算过shared secret，需用outer重算。 */
                     if(HTLS_EC_GROUP_IS_HYBRID(context->tls13_peer_group))
                     {
-                        /* 混合组outer/inner密钥不同，当前未保存可重算的outer混合状态。 */
-                        htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
-                        return HTLS_ERROR;
+                        if(!htls_ech_hybrid_fallback(context,ech_state->outer_hybrid))
+                        {
+                            return HTLS_ERROR;
+                        }
+                        hfree(ech_state->outer_hybrid);
+                        ech_state->outer_hybrid=NULL;
+                        if(!htls_tls13_hybrid_client_finish(context))
+                        {
+                            return HTLS_ERROR;
+                        }
+                        context->ec_named_curve=0;
                     }
+                    else
                     {
                         uint8_t compressed_peer[67];
                         size_t compressed_peer_length=0;
