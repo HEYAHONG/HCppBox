@@ -5567,6 +5567,13 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
         htls_writer_u16(&ext_writer,0);
         context->flags.tls13_early_data_offered=true;
     }
+    if(context->flags.tls13_ech_inner_build)
+    {
+        /* ClientHelloInner的encrypted_client_hello(type=inner)参与PSK binder计算。 */
+        htls_writer_u16(&ext_writer,HTLS_EXTENSION_ENCRYPTED_CLIENT_HELLO);
+        htls_writer_u16(&ext_writer,1);
+        htls_writer_u8(&ext_writer,1);
+    }
     /* pre_shared_key必须位于扩展列表末尾。 */
     if(!htls_custom_extension_build_message(context,HTLS_CUSTOM_EXTENSION_CLIENT_HELLO,&ext_writer,false))
     {
@@ -6428,40 +6435,6 @@ static bool htls_ech_rebuild_body(const uint8_t *body,size_t length,size_t lengt
     return true;
 }
 
-static bool htls_ech_inner_full(htls_context_t *context,const uint8_t *inner,size_t inner_length,
-                                uint8_t *output,size_t capacity,size_t *output_length)
-{
-    (void)context;
-    size_t length_offset=0;
-    size_t start=0;
-    if(!htls_ech_ch_extents(inner,inner_length,&length_offset,&start))
-    {
-        return false;
-    }
-    uint8_t *extensions=(uint8_t *)hmalloc(HTLS_MAX_HANDSHAKE);
-    if(extensions==NULL)
-    {
-        return false;
-    }
-    size_t old_extensions_length=inner_length-start;
-    size_t extensions_length=old_extensions_length;
-    if((extensions_length+5)>HTLS_MAX_HANDSHAKE)
-    {
-        hfree(extensions);
-        return false;
-    }
-    memcpy(extensions,inner+start,old_extensions_length);
-    extensions[extensions_length++]=(uint8_t)(HTLS_EXTENSION_ENCRYPTED_CLIENT_HELLO>>8);
-    extensions[extensions_length++]=(uint8_t)(HTLS_EXTENSION_ENCRYPTED_CLIENT_HELLO&0xFF);
-    extensions[extensions_length++]=0;
-    extensions[extensions_length++]=1;
-    extensions[extensions_length++]=1; /* inner */
-    bool ok=htls_ech_rebuild_body(inner,inner_length,length_offset,extensions,extensions_length,
-                                  output,capacity,output_length);
-    hfree(extensions);
-    return ok;
-}
-
 static bool htls_ech_compress_inner(htls_context_t *context,const uint8_t *inner,size_t inner_length,
                                     uint8_t *compressed,size_t capacity,size_t *compressed_length)
 {
@@ -6531,17 +6504,6 @@ static bool htls_ech_compress_inner(htls_context_t *context,const uint8_t *inner
         hfree(extensions);
         return false;
     }
-    /* inner encrypted_client_hello(type=inner, empty) */
-    if((extensions_length+5)>HTLS_MAX_HANDSHAKE)
-    {
-        hfree(extensions);
-        return false;
-    }
-    extensions[extensions_length++]=(uint8_t)(HTLS_EXTENSION_ENCRYPTED_CLIENT_HELLO>>8);
-    extensions[extensions_length++]=(uint8_t)(HTLS_EXTENSION_ENCRYPTED_CLIENT_HELLO&0xFF);
-    extensions[extensions_length++]=0;
-    extensions[extensions_length++]=1;
-    extensions[extensions_length++]=1; /* inner */
     bool ok=htls_ech_rebuild_body(inner,inner_length,length_offset,extensions,extensions_length,
                                   compressed,capacity,compressed_length);
     hfree(extensions);
@@ -6694,6 +6656,8 @@ typedef struct
     uint16_t hpke_aead_id;
     uint8_t hpke_config_id;
     uint8_t inner_random[32];
+    uint8_t outer_session_id[32];
+    uint8_t outer_session_id_length;
     bool hrr_accepted;
 }   htls_ech_handshake_state_t;
 
@@ -6714,6 +6678,27 @@ static htls_ech_handshake_state_t *htls_ech_state_get(htls_context_t *context,bo
         }
     }
     return state;
+}
+
+/* ECH结果未定时，ServerHello/HRR可能回显inner或outer的session_id。 */
+static bool htls_ech_session_id_matches(const htls_context_t *context,const uint8_t *session_id,uint8_t session_id_length)
+{
+    if((session_id_length==context->session_id_length)
+            && ((session_id_length==0) || ((session_id!=NULL) && (memcmp(session_id,context->session_id,session_id_length)==0))))
+    {
+        return true;
+    }
+    if((context->tls13_state!=NULL) && context->tls13_state->ech_offered
+            && !context->tls13_state->ech_rejected && !context->tls13_state->ech_accepted)
+    {
+        const htls_ech_handshake_state_t *state=(const htls_ech_handshake_state_t *)context->tls13_state->ech_state;
+        if((state!=NULL) && (session_id_length==state->outer_session_id_length)
+                && ((session_id_length==0) || ((session_id!=NULL) && (memcmp(session_id,state->outer_session_id,session_id_length)==0))))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 void htls_ech_context_cleanup(htls_context_t *context)
@@ -6768,6 +6753,39 @@ bool htls_ech_get_retry_configs(const htls_context_t *context,const uint8_t **re
     return true;
 }
 
+/* ECH被拒后切换到outer：丢弃inner PSK与0-RTT早期密钥，后续以1-RTT重发。 */
+static void htls_ech_client_discard_early_state(htls_context_t *context)
+{
+    if((context==NULL) || (context->tls13_state==NULL))
+    {
+        return;
+    }
+    htls_tls13_state_t *state=context->tls13_state;
+    context->flags.tls13_psk_selected=false;
+    context->flags.tls13_psk_ke=false;
+    context->flags.tls13_psk_ke_offered=false;
+    context->flags.tls13_early_data_offered=false;
+    context->flags.tls13_early_data_accepted=false;
+    context->flags.tls13_early_data_sent=false;
+    if(state->psk_state!=NULL)
+    {
+        htls_secure_zero(state->psk_state->psk,sizeof(state->psk_state->psk));
+        state->psk_state->psk_length=0;
+    }
+    htls_secure_zero(state->early_secret,sizeof(state->early_secret));
+    htls_secure_zero(state->early_traffic_secret,sizeof(state->early_traffic_secret));
+    htls_secure_zero(state->early_key,sizeof(state->early_key));
+    htls_secure_zero(state->early_sn_key,sizeof(state->early_sn_key));
+    htls_secure_zero(state->early_write_iv,sizeof(state->early_write_iv));
+    htls_secure_zero(state->early_read_iv,sizeof(state->early_read_iv));
+    htls_secure_zero(&state->early_protection,sizeof(state->early_protection));
+    state->early_key_length=0;
+    state->early_write_sequence=0;
+    state->early_read_sequence=0;
+    state->early_flags.initialized=false;
+    state->secret_flags.early_ready=false;
+}
+
 static htls_result_t htls_ech_client_send_hello(htls_context_t *context,bool second,bool transcript_inner)
 {
     const htls_ech_client_config_t *ech=(const htls_ech_client_config_t *)context->htls_tls_config.ech_config;
@@ -6783,14 +6801,6 @@ static htls_result_t htls_ech_client_send_hello(htls_context_t *context,bool sec
         return HTLS_ERROR;
     }
     bool hybrid_kem=context->htls_tls_config.flags.hybrid_kem;
-    if((context->session_id_length>0) || context->flags.tls13_resume_requested
-            || context->flags.ticket_requested || context->htls_tls_config.flags.early_data
-            || ((context->ticket_state!=NULL) && (context->client_ticket_length>0)))
-    {
-        /* ECH与PSK/0-RTT组合尚未实现，必须显式拒绝而不是静默降级。 */
-        htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
-        return HTLS_ERROR;
-    }
     htls_ech_handshake_state_t *ech_state=htls_ech_state_get(context,true);
     if(ech_state==NULL)
     {
@@ -6814,10 +6824,15 @@ static htls_result_t htls_ech_client_send_hello(htls_context_t *context,bool sec
     bool saved_resume=context->flags.tls13_resume_requested;
     bool saved_ticket=context->flags.ticket_requested;
     bool saved_early=context->htls_tls_config.flags.early_data;
-    context->session_id_length=0;
-    context->flags.tls13_resume_requested=false;
-    context->flags.ticket_requested=false;
-    context->htls_tls_config.flags.early_data=false;
+    const uint8_t *saved_config_psk=context->htls_tls_config.psk;
+    size_t saved_config_psk_length=context->htls_tls_config.psk_length;
+    const htls_psk_entry_t *saved_config_psk_entries=context->htls_tls_config.psk_entries;
+    size_t saved_config_psk_entry_count=context->htls_tls_config.psk_entry_count;
+    uint8_t inner_psk[sizeof(context->tls13_psk)];
+    size_t inner_psk_length=0;
+    bool inner_psk_ke_offered=false;
+    bool inner_early_data_offered=false;
+    memset(inner_psk,0,sizeof(inner_psk));
     htls_result_t result=HTLS_ERROR;
     size_t work_size=HTLS_MAX_HANDSHAKE*5+128;
     if(hybrid_kem)
@@ -6829,7 +6844,6 @@ static htls_result_t htls_ech_client_send_hello(htls_context_t *context,bool sec
     uint8_t *extensions=(work!=NULL)?(work+HTLS_MAX_HANDSHAKE):NULL;
     uint8_t *outer_body=(work!=NULL)?(work+HTLS_MAX_HANDSHAKE*2):NULL;
     uint8_t *sealed=(work!=NULL)?(work+HTLS_MAX_HANDSHAKE*3):NULL;
-    uint8_t *inner_full=(work!=NULL)?(work+HTLS_MAX_HANDSHAKE*4):NULL;
     htls_ech_hybrid_keys_t *inner_hybrid=NULL;
     if((work!=NULL) && hybrid_kem)
     {
@@ -6843,15 +6857,28 @@ static htls_result_t htls_ech_client_send_hello(htls_context_t *context,bool sec
     uint8_t *inner=context->handshake_buffer;
     size_t inner_length=0;
     context->htls_tls_config.server_name=saved_server_name;
-    if(!htls_build_client_hello(context,inner,context->handshake_capacity,&inner_length))
+    context->flags.tls13_ech_inner_build=true;
+    bool inner_built=htls_build_client_hello(context,inner,context->handshake_capacity,&inner_length);
+    context->flags.tls13_ech_inner_build=false;
+    if(!inner_built)
     {
         goto done;
     }
-    size_t inner_full_length=0;
-    if(!htls_ech_inner_full(context,inner,inner_length,inner_full,HTLS_MAX_HANDSHAKE,&inner_full_length))
+    /* inner的真实PSK/early_data状态不能泄漏到outer，构建outer后按需恢复。 */
+    if((context->tls13_state!=NULL) && (context->tls13_state->psk_state!=NULL))
     {
-        goto done;
+        inner_psk_length=context->tls13_psk_length;
+        if(inner_psk_length>sizeof(inner_psk))
+        {
+            inner_psk_length=sizeof(inner_psk);
+        }
+        if(inner_psk_length>0)
+        {
+            memcpy(inner_psk,context->tls13_psk,inner_psk_length);
+        }
     }
+    inner_psk_ke_offered=context->flags.tls13_psk_ke_offered;
+    inner_early_data_offered=context->flags.tls13_early_data_offered;
     size_t compressed_length=0;
     if(!htls_ech_compress_inner(context,inner,inner_length,compressed,HTLS_MAX_HANDSHAKE,&compressed_length))
     {
@@ -6877,13 +6904,46 @@ static htls_result_t htls_ech_client_send_hello(htls_context_t *context,bool sec
     {
         goto done;
     }
-    /* outer ClientHello（SNI=public_name） */
+    /* outer ClientHello（SNI=public_name）：不携带真实PSK/会话/early_data。 */
     context->htls_tls_config.server_name=config->public_name;
+    ech_state->outer_session_id_length=0;
+    memset(ech_state->outer_session_id,0,sizeof(ech_state->outer_session_id));
+    context->session_id_length=0;
+    context->flags.tls13_resume_requested=false;
+    context->flags.ticket_requested=false;
+    context->htls_tls_config.flags.early_data=false;
+    context->htls_tls_config.psk=NULL;
+    context->htls_tls_config.psk_length=0;
+    context->htls_tls_config.psk_entries=NULL;
+    context->htls_tls_config.psk_entry_count=0;
     uint8_t *outer=context->message_buffer+4;
     size_t outer_length=0;
     if(!htls_build_client_hello(context,outer,context->message_capacity-4,&outer_length))
     {
         goto done;
+    }
+    if(transcript_inner)
+    {
+        if((context->tls13_state!=NULL) && (context->tls13_state->psk_state!=NULL))
+        {
+            context->tls13_psk_length=inner_psk_length;
+            if(inner_psk_length>0)
+            {
+                memcpy(context->tls13_psk,inner_psk,inner_psk_length);
+            }
+        }
+        context->flags.tls13_psk_ke_offered=inner_psk_ke_offered;
+        context->flags.tls13_early_data_offered=inner_early_data_offered;
+    }
+    else
+    {
+        if((context->tls13_state!=NULL) && (context->tls13_state->psk_state!=NULL))
+        {
+            context->tls13_psk_length=0;
+        }
+        context->flags.tls13_psk_ke_offered=false;
+        context->flags.tls13_early_data_offered=false;
+        context->flags.tls13_early_data_accepted=false;
     }
     if(!second)
     {
@@ -7068,11 +7128,11 @@ static htls_result_t htls_ech_client_send_hello(htls_context_t *context,bool sec
         header[0]=HTLS_HANDSHAKE_CLIENT_HELLO;
         if(transcript_inner)
         {
-            header[1]=(uint8_t)(inner_full_length>>16);
-            header[2]=(uint8_t)(inner_full_length>>8);
-            header[3]=(uint8_t)inner_full_length;
+            header[1]=(uint8_t)(inner_length>>16);
+            header[2]=(uint8_t)(inner_length>>8);
+            header[3]=(uint8_t)inner_length;
             if(!htls_transcript_update(context,header,sizeof(header))
-                    || !htls_transcript_update(context,inner_full,inner_full_length))
+                    || !htls_transcript_update(context,inner,inner_length))
             {
                 result=HTLS_ERROR;
             }
@@ -7099,6 +7159,11 @@ done:
     context->flags.tls13_resume_requested=saved_resume;
     context->flags.ticket_requested=saved_ticket;
     context->htls_tls_config.flags.early_data=saved_early;
+    context->htls_tls_config.psk=saved_config_psk;
+    context->htls_tls_config.psk_length=saved_config_psk_length;
+    context->htls_tls_config.psk_entries=saved_config_psk_entries;
+    context->htls_tls_config.psk_entry_count=saved_config_psk_entry_count;
+    htls_secure_zero(inner_psk,sizeof(inner_psk));
     if(work!=NULL)
     {
         htls_secure_zero(work,work_size);
@@ -7602,6 +7667,13 @@ static htls_result_t htls_client_step(htls_context_t *context)
             {
                 return HTLS_ERROR;
             }
+            if(context->flags.tls13_early_data_offered)
+            {
+                if(!htls_tls13_derive_early_keys(context))
+                {
+                    return HTLS_ERROR;
+                }
+            }
             context->htls_tls_state=HTLS_STATE_CLIENT_SERVER_HELLO;
             return ech_result;
         }
@@ -7760,6 +7832,7 @@ static htls_result_t htls_client_step(htls_context_t *context)
                     return HTLS_ERROR;
                 }
                 htls_handshake_drop(context,total_length);
+                htls_ech_client_discard_early_state(context);
                 htls_result_t retry_result=htls_ech_client_send_hello(context,true,false);
                 if(retry_result==HTLS_ERROR)
                 {
@@ -7889,6 +7962,13 @@ static htls_result_t htls_client_step(htls_context_t *context)
                         }
                         context->ec_named_curve=context->tls13_peer_group;
                     }
+                    if(context->flags.tls13_psk_selected)
+                    {
+                        /* outer握手不得恢复PSK（RFC 9849 6.1.2）。 */
+                        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                        return HTLS_ERROR;
+                    }
+                    htls_ech_client_discard_early_state(context);
                     context->tls13_state->ech_rejected=true;
                     context->tls13_state->ech_accepted=false;
                     ech_transcript_updated=true;
@@ -8532,6 +8612,14 @@ static htls_result_t htls_server_step(htls_context_t *context)
         else if(!htls_parse_client_hello(context,body,body_length))
         {
             return HTLS_ERROR;
+        }
+        if(tls13 && (context->tls13_state!=NULL)
+                && context->tls13_state->ech_rejected
+                && !context->tls13_state->ech_accepted)
+        {
+            /* ECH拒绝时outer不携带early_data，但客户端可能已发送0-RTT；
+               在客户端CCS前丢弃这些记录，避免以1-RTT密钥误解密。 */
+            context->tls13_state->ech_reject_early_skip=true;
         }
         if(context->flags.dtls && !context->flags.dtls13 && (context->dtls_state!=NULL)
                 && !context->dtls_state->flags.cookie_verified)
@@ -10442,8 +10530,7 @@ static bool htls_tls13_parse_hello_retry_request(htls_context_t *context,const u
     uint16_t suite=htls_reader_u16(&reader);
     uint8_t compression=htls_reader_u8(&reader);
     if(!reader.flags.ok || (random==NULL) || (legacy_version!=htls_handshake_wire_version(context,HTLS_VERSION_TLS12))
-            || (compression!=0) || (session_id_length!=context->session_id_length)
-            || ((session_id_length>0) && ((session_id==NULL) || (memcmp(session_id,context->session_id,session_id_length)!=0)))
+            || (compression!=0) || !htls_ech_session_id_matches(context,session_id,session_id_length)
             || !htls_tls13_is_hello_retry_request(body,body_length)
             || !htls_tls13_cipher_suite_supported(suite) || !htls_cipher_suite_allowed(context,suite))
     {
@@ -10547,8 +10634,7 @@ static bool htls_tls13_parse_server_hello(htls_context_t *context,const uint8_t 
     uint16_t suite=htls_reader_u16(&reader);
     uint8_t compression=htls_reader_u8(&reader);
     if(!reader.flags.ok || (random==NULL) || (legacy_version!=htls_handshake_wire_version(context,HTLS_VERSION_TLS12))
-            || (compression!=0) || (session_id_length!=context->session_id_length)
-            || ((session_id_length>0) && ((session_id==NULL) || (memcmp(session_id,context->session_id,session_id_length)!=0)))
+            || (compression!=0) || !htls_ech_session_id_matches(context,session_id,session_id_length)
             || !htls_tls13_cipher_suite_supported(suite) || !htls_cipher_suite_allowed(context,suite))
     {
         htls_set_error(context,HTLS_ERROR_PROTOCOL);

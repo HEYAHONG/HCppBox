@@ -2871,7 +2871,8 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
         }
         if((context->htls_tls_role==HTLS_ROLE_SERVER)
                 && !predecrypted
-                && context->flags.tls13_early_data_offered && !context->flags.tls13_early_data_accepted
+                && ((context->flags.tls13_early_data_offered && !context->flags.tls13_early_data_accepted)
+                    || ((context->tls13_state!=NULL) && context->tls13_state->ech_reject_early_skip))
                 && !context->flags.tls13_client_ccs_seen
                 && (context->htls_tls_state!=HTLS_STATE_CONNECTED)
                 && (type==HTLS_CONTENT_APPLICATION_DATA))

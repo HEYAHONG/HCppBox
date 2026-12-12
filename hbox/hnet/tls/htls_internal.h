@@ -950,6 +950,7 @@ typedef struct
     bool ech_offered;
     bool ech_accepted;
     bool ech_rejected;
+    bool ech_reject_early_skip; /**< ECH被拒后丢弃客户端已发送的0-RTT记录 */
     void *ech_state;
     uint8_t pha_context[32];
     size_t pha_context_length;
@@ -1218,6 +1219,7 @@ struct htls_context
         unsigned tls13_early_data_ended:1;
         unsigned tls13_early_data_replay_ok:1;
         unsigned tls13_early_data_replay_pending:1;
+        unsigned tls13_ech_inner_build:1;
         unsigned tls12_nst_sent:1;
         unsigned tls13_client_ccs_seen:1;
         unsigned dtls:1;
