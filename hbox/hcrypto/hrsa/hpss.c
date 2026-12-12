@@ -286,21 +286,7 @@ bool hpss_emsa_pss_verify_ex(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss
 
 size_t hpss_key_bits(const hpss_key_t *key)
 {
-    if((key==NULL) || (key->n_length==0) || (key->n_length>HPSS_MAX_KEY_BYTES))
-    {
-        return 0;
-    }
-    size_t offset=0;
-    while((offset<key->n_length) && (key->n[offset]==0))
-    {
-        offset++;
-    }
-    size_t length=key->n_length-offset;
-    if((length==128) || (length==256) || (length==384) || (length==512))
-    {
-        return length*8;
-    }
-    return 0;
+    return hrsa_key_bits(key);
 }
 
 static bool hpss_rsa_private(hpss_context_t *ctx,size_t bits,const hpss_key_t *key,const uint8_t *input,uint8_t *output)

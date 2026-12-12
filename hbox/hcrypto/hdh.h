@@ -1,0 +1,122 @@
+/***************************************************************
+ * Name:      hdh.h
+ * Purpose:   声明DH密钥管理/交换接口
+ * Author:    HYH (hyhsystem.cn)
+ * Created:   2026-12-12
+ * Copyright: HYH (hyhsystem.cn)
+ * License:   MIT
+ **************************************************************/
+#ifndef __HDH_H__
+#define __HDH_H__
+#include "stdint.h"
+#include "stddef.h"
+#include "stdbool.h"
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
+
+#define HDH_MAX_KEY_BYTES       (512)
+
+typedef enum
+{
+    HDH_GROUP_FFDHE2048     = 1,    /**< RFC 7919 ffdhe2048 */
+    HDH_GROUP_FFDHE3072     = 2,    /**< RFC 7919 ffdhe3072 */
+    HDH_GROUP_FFDHE4096     = 3     /**< RFC 7919 ffdhe4096 */
+}   hdh_group_t;
+
+typedef struct
+{
+    uint8_t p[HDH_MAX_KEY_BYTES];       /**< 素数p,大端模式 */
+    size_t  p_length;
+    uint8_t g[HDH_MAX_KEY_BYTES];       /**< 生成元g,大端模式 */
+    size_t  g_length;
+}   hdh_params_t;
+
+typedef struct
+{
+    uint8_t x[HDH_MAX_KEY_BYTES];       /**< 私钥x,大端模式 */
+    size_t  x_length;
+    uint8_t y[HDH_MAX_KEY_BYTES];       /**< 公钥y=g^x mod p,大端模式 */
+    size_t  y_length;
+}   hdh_key_t;
+
+/** \brief 获取RFC 7919 FFDHE组参数
+ *
+ * \param group hdh_group_t 组
+ * \param params hdh_params_t* 参数输出
+ * \return bool 是否成功
+ *
+ */
+bool hdh_get_group_params(hdh_group_t group,hdh_params_t *params);
+
+/** \brief 获取参数位数
+ *
+ * \param params const hdh_params_t* 参数
+ * \return size_t 素数p的位数(0表示参数无效)
+ *
+ */
+size_t hdh_params_bits(const hdh_params_t *params);
+
+/** \brief 检查参数是否有效
+ *
+ * \param params const hdh_params_t* 参数
+ * \return bool 是否有效
+ *
+ */
+bool hdh_params_is_ok(const hdh_params_t *params);
+
+/** \brief 生成DH密钥对
+ *
+ * 私钥随机生成,公钥为g^x mod p。
+ *
+ * \param params const hdh_params_t* 参数
+ * \param key hdh_key_t* 密钥输出
+ * \return bool 是否成功
+ *
+ */
+bool hdh_keygen(const hdh_params_t *params,hdh_key_t *key);
+
+/** \brief 由私钥计算公钥
+ *
+ * \param params const hdh_params_t* 参数
+ * \param private_key const uint8_t* 私钥x,大端模式
+ * \param private_key_length size_t 私钥长度
+ * \param public_key uint8_t* 公钥输出,长度为素数p的字节数
+ * \param public_key_length size_t* 输入为公钥缓冲区容量,输出为公钥长度
+ * \return bool 是否成功
+ *
+ */
+bool hdh_compute_public_key(const hdh_params_t *params,const uint8_t *private_key,size_t private_key_length,uint8_t *public_key,size_t *public_key_length);
+
+/** \brief 计算DH共享密钥
+ *
+ * 校验对端公钥满足1 < y < p-1。
+ *
+ * \param params const hdh_params_t* 参数
+ * \param key const hdh_key_t* 本地密钥(需要x)
+ * \param peer_public_key const uint8_t* 对端公钥,大端模式
+ * \param peer_public_key_length size_t 对端公钥长度
+ * \param secret uint8_t* 共享密钥输出,长度为素数p的字节数(左侧补0)
+ * \param secret_length size_t* 输入为共享密钥缓冲区容量,输出为共享密钥长度
+ * \return bool 是否成功
+ *
+ */
+bool hdh_shared_secret(const hdh_params_t *params,const hdh_key_t *key,const uint8_t *peer_public_key,size_t peer_public_key_length,uint8_t *secret,size_t *secret_length);
+
+/** \brief 计算DH共享密钥(可选子群检查)
+ *
+ * check_subgroup为true时要求params为安全素数群且对端公钥y满足y^((p-1)/2) mod p = 1。
+ *
+ * \param check_subgroup bool 是否检查子群
+ * \return bool 是否成功
+ *
+ */
+bool hdh_shared_secret_ex(const hdh_params_t *params,const hdh_key_t *key,const uint8_t *peer_public_key,size_t peer_public_key_length,uint8_t *secret,size_t *secret_length,bool check_subgroup);
+
+#ifdef __cplusplus
+}
+#endif // __cplusplus
+
+#endif // __HDH_H__

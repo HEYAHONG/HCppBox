@@ -543,10 +543,20 @@ LMS/HSS 为有状态签名算法，同一私钥叶节点只能使用一次；签
 - [hrsa.c](hrsa.c)
 - [hrsa](hrsa)
 
-支持 PKCS#1 v1.5 与 PSS 填充。
+支持 PKCS#1 v1.5、PSS与OAEP填充。
 
 - [hpss.h](hrsa/hpss.h)
 - [hpss.c](hrsa/hpss.c)
+- [hoaep.h](hrsa/hoaep.h)
+- [hoaep.c](hrsa/hoaep.c)
+
+## DH
+
+支持RFC 7919 ffdhe2048/ffdhe3072/ffdhe4096组与自定义p/g参数，
+提供密钥对生成、公钥计算与共享密钥派生，支持对端公钥范围检查与子群检查。
+
+- [hdh.h](hdh.h)
+- [hdh.c](hdh.c)
 
 # 随机数生成
 

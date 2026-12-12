@@ -11,11 +11,13 @@
 
 
 #include "hrsa/hrsa_keygen.h"
+#include "hrsa/hrsa_key.h"
 #include "hrsa/hrsa1024.h"
 #include "hrsa/hrsa2048.h"
 #include "hrsa/hrsa3072.h"
 #include "hrsa/hrsa4096.h"
 #include "hrsa/hpkcs1.h"
 #include "hrsa/hpss.h"
+#include "hrsa/hoaep.h"
 
 #endif // __HRSA_H__

@@ -95,6 +95,7 @@
 #include "hcrypto/heddsa.c"
 #include "hcrypto/hx25519.c"
 #include "hcrypto/hx448.c"
+#include "hcrypto/hdh.c"
 #include "hcrypto/hrsa.c"
 #include "hcrypto/hx509.c"
 #include "hcrypto/hrng.c"

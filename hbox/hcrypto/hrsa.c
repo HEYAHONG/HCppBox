@@ -12,6 +12,8 @@
 #include "hrsa/hrsa2048.c"
 #include "hrsa/hrsa3072.c"
 #include "hrsa/hrsa4096.c"
+#include "hrsa/hrsa_key.c"
 #include "hrsa/hpkcs1.c"
 #include "hrsa/hpss.c"
+#include "hrsa/hoaep.c"
 #include "hrsa/hrsa_keygen.c"

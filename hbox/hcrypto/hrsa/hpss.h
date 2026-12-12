@@ -15,13 +15,14 @@
 #include "hrsa2048.h"
 #include "hrsa3072.h"
 #include "hrsa4096.h"
+#include "hrsa_key.h"
 
 #ifdef __cplusplus
 extern "C"
 {
 #endif // __cplusplus
 
-#define HPSS_MAX_KEY_BYTES      (512)
+#define HPSS_MAX_KEY_BYTES      (HRSA_KEY_MAX_BYTES)
 #define HPSS_MAX_HASH_BYTES     (64)
 #define HPSS_MAX_SALT_BYTES     (HPSS_MAX_KEY_BYTES)
 
@@ -59,25 +60,7 @@ typedef enum
  */
 size_t hpss_hash_length(hpss_hash_algorithm_t hash);
 
-typedef struct
-{
-    uint8_t n[HPSS_MAX_KEY_BYTES];      /**< 模数,大端模式 */
-    size_t  n_length;
-    uint8_t e[HPSS_MAX_KEY_BYTES];      /**< 公钥指数,大端模式 */
-    size_t  e_length;
-    uint8_t d[HPSS_MAX_KEY_BYTES];      /**< 私钥指数,大端模式 */
-    size_t  d_length;
-    uint8_t p[HPSS_MAX_KEY_BYTES];      /**< CRT p,大端模式 */
-    size_t  p_length;
-    uint8_t q[HPSS_MAX_KEY_BYTES];      /**< CRT q,大端模式 */
-    size_t  q_length;
-    uint8_t dp[HPSS_MAX_KEY_BYTES];     /**< CRT dp,大端模式 */
-    size_t  dp_length;
-    uint8_t dq[HPSS_MAX_KEY_BYTES];     /**< CRT dq,大端模式 */
-    size_t  dq_length;
-    uint8_t qinv[HPSS_MAX_KEY_BYTES];   /**< CRT qinv,大端模式 */
-    size_t  qinv_length;
-}   hpss_key_t;
+typedef hrsa_key_t hpss_key_t;
 
 /** \brief 获取密钥模数位数
  *
