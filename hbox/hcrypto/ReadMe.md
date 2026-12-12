@@ -235,6 +235,14 @@ PFX 存在 MAC 时进行校验；MAC 使用 id-PBMAC1 时通过 `hpkcs12_parse_e
 - [hdsa.c](hdsa.c)
 - [hdsa](hdsa)
 
+## ML-DSA
+
+支持 ML-DSA-44/65/87（FIPS 204），支持消息签名、上下文与确定性种子/随机数接口。
+
+- [hmldsa.h](hmldsa.h)
+- [hmldsa.c](hmldsa.c)
+- [hmldsa](hmldsa)
+
 # 不对称加密
 
 ## RSA

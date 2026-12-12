@@ -35,6 +35,7 @@
 #include "hcrypto/hrc2.h"
 #include "hcrypto/hhpke.h"
 #include "hcrypto/hmlkem.h"
+#include "hcrypto/hmldsa.h"
 #include "hcrypto/hhmac.h"
 #include "hcrypto/hpoly1305.h"
 #include "hcrypto/hecdsa.h"

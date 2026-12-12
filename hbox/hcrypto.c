@@ -39,6 +39,7 @@
 #include "hcrypto/hrc2.c"
 #include "hcrypto/hhpke.c"
 #include "hcrypto/hmlkem.c"
+#include "hcrypto/hmldsa.c"
 #include "hcrypto/hhmac.c"
 #include "hcrypto/hpoly1305.c"
 #include "hcrypto/hecdsa.c"
