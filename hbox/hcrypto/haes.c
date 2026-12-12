@@ -7,6 +7,7 @@
  * License:   MIT
  **************************************************************/
 #include "haes.h"
+#include "haead.h"
 #include "hblockmode.h"
 #include "hconstanttime.h"
 #include "hsecurezero.h"
@@ -1165,136 +1166,10 @@ void haes_cbc_encrypt(const uint8_t *in, uint8_t *out,const size_t length, const
  * AES-GCM
  */
 
-static void haes_gcm_gf_mul(uint8_t *x,const uint8_t *h)
+static bool haes_gcm_encrypt_block(const void *ctx,const uint8_t in[HAES_BLOCK_SIZE],uint8_t out[HAES_BLOCK_SIZE])
 {
-    uint8_t z[HAES_BLOCK_SIZE]= {0};
-    uint8_t v[HAES_BLOCK_SIZE];
-    memcpy(v,h,sizeof(v));
-    for(size_t i=0; i<128; i++)
-    {
-        if((x[i/8] & (uint8_t)(0x80>>(i%8)))!=0)
-        {
-            for(size_t j=0; j<HAES_BLOCK_SIZE; j++)
-            {
-                z[j]^=v[j];
-            }
-        }
-        uint8_t lsb=(uint8_t)(v[HAES_BLOCK_SIZE-1]&0x01);
-        for(size_t j=HAES_BLOCK_SIZE-1; j>0; j--)
-        {
-            v[j]=(uint8_t)((v[j]>>1)|((v[j-1]&0x01)<<7));
-        }
-        v[0]>>=1;
-        if(lsb)
-        {
-            v[0]^=0xE1;
-        }
-    }
-    memcpy(x,z,sizeof(z));
-}
-
-static void haes_gcm_ghash_block(uint8_t *y,const uint8_t *h,const uint8_t *block)
-{
-    for(size_t i=0; i<HAES_BLOCK_SIZE; i++)
-    {
-        y[i]^=block[i];
-    }
-    haes_gcm_gf_mul(y,h);
-}
-
-static void haes_gcm_ghash_data(uint8_t *y,const uint8_t *h,const uint8_t *data,size_t length)
-{
-    while(length>=HAES_BLOCK_SIZE)
-    {
-        haes_gcm_ghash_block(y,h,data);
-        data+=HAES_BLOCK_SIZE;
-        length-=HAES_BLOCK_SIZE;
-    }
-    if(length>0)
-    {
-        uint8_t block[HAES_BLOCK_SIZE]= {0};
-        memcpy(block,data,length);
-        haes_gcm_ghash_block(y,h,block);
-    }
-}
-
-static void haes_gcm_put64(uint8_t *out,uint64_t value)
-{
-    for(size_t i=0; i<8; i++)
-    {
-        out[7-i]=(uint8_t)(value>>(i*8));
-    }
-}
-
-static void haes_gcm_compute_j0(const haes_gcm_context_t *ctx,const uint8_t *iv,size_t iv_length,uint8_t *j0)
-{
-    if(iv_length==12)
-    {
-        memcpy(j0,iv,12);
-        j0[12]=0;
-        j0[13]=0;
-        j0[14]=0;
-        j0[15]=1;
-        return;
-    }
-    uint8_t y[HAES_BLOCK_SIZE]= {0};
-    haes_gcm_ghash_data(y,ctx->h,iv,iv_length);
-    uint8_t length_block[HAES_BLOCK_SIZE]= {0};
-    haes_gcm_put64(length_block+8,(uint64_t)iv_length*8);
-    haes_gcm_ghash_block(y,ctx->h,length_block);
-    memcpy(j0,y,sizeof(y));
-}
-
-static void haes_gcm_inc32(uint8_t *counter)
-{
-    for(size_t i=HAES_BLOCK_SIZE; i>12; i--)
-    {
-        counter[i-1]++;
-        if(counter[i-1]!=0)
-        {
-            break;
-        }
-    }
-}
-
-static void haes_gcm_ctr32(const haes_gcm_context_t *ctx,const uint8_t *j0,const uint8_t *in,uint8_t *out,size_t length)
-{
-    uint8_t counter[HAES_BLOCK_SIZE];
-    memcpy(counter,j0,sizeof(counter));
-    uint8_t keystream[HAES_BLOCK_SIZE];
-    size_t offset=0;
-    while(offset<length)
-    {
-        haes_gcm_inc32(counter);
-        haes_encrypt(counter,keystream,&ctx->key);
-        size_t block_length=length-offset;
-        if(block_length>HAES_BLOCK_SIZE)
-        {
-            block_length=HAES_BLOCK_SIZE;
-        }
-        for(size_t i=0; i<block_length; i++)
-        {
-            out[offset+i]=(uint8_t)(in[offset+i]^keystream[i]);
-        }
-        offset+=block_length;
-    }
-}
-
-static void haes_gcm_compute_tag(const haes_gcm_context_t *ctx,const uint8_t *j0,const uint8_t *aad,size_t aad_length,const uint8_t *ciphertext,size_t length,uint8_t tag[HAES_BLOCK_SIZE])
-{
-    uint8_t tag_mask[HAES_BLOCK_SIZE];
-    haes_encrypt(j0,tag_mask,&ctx->key);
-    uint8_t y[HAES_BLOCK_SIZE]= {0};
-    haes_gcm_ghash_data(y,ctx->h,aad,aad_length);
-    haes_gcm_ghash_data(y,ctx->h,ciphertext,length);
-    uint8_t length_block[HAES_BLOCK_SIZE]= {0};
-    haes_gcm_put64(length_block,(uint64_t)aad_length*8);
-    haes_gcm_put64(length_block+8,(uint64_t)length*8);
-    haes_gcm_ghash_block(y,ctx->h,length_block);
-    for(size_t i=0; i<HAES_BLOCK_SIZE; i++)
-    {
-        tag[i]=(uint8_t)(y[i]^tag_mask[i]);
-    }
+    haes_encrypt(in,out,(const haes_key_t *)ctx);
+    return true;
 }
 
 int haes_gcm_set_key(haes_gcm_context_t *ctx,const uint8_t *userKey,const int bits)
@@ -1315,33 +1190,20 @@ int haes_gcm_set_key(haes_gcm_context_t *ctx,const uint8_t *userKey,const int bi
 
 bool haes_gcm_encrypt(const haes_gcm_context_t *ctx,const uint8_t *iv,size_t iv_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t tag[HAES_BLOCK_SIZE])
 {
-    if((ctx==NULL) || (iv==NULL) || (iv_length==0) || (in==NULL) || (out==NULL) || (tag==NULL))
+    if(ctx==NULL)
     {
         return false;
     }
-    uint8_t j0[HAES_BLOCK_SIZE];
-    haes_gcm_compute_j0(ctx,iv,iv_length,j0);
-    haes_gcm_ctr32(ctx,j0,in,out,length);
-    haes_gcm_compute_tag(ctx,j0,aad,aad_length,out,length,tag);
-    return true;
+    return haead_gcm_encrypt(haes_gcm_encrypt_block,&ctx->key,ctx->h,iv,iv_length,aad,aad_length,in,length,out,tag);
 }
 
 bool haes_gcm_decrypt(const haes_gcm_context_t *ctx,const uint8_t *iv,size_t iv_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t tag[HAES_BLOCK_SIZE],uint8_t *out)
 {
-    if((ctx==NULL) || (iv==NULL) || (iv_length==0) || (in==NULL) || (tag==NULL) || (out==NULL))
+    if(ctx==NULL)
     {
         return false;
     }
-    uint8_t j0[HAES_BLOCK_SIZE];
-    haes_gcm_compute_j0(ctx,iv,iv_length,j0);
-    uint8_t computed_tag[HAES_BLOCK_SIZE];
-    haes_gcm_compute_tag(ctx,j0,aad,aad_length,in,length,computed_tag);
-    if(hconstant_time_memcmp(computed_tag,tag,HAES_BLOCK_SIZE)!=0)
-    {
-        return false;
-    }
-    haes_gcm_ctr32(ctx,j0,in,out,length);
-    return true;
+    return haead_gcm_decrypt(haes_gcm_encrypt_block,&ctx->key,ctx->h,iv,iv_length,aad,aad_length,in,length,tag,out);
 }
 
 static bool haes_blockmode_encrypt_block(const void *ctx,const uint8_t *in,uint8_t *out)
@@ -1396,145 +1258,24 @@ int haes_ofb_encrypt_ex(const uint8_t *in, uint8_t *out,const size_t length, con
  * AES-XTS (IEEE P1619 / SP 800-38E)
  */
 
-static void haes_xts_tweak_mul_x(uint8_t *tweak)
+static bool haes_xts_data_crypt(const void *ctx,const uint8_t in[HAES_BLOCK_SIZE],uint8_t out[HAES_BLOCK_SIZE],bool enc)
 {
-    uint8_t carry=0;
-    for(size_t i=0; i<HAES_BLOCK_SIZE; i++)
-    {
-        uint8_t next=(uint8_t)(tweak[i]>>7);
-        tweak[i]=(uint8_t)((tweak[i]<<1)|carry);
-        carry=next;
-    }
-    if(carry!=0)
-    {
-        tweak[0]^=0x87;
-    }
-}
-
-static void haes_xts_crypt_block(const uint8_t *in,uint8_t *out,const haes_key_t *key,const uint8_t *tweak,bool enc)
-{
-    uint8_t block[HAES_BLOCK_SIZE];
-    for(size_t i=0; i<HAES_BLOCK_SIZE; i++)
-    {
-        block[i]=(uint8_t)(in[i]^tweak[i]);
-    }
+    const haes_xts_context_t *xts=(const haes_xts_context_t *)ctx;
     if(enc)
     {
-        haes_encrypt(block,block,key);
+        haes_encrypt(in,out,&xts->key1);
     }
     else
     {
-        haes_decrypt(block,block,key);
+        haes_decrypt(in,out,&xts->key1_dec);
     }
-    for(size_t i=0; i<HAES_BLOCK_SIZE; i++)
-    {
-        out[i]=(uint8_t)(block[i]^tweak[i]);
-    }
-    hsecure_zero(block,sizeof(block));
+    return true;
 }
 
-static int haes_xts_crypt(const uint8_t *in,uint8_t *out,const size_t length,const haes_xts_context_t *ctx,const uint8_t tweak[HAES_BLOCK_SIZE],bool enc)
+static bool haes_xts_tweak_encrypt(const void *ctx,const uint8_t in[HAES_BLOCK_SIZE],uint8_t out[HAES_BLOCK_SIZE])
 {
-    if(in==NULL || out==NULL || ctx==NULL || tweak==NULL || length<HAES_BLOCK_SIZE)
-    {
-        return -1;
-    }
-
-    uint8_t current_tweak[HAES_BLOCK_SIZE];
-    memcpy(current_tweak,tweak,HAES_BLOCK_SIZE);
-    haes_encrypt(current_tweak,current_tweak,&ctx->key2);
-
-    const size_t full_blocks=length/HAES_BLOCK_SIZE;
-    const size_t remainder=length%HAES_BLOCK_SIZE;
-    size_t normal_blocks=full_blocks;
-    if(remainder!=0)
-    {
-        normal_blocks=full_blocks-1;
-    }
-
-    size_t offset=0;
-    for(size_t i=0; i<normal_blocks; i++)
-    {
-        haes_xts_crypt_block(in+offset,out+offset,enc?&ctx->key1:&ctx->key1_dec,current_tweak,enc);
-        offset+=HAES_BLOCK_SIZE;
-        haes_xts_tweak_mul_x(current_tweak);
-    }
-
-    if(remainder!=0)
-    {
-        uint8_t partial[HAES_BLOCK_SIZE];
-        uint8_t block[HAES_BLOCK_SIZE];
-        uint8_t next_tweak[HAES_BLOCK_SIZE];
-
-        memcpy(partial,in+offset+HAES_BLOCK_SIZE,remainder);
-        memset(partial+remainder,0,HAES_BLOCK_SIZE-remainder);
-        memcpy(next_tweak,current_tweak,HAES_BLOCK_SIZE);
-        haes_xts_tweak_mul_x(next_tweak);
-
-        if(enc)
-        {
-            /*
-             * C*=AES_K1(P_{m-1}^T_{m-1})^T_{m-1}，C_m取C*前remainder字节，
-             * PP=P_m||C*[remainder..15]，C_{m-1}=AES_K1(PP^T_m)^T_m。
-             */
-            for(size_t i=0; i<HAES_BLOCK_SIZE; i++)
-            {
-                block[i]=(uint8_t)(in[offset+i]^current_tweak[i]);
-            }
-            haes_encrypt(block,block,&ctx->key1);
-            for(size_t i=0; i<HAES_BLOCK_SIZE; i++)
-            {
-                block[i]^=current_tweak[i];
-            }
-            memcpy(out+offset+HAES_BLOCK_SIZE,block,remainder);
-            memcpy(block,partial,remainder);
-            for(size_t i=0; i<HAES_BLOCK_SIZE; i++)
-            {
-                block[i]^=next_tweak[i];
-            }
-            haes_encrypt(block,block,&ctx->key1);
-            for(size_t i=0; i<HAES_BLOCK_SIZE; i++)
-            {
-                block[i]^=next_tweak[i];
-            }
-            memcpy(out+offset,block,HAES_BLOCK_SIZE);
-        }
-        else
-        {
-            /*
-             * PP=AES_K1^{-1}(C_{m-1}^T_m)^T_m，P_m取PP前remainder字节，
-             * CC=C_m||PP[remainder..15]，P_{m-1}=AES_K1^{-1}(CC^T_{m-1})^T_{m-1}。
-             */
-            for(size_t i=0; i<HAES_BLOCK_SIZE; i++)
-            {
-                block[i]=(uint8_t)(in[offset+i]^next_tweak[i]);
-            }
-            haes_decrypt(block,block,&ctx->key1_dec);
-            for(size_t i=0; i<HAES_BLOCK_SIZE; i++)
-            {
-                block[i]^=next_tweak[i];
-            }
-            memcpy(out+offset+HAES_BLOCK_SIZE,block,remainder);
-            memcpy(block,partial,remainder);
-            for(size_t i=0; i<HAES_BLOCK_SIZE; i++)
-            {
-                block[i]^=current_tweak[i];
-            }
-            haes_decrypt(block,block,&ctx->key1_dec);
-            for(size_t i=0; i<HAES_BLOCK_SIZE; i++)
-            {
-                block[i]^=current_tweak[i];
-            }
-            memcpy(out+offset,block,HAES_BLOCK_SIZE);
-        }
-
-        hsecure_zero(partial,sizeof(partial));
-        hsecure_zero(block,sizeof(block));
-        hsecure_zero(next_tweak,sizeof(next_tweak));
-    }
-
-    hsecure_zero(current_tweak,sizeof(current_tweak));
-    return 0;
+    haes_encrypt(in,out,(const haes_key_t *)ctx);
+    return true;
 }
 
 int haes_xts_set_key(haes_xts_context_t *ctx,const uint8_t *userKey,const int bits)
@@ -1563,20 +1304,28 @@ int haes_xts_set_key(haes_xts_context_t *ctx,const uint8_t *userKey,const int bi
 
 void haes_xts_encrypt(const uint8_t *in,uint8_t *out,const size_t length,const haes_xts_context_t *ctx,const uint8_t tweak[HAES_BLOCK_SIZE])
 {
-    (void)haes_xts_crypt(in,out,length,ctx,tweak,true);
+    (void)haes_xts_encrypt_ex(in,out,length,ctx,tweak);
 }
 
 int haes_xts_encrypt_ex(const uint8_t *in,uint8_t *out,const size_t length,const haes_xts_context_t *ctx,const uint8_t tweak[HAES_BLOCK_SIZE])
 {
-    return haes_xts_crypt(in,out,length,ctx,tweak,true);
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    return haead_xts_encrypt(haes_xts_data_crypt,ctx,haes_xts_tweak_encrypt,&ctx->key2,in,out,length,tweak)?0:-1;
 }
 
 void haes_xts_decrypt(const uint8_t *in,uint8_t *out,const size_t length,const haes_xts_context_t *ctx,const uint8_t tweak[HAES_BLOCK_SIZE])
 {
-    (void)haes_xts_crypt(in,out,length,ctx,tweak,false);
+    (void)haes_xts_decrypt_ex(in,out,length,ctx,tweak);
 }
 
 int haes_xts_decrypt_ex(const uint8_t *in,uint8_t *out,const size_t length,const haes_xts_context_t *ctx,const uint8_t tweak[HAES_BLOCK_SIZE])
 {
-    return haes_xts_crypt(in,out,length,ctx,tweak,false);
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    return haead_xts_decrypt(haes_xts_data_crypt,ctx,haes_xts_tweak_encrypt,&ctx->key2,in,out,length,tweak)?0:-1;
 }

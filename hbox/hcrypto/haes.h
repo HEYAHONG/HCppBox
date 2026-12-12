@@ -285,6 +285,364 @@ bool haes_gcm_encrypt(const haes_gcm_context_t *ctx,const uint8_t *iv,size_t iv_
  */
 bool haes_gcm_decrypt(const haes_gcm_context_t *ctx,const uint8_t *iv,size_t iv_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t tag[HAES_BLOCK_SIZE],uint8_t *out);
 
+#define HAES_OCB_TAG_SIZE_MAX 16
+#define HAES_OCB_NONCE_SIZE_MAX 15
+
+typedef struct haes_ocb_context haes_ocb_context_t;
+struct haes_ocb_context
+{
+    haes_key_t key;                         /**< AES加密密钥 */
+    haes_key_t dec_key;                     /**< AES解密密钥 */
+    uint8_t l_star[HAES_BLOCK_SIZE];        /**< L_* */
+    uint8_t l_dollar[HAES_BLOCK_SIZE];      /**< L_$ */
+    uint8_t l_zero[HAES_BLOCK_SIZE];        /**< L_0 */
+};
+
+/** \brief AES-OCB初始化密钥（RFC 7253）
+ *
+ * \param ctx haes_ocb_context_t* OCB上下文
+ * \param userKey const uint8_t* 密钥
+ * \param bits int 128/192/256
+ * \return int 0表示成功
+ *
+ */
+int haes_ocb_set_key(haes_ocb_context_t *ctx,const uint8_t *userKey,const int bits);
+
+/** \brief AES-OCB加密
+ *
+ * nonce长度为1~15字节，标签长度1~16字节。明文长度可为任意值。
+ *
+ * \param ctx const haes_ocb_context_t* OCB上下文
+ * \param nonce const uint8_t* 随机数
+ * \param nonce_length size_t 随机数长度
+ * \param aad const uint8_t* 附加认证数据
+ * \param aad_length size_t 附加认证数据长度
+ * \param in const uint8_t* 明文
+ * \param length size_t 明文长度
+ * \param out uint8_t* 密文
+ * \param tag uint8_t* 认证标签
+ * \param tag_length size_t 认证标签长度
+ * \return bool 是否成功
+ *
+ */
+bool haes_ocb_encrypt(const haes_ocb_context_t *ctx,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t *tag,size_t tag_length);
+
+/** \brief AES-OCB解密
+ *
+ * \param ctx const haes_ocb_context_t* OCB上下文
+ * \param nonce const uint8_t* 随机数
+ * \param nonce_length size_t 随机数长度
+ * \param aad const uint8_t* 附加认证数据
+ * \param aad_length size_t 附加认证数据长度
+ * \param in const uint8_t* 密文
+ * \param length size_t 密文长度
+ * \param tag const uint8_t* 认证标签
+ * \param tag_length size_t 认证标签长度
+ * \param out uint8_t* 明文
+ * \return bool 标签校验是否通过
+ *
+ */
+bool haes_ocb_decrypt(const haes_ocb_context_t *ctx,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t *tag,size_t tag_length,uint8_t *out);
+
+#define HAES_SIV_TAG_SIZE 16
+
+typedef struct haes_siv_aad haes_siv_aad_t;
+struct haes_siv_aad
+{
+    const uint8_t *data;                    /**< 附加认证数据 */
+    size_t length;                          /**< 附加认证数据长度 */
+};
+
+typedef struct haes_siv_context haes_siv_context_t;
+struct haes_siv_context
+{
+    haes_key_t mac_key;                     /**< CMAC密钥K1 */
+    haes_key_t ctr_key;                     /**< CTR密钥K2 */
+    int bits;                               /**< 底层AES密钥长度 */
+};
+
+/** \brief AES-SIV初始化密钥（RFC 5297）
+ *
+ * userKey按K1||K2排列，长度为2*bits/8字节。bits为底层AES密钥长度，
+ * 128/192/256分别对应AES-SIV-CMAC-256/384/512。
+ *
+ * \param ctx haes_siv_context_t* SIV上下文
+ * \param userKey const uint8_t* 双密钥数据
+ * \param bits int 128/192/256
+ * \return int 0表示成功
+ *
+ */
+int haes_siv_set_key(haes_siv_context_t *ctx,const uint8_t *userKey,const int bits);
+
+/** \brief AES-SIV加密
+ *
+ * 支持多个附加认证数据，SIV（标签）同时作为CTR随机数。
+ *
+ * \param ctx const haes_siv_context_t* SIV上下文
+ * \param aad const haes_siv_aad_t* 附加认证数据数组
+ * \param aad_count size_t 附加认证数据个数
+ * \param in const uint8_t* 明文
+ * \param length size_t 明文长度
+ * \param out uint8_t* 密文
+ * \param tag uint8_t[16] 认证标签
+ * \return bool 是否成功
+ *
+ */
+bool haes_siv_encrypt(const haes_siv_context_t *ctx,const haes_siv_aad_t *aad,size_t aad_count,const uint8_t *in,size_t length,uint8_t *out,uint8_t tag[HAES_SIV_TAG_SIZE]);
+
+/** \brief AES-SIV解密
+ *
+ * \param ctx const haes_siv_context_t* SIV上下文
+ * \param aad const haes_siv_aad_t* 附加认证数据数组
+ * \param aad_count size_t 附加认证数据个数
+ * \param in const uint8_t* 密文
+ * \param length size_t 密文长度
+ * \param tag const uint8_t[16] 认证标签
+ * \param out uint8_t* 明文
+ * \return bool 标签校验是否通过
+ *
+ */
+bool haes_siv_decrypt(const haes_siv_context_t *ctx,const haes_siv_aad_t *aad,size_t aad_count,const uint8_t *in,size_t length,const uint8_t tag[HAES_SIV_TAG_SIZE],uint8_t *out);
+
+#define HAES_GCM_SIV_NONCE_SIZE 12
+#define HAES_GCM_SIV_TAG_SIZE 16
+
+typedef struct haes_gcm_siv_context haes_gcm_siv_context_t;
+struct haes_gcm_siv_context
+{
+    haes_key_t key;                         /**< AES密钥 */
+    int bits;                               /**< 密钥长度 */
+};
+
+/** \brief AES-GCM-SIV初始化密钥（RFC 8452）
+ *
+ * \param ctx haes_gcm_siv_context_t* GCM-SIV上下文
+ * \param userKey const uint8_t* 密钥
+ * \param bits int 128/192/256
+ * \return int 0表示成功
+ *
+ */
+int haes_gcm_siv_set_key(haes_gcm_siv_context_t *ctx,const uint8_t *userKey,const int bits);
+
+/** \brief AES-GCM-SIV加密
+ *
+ * nonce必须为12字节，标签固定16字节。
+ *
+ * \param ctx const haes_gcm_siv_context_t* GCM-SIV上下文
+ * \param nonce const uint8_t[12] 随机数
+ * \param aad const uint8_t* 附加认证数据
+ * \param aad_length size_t 附加认证数据长度
+ * \param in const uint8_t* 明文
+ * \param length size_t 明文长度
+ * \param out uint8_t* 密文
+ * \param tag uint8_t[16] 认证标签
+ * \return bool 是否成功
+ *
+ */
+bool haes_gcm_siv_encrypt(const haes_gcm_siv_context_t *ctx,const uint8_t nonce[HAES_GCM_SIV_NONCE_SIZE],const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t tag[HAES_GCM_SIV_TAG_SIZE]);
+
+/** \brief AES-GCM-SIV解密
+ *
+ * \param ctx const haes_gcm_siv_context_t* GCM-SIV上下文
+ * \param nonce const uint8_t[12] 随机数
+ * \param aad const uint8_t* 附加认证数据
+ * \param aad_length size_t 附加认证数据长度
+ * \param in const uint8_t* 密文
+ * \param length size_t 密文长度
+ * \param tag const uint8_t[16] 认证标签
+ * \param out uint8_t* 明文
+ * \return bool 标签校验是否通过
+ *
+ */
+bool haes_gcm_siv_decrypt(const haes_gcm_siv_context_t *ctx,const uint8_t nonce[HAES_GCM_SIV_NONCE_SIZE],const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t tag[HAES_GCM_SIV_TAG_SIZE],uint8_t *out);
+
+/** \brief AES密钥包装（RFC 3394）
+ *
+ * 输入长度必须是8的整数倍且不小于16字节，输出长度为in_length+8。
+ *
+ * \param kek const uint8_t* 密钥加密密钥
+ * \param bits int 128/192/256
+ * \param in const uint8_t* 待包装密钥
+ * \param in_length size_t 待包装密钥长度
+ * \param out uint8_t* 输出缓冲区（至少in_length+8字节）
+ * \param out_length size_t* 输出长度
+ * \return int 0表示成功
+ *
+ */
+int haes_wrap_key(const uint8_t *kek,const int bits,const uint8_t *in,const size_t in_length,uint8_t *out,size_t *out_length);
+
+/** \brief AES密钥解包（RFC 3394）
+ *
+ * 输入长度必须是8的整数倍且不小于24字节，输出长度为in_length-8。
+ *
+ * \param kek const uint8_t* 密钥加密密钥
+ * \param bits int 128/192/256
+ * \param in const uint8_t* 已包装密钥
+ * \param in_length size_t 已包装密钥长度
+ * \param out uint8_t* 输出缓冲区（至少in_length-8字节）
+ * \param out_length size_t* 输出长度
+ * \return int 0表示成功且完整性校验通过
+ *
+ */
+int haes_unwrap_key(const uint8_t *kek,const int bits,const uint8_t *in,const size_t in_length,uint8_t *out,size_t *out_length);
+
+/** \brief AES密钥包装（RFC 5649，带填充）
+ *
+ * 输入长度必须不小于1字节，输出长度为8+8*ceil(in_length/8)。
+ *
+ * \param kek const uint8_t* 密钥加密密钥
+ * \param bits int 128/192/256
+ * \param in const uint8_t* 待包装密钥
+ * \param in_length size_t 待包装密钥长度
+ * \param out uint8_t* 输出缓冲区（至少8+8*ceil(in_length/8)字节）
+ * \param out_length size_t* 输出长度
+ * \return int 0表示成功
+ *
+ */
+int haes_wrap_pad_key(const uint8_t *kek,const int bits,const uint8_t *in,const size_t in_length,uint8_t *out,size_t *out_length);
+
+/** \brief AES密钥解包（RFC 5649，带填充）
+ *
+ * 输出缓冲区至少为in_length-8字节，实际长度由out_length返回。
+ *
+ * \param kek const uint8_t* 密钥加密密钥
+ * \param bits int 128/192/256
+ * \param in const uint8_t* 已包装密钥
+ * \param in_length size_t 已包装密钥长度
+ * \param out uint8_t* 输出缓冲区
+ * \param out_length size_t* 输出长度
+ * \return int 0表示成功且完整性校验通过
+ *
+ */
+int haes_unwrap_pad_key(const uint8_t *kek,const int bits,const uint8_t *in,const size_t in_length,uint8_t *out,size_t *out_length);
+
+typedef enum haes_cts_mode
+{
+    HAES_CTS_CS1=1,                         /**< NIST CS1 */
+    HAES_CTS_CS2=2,                         /**< NIST CS2 */
+    HAES_CTS_CS3=3                          /**< NIST CS3 */
+} haes_cts_mode_t;
+
+/** \brief AES-CBC-CTS加密（密文窃取）
+ *
+ * 支持任意长度（不小于16字节），CS1/CS2/CS3三种密文窃取模式。
+ *
+ * \param in const uint8_t* 明文
+ * \param out uint8_t* 密文
+ * \param length size_t 明文长度
+ * \param key const haes_key_t* 加密密钥
+ * \param iv const uint8_t[16] 初始向量
+ * \param mode haes_cts_mode_t 密文窃取模式
+ * \return int 0表示成功
+ *
+ */
+int haes_cbc_cts_encrypt(const uint8_t *in,uint8_t *out,const size_t length,const haes_key_t *key,const uint8_t iv[HAES_BLOCK_SIZE],haes_cts_mode_t mode);
+
+/** \brief AES-CBC-CTS解密（密文窃取）
+ *
+ * \param in const uint8_t* 密文
+ * \param out uint8_t* 明文
+ * \param length size_t 密文长度
+ * \param key const haes_key_t* 解密密钥
+ * \param iv const uint8_t[16] 初始向量
+ * \param mode haes_cts_mode_t 密文窃取模式
+ * \return int 0表示成功
+ *
+ */
+int haes_cbc_cts_decrypt(const uint8_t *in,uint8_t *out,const size_t length,const haes_key_t *key,const uint8_t iv[HAES_BLOCK_SIZE],haes_cts_mode_t mode);
+
+#define HAES_CBC_HMAC_MAX_MAC_KEY_SIZE 64
+#define HAES_CBC_HMAC_SHA1_SIZE 20
+#define HAES_CBC_HMAC_SHA256_SIZE 32
+#define HAES_CBC_HMAC_TLS_HEADER_SIZE 5
+
+typedef enum haes_cbc_hmac_hash
+{
+    HAES_CBC_HMAC_SHA1=1,                   /**< HMAC-SHA1 */
+    HAES_CBC_HMAC_SHA256=2                  /**< HMAC-SHA256 */
+} haes_cbc_hmac_hash_t;
+
+typedef struct haes_cbc_hmac_context haes_cbc_hmac_context_t;
+struct haes_cbc_hmac_context
+{
+    haes_key_t enc_key;                     /**< AES加密密钥 */
+    haes_key_t dec_key;                     /**< AES解密密钥 */
+    uint8_t mac_key[HAES_CBC_HMAC_MAX_MAC_KEY_SIZE]; /**< MAC密钥 */
+    size_t mac_key_length;                  /**< MAC密钥长度 */
+    size_t mac_size;                        /**< MAC长度 */
+    int bits;                               /**< AES密钥长度 */
+    haes_cbc_hmac_hash_t hash;              /**< MAC算法 */
+    bool encrypt_then_mac;                  /**< 是否使用EtM模式 */
+};
+
+/** \brief AES-CBC-HMAC-SHA1初始化密钥
+ *
+ * \param ctx haes_cbc_hmac_context_t* 上下文
+ * \param key const uint8_t* AES密钥
+ * \param bits int 128/192/256
+ * \param mac_key const uint8_t* MAC密钥
+ * \param mac_key_length size_t MAC密钥长度（不超过64字节）
+ * \return int 0表示成功
+ *
+ */
+int haes_cbc_hmac_sha1_set_key(haes_cbc_hmac_context_t *ctx,const uint8_t *key,const int bits,const uint8_t *mac_key,const size_t mac_key_length);
+
+/** \brief AES-CBC-HMAC-SHA256初始化密钥
+ *
+ * \param ctx haes_cbc_hmac_context_t* 上下文
+ * \param key const uint8_t* AES密钥
+ * \param bits int 128/192/256
+ * \param mac_key const uint8_t* MAC密钥
+ * \param mac_key_length size_t MAC密钥长度（不超过64字节）
+ * \return int 0表示成功
+ *
+ */
+int haes_cbc_hmac_sha256_set_key(haes_cbc_hmac_context_t *ctx,const uint8_t *key,const int bits,const uint8_t *mac_key,const size_t mac_key_length);
+
+/** \brief 设置是否为Encrypt-then-MAC模式
+ *
+ * \param ctx haes_cbc_hmac_context_t* 上下文
+ * \param enable bool 是否启用EtM（默认MAC-then-Encrypt）
+ *
+ */
+void haes_cbc_hmac_set_encrypt_then_mac(haes_cbc_hmac_context_t *ctx,const bool enable);
+
+/** \brief AES-CBC-HMAC TLS记录加密
+ *
+ * 输入为TLS明文片段，输出为显式IV||密文[||MAC]。
+ * 使用MtE时header的长度字段应为明文长度；使用EtM时应为密文片段长度。
+ *
+ * \param ctx const haes_cbc_hmac_context_t* 上下文
+ * \param iv const uint8_t[16] 显式IV
+ * \param seq uint64_t 记录序号
+ * \param header const uint8_t[5] TLS记录头
+ * \param in const uint8_t* 明文
+ * \param length size_t 明文长度
+ * \param out uint8_t* 输出缓冲区
+ * \param out_length size_t* 输出长度
+ * \param out_size size_t 输出缓冲区大小
+ * \return bool 是否成功
+ *
+ */
+bool haes_cbc_hmac_encrypt(const haes_cbc_hmac_context_t *ctx,const uint8_t iv[HAES_BLOCK_SIZE],const uint64_t seq,const uint8_t header[HAES_CBC_HMAC_TLS_HEADER_SIZE],const uint8_t *in,const size_t length,uint8_t *out,size_t *out_length,const size_t out_size);
+
+/** \brief AES-CBC-HMAC TLS记录解密
+ *
+ * 输入为显式IV||密文[||MAC]，输出为TLS明文片段。
+ *
+ * \param ctx const haes_cbc_hmac_context_t* 上下文
+ * \param in const uint8_t* 输入缓冲区
+ * \param length size_t 输入长度
+ * \param seq uint64_t 记录序号
+ * \param header const uint8_t[5] TLS记录头
+ * \param out uint8_t* 输出缓冲区
+ * \param out_length size_t* 输出长度
+ * \param out_size size_t 输出缓冲区大小
+ * \return bool 是否成功且MAC/填充校验通过
+ *
+ */
+bool haes_cbc_hmac_decrypt(const haes_cbc_hmac_context_t *ctx,const uint8_t *in,const size_t length,const uint64_t seq,const uint8_t header[HAES_CBC_HMAC_TLS_HEADER_SIZE],uint8_t *out,size_t *out_length,const size_t out_size);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus
