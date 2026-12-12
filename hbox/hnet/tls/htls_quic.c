@@ -337,9 +337,9 @@ static void htls_quic_ack_pending_set(htls_quic_context_t *context,htls_quic_pac
     }
 }
 
-static uint8_t htls_quic_pending_control_priority(uint8_t packet_type)
+static uint8_t htls_quic_pending_control_priority(uint8_t frame_type)
 {
-    switch(packet_type)
+    switch(frame_type)
     {
     case HTLS_QUIC_FRAME_CONNECTION_CLOSE:
     case HTLS_QUIC_FRAME_CONNECTION_CLOSE_APP:
@@ -420,6 +420,7 @@ static bool htls_quic_flush_control_frames(htls_quic_context_t *context)
     {
         return true;
     }
+    bool ok=true;
     for(size_t i=0; i<HTLS_QUIC_PENDING_CONTROL_COUNT; i++)
     {
         htls_quic_pending_control_t *pending=&context->pending_control[i];
@@ -432,13 +433,15 @@ static bool htls_quic_flush_control_frames(htls_quic_context_t *context)
         {
             return false;
         }
-        pending->flags.used=false;
         if(result==HTLS_ERROR)
         {
+            /* 发送失败时保留帧，交由调用方重试，避免CLOSE/HANDSHAKE_DONE静默丢失。 */
+            ok=false;
             continue;
         }
+        pending->flags.used=false;
     }
-    return true;
+    return ok;
 }
 
 static bool htls_quic_has_pending_output(const htls_quic_context_t *context)
@@ -2715,8 +2718,6 @@ static bool htls_quic_tls_crypto_write(htls_context_t *tls,uint8_t level,const u
     }
     htls_quic_context_t *context=(htls_quic_context_t *)tls->quic_usr;
     htls_quic_refresh_keys(context);
-    {
-    }
     if((level==0) && (context->htls_quic_config.role==HTLS_ROLE_CLIENT)
             && ((context->initial_crypto_length+length)<=sizeof(context->initial_crypto)))
     {
@@ -3800,6 +3801,8 @@ static void htls_quic_reset_initial_state(htls_quic_context_t *context)
     context->received_pn_bitmap[HTLS_QUIC_PN_SPACE_INITIAL]=0;
     context->largest_received_time_us[HTLS_QUIC_PN_SPACE_INITIAL]=0;
     context->crypto_send_offset[0]=0;
+    /* 丢弃首写阻塞时残留的待发送CRYPTO，避免重试后按旧偏移重复发送。 */
+    htls_quic_pending_crypto_release(&context->pending_crypto[0]);
     htls_quic_crypto_reset(context,0);
     htls_quic_ack_pending_set(context,HTLS_QUIC_PN_SPACE_INITIAL,false);
     context->ack_deadline_us[HTLS_QUIC_PN_SPACE_INITIAL]=0;
@@ -7183,6 +7186,29 @@ size_t htls_internal_test_quic_pending_control_count(const htls_quic_context_t *
         }
     }
     return count;
+}
+
+bool htls_internal_test_quic_flush_control(htls_quic_context_t *context)
+{
+    return htls_quic_flush_control_frames(context);
+}
+
+bool htls_internal_test_quic_pending_crypto_valid(const htls_quic_context_t *context,uint8_t level)
+{
+    if((context==NULL) || (level>3))
+    {
+        return false;
+    }
+    return context->pending_crypto[level].flags.valid;
+}
+
+uint64_t htls_internal_test_quic_pending_crypto_offset(const htls_quic_context_t *context,uint8_t level)
+{
+    if((context==NULL) || (level>3))
+    {
+        return 0;
+    }
+    return context->pending_crypto[level].offset;
 }
 
 void htls_internal_test_quic_set_stream_alloc_fail(htls_quic_context_t *context,bool fail)

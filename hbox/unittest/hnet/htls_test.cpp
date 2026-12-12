@@ -18306,12 +18306,15 @@ typedef struct htls_test_quic_link
     size_t drop_zero_rtt;                   /**< 丢弃前N个客户端0-RTT数据报 */
     bool block_client_writes;
     bool block_server_writes;
+    size_t fail_client_writes;
+    size_t fail_server_writes;
     size_t client_write_calls;
     size_t server_write_calls;
     size_t client_zero_writes;
     size_t server_zero_writes;
     htls_test_quic_link():drop_a_to_b(0),drop_b_to_a(0),drop_zero_rtt(0),
         block_client_writes(false),block_server_writes(false),
+        fail_client_writes(0),fail_server_writes(0),
         client_write_calls(0),server_write_calls(0),client_zero_writes(0),server_zero_writes(0)
     {
     }
@@ -18359,6 +18362,11 @@ static int htls_test_quic_write(htls_net_t *net,const uint8_t *buffer,size_t len
     if(endpoint->from_a)
     {
         endpoint->link->client_write_calls++;
+        if(endpoint->link->fail_client_writes>0)
+        {
+            endpoint->link->fail_client_writes--;
+            return -1;
+        }
         if(endpoint->link->block_client_writes)
         {
             endpoint->link->client_zero_writes++;
@@ -18379,6 +18387,11 @@ static int htls_test_quic_write(htls_net_t *net,const uint8_t *buffer,size_t len
     else
     {
         endpoint->link->server_write_calls++;
+        if(endpoint->link->fail_server_writes>0)
+        {
+            endpoint->link->fail_server_writes--;
+            return -1;
+        }
         if(endpoint->link->block_server_writes)
         {
             endpoint->link->server_zero_writes++;
@@ -18823,6 +18836,141 @@ static bool htls_test_quic_close_send_failure(const htls_test_certificate_t *cer
     }
     if(client!=NULL) htls_quic_context_free(client);
     if(server!=NULL) htls_quic_context_free(server);
+    return ok;
+}
+
+static bool htls_test_quic_control_send_error_retains(const htls_test_certificate_t *certificate)
+{
+    htls_test_quic_link_t link = {};
+    htls_test_quic_endpoint_t client_endpoint;
+    htls_test_quic_endpoint_t server_endpoint;
+    htls_quic_context_t *client=NULL;
+    htls_quic_context_t *server=NULL;
+    bool ok=htls_test_quic_config_pair(certificate,&link,&client_endpoint,&server_endpoint,&client,&server);
+    if(ok)
+    {
+        htls_quic_set_nonblocking(client,true);
+        htls_quic_set_nonblocking(server,true);
+        ok=ok && htls_test_quic_connect_pair(client,server);
+        /* 先让关键字帧入队，再注入发送错误。 */
+        link.block_client_writes=true;
+        ok=ok && (htls_quic_close(client,0x321,"retain")==HTLS_OK);
+        size_t queued=htls_internal_test_quic_pending_control_count(client);
+        ok=ok && (queued>=1);
+        link.block_client_writes=false;
+        link.fail_client_writes=1;
+        ok=ok && !htls_internal_test_quic_flush_control(client);
+        /* 发送失败后帧必须保留，不能被当作已发送。 */
+        ok=ok && (htls_internal_test_quic_pending_control_count(client)>=queued);
+        link.fail_client_writes=0;
+        ok=ok && htls_internal_test_quic_flush_control(client);
+        ok=ok && (htls_internal_test_quic_pending_control_count(client)==0);
+        bool close_seen=false;
+        for(size_t i=0; (i<200000) && ok && !close_seen; i++)
+        {
+            uint8_t buffer[8];
+            size_t read_length=0;
+            htls_result_t result=htls_quic_read(server,buffer,sizeof(buffer),&read_length);
+            if(result==HTLS_ERROR)
+            {
+                ok=false;
+                break;
+            }
+            htls_quic_connection_stats_t stats;
+            memset(&stats,0,sizeof(stats));
+            if(htls_quic_get_connection_stats(server,&stats))
+            {
+                close_seen=stats.flags.close_received && (stats.close_error_code==0x321);
+            }
+            if(!close_seen) htls_test_poll_backoff();
+        }
+        ok=ok && close_seen;
+    }
+    if(client!=NULL) htls_quic_context_free(client);
+    if(server!=NULL) htls_quic_context_free(server);
+    return ok;
+}
+
+static bool htls_test_quic_retry_clears_pending_crypto(void)
+{
+    static const char *alpn_protocols[]={"hq-interop"};
+    static const uint8_t client_cid[4]={0x21,0x22,0x23,0x24};
+    static const uint8_t server_cid[4]={0x31,0x32,0x33,0x34};
+    static const uint8_t retry_scid[4]={0x41,0x42,0x43,0x44};
+    static const uint8_t retry_token[8]={0x51,0x52,0x53,0x54,0x55,0x56,0x57,0x58};
+    htls_test_quic_link_t link = {};
+    htls_test_quic_endpoint_t client_endpoint;
+    memset(&client_endpoint,0,sizeof(client_endpoint));
+    client_endpoint.link=&link;
+    client_endpoint.from_a=true;
+
+    htls_quic_config_t config;
+    htls_quic_config_init(&config,HTLS_ROLE_CLIENT);
+    config.tls.verify_mode=HTLS_VERIFY_NONE;
+    config.tls.server_name="localhost";
+    htls_tls_config_set_alpn(&config.tls,alpn_protocols,1);
+    htls_quic_config_set_io(&config,htls_test_quic_read,htls_test_quic_write,&client_endpoint);
+    htls_quic_config_set_initial_connection_id(&config,client_cid,sizeof(client_cid),false);
+    htls_quic_config_set_initial_connection_id(&config,server_cid,sizeof(server_cid),true);
+
+    htls_quic_context_t *client=htls_quic_context_create(&config);
+    bool ok=(client!=NULL);
+    if(ok)
+    {
+        htls_quic_set_nonblocking(client,true);
+        /* 首写阻塞：ClientHello进入待发送CRYPTO队列。 */
+        link.block_client_writes=true;
+        htls_result_t result=htls_quic_connect(client);
+        ok=ok && (result==HTLS_WANT_WRITE);
+        ok=ok && htls_internal_test_quic_pending_crypto_valid(client,0);
+        ok=ok && (htls_internal_test_quic_pending_crypto_offset(client,0)==0);
+        /* 构造并注入一个Retry。 */
+        htls_quic_packet_header_t header;
+        memset(&header,0,sizeof(header));
+        header.flags.long_header=true;
+        header.type=HTLS_QUIC_PACKET_RETRY;
+        header.version=1;
+        header.dcid_length=sizeof(server_cid);
+        memcpy(header.dcid,server_cid,sizeof(server_cid));
+        header.scid_length=sizeof(retry_scid);
+        memcpy(header.scid,retry_scid,sizeof(retry_scid));
+        header.token_length=sizeof(retry_token);
+        memcpy(header.token,retry_token,sizeof(retry_token));
+        uint8_t retry_packet[128];
+        size_t retry_length=0;
+        ok=ok && htls_quic_packet_header_encode(retry_packet,sizeof(retry_packet),&header,&retry_length);
+        uint8_t tag[16];
+        ok=ok && htls_internal_test_quic_retry_integrity_tag(server_cid,sizeof(server_cid),retry_packet,retry_length,tag);
+        if(ok)
+        {
+            memcpy(retry_packet+retry_length,tag,sizeof(tag));
+            retry_length+=sizeof(tag);
+            link.b_to_a.push_back(std::vector<uint8_t>(retry_packet,retry_packet+retry_length));
+        }
+        /* 驱动客户端处理Retry。 */
+        for(size_t i=0; (i<1000) && ok; i++)
+        {
+            htls_result_t drive=htls_quic_connect(client);
+            if((drive!=HTLS_OK) && (drive!=HTLS_WANT_READ) && (drive!=HTLS_WANT_WRITE))
+            {
+                ok=false;
+            }
+            htls_quic_connection_stats_t stats;
+            memset(&stats,0,sizeof(stats));
+            if(htls_quic_get_connection_stats(client,&stats) && stats.flags.retry_received)
+            {
+                break;
+            }
+            htls_test_poll_backoff();
+        }
+        htls_quic_connection_stats_t stats;
+        memset(&stats,0,sizeof(stats));
+        ok=ok && htls_quic_get_connection_stats(client,&stats) && stats.flags.retry_received;
+        /* 重试后旧待发送CRYPTO必须清除，避免沿用旧偏移重复发送。 */
+        ok=ok && !htls_internal_test_quic_pending_crypto_valid(client,0);
+        ok=ok && (htls_internal_test_quic_pending_crypto_offset(client,0)==0);
+    }
+    if(client!=NULL) htls_quic_context_free(client);
     return ok;
 }
 
@@ -28818,6 +28966,8 @@ int main(int argc,const char *argv[])
     tests.push_back({"quic nonblocking handshake",[&certificate](){ return htls_test_quic_nonblocking_handshake(&certificate); }});
     tests.push_back({"quic nonblocking control close",[&certificate](){ return htls_test_quic_nonblocking_control_close(&certificate); }});
     tests.push_back({"quic close send failure",[&certificate](){ return htls_test_quic_close_send_failure(&certificate); }});
+    tests.push_back({"quic control send error retains",[&certificate](){ return htls_test_quic_control_send_error_retains(&certificate); }});
+    tests.push_back({"quic retry clears pending crypto",[&certificate](){(void)certificate; return htls_test_quic_retry_clears_pending_crypto(); }});
     tests.push_back({"quic nonblocking large crypto",[&certificate](){ return htls_test_quic_nonblocking_large_crypto(&certificate); }});
     tests.push_back({"quic nonblocking control queue full",[&certificate](){ return htls_test_quic_nonblocking_control_queue_full(&certificate); }});
     tests.push_back({"quic nonblocking drain",[&certificate](){ return htls_test_quic_nonblocking_drain(&certificate); }});
