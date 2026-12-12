@@ -311,6 +311,27 @@ PKCS#5 PBKDF1，摘要为MD5/SHA-1。
 - [hpbkdf1.h](hpbkdf1.h)
 - [hpbkdf1.c](hpbkdf1.c)
 
+## PBKDF2
+
+RFC 8018 PBKDF2，PRF为HMAC-SHA1/SHA224/SHA256/SHA384/SHA512，对迭代次数、盐长度与输出长度设有上限。
+
+- [hpbkdf2.h](hpbkdf2.h)
+- [hpbkdf2.c](hpbkdf2.c)
+
+## scrypt
+
+RFC 7914 scrypt，支持N/r/p参数，要求N为大于1的2的幂，并对内存用量设有上限。
+
+- [hscrypt.h](hscrypt.h)
+- [hscrypt.c](hscrypt.c)
+
+## Argon2
+
+RFC 9106 Argon2d/Argon2i/Argon2id，支持memory/time/parallelism、salt、secret与关联数据，并对内存、迭代次数与并行度设有上限。
+
+- [hargon2.h](hargon2.h)
+- [hargon2.c](hargon2.c)
+
 ## SSHKDF
 
 RFC 4253 SSH密钥派生，支持A/B/C/D/E/F六种派生类型。

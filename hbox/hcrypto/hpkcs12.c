@@ -9,6 +9,7 @@
 #include "hpkcs12.h"
 #include "hasn1/hasn1_ber.h"
 #include "hhmac.h"
+#include "hpbkdf2.h"
 #include "haes.h"
 #include "hdes.h"
 #include "hrc2.h"
@@ -324,49 +325,30 @@ static bool hp_hmac_hash_from_oid(const uint8_t *oid,size_t oid_length,uint8_t *
 
 static bool hp_pbkdf2(uint8_t hash,const uint8_t *password,size_t password_length,const uint8_t *salt,size_t salt_length,uint32_t iterations,uint8_t *output,size_t output_length)
 {
-    size_t hash_length=hp_hash_length(hash);
-    if((iterations==0) || (iterations>HPKCS12_MAX_KDF_ITERATIONS) || (hash_length==0) || ((salt_length+4)>256))
+    if((iterations==0) || (iterations>HPKCS12_MAX_KDF_ITERATIONS) || ((salt_length+4)>256))
     {
         return false;
     }
-    uint8_t salt_block[256];
-    memcpy(salt_block,salt,salt_length);
-    size_t offset=0;
-    uint32_t block=1;
-    while(offset<output_length)
+    hpbkdf2_hash_t pbkdf2_hash=HPBKDF2_HASH_SHA1;
+    switch(hash)
     {
-        salt_block[salt_length]=(uint8_t)(block>>24);
-        salt_block[salt_length+1]=(uint8_t)(block>>16);
-        salt_block[salt_length+2]=(uint8_t)(block>>8);
-        salt_block[salt_length+3]=(uint8_t)block;
-        uint8_t u[64];
-        uint8_t t[64];
-        if(!hp_hmac(hash,password,password_length,salt_block,salt_length+4,u))
-        {
-            return false;
-        }
-        memcpy(t,u,hash_length);
-        for(uint32_t i=1; i<iterations; i++)
-        {
-            if(!hp_hmac(hash,password,password_length,u,hash_length,u))
-            {
-                return false;
-            }
-            for(size_t j=0; j<hash_length; j++)
-            {
-                t[j]^=u[j];
-            }
-        }
-        size_t copy_length=output_length-offset;
-        if(copy_length>hash_length)
-        {
-            copy_length=hash_length;
-        }
-        memcpy(output+offset,t,copy_length);
-        offset+=copy_length;
-        block++;
+    case 1:
+        pbkdf2_hash=HPBKDF2_HASH_SHA256;
+        break;
+    case 2:
+        pbkdf2_hash=HPBKDF2_HASH_SHA384;
+        break;
+    case 3:
+        pbkdf2_hash=HPBKDF2_HASH_SHA512;
+        break;
+    case 4:
+        pbkdf2_hash=HPBKDF2_HASH_SHA224;
+        break;
+    default:
+        pbkdf2_hash=HPBKDF2_HASH_SHA1;
+        break;
     }
-    return true;
+    return hpbkdf2(pbkdf2_hash,password,password_length,salt,salt_length,iterations,output,output_length)==0;
 }
 
 static bool hp_pkcs7_unpad(uint8_t *plain,size_t *plain_length,size_t block_size)
