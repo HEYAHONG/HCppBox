@@ -99,7 +99,6 @@ static bool haes_siv_kat(void)
         uint8_t key[64],plaintext[128],ciphertext[128],tag[16];
         uint8_t output[128],computed_tag[16];
         haes_siv_aad_t aad[3]= {};
-        size_t key_length=(size_t)vectors[i].bits/4;
         size_t plaintext_length=strlen(vectors[i].plaintext)/2;
         size_t ciphertext_length=strlen(vectors[i].ciphertext)/2;
         if(!hcrypto_hex2bin(vectors[i].key,key,sizeof(key))
