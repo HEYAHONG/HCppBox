@@ -2221,12 +2221,15 @@ static uint16_t htls_test_cipher_suite_from_openssl_name(const char *cipher)
         {"ECDHE-ECDSA-AES256-SHA",HTLS_CIPHER_ECDHE_ECDSA_AES256_CBC_SHA},
         {"DHE-RSA-AES128-GCM-SHA256",HTLS_CIPHER_DHE_RSA_AES128_GCM_SHA256},
         {"DHE-RSA-AES256-GCM-SHA384",HTLS_CIPHER_DHE_RSA_AES256_GCM_SHA384},
+        {"DHE-RSA-CHACHA20-POLY1305",HTLS_CIPHER_DHE_RSA_CHACHA20_POLY1305_SHA256},
         {"DHE-RSA-AES128-SHA256",HTLS_CIPHER_DHE_RSA_AES128_SHA256},
         {"DHE-RSA-AES256-SHA256",HTLS_CIPHER_DHE_RSA_AES256_SHA256},
         {"DHE-RSA-AES128-SHA",HTLS_CIPHER_DHE_RSA_AES128_SHA},
         {"DHE-RSA-AES256-SHA",HTLS_CIPHER_DHE_RSA_AES256_SHA},
         {"AES128-CCM",HTLS_CIPHER_RSA_AES128_CCM},
         {"AES256-CCM",HTLS_CIPHER_RSA_AES256_CCM},
+        {"AES128-GCM-SHA256",HTLS_CIPHER_RSA_AES128_GCM_SHA256},
+        {"AES256-GCM-SHA384",HTLS_CIPHER_RSA_AES256_GCM_SHA384},
         {"AES128-SHA256",HTLS_CIPHER_RSA_AES128_SHA256},
         {"AES256-SHA256",HTLS_CIPHER_RSA_AES256_SHA256},
         {"AES128-SHA",HTLS_CIPHER_RSA_AES128_SHA},
@@ -5288,7 +5291,7 @@ static bool htls_test_memory_pair(const htls_test_certificate_t *certificate)
     return ok;
 }
 
-static bool htls_test_memory_legacy_suite(const htls_test_certificate_t *certificate,uint16_t version,uint16_t suite)
+static bool htls_test_memory_legacy_suite(const htls_test_certificate_t *certificate,uint16_t version,uint16_t suite,bool tamper=false)
 {
     uint16_t suites[1]={suite};
     htls_test_memory_session_t session;
@@ -5302,6 +5305,15 @@ static bool htls_test_memory_legacy_suite(const htls_test_certificate_t *certifi
         ok=ok && htls_test_read_all(session.server,buffer,6) && (memcmp(buffer,"legacy",6)==0);
         ok=ok && htls_test_write_all(session.server,(const uint8_t *)"reply",5);
         ok=ok && htls_test_read_all(session.client,buffer,5) && (memcmp(buffer,"reply",5)==0);
+        if(ok && tamper)
+        {
+            session.link.corrupt_client_record=true;
+            ok=htls_test_write_all(session.client,(const uint8_t *)"tamper",6);
+            uint8_t tampered[8];
+            size_t read_length=0;
+            htls_result_t result=htls_read(session.server,tampered,sizeof(tampered),&read_length);
+            ok=ok && (result==HTLS_ERROR) && (htls_get_error(session.server)==HTLS_ERROR_DECRYPT);
+        }
     }
     htls_test_memory_session_free(&session);
     return ok;
@@ -8102,7 +8114,7 @@ static bool htls_test_memory_pha(const htls_test_certificate_t *certificate,int 
     return ok;
 }
 
-static bool htls_test_memory_psk_suite(const htls_test_certificate_t *certificate,uint16_t version,uint16_t suite)
+static bool htls_test_memory_psk_suite(const htls_test_certificate_t *certificate,uint16_t version,uint16_t suite,bool tamper=false)
 {
     static const uint8_t psk[16]={0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,0x18,0x19,0x1a,0x1b,0x1c,0x1d,0x1e,0x1f};
     static const uint8_t identity[]="htls-psk-client";
@@ -8118,6 +8130,15 @@ static bool htls_test_memory_psk_suite(const htls_test_certificate_t *certificat
         ok=ok && htls_test_read_all(session.server,buffer,8) && (memcmp(buffer,"psk-data",8)==0);
         ok=ok && htls_test_write_all(session.server,(const uint8_t *)"psk-ack",7);
         ok=ok && htls_test_read_all(session.client,buffer,7) && (memcmp(buffer,"psk-ack",7)==0);
+        if(ok && tamper)
+        {
+            session.link.corrupt_client_record=true;
+            ok=htls_test_write_all(session.client,(const uint8_t *)"tamper",6);
+            uint8_t tampered[8];
+            size_t read_length=0;
+            htls_result_t result=htls_read(session.server,tampered,sizeof(tampered),&read_length);
+            ok=ok && (result==HTLS_ERROR) && (htls_get_error(session.server)==HTLS_ERROR_DECRYPT);
+        }
     }
     htls_test_memory_session_free(&session);
     return ok;
@@ -26180,7 +26201,18 @@ static bool htls_test_cipher_suite_id_mapping(void)
         {HTLS_CIPHER_ECDHE_ECDSA_CAMELLIA_128_CBC_SHA256,0xC072},
         {HTLS_CIPHER_ECDHE_ECDSA_CAMELLIA_256_CBC_SHA256,0xC073},
         {HTLS_CIPHER_ECDHE_RSA_AES128_CCM,0xFF01},
-        {HTLS_CIPHER_ECDHE_RSA_AES256_CCM,0xFF02}
+        {HTLS_CIPHER_ECDHE_RSA_AES256_CCM,0xFF02},
+        {HTLS_CIPHER_RSA_AES128_GCM_SHA256,0x009C},
+        {HTLS_CIPHER_RSA_AES256_GCM_SHA384,0x009D},
+        {HTLS_CIPHER_RSA_PSK_AES128_CBC_SHA256,0x00B6},
+        {HTLS_CIPHER_RSA_PSK_AES256_CBC_SHA384,0x00B7},
+        {HTLS_CIPHER_ECDHE_PSK_AES128_CBC_SHA256,0xC037},
+        {HTLS_CIPHER_ECDHE_PSK_AES256_CBC_SHA384,0xC038},
+        {HTLS_CIPHER_DHE_RSA_CHACHA20_POLY1305_SHA256,0xCCAA},
+        {HTLS_CIPHER_PSK_CHACHA20_POLY1305_SHA256,0xCCAB},
+        {HTLS_CIPHER_ECDHE_PSK_CHACHA20_POLY1305_SHA256,0xCCAC},
+        {HTLS_CIPHER_DHE_PSK_CHACHA20_POLY1305_SHA256,0xCCAD},
+        {HTLS_CIPHER_RSA_PSK_CHACHA20_POLY1305_SHA256,0xCCAE}
     };
     for(size_t i=0; i<sizeof(mapping)/sizeof(mapping[0]); i++)
     {
@@ -26192,6 +26224,36 @@ static bool htls_test_cipher_suite_id_mapping(void)
         {
             return false;
         }
+        /* 新套件仅按显式配置提供，不得进入TLS1.2默认列表。 */
+        if(htls_internal_test_tls12_default_cipher_suite(mapping[i].suite))
+        {
+            return false;
+        }
+    }
+    /* PSK族套件应进入PSK可用列表（DHE_RSA静态证书套件除外）。 */
+    static const uint16_t psk_suites[]=
+    {
+        HTLS_CIPHER_RSA_PSK_AES128_CBC_SHA256,
+        HTLS_CIPHER_RSA_PSK_AES256_CBC_SHA384,
+        HTLS_CIPHER_ECDHE_PSK_AES128_CBC_SHA256,
+        HTLS_CIPHER_ECDHE_PSK_AES256_CBC_SHA384,
+        HTLS_CIPHER_PSK_CHACHA20_POLY1305_SHA256,
+        HTLS_CIPHER_ECDHE_PSK_CHACHA20_POLY1305_SHA256,
+        HTLS_CIPHER_DHE_PSK_CHACHA20_POLY1305_SHA256,
+        HTLS_CIPHER_RSA_PSK_CHACHA20_POLY1305_SHA256
+    };
+    for(size_t i=0; i<sizeof(psk_suites)/sizeof(psk_suites[0]); i++)
+    {
+        if(!htls_internal_test_tls12_psk_cipher_suite(psk_suites[i]))
+        {
+            return false;
+        }
+    }
+    if(htls_internal_test_tls12_psk_cipher_suite(HTLS_CIPHER_DHE_RSA_CHACHA20_POLY1305_SHA256)
+            || htls_internal_test_tls12_psk_cipher_suite(HTLS_CIPHER_RSA_AES128_GCM_SHA256)
+            || htls_internal_test_tls12_psk_cipher_suite(HTLS_CIPHER_RSA_AES256_GCM_SHA384))
+    {
+        return false;
     }
     /* 项目私有CCM套件必须落在IANA private use区间。 */
     if((HTLS_CIPHER_ECDHE_RSA_AES128_CCM<0xFF00) || (HTLS_CIPHER_ECDHE_RSA_AES128_CCM>0xFFFF)
@@ -26447,14 +26509,14 @@ static bool htls_test_dh_public_validation(void)
            && !htls_dh_peer_public_valid(NULL,1,&prime,1);
 }
 
-static bool htls_test_memory_psk_wrong_identity(const htls_test_certificate_t *certificate)
+static bool htls_test_memory_psk_wrong_identity(const htls_test_certificate_t *certificate,uint16_t suite=HTLS_CIPHER_PSK_AES128_GCM_SHA256,uint16_t version=HTLS_VERSION_TLS12)
 {
     static const uint8_t psk[16]={0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,0x18,0x19,0x1a,0x1b,0x1c,0x1d,0x1e,0x1f};
     static const uint8_t client_identity[]="client-a";
     static const uint8_t server_identity[]="server-b";
-    uint16_t suites[1]={HTLS_CIPHER_PSK_AES128_GCM_SHA256};
+    uint16_t suites[1]={suite};
     htls_test_memory_session_t session;
-    bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,suites,1,0,0,HTLS_REVOCATION_NONE,NULL,NULL,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,NULL,0,false,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,NULL,NULL,NULL,NULL,psk,sizeof(psk),client_identity,sizeof(client_identity)-1,server_identity,sizeof(server_identity)-1);
+    bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,suites,1,0,0,HTLS_REVOCATION_NONE,NULL,NULL,version,version,NULL,0,false,version,version,NULL,NULL,NULL,NULL,psk,sizeof(psk),client_identity,sizeof(client_identity)-1,server_identity,sizeof(server_identity)-1);
     bool failed=false;
     if(ok)
     {
@@ -26634,18 +26696,18 @@ static bool htls_test_memory_suite_list_boundary(const htls_test_certificate_t *
     return ok;
 }
 
-static bool htls_test_memory_psk_wrong_key(const htls_test_certificate_t *certificate)
+static bool htls_test_memory_psk_wrong_key(const htls_test_certificate_t *certificate,uint16_t suite=HTLS_CIPHER_PSK_AES128_GCM_SHA256,uint16_t version=HTLS_VERSION_TLS12)
 {
     static const uint8_t key_a[16]={0xc0,0xc1,0xc2,0xc3,0xc4,0xc5,0xc6,0xc7,0xc8,0xc9,0xca,0xcb,0xcc,0xcd,0xce,0xcf};
     static const uint8_t key_b[16]={0xd0,0xd1,0xd2,0xd3,0xd4,0xd5,0xd6,0xd7,0xd8,0xd9,0xda,0xdb,0xdc,0xdd,0xde,0xdf};
     static const uint8_t identity[]="identity-shared";
     static const htls_psk_entry_t client_entries[1]={{{identity},sizeof(identity)-1,key_a,sizeof(key_a)}};
     static const htls_psk_entry_t server_entries[1]={{{identity},sizeof(identity)-1,key_b,sizeof(key_b)}};
-    uint16_t suites[1]={HTLS_CIPHER_PSK_AES128_GCM_SHA256};
+    uint16_t suites[1]={suite};
     htls_test_memory_session_t session;
     bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,suites,1,0,0,
-                                          HTLS_REVOCATION_NONE,NULL,NULL,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,NULL,0,false,
-                                          HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,NULL,NULL,NULL,NULL,NULL,0,NULL,0,NULL,0,
+                                          HTLS_REVOCATION_NONE,NULL,NULL,version,version,NULL,0,false,
+                                          version,version,NULL,NULL,NULL,NULL,NULL,0,NULL,0,NULL,0,
                                           client_entries,1,server_entries,1);
     bool failed=false;
     if(ok)
@@ -28403,6 +28465,8 @@ int main(int argc,const char *argv[])
         "ECDHE-RSA-AES256-SHA384:@SECLEVEL=0",
         "AES128-CCM:@SECLEVEL=0",
         "AES256-CCM:@SECLEVEL=0",
+        "AES128-GCM-SHA256:@SECLEVEL=0",
+        "AES256-GCM-SHA384:@SECLEVEL=0",
         "AES128-SHA256:@SECLEVEL=0",
         "AES128-SHA:@SECLEVEL=0",
         "AES256-SHA256:@SECLEVEL=0"
@@ -28461,6 +28525,7 @@ int main(int argc,const char *argv[])
     static const char *dhe_rsa_ciphers[]=
     {
         "DHE-RSA-AES128-GCM-SHA256:@SECLEVEL=0",
+        "DHE-RSA-CHACHA20-POLY1305:@SECLEVEL=0",
         "DHE-RSA-AES128-SHA256:@SECLEVEL=0",
         "DHE-RSA-AES128-SHA:@SECLEVEL=0"
     };
@@ -29070,6 +29135,33 @@ int main(int argc,const char *argv[])
     tests.push_back({"TLS1.2 memory pair RSA-PSK-AES128-GCM",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_RSA_PSK_AES128_GCM_SHA256); }});
     tests.push_back({"TLS1.2 memory pair RSA-PSK-AES128-CBC-SHA",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_RSA_PSK_AES128_CBC_SHA); }});
     tests.push_back({"TLS1.0 memory pair RSA-PSK-AES128-CBC-SHA",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS10,HTLS_CIPHER_RSA_PSK_AES128_CBC_SHA); }});
+    tests.push_back({"TLS1.2 memory pair RSA-AES128-GCM",[&certificate](){ return htls_test_memory_legacy_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_RSA_AES128_GCM_SHA256,true); }});
+    tests.push_back({"TLS1.2 memory pair RSA-AES256-GCM",[&certificate](){ return htls_test_memory_legacy_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_RSA_AES256_GCM_SHA384,true); }});
+    tests.push_back({"TLS1.2 memory pair RSA-PSK-AES128-CBC-SHA256",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_RSA_PSK_AES128_CBC_SHA256,true); }});
+    tests.push_back({"TLS1.2 memory pair RSA-PSK-AES256-CBC-SHA384",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_RSA_PSK_AES256_CBC_SHA384,true); }});
+    tests.push_back({"TLS1.2 memory pair ECDHE-PSK-AES128-CBC-SHA256",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_ECDHE_PSK_AES128_CBC_SHA256,true); }});
+    tests.push_back({"TLS1.2 memory pair ECDHE-PSK-AES256-CBC-SHA384",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_ECDHE_PSK_AES256_CBC_SHA384,true); }});
+    tests.push_back({"TLS1.2 memory pair DHE-RSA-CHACHA20-POLY1305",[&certificate](){ return htls_test_memory_legacy_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_DHE_RSA_CHACHA20_POLY1305_SHA256,true); }});
+    tests.push_back({"TLS1.2 memory pair PSK-CHACHA20-POLY1305",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_PSK_CHACHA20_POLY1305_SHA256,true); }});
+    tests.push_back({"TLS1.2 memory pair ECDHE-PSK-CHACHA20-POLY1305",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_ECDHE_PSK_CHACHA20_POLY1305_SHA256,true); }});
+    tests.push_back({"TLS1.2 memory pair DHE-PSK-CHACHA20-POLY1305",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_DHE_PSK_CHACHA20_POLY1305_SHA256,true); }});
+    tests.push_back({"TLS1.2 memory pair RSA-PSK-CHACHA20-POLY1305",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_RSA_PSK_CHACHA20_POLY1305_SHA256,true); }});
+    tests.push_back({"TLS1.2 RSA-PSK-AES128-CBC-SHA256 wrong identity",[&certificate](){ return htls_test_memory_psk_wrong_identity(&certificate,HTLS_CIPHER_RSA_PSK_AES128_CBC_SHA256); }});
+    tests.push_back({"TLS1.2 RSA-PSK-AES128-CBC-SHA256 wrong key",[&certificate](){ return htls_test_memory_psk_wrong_key(&certificate,HTLS_CIPHER_RSA_PSK_AES128_CBC_SHA256); }});
+    tests.push_back({"TLS1.2 RSA-PSK-AES256-CBC-SHA384 wrong identity",[&certificate](){ return htls_test_memory_psk_wrong_identity(&certificate,HTLS_CIPHER_RSA_PSK_AES256_CBC_SHA384); }});
+    tests.push_back({"TLS1.2 RSA-PSK-AES256-CBC-SHA384 wrong key",[&certificate](){ return htls_test_memory_psk_wrong_key(&certificate,HTLS_CIPHER_RSA_PSK_AES256_CBC_SHA384); }});
+    tests.push_back({"TLS1.2 ECDHE-PSK-AES128-CBC-SHA256 wrong identity",[&certificate](){ return htls_test_memory_psk_wrong_identity(&certificate,HTLS_CIPHER_ECDHE_PSK_AES128_CBC_SHA256); }});
+    tests.push_back({"TLS1.2 ECDHE-PSK-AES128-CBC-SHA256 wrong key",[&certificate](){ return htls_test_memory_psk_wrong_key(&certificate,HTLS_CIPHER_ECDHE_PSK_AES128_CBC_SHA256); }});
+    tests.push_back({"TLS1.2 ECDHE-PSK-AES256-CBC-SHA384 wrong identity",[&certificate](){ return htls_test_memory_psk_wrong_identity(&certificate,HTLS_CIPHER_ECDHE_PSK_AES256_CBC_SHA384); }});
+    tests.push_back({"TLS1.2 ECDHE-PSK-AES256-CBC-SHA384 wrong key",[&certificate](){ return htls_test_memory_psk_wrong_key(&certificate,HTLS_CIPHER_ECDHE_PSK_AES256_CBC_SHA384); }});
+    tests.push_back({"TLS1.2 PSK-CHACHA20-POLY1305 wrong identity",[&certificate](){ return htls_test_memory_psk_wrong_identity(&certificate,HTLS_CIPHER_PSK_CHACHA20_POLY1305_SHA256); }});
+    tests.push_back({"TLS1.2 PSK-CHACHA20-POLY1305 wrong key",[&certificate](){ return htls_test_memory_psk_wrong_key(&certificate,HTLS_CIPHER_PSK_CHACHA20_POLY1305_SHA256); }});
+    tests.push_back({"TLS1.2 ECDHE-PSK-CHACHA20-POLY1305 wrong identity",[&certificate](){ return htls_test_memory_psk_wrong_identity(&certificate,HTLS_CIPHER_ECDHE_PSK_CHACHA20_POLY1305_SHA256); }});
+    tests.push_back({"TLS1.2 ECDHE-PSK-CHACHA20-POLY1305 wrong key",[&certificate](){ return htls_test_memory_psk_wrong_key(&certificate,HTLS_CIPHER_ECDHE_PSK_CHACHA20_POLY1305_SHA256); }});
+    tests.push_back({"TLS1.2 DHE-PSK-CHACHA20-POLY1305 wrong identity",[&certificate](){ return htls_test_memory_psk_wrong_identity(&certificate,HTLS_CIPHER_DHE_PSK_CHACHA20_POLY1305_SHA256); }});
+    tests.push_back({"TLS1.2 DHE-PSK-CHACHA20-POLY1305 wrong key",[&certificate](){ return htls_test_memory_psk_wrong_key(&certificate,HTLS_CIPHER_DHE_PSK_CHACHA20_POLY1305_SHA256); }});
+    tests.push_back({"TLS1.2 RSA-PSK-CHACHA20-POLY1305 wrong identity",[&certificate](){ return htls_test_memory_psk_wrong_identity(&certificate,HTLS_CIPHER_RSA_PSK_CHACHA20_POLY1305_SHA256); }});
+    tests.push_back({"TLS1.2 RSA-PSK-CHACHA20-POLY1305 wrong key",[&certificate](){ return htls_test_memory_psk_wrong_key(&certificate,HTLS_CIPHER_RSA_PSK_CHACHA20_POLY1305_SHA256); }});
 
     tests.push_back({"TLS1.2 DHE-PSK client vs OpenSSL",[](){ return htls_test_client_against_openssl_psk(HTLS_VERSION_TLS12,"DHE-PSK-AES128-GCM-SHA256:@SECLEVEL=1",HTLS_CIPHER_DHE_PSK_AES128_GCM_SHA256); }});
     tests.push_back({"TLS1.2 DHE-PSK server vs OpenSSL",[](){ return htls_test_server_against_openssl_psk(HTLS_VERSION_TLS12,"DHE-PSK-AES128-GCM-SHA256:@SECLEVEL=0",HTLS_CIPHER_DHE_PSK_AES128_GCM_SHA256); }});
@@ -29100,7 +29192,20 @@ int main(int argc,const char *argv[])
 #ifndef OPENSSL_NO_PSK
     tests.push_back({"TLS1.2 RSA-PSK client vs OpenSSL",[&certificate](){ return htls_test_client_against_openssl_rsa_psk(&certificate,HTLS_VERSION_TLS12,"RSA-PSK-AES128-GCM-SHA256:@SECLEVEL=0",HTLS_CIPHER_RSA_PSK_AES128_GCM_SHA256); }});
     tests.push_back({"TLS1.2 RSA-PSK server vs OpenSSL",[&certificate](){ return htls_test_server_against_openssl_rsa_psk(&certificate,HTLS_VERSION_TLS12,"RSA-PSK-AES128-GCM-SHA256:@SECLEVEL=0",HTLS_CIPHER_RSA_PSK_AES128_GCM_SHA256); }});
+    tests.push_back({"TLS1.2 RSA-PSK-AES128-CBC-SHA256 client vs OpenSSL",[&certificate](){ return htls_test_client_against_openssl_rsa_psk(&certificate,HTLS_VERSION_TLS12,"RSA-PSK-AES128-CBC-SHA256:@SECLEVEL=0",HTLS_CIPHER_RSA_PSK_AES128_CBC_SHA256); }});
+    tests.push_back({"TLS1.2 RSA-PSK-AES128-CBC-SHA256 server vs OpenSSL",[&certificate](){ return htls_test_server_against_openssl_rsa_psk(&certificate,HTLS_VERSION_TLS12,"RSA-PSK-AES128-CBC-SHA256:@SECLEVEL=0",HTLS_CIPHER_RSA_PSK_AES128_CBC_SHA256); }});
+    tests.push_back({"TLS1.2 RSA-PSK-CHACHA20-POLY1305 client vs OpenSSL",[&certificate](){ return htls_test_client_against_openssl_rsa_psk(&certificate,HTLS_VERSION_TLS12,"RSA-PSK-CHACHA20-POLY1305:@SECLEVEL=0",HTLS_CIPHER_RSA_PSK_CHACHA20_POLY1305_SHA256); }});
+    tests.push_back({"TLS1.2 RSA-PSK-CHACHA20-POLY1305 server vs OpenSSL",[&certificate](){ return htls_test_server_against_openssl_rsa_psk(&certificate,HTLS_VERSION_TLS12,"RSA-PSK-CHACHA20-POLY1305:@SECLEVEL=0",HTLS_CIPHER_RSA_PSK_CHACHA20_POLY1305_SHA256); }});
 #endif
+
+    tests.push_back({"TLS1.2 ECDHE-PSK-AES128-CBC-SHA256 client vs OpenSSL",[](){ return htls_test_client_against_openssl_psk(HTLS_VERSION_TLS12,"ECDHE-PSK-AES128-CBC-SHA256:@SECLEVEL=0",HTLS_CIPHER_ECDHE_PSK_AES128_CBC_SHA256); }});
+    tests.push_back({"TLS1.2 ECDHE-PSK-AES128-CBC-SHA256 server vs OpenSSL",[](){ return htls_test_server_against_openssl_psk(HTLS_VERSION_TLS12,"ECDHE-PSK-AES128-CBC-SHA256:@SECLEVEL=0",HTLS_CIPHER_ECDHE_PSK_AES128_CBC_SHA256); }});
+    tests.push_back({"TLS1.2 PSK-CHACHA20-POLY1305 client vs OpenSSL",[](){ return htls_test_client_against_openssl_psk(HTLS_VERSION_TLS12,"PSK-CHACHA20-POLY1305:@SECLEVEL=0",HTLS_CIPHER_PSK_CHACHA20_POLY1305_SHA256); }});
+    tests.push_back({"TLS1.2 PSK-CHACHA20-POLY1305 server vs OpenSSL",[](){ return htls_test_server_against_openssl_psk(HTLS_VERSION_TLS12,"PSK-CHACHA20-POLY1305:@SECLEVEL=0",HTLS_CIPHER_PSK_CHACHA20_POLY1305_SHA256); }});
+    tests.push_back({"TLS1.2 ECDHE-PSK-CHACHA20-POLY1305 client vs OpenSSL",[](){ return htls_test_client_against_openssl_psk(HTLS_VERSION_TLS12,"ECDHE-PSK-CHACHA20-POLY1305:@SECLEVEL=0",HTLS_CIPHER_ECDHE_PSK_CHACHA20_POLY1305_SHA256); }});
+    tests.push_back({"TLS1.2 ECDHE-PSK-CHACHA20-POLY1305 server vs OpenSSL",[](){ return htls_test_server_against_openssl_psk(HTLS_VERSION_TLS12,"ECDHE-PSK-CHACHA20-POLY1305:@SECLEVEL=0",HTLS_CIPHER_ECDHE_PSK_CHACHA20_POLY1305_SHA256); }});
+    tests.push_back({"TLS1.2 DHE-PSK-CHACHA20-POLY1305 client vs OpenSSL",[](){ return htls_test_client_against_openssl_psk(HTLS_VERSION_TLS12,"DHE-PSK-CHACHA20-POLY1305:@SECLEVEL=0",HTLS_CIPHER_DHE_PSK_CHACHA20_POLY1305_SHA256); }});
+    tests.push_back({"TLS1.2 DHE-PSK-CHACHA20-POLY1305 server vs OpenSSL",[](){ return htls_test_server_against_openssl_psk(HTLS_VERSION_TLS12,"DHE-PSK-CHACHA20-POLY1305:@SECLEVEL=0",HTLS_CIPHER_DHE_PSK_CHACHA20_POLY1305_SHA256); }});
 
     tests.push_back({"TLS1.0 PSK client vs OpenSSL",[](){ return htls_test_client_against_openssl_psk(HTLS_VERSION_TLS10,"PSK-AES128-CBC-SHA:@SECLEVEL=0",HTLS_CIPHER_PSK_AES128_CBC_SHA); }});
     tests.push_back({"TLS1.0 PSK server vs OpenSSL",[](){ return htls_test_server_against_openssl_psk(HTLS_VERSION_TLS10,"PSK-AES128-CBC-SHA:@SECLEVEL=0",HTLS_CIPHER_PSK_AES128_CBC_SHA); }});
