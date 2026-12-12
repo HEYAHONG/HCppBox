@@ -16,11 +16,207 @@
 #include <vector>
 #include "hbox.h"
 
+static bool hsm4_test_modes_hex(const char *hex,uint8_t *value,size_t value_length)
+{
+    if(strlen(hex)!=value_length*2)
+    {
+        return false;
+    }
+    for(size_t i=0; i<value_length; i++)
+    {
+        unsigned int byte=0;
+        if(sscanf(&hex[i*2],"%02x",&byte)!=1)
+        {
+            return false;
+        }
+        value[i]=(uint8_t)byte;
+    }
+    return true;
+}
+
+static bool hsm4_test_modes(void)
+{
+    enum
+    {
+        HSM4_MODE_CTR,
+        HSM4_MODE_CFB128,
+        HSM4_MODE_OFB
+    };
+    static const struct
+    {
+        int mode;
+        const char *iv;
+        const char *plaintext;
+        const char *ciphertext;
+        const char *next_iv;
+    } vectors[]=
+    {
+        {
+            HSM4_MODE_CTR,
+            "0123456789ABCDEFFEDCBA9876543210",
+            "AAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBCCCCCCCCCCCCCCCCDDDDDDDDDDDDDDDDEEEEEEEEEEEEEEEEFFFFFFFFFFFFFFFFEEEEEEEEEEEEEEEEAAAAAAAAAAAAAAAA",
+            "C2B4759E78AC3CF43D0852F4E8D5F9FD7256E8A5FCB65A350EE00630912E44492A0B17E1B85B060D0FBA612D8A95831638B361FD5FFACD942F081485A83CA35D",
+            "0123456789abcdeffedcba9876543214"
+        },
+        {
+            HSM4_MODE_CTR,
+            "0123456789ABCDEFFEDCBA9876543210",
+            "AAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBCCCCCCCCCCCCCC",
+            "C2B4759E78AC3CF43D0852F4E8D5F9FD7256E8A5FCB65A",
+            "0123456789abcdeffedcba9876543212"
+        },
+        {
+            HSM4_MODE_CFB128,
+            "0123456789ABCDEFFEDCBA9876543210",
+            "0123456789ABCDEFFEDCBA98765432100123456789ABCDEFFEDCBA9876543210",
+            "693D9A535BAD5BB1786F53D7253A70569ED258A85A0467CC92AAB393DD978995",
+            NULL
+        },
+        {
+            HSM4_MODE_CFB128,
+            "0123456789ABCDEFFEDCBA9876543210",
+            "0123456789ABCDEFFEDCBA98765432100123456789ABCD",
+            "693D9A535BAD5BB1786F53D7253A70569ED258A85A0467",
+            NULL
+        },
+        {
+            HSM4_MODE_OFB,
+            "0123456789ABCDEFFEDCBA9876543210",
+            "0123456789ABCDEFFEDCBA98765432100123456789ABCDEFFEDCBA9876543210",
+            "693D9A535BAD5BB1786F53D7253A7056F2075D28B5235F58D50027E4177D2BCE",
+            NULL
+        },
+        {
+            HSM4_MODE_OFB,
+            "0123456789ABCDEFFEDCBA9876543210",
+            "0123456789ABCDEFFEDCBA98765432100123456789ABCD",
+            "693D9A535BAD5BB1786F53D7253A7056F2075D28B5235F",
+            NULL
+        }
+    };
+    static const char *mode_names[]= {"CTR","CFB128","OFB"};
+    static const uint8_t key[HSM4_BLOCK_SIZE]=
+    {
+        0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF,
+        0xFE,0xDC,0xBA,0x98,0x76,0x54,0x32,0x10
+    };
+    bool ok=true;
+
+    hsm4_key_t key_ctx;
+    ok=hsm4_set_encrypt_key(key,&key_ctx)==0;
+
+    for(size_t i=0; ok && i<(sizeof(vectors)/sizeof(vectors[0])); i++)
+    {
+        const size_t length=strlen(vectors[i].plaintext)/2;
+        uint8_t iv[HSM4_BLOCK_SIZE];
+        uint8_t plaintext[64];
+        uint8_t ciphertext[64];
+        uint8_t output[64];
+        uint8_t decrypted[64];
+        uint8_t work_iv[HSM4_BLOCK_SIZE];
+        uint8_t next_iv[HSM4_BLOCK_SIZE];
+
+        bool vector_ok=hsm4_test_modes_hex(vectors[i].iv,iv,sizeof(iv));
+        vector_ok=vector_ok && hsm4_test_modes_hex(vectors[i].plaintext,plaintext,length);
+        vector_ok=vector_ok && hsm4_test_modes_hex(vectors[i].ciphertext,ciphertext,length);
+
+        if(vector_ok && vectors[i].mode==HSM4_MODE_CTR)
+        {
+            memcpy(work_iv,iv,sizeof(work_iv));
+            memset(output,0,sizeof(output));
+            vector_ok=(hsm4_ctr_crypt_ex(plaintext,output,length,&key_ctx,work_iv)==0);
+            vector_ok=vector_ok && (memcmp(output,ciphertext,length)==0);
+
+            memcpy(work_iv,iv,sizeof(work_iv));
+            memset(decrypted,0,sizeof(decrypted));
+            vector_ok=vector_ok && (hsm4_ctr_crypt_ex(ciphertext,decrypted,length,&key_ctx,work_iv)==0);
+            vector_ok=vector_ok && (memcmp(decrypted,plaintext,length)==0);
+
+            vector_ok=vector_ok && hsm4_test_modes_hex(vectors[i].next_iv,next_iv,sizeof(next_iv));
+            vector_ok=vector_ok && (memcmp(work_iv,next_iv,sizeof(next_iv))==0);
+        }
+        else if(vector_ok)
+        {
+            size_t num=0;
+            memcpy(work_iv,iv,sizeof(work_iv));
+            memset(output,0,sizeof(output));
+            if(vectors[i].mode==HSM4_MODE_CFB128)
+            {
+                vector_ok=(hsm4_cfb128_encrypt_ex(plaintext,output,length,&key_ctx,work_iv,&num,true)==0);
+            }
+            else
+            {
+                vector_ok=(hsm4_ofb_encrypt_ex(plaintext,output,length,&key_ctx,work_iv,&num)==0);
+            }
+            vector_ok=vector_ok && (memcmp(output,ciphertext,length)==0);
+            vector_ok=vector_ok && (num==(length%HSM4_BLOCK_SIZE));
+
+            num=0;
+            memcpy(work_iv,iv,sizeof(work_iv));
+            memset(decrypted,0,sizeof(decrypted));
+            if(vectors[i].mode==HSM4_MODE_CFB128)
+            {
+                vector_ok=vector_ok && (hsm4_cfb128_encrypt_ex(ciphertext,decrypted,length,&key_ctx,work_iv,&num,false)==0);
+            }
+            else
+            {
+                vector_ok=vector_ok && (hsm4_ofb_encrypt_ex(ciphertext,decrypted,length,&key_ctx,work_iv,&num)==0);
+            }
+            vector_ok=vector_ok && (memcmp(decrypted,plaintext,length)==0);
+
+            const size_t split=(length>5)?5:length/2;
+            if(length>split)
+            {
+                num=0;
+                memcpy(work_iv,iv,sizeof(work_iv));
+                memset(output,0,sizeof(output));
+                if(vectors[i].mode==HSM4_MODE_CFB128)
+                {
+                    vector_ok=vector_ok && (hsm4_cfb128_encrypt_ex(plaintext,output,split,&key_ctx,work_iv,&num,true)==0);
+                    vector_ok=vector_ok && (hsm4_cfb128_encrypt_ex(plaintext+split,output+split,length-split,&key_ctx,work_iv,&num,true)==0);
+                }
+                else
+                {
+                    vector_ok=vector_ok && (hsm4_ofb_encrypt_ex(plaintext,output,split,&key_ctx,work_iv,&num)==0);
+                    vector_ok=vector_ok && (hsm4_ofb_encrypt_ex(plaintext+split,output+split,length-split,&key_ctx,work_iv,&num)==0);
+                }
+                vector_ok=vector_ok && (memcmp(output,ciphertext,length)==0);
+                vector_ok=vector_ok && (num==(length%HSM4_BLOCK_SIZE));
+            }
+        }
+
+        printf("hcrypto sm4 %s: %s\r\n",mode_names[vectors[i].mode],vector_ok?"ok":"failed");
+        ok=ok && vector_ok;
+    }
+
+    {
+        uint8_t iv[HSM4_BLOCK_SIZE]= {0};
+        uint8_t data[HSM4_BLOCK_SIZE]= {0};
+        uint8_t output[HSM4_BLOCK_SIZE]= {0};
+        size_t num=0;
+        bool argument_ok=(hsm4_ctr_crypt_ex(NULL,output,16,&key_ctx,iv)==-1);
+        argument_ok=argument_ok && (hsm4_ctr_crypt_ex(data,NULL,16,&key_ctx,iv)==-1);
+        argument_ok=argument_ok && (hsm4_ctr_crypt_ex(data,output,16,NULL,iv)==-1);
+        argument_ok=argument_ok && (hsm4_ctr_crypt_ex(data,output,16,&key_ctx,NULL)==-1);
+        argument_ok=argument_ok && (hsm4_cfb128_encrypt_ex(data,output,16,&key_ctx,iv,NULL,true)==-1);
+        num=HSM4_BLOCK_SIZE;
+        argument_ok=argument_ok && (hsm4_cfb128_encrypt_ex(data,output,16,&key_ctx,iv,&num,true)==-1);
+        num=0;
+        argument_ok=argument_ok && (hsm4_ofb_encrypt_ex(data,output,16,&key_ctx,iv,NULL)==-1);
+        num=HSM4_BLOCK_SIZE;
+        argument_ok=argument_ok && (hsm4_ofb_encrypt_ex(data,output,16,&key_ctx,iv,&num)==-1);
+        printf("hcrypto sm4 modes: invalid argument %s\r\n",argument_ok?"ok":"failed");
+        ok=ok && argument_ok;
+    }
+
+    return ok;
+}
+
 int hsm4_test(int argc,const char *argv[])
 {
     (void)argc;
     (void)argv;
-    bool ok=true;
+    bool ok=hsm4_test_modes();
     {
         uint8_t key[16];
         {

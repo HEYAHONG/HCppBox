@@ -28,11 +28,185 @@ static bool hrc2_test_hex(const char *hex,uint8_t *value,size_t value_length)
     return true;
 }
 
+static bool hrc2_test_modes(void)
+{
+    enum
+    {
+        HRC2_MODE_CTR,
+        HRC2_MODE_CFB128,
+        HRC2_MODE_OFB
+    };
+    static const struct
+    {
+        int mode;
+        const char *iv;
+        const char *plaintext;
+        const char *ciphertext;
+        const char *next_iv;
+    } vectors[]=
+    {
+        {
+            HRC2_MODE_CTR,
+            "0000000000000000",
+            "000102030405060708090A0B0C0D0E0F",
+            "81B5CC4D43119E98CC9288432C55360F",
+            "0000000000000002"
+        },
+        {
+            HRC2_MODE_CTR,
+            "00000000000000FF",
+            "000102030405060708090A0B0C0D0E0F",
+            "1E8518343855BFEC8E4BF5774537E170",
+            "0000000000000101"
+        },
+        {
+            HRC2_MODE_CFB128,
+            "0000000000000000",
+            "000102030405060708090A0B0C0D0E0F",
+            "81B5CC4D43119E987A2B526EA152F3FE",
+            NULL
+        },
+        {
+            HRC2_MODE_CFB128,
+            "0000000000000000",
+            "000102030405060708090A0B0C",
+            "81B5CC4D43119E987A2B526EA1",
+            NULL
+        },
+        {
+            HRC2_MODE_OFB,
+            "0000000000000000",
+            "000102030405060708090A0B0C0D0E0F",
+            "81B5CC4D43119E9849BDB7EF7FB35EB7",
+            NULL
+        },
+        {
+            HRC2_MODE_OFB,
+            "0000000000000000",
+            "000102030405060708090A0B0C",
+            "81B5CC4D43119E9849BDB7EF7F",
+            NULL
+        }
+    };
+    static const char *mode_names[]= {"CTR","CFB128","OFB"};
+    static const uint8_t key[8]= {0};
+    bool ok=true;
+
+    hrc2_context_t key_ctx;
+    ok=hrc2_set_key(&key_ctx,key,sizeof(key),128);
+
+    for(size_t i=0; ok && i<(sizeof(vectors)/sizeof(vectors[0])); i++)
+    {
+        const size_t length=strlen(vectors[i].plaintext)/2;
+        uint8_t iv[8];
+        uint8_t plaintext[32];
+        uint8_t ciphertext[32];
+        uint8_t output[32];
+        uint8_t decrypted[32];
+        uint8_t work_iv[8];
+        uint8_t next_iv[8];
+
+        bool vector_ok=hrc2_test_hex(vectors[i].iv,iv,sizeof(iv));
+        vector_ok=vector_ok && hrc2_test_hex(vectors[i].plaintext,plaintext,length);
+        vector_ok=vector_ok && hrc2_test_hex(vectors[i].ciphertext,ciphertext,length);
+
+        if(vector_ok && vectors[i].mode==HRC2_MODE_CTR)
+        {
+            memcpy(work_iv,iv,sizeof(work_iv));
+            memset(output,0,sizeof(output));
+            vector_ok=(hrc2_ctr_crypt_ex(plaintext,output,length,&key_ctx,work_iv)==0);
+            vector_ok=vector_ok && (memcmp(output,ciphertext,length)==0);
+
+            memcpy(work_iv,iv,sizeof(work_iv));
+            memset(decrypted,0,sizeof(decrypted));
+            vector_ok=vector_ok && (hrc2_ctr_crypt_ex(ciphertext,decrypted,length,&key_ctx,work_iv)==0);
+            vector_ok=vector_ok && (memcmp(decrypted,plaintext,length)==0);
+
+            vector_ok=vector_ok && hrc2_test_hex(vectors[i].next_iv,next_iv,sizeof(next_iv));
+            vector_ok=vector_ok && (memcmp(work_iv,next_iv,sizeof(next_iv))==0);
+        }
+        else if(vector_ok)
+        {
+            size_t num=0;
+            memcpy(work_iv,iv,sizeof(work_iv));
+            memset(output,0,sizeof(output));
+            if(vectors[i].mode==HRC2_MODE_CFB128)
+            {
+                vector_ok=(hrc2_cfb128_encrypt_ex(plaintext,output,length,&key_ctx,work_iv,&num,true)==0);
+            }
+            else
+            {
+                vector_ok=(hrc2_ofb_encrypt_ex(plaintext,output,length,&key_ctx,work_iv,&num)==0);
+            }
+            vector_ok=vector_ok && (memcmp(output,ciphertext,length)==0);
+            vector_ok=vector_ok && (num==(length%8));
+
+            num=0;
+            memcpy(work_iv,iv,sizeof(work_iv));
+            memset(decrypted,0,sizeof(decrypted));
+            if(vectors[i].mode==HRC2_MODE_CFB128)
+            {
+                vector_ok=vector_ok && (hrc2_cfb128_encrypt_ex(ciphertext,decrypted,length,&key_ctx,work_iv,&num,false)==0);
+            }
+            else
+            {
+                vector_ok=vector_ok && (hrc2_ofb_encrypt_ex(ciphertext,decrypted,length,&key_ctx,work_iv,&num)==0);
+            }
+            vector_ok=vector_ok && (memcmp(decrypted,plaintext,length)==0);
+
+            const size_t split=(length>5)?5:length/2;
+            if(length>split)
+            {
+                num=0;
+                memcpy(work_iv,iv,sizeof(work_iv));
+                memset(output,0,sizeof(output));
+                if(vectors[i].mode==HRC2_MODE_CFB128)
+                {
+                    vector_ok=vector_ok && (hrc2_cfb128_encrypt_ex(plaintext,output,split,&key_ctx,work_iv,&num,true)==0);
+                    vector_ok=vector_ok && (hrc2_cfb128_encrypt_ex(plaintext+split,output+split,length-split,&key_ctx,work_iv,&num,true)==0);
+                }
+                else
+                {
+                    vector_ok=vector_ok && (hrc2_ofb_encrypt_ex(plaintext,output,split,&key_ctx,work_iv,&num)==0);
+                    vector_ok=vector_ok && (hrc2_ofb_encrypt_ex(plaintext+split,output+split,length-split,&key_ctx,work_iv,&num)==0);
+                }
+                vector_ok=vector_ok && (memcmp(output,ciphertext,length)==0);
+                vector_ok=vector_ok && (num==(length%8));
+            }
+        }
+
+        printf("hcrypto rc2 %s: %s\r\n",mode_names[vectors[i].mode],vector_ok?"ok":"failed");
+        ok=ok && vector_ok;
+    }
+
+    {
+        uint8_t iv[8]= {0};
+        uint8_t data[8]= {0};
+        uint8_t output[8]= {0};
+        size_t num=0;
+        bool argument_ok=(hrc2_ctr_crypt_ex(NULL,output,8,&key_ctx,iv)==-1);
+        argument_ok=argument_ok && (hrc2_ctr_crypt_ex(data,NULL,8,&key_ctx,iv)==-1);
+        argument_ok=argument_ok && (hrc2_ctr_crypt_ex(data,output,8,NULL,iv)==-1);
+        argument_ok=argument_ok && (hrc2_ctr_crypt_ex(data,output,8,&key_ctx,NULL)==-1);
+        argument_ok=argument_ok && (hrc2_cfb128_encrypt_ex(data,output,8,&key_ctx,iv,NULL,true)==-1);
+        num=8;
+        argument_ok=argument_ok && (hrc2_cfb128_encrypt_ex(data,output,8,&key_ctx,iv,&num,true)==-1);
+        num=0;
+        argument_ok=argument_ok && (hrc2_ofb_encrypt_ex(data,output,8,&key_ctx,iv,NULL)==-1);
+        num=8;
+        argument_ok=argument_ok && (hrc2_ofb_encrypt_ex(data,output,8,&key_ctx,iv,&num)==-1);
+        printf("hcrypto rc2 modes: invalid argument %s\r\n",argument_ok?"ok":"failed");
+        ok=ok && argument_ok;
+    }
+
+    return ok;
+}
+
 int hrc2_test(int argc,const char *argv[])
 {
     (void)argc;
     (void)argv;
-    bool ok=true;
+    bool ok=hrc2_test_modes();
 
     {
         static const struct hrc2_test_vector
