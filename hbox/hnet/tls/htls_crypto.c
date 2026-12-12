@@ -530,6 +530,24 @@ bool htls_internal_test_tls13_default_cipher_suite(uint16_t suite,bool dtls13)
     }
     return false;
 }
+
+bool htls_internal_test_cipher_suite_info(uint16_t suite,uint8_t *prf_hash,uint8_t *mac_hash)
+{
+    const htls_cipher_suite_info_t *info=htls_cipher_suite_info_get(suite);
+    if(info==NULL)
+    {
+        return false;
+    }
+    if(prf_hash!=NULL)
+    {
+        *prf_hash=info->prf_hash;
+    }
+    if(mac_hash!=NULL)
+    {
+        *mac_hash=info->mac_hash;
+    }
+    return true;
+}
 #endif
 
 static bool htls_tls13_cipher_suite_setup(htls_context_t *context,uint16_t suite)

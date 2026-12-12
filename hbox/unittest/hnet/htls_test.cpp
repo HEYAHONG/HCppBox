@@ -26161,6 +26161,69 @@ static bool htls_test_rc2_vector(void)
     return true;
 }
 
+static bool htls_test_cipher_suite_id_mapping(void)
+{
+    static const struct
+    {
+        uint16_t suite;
+        uint16_t expected;
+    } mapping[]=
+    {
+        {HTLS_CIPHER_RSA_PSK_AES128_CBC_SHA,0x0094},
+        {HTLS_CIPHER_RSA_PSK_AES256_CBC_SHA,0x0095},
+        {HTLS_CIPHER_RSA_ARIA_128_CBC_SHA256,0xC03C},
+        {HTLS_CIPHER_RSA_ARIA_256_CBC_SHA384,0xC03D},
+        {HTLS_CIPHER_DHE_RSA_ARIA_128_CBC_SHA256,0xC044},
+        {HTLS_CIPHER_DHE_RSA_ARIA_256_CBC_SHA384,0xC045},
+        {HTLS_CIPHER_ECDHE_RSA_CAMELLIA_128_CBC_SHA256,0xC076},
+        {HTLS_CIPHER_ECDHE_RSA_CAMELLIA_256_CBC_SHA256,0xC077},
+        {HTLS_CIPHER_ECDHE_ECDSA_CAMELLIA_128_CBC_SHA256,0xC072},
+        {HTLS_CIPHER_ECDHE_ECDSA_CAMELLIA_256_CBC_SHA256,0xC073},
+        {HTLS_CIPHER_ECDHE_RSA_AES128_CCM,0xFF01},
+        {HTLS_CIPHER_ECDHE_RSA_AES256_CCM,0xFF02}
+    };
+    for(size_t i=0; i<sizeof(mapping)/sizeof(mapping[0]); i++)
+    {
+        if(mapping[i].suite!=mapping[i].expected)
+        {
+            return false;
+        }
+        if(!htls_internal_test_cipher_suite_info(mapping[i].suite,NULL,NULL))
+        {
+            return false;
+        }
+    }
+    /* 项目私有CCM套件必须落在IANA private use区间。 */
+    if((HTLS_CIPHER_ECDHE_RSA_AES128_CCM<0xFF00) || (HTLS_CIPHER_ECDHE_RSA_AES128_CCM>0xFFFF)
+            || (HTLS_CIPHER_ECDHE_RSA_AES256_CCM<0xFF00) || (HTLS_CIPHER_ECDHE_RSA_AES256_CCM>0xFFFF))
+    {
+        return false;
+    }
+    /* 0xC0AE/0xC0AF是ECDHE_ECDSA AES-CCM_8，不得再出现在套件表中。 */
+    if(htls_internal_test_cipher_suite_info(0xC0AE,NULL,NULL)
+            || htls_internal_test_cipher_suite_info(0xC0AF,NULL,NULL))
+    {
+        return false;
+    }
+    /* Camellia 256位IANA套件使用SHA384。 */
+    static const uint16_t camellia_256[]=
+    {
+        HTLS_CIPHER_ECDHE_RSA_CAMELLIA_256_CBC_SHA256,
+        HTLS_CIPHER_ECDHE_ECDSA_CAMELLIA_256_CBC_SHA256
+    };
+    for(size_t i=0; i<sizeof(camellia_256)/sizeof(camellia_256[0]); i++)
+    {
+        uint8_t prf_hash=0;
+        uint8_t mac_hash=0;
+        if(!htls_internal_test_cipher_suite_info(camellia_256[i],&prf_hash,&mac_hash)
+                || (prf_hash!=HTLS_PRF_SHA384) || (mac_hash!=HTLS_MAC_SHA384))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool htls_test_tls12_block_cipher_matrix(const htls_test_certificate_t *certificate)
 {
     static const uint16_t suites[]=
@@ -29580,6 +29643,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"context size matrix",[](){ return htls_test_context_size_matrix(); }});
     tests.push_back({"3des vector",[](){ return htls_test_3des_vector(); }});
     tests.push_back({"ccm vector",[](){ return htls_test_ccm_vector(); }});
+    tests.push_back({"tls12 cipher suite id mapping",[](){ return htls_test_cipher_suite_id_mapping(); }});
     tests.push_back({"fuzz smoke",[&certificate](){ return htls_test_fuzz_smoke(&certificate); }});
 
     if((filter!=NULL) && (strcmp(filter,"--groups")==0))
