@@ -1316,6 +1316,7 @@ static const hruntime_symbol_t hruntime_hbox_symbol[]=
     {hdefaults_str(hasn1_file_pem_object_type_get),(uintptr_t)&hasn1_file_pem_object_type_get},
     {hdefaults_str(hasn1_file_pem_slice_value),(uintptr_t)&hasn1_file_pem_slice_value},
     {hdefaults_str(hasn1_file_pem_parse_object),(uintptr_t)&hasn1_file_pem_parse_object},
+    {hdefaults_str(hasn1_file_pem_private_key_read_ex),(uintptr_t)&hasn1_file_pem_private_key_read_ex},
     {hdefaults_str(hasn1_file_pem_hrsa1024_public_key_read),(uintptr_t)&hasn1_file_pem_hrsa1024_public_key_read},
     {hdefaults_str(hasn1_file_pem_hrsa1024_private_key_read),(uintptr_t)&hasn1_file_pem_hrsa1024_private_key_read},
     {hdefaults_str(hasn1_file_pem_hrsa1024_public_key_write),(uintptr_t)&hasn1_file_pem_hrsa1024_public_key_write},

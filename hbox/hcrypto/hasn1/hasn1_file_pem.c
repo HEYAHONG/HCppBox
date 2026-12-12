@@ -9,6 +9,12 @@
 #include "hasn1_file_pem.h"
 #include "hasn1_ber.h"
 #include "../hbase64.h"
+#include "../hpkcs12.h"
+#include "../haes.h"
+#include "../hdes.h"
+#include "../hmd5.h"
+#include "../hsecurezero.h"
+#include "../../hdefaults.h"
 
 #define HASN1_FILE_PEM_BEGIN_PREFIX             "-----BEGIN "
 #define HASN1_FILE_PEM_END_PREFIX               "-----END "
@@ -301,6 +307,7 @@ static bool hasn1_file_pem_decode_process_line(hasn1_file_pem_decode_context_t *
         else if(memchr(line,':',line_length) != NULL)
         {
             decoder->state = HASN1_FILE_PEM_STATE_HEADER;
+            return hasn1_file_pem_decode_emit(decoder,HASN1_FILE_PEM_EVENT_HEADER,(const uint8_t *)line,line_length);
         }
         else
         {
@@ -314,6 +321,10 @@ static bool hasn1_file_pem_decode_process_line(hasn1_file_pem_decode_context_t *
         if(line_length == 0)
         {
             decoder->state = HASN1_FILE_PEM_STATE_DATA;
+        }
+        else
+        {
+            return hasn1_file_pem_decode_emit(decoder,HASN1_FILE_PEM_EVENT_HEADER,(const uint8_t *)line,line_length);
         }
     }
     break;
@@ -1892,6 +1903,370 @@ static bool hasn1_file_pem_der_writer_append_bit_string(hasn1_file_pem_der_write
     return hasn1_file_pem_der_writer_append_tlv(writer,HASN1_BER_TYPE_TAG_BITSTRING,false,value,value_length);
 }
 
+#ifndef HASN1_FILE_PEM_BLOCK_HEADER_MAX_LENGTH
+#define HASN1_FILE_PEM_BLOCK_HEADER_MAX_LENGTH 256
+#endif // HASN1_FILE_PEM_BLOCK_HEADER_MAX_LENGTH
+
+typedef enum
+{
+    HASN1_FILE_PEM_BLOCK_CIPHER_NONE = 0,
+    HASN1_FILE_PEM_BLOCK_CIPHER_AES128_CBC,
+    HASN1_FILE_PEM_BLOCK_CIPHER_AES192_CBC,
+    HASN1_FILE_PEM_BLOCK_CIPHER_AES256_CBC,
+    HASN1_FILE_PEM_BLOCK_CIPHER_DES_EDE3_CBC
+}   hasn1_file_pem_block_cipher_t;
+
+static bool hasn1_file_pem_is_header_space(uint8_t c)
+{
+    return (c == ' ') || (c == '\t');
+}
+
+static bool hasn1_file_pem_header_value(const char *header,size_t header_length,const char *name,const char **value,size_t *value_length)
+{
+    size_t name_length = strlen(name);
+    size_t offset = 0;
+    while(offset < header_length)
+    {
+        size_t end = offset;
+        while((end < header_length) && (header[end] != '\n'))
+        {
+            end++;
+        }
+        if((end-offset > name_length)
+                && (memcmp(header+offset,name,name_length) == 0)
+                && (header[offset+name_length] == ':'))
+        {
+            size_t start = offset+name_length+1;
+            while((start < end) && hasn1_file_pem_is_header_space((uint8_t)header[start]))
+            {
+                start++;
+            }
+            size_t stop = end;
+            while((stop > start) && hasn1_file_pem_is_header_space((uint8_t)header[stop-1]))
+            {
+                stop--;
+            }
+            *value = header+start;
+            *value_length = stop-start;
+            return true;
+        }
+        offset = end+1;
+    }
+    return false;
+}
+
+static bool hasn1_file_pem_header_is_encrypted(const char *header,size_t header_length)
+{
+    static const char proc_type[] = "4,ENCRYPTED";
+    const char *value = NULL;
+    size_t value_length = 0;
+    return hasn1_file_pem_header_value(header,header_length,"Proc-Type",&value,&value_length)
+           && (value_length == sizeof(proc_type)-1)
+           && (memcmp(value,proc_type,sizeof(proc_type)-1) == 0);
+}
+
+static bool hasn1_file_pem_name_equal(const char *name,size_t name_length,const char *expected)
+{
+    size_t expected_length = strlen(expected);
+    if(name_length != expected_length)
+    {
+        return false;
+    }
+    for(size_t i = 0; i < name_length; i++)
+    {
+        char a = name[i];
+        char b = expected[i];
+        if((a >= 'a') && (a <= 'z'))
+        {
+            a = (char)(a-'a'+'A');
+        }
+        if((b >= 'a') && (b <= 'z'))
+        {
+            b = (char)(b-'a'+'A');
+        }
+        if(a != b)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static int hasn1_file_pem_hex_nibble(char c)
+{
+    if((c >= '0') && (c <= '9'))
+    {
+        return c-'0';
+    }
+    if((c >= 'a') && (c <= 'f'))
+    {
+        return c-'a'+10;
+    }
+    if((c >= 'A') && (c <= 'F'))
+    {
+        return c-'A'+10;
+    }
+    return -1;
+}
+
+static bool hasn1_file_pem_hex_decode(const char *text,size_t text_length,uint8_t *value,size_t value_length)
+{
+    if(text_length != value_length*2)
+    {
+        return false;
+    }
+    for(size_t i = 0; i < value_length; i++)
+    {
+        int high = hasn1_file_pem_hex_nibble(text[i*2]);
+        int low = hasn1_file_pem_hex_nibble(text[i*2+1]);
+        if((high < 0) || (low < 0))
+        {
+            return false;
+        }
+        value[i] = (uint8_t)((high<<4)|low);
+    }
+    return true;
+}
+
+static bool hasn1_file_pem_dek_info_parse(const char *value,size_t value_length,hasn1_file_pem_block_cipher_t *cipher,uint8_t *iv,size_t *iv_length,size_t *key_length,size_t *block_size)
+{
+    const char *comma = (const char *)memchr(value,',',value_length);
+    if(comma == NULL)
+    {
+        return false;
+    }
+    size_t cipher_length = (size_t)(comma-value);
+    while((cipher_length > 0) && hasn1_file_pem_is_header_space((uint8_t)value[cipher_length-1]))
+    {
+        cipher_length--;
+    }
+    const char *iv_text = comma+1;
+    size_t iv_text_length = value_length-(size_t)(iv_text-value);
+    while((iv_text_length > 0) && hasn1_file_pem_is_header_space((uint8_t)iv_text[0]))
+    {
+        iv_text++;
+        iv_text_length--;
+    }
+    while((iv_text_length > 0) && hasn1_file_pem_is_header_space((uint8_t)iv_text[iv_text_length-1]))
+    {
+        iv_text_length--;
+    }
+
+    size_t expected_iv_length = 0;
+    if(hasn1_file_pem_name_equal(value,cipher_length,"AES-128-CBC"))
+    {
+        *cipher = HASN1_FILE_PEM_BLOCK_CIPHER_AES128_CBC;
+        *key_length = 16;
+        expected_iv_length = 16;
+        *block_size = 16;
+    }
+    else if(hasn1_file_pem_name_equal(value,cipher_length,"AES-192-CBC"))
+    {
+        *cipher = HASN1_FILE_PEM_BLOCK_CIPHER_AES192_CBC;
+        *key_length = 24;
+        expected_iv_length = 16;
+        *block_size = 16;
+    }
+    else if(hasn1_file_pem_name_equal(value,cipher_length,"AES-256-CBC"))
+    {
+        *cipher = HASN1_FILE_PEM_BLOCK_CIPHER_AES256_CBC;
+        *key_length = 32;
+        expected_iv_length = 16;
+        *block_size = 16;
+    }
+    else if(hasn1_file_pem_name_equal(value,cipher_length,"DES-EDE3-CBC"))
+    {
+        *cipher = HASN1_FILE_PEM_BLOCK_CIPHER_DES_EDE3_CBC;
+        *key_length = 24;
+        expected_iv_length = 8;
+        *block_size = 8;
+    }
+    else
+    {
+        return false;
+    }
+    if(!hasn1_file_pem_hex_decode(iv_text,iv_text_length,iv,expected_iv_length))
+    {
+        return false;
+    }
+    *iv_length = expected_iv_length;
+    return true;
+}
+
+static void hasn1_file_pem_evp_bytes_to_key_clear(hmd5_context_t *md5,uint8_t *digest,uint8_t *previous)
+{
+    if(md5 != NULL)
+    {
+        hsecure_zero(md5,sizeof(*md5));
+    }
+    if(digest != NULL)
+    {
+        hsecure_zero(digest,16);
+    }
+    if(previous != NULL)
+    {
+        hsecure_zero(previous,16);
+    }
+}
+
+static bool hasn1_file_pem_evp_bytes_to_key(const uint8_t *salt,size_t salt_length,const uint8_t *password,size_t password_length,uint8_t *key,size_t key_length)
+{
+    hmd5_context_t md5;
+    uint8_t digest[16];
+    uint8_t previous[16];
+    size_t previous_length = 0;
+    size_t offset = 0;
+    while(offset < key_length)
+    {
+        if(hmd5_starts(&md5) != 0)
+        {
+            hasn1_file_pem_evp_bytes_to_key_clear(&md5,digest,previous);
+            return false;
+        }
+        if((previous_length > 0) && (hmd5_update(&md5,previous,previous_length) != 0))
+        {
+            hasn1_file_pem_evp_bytes_to_key_clear(&md5,digest,previous);
+            return false;
+        }
+        if((password_length > 0) && (hmd5_update(&md5,password,password_length) != 0))
+        {
+            hasn1_file_pem_evp_bytes_to_key_clear(&md5,digest,previous);
+            return false;
+        }
+        if((salt_length > 0) && (hmd5_update(&md5,salt,salt_length) != 0))
+        {
+            hasn1_file_pem_evp_bytes_to_key_clear(&md5,digest,previous);
+            return false;
+        }
+        if(hmd5_finish(&md5,digest) != 0)
+        {
+            hasn1_file_pem_evp_bytes_to_key_clear(&md5,digest,previous);
+            return false;
+        }
+        size_t copy_length = key_length-offset;
+        if(copy_length > sizeof(digest))
+        {
+            copy_length = sizeof(digest);
+        }
+        memcpy(&key[offset],digest,copy_length);
+        memcpy(previous,digest,sizeof(previous));
+        previous_length = sizeof(previous);
+        offset += copy_length;
+    }
+    hasn1_file_pem_evp_bytes_to_key_clear(&md5,digest,previous);
+    return true;
+}
+
+static bool hasn1_file_pem_pkcs7_unpad(uint8_t *data,size_t *length,size_t block_size)
+{
+    size_t data_length = *length;
+    if((data_length == 0) || ((data_length%block_size) != 0))
+    {
+        return false;
+    }
+    uint8_t padding = data[data_length-1];
+    if((padding == 0) || (padding > block_size) || (padding > data_length))
+    {
+        return false;
+    }
+    for(size_t i = 0; i < padding; i++)
+    {
+        if(data[data_length-1-i] != padding)
+        {
+            return false;
+        }
+    }
+    *length = data_length-padding;
+    return true;
+}
+
+static bool hasn1_file_pem_decrypt_traditional(const char *header,size_t header_length,const uint8_t *password,size_t password_length,uint8_t *data,size_t *length)
+{
+    const char *dek_info = NULL;
+    size_t dek_info_length = 0;
+    if(!hasn1_file_pem_header_value(header,header_length,"DEK-Info",&dek_info,&dek_info_length))
+    {
+        return false;
+    }
+    hasn1_file_pem_block_cipher_t cipher = HASN1_FILE_PEM_BLOCK_CIPHER_NONE;
+    uint8_t iv[16];
+    size_t iv_length = 0;
+    size_t key_length = 0;
+    size_t block_size = 0;
+    if(!hasn1_file_pem_dek_info_parse(dek_info,dek_info_length,&cipher,iv,&iv_length,&key_length,&block_size))
+    {
+        return false;
+    }
+    if((cipher == HASN1_FILE_PEM_BLOCK_CIPHER_NONE) || (*length == 0) || ((*length%block_size) != 0))
+    {
+        return false;
+    }
+    uint8_t key[32];
+    if(!hasn1_file_pem_evp_bytes_to_key(iv,8,password,password_length,key,key_length))
+    {
+        hsecure_zero(key,sizeof(key));
+        return false;
+    }
+    bool ok = false;
+    bool unpadded = false;
+    if(cipher == HASN1_FILE_PEM_BLOCK_CIPHER_DES_EDE3_CBC)
+    {
+        hdes3_key_t des3;
+        if(hdes3_set_key_ede(key,&des3) == 0)
+        {
+            uint8_t local_iv[8];
+            uint8_t *plain = (uint8_t *)hmalloc(*length);
+            if(plain != NULL)
+            {
+                memcpy(local_iv,iv,iv_length);
+                hdes3_cbc_encrypt(&des3,local_iv,data,plain,*length,false);
+                hsecure_zero(local_iv,sizeof(local_iv));
+                size_t plain_length = *length;
+                if(hasn1_file_pem_pkcs7_unpad(plain,&plain_length,block_size) && (plain_length >= 2) && (plain[0] == 0x30))
+                {
+                    memcpy(data,plain,plain_length);
+                    *length = plain_length;
+                    unpadded = true;
+                    ok = true;
+                }
+                else
+                {
+                    hsecure_zero(plain,*length);
+                }
+                hfree(plain);
+            }
+        }
+        hsecure_zero(&des3,sizeof(des3));
+    }
+    else
+    {
+        haes_key_t aes;
+        if(haes_set_decrypt_key(key,(int)(key_length*8),&aes) == 0)
+        {
+            uint8_t local_iv[16];
+            memcpy(local_iv,iv,iv_length);
+            haes_cbc_encrypt(data,data,*length,&aes,local_iv,false);
+            hsecure_zero(local_iv,sizeof(local_iv));
+            ok = true;
+        }
+        hsecure_zero(&aes,sizeof(aes));
+    }
+    hsecure_zero(key,sizeof(key));
+    if(!ok)
+    {
+        return false;
+    }
+    if(!unpadded)
+    {
+        if(!hasn1_file_pem_pkcs7_unpad(data,length,block_size) || (*length < 2) || (data[0] != 0x30))
+        {
+            hsecure_zero(data,*length);
+            return false;
+        }
+    }
+    return true;
+}
+
 typedef bool (*hasn1_file_pem_block_handler_t)(void *usr,const char *label,const uint8_t *der,size_t der_length);
 
 typedef struct
@@ -1899,11 +2274,42 @@ typedef struct
     uint8_t data[HASN1_FILE_PEM_BLOCK_MAX_LENGTH];
     size_t length;
     char label[HASN1_FILE_PEM_LABEL_MAX_LENGTH+1];
+    char header[HASN1_FILE_PEM_BLOCK_HEADER_MAX_LENGTH];
+    size_t header_length;
+    const uint8_t *password;
+    size_t password_length;
     hasn1_file_pem_block_handler_t handler;
     void *usr;
     bool overflow;
+    bool header_overflow;
     bool found;
+    bool decrypt;
+    bool error;
 } hasn1_file_pem_block_reader_t;
+
+static bool hasn1_file_pem_decrypt_pkcs8(hasn1_file_pem_block_reader_t *reader)
+{
+    uint8_t *plain = NULL;
+    size_t plain_length = 0;
+    if(!hpkcs8_decrypt(reader->data,reader->length,reader->password,reader->password_length,&plain,&plain_length))
+    {
+        if(plain != NULL)
+        {
+            hsecure_zero(plain,plain_length);
+            hfree(plain);
+        }
+        return false;
+    }
+    bool ok = (plain_length > 1) && (plain[0] == 0x30) && (plain_length <= sizeof(reader->data));
+    if(ok)
+    {
+        memcpy(reader->data,plain,plain_length);
+        reader->length = plain_length;
+    }
+    hsecure_zero(plain,plain_length);
+    hfree(plain);
+    return ok;
+}
 
 static bool hasn1_file_pem_block_reader_callback(void *usr,hasn1_file_pem_event_t event,const char *label,const uint8_t *data,size_t length)
 {
@@ -1913,6 +2319,8 @@ static bool hasn1_file_pem_block_reader_callback(void *usr,hasn1_file_pem_event_
         reader->length = 0;
         reader->overflow = false;
         reader->label[0] = '\0';
+        reader->header_length = 0;
+        reader->header_overflow = false;
         if(label != NULL)
         {
             size_t label_length = strlen(label);
@@ -1922,6 +2330,22 @@ static bool hasn1_file_pem_block_reader_callback(void *usr,hasn1_file_pem_event_
             }
             memcpy(reader->label,label,label_length);
             reader->label[label_length] = '\0';
+        }
+    }
+    else if(event == HASN1_FILE_PEM_EVENT_HEADER)
+    {
+        if(reader->header_length+((reader->header_length > 0)?1:0)+length > sizeof(reader->header))
+        {
+            reader->header_overflow = true;
+        }
+        else if((data != NULL) && (length > 0))
+        {
+            if(reader->header_length > 0)
+            {
+                reader->header[reader->header_length++] = '\n';
+            }
+            memcpy(&reader->header[reader->header_length],data,length);
+            reader->header_length += length;
         }
     }
     else if(event == HASN1_FILE_PEM_EVENT_DATA)
@@ -1943,6 +2367,31 @@ static bool hasn1_file_pem_block_reader_callback(void *usr,hasn1_file_pem_event_
     {
         if((!reader->overflow) && (reader->length > 0) && (reader->handler != NULL))
         {
+            if(reader->decrypt)
+            {
+                if(reader->header_overflow)
+                {
+                    reader->error = true;
+                    return false;
+                }
+                if(strcmp(reader->label,"ENCRYPTED PRIVATE KEY") == 0)
+                {
+                    if(!hasn1_file_pem_decrypt_pkcs8(reader))
+                    {
+                        reader->error = true;
+                        return false;
+                    }
+                    strcpy(reader->label,"PRIVATE KEY");
+                }
+                else if(hasn1_file_pem_header_is_encrypted(reader->header,reader->header_length))
+                {
+                    if(!hasn1_file_pem_decrypt_traditional(reader->header,reader->header_length,reader->password,reader->password_length,reader->data,&reader->length))
+                    {
+                        reader->error = true;
+                        return false;
+                    }
+                }
+            }
             if(reader->handler(reader->usr,(reader->label[0] != '\0')?reader->label:NULL,reader->data,reader->length))
             {
                 reader->found = true;
@@ -1953,7 +2402,7 @@ static bool hasn1_file_pem_block_reader_callback(void *usr,hasn1_file_pem_event_
     return true;
 }
 
-static bool hasn1_file_pem_read_blocks(const uint8_t *input,size_t input_length,hasn1_file_pem_block_handler_t handler,void *usr,bool *found)
+static bool hasn1_file_pem_read_blocks_ex(const uint8_t *input,size_t input_length,hasn1_file_pem_block_handler_t handler,void *usr,bool *found,const uint8_t *password,size_t password_length)
 {
     if((input == NULL) || (input_length == 0) || (handler == NULL) || (found == NULL))
     {
@@ -1963,6 +2412,9 @@ static bool hasn1_file_pem_read_blocks(const uint8_t *input,size_t input_length,
     memset(&reader,0,sizeof(reader));
     reader.handler = handler;
     reader.usr = usr;
+    reader.password = password;
+    reader.password_length = password_length;
+    reader.decrypt = (password != NULL);
     hasn1_file_pem_decode_context_t decoder;
     hasn1_file_pem_decode_init(&decoder,HASN1_FILE_PEM_MODE_AUTO,hasn1_file_pem_block_reader_callback,&reader);
     bool ret = hasn1_file_pem_decode_update(&decoder,input,input_length);
@@ -1970,13 +2422,30 @@ static bool hasn1_file_pem_read_blocks(const uint8_t *input,size_t input_length,
     {
         ret = hasn1_file_pem_decode_finish(&decoder);
     }
+    if(reader.error)
+    {
+        hsecure_zero(reader.data,sizeof(reader.data));
+        hsecure_zero(reader.header,sizeof(reader.header));
+        return false;
+    }
+    bool result = ret;
     if(reader.found)
     {
         *found = true;
-        return true;
+        result = true;
     }
-    *found = false;
-    return ret;
+    else
+    {
+        *found = false;
+    }
+    hsecure_zero(reader.data,sizeof(reader.data));
+    hsecure_zero(reader.header,sizeof(reader.header));
+    return result;
+}
+
+static bool hasn1_file_pem_read_blocks(const uint8_t *input,size_t input_length,hasn1_file_pem_block_handler_t handler,void *usr,bool *found)
+{
+    return hasn1_file_pem_read_blocks_ex(input,input_length,handler,usr,found,NULL,0);
 }
 
 typedef bool (*hasn1_file_pem_object_handler_t)(void *usr,const hasn1_file_pem_object_t *object);
@@ -2065,6 +2534,78 @@ static bool hasn1_file_pem_read_private_object(const uint8_t *input,size_t input
     dispatch.handler = handler;
     dispatch.usr = usr;
     return hasn1_file_pem_read_blocks(input,input_length,hasn1_file_pem_private_object_handler,&dispatch,found);
+}
+
+typedef struct
+{
+    uint8_t *der;
+    size_t der_capacity;
+    size_t der_length;
+    char *label;
+    size_t label_capacity;
+} hasn1_file_pem_private_key_read_ex_result_t;
+
+static bool hasn1_file_pem_private_key_read_ex_handler(void *usr,const char *label,const uint8_t *der,size_t der_length)
+{
+    static const char *labels[] =
+    {
+        "PRIVATE KEY",
+        "RSA PRIVATE KEY",
+        "EC PRIVATE KEY",
+        "SM2 PRIVATE KEY",
+        "DSA PRIVATE KEY",
+        "ENCRYPTED PRIVATE KEY"
+    };
+    if((label == NULL) || (der == NULL) || (der_length == 0))
+    {
+        return false;
+    }
+    bool match = false;
+    for(size_t i = 0; i < sizeof(labels)/sizeof(labels[0]); i++)
+    {
+        if(strcmp(label,labels[i]) == 0)
+        {
+            match = true;
+            break;
+        }
+    }
+    if(!match)
+    {
+        return false;
+    }
+    size_t label_length = strlen(label);
+    hasn1_file_pem_private_key_read_ex_result_t *result=(hasn1_file_pem_private_key_read_ex_result_t *)usr;
+    if((der_length > result->der_capacity) || (label_length+1 > result->label_capacity))
+    {
+        return false;
+    }
+    memcpy(result->der,der,der_length);
+    memcpy(result->label,label,label_length);
+    result->label[label_length] = '\0';
+    result->der_length = der_length;
+    return true;
+}
+
+bool hasn1_file_pem_private_key_read_ex(const uint8_t *pem,size_t pem_length,const uint8_t *password,size_t password_length,uint8_t *der,size_t der_capacity,size_t *der_length,char *label,size_t label_capacity)
+{
+    if((pem == NULL) || (pem_length == 0) || (der == NULL) || (der_length == NULL) || (label == NULL) || (label_capacity == 0))
+    {
+        return false;
+    }
+    hasn1_file_pem_private_key_read_ex_result_t result;
+    memset(&result,0,sizeof(result));
+    result.der = der;
+    result.der_capacity = der_capacity;
+    result.label = label;
+    result.label_capacity = label_capacity;
+    label[0] = '\0';
+    bool found = false;
+    if(!hasn1_file_pem_read_blocks_ex(pem,pem_length,hasn1_file_pem_private_key_read_ex_handler,&result,&found,password,password_length) || !found)
+    {
+        return false;
+    }
+    *der_length = result.der_length;
+    return true;
 }
 
 static bool hasn1_file_pem_slice_integer_value(const hasn1_file_pem_slice_t *slice,uint8_t *value,size_t value_capacity,size_t *value_length)

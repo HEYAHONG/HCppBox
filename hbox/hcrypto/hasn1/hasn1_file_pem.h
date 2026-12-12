@@ -25,7 +25,8 @@ extern "C"
 /*
  * 常用PEM文件的流式编解码，复用hbase64实现。
  * 解码支持PEM装甲、无装甲Base64及二进制；编码支持PEM及无装甲Base64。
- * 输入可任意分片，输出通过回调完成。加密PEM仅跳过头部，不解密数据。
+ * 输入可任意分片，输出通过回调完成。流式解码仍不解密数据，
+ * 加密PEM可使用hasn1_file_pem_private_key_read_ex()读取解密后的DER。
  */
 
 #ifndef HASN1_FILE_PEM_LABEL_MAX_LENGTH
@@ -61,6 +62,7 @@ typedef enum
  *  BEGIN 事件表示一个数据块开始(label为PEM标签)。
  *  DATA  事件表示数据(解码时为二进制数据，编码时为PEM文本)。
  *  END   事件表示一个数据块结束(label为PEM标签)。
+ *  HEADER事件表示PEM头的一行(解码时为去掉换行的文本，不含冒号后的数据解释)。
  *
  *  编码时，BEGIN/END事件的data为对应PEM首尾行(无装甲Base64时为空)，
  *  调用者可以直接按事件顺序写入data即可得到完整PEM文本。
@@ -70,7 +72,8 @@ typedef enum
 {
     HASN1_FILE_PEM_EVENT_BEGIN                  = 0,    /**< 数据块开始 */
     HASN1_FILE_PEM_EVENT_DATA                   = 1,    /**< 数据 */
-    HASN1_FILE_PEM_EVENT_END                    = 2     /**< 数据块结束 */
+    HASN1_FILE_PEM_EVENT_END                    = 2,    /**< 数据块结束 */
+    HASN1_FILE_PEM_EVENT_HEADER                 = 3     /**< PEM头(解码) */
 }   hasn1_file_pem_event_t;
 
 /** \brief 事件回调
@@ -405,6 +408,26 @@ bool hasn1_file_pem_slice_value(const hasn1_file_pem_slice_t *slice,hasn1_file_p
  * \return bool 是否解析成功
  */
 bool hasn1_file_pem_parse_object(const uint8_t *der,size_t der_length,const char *label,hasn1_file_pem_object_t *object,hasn1_file_pem_field_callback_t callback,void *usr);
+
+/** \brief 读取PEM私钥并解密
+ *
+ * 读取首个私钥块并输出解密后的DER。支持传统加密PEM(Proc-Type/DEK-Info，
+ * AES-128/192/256-CBC、DES-EDE3-CBC)与PKCS#8 EncryptedPrivateKeyInfo。
+ * 传统加密保留原PEM标签，PKCS#8加密输出"PRIVATE KEY"。
+ * password为NULL时不做解密，输出原始块数据。
+ *
+ * \param pem const uint8_t*        PEM/Base64/二进制输入
+ * \param pem_length size_t         输入长度
+ * \param password const uint8_t*   口令，可为NULL
+ * \param password_length size_t    口令长度
+ * \param der uint8_t*              输出DER缓冲区
+ * \param der_capacity size_t       输出缓冲区长度
+ * \param der_length size_t*        输出DER长度
+ * \param label char*               输出PEM标签缓冲区
+ * \param label_capacity size_t     标签缓冲区长度
+ * \return bool 是否成功
+ */
+bool hasn1_file_pem_private_key_read_ex(const uint8_t *pem,size_t pem_length,const uint8_t *password,size_t password_length,uint8_t *der,size_t der_capacity,size_t *der_length,char *label,size_t label_capacity);
 
 bool hasn1_file_pem_hrsa1024_public_key_read(const uint8_t *pem,size_t pem_length,hrsa1024_public_key_t *key);
 bool hasn1_file_pem_hrsa1024_public_key_write(hasn1_file_pem_callback_t callback,void *usr,const hrsa1024_public_key_t *key);

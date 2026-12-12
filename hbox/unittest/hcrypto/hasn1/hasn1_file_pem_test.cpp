@@ -34,6 +34,93 @@ static size_t hbox_unittest_resource_size(const char *name)
 }
 #endif
 
+static const char pem_trad_aes256[]=R"PEM(-----BEGIN RSA PRIVATE KEY-----
+Proc-Type: 4,ENCRYPTED
+DEK-Info: AES-256-CBC,68A18A33F9F3B34C80938D9054D1F2A1
+
+1TPm3C6PL2F+2yW7bkgXSR0Z1L796PnDaJOuUq/U8WeddIB7MQUVro4CB+aQPRbK
+ZGkqi9nRzmsZcuUrouOYgcYUyllffCy28OpEz675fjyCvYLcm8VmiDrY2kvkVscU
+WAg1cYEaD2qjTXckG+osZGXn7GVt5Vx4sxv8q0YSM0D96AUdSr9nMEs9vzx4vEWF
+Wr4geDxAn4avqCSVBA0jdV0AsUNc3Gq6j5Yn32FfpaSeIZtqAM++LEyJRfA/Fuvi
+Ai+908sng4V12RV/MRXPGhLl/ZkYNomQcLhFz+vmteInm184ldeF4Uzyu4qxoO77
+DFbwpIFV1VwDF0zx4hc3yWdQmIkMYieADA35e1ItE0r2JZ63WcWhkDLE0MZy1NDL
+s68eqc2TQwq47GNrcbBGq3sG8yfjctDqGtFP3A0CS3Ti2Xmo6eDEqPx6OY3lw6Kv
+Fyi46STOAmY8hS14KexRqL+KpbSizDV1+8DtLfP88PlWjzNHBvs8TqCEFaVng7dA
+//hi3RYVGB4UKN1R/r0YUrVwGdBGs9TjZiXeQT9M+DHLhQepDo1i9wTUa0OHq2WP
+00UvaJFksSu3zWC3bGspXoAA5SBArAo4mXaTo0Xg4zv9Z/Eh8b+HbekcEYc3gRdi
+UNdZtPJyG/fLym8/3ik/5/Mb1IMunTT8KhmSnILb4UFC8EjNgPPomw4MYcLJgYbZ
+mylREpySkuBvRgnmPVWe4/7wew9jK35ThdsJJR+yp20SXYgh3hLnS2dilNPLVBzT
+8twRM/LSHtWnHID8AKx5gEREkyEdLIU2bSt7mNqHlfwxWJlFGRAiicsmIrsnEIrg
+-----END RSA PRIVATE KEY-----
+)PEM";
+static const char pem_trad_aes128[]=R"PEM(-----BEGIN RSA PRIVATE KEY-----
+Proc-Type: 4,ENCRYPTED
+DEK-Info: AES-128-CBC,56137641B7334CE6270953453A08FA48
+
+HMpAbGzgm/SAczDrD7AZvCZQVuELYt+2dEFpIsqa5JvnaIwQQJyl0DmSn+6fwd34
+jczfxU+l4u1UYsZQ2Ci3heba5LCTNJEeX6dTh/ChTG3Ltyu4KaIv32lH7nKtn1P0
+rufnPpn2ufMIlHWMr51dt4tn5j2vDNNx7ziJz5MDdbvqUHm1Y+pk7MXq75DR/nn1
+tS8tgnCLJ1WaLrgL61girAJcFBua3TFGZMB4i85K1zzy6KtHhzKrT7RmNXjRqgRJ
+UcfFp96D++uQ03pl6iWJpO8T2UC2XO4j1pGJI9Yc0iDX+QPixaOsgPcPoIdGMqw+
+HasYdpRLpGbhUEqzzb8FaPVoOn9qVIVBoOxPNBvjrGz27L15oxsuayahqbMXXlUe
+Zmj6e6hsY1hHFnng3y6q81uAlDZ2bQcaRnQ8C8ostcl1VHGv/DaiEVPMuXs6Y5zS
+V685VjPqt3bIlRuo6y6Zx1441dKYvb8bQcHOvwDUQSMe/mDzH4Cvgy75SIGgyyQw
+jM/EzuTCzro0NHY+Zw1VJi+r0cUkdb9gEieLrNoM2VkNW7BWr+BS6rkZbc2AT5vD
+8iFFKvBuTCyx89R35C4z6numq3aLxBolV/1UIGSFDLZu5fiAfwjYPt5Yma1L+kCq
+6Y1Ict+xqZiP12CcRLOmhbweVq/kyb22wlbfLoiqCcg+AeW16hQqY2fi8ovr8RbE
+BdoVPS41UjxSNgjEe+s34DqKnk0I6D9h+SRoC+9nqlfgAQ0vGoI4s/6ewKo+Fq9A
+sztEkAe5JjdGWuzAIGte0trRGl6WyLMJFLExlRWwlaprd8HVywiB1IrgshogxqUK
+-----END RSA PRIVATE KEY-----
+)PEM";
+static const char pem_trad_des3[]=R"PEM(-----BEGIN RSA PRIVATE KEY-----
+Proc-Type: 4,ENCRYPTED
+DEK-Info: DES-EDE3-CBC,C65023A1E4C2C1FF
+
+w32ocI7uMMcL73EWrs/FSgyO1bTE4zUOdsMpdx6Y/CIFc2w37585/Ik7loeV+4Qt
+xpdUnVqYYhdNQnTihrPfEzCl8srwUXaqRSXGMrvap17gluNidoEqslRRNZBOtJ6t
+T4AtFpUYhbnL9dMlBiwzlYDEd5Bqdq0XEwY0a68NORxAIahjzTfdeplKtvR7s1Gr
+7nepQ3dn8oS1G6ied6SflxnEpE99RykpDDafFBoP1yUHER2b2Xr0J6FlB4+/sp+A
+Sli6eb0fgIodOToRSzo7mI90P9XEFd+9RNYOTP+tGZ2Vxtq4jd51obxl8PKy2pmg
+kqmV+MFrW66iOQg+1QnND01m05lF97AvQLSHnNBOGHwmlKZJZDy/RyQaihSyDKNT
+psT4x5R0VRxNt5ATMzpxpIummuBgRAeRugDc21MN+ZQcLNQrjBhyu2LLqEbUpjnI
+/HgIepY8F70XrcyygiGfQ/8TuPoq7zbQBqT64B1u3QTKMJ0FH0dz8eDAHz4S4js4
+P2DbN00koiTvg6bVPCF9k0Nz2yAaTDIW//locWV28rYWJYmcn/FZ2YmPEICGFlmA
+AOTWhjP5/d23iIKW1tRoKuXx5tkjRG+5pn9SHM2XrJVP5+J1MIq5QFxcH/LeZids
+0QmkxTUSryL514BZPWI3bZMJoaqRomO46ORVJNklor1GXOz36SWspDi91ek08XEf
+IoIAGH2/RYqAauKhcvfOigsDR0SJENYXCyZ6gIR1LHnTaTS37GIoFkp+NZKNRi9A
+roRteKSu0Jb7wqIWkFl6Klh5UyYduBRALs5K05fgiBDsWVveEQqu+w==
+-----END RSA PRIVATE KEY-----
+)PEM";
+static const char pem_pkcs8_aes256[]=R"PEM(-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIIC5TBfBgkqhkiG9w0BBQ0wUjAxBgkqhkiG9w0BBQwwJAQQr8MyzcoR29f+8Lh7
+Io+7VgICCAAwDAYIKoZIhvcNAgkFADAdBglghkgBZQMEASoEEDMdQIurIl8dM8D1
+nTtTGqYEggKA5E+qQGLYYN/ROdLWfbvUhjRd0w7zzTtG2K6yWD3IxEWvLAQnwSGv
+j4x6ObNMfr4YpBgmOBlBLcW3lIIZ0Tlr2FmIe/1Icwj2nkTR2c9CmIwZ2JAvhBC+
+kdBycP2C1D8/jsShJ87kVUj6f10mfd4T21hluIgTcP77Sdp428lIBm97Pn7IzY26
+1lBgG3eRLodEYEVx35F1vgao1r8pe2AXgkl/mZ6OB9Q7ljkJJVGlyjAVqgS93Tia
+70p62PXMup1h2vnjjRjqAo1iuqOscAjJ4fKKgF3L1b3jrR5lgKxiWLUa4QxRPNBR
+VqtHhGBbjvoNq56WQXoQRsZSpCnybqpGq/Gs7NWzViYjpSYELi6QpZfZ293B//8m
+pX7gZMs2hWVmVi5c7MafDeTWRd54qd4YS1hbEXVIwiI+kr9yXFMvXoN4X/EGXk5X
+uK6MVhcUQ3unBBkK2FxOGAPe6NX9hVXQPFo6TpkRT4vrRtLDs16ee2RB62ENRxHV
+VhZICXKLv/1g1rCJ98EtwzAablUI+3Gq/Kopu+Rl8kf36KhgEr1V/YQiTc5ubHiQ
+N77y2L6lTpIATx1CMMGINZw9TLnPhwuGBWDZF+/+/hHwlnD7UiYkxGFiGw9hm/cJ
++oRSH+26KETPG2BLD+5VS5hsMWf6G5NeOFEbKkvvBottXzXVye8qieDauo5Xv2Yw
+r/OhTpInJ/1/mq6VXaadhm//cPHZ8+zuv/78zpYFSndgAsZCzGllmXIs3dCVhbHB
+N4OhvP5FeHFBNTGk/acsCR5JtIEWePJ/UiIImGbB8N7voeDP0EnzT0sb/OwOe3DV
+TWD86GMYkjURp+ge89/6ozwgNs2bqwoTQg==
+-----END ENCRYPTED PRIVATE KEY-----
+)PEM";
+
+static const uint8_t trad_plain_sha256[]=
+{
+    0x32,0x63,0x2B,0xD9,0x08,0x69,0x71,0xC5,0xC4,0x4D,0x1A,0x29,0x34,0x97,0x70,0x81,0xD7,0x91,0xD1,0x29,0xA3,0xC6,0xDF,0x16,0xB7,0xA6,0x9A,0x70,0xD7,0x71,0x53,0xC3
+};
+
+static const uint8_t pkcs8_plain_sha256[]=
+{
+    0xB8,0x18,0x1F,0xFF,0x8C,0x2A,0x33,0x94,0x12,0x73,0x9B,0x60,0xF5,0x5E,0x3A,0x57,0x2A,0x5E,0x2B,0x65,0x20,0xAE,0xE7,0x8D,0x55,0x0D,0x7D,0x07,0x4B,0x47,0x73,0x5C
+};
+
 typedef struct
 {
     std::string label;
@@ -213,6 +300,52 @@ static bool hasn1_file_pem_test_header(void)
     bool same=decode_ok && (blocks.size()==1) && (blocks[0].label=="RSA PRIVATE KEY") && (blocks[0].data.size()==48);
     printf("hcrypto asn1 pem header test: %s\r\n",same?"ok":"failed");
     return same;
+}
+
+static bool hasn1_file_pem_test_decrypt_one(const char *name,const char *pem,const uint8_t expected_hash[32],const char *expected_label)
+{
+    static const uint8_t password[]="testpass";
+    static const uint8_t wrong_password[]="wrongpass";
+    uint8_t der[4096];
+    char label[128];
+    size_t der_length=0;
+    bool read_ok=hasn1_file_pem_private_key_read_ex((const uint8_t *)pem,strlen(pem),password,sizeof(password)-1,der,sizeof(der),&der_length,label,sizeof(label));
+    uint8_t digest[32]={0};
+    bool digest_ok=read_ok && (hsha2_sha256(der,der_length,digest)==0) && (memcmp(digest,expected_hash,sizeof(digest))==0);
+    bool label_ok=read_ok && (strcmp(label,expected_label)==0);
+    bool parse_ok=false;
+    if(digest_ok && label_ok)
+    {
+        hasn1_file_pem_object_t object;
+        if(hasn1_file_pem_parse_object(der,der_length,label,&object,NULL,NULL))
+        {
+            if(strcmp(label,"PRIVATE KEY")==0)
+            {
+                parse_ok=(object.type==HASN1_FILE_PEM_OBJECT_TYPE_PRIVATE_KEY)
+                         && (object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_RSA);
+            }
+            else
+            {
+                parse_ok=(object.type==HASN1_FILE_PEM_OBJECT_TYPE_RSA_PRIVATE_KEY);
+            }
+        }
+    }
+    size_t wrong_length=0;
+    char wrong_label[128];
+    bool wrong_ok=hasn1_file_pem_private_key_read_ex((const uint8_t *)pem,strlen(pem),wrong_password,sizeof(wrong_password)-1,der,sizeof(der),&wrong_length,wrong_label,sizeof(wrong_label));
+    bool same=read_ok && digest_ok && label_ok && parse_ok && (!wrong_ok);
+    printf("hcrypto asn1 pem decrypt %s: %s\r\n",name,same?"ok":"failed");
+    return same;
+}
+
+static bool hasn1_file_pem_test_encrypted(void)
+{
+    bool ok=true;
+    ok=(ok && hasn1_file_pem_test_decrypt_one("trad-aes256",pem_trad_aes256,trad_plain_sha256,"RSA PRIVATE KEY"));
+    ok=(ok && hasn1_file_pem_test_decrypt_one("trad-aes128",pem_trad_aes128,trad_plain_sha256,"RSA PRIVATE KEY"));
+    ok=(ok && hasn1_file_pem_test_decrypt_one("trad-des3",pem_trad_des3,trad_plain_sha256,"RSA PRIVATE KEY"));
+    ok=(ok && hasn1_file_pem_test_decrypt_one("pkcs8-aes256",pem_pkcs8_aes256,pkcs8_plain_sha256,"PRIVATE KEY"));
+    return ok;
 }
 
 static bool hasn1_file_pem_test_cert_key_cert(void)
@@ -967,6 +1100,7 @@ int hasn1_file_pem_test(int argc,const char *argv[])
     ok=(ok && hasn1_file_pem_test_b64());
     ok=(ok && hasn1_file_pem_test_invalid());
     ok=(ok && hasn1_file_pem_test_header());
+    ok=(ok && hasn1_file_pem_test_encrypted());
     ok=(ok && hasn1_file_pem_test_cert_key_cert());
     ok=(ok && hasn1_file_pem_test_roundtrip());
     ok=(ok && hasn1_file_pem_test_binary_auto());

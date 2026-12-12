@@ -22,6 +22,7 @@ int hcrypto_symbol_test(int argc,const char *argv[])
         {"hpkcs12_parse",(uintptr_t)&hpkcs12_parse},
         {"hpkcs12_parse_ex",(uintptr_t)&hpkcs12_parse_ex},
         {"hpkcs12_result_free",(uintptr_t)&hpkcs12_result_free},
+        {"hasn1_file_pem_private_key_read_ex",(uintptr_t)&hasn1_file_pem_private_key_read_ex},
         {"hccm_set_key",(uintptr_t)&hccm_set_key},
         {"hccm_encrypt",(uintptr_t)&hccm_encrypt},
         {"hccm_decrypt",(uintptr_t)&hccm_decrypt},
