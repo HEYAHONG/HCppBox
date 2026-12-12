@@ -948,6 +948,12 @@ static uint64_t htls_replay_window_ms=HTLS_EARLY_DATA_REPLAY_CACHE_DEFAULT_WINDO
 static uint32_t htls_replay_requested_window_ms=HTLS_EARLY_DATA_REPLAY_CACHE_DEFAULT_WINDOW_MS;
 static uint32_t htls_replay_requested_capacity=HTLS_EARLY_DATA_REPLAY_CACHE_DEFAULT_CAPACITY;
 static int htls_replay_refcount=0;
+/*
+ * 重放缓存的进程级互斥。C11原子可用时hatomic_flag基于atomic_flag；
+ * 否则回退到hdefaults_mutex_lock(NULL)保护内部bool（见hatomic_flag.c），
+ * 因此无C11原子的平台必须提供可用的hdefaults互斥（HDEFAULTS_MUTEX_LOCK
+ * 或对应OS实现），否则应改用外部early_data_replay_check回调。
+ */
 static hatomic_flag_t htls_replay_lock=HATOMIC_FLAG_INIT;
 #if HTLS_ENABLE_INTERNAL_TEST_API
 static int64_t htls_replay_time_offset_ms=0;

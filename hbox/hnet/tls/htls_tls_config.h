@@ -390,7 +390,9 @@ void htls_tls_config_set_early_data_replay_check(htls_tls_config_t *config,htls_
  * 未设置外部回调时，启用后使用进程级共享的内存缓存；外部回调存在时回调优先。
  * 缓存按需分配，默认关闭（保持未启用0-RTT时无缓存的既有行为）。
  * 缓存为进程级共享：窗口取最近一次启用setter的值；容量在首次创建缓存时确定。
- * 同一进程内多连接共享，多实例/持久化由应用负责；缓存不加锁，调用方需串行化。
+ * 同一进程内多连接共享，多实例/持久化由应用负责。缓存内部使用进程级互斥
+ * （C11原子或hdefaults互斥）保护，可并发调用；无C11原子且无可用hdefaults
+ * 互斥的平台必须改用外部early_data_replay_check回调。
  * \param window_ms 重放时间窗毫秒，0使用默认600000
  * \param capacity 缓存条目上限，0使用默认256（最大4096）
  */
