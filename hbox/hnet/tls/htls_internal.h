@@ -15,6 +15,7 @@
 #include "../../hdefaults.h"
 #include "../../hcrypto.h"
 #include "htls_dh_groups.h"
+#include "htls_srp.h"
 
 #include "string.h"
 
@@ -184,6 +185,7 @@ bool htls_internal_test_tls13_default_cipher_suite(uint16_t suite,bool dtls13);
 bool htls_internal_test_tls12_default_cipher_suite(uint16_t suite);
 bool htls_internal_test_tls12_psk_cipher_suite(uint16_t suite);
 bool htls_internal_test_cipher_suite_info(uint16_t suite,uint8_t *prf_hash,uint8_t *mac_hash);
+uint8_t htls_internal_test_cipher_suite_key_exchange(uint16_t suite);
 bool htls_internal_test_parse_tls13_client_hello(htls_context_t *context,const uint8_t *body,size_t body_length);
 void htls_internal_test_set_peer_spki_mode(htls_context_t *context,uint8_t mode);
 void htls_internal_test_disable_certificate_compression(htls_context_t *context,bool disable);
@@ -191,6 +193,7 @@ int htls_internal_test_peer_spki_source(const htls_context_t *context);
 
 bool htls_internal_test_dhe_psk_parse(htls_context_t *context,uint16_t suite,const uint8_t *body,size_t body_length);
 const uint8_t *htls_internal_test_ffdhe2048(size_t *length);
+void htls_internal_test_set_srp_private(htls_context_t *context,const uint8_t *private_key,size_t length);
 
 size_t htls_internal_test_dh_secret_trim(uint8_t *secret,size_t length);
 bool htls_internal_test_rsa_verify_hash(uint8_t hash_algorithm,const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *hash,size_t hash_length,const uint8_t *signature,size_t signature_length);
@@ -243,6 +246,7 @@ htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 
 #define HTLS_EXTENSION_SERVER_NAME          0x0000
 #define HTLS_EXTENSION_MAX_FRAGMENT_LENGTH  0x0001
+#define HTLS_EXTENSION_SRP                  0x000C
 #define HTLS_EXTENSION_ALPN                 0x0010
 #define HTLS_EXTENSION_SUPPORTED_GROUPS     0x000A
 #define HTLS_EXTENSION_EC_POINT_FORMATS     0x000B
@@ -381,7 +385,10 @@ typedef enum
     HTLS_KEY_EXCHANGE_PSK = 5,
     HTLS_KEY_EXCHANGE_ECDHE_PSK = 6,
     HTLS_KEY_EXCHANGE_DHE_PSK = 7,
-    HTLS_KEY_EXCHANGE_RSA_PSK = 8
+    HTLS_KEY_EXCHANGE_RSA_PSK = 8,
+    HTLS_KEY_EXCHANGE_SRP = 9,
+    HTLS_KEY_EXCHANGE_SRP_RSA = 10,
+    HTLS_KEY_EXCHANGE_SRP_DSS = 11
 }   htls_key_exchange_t;
 
 typedef enum
@@ -479,6 +486,15 @@ static const htls_cipher_suite_info_t htls_cipher_suite_infos[]=
     {HTLS_CIPHER_ECDHE_PSK_CHACHA20_POLY1305_SHA256,0,32,12,16,HTLS_PRF_SHA256,HTLS_PROTECTION_CHACHA20_POLY1305,HTLS_KEY_EXCHANGE_ECDHE_PSK,HTLS_MAC_NONE,{false}},
     {HTLS_CIPHER_DHE_PSK_CHACHA20_POLY1305_SHA256,0,32,12,16,HTLS_PRF_SHA256,HTLS_PROTECTION_CHACHA20_POLY1305,HTLS_KEY_EXCHANGE_DHE_PSK,HTLS_MAC_NONE,{false}},
     {HTLS_CIPHER_RSA_PSK_CHACHA20_POLY1305_SHA256,0,32,12,16,HTLS_PRF_SHA256,HTLS_PROTECTION_CHACHA20_POLY1305,HTLS_KEY_EXCHANGE_RSA_PSK,HTLS_MAC_NONE,{false}},
+    {HTLS_CIPHER_SRP_SHA_3DES_EDE_CBC_SHA,20,24,8,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_SRP,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_SRP_SHA_RSA_3DES_EDE_CBC_SHA,20,24,8,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_SRP_RSA,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_SRP_SHA_DSS_3DES_EDE_CBC_SHA,20,24,8,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_SRP_DSS,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_SRP_SHA_AES128_CBC_SHA,20,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_SRP,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_SRP_SHA_RSA_AES128_CBC_SHA,20,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_SRP_RSA,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_SRP_SHA_DSS_AES128_CBC_SHA,20,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_SRP_DSS,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_SRP_SHA_AES256_CBC_SHA,20,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_SRP,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_SRP_SHA_RSA_AES256_CBC_SHA,20,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_SRP_RSA,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_SRP_SHA_DSS_AES256_CBC_SHA,20,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_SRP_DSS,HTLS_MAC_SHA1,{false}},
     {HTLS_CIPHER_ECDHE_RSA_RC4_128_SHA,20,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_RC4,HTLS_KEY_EXCHANGE_ECDHE_RSA,HTLS_MAC_SHA1,{false}},
     {HTLS_CIPHER_ECDHE_RSA_3DES_EDE_CBC_SHA,20,24,8,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_RSA,HTLS_MAC_SHA1,{false}},
     {HTLS_CIPHER_ECDHE_RSA_AES128_CBC_SHA,20,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_RSA,HTLS_MAC_SHA1,{false}},
@@ -1044,6 +1060,37 @@ typedef struct
 }   htls_dh_state_t;
 
 /*
+ * RFC5054 SRP状态。仅在显式协商SRP套件时按需分配。
+ * 大端定长缓冲区；长度字段记录有效字节数。
+ */
+#define HTLS_SRP_MAX_MODULUS 256
+#define HTLS_SRP_MAX_SECRET  512
+typedef struct
+{
+    uint16_t bits;
+    uint8_t modulus[HTLS_SRP_MAX_MODULUS];
+    size_t modulus_length;
+    uint8_t generator[1];
+    size_t generator_length;
+    uint8_t username[256];
+    size_t username_length;
+    uint8_t salt[256];
+    size_t salt_length;
+    uint8_t verifier[HTLS_SRP_MAX_MODULUS];
+    size_t verifier_length;
+    uint8_t private_key[64];
+    size_t private_key_length;
+    uint8_t public_key[HTLS_SRP_MAX_MODULUS];
+    size_t public_key_length;
+    uint8_t peer_public[HTLS_SRP_MAX_MODULUS];
+    size_t peer_public_length;
+    uint8_t premaster[HTLS_SRP_MAX_SECRET];
+    size_t premaster_length;
+    uint8_t params[800];
+    size_t params_length;
+}   htls_srp_state_t;
+
+/*
  * DTLS 运行时状态：重传、分片重组、cookie与抗重放。
  * 由htls_dtls_context在上下文缓冲区尾部分配，并通过htls_context_t::dtls_state引用。
  */
@@ -1299,6 +1346,8 @@ struct htls_context
     uint8_t custom_extension_test_mode;
     uint8_t peer_spki_test_mode;
     bool certificate_compression_disabled;
+    uint8_t srp_test_private[64];
+    size_t srp_test_private_length;
 #endif
     uint16_t min_version;
     uint16_t max_version;
@@ -1317,7 +1366,7 @@ struct htls_context
 
     uint8_t client_random[32];
     uint8_t server_random[32];
-    uint8_t premaster_secret[66];
+    uint8_t premaster_secret[HTLS_SRP_MAX_SECRET];
     size_t premaster_length;
     uint8_t master_secret[48];
     uint8_t reneg_client_verify[12];
@@ -1341,6 +1390,7 @@ struct htls_context
 
     htls_client_auth_state_t *client_auth_state;
     htls_dh_state_t *dh_state;
+    htls_srp_state_t *srp_state;
     uint16_t dh_server_group;
 
     uint64_t read_sequence;

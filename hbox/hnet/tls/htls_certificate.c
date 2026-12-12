@@ -546,6 +546,7 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
                   || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_RSA)
                   || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_RSA)
                   || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA)
+                  || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_SRP_RSA)
                   || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_RSA_PSK);
     if(need_rsa)
     {
@@ -594,6 +595,10 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
     else if(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_ED448)
     {
         context->peer_key_type=HTLS_CERTIFICATE_KEY_ED448;
+    }
+    else if(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_DSA)
+    {
+        context->peer_key_type=HTLS_CERTIFICATE_KEY_DSA;
     }
     else
     {

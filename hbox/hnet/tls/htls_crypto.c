@@ -549,6 +549,12 @@ bool htls_internal_test_cipher_suite_info(uint16_t suite,uint8_t *prf_hash,uint8
     return true;
 }
 
+uint8_t htls_internal_test_cipher_suite_key_exchange(uint16_t suite)
+{
+    const htls_cipher_suite_info_t *info=htls_cipher_suite_info_get(suite);
+    return (info!=NULL)?info->key_exchange:0xFF;
+}
+
 static bool htls_test_suite_list_contains(const uint16_t *suites,size_t count,uint16_t suite)
 {
     for(size_t i=0; i<count; i++)
@@ -1144,6 +1150,34 @@ static bool htls_cipher_suite_allowed(const htls_context_t *context,uint16_t sui
     {
         /* TLS1.0/1.1不支持SHA256/SHA384 MAC套件。 */
         return false;
+    }
+    if((info!=NULL)
+            && ((info->key_exchange==HTLS_KEY_EXCHANGE_SRP)
+                || (info->key_exchange==HTLS_KEY_EXCHANGE_SRP_RSA)
+                || (info->key_exchange==HTLS_KEY_EXCHANGE_SRP_DSS)))
+    {
+        /* SRP仅支持TLS1.2及以上，不支持DTLS。 */
+        if(context->flags.dtls || context->flags.dtls13 || context->flags.quic)
+        {
+            return false;
+        }
+        if((context->negotiated_version!=0) && (context->negotiated_version<HTLS_VERSION_TLS12))
+        {
+            return false;
+        }
+        if(context->htls_tls_role==HTLS_ROLE_CLIENT)
+        {
+            if((context->htls_tls_config.srp_username==NULL)
+                    || (context->htls_tls_config.srp_username[0]=='\0')
+                    || (context->htls_tls_config.srp_password==NULL))
+            {
+                return false;
+            }
+        }
+        else if(context->htls_tls_config.srp_verifier_callback==NULL)
+        {
+            return false;
+        }
     }
     if((context->flags.dtls) && (info!=NULL)
             && ((info->htls_tls_protection==HTLS_PROTECTION_CBC)

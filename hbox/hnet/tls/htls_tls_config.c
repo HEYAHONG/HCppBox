@@ -538,6 +538,34 @@ void htls_tls_config_set_psk_key_exchange_modes(htls_tls_config_t *config,uint8_
     config->psk_key_exchange_modes=modes;
 }
 
+void htls_tls_config_set_srp_client(htls_tls_config_t *config,const char *username,const char *password)
+{
+    if(config==NULL) return;
+    config->srp_username=username;
+    config->srp_password=password;
+}
+
+void htls_tls_config_set_srp_server(htls_tls_config_t *config,htls_srp_verifier_callback_t callback,void *usr)
+{
+    if(config==NULL) return;
+    config->srp_verifier_callback=callback;
+    config->srp_verifier_usr=usr;
+}
+
+void htls_tls_config_set_srp_group(htls_tls_config_t *config,uint16_t bits)
+{
+    if(config==NULL) return;
+    if(bits==0)
+    {
+        config->srp_group_bits=0;
+        return;
+    }
+    if((bits==1024) || (bits==1536) || (bits==2048))
+    {
+        config->srp_group_bits=bits;
+    }
+}
+
 void htls_tls_config_set_trust_anchor(htls_tls_config_t *config,const uint8_t *trust_anchor,size_t trust_anchor_length)
 {
     if(config==NULL) return;

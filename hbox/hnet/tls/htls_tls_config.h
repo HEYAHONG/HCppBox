@@ -180,6 +180,12 @@ typedef struct
     size_t psk_entry_count;
     uint8_t psk_key_exchange_modes;         /**< TLS1.3外部PSK模式，0为默认psk_dhe_ke优先并允许psk_ke */
 
+    const char *srp_username;               /**< SRP客户端用户名 */
+    const char *srp_password;               /**< SRP客户端密码 */
+    htls_srp_verifier_callback_t srp_verifier_callback; /**< SRP服务端verifier查询回调 */
+    void *srp_verifier_usr;                 /**< SRP服务端回调用户参数 */
+    uint16_t srp_group_bits;                /**< SRP组位数1024/1536/2048，0为默认2048 */
+
     const uint8_t *trust_anchor;            /**< 客户端信任锚证书DER */
     size_t trust_anchor_length;
     const htls_certificate_t *trust_anchors; /**< 客户端多信任锚列表 */
@@ -573,6 +579,33 @@ void htls_tls_config_set_psk_entries(htls_tls_config_t *config,const htls_psk_en
  * modes为HTLS_TLS13_PSK_KE/HTLS_TLS13_PSK_DHE_KE位组合，0表示默认(优先DHE，允许KE)。
  */
 void htls_tls_config_set_psk_key_exchange_modes(htls_tls_config_t *config,uint8_t modes);
+
+/** \brief 设置SRP客户端凭据（RFC5054）
+ *
+ * username/password由调用方保持有效；仅在显式配置SRP套件时生效。
+ */
+void htls_tls_config_set_srp_client(htls_tls_config_t *config,const char *username,const char *password);
+
+/** \brief 设置SRP服务端verifier查询回调
+ *
+ * 仅在显式配置SRP套件时生效。
+ */
+void htls_tls_config_set_srp_server(htls_tls_config_t *config,htls_srp_verifier_callback_t callback,void *usr);
+
+/** \brief 设置SRP组位数
+ *
+ * 支持1024/1536/2048，其他值忽略；0恢复默认2048。
+ */
+void htls_tls_config_set_srp_group(htls_tls_config_t *config,uint16_t bits);
+
+/** \brief 计算SRP verifier
+ *
+ * verifier = g^x mod N，x = SHA1(s | SHA1(I | ":" | P))。
+ * verifier_size至少为bits/8；输出长度写入verifier_length。
+ */
+int htls_srp_create_verifier(const char *username,const char *password,
+        const uint8_t *salt,size_t salt_length,uint16_t bits,
+        uint8_t *verifier,size_t verifier_size,size_t *verifier_length);
 
 /** \brief 设置信任锚
  */

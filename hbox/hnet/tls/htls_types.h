@@ -72,6 +72,15 @@ typedef enum
     HTLS_CIPHER_ECDHE_PSK_AES256_CBC_SHA384     = 0xC038,
     HTLS_CIPHER_ECDHE_PSK_AES128_GCM_SHA256     = 0xD001,
     HTLS_CIPHER_ECDHE_PSK_AES256_GCM_SHA384     = 0xD002,
+    HTLS_CIPHER_SRP_SHA_3DES_EDE_CBC_SHA        = 0xC01A,
+    HTLS_CIPHER_SRP_SHA_RSA_3DES_EDE_CBC_SHA    = 0xC01B,
+    HTLS_CIPHER_SRP_SHA_DSS_3DES_EDE_CBC_SHA    = 0xC01C,
+    HTLS_CIPHER_SRP_SHA_AES128_CBC_SHA          = 0xC01D,
+    HTLS_CIPHER_SRP_SHA_RSA_AES128_CBC_SHA      = 0xC01E,
+    HTLS_CIPHER_SRP_SHA_DSS_AES128_CBC_SHA      = 0xC01F,
+    HTLS_CIPHER_SRP_SHA_AES256_CBC_SHA          = 0xC020,
+    HTLS_CIPHER_SRP_SHA_RSA_AES256_CBC_SHA      = 0xC021,
+    HTLS_CIPHER_SRP_SHA_DSS_AES256_CBC_SHA      = 0xC022,
     HTLS_CIPHER_RSA_AES128_SHA256               = 0x003C,
     HTLS_CIPHER_RSA_CAMELLIA_128_CBC_SHA        = 0x0041,
     HTLS_CIPHER_DHE_RSA_CAMELLIA_128_CBC_SHA    = 0x0045,
@@ -200,6 +209,14 @@ typedef bool (*htls_sni_callback_t)(htls_context_t *context,const char *server_n
  * \return true表示允许（未重放），false表示拒绝早期数据（仍继续完整握手）。
  */
 typedef bool (*htls_early_data_replay_check_t)(htls_context_t *context,const uint8_t *ticket_nonce,size_t ticket_nonce_length,void *usr);
+/** \brief SRP服务端用户校验器查询回调
+ *
+ * 按用户名返回salt与verifier（均为大端字节串）。返回false表示用户不存在。
+ * salt/verifier指针由回调保证在握手期间有效。
+ */
+typedef bool (*htls_srp_verifier_callback_t)(void *usr,const char *username,
+        const uint8_t **salt,size_t *salt_length,
+        const uint8_t **verifier,size_t *verifier_length);
 typedef void (*htls_keylog_callback_t)(void *usr,const char *line);
 typedef void (*htls_msg_callback_t)(void *usr,bool write,uint8_t content_type,const uint8_t *data,size_t length);
 
@@ -235,7 +252,8 @@ typedef enum
     HTLS_ERROR_ILLEGAL_PARAMETER        = 18,
     HTLS_ERROR_ECH_REJECTED             = 19,
     HTLS_ERROR_MISSING_EXTENSION        = 20,
-    HTLS_ERROR_UNSUPPORTED_EXTENSION    = 21
+    HTLS_ERROR_UNSUPPORTED_EXTENSION    = 21,
+    HTLS_ERROR_UNKNOWN_PSK_IDENTITY     = 22
 }   htls_error_t;
 
 #ifdef __cplusplus

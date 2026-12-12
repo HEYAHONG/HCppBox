@@ -14,6 +14,7 @@
 #include "htls_bio.c"
 #include "htls_util.c"
 #include "htls_crypto.c"
+#include "htls_srp.c"
 #include "htls_ech.c"
 #include "htls_session.c"
 #include "htls_certificate.c"
@@ -37,7 +38,8 @@ static bool htls_tls_config_get_certificate_info(const htls_tls_config_t *config
     {
         return true;
     }
-    if(is_server && !has_certificate && htls_tls_config_has_psk(config))
+    if(is_server && !has_certificate
+            && (htls_tls_config_has_psk(config) || (config->srp_verifier_callback!=NULL)))
     {
         return true;
     }
@@ -437,6 +439,19 @@ bool htls_tls_config_check(const htls_tls_config_t *config)
     if((config->psk_key_exchange_modes&~((uint8_t)(HTLS_TLS13_PSK_KE|HTLS_TLS13_PSK_DHE_KE)))!=0)
     {
         return false;
+    }
+    if((config->srp_group_bits!=0) && (config->srp_group_bits!=1024)
+            && (config->srp_group_bits!=1536) && (config->srp_group_bits!=2048))
+    {
+        return false;
+    }
+    if(config->srp_username!=NULL)
+    {
+        size_t username_length=strlen(config->srp_username);
+        if((username_length==0) || (username_length>255) || (config->srp_password==NULL))
+        {
+            return false;
+        }
     }
     if(!htls_tls_config_check_custom_extensions(config))
     {
@@ -1121,6 +1136,12 @@ void htls_context_deinit(htls_context_t *context)
             hfree(context->dh_state);
             context->dh_state=NULL;
         }
+        if(context->srp_state!=NULL)
+        {
+            htls_secure_zero(context->srp_state,sizeof(htls_srp_state_t));
+            hfree(context->srp_state);
+            context->srp_state=NULL;
+        }
         size_t total_size=context->total_size;
         if(total_size<sizeof(*context))
         {
@@ -1207,6 +1228,8 @@ const char *htls_error_string(htls_error_t error)
         return "ech rejected";
     case HTLS_ERROR_MISSING_EXTENSION:
         return "missing extension";
+    case HTLS_ERROR_UNKNOWN_PSK_IDENTITY:
+        return "unknown psk identity";
     case HTLS_ERROR_UNSUPPORTED_EXTENSION:
         return "unsupported extension";
     default:

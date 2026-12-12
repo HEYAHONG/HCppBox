@@ -2702,6 +2702,8 @@ static uint8_t htls_alert_from_error(htls_error_t error)
         return 109; /* missing_extension */
     case HTLS_ERROR_UNSUPPORTED_EXTENSION:
         return 110; /* unsupported_extension */
+    case HTLS_ERROR_UNKNOWN_PSK_IDENTITY:
+        return 115; /* unknown_psk_identity */
     case HTLS_ERROR_ALERT_RECEIVED:
         return 0;
     default:
