@@ -917,10 +917,11 @@ int hecdsa128_sign(const hecdsa128_curve_t *curve,const hecdsa128_private_key_t 
             hsecure_zero(signature,HECDSA128_SIGNATURE_SIZE);
             return 0;
         }
-        if(hecdsa128_vli_iszero(k))
+        if(hecdsa128_vli_iszero(k) || (hecdsa128_vli_cmp(curve->n, k) != 1))
+        {
+            hecdsa128_vli_clear(p.x);
             continue;
-        while(hecdsa128_vli_cmp(curve->n, k) != 1)
-            hecdsa128_vli_sub(k, k, curve->n);
+        }
         hecdsa128_eccpoint_mult(curve,&p, &curve_g, k, NULL);
         while(hecdsa128_vli_cmp(curve->n, p.x) != 1)
             hecdsa128_vli_sub(p.x, p.x, curve->n);
