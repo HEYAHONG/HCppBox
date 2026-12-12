@@ -258,11 +258,251 @@ static bool haes_test_modes(void)
     return ok;
 }
 
+static bool haes_test_xts(void)
+{
+    static const struct
+    {
+        int bits;
+        size_t length;
+        const char *key;
+        const char *tweak;
+        const char *plaintext;
+        const char *ciphertext;
+    } vectors[]=
+    {
+        {
+            128, 16,
+            "1111111111111111111111111111111122222222222222222222222222222222",
+            "33333333330000000000000000000000",
+            "44444444444444444444444444444444",
+            "c454185e6a16936e39334038acef838b"
+        },
+        {
+            128, 32,
+            "1111111111111111111111111111111122222222222222222222222222222222",
+            "33333333330000000000000000000000",
+            "4444444444444444444444444444444444444444444444444444444444444444",
+            "c454185e6a16936e39334038acef838bfb186fff7480adc4289382ecd6d394f0",
+        },
+        {
+            128, 512,
+            "2718281828459045235360287471352631415926535897932384626433832795",
+            "00000000000000000000000000000000",
+            NULL,
+            "27a7479befa1d476489f308cd4cfa6e2a96e4bbe3208ff25287dd3819616e89cc78cf7f5e543445f8333d8fa7f560000"
+            "05279fa5d8b5e4ad40e736ddb4d35412328063fd2aab53e5ea1e0a9f332500a5df9487d07a5c92cc512c8866c7e860ce"
+            "93fdf166a24912b422976146ae20ce846bb7dc9ba94a767aaef20c0d61ad02655ea92dc4c4e41a8952c651d33174be51"
+            "a10c421110e6d81588ede82103a252d8a750e8768defffed9122810aaeb99f9172af82b604dc4b8e51bcb08235a6f434"
+            "1332e4ca60482a4ba1a03b3e65008fc5da76b70bf1690db4eae29c5f1badd03c5ccf2a55d705ddcd86d449511ceb7ec3"
+            "0bf12b1fa35b913f9f747a8afd1b130e94bff94effd01a91735ca1726acd0b197c4e5b03393697e126826fb6bbde8ecc"
+            "1e08298516e2c9ed03ff3c1b7860f6de76d4cecd94c8119855ef5297ca67e9f3e7ff72b1e99785ca0a7e7720c5b36dc6"
+            "d72cac9574c8cbbc2f801e23e56fd344b07f22154beba0f08ce8891e643ed995c94d9a69c9f1b5f499027a78572aeebd"
+            "74d20cc39881c213ee770b1010e4bea718846977ae119f7a023ab58cca0ad752afe656bb3c17256a9f6e9bf19fdd5a38"
+            "fc82bbe872c5539edb609ef4f79c203ebb140f2e583cb2ad15b4aa5b655016a8449277dbd477ef2c8d6c017db738b18d"
+            "eb4a427d1923ce3ff262735779a418f20a282df920147beabe421ee5319d0568",
+        },
+        {
+            256, 512,
+            "271828182845904523536028747135266249775724709369995957496696762731415926535897932384626433832795"
+            "02884197169399375105820974944592",
+            "ff000000000000000000000000000000",
+            NULL,
+            "1c3b3a102f770386e4836c99e370cf9bea00803f5e482357a4ae12d414a3e63b5d31e276f8fe4a8d66b317f9ac683f44"
+            "680a86ac35adfc3345befecb4bb188fd5776926c49a3095eb108fd1098baec70aaa66999a72a82f27d848b21d4a741b0"
+            "c5cd4d5fff9dac89aeba122961d03a757123e9870f8acf1000020887891429ca2a3e7a7d7df7b10355165c8b9a6d0a7d"
+            "e8b062c4500dc4cd120c0f7418dae3d0b5781c34803fa75421c790dfe1de1834f280d7667b327f6c8cd7557e12ac3a0f"
+            "93ec05c52e0493ef31a12d3d9260f79a289d6a379bc70c50841473d1a8cc81ec583e9645e07b8d9670655ba5bbcfecc6"
+            "dc3966380ad8fecb17b6ba02469a020a84e18e8f84252070c13e9f1f289be54fbc481457778f616015e1327a02b140f1"
+            "505eb309326d68378f8374595c849d84f4c333ec4423885143cb47bd71c5edae9be69a2ffeceb1bec9de244fbe15992b"
+            "11b77c040f12bd8f6a975a44a0f90c29a9abc3d4d893927284c58754cce294529f8614dcd2aba991925fedc4ae74ffac"
+            "6e333b93eb4aff0479da9a410e4450e0dd7ae4c6e2910900575da401fc07059f645e8b7e9bfdef33943054ff84011493"
+            "c27b3429eaedb4ed5376441a77ed43851ad77f16f541dfd269d50d6a5f14fb0aab1cbb4c1550be97f7ab4066193c4caa"
+            "773dad38014bd2092fa755c824bb5e54c4f36ffda9fcea70b9c6e693e148c151",
+        },
+        {
+            128, 17,
+            "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0bfbebdbcbbbab9b8b7b6b5b4b3b2b1b0",
+            "9a785634120000000000000000000000",
+            "000102030405060708090a0b0c0d0e0f10",
+            "6c1625db4671522d3d7599601de7ca09ed",
+        },
+        {
+            128, 18,
+            "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0bfbebdbcbbbab9b8b7b6b5b4b3b2b1b0",
+            "9a785634120000000000000000000000",
+            "000102030405060708090a0b0c0d0e0f1011",
+            "d069444b7a7e0cab09e24447d24deb1fedbf",
+        },
+        {
+            128, 19,
+            "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0bfbebdbcbbbab9b8b7b6b5b4b3b2b1b0",
+            "9a785634120000000000000000000000",
+            "000102030405060708090a0b0c0d0e0f101112",
+            "e5df1351c0544ba1350b3363cd8ef4beedbf9d",
+        },
+        {
+            128, 20,
+            "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0bfbebdbcbbbab9b8b7b6b5b4b3b2b1b0",
+            "9a785634120000000000000000000000",
+            "000102030405060708090a0b0c0d0e0f10111213",
+            "9d84c813f719aa2c7be3f66171c7c5c2edbf9dac",
+        },
+        {
+            256, 17,
+            "271828182845904523536028747135266249775724709369995957496696762731415926535897932384626433832795"
+            "02884197169399375105820974944592",
+            "00000000000000000000000000000000",
+            "000102030405060708090a0b0c0d0e0f10",
+            "b5f737852b18e4cf31d7353ff220ca5e3a",
+        },
+        {
+            256, 98,
+            "271828182845904523536028747135266249775724709369995957496696762731415926535897932384626433832795"
+            "02884197169399375105820974944592",
+            "00000000000000000000000000000000",
+            "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f"
+            "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f"
+            "6061",
+            "3a060a8cad115a6f44572e3759e43c8fcad8bfcb233ff6ad71b7c1e7ca651508860aed34ec9506d368aa50274a31c16d"
+            "2deae4d64c2a8096091c093f3820fb6d21089bcedaac361e3febe706cafe14b9bc89de34258d32ec3ad59fd2986a401e"
+            "6bff",
+        },
+        {
+            128, 65,
+            "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0bfbebdbcbbbab9b8b7b6b5b4b3b2b1b0",
+            "9a785634120000000000000000000000",
+            "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f"
+            "303132333435363738393a3b3c3d3e3f40",
+            "edbf9dace45d6f6a7306e64be5dd824b2538f5724fcf24249ac111ab45ad39233ad6183c66fa548a3cdf3e36d2b21ccd"
+            "e9ffb48286ec211619e02decc7ca0883c6",
+        }
+    };
+    bool ok=true;
+
+    for(size_t i=0; i<(sizeof(vectors)/sizeof(vectors[0])); i++)
+    {
+        const size_t key_length=(size_t)vectors[i].bits/8*2;
+        const size_t length=vectors[i].length;
+        uint8_t key[64];
+        uint8_t tweak[16];
+        uint8_t plaintext[512];
+        uint8_t ciphertext[512];
+        uint8_t output[512];
+        uint8_t decrypted[512];
+        uint8_t tweak_copy[16];
+
+        bool vector_ok=haes_test_hex(vectors[i].key,key,key_length);
+        vector_ok=vector_ok && haes_test_hex(vectors[i].tweak,tweak,sizeof(tweak));
+        vector_ok=vector_ok && haes_test_hex(vectors[i].ciphertext,ciphertext,length);
+        if(vectors[i].plaintext!=NULL)
+        {
+            vector_ok=vector_ok && haes_test_hex(vectors[i].plaintext,plaintext,length);
+        }
+        else
+        {
+            for(size_t j=0; j<length; j++)
+            {
+                plaintext[j]=(uint8_t)(j&0xFF);
+            }
+        }
+
+        haes_xts_context_t context;
+        vector_ok=vector_ok && (haes_xts_set_key(&context,key,vectors[i].bits)==0);
+
+        memcpy(tweak_copy,tweak,sizeof(tweak_copy));
+        memset(output,0,sizeof(output));
+        vector_ok=vector_ok && (haes_xts_encrypt_ex(plaintext,output,length,&context,tweak)==0);
+        vector_ok=vector_ok && (memcmp(output,ciphertext,length)==0);
+        vector_ok=vector_ok && (memcmp(tweak,tweak_copy,sizeof(tweak))==0);
+
+        memset(decrypted,0,sizeof(decrypted));
+        vector_ok=vector_ok && (haes_xts_decrypt_ex(ciphertext,decrypted,length,&context,tweak)==0);
+        vector_ok=vector_ok && (memcmp(decrypted,plaintext,length)==0);
+
+        memcpy(output,plaintext,length);
+        haes_xts_encrypt(output,output,length,&context,tweak);
+        vector_ok=vector_ok && (memcmp(output,ciphertext,length)==0);
+        haes_xts_decrypt(output,output,length,&context,tweak);
+        vector_ok=vector_ok && (memcmp(output,plaintext,length)==0);
+
+        printf("hcrypto aes-xts(aes%d, %u bytes): %s\r\n",vectors[i].bits,(unsigned int)length,vector_ok?"ok":"failed");
+        ok=ok && vector_ok;
+    }
+
+    {
+        static const char *key_hex="1111111111111111111111111111111122222222222222222222222222222222";
+        uint8_t key[32];
+        uint8_t plaintext[32];
+        uint8_t output[32];
+        uint8_t previous[32];
+        bool tweak_ok=haes_test_hex(key_hex,key,sizeof(key));
+        for(size_t i=0; i<sizeof(plaintext); i++)
+        {
+            plaintext[i]=0x44;
+        }
+        haes_xts_context_t context;
+        tweak_ok=tweak_ok && (haes_xts_set_key(&context,key,128)==0);
+        memset(previous,0,sizeof(previous));
+        for(size_t i=0; i<8; i++)
+        {
+            uint8_t tweak[16]= {0};
+            tweak[0]=(uint8_t)i;
+            memset(output,0,sizeof(output));
+            tweak_ok=tweak_ok && (haes_xts_encrypt_ex(plaintext,output,sizeof(output),&context,tweak)==0);
+            tweak_ok=tweak_ok && (memcmp(output,previous,sizeof(output))!=0);
+            memcpy(previous,output,sizeof(previous));
+            tweak_ok=tweak_ok && (haes_xts_decrypt_ex(output,output,sizeof(output),&context,tweak)==0);
+            tweak_ok=tweak_ok && (memcmp(output,plaintext,sizeof(plaintext))==0);
+        }
+        printf("hcrypto aes-xts multiple tweaks: %s\r\n",tweak_ok?"ok":"failed");
+        ok=ok && tweak_ok;
+    }
+
+    {
+        uint8_t key[64]= {0};
+        uint8_t tweak[16]= {0};
+        uint8_t data[32]= {0};
+        uint8_t output[32]= {0};
+        uint8_t marker[32];
+        haes_xts_context_t context;
+        bool argument_ok=(haes_xts_set_key(NULL,key,128)==-1);
+        argument_ok=argument_ok && (haes_xts_set_key(&context,NULL,128)==-1);
+        argument_ok=argument_ok && (haes_xts_set_key(&context,key,64)==-1);
+        argument_ok=argument_ok && (haes_xts_set_key(&context,key,192)==-1);
+        argument_ok=argument_ok && (haes_xts_set_key(&context,key,512)==-1);
+        argument_ok=argument_ok && (haes_xts_set_key(&context,key,128)==0);
+        argument_ok=argument_ok && (haes_xts_encrypt_ex(NULL,output,32,&context,tweak)==-1);
+        argument_ok=argument_ok && (haes_xts_encrypt_ex(data,NULL,32,&context,tweak)==-1);
+        argument_ok=argument_ok && (haes_xts_encrypt_ex(data,output,32,NULL,tweak)==-1);
+        argument_ok=argument_ok && (haes_xts_encrypt_ex(data,output,32,&context,NULL)==-1);
+        argument_ok=argument_ok && (haes_xts_encrypt_ex(data,output,0,&context,tweak)==-1);
+        argument_ok=argument_ok && (haes_xts_encrypt_ex(data,output,15,&context,tweak)==-1);
+        argument_ok=argument_ok && (haes_xts_decrypt_ex(NULL,output,32,&context,tweak)==-1);
+        argument_ok=argument_ok && (haes_xts_decrypt_ex(data,NULL,32,&context,tweak)==-1);
+        argument_ok=argument_ok && (haes_xts_decrypt_ex(data,output,32,NULL,tweak)==-1);
+        argument_ok=argument_ok && (haes_xts_decrypt_ex(data,output,32,&context,NULL)==-1);
+        argument_ok=argument_ok && (haes_xts_decrypt_ex(data,output,0,&context,tweak)==-1);
+        argument_ok=argument_ok && (haes_xts_decrypt_ex(data,output,15,&context,tweak)==-1);
+
+        memset(marker,0xA5,sizeof(marker));
+        memcpy(output,marker,sizeof(marker));
+        haes_xts_encrypt(NULL,output,32,&context,tweak);
+        haes_xts_encrypt(data,output,15,&context,tweak);
+        argument_ok=argument_ok && (memcmp(output,marker,sizeof(marker))==0);
+
+        printf("hcrypto aes-xts invalid argument: %s\r\n",argument_ok?"ok":"failed");
+        ok=ok && argument_ok;
+    }
+
+    return ok;
+}
+
 int haes_test(int argc,const char *argv[])
 {
     (void)argc;
     (void)argv;
     bool ok=haes_test_modes();
+    ok=haes_test_xts() && ok;
     {
         uint8_t key[16];
         {
