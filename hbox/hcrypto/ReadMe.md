@@ -185,6 +185,27 @@ NULL密码不做任何变换，直接将输入复制到输出。
 - [hmd5sha1.h](hmd5sha1.h)
 - [hmd5sha1.c](hmd5sha1.c)
 
+## MD2
+
+RFC 1319 MD2消息摘要。
+
+- [hmd2.h](hmd2.h)
+- [hmd2.c](hmd2.c)
+
+## MDC2
+
+ISO 10118-2 MDC2，按OpenSSL legacy语义使用DES构造，支持`pad_type=1/2`。
+
+- [hmdc2.h](hmdc2.h)
+- [hmdc2.c](hmdc2.c)
+
+## Whirlpool
+
+ISO 10118-3 Whirlpool 512-bit消息摘要。
+
+- [hwhirlpool.h](hwhirlpool.h)
+- [hwhirlpool.c](hwhirlpool.c)
+
 ## SHA-1 / SHA-2 / SHA-3 / SHAKE
 
 - [hsha.h](hsha.h)
@@ -194,6 +215,34 @@ NULL密码不做任何变换，直接将输入复制到输出。
 
 - [hblake2.h](hblake2.h)
 - [hblake2.c](hblake2.c)
+
+## cSHAKE
+
+NIST SP 800-185 cSHAKE128/256，支持函数名N与自定义字符串S。
+
+- [hcshake.h](hcshake.h)
+- [hcshake.c](hcshake.c)
+
+## TurboSHAKE
+
+RFC 9861 TurboSHAKE128/256，支持1~127域分隔字节。
+
+- [hturboshake.h](hturboshake.h)
+- [hturboshake.c](hturboshake.c)
+
+## KangarooTwelve
+
+RFC 9861 KT128/256，支持自定义字符串。
+
+- [hkt.h](hkt.h)
+- [hkt.c](hkt.c)
+
+## NULL摘要
+
+兼容OpenSSL NULL digest：丢弃输入，输出长度固定为0。
+
+- [hnull.h](hnull.h)
+- [hnull.c](hnull.c)
 
 ## RIPEMD160
 

@@ -7,6 +7,7 @@
  * License:   MIT
  **************************************************************/
 #include "hsha.h"
+#include "hkeccak.h"
 
 int hsha1_starts(hsha1_context_t *ctx)
 {
@@ -1795,35 +1796,6 @@ int hsha2_sha512_256(const uint8_t *input,size_t ilen,hsha2_sha512_256_t output)
 }
 
 
-#ifdef H
-#undef H
-#endif // H
-#define H(b63, b31, b15) (b63 << 6 | b31 << 5 | b15 << 4)
-static const uint8_t hsha3_iota_r_packed[24] =
-{
-    H(0, 0, 0) | 0x01, H(0, 0, 1) | 0x82, H(1, 0, 1) | 0x8a, H(1, 1, 1) | 0x00,
-    H(0, 0, 1) | 0x8b, H(0, 1, 0) | 0x01, H(1, 1, 1) | 0x81, H(1, 0, 1) | 0x09,
-    H(0, 0, 0) | 0x8a, H(0, 0, 0) | 0x88, H(0, 1, 1) | 0x09, H(0, 1, 0) | 0x0a,
-    H(0, 1, 1) | 0x8b, H(1, 0, 0) | 0x8b, H(1, 0, 1) | 0x89, H(1, 0, 1) | 0x03,
-    H(1, 0, 1) | 0x02, H(1, 0, 0) | 0x80, H(0, 0, 1) | 0x0a, H(1, 1, 0) | 0x0a,
-    H(1, 1, 1) | 0x81, H(1, 0, 1) | 0x80, H(0, 1, 0) | 0x01, H(1, 1, 1) | 0x08,
-};
-#undef H
-
-static const uint32_t hsha3_rho[6] =
-{
-    0x3f022425, 0x1c143a09, 0x2c3d3615, 0x27191713, 0x312b382e, 0x3e030832
-};
-
-static const uint32_t hsha3_pi[6] =
-{
-    0x110b070a, 0x10050312, 0x04181508, 0x0d13170f, 0x0e14020c, 0x01060916
-};
-
-#ifdef ROTR64
-#undef ROTR64
-#endif // ROTR64
-#define ROTR64(x, y) (((x) << (64U - (y))) | ((x) >> (y))) // 64-bit rotate right
 #ifdef ABSORB
 #undef ABSORB
 #endif // ABSORB
@@ -1833,79 +1805,6 @@ static const uint32_t hsha3_pi[6] =
 #undef  SQUEEZE
 #endif // SQUEEZE
 #define SQUEEZE(ctx, idx) ((uint8_t) (ctx->state[(idx) >> 3] >> (((idx) & 0x7) << 3)))
-#ifdef SWAP
-#undef SWAP
-#endif // SWAP
-#define SWAP(x, y) do { uint64_t tmp = (x); (x) = (y); (y) = tmp; } while (0)
-
-/* The permutation function.  */
-static void hsha3_keccak_f1600(hsha3_context_t *ctx)
-{
-    uint64_t lane[5];
-    uint64_t *s = ctx->state;
-    int i;
-    for (int round = 0; round < 24; round++)
-    {
-        uint64_t t;
-        for (i = 0; i < 5; i++)
-        {
-            lane[i] = s[i] ^ s[i + 5] ^ s[i + 10] ^ s[i + 15] ^ s[i + 20];
-        }
-        for (i = 0; i < 5; i++)
-        {
-            t = lane[(i + 4) % 5] ^ ROTR64(lane[(i + 1) % 5], 63);
-            s[i] ^= t;
-            s[i + 5] ^= t;
-            s[i + 10] ^= t;
-            s[i + 15] ^= t;
-            s[i + 20] ^= t;
-        }
-
-        /* Rho */
-        for (i = 1; i < 25; i += 4)
-        {
-            uint32_t r = hsha3_rho[(i - 1) >> 2];
-            for (int j = i; j < i + 4; j++) {
-                uint8_t r8 = (uint8_t) (r >> 24);
-                r <<= 8;
-                s[j] = ROTR64(s[j], r8);
-            }
-        }
-
-        /* Pi */
-        t = s[1];
-        for (i = 0; i < 24; i += 4)
-        {
-            uint32_t p = hsha3_pi[i >> 2];
-            for (unsigned j = 0; j < 4; j++) {
-                SWAP(s[p & 0xff], t);
-                p >>= 8;
-            }
-        }
-
-        /* Chi */
-        for (i = 0; i <= 20; i += 5)
-        {
-            lane[0] = s[i];
-            lane[1] = s[i + 1];
-            lane[2] = s[i + 2];
-            lane[3] = s[i + 3];
-            lane[4] = s[i + 4];
-            s[i + 0] ^= (~lane[1]) & lane[2];
-            s[i + 1] ^= (~lane[2]) & lane[3];
-            s[i + 2] ^= (~lane[3]) & lane[4];
-            s[i + 3] ^= (~lane[4]) & lane[0];
-            s[i + 4] ^= (~lane[0]) & lane[1];
-        }
-
-        /* Iota */
-        /* Decompress the round masks (see definition of rc) */
-        s[0] ^= ((hsha3_iota_r_packed[round] & 0x40ull) << 57 |
-                 (hsha3_iota_r_packed[round] & 0x20ull) << 26 |
-                 (hsha3_iota_r_packed[round] & 0x10ull) << 11 |
-                 (hsha3_iota_r_packed[round] & 0x8f));
-    }
-}
 
 #define HSHA3_GET_UINT64_LE( data, offset )               \
     (                                                       \
@@ -1935,7 +1834,7 @@ static int hsha3_update(hsha3_context_t *ctx,const uint8_t *input,size_t ilen)
             }
             if ((ctx->index = ctx->index % ctx->max_block_size) == 0)
             {
-                hsha3_keccak_f1600(ctx);
+                hkeccak_p1600(ctx->state,24);
             }
         }
 
@@ -1947,7 +1846,7 @@ static int hsha3_update(hsha3_context_t *ctx,const uint8_t *input,size_t ilen)
             ilen -= 8;
             if ((ctx->index = (ctx->index + 8) % ctx->max_block_size) == 0)
             {
-                hsha3_keccak_f1600(ctx);
+                hkeccak_p1600(ctx->state,24);
             }
         }
     }
@@ -1958,7 +1857,7 @@ static int hsha3_update(hsha3_context_t *ctx,const uint8_t *input,size_t ilen)
         ABSORB(ctx, ctx->index, *input++);
         if ((ctx->index = (ctx->index + 1) % ctx->max_block_size) == 0)
         {
-            hsha3_keccak_f1600(ctx);
+            hkeccak_p1600(ctx->state,24);
         }
     }
 
@@ -1984,7 +1883,7 @@ static int hsha3_finish(hsha3_context_t *ctx,uint8_t *output, size_t olen)
 
     ABSORB(ctx, ctx->index, HSHA3_XOR_BYTE);
     ABSORB(ctx, ctx->max_block_size - 1, 0x80);
-    hsha3_keccak_f1600(ctx);
+    hkeccak_p1600(ctx->state,24);
     ctx->index = 0;
 
     while (olen-- > 0)
@@ -1993,7 +1892,7 @@ static int hsha3_finish(hsha3_context_t *ctx,uint8_t *output, size_t olen)
 
         if ((ctx->index = (ctx->index + 1) % ctx->max_block_size) == 0)
         {
-            hsha3_keccak_f1600(ctx);
+            hkeccak_p1600(ctx->state,24);
         }
     }
 
@@ -2009,7 +1908,7 @@ static int hsha3_shake_finish(hsha3_context_t *ctx,uint8_t *output, size_t olen)
 
     ABSORB(ctx, ctx->index, HSHA3_SHAKE_XOR_BYTE);
     ABSORB(ctx, ctx->max_block_size - 1, 0x80);
-    hsha3_keccak_f1600(ctx);
+    hkeccak_p1600(ctx->state,24);
     ctx->index = 0;
 
     while (olen-- > 0)
@@ -2018,7 +1917,7 @@ static int hsha3_shake_finish(hsha3_context_t *ctx,uint8_t *output, size_t olen)
 
         if ((ctx->index = (ctx->index + 1) % ctx->max_block_size) == 0)
         {
-            hsha3_keccak_f1600(ctx);
+            hkeccak_p1600(ctx->state,24);
         }
     }
 
@@ -2026,10 +1925,8 @@ static int hsha3_shake_finish(hsha3_context_t *ctx,uint8_t *output, size_t olen)
     return ret;
 }
 
-#undef ROTR64
 #undef ABSORB
 #undef SQUEEZE
-#undef SWAP
 
 int hsha3_sha224_starts(hsha3_sha224_context_t *ctx)
 {
