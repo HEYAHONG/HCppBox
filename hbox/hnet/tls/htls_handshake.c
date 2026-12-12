@@ -6710,6 +6710,14 @@ static htls_result_t htls_ech_client_send_hello(htls_context_t *context,bool sec
         htls_set_error(context,HTLS_ERROR_DECODE);
         return HTLS_ERROR;
     }
+    if((context->session_id_length>0) || context->flags.tls13_resume_requested
+            || context->flags.ticket_requested || context->htls_tls_config.flags.early_data
+            || ((context->ticket_state!=NULL) && (context->client_ticket_length>0)))
+    {
+        /* ECH与PSK/0-RTT组合尚未实现，必须显式拒绝而不是静默降级。 */
+        htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
+        return HTLS_ERROR;
+    }
     htls_ech_handshake_state_t *ech_state=htls_ech_state_get(context,true);
     if(ech_state==NULL)
     {

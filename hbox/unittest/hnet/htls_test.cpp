@@ -7372,6 +7372,155 @@ static bool htls_test_ech_accept(const htls_test_certificate_t *certificate,int 
     return ok;
 }
 
+static bool htls_test_ech_psk_unsupported(const htls_test_certificate_t *certificate)
+{
+    static const uint8_t ticket_key[16]=
+    {
+        0x21,0x22,0x23,0x24,0x25,0x26,0x27,0x28,
+        0x29,0x2a,0x2b,0x2c,0x2d,0x2e,0x2f,0x30
+    };
+    uint8_t server_public_key[32];
+    uint8_t server_private_key[32];
+    if(!hx25519_keygen(server_public_key,server_private_key))
+    {
+        return false;
+    }
+    htls_ech_config_t config_entry;
+    if(!htls_ech_config_init(&config_entry,0x31,server_public_key,"public.example",64))
+    {
+        return false;
+    }
+    uint8_t config_list[512];
+    size_t config_list_length=0;
+    if(!htls_ech_config_list_encode(&config_entry,1,config_list,sizeof(config_list),&config_list_length))
+    {
+        return false;
+    }
+    htls_ech_client_config_t client_ech;
+    if(!htls_ech_client_config_parse(config_list,config_list_length,&client_ech))
+    {
+        return false;
+    }
+    htls_ech_server_config_t server_ech;
+    memset(&server_ech,0,sizeof(server_ech));
+    if(!htls_ech_server_config_add(&server_ech,&config_entry,server_private_key))
+    {
+        return false;
+    }
+    htls_session_cache_t *cache=htls_session_cache_create(4);
+    bool ok=(cache!=NULL);
+    if(ok)
+    {
+        /* 第一轮：完成握手并取得会话票据。 */
+        htls_test_memory_session_t session=htls_test_memory_session_t();
+        session.client_endpoint.link=&session.link;
+        session.client_endpoint.from_a=true;
+        session.server_endpoint.link=&session.link;
+        session.server_endpoint.from_a=false;
+        htls_tls_config_t client_config;
+        htls_tls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+        client_config.min_version=HTLS_VERSION_TLS13;
+        client_config.max_version=HTLS_VERSION_TLS13;
+        client_config.server_name="localhost";
+        client_config.trust_anchor=certificate->certificate.data();
+        client_config.trust_anchor_length=certificate->certificate.size();
+        htls_tls_config_set_session_cache(&client_config,cache);
+        htls_tls_config_set_session_ticket(&client_config,true,NULL,0);
+        client_config.net.read_callback=htls_test_memory_read;
+        client_config.net.write_callback=htls_test_memory_write;
+        client_config.net.user=&session.client_endpoint;
+        htls_tls_config_t server_config;
+        htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+        server_config.min_version=HTLS_VERSION_TLS13;
+        server_config.max_version=HTLS_VERSION_TLS13;
+        server_config.certificate=certificate->certificate.data();
+        server_config.certificate_length=certificate->certificate.size();
+        server_config.rsa_n=certificate->rsa_n.data();
+        server_config.rsa_n_length=certificate->rsa_n.size();
+        server_config.rsa_e=certificate->rsa_e.data();
+        server_config.rsa_e_length=certificate->rsa_e.size();
+        server_config.rsa_d=certificate->rsa_d.data();
+        server_config.rsa_d_length=certificate->rsa_d.size();
+        HTLS_TEST_SET_RSA_CRT(server_config,*certificate);
+        server_config.max_early_data_size=16384;
+        htls_tls_config_set_session_ticket(&server_config,false,ticket_key,sizeof(ticket_key));
+        htls_tls_config_set_ech_server(&server_config,&server_ech);
+        server_config.net.read_callback=htls_test_memory_read;
+        server_config.net.write_callback=htls_test_memory_write;
+        server_config.net.user=&session.server_endpoint;
+        session.client=htls_context_create(&client_config);
+        session.server=htls_context_create(&server_config);
+        ok=ok && (session.client!=NULL) && (session.server!=NULL);
+        ok=ok && htls_test_memory_session_connect(&session);
+        if(ok)
+        {
+            uint8_t discard[16];
+            for(size_t i=0; i<100; i++)
+            {
+                size_t discard_length=0;
+                (void)htls_read(session.client,discard,sizeof(discard),&discard_length);
+            }
+            ok=htls_test_session_cache_find_ticket(cache,"localhost",NULL);
+        }
+        htls_test_memory_session_free(&session);
+    }
+    for(int round=0; (round<2) && ok; round++)
+    {
+        /* 第二轮：恢复票据及0-RTT必须显式拒绝。 */
+        bool early_data=(round==1);
+        htls_test_memory_session_t session=htls_test_memory_session_t();
+        session.client_endpoint.link=&session.link;
+        session.client_endpoint.from_a=true;
+        session.server_endpoint.link=&session.link;
+        session.server_endpoint.from_a=false;
+        htls_tls_config_t client_config;
+        htls_tls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+        client_config.min_version=HTLS_VERSION_TLS13;
+        client_config.max_version=HTLS_VERSION_TLS13;
+        client_config.server_name="localhost";
+        client_config.flags.early_data=early_data;
+        htls_tls_config_set_session_cache(&client_config,cache);
+        htls_tls_config_set_session_ticket(&client_config,true,NULL,0);
+        htls_tls_config_set_ech_client(&client_config,&client_ech);
+        client_config.net.read_callback=htls_test_memory_read;
+        client_config.net.write_callback=htls_test_memory_write;
+        client_config.net.user=&session.client_endpoint;
+        htls_tls_config_t server_config;
+        htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+        server_config.min_version=HTLS_VERSION_TLS13;
+        server_config.max_version=HTLS_VERSION_TLS13;
+        server_config.certificate=certificate->certificate.data();
+        server_config.certificate_length=certificate->certificate.size();
+        server_config.rsa_n=certificate->rsa_n.data();
+        server_config.rsa_n_length=certificate->rsa_n.size();
+        server_config.rsa_e=certificate->rsa_e.data();
+        server_config.rsa_e_length=certificate->rsa_e.size();
+        server_config.rsa_d=certificate->rsa_d.data();
+        server_config.rsa_d_length=certificate->rsa_d.size();
+        HTLS_TEST_SET_RSA_CRT(server_config,*certificate);
+        server_config.max_early_data_size=16384;
+        htls_tls_config_set_session_ticket(&server_config,false,ticket_key,sizeof(ticket_key));
+        htls_tls_config_set_ech_server(&server_config,&server_ech);
+        server_config.net.read_callback=htls_test_memory_read;
+        server_config.net.write_callback=htls_test_memory_write;
+        server_config.net.user=&session.server_endpoint;
+        session.client=htls_context_create(&client_config);
+        session.server=htls_context_create(&server_config);
+        ok=ok && (session.client!=NULL) && (session.server!=NULL);
+        if(ok)
+        {
+            htls_result_t result=htls_connect(session.client);
+            ok=(result==HTLS_ERROR) && (htls_get_error(session.client)==HTLS_ERROR_UNSUPPORTED);
+        }
+        htls_test_memory_session_free(&session);
+    }
+    if(cache!=NULL)
+    {
+        htls_session_cache_free(cache);
+    }
+    return ok;
+}
+
 static bool htls_test_replay_cache_concurrency(void)
 {
     htls_replay_cache_configure(600000,64);
@@ -28759,6 +28908,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"ech hrr missing confirmation",[&certificate](){ return htls_test_ech_accept(&certificate,11); }});
     tests.push_back({"ech hrr reject fallback",[&certificate](){ return htls_test_ech_accept(&certificate,12); }});
     tests.push_back({"ech hrr reject abort",[&certificate](){ return htls_test_ech_accept(&certificate,13); }});
+    tests.push_back({"ech psk unsupported",[&certificate](){ return htls_test_ech_psk_unsupported(&certificate); }});
 
     tests.push_back({"tls1.3 PHA client vs OpenSSL",[&certificate](){ return htls_test_client_against_openssl_pha(&certificate); }});
     tests.push_back({"tls1.3 PHA server vs OpenSSL",[&certificate](){ return htls_test_server_against_openssl_pha(&certificate); }});
