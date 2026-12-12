@@ -69,8 +69,45 @@
 
 - [hdes.h](hdes.h)
 - [hdes.c](hdes.c)
+- [hdesx.h](hdesx.h)
+- [hdesx.c](hdesx.c)
 
-支持 DES、3DES-EDE3-CBC。
+支持 DES、3DES-EDE3-CBC与DESX-CBC/ECB。
+
+### Blowfish
+
+- [hblowfish.h](hblowfish.h)
+- [hblowfish.c](hblowfish.c)
+
+支持32~448位密钥的ECB/CBC。
+
+### CAST5
+
+- [hcast5.h](hcast5.h)
+- [hcast5.c](hcast5.c)
+
+支持40~128位密钥的ECB/CBC。
+
+### IDEA
+
+- [hidea.h](hidea.h)
+- [hidea.c](hidea.c)
+
+支持128位密钥的ECB/CBC。
+
+### RC5
+
+- [hrc5.h](hrc5.h)
+- [hrc5.c](hrc5.c)
+
+支持RC5-32/12的可变长度密钥ECB/CBC。
+
+### SEED
+
+- [hseed.h](hseed.h)
+- [hseed.c](hseed.c)
+
+支持128位密钥的ECB/CBC。
 
 ### SM4
 
