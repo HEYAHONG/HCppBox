@@ -553,8 +553,8 @@ int hpkcs12_pbmac1_test(int argc,const char *argv[])
     }
 
     ok=hp_pbmac1_expect_mutation(good,kdf+sizeof(oid_pbkdf2)-1,0x0D,HPKCS12_PARSE_STATUS_UNSUPPORTED_PBMAC1,"kdf-oid-unsupported") && ok;
-    ok=hp_pbmac1_expect_mutation(good,mac_oid+sizeof(oid_hmac_sha256)-1,0x08,HPKCS12_PARSE_STATUS_UNSUPPORTED_PBMAC1,"mac-oid-unsupported") && ok;
-    ok=hp_pbmac1_expect_mutation(good,prf+sizeof(oid_hmac_sha256)-1,0x08,HPKCS12_PARSE_STATUS_UNSUPPORTED_PBMAC1,"prf-oid-unsupported") && ok;
+    ok=hp_pbmac1_expect_mutation(good,mac_oid+sizeof(oid_hmac_sha256)-1,0x0C,HPKCS12_PARSE_STATUS_UNSUPPORTED_PBMAC1,"mac-oid-unsupported") && ok;
+    ok=hp_pbmac1_expect_mutation(good,prf+sizeof(oid_hmac_sha256)-1,0x0C,HPKCS12_PARSE_STATUS_UNSUPPORTED_PBMAC1,"prf-oid-unsupported") && ok;
     ok=hp_pbmac1_expect_mutation(good,salt_tag,0x02,HPKCS12_PARSE_STATUS_ERROR,"salt-not-octet-string") && ok;
     ok=hp_pbmac1_expect_mutation(good,key_length+2,0x13,HPKCS12_PARSE_STATUS_ERROR,"key-len-19") && ok;
     ok=hp_pbmac1_expect_mutation(good,key_length+2,0x00,HPKCS12_PARSE_STATUS_ERROR,"key-len-zero") && ok;

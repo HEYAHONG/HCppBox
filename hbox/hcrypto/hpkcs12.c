@@ -11,6 +11,7 @@
 #include "hhmac.h"
 #include "haes.h"
 #include "hdes.h"
+#include "hrc2.h"
 #include "hconstanttime.h"
 #include "../hdefaults.h"
 
@@ -207,6 +208,16 @@ static bool hp_hmac(uint8_t hash,const uint8_t *key,size_t key_length,const uint
         memcpy(output,ctx.hash_result,sizeof(ctx.hash_result));
         return true;
     }
+    if(hash==4)
+    {
+        hhmac_sha2_sha224_context_t ctx;
+        if(hhmac_sha2_sha224_starts(&ctx,key,key_length)!=0 || hhmac_sha2_sha224_update(&ctx,data,data_length)!=0 || hhmac_sha2_sha224_finish(&ctx)!=0)
+        {
+            return false;
+        }
+        memcpy(output,ctx.hash_result,sizeof(ctx.hash_result));
+        return true;
+    }
     hhmac_sha1_context_t ctx;
     if(hhmac_sha1_starts(&ctx,key,key_length)!=0 || hhmac_sha1_update(&ctx,data,data_length)!=0 || hhmac_sha1_finish(&ctx)!=0)
     {
@@ -248,6 +259,16 @@ static bool hp_digest(uint8_t hash,const uint8_t *data,size_t length,uint8_t *ou
         memcpy(output,digest,sizeof(digest));
         return true;
     }
+    if(hash==4)
+    {
+        hsha2_sha224_t digest;
+        if(hsha2_sha224(data,length,digest)!=0)
+        {
+            return false;
+        }
+        memcpy(output,digest,sizeof(digest));
+        return true;
+    }
     hsha1_sha_t digest;
     if(hsha1_sha(data,length,digest)!=0)
     {
@@ -262,18 +283,25 @@ static size_t hp_hash_length(uint8_t hash)
     if(hash==1) return 32;
     if(hash==2) return 48;
     if(hash==3) return 64;
+    if(hash==4) return 28;
     return 20;
 }
 
 static bool hp_hmac_hash_from_oid(const uint8_t *oid,size_t oid_length,uint8_t *hash)
 {
     static const uint8_t oid_hmac_sha1[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x02,0x07};
+    static const uint8_t oid_hmac_sha224[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x02,0x08};
     static const uint8_t oid_hmac_sha256[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x02,0x09};
     static const uint8_t oid_hmac_sha384[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x02,0x0A};
     static const uint8_t oid_hmac_sha512[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x02,0x0B};
     if(hp_oid_eq(oid,oid_length,oid_hmac_sha1,sizeof(oid_hmac_sha1)))
     {
         *hash=0;
+        return true;
+    }
+    if(hp_oid_eq(oid,oid_length,oid_hmac_sha224,sizeof(oid_hmac_sha224)))
+    {
+        *hash=4;
         return true;
     }
     if(hp_oid_eq(oid,oid_length,oid_hmac_sha256,sizeof(oid_hmac_sha256)))
@@ -341,6 +369,29 @@ static bool hp_pbkdf2(uint8_t hash,const uint8_t *password,size_t password_lengt
     return true;
 }
 
+static bool hp_pkcs7_unpad(uint8_t *plain,size_t *plain_length,size_t block_size)
+{
+    size_t length=*plain_length;
+    if((length==0) || ((length%block_size)!=0))
+    {
+        return false;
+    }
+    uint8_t padding=plain[length-1];
+    if((padding==0) || (padding>block_size) || (padding>length))
+    {
+        return false;
+    }
+    for(size_t i=0; i<padding; i++)
+    {
+        if(plain[length-1-i]!=padding)
+        {
+            return false;
+        }
+    }
+    *plain_length=length-padding;
+    return true;
+}
+
 static bool hp_aes_cbc_decrypt(const uint8_t *key,size_t key_length,const uint8_t *iv,const uint8_t *input,size_t input_length,uint8_t **output,size_t *output_length)
 {
     if((input_length==0) || ((input_length%16)!=0) || (iv==NULL) || ((key_length!=16) && (key_length!=24) && (key_length!=32)))
@@ -362,37 +413,124 @@ static bool hp_aes_cbc_decrypt(const uint8_t *key,size_t key_length,const uint8_
     memcpy(local_iv,iv,sizeof(local_iv));
     memcpy(plain,input,input_length);
     haes_cbc_encrypt(plain,plain,input_length,&aes,local_iv,false);
-    uint8_t padding=plain[input_length-1];
-    if((padding==0) || (padding>16) || (padding>input_length))
+    size_t plain_length=input_length;
+    if(!hp_pkcs7_unpad(plain,&plain_length,16))
     {
         memset(plain,0,input_length);
         hfree(plain);
         return false;
     }
-    for(size_t i=0; i<padding; i++)
+    *output=plain;
+    *output_length=plain_length;
+    return true;
+}
+
+static bool hp_des3_cbc_decrypt(const uint8_t *key,size_t key_length,const uint8_t *iv,const uint8_t *input,size_t input_length,uint8_t **output,size_t *output_length)
+{
+    if((input_length==0) || ((input_length%8)!=0) || (iv==NULL) || (key_length!=24))
     {
-        if(plain[input_length-1-i]!=padding)
+        return false;
+    }
+    uint8_t *plain=(uint8_t *)hmalloc(input_length);
+    if(plain==NULL)
+    {
+        return false;
+    }
+    hdes3_key_t des3;
+    if(hdes3_set_key_ede(key,&des3)!=0)
+    {
+        hfree(plain);
+        return false;
+    }
+    uint8_t local_iv[8];
+    memcpy(local_iv,iv,sizeof(local_iv));
+    hdes3_cbc_encrypt(&des3,local_iv,input,plain,input_length,false);
+    size_t plain_length=input_length;
+    if(!hp_pkcs7_unpad(plain,&plain_length,8))
+    {
+        memset(plain,0,input_length);
+        hfree(plain);
+        return false;
+    }
+    *output=plain;
+    *output_length=plain_length;
+    return true;
+}
+
+static bool hp_rc2_cbc_decrypt(const uint8_t *key,size_t key_length,size_t effective_bits,const uint8_t *iv,const uint8_t *input,size_t input_length,uint8_t **output,size_t *output_length)
+{
+    if((input_length==0) || ((input_length%8)!=0) || (iv==NULL) || (key_length==0) || (key_length>128) || (effective_bits==0) || (effective_bits>1024))
+    {
+        return false;
+    }
+    hrc2_context_t rc2;
+    if(!hrc2_set_key(&rc2,key,key_length,effective_bits))
+    {
+        return false;
+    }
+    uint8_t *plain=(uint8_t *)hmalloc(input_length);
+    if(plain==NULL)
+    {
+        memset(&rc2,0,sizeof(rc2));
+        return false;
+    }
+    uint8_t local_iv[8];
+    uint8_t block[8];
+    memcpy(local_iv,iv,sizeof(local_iv));
+    for(size_t offset=0; offset<input_length; offset+=8)
+    {
+        if(!hrc2_decrypt_block(&rc2,&input[offset],block))
         {
+            memset(&rc2,0,sizeof(rc2));
+            memset(local_iv,0,sizeof(local_iv));
+            memset(block,0,sizeof(block));
             memset(plain,0,input_length);
             hfree(plain);
             return false;
         }
+        for(size_t i=0; i<8; i++)
+        {
+            plain[offset+i]=block[i]^local_iv[i];
+        }
+        memcpy(local_iv,&input[offset],sizeof(local_iv));
+    }
+    memset(&rc2,0,sizeof(rc2));
+    memset(local_iv,0,sizeof(local_iv));
+    memset(block,0,sizeof(block));
+    size_t plain_length=input_length;
+    if(!hp_pkcs7_unpad(plain,&plain_length,8))
+    {
+        memset(plain,0,input_length);
+        hfree(plain);
+        return false;
     }
     *output=plain;
-    *output_length=input_length-padding;
+    *output_length=plain_length;
     return true;
 }
+
+typedef enum
+{
+    HP_PBES2_CIPHER_AES128_CBC=0,
+    HP_PBES2_CIPHER_AES192_CBC,
+    HP_PBES2_CIPHER_AES256_CBC,
+    HP_PBES2_CIPHER_DES_EDE3_CBC,
+    HP_PBES2_CIPHER_RC2_CBC
+} hp_pbes2_cipher_t;
 
 static bool hp_decrypt_pbes2(hp_reader_t *params,const uint8_t *password,size_t password_length,const uint8_t *ciphertext,size_t ciphertext_length,uint8_t **output,size_t *output_length)
 {
     static const uint8_t oid_pbkdf2[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x05,0x0C};
     static const uint8_t oid_hmac_sha1[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x02,0x07};
+    static const uint8_t oid_hmac_sha224[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x02,0x08};
     static const uint8_t oid_hmac_sha256[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x02,0x09};
     static const uint8_t oid_hmac_sha384[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x02,0x0A};
     static const uint8_t oid_hmac_sha512[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x02,0x0B};
     static const uint8_t oid_aes128[]={0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x01,0x02};
     static const uint8_t oid_aes192[]={0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x01,0x16};
     static const uint8_t oid_aes256[]={0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x01,0x2A};
+    static const uint8_t oid_des_ede3[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x03,0x07};
+    static const uint8_t oid_rc2[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x03,0x02};
     hp_reader_t kdf_alg;
     hp_reader_t enc_alg;
     if(!hp_read_sequence(params,&kdf_alg)) {  return false; }
@@ -404,7 +542,7 @@ static bool hp_decrypt_pbes2(hp_reader_t *params,const uint8_t *password,size_t 
     bool kdf_params_sequence=false,enc_params_sequence=false;
     bool dbg_alg_ok=hp_read_algid(&kdf_alg,&kdf_oid,&kdf_oid_length,&kdf_params,&has_kdf_params,&kdf_params_sequence)
             && hp_read_algid(&enc_alg,&enc_oid,&enc_oid_length,&enc_params,&has_enc_params,&enc_params_sequence);
-    if(!dbg_alg_ok || !has_kdf_params || !has_enc_params || !kdf_params_sequence || enc_params_sequence
+    if(!dbg_alg_ok || !has_kdf_params || !has_enc_params || !kdf_params_sequence
             || !hp_oid_eq(kdf_oid,kdf_oid_length,oid_pbkdf2,sizeof(oid_pbkdf2)))
     {
         return false;
@@ -450,7 +588,11 @@ static bool hp_decrypt_pbes2(hp_reader_t *params,const uint8_t *password,size_t 
         {
             return false;
         }
-        if(hp_oid_eq(prf_oid,prf_oid_length,oid_hmac_sha256,sizeof(oid_hmac_sha256)))
+        if(hp_oid_eq(prf_oid,prf_oid_length,oid_hmac_sha224,sizeof(oid_hmac_sha224)))
+        {
+            hash=4;
+        }
+        else if(hp_oid_eq(prf_oid,prf_oid_length,oid_hmac_sha256,sizeof(oid_hmac_sha256)))
         {
             hash=1;
         }
@@ -471,20 +613,116 @@ static bool hp_decrypt_pbes2(hp_reader_t *params,const uint8_t *password,size_t 
             return false;
         }
     }
+    hp_pbes2_cipher_t cipher=HP_PBES2_CIPHER_AES128_CBC;
     size_t cipher_key_length=0;
+    size_t expected_iv_length=0;
+    size_t rc2_effective_bits=0;
+    const uint8_t *iv=NULL;
     if(hp_oid_eq(enc_oid,enc_oid_length,oid_aes128,sizeof(oid_aes128)))
     {
+        cipher=HP_PBES2_CIPHER_AES128_CBC;
         cipher_key_length=16;
+        expected_iv_length=16;
     }
     else if(hp_oid_eq(enc_oid,enc_oid_length,oid_aes192,sizeof(oid_aes192)))
     {
+        cipher=HP_PBES2_CIPHER_AES192_CBC;
         cipher_key_length=24;
+        expected_iv_length=16;
     }
     else if(hp_oid_eq(enc_oid,enc_oid_length,oid_aes256,sizeof(oid_aes256)))
     {
+        cipher=HP_PBES2_CIPHER_AES256_CBC;
         cipher_key_length=32;
+        expected_iv_length=16;
+    }
+    else if(hp_oid_eq(enc_oid,enc_oid_length,oid_des_ede3,sizeof(oid_des_ede3)))
+    {
+        cipher=HP_PBES2_CIPHER_DES_EDE3_CBC;
+        cipher_key_length=24;
+        expected_iv_length=8;
+    }
+    else if(hp_oid_eq(enc_oid,enc_oid_length,oid_rc2,sizeof(oid_rc2)))
+    {
+        cipher=HP_PBES2_CIPHER_RC2_CBC;
+        cipher_key_length=16;
+        expected_iv_length=8;
+        if(!enc_params_sequence)
+        {
+            return false;
+        }
+        hp_reader_t rc2_params=enc_params;
+        uint32_t version=0;
+        bool has_version=false;
+        if(rc2_params.offset<rc2_params.length)
+        {
+            hasn1_ber_type_t type;
+            const uint8_t *value=NULL;
+            size_t value_length=0;
+            size_t saved=rc2_params.offset;
+            if(!hp_next(&rc2_params,&type,&value,&value_length,NULL,NULL))
+            {
+                return false;
+            }
+            if(hp_is_universal(&type,HASN1_BER_TYPE_TAG_INTEGER,false))
+            {
+                rc2_params.offset=saved;
+                if(!hp_read_integer(&rc2_params,&version))
+                {
+                    return false;
+                }
+                has_version=true;
+            }
+            else
+            {
+                rc2_params.offset=saved;
+            }
+        }
+        const uint8_t *rc2_iv=NULL;
+        size_t rc2_iv_length=0;
+        if(!hp_read_octets(&rc2_params,&rc2_iv,&rc2_iv_length) || (rc2_params.offset!=rc2_params.length) || (rc2_iv_length!=expected_iv_length))
+        {
+            return false;
+        }
+        if(has_version)
+        {
+            /* PKCS#5 RC2参数版本到有效密钥位数 */
+            if(version==0xA0)
+            {
+                rc2_effective_bits=40;
+            }
+            else if(version==0x78)
+            {
+                rc2_effective_bits=64;
+            }
+            else if(version==0x3A)
+            {
+                rc2_effective_bits=128;
+            }
+            else
+            {
+                return false;
+            }
+        }
+        else
+        {
+            rc2_effective_bits=32;
+        }
+        iv=rc2_iv;
     }
     else
+    {
+        return false;
+    }
+    if(cipher!=HP_PBES2_CIPHER_RC2_CBC)
+    {
+        if(enc_params_sequence || (enc_params.length!=expected_iv_length))
+        {
+            return false;
+        }
+        iv=enc_params.data;
+    }
+    if((iv==NULL) || (expected_iv_length==0))
     {
         return false;
     }
@@ -493,19 +731,33 @@ static bool hp_decrypt_pbes2(hp_reader_t *params,const uint8_t *password,size_t 
         //PBKDF2 keyLength必须与加密算法OID一致
         return false;
     }
-    const uint8_t *iv=enc_params.data;
-    size_t iv_length=enc_params.length;
-    if((iv==NULL) || (iv_length!=16))
+    if(key_length==0)
+    {
+        key_length=(uint32_t)cipher_key_length;
+    }
+    if(key_length>32)
     {
         return false;
     }
     uint8_t key[32];
-    if(!hp_pbkdf2(hash,password,password_length,salt,salt_length,iterations,key,cipher_key_length))
+    if(!hp_pbkdf2(hash,password,password_length,salt,salt_length,iterations,key,key_length))
     {
         memset(key,0,sizeof(key));
         return false;
     }
-    bool ok=hp_aes_cbc_decrypt(key,cipher_key_length,iv,ciphertext,ciphertext_length,output,output_length);
+    bool ok=false;
+    if(cipher==HP_PBES2_CIPHER_RC2_CBC)
+    {
+        ok=hp_rc2_cbc_decrypt(key,key_length,rc2_effective_bits,iv,ciphertext,ciphertext_length,output,output_length);
+    }
+    else if(cipher==HP_PBES2_CIPHER_DES_EDE3_CBC)
+    {
+        ok=hp_des3_cbc_decrypt(key,key_length,iv,ciphertext,ciphertext_length,output,output_length);
+    }
+    else
+    {
+        ok=hp_aes_cbc_decrypt(key,key_length,iv,ciphertext,ciphertext_length,output,output_length);
+    }
     memset(key,0,sizeof(key));
     return ok;
 }
@@ -516,7 +768,7 @@ static bool hp_digest(uint8_t hash,const uint8_t *data,size_t length,uint8_t *ou
 static bool hp_pkcs12_kdf(uint8_t hash,const uint8_t *password,size_t password_length,const uint8_t *salt,size_t salt_length,uint32_t iterations,uint8_t id,uint8_t *output,size_t output_length)
 {
     size_t u=hp_hash_length(hash);
-    size_t v=(hash>=2)?128:64;
+    size_t v=((hash==2) || (hash==3))?128:64;
     if((u==0) || (iterations==0) || (iterations>HPKCS12_MAX_KDF_ITERATIONS))
     {
         return false;
@@ -594,12 +846,16 @@ static bool hp_decrypt_pbes1(const uint8_t *oid,size_t oid_length,hp_reader_t *p
 {
     static const uint8_t oid_3des3[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x0C,0x01,0x03};
     static const uint8_t oid_3des2[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x0C,0x01,0x04};
+    static const uint8_t oid_rc2_40[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x0C,0x01,0x06};
+    static const uint8_t oid_rc2_128[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x0C,0x01,0x05};
     if((params==NULL) || (output==NULL) || (output_length==NULL))
     {
         return false;
     }
     bool two_key=hp_oid_eq(oid,oid_length,oid_3des2,sizeof(oid_3des2));
-    if(!two_key && !hp_oid_eq(oid,oid_length,oid_3des3,sizeof(oid_3des3)))
+    bool rc2_40=hp_oid_eq(oid,oid_length,oid_rc2_40,sizeof(oid_rc2_40));
+    bool rc2_128=hp_oid_eq(oid,oid_length,oid_rc2_128,sizeof(oid_rc2_128));
+    if(!two_key && !rc2_40 && !rc2_128 && !hp_oid_eq(oid,oid_length,oid_3des3,sizeof(oid_3des3)))
     {
         return false;
     }
@@ -619,6 +875,17 @@ static bool hp_decrypt_pbes1(const uint8_t *oid,size_t oid_length,hp_reader_t *p
     uint8_t key[24];
     uint8_t iv[8];
     size_t key_length=two_key?16:24;
+    size_t rc2_effective_bits=0;
+    if(rc2_40)
+    {
+        key_length=5;
+        rc2_effective_bits=40;
+    }
+    else if(rc2_128)
+    {
+        key_length=16;
+        rc2_effective_bits=128;
+    }
     if(!hp_pkcs12_kdf(0,password_bmp,password_bmp_length,salt,salt_length,iterations,1,key,key_length)
             || !hp_pkcs12_kdf(0,password_bmp,password_bmp_length,salt,salt_length,iterations,2,iv,sizeof(iv)))
     {
@@ -632,46 +899,46 @@ static bool hp_decrypt_pbes1(const uint8_t *oid,size_t oid_length,hp_reader_t *p
         memset(key,0,sizeof(key));
         return false;
     }
-    uint8_t key24[24];
-    memcpy(key24,key,key_length);
-    if(two_key)
+    bool ok=false;
+    if(rc2_40 || rc2_128)
     {
-        memcpy(key24+key_length,key,8);
+        ok=hp_rc2_cbc_decrypt(key,key_length,rc2_effective_bits,iv,ciphertext,ciphertext_length,output,output_length);
     }
-    hdes3_key_t des3;
-    if(hdes3_set_key_ede(key24,&des3)!=0)
+    else
     {
-        memset(key,0,sizeof(key));
+        uint8_t key24[24];
+        memcpy(key24,key,key_length);
+        if(two_key)
+        {
+            memcpy(key24+key_length,key,8);
+        }
+        hdes3_key_t des3;
+        if(hdes3_set_key_ede(key24,&des3)==0)
+        {
+            uint8_t *plain=(uint8_t *)hmalloc(ciphertext_length);
+            if(plain!=NULL)
+            {
+                hdes3_cbc_encrypt(&des3,iv,ciphertext,plain,ciphertext_length,false);
+                size_t plain_length=ciphertext_length;
+                if(hp_pkcs7_unpad(plain,&plain_length,8))
+                {
+                    *output=plain;
+                    *output_length=plain_length;
+                    ok=true;
+                }
+                else
+                {
+                    memset(plain,0,ciphertext_length);
+                    hfree(plain);
+                }
+            }
+        }
+        memset(&des3,0,sizeof(des3));
         memset(key24,0,sizeof(key24));
-        return false;
     }
     memset(key,0,sizeof(key));
-    memset(key24,0,sizeof(key24));
-    uint8_t *plain=(uint8_t *)hmalloc(ciphertext_length);
-    if(plain==NULL)
-    {
-        return false;
-    }
-    hdes3_cbc_encrypt(&des3,iv,ciphertext,plain,ciphertext_length,false);
-    uint8_t padding=plain[ciphertext_length-1];
-    if((padding==0) || (padding>8) || (padding>ciphertext_length))
-    {
-        memset(plain,0,ciphertext_length);
-        hfree(plain);
-        return false;
-    }
-    for(size_t i=0;i<padding;i++)
-    {
-        if(plain[ciphertext_length-1-i]!=padding)
-        {
-            memset(plain,0,ciphertext_length);
-            hfree(plain);
-            return false;
-        }
-    }
-    *output=plain;
-    *output_length=ciphertext_length-padding;
-    return true;
+    memset(iv,0,sizeof(iv));
+    return ok;
 }
 
 static bool hp_decrypt_algid(hp_reader_t *alg,const uint8_t *password,size_t password_length,const uint8_t *ciphertext,size_t ciphertext_length,uint8_t **output,size_t *output_length)
@@ -679,6 +946,8 @@ static bool hp_decrypt_algid(hp_reader_t *alg,const uint8_t *password,size_t pas
     static const uint8_t oid_pbes2[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x05,0x0D};
     static const uint8_t oid_3des3[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x0C,0x01,0x03};
     static const uint8_t oid_3des2[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x0C,0x01,0x04};
+    static const uint8_t oid_rc2_40[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x0C,0x01,0x06};
+    static const uint8_t oid_rc2_128[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x0C,0x01,0x05};
     const uint8_t *oid=NULL;
     size_t oid_length=0;
     hp_reader_t params;
@@ -693,7 +962,9 @@ static bool hp_decrypt_algid(hp_reader_t *alg,const uint8_t *password,size_t pas
         return hp_decrypt_pbes2(&params,password,password_length,ciphertext,ciphertext_length,output,output_length);
     }
     if(hp_oid_eq(oid,oid_length,oid_3des3,sizeof(oid_3des3))
-            || hp_oid_eq(oid,oid_length,oid_3des2,sizeof(oid_3des2)))
+            || hp_oid_eq(oid,oid_length,oid_3des2,sizeof(oid_3des2))
+            || hp_oid_eq(oid,oid_length,oid_rc2_40,sizeof(oid_rc2_40))
+            || hp_oid_eq(oid,oid_length,oid_rc2_128,sizeof(oid_rc2_128)))
     {
         return hp_decrypt_pbes1(oid,oid_length,&params,password,password_length,ciphertext,ciphertext_length,output,output_length);
     }
@@ -905,6 +1176,7 @@ static hp_mac_result_t hp_verify_pbmac1(const uint8_t *params,size_t params_leng
 static hp_mac_result_t hp_verify_mac(hp_reader_t *mac_data,const uint8_t *password,size_t password_length,const uint8_t *auth_safe,size_t auth_safe_length)
 {
     static const uint8_t oid_sha1[]={0x2B,0x0E,0x03,0x02,0x1A};
+    static const uint8_t oid_sha224[]={0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x04};
     static const uint8_t oid_sha256[]={0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01};
     static const uint8_t oid_sha384[]={0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x02};
     static const uint8_t oid_sha512[]={0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x03};
@@ -953,7 +1225,11 @@ static hp_mac_result_t hp_verify_mac(hp_reader_t *mac_data,const uint8_t *passwo
         return hp_verify_pbmac1(params.data,params.length,password,password_length,auth_safe,auth_safe_length,digest,digest_length);
     }
     uint8_t hash=0;
-    if(hp_oid_eq(digest_oid,digest_oid_length,oid_sha256,sizeof(oid_sha256)))
+    if(hp_oid_eq(digest_oid,digest_oid_length,oid_sha224,sizeof(oid_sha224)))
+    {
+        hash=4;
+    }
+    else if(hp_oid_eq(digest_oid,digest_oid_length,oid_sha256,sizeof(oid_sha256)))
     {
         hash=1;
     }
@@ -1013,6 +1289,14 @@ bool hpkcs8_decrypt(const uint8_t *encrypted_der,size_t encrypted_length,const u
     if(!hp_read_sequence(&sequence,&alg)) {  return false; }
     if(!hp_read_octets(&sequence,&ciphertext,&ciphertext_length)) {  return false; }
     bool dbg_ok=hp_decrypt_algid(&alg,password,password_length,ciphertext,ciphertext_length,plain_der,plain_length);
+    if(dbg_ok && ((*plain_length<2) || ((*plain_der)[0]!=0x30)))
+    {
+        memset(*plain_der,0,*plain_length);
+        hfree(*plain_der);
+        *plain_der=NULL;
+        *plain_length=0;
+        return false;
+    }
     return dbg_ok;
 }
 
