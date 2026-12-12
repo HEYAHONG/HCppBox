@@ -8,16 +8,14 @@
  **************************************************************/
 #include "hmlkem.h"
 
+/*
+ * SHA3/SHAKE与参数集无关,只包含一次。
+ * 之后按 ML-KEM-768/512/1024 顺序各生成一份参数化实现。
+ */
 #include "hmlkem/fips202.c"
-#include "hmlkem/reduce.c"
-#include "hmlkem/ntt.c"
-#include "hmlkem/cbd.c"
-#include "hmlkem/poly.c"
-#include "hmlkem/polyvec.c"
-#include "hmlkem/verify.c"
-#include "hmlkem/indcpa.c"
-#include "hmlkem/symmetric-shake.c"
-#include "hmlkem/kem.c"
+
+/* ML-KEM-768:使用params.h默认参数(HMLKEM_K=3)。 */
+#include "hmlkem/impl.h"
 
 bool hmlkem768_keypair(uint8_t *public_key,uint8_t *secret_key)
 {
@@ -84,3 +82,156 @@ bool hmlkem768_decaps(uint8_t *shared_secret,const uint8_t *ciphertext,const uin
     }
     return hmlkem768_crypto_kem_dec(shared_secret,ciphertext,secret_key)==0;
 }
+
+/* ML-KEM-512:K=2,eta1=3。 */
+#include "hmlkem/variant_reset.h"
+#define HMLKEM_K 2
+#define HMLKEM_ETA1 3
+#define HMLKEM_DU 10
+#define HMLKEM_DV 4
+#include "hmlkem/namespace512.h"
+#include "hmlkem/impl.h"
+
+bool hmlkem512_keypair(uint8_t *public_key,uint8_t *secret_key)
+{
+    if((public_key==NULL) || (secret_key==NULL))
+    {
+        return false;
+    }
+    return hmlkem512_crypto_kem_keypair(public_key,secret_key)==0;
+}
+
+bool hmlkem512_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8_t *coins)
+{
+    if((public_key==NULL) || (secret_key==NULL) || (coins==NULL))
+    {
+        return false;
+    }
+    return hmlkem512_crypto_kem_keypair_derand(public_key,secret_key,coins)==0;
+}
+
+bool hmlkem512_check_encapsulation_key(const uint8_t *public_key)
+{
+    if(public_key==NULL)
+    {
+        return false;
+    }
+    hmlkem512_polyvec t;
+    hmlkem512_polyvec_frombytes(&t,public_key);
+    for(size_t i=0;i<KYBER_K;i++)
+    {
+        for(size_t j=0;j<KYBER_N;j++)
+        {
+            if((t.vec[i].coeffs[j]<0) || (t.vec[i].coeffs[j]>=KYBER_Q))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool hmlkem512_encaps(uint8_t *ciphertext,uint8_t *shared_secret,const uint8_t *public_key)
+{
+    if((ciphertext==NULL) || (shared_secret==NULL) || (public_key==NULL))
+    {
+        return false;
+    }
+    return hmlkem512_crypto_kem_enc(ciphertext,shared_secret,public_key)==0;
+}
+
+bool hmlkem512_encaps_derand(uint8_t *ciphertext,uint8_t *shared_secret,const uint8_t *public_key,const uint8_t *coins)
+{
+    if((ciphertext==NULL) || (shared_secret==NULL) || (public_key==NULL) || (coins==NULL))
+    {
+        return false;
+    }
+    return hmlkem512_crypto_kem_enc_derand(ciphertext,shared_secret,public_key,coins)==0;
+}
+
+bool hmlkem512_decaps(uint8_t *shared_secret,const uint8_t *ciphertext,const uint8_t *secret_key)
+{
+    if((shared_secret==NULL) || (ciphertext==NULL) || (secret_key==NULL))
+    {
+        return false;
+    }
+    return hmlkem512_crypto_kem_dec(shared_secret,ciphertext,secret_key)==0;
+}
+
+/* ML-KEM-1024:K=4,du=11,dv=5。 */
+#include "hmlkem/variant_reset.h"
+#define HMLKEM_K 4
+#define HMLKEM_ETA1 2
+#define HMLKEM_DU 11
+#define HMLKEM_DV 5
+#include "hmlkem/namespace1024.h"
+#include "hmlkem/impl.h"
+
+bool hmlkem1024_keypair(uint8_t *public_key,uint8_t *secret_key)
+{
+    if((public_key==NULL) || (secret_key==NULL))
+    {
+        return false;
+    }
+    return hmlkem1024_crypto_kem_keypair(public_key,secret_key)==0;
+}
+
+bool hmlkem1024_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8_t *coins)
+{
+    if((public_key==NULL) || (secret_key==NULL) || (coins==NULL))
+    {
+        return false;
+    }
+    return hmlkem1024_crypto_kem_keypair_derand(public_key,secret_key,coins)==0;
+}
+
+bool hmlkem1024_check_encapsulation_key(const uint8_t *public_key)
+{
+    if(public_key==NULL)
+    {
+        return false;
+    }
+    hmlkem1024_polyvec t;
+    hmlkem1024_polyvec_frombytes(&t,public_key);
+    for(size_t i=0;i<KYBER_K;i++)
+    {
+        for(size_t j=0;j<KYBER_N;j++)
+        {
+            if((t.vec[i].coeffs[j]<0) || (t.vec[i].coeffs[j]>=KYBER_Q))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool hmlkem1024_encaps(uint8_t *ciphertext,uint8_t *shared_secret,const uint8_t *public_key)
+{
+    if((ciphertext==NULL) || (shared_secret==NULL) || (public_key==NULL))
+    {
+        return false;
+    }
+    return hmlkem1024_crypto_kem_enc(ciphertext,shared_secret,public_key)==0;
+}
+
+bool hmlkem1024_encaps_derand(uint8_t *ciphertext,uint8_t *shared_secret,const uint8_t *public_key,const uint8_t *coins)
+{
+    if((ciphertext==NULL) || (shared_secret==NULL) || (public_key==NULL) || (coins==NULL))
+    {
+        return false;
+    }
+    return hmlkem1024_crypto_kem_enc_derand(ciphertext,shared_secret,public_key,coins)==0;
+}
+
+bool hmlkem1024_decaps(uint8_t *shared_secret,const uint8_t *ciphertext,const uint8_t *secret_key)
+{
+    if((shared_secret==NULL) || (ciphertext==NULL) || (secret_key==NULL))
+    {
+        return false;
+    }
+    return hmlkem1024_crypto_kem_dec(shared_secret,ciphertext,secret_key)==0;
+}
+
+/* 清除参数集宏,避免污染同一编译单元中后续包含的实现。 */
+#include "hmlkem/variant_reset.h"

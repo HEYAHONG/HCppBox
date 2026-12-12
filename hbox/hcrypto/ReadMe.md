@@ -170,7 +170,7 @@
 
 ## ML-KEM
 
-支持 ML-KEM-768（FIPS 203）。
+支持 ML-KEM-512/768/1024（FIPS 203）。
 
 - [hmlkem.h](hmlkem.h)
 - [hmlkem.c](hmlkem.c)

@@ -22,7 +22,7 @@ void hmlkem768_poly_compress(uint8_t r[KYBER_POLYCOMPRESSEDBYTES], const poly *a
     uint32_t d0;
     uint8_t t[8];
 
-
+#if KYBER_POLYCOMPRESSEDBYTES == 128
     for (i = 0; i < KYBER_N / 8; i++) {
         for (j = 0; j < 8; j++) {
             // map to positive standard representatives
@@ -42,6 +42,30 @@ void hmlkem768_poly_compress(uint8_t r[KYBER_POLYCOMPRESSEDBYTES], const poly *a
         r[3] = t[6] | (t[7] << 4);
         r += 4;
     }
+#elif KYBER_POLYCOMPRESSEDBYTES == 160
+    for (i = 0; i < KYBER_N / 8; i++) {
+        for (j = 0; j < 8; j++) {
+            // map to positive standard representatives
+            u  = a->coeffs[8 * i + j];
+            u += (u >> 15) & KYBER_Q;
+            /*    t[j] = ((((uint32_t)u << 5) + KYBER_Q/2)/KYBER_Q) & 31; */
+            d0 = u << 5;
+            d0 += 1664;
+            d0 *= 40318;
+            d0 >>= 27;
+            t[j] = d0 & 0x1f;
+        }
+
+        r[0] = (t[0] >> 0) | (t[1] << 5);
+        r[1] = (t[1] >> 3) | (t[2] << 2) | (t[3] << 7);
+        r[2] = (t[3] >> 1) | (t[4] << 4);
+        r[3] = (t[4] >> 4) | (t[5] << 1) | (t[6] << 6);
+        r[4] = (t[6] >> 2) | (t[7] << 3);
+        r += 5;
+    }
+#else
+#error "KYBER_POLYCOMPRESSEDBYTES needs to be in {128, 160}"
+#endif
 }
 
 /*************************************************
@@ -57,11 +81,27 @@ void hmlkem768_poly_compress(uint8_t r[KYBER_POLYCOMPRESSEDBYTES], const poly *a
 void hmlkem768_poly_decompress(poly *r, const uint8_t a[KYBER_POLYCOMPRESSEDBYTES]) {
     size_t i;
 
+#if KYBER_POLYCOMPRESSEDBYTES == 128
     for (i = 0; i < KYBER_N / 2; i++) {
         r->coeffs[2 * i + 0] = (((uint16_t)(a[0] & 15) * KYBER_Q) + 8) >> 4;
         r->coeffs[2 * i + 1] = (((uint16_t)(a[0] >> 4) * KYBER_Q) + 8) >> 4;
         a += 1;
     }
+#elif KYBER_POLYCOMPRESSEDBYTES == 160
+    for (i = 0; i < KYBER_N / 8; i++) {
+        r->coeffs[8 * i + 0] = (((uint16_t)(a[0] >> 0) & 31) * KYBER_Q + 16) >> 5;
+        r->coeffs[8 * i + 1] = ((((uint16_t)(a[0] >> 5) | ((uint16_t)a[1] << 3)) & 31) * KYBER_Q + 16) >> 5;
+        r->coeffs[8 * i + 2] = (((uint16_t)(a[1] >> 2) & 31) * KYBER_Q + 16) >> 5;
+        r->coeffs[8 * i + 3] = ((((uint16_t)(a[1] >> 7) | ((uint16_t)a[2] << 1)) & 31) * KYBER_Q + 16) >> 5;
+        r->coeffs[8 * i + 4] = ((((uint16_t)(a[2] >> 4) | ((uint16_t)a[3] << 4)) & 31) * KYBER_Q + 16) >> 5;
+        r->coeffs[8 * i + 5] = (((uint16_t)(a[3] >> 1) & 31) * KYBER_Q + 16) >> 5;
+        r->coeffs[8 * i + 6] = ((((uint16_t)(a[3] >> 6) | ((uint16_t)a[4] << 2)) & 31) * KYBER_Q + 16) >> 5;
+        r->coeffs[8 * i + 7] = (((uint16_t)(a[4] >> 3) & 31) * KYBER_Q + 16) >> 5;
+        a += 5;
+    }
+#else
+#error "KYBER_POLYCOMPRESSEDBYTES needs to be in {128, 160}"
+#endif
 }
 
 /*************************************************

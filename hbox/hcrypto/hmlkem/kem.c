@@ -2,6 +2,7 @@
 #include "kem.h"
 #include "params.h"
 #include "../../hdefaults.h"
+#include "../hsecurezero.h"
 #include "symmetric.h"
 #include "verify.h"
 #include <stddef.h>
@@ -53,6 +54,7 @@ int hmlkem768_crypto_kem_keypair(uint8_t *pk,
         return -1;
     }
     hmlkem768_crypto_kem_keypair_derand(pk, sk, coins);
+    hsecure_zero(coins,sizeof(coins));
     return 0;
 }
 
@@ -91,6 +93,8 @@ int hmlkem768_crypto_kem_enc_derand(uint8_t *ct,
     hmlkem768_indcpa_enc(ct, buf, pk, kr + KYBER_SYMBYTES);
 
     memcpy(ss, kr, KYBER_SYMBYTES);
+    hsecure_zero(buf,sizeof(buf));
+    hsecure_zero(kr,sizeof(kr));
     return 0;
 }
 
@@ -117,6 +121,7 @@ int hmlkem768_crypto_kem_enc(uint8_t *ct,
         return -1;
     }
     hmlkem768_crypto_kem_enc_derand(ct, ss, pk, coins);
+    hsecure_zero(coins,sizeof(coins));
     return 0;
 }
 
@@ -164,5 +169,8 @@ int hmlkem768_crypto_kem_dec(uint8_t *ss,
     /* Copy true key to return buffer if fail is false */
     hmlkem768_cmov(ss, kr, KYBER_SYMBYTES, (uint8_t) (1 - fail));
 
+    hsecure_zero(buf,sizeof(buf));
+    hsecure_zero(kr,sizeof(kr));
+    hsecure_zero(cmp,sizeof(cmp));
     return 0;
 }

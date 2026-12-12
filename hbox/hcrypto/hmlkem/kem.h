@@ -8,7 +8,11 @@
 #define hmlkem768_CRYPTO_CIPHERTEXTBYTES KYBER_CIPHERTEXTBYTES
 #define hmlkem768_CRYPTO_BYTES           KYBER_SSBYTES
 
-#define hmlkem768_CRYPTO_ALGNAME "ML-KEM-768"
+#ifndef HMLKEM_ALGNAME
+#define HMLKEM_ALGNAME "ML-KEM-768"
+#endif
+
+#define hmlkem768_CRYPTO_ALGNAME HMLKEM_ALGNAME
 
 int hmlkem768_crypto_kem_keypair_derand(uint8_t *pk, uint8_t *sk, const uint8_t *coins);
 

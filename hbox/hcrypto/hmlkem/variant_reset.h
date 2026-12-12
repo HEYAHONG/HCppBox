@@ -1,0 +1,129 @@
+/*
+ * 参数集实例重置。
+ *
+ * 每生成一个参数集前,清除头文件保护、参数宏与上一参数集的重命名映射。
+ * 无包含保护:每次实例化前都需要重新执行。
+ */
+
+/* 头文件保护 */
+#undef hmlkem768_PARAMS_H
+#undef hmlkem768_POLY_H
+#undef hmlkem768_POLYVEC_H
+#undef hmlkem768_NTT_H
+#undef hmlkem768_REDUCE_H
+#undef hmlkem768_CBD_H
+#undef hmlkem768_VERIFY_H
+#undef hmlkem768_INDCPA_H
+#undef hmlkem768_SYMMETRIC_H
+#undef hmlkem768_KEM_H
+
+/* params.h */
+#undef KYBER_N
+#undef KYBER_Q
+#undef KYBER_SYMBYTES
+#undef KYBER_SSBYTES
+#undef KYBER_POLYBYTES
+#undef KYBER_POLYVECBYTES
+#undef KYBER_K
+#undef KYBER_ETA1
+#undef KYBER_POLYCOMPRESSEDBYTES
+#undef KYBER_POLYVECCOMPRESSEDBYTES
+#undef KYBER_ETA2
+#undef KYBER_INDCPA_MSGBYTES
+#undef KYBER_INDCPA_PUBLICKEYBYTES
+#undef KYBER_INDCPA_SECRETKEYBYTES
+#undef KYBER_INDCPA_BYTES
+#undef KYBER_PUBLICKEYBYTES
+#undef KYBER_SECRETKEYBYTES
+#undef KYBER_CIPHERTEXTBYTES
+#undef HMLKEM_K
+#undef HMLKEM_ETA1
+#undef HMLKEM_DU
+#undef HMLKEM_DV
+#undef HMLKEM_ALGNAME
+
+/* reduce.h / ntt.c / indcpa.c / symmetric.h / kem.h */
+#undef MONT
+#undef QINV
+#undef KYBER_ROOT_OF_UNITY
+#undef GEN_MATRIX_NBLOCKS
+#undef gen_a
+#undef gen_at
+#undef XOF_BLOCKBYTES
+#undef hash_h
+#undef hash_g
+#undef xof_absorb
+#undef xof_squeezeblocks
+#undef xof_ctx_release
+#undef prf
+#undef rkprf
+#undef hmlkem768_CRYPTO_SECRETKEYBYTES
+#undef hmlkem768_CRYPTO_PUBLICKEYBYTES
+#undef hmlkem768_CRYPTO_CIPHERTEXTBYTES
+#undef hmlkem768_CRYPTO_BYTES
+#undef hmlkem768_CRYPTO_ALGNAME
+
+/* 上一参数集的符号重命名 */
+#undef hmlkem768_barrett_reduce
+#undef hmlkem768_basemul
+#undef hmlkem768_cmov
+#undef hmlkem768_cmov_int16
+#undef hmlkem768_crypto_kem_dec
+#undef hmlkem768_crypto_kem_enc
+#undef hmlkem768_crypto_kem_enc_derand
+#undef hmlkem768_crypto_kem_keypair
+#undef hmlkem768_crypto_kem_keypair_derand
+#undef hmlkem768_gen_matrix
+#undef hmlkem768_indcpa_dec
+#undef hmlkem768_indcpa_enc
+#undef hmlkem768_indcpa_keypair_derand
+#undef hmlkem768_invntt
+#undef hmlkem768_kyber_shake128_absorb
+#undef hmlkem768_kyber_shake256_prf
+#undef hmlkem768_kyber_shake256_rkprf
+#undef hmlkem768_montgomery_reduce
+#undef hmlkem768_ntt
+#undef hmlkem768_poly_add
+#undef hmlkem768_poly_basemul_montgomery
+#undef hmlkem768_poly_cbd_eta1
+#undef hmlkem768_poly_cbd_eta2
+#undef hmlkem768_poly_compress
+#undef hmlkem768_poly_decompress
+#undef hmlkem768_poly_frombytes
+#undef hmlkem768_poly_frommsg
+#undef hmlkem768_poly_getnoise_eta1
+#undef hmlkem768_poly_getnoise_eta2
+#undef hmlkem768_poly_invntt_tomont
+#undef hmlkem768_poly_ntt
+#undef hmlkem768_poly_reduce
+#undef hmlkem768_poly_sub
+#undef hmlkem768_poly_tobytes
+#undef hmlkem768_poly_tomont
+#undef hmlkem768_poly_tomsg
+#undef hmlkem768_polyvec_add
+#undef hmlkem768_polyvec_basemul_acc_montgomery
+#undef hmlkem768_polyvec_compress
+#undef hmlkem768_polyvec_decompress
+#undef hmlkem768_polyvec_frombytes
+#undef hmlkem768_polyvec_invntt_tomont
+#undef hmlkem768_polyvec_ntt
+#undef hmlkem768_polyvec_reduce
+#undef hmlkem768_polyvec_tobytes
+#undef hmlkem768_verify
+#undef hmlkem768_zetas
+#undef poly
+#undef polyvec
+#undef xof_state
+#undef load32_littleendian
+#undef load24_littleendian
+#undef cbd2
+#undef cbd3
+#undef pack_pk
+#undef unpack_pk
+#undef pack_sk
+#undef unpack_sk
+#undef pack_ciphertext
+#undef unpack_ciphertext
+#undef rej_uniform
+#undef tree
+#undef fqmul

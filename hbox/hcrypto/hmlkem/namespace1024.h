@@ -1,0 +1,78 @@
+/*
+ * ML-KEM-1024参数集符号重命名。
+ *
+ * 在包含参数化实现(hmlkem/impl.h)前,把ML-KEM-768源码中的符号名映射到
+ * ML-KEM-1024前缀,使同一份源码生成独立参数集。不能单独使用本文件。
+ */
+#ifndef hmlkem1024_NAMESPACE_H
+#define hmlkem1024_NAMESPACE_H
+
+#define HMLKEM_ALGNAME "ML-KEM-1024"
+
+#define hmlkem768_barrett_reduce hmlkem1024_barrett_reduce
+#define hmlkem768_basemul hmlkem1024_basemul
+#define hmlkem768_cmov hmlkem1024_cmov
+#define hmlkem768_cmov_int16 hmlkem1024_cmov_int16
+#define hmlkem768_crypto_kem_dec hmlkem1024_crypto_kem_dec
+#define hmlkem768_crypto_kem_enc hmlkem1024_crypto_kem_enc
+#define hmlkem768_crypto_kem_enc_derand hmlkem1024_crypto_kem_enc_derand
+#define hmlkem768_crypto_kem_keypair hmlkem1024_crypto_kem_keypair
+#define hmlkem768_crypto_kem_keypair_derand hmlkem1024_crypto_kem_keypair_derand
+#define hmlkem768_gen_matrix hmlkem1024_gen_matrix
+#define hmlkem768_indcpa_dec hmlkem1024_indcpa_dec
+#define hmlkem768_indcpa_enc hmlkem1024_indcpa_enc
+#define hmlkem768_indcpa_keypair_derand hmlkem1024_indcpa_keypair_derand
+#define hmlkem768_invntt hmlkem1024_invntt
+#define hmlkem768_kyber_shake128_absorb hmlkem1024_kyber_shake128_absorb
+#define hmlkem768_kyber_shake256_prf hmlkem1024_kyber_shake256_prf
+#define hmlkem768_kyber_shake256_rkprf hmlkem1024_kyber_shake256_rkprf
+#define hmlkem768_montgomery_reduce hmlkem1024_montgomery_reduce
+#define hmlkem768_ntt hmlkem1024_ntt
+#define hmlkem768_poly_add hmlkem1024_poly_add
+#define hmlkem768_poly_basemul_montgomery hmlkem1024_poly_basemul_montgomery
+#define hmlkem768_poly_cbd_eta1 hmlkem1024_poly_cbd_eta1
+#define hmlkem768_poly_cbd_eta2 hmlkem1024_poly_cbd_eta2
+#define hmlkem768_poly_compress hmlkem1024_poly_compress
+#define hmlkem768_poly_decompress hmlkem1024_poly_decompress
+#define hmlkem768_poly_frombytes hmlkem1024_poly_frombytes
+#define hmlkem768_poly_frommsg hmlkem1024_poly_frommsg
+#define hmlkem768_poly_getnoise_eta1 hmlkem1024_poly_getnoise_eta1
+#define hmlkem768_poly_getnoise_eta2 hmlkem1024_poly_getnoise_eta2
+#define hmlkem768_poly_invntt_tomont hmlkem1024_poly_invntt_tomont
+#define hmlkem768_poly_ntt hmlkem1024_poly_ntt
+#define hmlkem768_poly_reduce hmlkem1024_poly_reduce
+#define hmlkem768_poly_sub hmlkem1024_poly_sub
+#define hmlkem768_poly_tobytes hmlkem1024_poly_tobytes
+#define hmlkem768_poly_tomont hmlkem1024_poly_tomont
+#define hmlkem768_poly_tomsg hmlkem1024_poly_tomsg
+#define hmlkem768_polyvec_add hmlkem1024_polyvec_add
+#define hmlkem768_polyvec_basemul_acc_montgomery hmlkem1024_polyvec_basemul_acc_montgomery
+#define hmlkem768_polyvec_compress hmlkem1024_polyvec_compress
+#define hmlkem768_polyvec_decompress hmlkem1024_polyvec_decompress
+#define hmlkem768_polyvec_frombytes hmlkem1024_polyvec_frombytes
+#define hmlkem768_polyvec_invntt_tomont hmlkem1024_polyvec_invntt_tomont
+#define hmlkem768_polyvec_ntt hmlkem1024_polyvec_ntt
+#define hmlkem768_polyvec_reduce hmlkem1024_polyvec_reduce
+#define hmlkem768_polyvec_tobytes hmlkem1024_polyvec_tobytes
+#define hmlkem768_verify hmlkem1024_verify
+#define hmlkem768_zetas hmlkem1024_zetas
+
+/* 内部静态符号与类型 */
+#define poly hmlkem1024_poly
+#define polyvec hmlkem1024_polyvec
+#define xof_state hmlkem1024_xof_state
+#define load32_littleendian hmlkem1024_load32_littleendian
+#define load24_littleendian hmlkem1024_load24_littleendian
+#define cbd2 hmlkem1024_cbd2
+#define cbd3 hmlkem1024_cbd3
+#define pack_pk hmlkem1024_pack_pk
+#define unpack_pk hmlkem1024_unpack_pk
+#define pack_sk hmlkem1024_pack_sk
+#define unpack_sk hmlkem1024_unpack_sk
+#define pack_ciphertext hmlkem1024_pack_ciphertext
+#define unpack_ciphertext hmlkem1024_unpack_ciphertext
+#define rej_uniform hmlkem1024_rej_uniform
+#define tree hmlkem1024_tree
+#define fqmul hmlkem1024_fqmul
+
+#endif
