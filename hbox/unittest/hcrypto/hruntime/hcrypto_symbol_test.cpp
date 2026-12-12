@@ -245,6 +245,20 @@ int hcrypto_symbol_test(int argc,const char *argv[])
         {"hblake2b_keyed",(uintptr_t)&hblake2b_keyed},
         {"hblake2s_starts_key",(uintptr_t)&hblake2s_starts_key},
         {"hblake2s_keyed",(uintptr_t)&hblake2s_keyed},
+        {"hdh_get_group_params",(uintptr_t)&hdh_get_group_params},
+        {"hdh_params_bits",(uintptr_t)&hdh_params_bits},
+        {"hdh_params_is_ok",(uintptr_t)&hdh_params_is_ok},
+        {"hdh_keygen",(uintptr_t)&hdh_keygen},
+        {"hdh_compute_public_key",(uintptr_t)&hdh_compute_public_key},
+        {"hdh_shared_secret",(uintptr_t)&hdh_shared_secret},
+        {"hdh_shared_secret_ex",(uintptr_t)&hdh_shared_secret_ex},
+        {"hrsa_key_bits",(uintptr_t)&hrsa_key_bits},
+        {"hrsa_key_public_is_ok",(uintptr_t)&hrsa_key_public_is_ok},
+        {"hrsa_key_private_is_ok",(uintptr_t)&hrsa_key_private_is_ok},
+        {"hrsa_oaep_hash_length",(uintptr_t)&hrsa_oaep_hash_length},
+        {"hrsa_oaep_encrypt",(uintptr_t)&hrsa_oaep_encrypt},
+        {"hrsa_oaep_encrypt_with_seed",(uintptr_t)&hrsa_oaep_encrypt_with_seed},
+        {"hrsa_oaep_decrypt",(uintptr_t)&hrsa_oaep_decrypt},
     };
     bool ok=true;
     for(size_t i=0; i<(sizeof(entries)/sizeof(entries[0])); i++)
