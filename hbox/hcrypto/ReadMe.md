@@ -252,6 +252,17 @@ PFX 存在 MAC 时进行校验；MAC 使用 id-PBMAC1 时通过 `hpkcs12_parse_e
 - [hslhdsa.c](hslhdsa.c)
 - [hslhdsa](hslhdsa)
 
+## LMS/HSS
+
+支持 LMS 单层签名与 HSS 多层签名（RFC 8554）。参数集覆盖 SHA-256 与 SHAKE-256 的
+M32/M24、H5/H10/H15/H20/H25，LM-OTS 支持 W1/W2/W4/W8。
+
+LMS/HSS 为有状态签名算法，同一私钥叶节点只能使用一次；签名成功后私钥中的叶序号会递增，
+叶节点耗尽后签名返回失败。
+
+- [hlms.h](hlms.h)
+- [hlms.c](hlms.c)
+
 # 不对称加密
 
 ## RSA
