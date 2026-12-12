@@ -163,7 +163,7 @@ static bool hrc4_hmac_md5_test_parameters(void)
     uint8_t aad[HRC4_HMAC_MD5_TLS_AAD_SIZE]= {0};
     uint8_t input[32]= {0};
     uint8_t output[64]= {0};
-    hrc4_hmac_md5_context_t ctx= {0};
+    hrc4_hmac_md5_context_t ctx= {};
     size_t output_length=0;
     bool ok=true;
     bool reject=(hrc4_hmac_md5_set_key(NULL,key,sizeof(key),mac_key,sizeof(mac_key))!=0)
