@@ -212,6 +212,202 @@ size_t hbase64_decode(uint8_t *value,size_t value_length,const char *encoding,si
     return len;
 }
 
+static bool hbase64_is_whitespace(char encoding)
+{
+    return (encoding==' ') || (encoding=='\t') || (encoding=='\r') || (encoding=='\n');
+}
+
+static bool hbase64_strict_get_value(char encoding,unsigned int flags,uint8_t *value)
+{
+    if(encoding >= 'A' && encoding <= 'Z')
+    {
+        *value=(uint8_t)(encoding-'A');
+        return true;
+    }
+    if(encoding >= 'a' && encoding <= 'z')
+    {
+        *value=(uint8_t)(26+encoding-'a');
+        return true;
+    }
+    if(encoding >= '0' && encoding <= '9')
+    {
+        *value=(uint8_t)(52+encoding-'0');
+        return true;
+    }
+    if((flags & HBASE64_DECODE_FLAG_URL_SAFE)!=0)
+    {
+        if(encoding=='-')
+        {
+            *value=62;
+            return true;
+        }
+        if(encoding=='_')
+        {
+            *value=63;
+            return true;
+        }
+    }
+    else
+    {
+        if(encoding=='+')
+        {
+            *value=62;
+            return true;
+        }
+        if(encoding=='/')
+        {
+            *value=63;
+            return true;
+        }
+    }
+    return false;
+}
+
+hbase64_decode_status_t hbase64_decode_ex(uint8_t *value,size_t value_length,const char *encoding,size_t encoding_length,unsigned int flags,size_t *decoded_length)
+{
+    if(decoded_length!=NULL)
+    {
+        *decoded_length=0;
+    }
+    if(((encoding==NULL) && (encoding_length!=0))
+            || ((flags & ~(HBASE64_DECODE_FLAG_ALLOW_WHITESPACE|HBASE64_DECODE_FLAG_URL_SAFE))!=0))
+    {
+        return HBASE64_DECODE_STATUS_INVALID;
+    }
+    uint8_t quantum[4];
+    size_t quantum_length=0;
+    size_t padding_length=0;
+    bool padded=false;
+    size_t required_length=0;
+    for(size_t i=0; i<encoding_length; i++)
+    {
+        char current=encoding[i];
+        if(((flags & HBASE64_DECODE_FLAG_ALLOW_WHITESPACE)!=0) && hbase64_is_whitespace(current))
+        {
+            continue;
+        }
+        if(current=='=')
+        {
+            if(padded)
+            {
+                padding_length++;
+                if(padding_length>2)
+                {
+                    return HBASE64_DECODE_STATUS_INVALID;
+                }
+                continue;
+            }
+            if(quantum_length<2)
+            {
+                return HBASE64_DECODE_STATUS_INVALID;
+            }
+            padded=true;
+            padding_length=1;
+            continue;
+        }
+        if(padded)
+        {
+            return HBASE64_DECODE_STATUS_INVALID;
+        }
+        uint8_t current_value=0;
+        if(!hbase64_strict_get_value(current,flags,&current_value))
+        {
+            return HBASE64_DECODE_STATUS_INVALID;
+        }
+        if(quantum_length==4)
+        {
+            required_length+=3;
+            quantum_length=0;
+        }
+        quantum[quantum_length++]=current_value;
+    }
+    if(padded)
+    {
+        if((quantum_length==2) && (padding_length==2))
+        {
+            /* 2个字符加2个填充，合法 */
+        }
+        else if((quantum_length==3) && (padding_length==1))
+        {
+            /* 3个字符加1个填充，合法 */
+        }
+        else
+        {
+            return HBASE64_DECODE_STATUS_INVALID;
+        }
+    }
+    if(quantum_length==1)
+    {
+        return HBASE64_DECODE_STATUS_INVALID;
+    }
+    else if(quantum_length==2)
+    {
+        if((quantum[1]&0x0F)!=0)
+        {
+            return HBASE64_DECODE_STATUS_INVALID;
+        }
+        required_length+=1;
+    }
+    else if(quantum_length==3)
+    {
+        if((quantum[2]&0x03)!=0)
+        {
+            return HBASE64_DECODE_STATUS_INVALID;
+        }
+        required_length+=2;
+    }
+    else if(quantum_length==4)
+    {
+        required_length+=3;
+    }
+    if(decoded_length!=NULL)
+    {
+        *decoded_length=required_length;
+    }
+    if((value==NULL) || (required_length==0))
+    {
+        return HBASE64_DECODE_STATUS_OK;
+    }
+    if(value_length<required_length)
+    {
+        return HBASE64_DECODE_STATUS_NO_SPACE;
+    }
+    size_t output_length=0;
+    quantum_length=0;
+    for(size_t i=0; i<encoding_length; i++)
+    {
+        char current=encoding[i];
+        if(((flags & HBASE64_DECODE_FLAG_ALLOW_WHITESPACE)!=0) && hbase64_is_whitespace(current))
+        {
+            continue;
+        }
+        if(current=='=')
+        {
+            break;
+        }
+        uint8_t current_value=0;
+        (void)hbase64_strict_get_value(current,flags,&current_value);
+        quantum[quantum_length++]=current_value;
+        if(quantum_length==4)
+        {
+            value[output_length++]=(uint8_t)((quantum[0]<<2)|(quantum[1]>>4));
+            value[output_length++]=(uint8_t)((quantum[1]<<4)|(quantum[2]>>2));
+            value[output_length++]=(uint8_t)((quantum[2]<<6)|quantum[3]);
+            quantum_length=0;
+        }
+    }
+    if(quantum_length==2)
+    {
+        value[output_length++]=(uint8_t)((quantum[0]<<2)|(quantum[1]>>4));
+    }
+    else if(quantum_length==3)
+    {
+        value[output_length++]=(uint8_t)((quantum[0]<<2)|(quantum[1]>>4));
+        value[output_length++]=(uint8_t)((quantum[1]<<4)|(quantum[2]>>2));
+    }
+    return HBASE64_DECODE_STATUS_OK;
+}
+
 
 
 size_t hbase64_encode(char *encoding,size_t encoding_length,const uint8_t*value,size_t value_length)

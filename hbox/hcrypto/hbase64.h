@@ -28,6 +28,33 @@ extern "C"
  */
 size_t hbase64_decode(uint8_t *value,size_t value_length,const char *encoding,size_t encoding_length);
 
+/** \brief 严格解码状态 */
+typedef enum
+{
+    HBASE64_DECODE_STATUS_OK=0,         /**< 解码成功 */
+    HBASE64_DECODE_STATUS_INVALID=1,    /**< 非法base64编码 */
+    HBASE64_DECODE_STATUS_NO_SPACE=2    /**< 输出缓冲区容量不足 */
+} hbase64_decode_status_t;
+
+#define HBASE64_DECODE_FLAG_ALLOW_WHITESPACE 0x01u   /**< 允许空格、制表符、回车符与换行符 */
+#define HBASE64_DECODE_FLAG_URL_SAFE         0x02u   /**< 使用base64url字母表（'-'与'_'） */
+
+/** \brief 严格解码
+ *
+ * 仅接受合法字母表字符及末尾填充，拒绝非零尾随位、填充后的数据以及非法填充位置/数量。
+ * 未填充输入在尾随位为零时同样接受。
+ *
+ * \param value uint8_t* 解码数据缓冲区，当其为NULL时仅返回所需长度不做处理
+ * \param value_length size_t 解码数据缓冲区长度
+ * \param encoding const char* 待解码数据缓冲区
+ * \param encoding_length size_t 待解码数据缓冲区长度，不含'\0'字符
+ * \param flags unsigned int HBASE64_DECODE_FLAG_* 标志组合
+ * \param decoded_length size_t* 输出解码长度；容量不足时为所需长度，非法编码时为0
+ * \return hbase64_decode_status_t 解码状态
+ *
+ */
+hbase64_decode_status_t hbase64_decode_ex(uint8_t *value,size_t value_length,const char *encoding,size_t encoding_length,unsigned int flags,size_t *decoded_length);
+
 /** \brief 编码
  *
  * \param encoding char* 编码数据缓冲区，当其为NULL时仅返回长度不做处理
