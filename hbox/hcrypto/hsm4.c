@@ -7,7 +7,9 @@
  * License:   MIT
  **************************************************************/
 #include "hsm4.h"
+#include "haead.h"
 #include "hblockmode.h"
+#include "hsecurezero.h"
 
 #define HSM4_ROTL32(n,x) (((x)<<(n)) | ((x)>>((-(n)&31))))
 #define HSM4_READ_UINT32(p)                         \
@@ -340,3 +342,136 @@ int hsm4_ofb_encrypt_ex(const uint8_t *in, uint8_t *out,const size_t length, con
     return hblockmode_ofb(key,hsm4_blockmode_encrypt_block,HSM4_BLOCK_SIZE,ivec,num,in,out,length)?0:-1;
 }
 
+
+/*
+ * SM4-GCM / SM4-CCM / SM4-XTS
+ */
+
+static bool hsm4_aead_encrypt_block(const void *ctx,const uint8_t in[16],uint8_t out[16])
+{
+    hsm4_encrypt(in,out,(const hsm4_key_t *)ctx);
+    return true;
+}
+
+int hsm4_gcm_set_key(hsm4_gcm_context_t *ctx,const uint8_t *userKey)
+{
+    if((ctx==NULL) || (userKey==NULL))
+    {
+        return -1;
+    }
+    if(hsm4_set_encrypt_key(userKey,&ctx->key)!=0)
+    {
+        return -1;
+    }
+    uint8_t zero[16]= {0};
+    hsm4_encrypt(zero,ctx->h,&ctx->key);
+    return 0;
+}
+
+bool hsm4_gcm_encrypt(const hsm4_gcm_context_t *ctx,const uint8_t *iv,size_t iv_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t tag[16])
+{
+    if(ctx==NULL)
+    {
+        return false;
+    }
+    return haead_gcm_encrypt(hsm4_aead_encrypt_block,&ctx->key,ctx->h,iv,iv_length,aad,aad_length,in,length,out,tag);
+}
+
+bool hsm4_gcm_decrypt(const hsm4_gcm_context_t *ctx,const uint8_t *iv,size_t iv_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t tag[16],uint8_t *out)
+{
+    if(ctx==NULL)
+    {
+        return false;
+    }
+    return haead_gcm_decrypt(hsm4_aead_encrypt_block,&ctx->key,ctx->h,iv,iv_length,aad,aad_length,in,length,tag,out);
+}
+
+int hsm4_ccm_set_key(hsm4_ccm_context_t *ctx,const uint8_t *userKey,const size_t tag_length)
+{
+    if((ctx==NULL) || (userKey==NULL))
+    {
+        return -1;
+    }
+    if((tag_length<4) || (tag_length>16) || ((tag_length%2)!=0))
+    {
+        return -1;
+    }
+    if(hsm4_set_encrypt_key(userKey,&ctx->key)!=0)
+    {
+        return -1;
+    }
+    ctx->tag_length=tag_length;
+    return 0;
+}
+
+bool hsm4_ccm_encrypt(const hsm4_ccm_context_t *ctx,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t *tag)
+{
+    if(ctx==NULL)
+    {
+        return false;
+    }
+    return haead_ccm_encrypt(hsm4_aead_encrypt_block,&ctx->key,ctx->tag_length,nonce,nonce_length,aad,aad_length,in,length,out,tag);
+}
+
+bool hsm4_ccm_decrypt(const hsm4_ccm_context_t *ctx,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t *tag,uint8_t *out)
+{
+    if(ctx==NULL)
+    {
+        return false;
+    }
+    return haead_ccm_decrypt(hsm4_aead_encrypt_block,&ctx->key,ctx->tag_length,nonce,nonce_length,aad,aad_length,in,length,tag,out);
+}
+
+static bool hsm4_xts_data_crypt(const void *ctx,const uint8_t in[16],uint8_t out[16],bool enc)
+{
+    const hsm4_xts_context_t *xts=(const hsm4_xts_context_t *)ctx;
+    if(enc)
+    {
+        hsm4_encrypt(in,out,&xts->key1);
+    }
+    else
+    {
+        hsm4_decrypt(in,out,&xts->key1_dec);
+    }
+    return true;
+}
+
+static bool hsm4_xts_tweak_encrypt(const void *ctx,const uint8_t in[16],uint8_t out[16])
+{
+    hsm4_encrypt(in,out,(const hsm4_key_t *)ctx);
+    return true;
+}
+
+int hsm4_xts_set_key(hsm4_xts_context_t *ctx,const uint8_t *userKey)
+{
+    if((ctx==NULL) || (userKey==NULL))
+    {
+        return -1;
+    }
+    if((hsm4_set_encrypt_key(userKey,&ctx->key1)!=0)
+            || (hsm4_set_decrypt_key(userKey,&ctx->key1_dec)!=0)
+            || (hsm4_set_encrypt_key(userKey+16,&ctx->key2)!=0))
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
+        return -1;
+    }
+    return 0;
+}
+
+int hsm4_xts_encrypt(const uint8_t *in,uint8_t *out,const size_t length,const hsm4_xts_context_t *ctx,const uint8_t tweak[16])
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    return haead_xts_encrypt(hsm4_xts_data_crypt,ctx,hsm4_xts_tweak_encrypt,&ctx->key2,in,out,length,tweak)?0:-1;
+}
+
+int hsm4_xts_decrypt(const uint8_t *in,uint8_t *out,const size_t length,const hsm4_xts_context_t *ctx,const uint8_t tweak[16])
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    return haead_xts_decrypt(hsm4_xts_data_crypt,ctx,hsm4_xts_tweak_encrypt,&ctx->key2,in,out,length,tweak)?0:-1;
+}

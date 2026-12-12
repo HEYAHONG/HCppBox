@@ -161,6 +161,146 @@ void hsm4_ofb_encrypt(const uint8_t *in, uint8_t *out,const size_t length, const
  */
 int hsm4_ofb_encrypt_ex(const uint8_t *in, uint8_t *out,const size_t length, const hsm4_key_t *key, uint8_t *ivec, size_t *num);
 
+typedef struct hsm4_gcm_context hsm4_gcm_context_t;
+struct hsm4_gcm_context
+{
+    hsm4_key_t key;                         /**< SM4加密密钥 */
+    uint8_t h[16];                          /**< GHASH子密钥 */
+};
+
+/** \brief SM4-GCM初始化密钥
+ *
+ * \param ctx hsm4_gcm_context_t* GCM上下文
+ * \param userKey const uint8_t* 16字节密钥
+ * \return int 0表示成功
+ *
+ */
+int hsm4_gcm_set_key(hsm4_gcm_context_t *ctx,const uint8_t *userKey);
+
+/** \brief SM4-GCM加密
+ *
+ * \param ctx const hsm4_gcm_context_t* GCM上下文
+ * \param iv const uint8_t* IV
+ * \param iv_length size_t IV长度
+ * \param aad const uint8_t* AAD
+ * \param aad_length size_t AAD长度
+ * \param in const uint8_t* 明文
+ * \param length size_t 明文长度
+ * \param out uint8_t* 密文
+ * \param tag uint8_t[16] 认证标签
+ * \return bool 是否成功
+ *
+ */
+bool hsm4_gcm_encrypt(const hsm4_gcm_context_t *ctx,const uint8_t *iv,size_t iv_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t tag[16]);
+
+/** \brief SM4-GCM解密
+ *
+ * \param ctx const hsm4_gcm_context_t* GCM上下文
+ * \param iv const uint8_t* IV
+ * \param iv_length size_t IV长度
+ * \param aad const uint8_t* AAD
+ * \param aad_length size_t AAD长度
+ * \param in const uint8_t* 密文
+ * \param length size_t 密文长度
+ * \param tag const uint8_t[16] 认证标签
+ * \param out uint8_t* 明文
+ * \return bool 标签校验是否通过
+ *
+ */
+bool hsm4_gcm_decrypt(const hsm4_gcm_context_t *ctx,const uint8_t *iv,size_t iv_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t tag[16],uint8_t *out);
+
+typedef struct hsm4_ccm_context hsm4_ccm_context_t;
+struct hsm4_ccm_context
+{
+    hsm4_key_t key;                         /**< SM4加密密钥 */
+    size_t tag_length;                      /**< 标签长度 */
+};
+
+/** \brief SM4-CCM初始化密钥
+ *
+ * \param ctx hsm4_ccm_context_t* CCM上下文
+ * \param userKey const uint8_t* 16字节密钥
+ * \param tag_length size_t 标签长度（4~16，偶数）
+ * \return int 0表示成功
+ *
+ */
+int hsm4_ccm_set_key(hsm4_ccm_context_t *ctx,const uint8_t *userKey,const size_t tag_length);
+
+/** \brief SM4-CCM加密
+ *
+ * \param ctx const hsm4_ccm_context_t* CCM上下文
+ * \param nonce const uint8_t* 随机数
+ * \param nonce_length size_t 随机数长度（7~13）
+ * \param aad const uint8_t* AAD
+ * \param aad_length size_t AAD长度
+ * \param in const uint8_t* 明文
+ * \param length size_t 明文长度
+ * \param out uint8_t* 密文
+ * \param tag uint8_t* 认证标签
+ * \return bool 是否成功
+ *
+ */
+bool hsm4_ccm_encrypt(const hsm4_ccm_context_t *ctx,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t *tag);
+
+/** \brief SM4-CCM解密
+ *
+ * \param ctx const hsm4_ccm_context_t* CCM上下文
+ * \param nonce const uint8_t* 随机数
+ * \param nonce_length size_t 随机数长度
+ * \param aad const uint8_t* AAD
+ * \param aad_length size_t AAD长度
+ * \param in const uint8_t* 密文
+ * \param length size_t 密文长度
+ * \param tag const uint8_t* 认证标签
+ * \param out uint8_t* 明文
+ * \return bool 标签校验是否通过
+ *
+ */
+bool hsm4_ccm_decrypt(const hsm4_ccm_context_t *ctx,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t *tag,uint8_t *out);
+
+typedef struct hsm4_xts_context hsm4_xts_context_t;
+struct hsm4_xts_context
+{
+    hsm4_key_t key1;                        /**< 数据密钥K1加密密钥 */
+    hsm4_key_t key1_dec;                    /**< 数据密钥K1解密密钥 */
+    hsm4_key_t key2;                        /**< tweak密钥K2 */
+};
+
+/** \brief SM4-XTS初始化密钥（IEEE P1619）
+ *
+ * userKey按K1||K2排列，长度为32字节。
+ *
+ * \param ctx hsm4_xts_context_t* XTS上下文
+ * \param userKey const uint8_t* 32字节双密钥
+ * \return int 0表示成功
+ *
+ */
+int hsm4_xts_set_key(hsm4_xts_context_t *ctx,const uint8_t *userKey);
+
+/** \brief SM4-XTS加密单个数据单元
+ *
+ * \param in const uint8_t* 输入数据
+ * \param out uint8_t* 输出数据
+ * \param length size_t 数据长度（不小于16）
+ * \param ctx const hsm4_xts_context_t* XTS上下文
+ * \param tweak const uint8_t[16] 16字节tweak
+ * \return int 0表示成功
+ *
+ */
+int hsm4_xts_encrypt(const uint8_t *in,uint8_t *out,const size_t length,const hsm4_xts_context_t *ctx,const uint8_t tweak[16]);
+
+/** \brief SM4-XTS解密单个数据单元
+ *
+ * \param in const uint8_t* 输入数据
+ * \param out uint8_t* 输出数据
+ * \param length size_t 数据长度（不小于16）
+ * \param ctx const hsm4_xts_context_t* XTS上下文
+ * \param tweak const uint8_t[16] 16字节tweak
+ * \return int 0表示成功
+ *
+ */
+int hsm4_xts_decrypt(const uint8_t *in,uint8_t *out,const size_t length,const hsm4_xts_context_t *ctx,const uint8_t tweak[16]);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus
