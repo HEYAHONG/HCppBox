@@ -7,6 +7,7 @@
  * License:   MIT
  **************************************************************/
 #include "hsm4.h"
+#include "hblockmode.h"
 
 #define HSM4_ROTL32(n,x) (((x)<<(n)) | ((x)>>((-(n)&31))))
 #define HSM4_READ_UINT32(p)                         \
@@ -289,5 +290,53 @@ void hsm4_cbc_encrypt(const uint8_t *in, uint8_t *out,const size_t length, const
             memcpy(ivec, tmp, HSM4_BLOCK_SIZE);
         }
     }
+}
+
+static bool hsm4_blockmode_encrypt_block(const void *ctx,const uint8_t *in,uint8_t *out)
+{
+    hsm4_encrypt(in,out,(const hsm4_key_t *)ctx);
+    return true;
+}
+
+void hsm4_ctr_crypt(const uint8_t *in, uint8_t *out,const size_t length, const hsm4_key_t *key, uint8_t *ivec)
+{
+    (void)hsm4_ctr_crypt_ex(in,out,length,key,ivec);
+}
+
+int hsm4_ctr_crypt_ex(const uint8_t *in, uint8_t *out,const size_t length, const hsm4_key_t *key, uint8_t *ivec)
+{
+    if(in==NULL || out==NULL || key==NULL || ivec==NULL)
+    {
+        return -1;
+    }
+    return hblockmode_ctr(key,hsm4_blockmode_encrypt_block,HSM4_BLOCK_SIZE,ivec,in,out,length)?0:-1;
+}
+
+void hsm4_cfb128_encrypt(const uint8_t *in, uint8_t *out,const size_t length, const hsm4_key_t *key, uint8_t *ivec, size_t *num, bool enc)
+{
+    (void)hsm4_cfb128_encrypt_ex(in,out,length,key,ivec,num,enc);
+}
+
+int hsm4_cfb128_encrypt_ex(const uint8_t *in, uint8_t *out,const size_t length, const hsm4_key_t *key, uint8_t *ivec, size_t *num, bool enc)
+{
+    if(in==NULL || out==NULL || key==NULL || ivec==NULL || num==NULL)
+    {
+        return -1;
+    }
+    return hblockmode_cfb128(key,hsm4_blockmode_encrypt_block,HSM4_BLOCK_SIZE,ivec,num,in,out,length,enc)?0:-1;
+}
+
+void hsm4_ofb_encrypt(const uint8_t *in, uint8_t *out,const size_t length, const hsm4_key_t *key, uint8_t *ivec, size_t *num)
+{
+    (void)hsm4_ofb_encrypt_ex(in,out,length,key,ivec,num);
+}
+
+int hsm4_ofb_encrypt_ex(const uint8_t *in, uint8_t *out,const size_t length, const hsm4_key_t *key, uint8_t *ivec, size_t *num)
+{
+    if(in==NULL || out==NULL || key==NULL || ivec==NULL || num==NULL)
+    {
+        return -1;
+    }
+    return hblockmode_ofb(key,hsm4_blockmode_encrypt_block,HSM4_BLOCK_SIZE,ivec,num,in,out,length)?0:-1;
 }
 

@@ -7,6 +7,7 @@
  * License:   MIT
  **************************************************************/
 #include "haes.h"
+#include "hblockmode.h"
 #include "hconstanttime.h"
 
 # define HAES_GETU32(pt) (((uint32_t)(pt)[0] << 24) ^ ((uint32_t)(pt)[1] << 16) ^ ((uint32_t)(pt)[2] <<  8) ^ ((uint32_t)(pt)[3]))
@@ -1340,4 +1341,52 @@ bool haes_gcm_decrypt(const haes_gcm_context_t *ctx,const uint8_t *iv,size_t iv_
     }
     haes_gcm_ctr32(ctx,j0,in,out,length);
     return true;
+}
+
+static bool haes_blockmode_encrypt_block(const void *ctx,const uint8_t *in,uint8_t *out)
+{
+    haes_encrypt(in,out,(const haes_key_t *)ctx);
+    return true;
+}
+
+void haes_ctr_crypt(const uint8_t *in, uint8_t *out,const size_t length, const haes_key_t *key, uint8_t *ivec)
+{
+    (void)haes_ctr_crypt_ex(in,out,length,key,ivec);
+}
+
+int haes_ctr_crypt_ex(const uint8_t *in, uint8_t *out,const size_t length, const haes_key_t *key, uint8_t *ivec)
+{
+    if(in==NULL || out==NULL || key==NULL || ivec==NULL)
+    {
+        return -1;
+    }
+    return hblockmode_ctr(key,haes_blockmode_encrypt_block,HAES_BLOCK_SIZE,ivec,in,out,length)?0:-1;
+}
+
+void haes_cfb128_encrypt(const uint8_t *in, uint8_t *out,const size_t length, const haes_key_t *key, uint8_t *ivec, size_t *num, bool enc)
+{
+    (void)haes_cfb128_encrypt_ex(in,out,length,key,ivec,num,enc);
+}
+
+int haes_cfb128_encrypt_ex(const uint8_t *in, uint8_t *out,const size_t length, const haes_key_t *key, uint8_t *ivec, size_t *num, bool enc)
+{
+    if(in==NULL || out==NULL || key==NULL || ivec==NULL || num==NULL)
+    {
+        return -1;
+    }
+    return hblockmode_cfb128(key,haes_blockmode_encrypt_block,HAES_BLOCK_SIZE,ivec,num,in,out,length,enc)?0:-1;
+}
+
+void haes_ofb_encrypt(const uint8_t *in, uint8_t *out,const size_t length, const haes_key_t *key, uint8_t *ivec, size_t *num)
+{
+    (void)haes_ofb_encrypt_ex(in,out,length,key,ivec,num);
+}
+
+int haes_ofb_encrypt_ex(const uint8_t *in, uint8_t *out,const size_t length, const haes_key_t *key, uint8_t *ivec, size_t *num)
+{
+    if(in==NULL || out==NULL || key==NULL || ivec==NULL || num==NULL)
+    {
+        return -1;
+    }
+    return hblockmode_ofb(key,haes_blockmode_encrypt_block,HAES_BLOCK_SIZE,ivec,num,in,out,length)?0:-1;
 }

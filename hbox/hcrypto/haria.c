@@ -1,5 +1,6 @@
 /* ARIA block cipher (RFC 5794). Core adapted from LibTomCrypt (Unlicense). */
 #include "haria.h"
+#include "hblockmode.h"
 #include "string.h"
 #define LTC_INLINE inline
 #define XMEMCPY memcpy
@@ -224,4 +225,51 @@ bool haria_encrypt_block(const haria_context_t *ctx,const uint8_t in[16],uint8_t
 bool haria_decrypt_block(const haria_context_t *ctx,const uint8_t in[16],uint8_t out[16])
 {
     return (ctx!=NULL) && (in!=NULL) && (out!=NULL) && s_haria_decrypt(in,out,ctx)==CRYPT_OK;
+}
+
+static bool haria_blockmode_encrypt_block(const void *ctx,const uint8_t *in,uint8_t *out)
+{
+    return haria_encrypt_block((const haria_context_t *)ctx,in,out);
+}
+
+void haria_ctr_crypt(const uint8_t *in,uint8_t *out,size_t length,const haria_context_t *ctx,uint8_t *ivec)
+{
+    (void)haria_ctr_crypt_ex(in,out,length,ctx,ivec);
+}
+
+int haria_ctr_crypt_ex(const uint8_t *in,uint8_t *out,size_t length,const haria_context_t *ctx,uint8_t *ivec)
+{
+    if(in==NULL || out==NULL || ctx==NULL || ivec==NULL)
+    {
+        return -1;
+    }
+    return hblockmode_ctr(ctx,haria_blockmode_encrypt_block,16,ivec,in,out,length)?0:-1;
+}
+
+void haria_cfb128_encrypt(const uint8_t *in,uint8_t *out,size_t length,const haria_context_t *ctx,uint8_t *ivec,size_t *num,bool enc)
+{
+    (void)haria_cfb128_encrypt_ex(in,out,length,ctx,ivec,num,enc);
+}
+
+int haria_cfb128_encrypt_ex(const uint8_t *in,uint8_t *out,size_t length,const haria_context_t *ctx,uint8_t *ivec,size_t *num,bool enc)
+{
+    if(in==NULL || out==NULL || ctx==NULL || ivec==NULL || num==NULL)
+    {
+        return -1;
+    }
+    return hblockmode_cfb128(ctx,haria_blockmode_encrypt_block,16,ivec,num,in,out,length,enc)?0:-1;
+}
+
+void haria_ofb_encrypt(const uint8_t *in,uint8_t *out,size_t length,const haria_context_t *ctx,uint8_t *ivec,size_t *num)
+{
+    (void)haria_ofb_encrypt_ex(in,out,length,ctx,ivec,num);
+}
+
+int haria_ofb_encrypt_ex(const uint8_t *in,uint8_t *out,size_t length,const haria_context_t *ctx,uint8_t *ivec,size_t *num)
+{
+    if(in==NULL || out==NULL || ctx==NULL || ivec==NULL || num==NULL)
+    {
+        return -1;
+    }
+    return hblockmode_ofb(ctx,haria_blockmode_encrypt_block,16,ivec,num,in,out,length)?0:-1;
 }

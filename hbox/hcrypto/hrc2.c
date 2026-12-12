@@ -1,5 +1,6 @@
 /* RC2 block cipher (RFC 2268). Core adapted from LibTomCrypt (Unlicense). */
 #include "hrc2.h"
+#include "hblockmode.h"
 #include "string.h"
 #define zeromem(p,l) memset((p),0,(l))
 #define CRYPT_OK 0
@@ -252,4 +253,51 @@ bool hrc2_encrypt_block(const hrc2_context_t *ctx,const uint8_t in[8],uint8_t ou
 bool hrc2_decrypt_block(const hrc2_context_t *ctx,const uint8_t in[8],uint8_t out[8])
 {
     return (ctx!=NULL) && (in!=NULL) && (out!=NULL) && s_hrc2_decrypt(in,out,ctx)==CRYPT_OK;
+}
+
+static bool hrc2_blockmode_encrypt_block(const void *ctx,const uint8_t *in,uint8_t *out)
+{
+    return hrc2_encrypt_block((const hrc2_context_t *)ctx,in,out);
+}
+
+void hrc2_ctr_crypt(const uint8_t *in,uint8_t *out,size_t length,const hrc2_context_t *ctx,uint8_t *ivec)
+{
+    (void)hrc2_ctr_crypt_ex(in,out,length,ctx,ivec);
+}
+
+int hrc2_ctr_crypt_ex(const uint8_t *in,uint8_t *out,size_t length,const hrc2_context_t *ctx,uint8_t *ivec)
+{
+    if(in==NULL || out==NULL || ctx==NULL || ivec==NULL)
+    {
+        return -1;
+    }
+    return hblockmode_ctr(ctx,hrc2_blockmode_encrypt_block,8,ivec,in,out,length)?0:-1;
+}
+
+void hrc2_cfb128_encrypt(const uint8_t *in,uint8_t *out,size_t length,const hrc2_context_t *ctx,uint8_t *ivec,size_t *num,bool enc)
+{
+    (void)hrc2_cfb128_encrypt_ex(in,out,length,ctx,ivec,num,enc);
+}
+
+int hrc2_cfb128_encrypt_ex(const uint8_t *in,uint8_t *out,size_t length,const hrc2_context_t *ctx,uint8_t *ivec,size_t *num,bool enc)
+{
+    if(in==NULL || out==NULL || ctx==NULL || ivec==NULL || num==NULL)
+    {
+        return -1;
+    }
+    return hblockmode_cfb128(ctx,hrc2_blockmode_encrypt_block,8,ivec,num,in,out,length,enc)?0:-1;
+}
+
+void hrc2_ofb_encrypt(const uint8_t *in,uint8_t *out,size_t length,const hrc2_context_t *ctx,uint8_t *ivec,size_t *num)
+{
+    (void)hrc2_ofb_encrypt_ex(in,out,length,ctx,ivec,num);
+}
+
+int hrc2_ofb_encrypt_ex(const uint8_t *in,uint8_t *out,size_t length,const hrc2_context_t *ctx,uint8_t *ivec,size_t *num)
+{
+    if(in==NULL || out==NULL || ctx==NULL || ivec==NULL || num==NULL)
+    {
+        return -1;
+    }
+    return hblockmode_ofb(ctx,hrc2_blockmode_encrypt_block,8,ivec,num,in,out,length)?0:-1;
 }
