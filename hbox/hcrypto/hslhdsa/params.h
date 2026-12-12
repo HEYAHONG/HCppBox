@@ -11,15 +11,11 @@
 
 #define HSLHDSA_MAX_N 32
 #define HSLHDSA_WOTS_W 16
-#define HSLHDSA_WOTS_LOGW 4
 #define HSLHDSA_MAX_WOTS_LEN (2*HSLHDSA_MAX_N+3)
 #define HSLHDSA_MAX_WOTS_PK_BYTES (HSLHDSA_MAX_WOTS_LEN*HSLHDSA_MAX_N)
 #define HSLHDSA_MAX_K 35
-#define HSLHDSA_MAX_A 14
 #define HSLHDSA_MAX_FORS_ROOTS (HSLHDSA_MAX_K*HSLHDSA_MAX_N)
 #define HSLHDSA_MAX_M 49
-#define HSLHDSA_MAX_MD_BYTES 40
-#define HSLHDSA_MAX_CONTEXT_BYTES 255
 
 typedef struct hslhdsa_params hslhdsa_params_t;
 struct hslhdsa_params

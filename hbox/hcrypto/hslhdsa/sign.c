@@ -3,7 +3,6 @@
  */
 #ifndef HSLHDSA_SIGN_C
 #define HSLHDSA_SIGN_C
-#include "../hconstanttime.h"
 #include "../hsecurezero.h"
 #include "internal.h"
 
