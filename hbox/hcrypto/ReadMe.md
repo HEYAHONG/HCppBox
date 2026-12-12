@@ -267,6 +267,50 @@ RFC 9861 KT128/256，支持自定义字符串。
 - [hhmac.h](hhmac.h)
 - [hhmac.c](hhmac.c)
 
+# 密钥派生函数
+
+## HKDF
+
+RFC 5869，支持Extract、Expand与一次性计算，摘要为SHA-256/SHA-384/SHA-512。
+
+- [hkdf.h](hkdf.h)
+- [hkdf.c](hkdf.c)
+
+## KBKDF
+
+SP 800-108，支持Counter、Feedback与Double-Pipeline模式，PRF为HMAC-SHA2。
+
+- [hkbkdf.h](hkbkdf.h)
+- [hkbkdf.c](hkbkdf.c)
+
+## SSKDF
+
+SP 800-56C，支持Hash与HMAC两种单步密钥派生方式。
+
+- [hsskdf.h](hsskdf.h)
+- [hsskdf.c](hsskdf.c)
+
+## X963KDF
+
+ANSI X9.63密钥派生，摘要为SHA-256/SHA-384/SHA-512。
+
+- [hx963kdf.h](hx963kdf.h)
+- [hx963kdf.c](hx963kdf.c)
+
+## X942KDF
+
+ANSI X9.42密钥派生，摘要为SHA-256/SHA-384/SHA-512，支持partyUInfo、partyVInfo、suppPubInfo、suppPrivInfo与预编码OtherInfo。
+
+- [hx942kdf.h](hx942kdf.h)
+- [hx942kdf.c](hx942kdf.c)
+
+## PBKDF1
+
+PKCS#5 PBKDF1，摘要为MD5/SHA-1。
+
+- [hpbkdf1.h](hpbkdf1.h)
+- [hpbkdf1.c](hpbkdf1.c)
+
 ## POLY1305
 
 - [hpoly1305.h](hpoly1305.h)
