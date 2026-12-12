@@ -311,6 +311,55 @@ PKCS#5 PBKDF1，摘要为MD5/SHA-1。
 - [hpbkdf1.h](hpbkdf1.h)
 - [hpbkdf1.c](hpbkdf1.c)
 
+## SSHKDF
+
+RFC 4253 SSH密钥派生，支持A/B/C/D/E/F六种派生类型。
+
+- [hsshkdf.h](hsshkdf.h)
+- [hsshkdf.c](hsshkdf.c)
+
+## IKEv2KDF
+
+RFC 7296 IKEv2密钥派生，支持SKEYSEED生成、密钥材料(DKM)与重密钥派生。
+
+- [hikev2kdf.h](hikev2kdf.h)
+- [hikev2kdf.c](hikev2kdf.c)
+
+## KRB5KDF
+
+RFC 3961 Kerberos 5密钥派生，支持DES-EDE3-CBC与AES-128/192/256-CBC。
+
+- [hkrb5kdf.h](hkrb5kdf.h)
+- [hkrb5kdf.c](hkrb5kdf.c)
+
+## SNMPKDF
+
+RFC 3414 SNMP密钥派生。
+
+- [hsnmpkdf.h](hsnmpkdf.h)
+- [hsnmpkdf.c](hsnmpkdf.c)
+
+## SRTPKDF
+
+RFC 3711 SRTP密钥派生，支持AES-128/192/256-CTR。
+
+- [hsrtpkdf.h](hsrtpkdf.h)
+- [hsrtpkdf.c](hsrtpkdf.c)
+
+## PVKKDF
+
+微软PVK私钥文件密钥派生，摘要为MD4/MD5/SHA-1。
+
+- [hpvkkdf.h](hpvkkdf.h)
+- [hpvkkdf.c](hpvkkdf.c)
+
+## HMAC-DRBG KDF
+
+SP 800-90A HMAC-DRBG派生接口，支持SHA-1/SHA-224/SHA-256/SHA-384/SHA-512。
+
+- [hhmacdrbg_kdf.h](hhmacdrbg_kdf.h)
+- [hhmacdrbg_kdf.c](hhmacdrbg_kdf.c)
+
 ## POLY1305
 
 - [hpoly1305.h](hpoly1305.h)

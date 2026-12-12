@@ -16,6 +16,8 @@
 
 typedef union
 {
+    hsha1_context_t sha1;
+    hsha2_sha224_context_t sha224;
     hsha2_sha256_context_t sha256;
     hsha2_sha384_context_t sha384;
     hsha2_sha512_context_t sha512;
@@ -23,6 +25,8 @@ typedef union
 
 typedef union
 {
+    hhmac_sha1_context_t sha1;
+    hhmac_sha2_sha224_context_t sha224;
     hhmac_sha2_sha256_context_t sha256;
     hhmac_sha2_sha384_context_t sha384;
     hhmac_sha2_sha512_context_t sha512;
@@ -32,6 +36,10 @@ static inline size_t hkdf_common_hash_length(hhkdf_hash_t hash)
 {
     switch(hash)
     {
+    case HHKDF_HASH_SHA1:
+        return 20;
+    case HHKDF_HASH_SHA224:
+        return 28;
     case HHKDF_HASH_SHA256:
         return 32;
     case HHKDF_HASH_SHA384:
@@ -47,6 +55,10 @@ static inline int hkdf_common_hash_starts(hkdf_common_hash_context_t *ctx,hhkdf_
 {
     switch(hash)
     {
+    case HHKDF_HASH_SHA1:
+        return hsha1_starts(&ctx->sha1);
+    case HHKDF_HASH_SHA224:
+        return hsha2_sha224_starts(&ctx->sha224);
     case HHKDF_HASH_SHA256:
         return hsha2_sha256_starts(&ctx->sha256);
     case HHKDF_HASH_SHA384:
@@ -70,6 +82,10 @@ static inline int hkdf_common_hash_update(hkdf_common_hash_context_t *ctx,hhkdf_
     }
     switch(hash)
     {
+    case HHKDF_HASH_SHA1:
+        return hsha1_update(&ctx->sha1,input,input_length);
+    case HHKDF_HASH_SHA224:
+        return hsha2_sha224_update(&ctx->sha224,input,input_length);
     case HHKDF_HASH_SHA256:
         return hsha2_sha256_update(&ctx->sha256,input,input_length);
     case HHKDF_HASH_SHA384:
@@ -91,6 +107,12 @@ static inline int hkdf_common_hash_finish(hkdf_common_hash_context_t *ctx,hhkdf_
     }
     switch(hash)
     {
+    case HHKDF_HASH_SHA1:
+        ret=hsha1_finish(&ctx->sha1,(uint8_t *)output);
+        break;
+    case HHKDF_HASH_SHA224:
+        ret=hsha2_sha224_finish(&ctx->sha224,(uint8_t *)output);
+        break;
     case HHKDF_HASH_SHA256:
         ret=hsha2_sha256_finish(&ctx->sha256,(uint8_t *)output);
         break;
@@ -112,6 +134,10 @@ static inline int hkdf_common_hmac_starts(hkdf_common_hmac_context_t *ctx,hhkdf_
     memset(ctx,0,sizeof(*ctx));
     switch(hash)
     {
+    case HHKDF_HASH_SHA1:
+        return hhmac_sha1_starts(&ctx->sha1,key,key_length);
+    case HHKDF_HASH_SHA224:
+        return hhmac_sha2_sha224_starts(&ctx->sha224,key,key_length);
     case HHKDF_HASH_SHA256:
         return hhmac_sha2_sha256_starts(&ctx->sha256,key,key_length);
     case HHKDF_HASH_SHA384:
@@ -135,6 +161,10 @@ static inline int hkdf_common_hmac_update(hkdf_common_hmac_context_t *ctx,hhkdf_
     }
     switch(hash)
     {
+    case HHKDF_HASH_SHA1:
+        return hhmac_sha1_update(&ctx->sha1,input,input_length);
+    case HHKDF_HASH_SHA224:
+        return hhmac_sha2_sha224_update(&ctx->sha224,input,input_length);
     case HHKDF_HASH_SHA256:
         return hhmac_sha2_sha256_update(&ctx->sha256,input,input_length);
     case HHKDF_HASH_SHA384:
@@ -156,6 +186,20 @@ static inline int hkdf_common_hmac_finish(hkdf_common_hmac_context_t *ctx,hhkdf_
     }
     switch(hash)
     {
+    case HHKDF_HASH_SHA1:
+        ret=hhmac_sha1_finish(&ctx->sha1);
+        if(ret==0)
+        {
+            memcpy(output,ctx->sha1.hash_result,hash_length);
+        }
+        break;
+    case HHKDF_HASH_SHA224:
+        ret=hhmac_sha2_sha224_finish(&ctx->sha224);
+        if(ret==0)
+        {
+            memcpy(output,ctx->sha224.hash_result,hash_length);
+        }
+        break;
     case HHKDF_HASH_SHA256:
         ret=hhmac_sha2_sha256_finish(&ctx->sha256);
         if(ret==0)

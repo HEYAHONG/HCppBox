@@ -25,13 +25,16 @@ extern "C"
 #endif
 
 /*
- * KDF使用的SHA2摘要。HKDF、KBKDF、SSKDF、X963KDF与X942KDF共用此枚举。
+ * KDF使用的摘要。HKDF、KBKDF、SSKDF、X963KDF、X942KDF、SSHKDF、IKEv2KDF、
+ * SNMPKDF与HMAC-DRBG共用此枚举。
  */
 typedef enum hhkdf_hash
 {
     HHKDF_HASH_SHA256   =   1,  /**< SHA-256 */
     HHKDF_HASH_SHA384   =   2,  /**< SHA-384 */
-    HHKDF_HASH_SHA512   =   3   /**< SHA-512 */
+    HHKDF_HASH_SHA512   =   3,  /**< SHA-512 */
+    HHKDF_HASH_SHA1     =   4,  /**< SHA-1 */
+    HHKDF_HASH_SHA224   =   5   /**< SHA-224 */
 } hhkdf_hash_t;
 
 /** \brief 获取摘要长度
