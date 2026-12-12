@@ -26267,7 +26267,29 @@ static bool htls_test_cipher_suite_id_mapping(void)
         HTLS_CIPHER_PSK_CHACHA20_POLY1305_SHA256,
         HTLS_CIPHER_ECDHE_PSK_CHACHA20_POLY1305_SHA256,
         HTLS_CIPHER_DHE_PSK_CHACHA20_POLY1305_SHA256,
-        HTLS_CIPHER_RSA_PSK_CHACHA20_POLY1305_SHA256
+        HTLS_CIPHER_RSA_PSK_CHACHA20_POLY1305_SHA256,
+        HTLS_CIPHER_PSK_AES128_CCM,
+        HTLS_CIPHER_PSK_AES256_CCM,
+        HTLS_CIPHER_DHE_PSK_AES128_CCM,
+        HTLS_CIPHER_DHE_PSK_AES256_CCM,
+        HTLS_CIPHER_PSK_AES128_CCM_8,
+        HTLS_CIPHER_PSK_AES256_CCM_8,
+        HTLS_CIPHER_PSK_DHE_AES128_CCM_8,
+        HTLS_CIPHER_PSK_DHE_AES256_CCM_8,
+        HTLS_CIPHER_PSK_ARIA_128_GCM_SHA256,
+        HTLS_CIPHER_PSK_ARIA_256_GCM_SHA384,
+        HTLS_CIPHER_DHE_PSK_ARIA_128_GCM_SHA256,
+        HTLS_CIPHER_DHE_PSK_ARIA_256_GCM_SHA384,
+        HTLS_CIPHER_RSA_PSK_ARIA_128_GCM_SHA256,
+        HTLS_CIPHER_RSA_PSK_ARIA_256_GCM_SHA384,
+        HTLS_CIPHER_PSK_CAMELLIA_128_CBC_SHA256,
+        HTLS_CIPHER_PSK_CAMELLIA_256_CBC_SHA384,
+        HTLS_CIPHER_DHE_PSK_CAMELLIA_128_CBC_SHA256,
+        HTLS_CIPHER_DHE_PSK_CAMELLIA_256_CBC_SHA384,
+        HTLS_CIPHER_RSA_PSK_CAMELLIA_128_CBC_SHA256,
+        HTLS_CIPHER_RSA_PSK_CAMELLIA_256_CBC_SHA384,
+        HTLS_CIPHER_ECDHE_PSK_CAMELLIA_128_CBC_SHA256,
+        HTLS_CIPHER_ECDHE_PSK_CAMELLIA_256_CBC_SHA384
     };
     for(size_t i=0; i<sizeof(psk_suites)/sizeof(psk_suites[0]); i++)
     {
@@ -26285,12 +26307,6 @@ static bool htls_test_cipher_suite_id_mapping(void)
     /* 项目私有CCM套件必须落在IANA private use区间。 */
     if((HTLS_CIPHER_ECDHE_RSA_AES128_CCM<0xFF00) || (HTLS_CIPHER_ECDHE_RSA_AES128_CCM>0xFFFF)
             || (HTLS_CIPHER_ECDHE_RSA_AES256_CCM<0xFF00) || (HTLS_CIPHER_ECDHE_RSA_AES256_CCM>0xFFFF))
-    {
-        return false;
-    }
-    /* 0xC0AE/0xC0AF是ECDHE_ECDSA AES-CCM_8，不得再出现在套件表中。 */
-    if(htls_internal_test_cipher_suite_info(0xC0AE,NULL,NULL)
-            || htls_internal_test_cipher_suite_info(0xC0AF,NULL,NULL))
     {
         return false;
     }
@@ -26330,6 +26346,92 @@ static bool htls_test_cipher_suite_id_mapping(void)
         uint8_t mac_hash=0;
         if(!htls_internal_test_cipher_suite_info(camellia_256[i],&prf_hash,&mac_hash)
                 || (prf_hash!=HTLS_PRF_SHA384) || (mac_hash!=HTLS_MAC_SHA384))
+        {
+            return false;
+        }
+    }
+    /* TLS1.2 AES-CCM/CCM_8、ARIA-GCM与Camellia-CBC-SHA2套件的精确表项。 */
+    static const struct
+    {
+        uint16_t suite;
+        uint16_t id;
+        uint8_t prf_hash;
+        uint8_t mac_hash;
+        uint8_t mac_key_length;
+        uint8_t enc_key_length;
+        uint8_t fixed_iv_length;
+        uint8_t tag_length;
+        uint8_t protection;
+        uint8_t key_exchange;
+    } new_suites[]=
+    {
+        {HTLS_CIPHER_DHE_RSA_AES128_CCM,0xC09E,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,16,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_DHE_RSA},
+        {HTLS_CIPHER_DHE_RSA_AES256_CCM,0xC09F,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,32,4,16,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_DHE_RSA},
+        {HTLS_CIPHER_DHE_RSA_AES128_CCM_8,0xC0A2,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,8,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_DHE_RSA},
+        {HTLS_CIPHER_DHE_RSA_AES256_CCM_8,0xC0A3,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,32,4,8,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_DHE_RSA},
+        {HTLS_CIPHER_RSA_AES128_CCM_8,0xC0A0,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,8,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_RSA},
+        {HTLS_CIPHER_RSA_AES256_CCM_8,0xC0A1,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,32,4,8,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_RSA},
+        {HTLS_CIPHER_PSK_AES128_CCM,0xC0A4,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,16,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_PSK},
+        {HTLS_CIPHER_PSK_AES256_CCM,0xC0A5,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,32,4,16,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_PSK},
+        {HTLS_CIPHER_PSK_AES128_CCM_8,0xC0A8,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,8,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_PSK},
+        {HTLS_CIPHER_PSK_AES256_CCM_8,0xC0A9,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,32,4,8,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_PSK},
+        {HTLS_CIPHER_DHE_PSK_AES128_CCM,0xC0A6,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,16,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_DHE_PSK},
+        {HTLS_CIPHER_DHE_PSK_AES256_CCM,0xC0A7,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,32,4,16,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_DHE_PSK},
+        {HTLS_CIPHER_PSK_DHE_AES128_CCM_8,0xC0AA,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,8,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_DHE_PSK},
+        {HTLS_CIPHER_PSK_DHE_AES256_CCM_8,0xC0AB,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,32,4,8,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_DHE_PSK},
+        {HTLS_CIPHER_ECDHE_ECDSA_AES128_CCM_8,0xC0AE,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,8,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_ECDHE_ECDSA},
+        {HTLS_CIPHER_ECDHE_ECDSA_AES256_CCM_8,0xC0AF,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,32,4,8,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_ECDHE_ECDSA},
+        {HTLS_CIPHER_DHE_RSA_ARIA_128_GCM_SHA256,0xC052,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DHE_RSA},
+        {HTLS_CIPHER_DHE_RSA_ARIA_256_GCM_SHA384,0xC053,HTLS_PRF_SHA384,HTLS_MAC_NONE,0,32,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DHE_RSA},
+        {HTLS_CIPHER_ECDHE_ECDSA_ARIA_128_GCM_SHA256,0xC05C,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_ECDHE_ECDSA},
+        {HTLS_CIPHER_ECDHE_ECDSA_ARIA_256_GCM_SHA384,0xC05D,HTLS_PRF_SHA384,HTLS_MAC_NONE,0,32,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_ECDHE_ECDSA},
+        {HTLS_CIPHER_ECDHE_RSA_ARIA_128_GCM_SHA256,0xC060,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_ECDHE_RSA},
+        {HTLS_CIPHER_ECDHE_RSA_ARIA_256_GCM_SHA384,0xC061,HTLS_PRF_SHA384,HTLS_MAC_NONE,0,32,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_ECDHE_RSA},
+        {HTLS_CIPHER_PSK_ARIA_128_GCM_SHA256,0xC06A,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_PSK},
+        {HTLS_CIPHER_PSK_ARIA_256_GCM_SHA384,0xC06B,HTLS_PRF_SHA384,HTLS_MAC_NONE,0,32,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_PSK},
+        {HTLS_CIPHER_DHE_PSK_ARIA_128_GCM_SHA256,0xC06C,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DHE_PSK},
+        {HTLS_CIPHER_DHE_PSK_ARIA_256_GCM_SHA384,0xC06D,HTLS_PRF_SHA384,HTLS_MAC_NONE,0,32,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DHE_PSK},
+        {HTLS_CIPHER_RSA_PSK_ARIA_128_GCM_SHA256,0xC06E,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_RSA_PSK},
+        {HTLS_CIPHER_RSA_PSK_ARIA_256_GCM_SHA384,0xC06F,HTLS_PRF_SHA384,HTLS_MAC_NONE,0,32,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_RSA_PSK},
+        {HTLS_CIPHER_RSA_CAMELLIA_128_CBC_SHA256,0x00BA,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA},
+        {HTLS_CIPHER_DHE_RSA_CAMELLIA_128_CBC_SHA256,0x00BE,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DHE_RSA},
+        {HTLS_CIPHER_RSA_CAMELLIA_256_CBC_SHA256,0x00C0,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA},
+        {HTLS_CIPHER_DHE_RSA_CAMELLIA_256_CBC_SHA256,0x00C4,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DHE_RSA},
+        {HTLS_CIPHER_PSK_CAMELLIA_128_CBC_SHA256,0xC094,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_PSK},
+        {HTLS_CIPHER_PSK_CAMELLIA_256_CBC_SHA384,0xC095,HTLS_PRF_SHA384,HTLS_MAC_SHA384,48,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_PSK},
+        {HTLS_CIPHER_DHE_PSK_CAMELLIA_128_CBC_SHA256,0xC096,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DHE_PSK},
+        {HTLS_CIPHER_DHE_PSK_CAMELLIA_256_CBC_SHA384,0xC097,HTLS_PRF_SHA384,HTLS_MAC_SHA384,48,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DHE_PSK},
+        {HTLS_CIPHER_RSA_PSK_CAMELLIA_128_CBC_SHA256,0xC098,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA_PSK},
+        {HTLS_CIPHER_RSA_PSK_CAMELLIA_256_CBC_SHA384,0xC099,HTLS_PRF_SHA384,HTLS_MAC_SHA384,48,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA_PSK},
+        {HTLS_CIPHER_ECDHE_PSK_CAMELLIA_128_CBC_SHA256,0xC09A,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_PSK},
+        {HTLS_CIPHER_ECDHE_PSK_CAMELLIA_256_CBC_SHA384,0xC09B,HTLS_PRF_SHA384,HTLS_MAC_SHA384,48,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_PSK}
+    };
+    for(size_t i=0; i<sizeof(new_suites)/sizeof(new_suites[0]); i++)
+    {
+        uint8_t prf_hash=0;
+        uint8_t mac_hash=0;
+        uint8_t mac_key_length=0;
+        uint8_t enc_key_length=0;
+        uint8_t fixed_iv_length=0;
+        uint8_t tag_length=0;
+        uint8_t protection=0;
+        if((new_suites[i].suite!=new_suites[i].id)
+                || !htls_internal_test_cipher_suite_parameters(new_suites[i].suite,&prf_hash,&mac_hash,
+                        &mac_key_length,&enc_key_length,&fixed_iv_length,&tag_length,&protection)
+                || (prf_hash!=new_suites[i].prf_hash) || (mac_hash!=new_suites[i].mac_hash)
+                || (mac_key_length!=new_suites[i].mac_key_length) || (enc_key_length!=new_suites[i].enc_key_length)
+                || (fixed_iv_length!=new_suites[i].fixed_iv_length) || (tag_length!=new_suites[i].tag_length)
+                || (protection!=new_suites[i].protection)
+                || (htls_internal_test_cipher_suite_key_exchange(new_suites[i].suite)!=new_suites[i].key_exchange)
+                || htls_internal_test_tls12_default_cipher_suite(new_suites[i].suite))
+        {
+            return false;
+        }
+        bool is_psk=(new_suites[i].key_exchange==HTLS_KEY_EXCHANGE_PSK)
+                    || (new_suites[i].key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK)
+                    || (new_suites[i].key_exchange==HTLS_KEY_EXCHANGE_ECDHE_PSK)
+                    || (new_suites[i].key_exchange==HTLS_KEY_EXCHANGE_RSA_PSK);
+        if(htls_internal_test_tls12_psk_cipher_suite(new_suites[i].suite)!=is_psk)
         {
             return false;
         }
@@ -27236,6 +27338,195 @@ static bool htls_test_memory_psk_multi_identity(const htls_test_certificate_t *c
     }
     htls_test_memory_session_free(&session);
     return ok;
+}
+
+typedef struct
+{
+    uint16_t suite;
+    int server_cert_kind;
+    bool psk;
+    bool ccm8;
+}   htls_test_new_suite_case_t;
+
+static bool htls_test_tls12_new_suite_record_case(const htls_test_certificate_t *certificate,uint16_t suite,int server_cert_kind,bool psk,bool truncate_tag)
+{
+    static const uint8_t psk_key[16]={0x20,0x21,0x22,0x23,0x24,0x25,0x26,0x27,0x28,0x29,0x2a,0x2b,0x2c,0x2d,0x2e,0x2f};
+    static const uint8_t psk_identity[]="htls-new-suite-psk";
+    uint16_t suites[1]={suite};
+    htls_test_memory_session_t session;
+    bool ok=htls_test_memory_session_init(&session,certificate,"localhost",
+                                          (server_cert_kind==1)?HTLS_VERIFY_NONE:HTLS_VERIFY_DEFAULT,false,
+                                          suites,1,0,0,HTLS_REVOCATION_NONE,NULL,NULL,
+                                          HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,NULL,0,false,
+                                          HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,NULL,NULL,NULL,NULL,
+                                          psk?psk_key:NULL,psk?sizeof(psk_key):0,
+                                          psk?psk_identity:NULL,psk?sizeof(psk_identity)-1:0,
+                                          NULL,0,NULL,0,NULL,0,false,false,false,
+                                          NULL,NULL,NULL,NULL,NULL,server_cert_kind);
+    ok=ok && htls_test_memory_session_connect(&session);
+    ok=ok && (htls_get_version(session.client)==HTLS_VERSION_TLS12);
+    if(ok)
+    {
+        ok=htls_test_write_all(session.client,(const uint8_t *)"suite-data",10);
+        uint8_t buffer[16];
+        ok=ok && htls_test_read_all(session.server,buffer,10) && (memcmp(buffer,"suite-data",10)==0);
+        ok=ok && htls_test_write_all(session.server,(const uint8_t *)"suite-ack",9);
+        ok=ok && htls_test_read_all(session.client,buffer,9) && (memcmp(buffer,"suite-ack",9)==0);
+        if(ok)
+        {
+            if(!truncate_tag)
+            {
+                session.link.corrupt_client_record=true;
+            }
+            ok=htls_test_write_all(session.client,(const uint8_t *)"tamper",6);
+            if(ok && truncate_tag)
+            {
+                std::vector<uint8_t> &queue=session.link.a_to_b;
+                ok=(queue.size()>=5) && (queue[0]==HTLS_CONTENT_APPLICATION_DATA);
+                size_t record_length=0;
+                if(ok)
+                {
+                    record_length=((size_t)queue[3]<<8)|(size_t)queue[4];
+                    ok=(record_length>=17) && ((5+record_length)==queue.size());
+                }
+                if(ok)
+                {
+                    queue.pop_back();
+                    record_length--;
+                    queue[3]=(uint8_t)(record_length>>8);
+                    queue[4]=(uint8_t)record_length;
+                }
+            }
+            if(ok)
+            {
+                uint8_t tampered[8];
+                size_t read_length=0;
+                htls_result_t result=htls_read(session.server,tampered,sizeof(tampered),&read_length);
+                ok=ok && (result==HTLS_ERROR) && (htls_get_error(session.server)==HTLS_ERROR_DECRYPT);
+            }
+        }
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_tls12_new_suite_matrix(const htls_test_certificate_t *certificate,const htls_test_new_suite_case_t *cases,size_t count)
+{
+    for(size_t i=0; i<count; i++)
+    {
+        if(!htls_test_tls12_new_suite_record_case(certificate,cases[i].suite,cases[i].server_cert_kind,cases[i].psk,false))
+        {
+            return false;
+        }
+        if(cases[i].ccm8
+                && !htls_test_tls12_new_suite_record_case(certificate,cases[i].suite,cases[i].server_cert_kind,cases[i].psk,true))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool htls_test_tls12_ccm_suites(const htls_test_certificate_t *certificate)
+{
+    static const htls_test_new_suite_case_t cases[]=
+    {
+        {HTLS_CIPHER_DHE_RSA_AES128_CCM,0,false,false},
+        {HTLS_CIPHER_DHE_RSA_AES256_CCM,0,false,false},
+        {HTLS_CIPHER_DHE_RSA_AES128_CCM_8,0,false,true},
+        {HTLS_CIPHER_DHE_RSA_AES256_CCM_8,0,false,true},
+        {HTLS_CIPHER_RSA_AES128_CCM_8,0,false,true},
+        {HTLS_CIPHER_RSA_AES256_CCM_8,0,false,true},
+        {HTLS_CIPHER_PSK_AES128_CCM,0,true,false},
+        {HTLS_CIPHER_PSK_AES256_CCM,0,true,false},
+        {HTLS_CIPHER_PSK_AES128_CCM_8,0,true,true},
+        {HTLS_CIPHER_PSK_AES256_CCM_8,0,true,true},
+        {HTLS_CIPHER_DHE_PSK_AES128_CCM,0,true,false},
+        {HTLS_CIPHER_DHE_PSK_AES256_CCM,0,true,false},
+        {HTLS_CIPHER_PSK_DHE_AES128_CCM_8,0,true,true},
+        {HTLS_CIPHER_PSK_DHE_AES256_CCM_8,0,true,true},
+        {HTLS_CIPHER_ECDHE_ECDSA_AES128_CCM_8,1,false,true},
+        {HTLS_CIPHER_ECDHE_ECDSA_AES256_CCM_8,1,false,true}
+    };
+    return htls_test_tls12_new_suite_matrix(certificate,cases,sizeof(cases)/sizeof(cases[0]));
+}
+
+static bool htls_test_tls12_aria_gcm_suites(const htls_test_certificate_t *certificate)
+{
+    static const htls_test_new_suite_case_t cases[]=
+    {
+        {HTLS_CIPHER_DHE_RSA_ARIA_128_GCM_SHA256,0,false,false},
+        {HTLS_CIPHER_DHE_RSA_ARIA_256_GCM_SHA384,0,false,false},
+        {HTLS_CIPHER_ECDHE_ECDSA_ARIA_128_GCM_SHA256,1,false,false},
+        {HTLS_CIPHER_ECDHE_ECDSA_ARIA_256_GCM_SHA384,1,false,false},
+        {HTLS_CIPHER_ECDHE_RSA_ARIA_128_GCM_SHA256,0,false,false},
+        {HTLS_CIPHER_ECDHE_RSA_ARIA_256_GCM_SHA384,0,false,false},
+        {HTLS_CIPHER_PSK_ARIA_128_GCM_SHA256,0,true,false},
+        {HTLS_CIPHER_PSK_ARIA_256_GCM_SHA384,0,true,false},
+        {HTLS_CIPHER_DHE_PSK_ARIA_128_GCM_SHA256,0,true,false},
+        {HTLS_CIPHER_DHE_PSK_ARIA_256_GCM_SHA384,0,true,false},
+        {HTLS_CIPHER_RSA_PSK_ARIA_128_GCM_SHA256,0,true,false},
+        {HTLS_CIPHER_RSA_PSK_ARIA_256_GCM_SHA384,0,true,false}
+    };
+    return htls_test_tls12_new_suite_matrix(certificate,cases,sizeof(cases)/sizeof(cases[0]));
+}
+
+static bool htls_test_tls12_camellia_cbc_sha2_suites(const htls_test_certificate_t *certificate)
+{
+    static const htls_test_new_suite_case_t cases[]=
+    {
+        {HTLS_CIPHER_RSA_CAMELLIA_128_CBC_SHA256,0,false,false},
+        {HTLS_CIPHER_DHE_RSA_CAMELLIA_128_CBC_SHA256,0,false,false},
+        {HTLS_CIPHER_RSA_CAMELLIA_256_CBC_SHA256,0,false,false},
+        {HTLS_CIPHER_DHE_RSA_CAMELLIA_256_CBC_SHA256,0,false,false},
+        {HTLS_CIPHER_PSK_CAMELLIA_128_CBC_SHA256,0,true,false},
+        {HTLS_CIPHER_PSK_CAMELLIA_256_CBC_SHA384,0,true,false},
+        {HTLS_CIPHER_DHE_PSK_CAMELLIA_128_CBC_SHA256,0,true,false},
+        {HTLS_CIPHER_DHE_PSK_CAMELLIA_256_CBC_SHA384,0,true,false},
+        {HTLS_CIPHER_RSA_PSK_CAMELLIA_128_CBC_SHA256,0,true,false},
+        {HTLS_CIPHER_RSA_PSK_CAMELLIA_256_CBC_SHA384,0,true,false},
+        {HTLS_CIPHER_ECDHE_PSK_CAMELLIA_128_CBC_SHA256,0,true,false},
+        {HTLS_CIPHER_ECDHE_PSK_CAMELLIA_256_CBC_SHA384,0,true,false}
+    };
+    return htls_test_tls12_new_suite_matrix(certificate,cases,sizeof(cases)/sizeof(cases[0]));
+}
+
+static bool htls_test_tls12_new_psk_negatives(const htls_test_certificate_t *certificate)
+{
+    static const uint16_t psk_suites[]=
+    {
+        HTLS_CIPHER_PSK_AES128_CCM,
+        HTLS_CIPHER_PSK_AES256_CCM,
+        HTLS_CIPHER_DHE_PSK_AES128_CCM,
+        HTLS_CIPHER_DHE_PSK_AES256_CCM,
+        HTLS_CIPHER_PSK_AES128_CCM_8,
+        HTLS_CIPHER_PSK_AES256_CCM_8,
+        HTLS_CIPHER_PSK_DHE_AES128_CCM_8,
+        HTLS_CIPHER_PSK_DHE_AES256_CCM_8,
+        HTLS_CIPHER_PSK_ARIA_128_GCM_SHA256,
+        HTLS_CIPHER_PSK_ARIA_256_GCM_SHA384,
+        HTLS_CIPHER_DHE_PSK_ARIA_128_GCM_SHA256,
+        HTLS_CIPHER_DHE_PSK_ARIA_256_GCM_SHA384,
+        HTLS_CIPHER_RSA_PSK_ARIA_128_GCM_SHA256,
+        HTLS_CIPHER_RSA_PSK_ARIA_256_GCM_SHA384,
+        HTLS_CIPHER_PSK_CAMELLIA_128_CBC_SHA256,
+        HTLS_CIPHER_PSK_CAMELLIA_256_CBC_SHA384,
+        HTLS_CIPHER_DHE_PSK_CAMELLIA_128_CBC_SHA256,
+        HTLS_CIPHER_DHE_PSK_CAMELLIA_256_CBC_SHA384,
+        HTLS_CIPHER_RSA_PSK_CAMELLIA_128_CBC_SHA256,
+        HTLS_CIPHER_RSA_PSK_CAMELLIA_256_CBC_SHA384,
+        HTLS_CIPHER_ECDHE_PSK_CAMELLIA_128_CBC_SHA256,
+        HTLS_CIPHER_ECDHE_PSK_CAMELLIA_256_CBC_SHA384
+    };
+    for(size_t i=0; i<sizeof(psk_suites)/sizeof(psk_suites[0]); i++)
+    {
+        if(!htls_test_memory_psk_wrong_identity(certificate,psk_suites[i])
+                || !htls_test_memory_psk_wrong_key(certificate,psk_suites[i]))
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 static const uint8_t htls_test_psk_key[16]={0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,0x18,0x19,0x1a,0x1b,0x1c,0x1d,0x1e,0x1f};
@@ -29795,6 +30086,10 @@ int main(int argc,const char *argv[])
     tests.push_back({"tls1.2 ECDHE_RSA CCM explicit AES256",[&certificate](){ return htls_test_tls12_ccm_explicit_aes256(&certificate); }});
     tests.push_back({"tls1.2 ECDHE_RSA CCM not in default",[&certificate](){ return htls_test_tls12_ccm_not_in_default(&certificate); }});
     tests.push_back({"tls1.2 ECDHE_RSA CCM suite mismatch rejected",[&certificate](){ return htls_test_tls12_ccm_suite_mismatch(&certificate); }});
+    tests.push_back({"tls1.2 AES-CCM/CCM_8 suites",[&certificate](){ return htls_test_tls12_ccm_suites(&certificate); }});
+    tests.push_back({"tls1.2 ARIA-GCM suites",[&certificate](){ return htls_test_tls12_aria_gcm_suites(&certificate); }});
+    tests.push_back({"tls1.2 Camellia-CBC-SHA2 suites",[&certificate](){ return htls_test_tls12_camellia_cbc_sha2_suites(&certificate); }});
+    tests.push_back({"tls1.2 new PSK suites wrong identity/key",[&certificate](){ return htls_test_tls12_new_psk_negatives(&certificate); }});
     tests.push_back({"tls1.2 SM4 CBC SM3",[&certificate](){ return htls_test_tls12_sm4(&certificate); }});
     tests.push_back({"tls1.2 SM4 cipher mismatch rejected",[&certificate](){ return htls_test_tls12_sm4_mismatch(&certificate); }});
     tests.push_back({"tls1.2 DSA client auth",[&certificate](){ return htls_test_tls12_dsa_client_auth(&certificate,false); }});
