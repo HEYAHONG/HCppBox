@@ -381,6 +381,27 @@ SP 800-90A HMAC-DRBG派生接口，支持SHA-1/SHA-224/SHA-256/SHA-384/SHA-512�
 - [hhmacdrbg_kdf.h](hhmacdrbg_kdf.h)
 - [hhmacdrbg_kdf.c](hhmacdrbg_kdf.c)
 
+## CTR-DRBG
+
+SP 800-90A CTR-DRBG，支持AES-128/192/256、可选派生函数、重播种与附加输入。
+
+- [hctrdrbg.h](hctrdrbg.h)
+- [hctrdrbg.c](hctrdrbg.c)
+
+## Hash-DRBG
+
+SP 800-90A Hash-DRBG，支持SHA-1/SHA-224/SHA-256/SHA-384/SHA-512、重播种与附加输入。
+
+- [hhashdrbg.h](hhashdrbg.h)
+- [hhashdrbg.c](hhashdrbg.c)
+
+## HMAC-DRBG
+
+SP 800-90A HMAC-DRBG，支持SHA-1/SHA-224/SHA-256/SHA-384/SHA-512、重播种与附加输入。
+
+- [hhmacdrbg.h](hhmacdrbg.h)
+- [hhmacdrbg.c](hhmacdrbg.c)
+
 ## POLY1305
 
 - [hpoly1305.h](hpoly1305.h)
