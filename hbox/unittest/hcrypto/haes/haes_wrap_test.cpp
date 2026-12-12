@@ -138,6 +138,34 @@ static bool haes_wrap_negative(void)
 
     /* 输入长度不足仍返回错误 */
     ok=ok && (haes_unwrap_key(key,256,ciphertext,8,output,&output_length)!=0);
+
+    /* 任意长度（含整块与非整块）回原文 */
+    for(size_t length=1; length<=40; length++)
+    {
+        uint8_t local_plaintext[40],local_ciphertext[64],local_output[40];
+        for(size_t i=0; i<length; i++)
+        {
+            local_plaintext[i]=(uint8_t)(i*5+1);
+        }
+        size_t local_length=0;
+        ok=ok && (haes_wrap_pad_key(key,256,local_plaintext,length,local_ciphertext,&local_length)==0);
+        ok=ok && (haes_unwrap_pad_key(key,256,local_ciphertext,local_length,local_output,&local_length)==0);
+        ok=ok && (local_length==length);
+        ok=ok && (memcmp(local_output,local_plaintext,length)==0);
+    }
+    for(size_t length=16; length<=40; length+=8)
+    {
+        uint8_t local_plaintext[40],local_ciphertext[64],local_output[40];
+        for(size_t i=0; i<length; i++)
+        {
+            local_plaintext[i]=(uint8_t)(i*7+3);
+        }
+        size_t local_length=0;
+        ok=ok && (haes_wrap_key(key,256,local_plaintext,length,local_ciphertext,&local_length)==0);
+        ok=ok && (haes_unwrap_key(key,256,local_ciphertext,local_length,local_output,&local_length)==0);
+        ok=ok && (local_length==length);
+        ok=ok && (memcmp(local_output,local_plaintext,length)==0);
+    }
     return ok;
 }
 
