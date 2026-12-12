@@ -1,5 +1,6 @@
 /* ARIA block cipher (RFC 5794). Core adapted from LibTomCrypt (Unlicense). */
 #include "haria.h"
+#include "haead.h"
 #include "hblockmode.h"
 #include "string.h"
 #define LTC_INLINE inline
@@ -272,4 +273,85 @@ int haria_ofb_encrypt_ex(const uint8_t *in,uint8_t *out,size_t length,const hari
         return -1;
     }
     return hblockmode_ofb(ctx,haria_blockmode_encrypt_block,16,ivec,num,in,out,length)?0:-1;
+}
+
+/*
+ * ARIA-GCM / ARIA-CCM
+ */
+
+static bool haria_aead_encrypt_block(const void *ctx,const uint8_t in[16],uint8_t out[16])
+{
+    return haria_encrypt_block((const haria_context_t *)ctx,in,out);
+}
+
+int haria_gcm_set_key(haria_gcm_context_t *ctx,const uint8_t *userKey,const size_t key_length)
+{
+    if((ctx==NULL) || (userKey==NULL))
+    {
+        return -1;
+    }
+    if(!haria_set_key(&ctx->key,userKey,key_length))
+    {
+        return -1;
+    }
+    uint8_t zero[16]= {0};
+    if(!haria_encrypt_block(&ctx->key,zero,ctx->h))
+    {
+        return -1;
+    }
+    return 0;
+}
+
+bool haria_gcm_encrypt(const haria_gcm_context_t *ctx,const uint8_t *iv,size_t iv_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t tag[16])
+{
+    if(ctx==NULL)
+    {
+        return false;
+    }
+    return haead_gcm_encrypt(haria_aead_encrypt_block,&ctx->key,ctx->h,iv,iv_length,aad,aad_length,in,length,out,tag);
+}
+
+bool haria_gcm_decrypt(const haria_gcm_context_t *ctx,const uint8_t *iv,size_t iv_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t tag[16],uint8_t *out)
+{
+    if(ctx==NULL)
+    {
+        return false;
+    }
+    return haead_gcm_decrypt(haria_aead_encrypt_block,&ctx->key,ctx->h,iv,iv_length,aad,aad_length,in,length,tag,out);
+}
+
+int haria_ccm_set_key(haria_ccm_context_t *ctx,const uint8_t *userKey,const size_t key_length,const size_t tag_length)
+{
+    if((ctx==NULL) || (userKey==NULL))
+    {
+        return -1;
+    }
+    if((tag_length<4) || (tag_length>16) || ((tag_length%2)!=0))
+    {
+        return -1;
+    }
+    if(!haria_set_key(&ctx->key,userKey,key_length))
+    {
+        return -1;
+    }
+    ctx->tag_length=tag_length;
+    return 0;
+}
+
+bool haria_ccm_encrypt(const haria_ccm_context_t *ctx,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t *tag)
+{
+    if(ctx==NULL)
+    {
+        return false;
+    }
+    return haead_ccm_encrypt(haria_aead_encrypt_block,&ctx->key,ctx->tag_length,nonce,nonce_length,aad,aad_length,in,length,out,tag);
+}
+
+bool haria_ccm_decrypt(const haria_ccm_context_t *ctx,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t *tag,uint8_t *out)
+{
+    if(ctx==NULL)
+    {
+        return false;
+    }
+    return haead_ccm_decrypt(haria_aead_encrypt_block,&ctx->key,ctx->tag_length,nonce,nonce_length,aad,aad_length,in,length,tag,out);
 }
