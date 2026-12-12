@@ -181,6 +181,7 @@ bool htls_internal_test_send_alert(htls_context_t *context,uint8_t level,uint8_t
 bool htls_internal_test_send_key_update(htls_context_t *context,const uint8_t *body,size_t body_length);
 bool htls_internal_test_parse_encrypted_extensions(htls_context_t *context,const uint8_t *body,size_t body_length);
 bool htls_internal_test_tls13_default_cipher_suite(uint16_t suite,bool dtls13);
+bool htls_internal_test_cipher_suite_info(uint16_t suite,uint8_t *prf_hash,uint8_t *mac_hash);
 bool htls_internal_test_parse_tls13_client_hello(htls_context_t *context,const uint8_t *body,size_t body_length);
 void htls_internal_test_set_peer_spki_mode(htls_context_t *context,uint8_t mode);
 void htls_internal_test_disable_certificate_compression(htls_context_t *context,bool disable);
@@ -448,9 +449,9 @@ static const htls_cipher_suite_info_t htls_cipher_suite_infos[]=
     {HTLS_CIPHER_RSA_CAMELLIA_256_CBC_SHA,20,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA,HTLS_MAC_SHA1,{false}},
     {HTLS_CIPHER_DHE_RSA_CAMELLIA_256_CBC_SHA,20,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DHE_RSA,HTLS_MAC_SHA1,{false}},
     {HTLS_CIPHER_ECDHE_RSA_CAMELLIA_128_CBC_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_RSA,HTLS_MAC_SHA256,{false}},
-    {HTLS_CIPHER_ECDHE_RSA_CAMELLIA_256_CBC_SHA256,32,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_RSA,HTLS_MAC_SHA256,{false}},
+    {HTLS_CIPHER_ECDHE_RSA_CAMELLIA_256_CBC_SHA256,48,32,0,0,HTLS_PRF_SHA384,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_RSA,HTLS_MAC_SHA384,{false}},
     {HTLS_CIPHER_ECDHE_ECDSA_CAMELLIA_128_CBC_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_ECDSA,HTLS_MAC_SHA256,{false}},
-    {HTLS_CIPHER_ECDHE_ECDSA_CAMELLIA_256_CBC_SHA256,32,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_ECDSA,HTLS_MAC_SHA256,{false}},
+    {HTLS_CIPHER_ECDHE_ECDSA_CAMELLIA_256_CBC_SHA256,48,32,0,0,HTLS_PRF_SHA384,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_ECDSA,HTLS_MAC_SHA384,{false}},
     {HTLS_CIPHER_ECDHE_ECDSA_ARIA_128_CBC_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_ECDSA,HTLS_MAC_SHA256,{false}},
     {HTLS_CIPHER_ECDHE_ECDSA_ARIA_256_CBC_SHA384,48,32,0,0,HTLS_PRF_SHA384,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_ECDSA,HTLS_MAC_SHA384,{false}},
     {HTLS_CIPHER_ECDHE_RSA_ARIA_128_CBC_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_RSA,HTLS_MAC_SHA256,{false}},
@@ -510,9 +511,10 @@ static const uint16_t htls_dtls13_default_cipher_suites[]=
 };
 
 /*
- * ECDHE_RSA_AES128/256_CCM（0xC0AE/0xC0AF）在套件表中受支持，但默认不下发：
- * 需要调用方显式通过 cipher_suites 配置。这样默认握手不会选中该套件，
- * 同时保留显式配置能力与互操作测试入口。
+ * 项目私有的 ECDHE_RSA_AES128/256_CCM（0xFF01/0xFF02，private use）在套件表中受支持，
+ * 但默认不下发：需要调用方显式通过 cipher_suites 配置。这样默认握手不会选中该套件，
+ * 同时保留显式配置能力与互操作测试入口。IANA 没有对应的 ECDHE_RSA AES-CCM 套件；
+ * 0xC0AE/0xC0AF 实际是 ECDHE_ECDSA_AES_128/256_CCM_8，本项目未实现。
  */
 static const uint16_t htls_default_cipher_suites[]=
 {
