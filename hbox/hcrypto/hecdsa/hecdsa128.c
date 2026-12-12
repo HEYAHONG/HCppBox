@@ -539,6 +539,21 @@ static void hecdsa128_ecc_native2bytes(uint8_t * bytes, const uint64_t * native)
     }
 }
 
+static void hecdsa128_ecc_hash2native(const hecdsa128_curve_t *curve,uint64_t * native,const uint8_t * hash)
+{
+    unsigned int nbits;
+    hecdsa128_ecc_bytes2native(native,hash);
+    nbits=hecdsa128_vli_numbits(curve->n);
+    if(nbits < HECDSA128_BYTES*8)
+    {
+        unsigned int shift=HECDSA128_BYTES*8-nbits;
+        while(shift--)
+        {
+            hecdsa128_vli_rshift1(native);
+        }
+    }
+}
+
 static void hecdsa128_vli_modpow(const hecdsa128_curve_t *curve,uint64_t * result,const uint64_t * base,const uint64_t * exponent,const uint64_t * modulus)
 {
     uint64_t tmp[HECDSA128_NUM_DIGITS];
@@ -914,7 +929,7 @@ int hecdsa128_sign(const hecdsa128_curve_t *curve,const hecdsa128_private_key_t 
     hecdsa128_ecc_native2bytes(signature, p.x);
     hecdsa128_ecc_bytes2native(tmp, private_key);
     hecdsa128_vli_modmult(s, p.x, tmp, curve->n);
-    hecdsa128_ecc_bytes2native(tmp, hash256);
+    hecdsa128_ecc_hash2native(curve,tmp,hash256);
     hecdsa128_vli_modadd(s, tmp, s, curve->n);
     hecdsa128_vli_modinv(k, k, curve->n);
     hecdsa128_vli_modmult(s, s, k, curve->n);
@@ -960,7 +975,7 @@ int hecdsa128_verify(const hecdsa128_curve_t *curve,const hecdsa128_public_key_t
     if(hecdsa128_vli_cmp(curve->n, r) != 1 || hecdsa128_vli_cmp(curve->n, s) != 1)
         return 0;
     hecdsa128_vli_modinv(z, s, curve->n);
-    hecdsa128_ecc_bytes2native(u1, hash256);
+    hecdsa128_ecc_hash2native(curve,u1,hash256);
     hecdsa128_vli_modmult(u1, u1, z, curve->n);
     hecdsa128_vli_modmult(u2, r, z, curve->n);
     hecdsa128_vli_set(sum.x, lpublic.x);
