@@ -15664,7 +15664,12 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
             memcpy(old_cid_copy,old_cid,old_cid_length);
         }
         ok=ok && htls_dtls13_request_connection_id(server,1)==HTLS_OK;
-        for(size_t i=0; (i<200) && ok; i++)
+        stage="cid-update";
+        const uint8_t *new_cid=NULL;
+        size_t new_cid_length=0;
+        bool cid_updated=false;
+        std::chrono::steady_clock::time_point cid_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+        while(ok && (std::chrono::steady_clock::now()<cid_deadline))
         {
             uint8_t discard[8];
             size_t discard_length=0;
@@ -15673,24 +15678,21 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
             {
                 ok=false;
             }
-            htls_test_poll_backoff();
-        }
-        for(size_t i=0; (i<200) && ok; i++)
-        {
-            uint8_t discard[8];
-            size_t discard_length=0;
-            htls_result_t result=htls_dtls_read(server,discard,sizeof(discard),&discard_length);
+            result=htls_dtls_read(server,discard,sizeof(discard),&discard_length);
             if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
             {
                 ok=false;
             }
+            if(ok && htls_dtls13_get_peer_connection_id(server,&new_cid,&new_cid_length)
+                    && (new_cid!=NULL) && (new_cid_length==old_cid_length)
+                    && (memcmp(old_cid_copy,new_cid,old_cid_length)!=0))
+            {
+                cid_updated=true;
+                break;
+            }
             htls_test_poll_backoff();
         }
-        const uint8_t *new_cid=NULL;
-        size_t new_cid_length=0;
-        ok=ok && htls_dtls13_get_peer_connection_id(server,&new_cid,&new_cid_length);
-        ok=ok && (new_cid_length==old_cid_length) && (new_cid!=NULL)
-           && (memcmp(old_cid_copy,new_cid,old_cid_length)!=0);
+        ok=ok && cid_updated;
         const uint8_t *old_local=NULL;
         size_t old_local_length=0;
         ok=ok && htls_internal_test_dtls13_old_local_cid(htls_dtls_get_tls_context(client),&old_local,&old_local_length)
