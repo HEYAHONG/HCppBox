@@ -51,6 +51,7 @@
 #include "hcrypto/hrc2.h"
 #include "hcrypto/hhpke.h"
 #include "hcrypto/hmlkem.h"
+#include "hcrypto/hmlxkem.h"
 #include "hcrypto/hmldsa.h"
 #include "hcrypto/hlms.h"
 #include "hcrypto/hslhdsa.h"

@@ -130,6 +130,18 @@ int hsm2_sign(const hsm2_curve_t *curve,const hsm2_private_key_t private_key,con
  */
 int hsm2_verify(const hsm2_curve_t *curve,const hsm2_public_key_t public_key,const uint8_t *id,size_t id_length,const uint8_t *message,size_t message_length,const hsm2_signature_t signature);
 
+/** \brief 计算SM2 ECDH共享密钥
+ *
+ * 共享密钥为双方点乘结果的x坐标。
+ *
+ * \param curve const hsm2_curve_t* 曲线参数，为NULL时使用默认曲线
+ * \param public_key const hsm2_public_key_t 对方公钥(0x04||x||y)
+ * \param private_key const hsm2_private_key_t 己方私钥
+ * \param shared_key uint8_t[HSM2_BYTES] 共享密钥
+ * \return int 是否成功
+ */
+int hsm2_ecdh_keygen(const hsm2_curve_t *curve,const hsm2_public_key_t public_key,const hsm2_private_key_t private_key,uint8_t shared_key[HSM2_BYTES]);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

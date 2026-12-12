@@ -800,6 +800,52 @@ int hsm2_keygen(const hsm2_curve_t *curve,hsm2_public_key_t public_key, hsm2_pri
     return 1;
 }
 
+int hsm2_ecdh_keygen(const hsm2_curve_t *curve,const hsm2_public_key_t public_key,const hsm2_private_key_t private_key,uint8_t shared_key[HSM2_BYTES])
+{
+    struct hsm2_point_t lpublic;
+    struct hsm2_point_t product;
+    uint64_t lprivate[HSM2_NUM_DIGITS];
+    uint64_t lrandom[HSM2_NUM_DIGITS];
+    int ret=0;
+
+    if((public_key == NULL) || (private_key == NULL) || (shared_key == NULL))
+    {
+        return 0;
+    }
+    if(curve==NULL)
+    {
+        curve=&hsm2_curve_sm2;
+    }
+    if(!hsm2_get_random_number(lrandom))
+    {
+        goto end;
+    }
+    if(!hsm2_ecc_point_decode(curve,&lpublic,public_key))
+    {
+        goto end;
+    }
+    hsm2_ecc_bytes2native(lprivate,private_key);
+    if(hsm2_vli_iszero(lprivate) || (hsm2_vli_cmp(curve->n,lprivate) != 1))
+    {
+        goto end;
+    }
+    hsm2_eccpoint_mult(curve,&product, &lpublic, lprivate, lrandom);
+    if(hsm2_eccpoint_iszero(&product))
+    {
+        goto end;
+    }
+    hsm2_ecc_native2bytes(shared_key, product.x);
+    ret=1;
+end:
+    if(!ret)
+    {
+        hsecure_zero(shared_key,HSM2_BYTES);
+    }
+    hsecure_zero(lrandom,sizeof(lrandom));
+    hsecure_zero(lprivate,sizeof(lprivate));
+    return ret;
+}
+
 int hsm2_sign_digest(const hsm2_curve_t *curve,const hsm2_private_key_t private_key,const hsm2_digest_t digest,const hsm2_private_key_t random,hsm2_signature_t signature)
 {
     uint64_t k[HSM2_NUM_DIGITS];

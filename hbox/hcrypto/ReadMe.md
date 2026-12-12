@@ -317,6 +317,21 @@ SipHash-2-4与SipHash-1-3，128位密钥与64位标签。
 - [hmlkem.c](hmlkem.c)
 - [hmlkem](hmlkem)
 
+## 混合KEM
+
+按 OpenSSL `mlx_kmgmt.c` 的组合方式实现，公钥、私钥、密文与共享密钥均按分量拼接。
+
+支持：
+
+- `SecP256r1MLKEM512`
+- `SecP256r1MLKEM768`
+- `SecP384r1MLKEM1024`
+- `X448MLKEM1024`
+- `curveSM2MLKEM768`
+
+- [hmlxkem.h](hmlxkem.h)
+- [hmlxkem.c](hmlxkem.c)
+
 # 数字签名
 
 ## 证书
