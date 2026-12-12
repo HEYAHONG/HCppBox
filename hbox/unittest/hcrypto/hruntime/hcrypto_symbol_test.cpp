@@ -136,6 +136,22 @@ int hcrypto_symbol_test(int argc,const char *argv[])
         {"hslhdsa_shake_256f_sign",(uintptr_t)&hslhdsa_shake_256f_sign},
         {"hslhdsa_shake_256f_sign_derand",(uintptr_t)&hslhdsa_shake_256f_sign_derand},
         {"hslhdsa_shake_256f_verify",(uintptr_t)&hslhdsa_shake_256f_verify},
+        {"hlms_params_init",(uintptr_t)&hlms_params_init},
+        {"hlms_public_key_size",(uintptr_t)&hlms_public_key_size},
+        {"hlms_private_key_size",(uintptr_t)&hlms_private_key_size},
+        {"hlms_signature_size",(uintptr_t)&hlms_signature_size},
+        {"hlms_keypair",(uintptr_t)&hlms_keypair},
+        {"hlms_keypair_derand",(uintptr_t)&hlms_keypair_derand},
+        {"hlms_sign",(uintptr_t)&hlms_sign},
+        {"hlms_sign_derand",(uintptr_t)&hlms_sign_derand},
+        {"hlms_verify",(uintptr_t)&hlms_verify},
+        {"hhss_params_init",(uintptr_t)&hhss_params_init},
+        {"hhss_public_key_size",(uintptr_t)&hhss_public_key_size},
+        {"hhss_private_key_size",(uintptr_t)&hhss_private_key_size},
+        {"hhss_signature_size",(uintptr_t)&hhss_signature_size},
+        {"hhss_keypair",(uintptr_t)&hhss_keypair},
+        {"hhss_sign",(uintptr_t)&hhss_sign},
+        {"hhss_verify",(uintptr_t)&hhss_verify},
     };
     bool ok=true;
     for(size_t i=0; i<(sizeof(entries)/sizeof(entries[0])); i++)
