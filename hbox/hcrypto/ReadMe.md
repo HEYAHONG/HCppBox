@@ -243,6 +243,15 @@ PFX 存在 MAC 时进行校验；MAC 使用 id-PBMAC1 时通过 `hpkcs12_parse_e
 - [hmldsa.c](hmldsa.c)
 - [hmldsa](hmldsa)
 
+## SLH-DSA
+
+支持 SLH-DSA 全部 12 个参数集（FIPS 205）：SHA2/SHAKE 的 128s/128f、192s/192f、256s/256f。
+每个参数集提供随机/确定性密钥生成、随机/确定性签名与验签接口。
+
+- [hslhdsa.h](hslhdsa.h)
+- [hslhdsa.c](hslhdsa.c)
+- [hslhdsa](hslhdsa)
+
 # 不对称加密
 
 ## RSA
