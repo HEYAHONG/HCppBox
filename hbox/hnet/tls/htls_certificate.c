@@ -24,7 +24,8 @@ static void htls_peer_key_clear(htls_context_t *context)
 {
     if((context!=NULL) && ((context->peer_key_type==HTLS_CERTIFICATE_KEY_EC)
                           || (context->peer_key_type==HTLS_CERTIFICATE_KEY_ED25519)
-                          || (context->peer_key_type==HTLS_CERTIFICATE_KEY_ED448))
+                          || (context->peer_key_type==HTLS_CERTIFICATE_KEY_ED448)
+                          || (context->peer_key_type==HTLS_CERTIFICATE_KEY_DSA))
             && (context->peer_key.ec.spki!=NULL))
     {
         if(context->peer_key.ec.spki_heap_allocated)
