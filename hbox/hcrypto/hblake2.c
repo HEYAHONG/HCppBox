@@ -149,9 +149,13 @@ int hblake2b_update(hblake2b_context_t *ctx,const uint8_t *input,size_t ilen)
     {
         return -1;
     }
-    if((input==NULL)||(ilen==0))
+    if(ilen==0)
     {
         return 0;
+    }
+    if(input==NULL)
+    {
+        return -1;
     }
     if(ctx->buffer_length>0)
     {
@@ -334,9 +338,13 @@ int hblake2s_update(hblake2s_context_t *ctx,const uint8_t *input,size_t ilen)
     {
         return -1;
     }
-    if((input==NULL)||(ilen==0))
+    if(ilen==0)
     {
         return 0;
+    }
+    if(input==NULL)
+    {
+        return -1;
     }
     if(ctx->buffer_length>0)
     {

@@ -56,6 +56,9 @@ int hgmac_starts(hgmac_context_t *ctx,const uint8_t *key,size_t key_length,const
     case 16:
         bits=128;
         break;
+    case 24:
+        bits=192;
+        break;
     case 32:
         bits=256;
         break;

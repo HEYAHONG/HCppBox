@@ -376,7 +376,7 @@ int haes_siv_set_key(haes_siv_context_t *ctx,const uint8_t *userKey,const int bi
 
 /** \brief AES-SIV加密
  *
- * 支持多个附加认证数据，SIV（标签）同时作为CTR随机数。
+ * 支持多个附加认证数据（最多126个组件，RFC 5297 §7），SIV（标签）同时作为CTR随机数。
  *
  * \param ctx const haes_siv_context_t* SIV上下文
  * \param aad const haes_siv_aad_t* 附加认证数据数组

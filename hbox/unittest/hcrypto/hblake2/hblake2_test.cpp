@@ -317,6 +317,21 @@ int hblake2_test(int argc,const char *argv[])
         ok=(ok && same);
     }
     {
+        hblake2b_context_t bctx;
+        hblake2s_context_t sctx;
+        uint8_t output[32];
+        bool same=(hblake2b_starts(&bctx,sizeof(output))==0)
+                  && (hblake2s_starts(&sctx,sizeof(output))==0)
+                  && (hblake2b_update(&bctx,NULL,0)==0)
+                  && (hblake2s_update(&sctx,NULL,0)==0)
+                  && (hblake2b_update(&bctx,NULL,1)!=0)
+                  && (hblake2s_update(&sctx,NULL,1)!=0)
+                  && (hblake2b_finish(&bctx,output,sizeof(output))==0)
+                  && (hblake2s_finish(&sctx,output,sizeof(output))==0);
+        printf("hcrypto blake2 NULL input with length: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+    {
         uint8_t key[32];
         uint8_t message[16];
         uint8_t expected[32];

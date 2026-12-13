@@ -172,7 +172,7 @@ static int haes_unwrap_core(const uint8_t *kek,const int bits,const uint8_t *in,
         return -1;
     }
     const size_t n=(in_length/8)-1;
-    if(n<1)
+    if((n<1) || ((!pad) && (n<2)))
     {
         return -1;
     }

@@ -271,6 +271,19 @@ static bool haes_siv_negative(void)
 
     ok=ok && !haes_siv_encrypt(&context,aad,1,plaintext,sizeof(plaintext),ciphertext,NULL);
     ok=ok && !haes_siv_encrypt(NULL,aad,1,plaintext,sizeof(plaintext),ciphertext,tag);
+
+    /* RFC 5297限制AAD组件数不超过126 */
+    {
+        haes_siv_aad_t many_aad[127];
+        for(size_t i=0; i<127; i++)
+        {
+            many_aad[i].data=aad_data;
+            many_aad[i].length=sizeof(aad_data);
+        }
+        ok=ok && !haes_siv_encrypt(&context,many_aad,127,plaintext,sizeof(plaintext),ciphertext,tag);
+        ok=ok && haes_siv_encrypt(&context,many_aad,126,plaintext,sizeof(plaintext),ciphertext,tag);
+        ok=ok && !haes_siv_decrypt(&context,many_aad,127,ciphertext,sizeof(ciphertext),tag,output);
+    }
     ok=ok && (haes_siv_set_key(&context,key,100)!=0);
     uint8_t zero_key[32]= {0};
     ok=ok && (haes_siv_set_key(&context,zero_key,128)==0);

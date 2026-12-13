@@ -118,7 +118,7 @@ int haes_siv_set_key(haes_siv_context_t *ctx,const uint8_t *userKey,const int bi
 
 bool haes_siv_encrypt(const haes_siv_context_t *ctx,const haes_siv_aad_t *aad,size_t aad_count,const uint8_t *in,size_t length,uint8_t *out,uint8_t tag[HAES_SIV_TAG_SIZE])
 {
-    if((ctx==NULL) || (tag==NULL) || ((aad_count>0) && (aad==NULL)))
+    if((ctx==NULL) || (tag==NULL) || (aad_count>126) || ((aad_count>0) && (aad==NULL)))
     {
         return false;
     }
@@ -147,7 +147,7 @@ bool haes_siv_encrypt(const haes_siv_context_t *ctx,const haes_siv_aad_t *aad,si
 
 bool haes_siv_decrypt(const haes_siv_context_t *ctx,const haes_siv_aad_t *aad,size_t aad_count,const uint8_t *in,size_t length,const uint8_t tag[HAES_SIV_TAG_SIZE],uint8_t *out)
 {
-    if((ctx==NULL) || (tag==NULL) || ((aad_count>0) && (aad==NULL)))
+    if((ctx==NULL) || (tag==NULL) || (aad_count>126) || ((aad_count>0) && (aad==NULL)))
     {
         return false;
     }

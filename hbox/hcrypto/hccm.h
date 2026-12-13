@@ -21,7 +21,7 @@ extern "C"
 /*
  * AES-CCM（NIST SP 800-38C）
  *  - 支持AES-128/AES-192/AES-256
- *  - 支持标签长度8/12/16字节
+ *  - 支持标签长度4~16字节（偶数）
  */
 
 #define HCCM_TAG_SIZE_MIN 4

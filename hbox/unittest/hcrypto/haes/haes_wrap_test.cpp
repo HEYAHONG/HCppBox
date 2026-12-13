@@ -139,6 +139,15 @@ static bool haes_wrap_negative(void)
     /* 输入长度不足仍返回错误 */
     ok=ok && (haes_unwrap_key(key,256,ciphertext,8,output,&output_length)!=0);
 
+    /* RFC 3394要求n>=2，16字节输入(n=1)即使A等于默认IV也必须拒绝 */
+    {
+        /* 该输入经旧实现(n=1)解包后A恰好等于默认IV，修复前会被错误接受 */
+        uint8_t short_wrapped[16];
+        ok=ok && hcrypto_hex2bin("c8c2cf7135ac3024994ba1ac4015b75b",short_wrapped,sizeof(short_wrapped));
+        output_length=sizeof(output);
+        ok=ok && (haes_unwrap_key(key,256,short_wrapped,sizeof(short_wrapped),output,&output_length)!=0);
+    }
+
     /* 任意长度（含整块与非整块）回原文 */
     for(size_t length=1; length<=40; length++)
     {

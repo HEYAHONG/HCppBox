@@ -77,13 +77,16 @@ int hgmac_test(int argc,const char *argv[])
     ok=hgmac_test_vector("00000000000000000000000000000000","000000000000000000000000",NULL,"58e2fccefa7e3061367f1d57a4e7455a",true) && ok;
     ok=hgmac_test_vector("feffe9928665731c6d6a8f9467308308","cafebabefacedbaddecaf888","feedfacedeadbeeffeedfacedeadbeefabaddad2","346434fd51d5cd0c5887ec63e39b907a",true) && ok;
     ok=hgmac_test_vector("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4","cafebabefacedbaddecaf888","feedfacedeadbeeffeedfacedeadbeefabaddad2","082814398a229b08a03b4936dada7959",true) && ok;
+    ok=hgmac_test_vector("000000000000000000000000000000000000000000000000","000000000000000000000000",NULL,"cd33b28ac773f74ba00ed1f312572435",true) && ok;
+    ok=hgmac_test_vector("feffe9928665731c6d6a8f9467308308feffe9928665731c","cafebabefacedbaddecaf888","feedfacedeadbeeffeedfacedeadbeefabaddad2","c8253387e5f78673d538a60d50527a92",true) && ok;
+    ok=hgmac_test_vector("feffe9928665731c6d6a8f9467308308feffe9928665731c","cafebabefacedbad","feedfacedeadbeeffeedfacedeadbeefabaddad2","7ba64f48824e0d4068f5612297aeca07",true) && ok;
     ok=hgmac_test_vector("feffe9928665731c6d6a8f9467308308","cafebabefacedbad","feedfacedeadbeeffeedfacedeadbeefabaddad2","ef6995e531e81a01f5b2f7762cc60bd2",true) && ok;
     ok=hgmac_test_vector("feffe9928665731c6d6a8f9467308308","cafebabefacedbad",NULL,"e94ab9535c72bea9e089c93d48e62fb0",true) && ok;
     ok=hgmac_test_vector("0000000000000000000000000000000000000000000000000000000000000000","000000000000000000000000",NULL,"530f8afbc74536b9a963b4f1c4cb738b",true) && ok;
     {
         uint8_t key[64]= {0};
         uint8_t iv[12]= {0};
-        const size_t bad_lengths[]= {0,1,15,24,31,33,48};
+        const size_t bad_lengths[]= {0,1,15,20,28,31,33,48};
         bool same=true;
         for(size_t i=0; i<sizeof(bad_lengths)/sizeof(bad_lengths[0]); i++)
         {

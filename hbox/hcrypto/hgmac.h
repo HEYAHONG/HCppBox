@@ -14,7 +14,7 @@
 #include "haes.h"
 
 /*
- * 本文件提供基于AES-GCM的GMAC消息认证功能，支持AES-128/256。
+ * 本文件提供基于AES-GCM的GMAC消息认证功能，支持AES-128/192/256。
  * GMAC只认证附加数据（AAD），不处理明文，标签长度为16字节。
  */
 
@@ -45,7 +45,7 @@ struct hgmac_context
  *
  * \param ctx hgmac_context_t* GMAC上下文
  * \param key const uint8_t* 密钥
- * \param key_length size_t 密钥长度，必须为16或32字节
+ * \param key_length size_t 密钥长度，必须为16、24或32字节
  * \param iv const uint8_t* IV
  * \param iv_length size_t IV长度，必须大于0
  * \return int 0=未出错
@@ -75,7 +75,7 @@ int hgmac_finish(hgmac_context_t *ctx,hgmac_tag_t tag);
 /** \brief GMAC计算
  *
  * \param key const uint8_t* 密钥
- * \param key_length size_t 密钥长度，必须为16或32字节
+ * \param key_length size_t 密钥长度，必须为16、24或32字节
  * \param iv const uint8_t* IV
  * \param iv_length size_t IV长度，必须大于0
  * \param aad const uint8_t* 附加认证数据
