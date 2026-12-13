@@ -4,6 +4,10 @@
 非阻塞回调完成。TLS/DTLS/QUIC 均提供 `MIN` / `DEFAULT` / `FULL` 三种配置 profile；
 单连接上下文可内嵌 `htls_heap`，按配置承载低频缓冲。
 
+`DEFAULT` profile 为兼容模式：`min_version`/`max_version` 保持 0，htls 将其解释为
+TLS1.2（仅 TLS1.2，不同于 OpenSSL 默认启用 TLS1.3）；需要 TLS1.3 时使用 `FULL`
+profile 或显式设置版本范围。`MIN` profile 为 TLS1.0~1.2，`FULL` profile 为 TLS1.0~1.3。
+
 支持 TLS 1.2 的 RSA / ECDHE / X25519、AES-CBC / AES-GCM / ChaCha20-Poly1305、Encrypt-then-MAC、RSA/ECDSA/RSA-PSS/EdDSA mTLS，以及 TLS 1.3 1-RTT 握手（AES-GCM / ChaCha20-Poly1305 / AES-CCM/CCM8、HKDF、X25519/P-256/P-384/P-521/X448、HelloRetryRequest、兼容 ChangeCipherSpec、PSK-DHE 会话恢复、NewSessionTicket、证书压缩（zlib）、`signature_algorithms_cert`、RSA/ECDSA/EdDSA 服务器认证、RSA/ECDSA 客户端认证、KeyUpdate、Exporter）。支持证书链验证、ALPN、SNI、多服务器证书与证书存储、按客户端能力选择证书、自动链构建、Session ID / Session Ticket、OCSP stapling、PKCS#12 与加密私钥加载。TLS1.2 另支持 RFC 5054 SRP（SRP-SHA、SRP-RSA、SRP-DSS，1024/1536/2048 位组，默认 2048），SRP 套件需显式配置，不进入默认套件列表，且不支持 DTLS。
 
 DTLS 支持 cookie/HRR、CID、ACK 与选择性重传、抗重放与 0-RTT；QUIC 支持 TLS 握手、

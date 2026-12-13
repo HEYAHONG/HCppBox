@@ -70,9 +70,9 @@ typedef struct
 /** \brief 配置profile */
 typedef enum
 {
-    HTLS_TLS_PROFILE_DEFAULT = 0,       /**< 默认：保持原行为 */
+    HTLS_TLS_PROFILE_DEFAULT = 0,       /**< 默认：保持原行为，min/max留0，等价TLS1.2（不启用TLS1.3） */
     HTLS_TLS_PROFILE_MIN     = 1,       /**< 最小上下文：TLS1.0~1.2，小缓冲 */
-    HTLS_TLS_PROFILE_FULL    = 2        /**< 全功能：TLS1.3、会话票据、PHA、最大缓冲 */
+    HTLS_TLS_PROFILE_FULL    = 2        /**< 全功能：TLS1.0~1.3、会话票据、PHA、最大缓冲 */
 }   htls_tls_profile_t;
 
 /** \brief profile应用结果 */
@@ -255,8 +255,8 @@ typedef struct
     size_t cipher_suite_count;
     uint16_t single_cipher_suite;           /**< 单个加密套件，0表示未设置 */
 
-    uint16_t min_version;                   /**< 最低协议版本，0表示默认 */
-    uint16_t max_version;                   /**< 最高协议版本，0表示默认 */
+    uint16_t min_version;                   /**< 最低协议版本，0表示默认（DEFAULT profile下等价TLS1.2） */
+    uint16_t max_version;                   /**< 最高协议版本，0表示默认（DEFAULT profile下等价TLS1.2） */
 
     union
     {

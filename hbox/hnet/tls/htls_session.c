@@ -540,6 +540,50 @@ static void htls_session_entry_set_revocation(const htls_context_t *context,htls
     }
 }
 
+static void htls_session_entry_set_binding(const htls_context_t *context,htls_session_entry_t *entry)
+{
+    if((context==NULL) || (entry==NULL))
+    {
+        return;
+    }
+    size_t alpn_length=strlen(context->alpn_protocol);
+    if(alpn_length>sizeof(entry->alpn))
+    {
+        alpn_length=sizeof(entry->alpn);
+    }
+    entry->alpn_length=alpn_length;
+    if(alpn_length>0)
+    {
+        memcpy(entry->alpn,context->alpn_protocol,alpn_length);
+    }
+    size_t sni_length=0;
+    if(context->flags.server_name_set)
+    {
+        sni_length=strlen(context->server_name);
+    }
+    else if((context->htls_tls_role==HTLS_ROLE_CLIENT) && (context->htls_tls_config.server_name!=NULL))
+    {
+        /* 客户端不设置server_name_set，绑定使用配置的SNI。 */
+        sni_length=strlen(context->htls_tls_config.server_name);
+    }
+    if(sni_length>sizeof(entry->sni))
+    {
+        sni_length=sizeof(entry->sni);
+    }
+    entry->sni_length=sni_length;
+    if(sni_length>0)
+    {
+        if(context->flags.server_name_set)
+        {
+            memcpy(entry->sni,context->server_name,sni_length);
+        }
+        else
+        {
+            memcpy(entry->sni,context->htls_tls_config.server_name,sni_length);
+        }
+    }
+}
+
 static bool htls_session_entry_binding_matches(const htls_context_t *context,const htls_session_entry_t *entry)
 {
     if((context==NULL) || (entry==NULL))

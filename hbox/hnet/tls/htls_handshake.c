@@ -1860,7 +1860,8 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
                     && htls_cipher_suite_setup(context,entry.cipher_suite)
                     && htls_negotiate_encrypt_then_mac(context,entry.cipher_suite,context->flags.peer_encrypt_then_mac)
                     && (context->flags.use_extended_master_secret==entry.flags.use_extended_master_secret)
-                    && htls_session_revocation_valid(context,&entry))
+                    && htls_session_revocation_valid(context,&entry)
+                    && htls_session_entry_binding_matches(context,&entry))
             {
                 context->flags.resuming=true;
                 context->resume_cipher_suite=entry.cipher_suite;
@@ -9228,6 +9229,7 @@ static htls_result_t htls_client_step(htls_context_t *context)
                 entry.ticket_length=context->client_ticket_length;
                 entry.flags.has_ticket=true;
             }
+            htls_session_entry_set_binding(context,&entry);
             htls_session_entry_set_revocation(context,&entry);
             (void)htls_session_cache_put(context->htls_tls_config.session_cache,&entry);
         }
@@ -9910,6 +9912,7 @@ static htls_result_t htls_server_step(htls_context_t *context)
             entry.cipher_suite=context->cipher_suite;
             entry.prf_hash=context->prf_hash;
             entry.flags.use_extended_master_secret=context->flags.use_extended_master_secret;
+            htls_session_entry_set_binding(context,&entry);
             htls_session_entry_set_revocation(context,&entry);
             (void)htls_session_cache_put(context->htls_tls_config.session_cache,&entry);
         }
@@ -11501,6 +11504,12 @@ static bool htls_tls13_parse_server_hello(htls_context_t *context,const uint8_t 
             || !htls_tls13_cipher_suite_supported(suite) || !htls_cipher_suite_allowed(context,suite)
             || !htls_client_offered_cipher_suite(context,suite))
     {
+        htls_set_error(context,HTLS_ERROR_PROTOCOL);
+        return false;
+    }
+    if(context->flags.tls13_hrr_received && (suite!=context->cipher_suite))
+    {
+        /* RFC 8446 4.1.4：HRR之后的ServerHello必须沿用HRR选择的套件。 */
         htls_set_error(context,HTLS_ERROR_PROTOCOL);
         return false;
     }

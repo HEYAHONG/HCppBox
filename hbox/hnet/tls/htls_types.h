@@ -233,10 +233,11 @@ typedef enum
     /* 项目私有套件（ECDHE_RSA + AES-CCM 16 字节标签），非 IANA；0xFF00-0xFFFF 为 private use。 */
     HTLS_CIPHER_ECDHE_RSA_AES128_CCM            = 0xFF01,
     HTLS_CIPHER_ECDHE_RSA_AES256_CCM            = 0xFF02,
+    /* 项目私有套件（ECDHE_RSA + SM4-CBC + HMAC-SM3），非 IANA，使用 private use 码点。 */
+    HTLS_CIPHER_ECDHE_RSA_SM4_CBC_SM3           = 0xFF03,
     HTLS_CIPHER_AES_128_GCM_SHA256              = 0x1301,
     HTLS_CIPHER_AES_256_GCM_SHA384              = 0x1302,
     HTLS_CIPHER_CHACHA20_POLY1305_SHA256        = 0x1303,
-    HTLS_CIPHER_ECDHE_RSA_SM4_CBC_SM3          = 0xC0FF,  /**< 项目内实验套件：ECDHE_RSA + SM4-CBC + HMAC-SM3 */
     HTLS_CIPHER_SM4_GCM_SM3                     = 0x00C6,  /**< TLS1.3：SM4-GCM + SM3 */
     HTLS_CIPHER_SM4_CCM_SM3                     = 0x00C7,  /**< TLS1.3：SM4-CCM + SM3 */
     HTLS_CIPHER_AES_128_CCM_SHA256              = 0x1304,
