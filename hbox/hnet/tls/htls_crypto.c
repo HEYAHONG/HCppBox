@@ -1250,6 +1250,18 @@ static bool htls_cipher_suite_supported(uint16_t suite)
     return htls_cipher_suite_info_get(suite)!=NULL;
 }
 
+static bool htls_cipher_suite_in_list(const uint16_t *suites,size_t count,uint16_t suite)
+{
+    for(size_t i=0; i<count; i++)
+    {
+        if(suites[i]==suite)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool htls_cipher_suite_allowed(const htls_context_t *context,uint16_t suite)
 {
     const htls_cipher_suite_info_t *info=htls_cipher_suite_info_get(suite);
@@ -1301,19 +1313,70 @@ static bool htls_cipher_suite_allowed(const htls_context_t *context,uint16_t sui
         /* DTLS1.3不使用CCM_8：8字节标签缺少伪造上限。 */
         return false;
     }
-    if((context->htls_tls_config.cipher_suites==NULL) || (context->htls_tls_config.cipher_suite_count==0))
+    if((context->htls_tls_config.cipher_suites!=NULL)
+            && (context->htls_tls_config.cipher_suite_count>0))
+    {
+        return htls_cipher_suite_in_list(context->htls_tls_config.cipher_suites,
+                                         context->htls_tls_config.cipher_suite_count,suite);
+    }
+    if(info==NULL)
+    {
+        return false;
+    }
+    /*
+     * 无显式列表时只使用与协议版本匹配的默认白名单，匿名/NULL套件默认不启用。
+     * negotiated_version在ClientHello构造阶段可能还是0，此时按配置版本范围判断。
+     */
+    bool tls13_possible;
+    bool tls12_possible;
+    if(context->negotiated_version!=0)
+    {
+        tls13_possible=(context->negotiated_version>=HTLS_VERSION_TLS13);
+        tls12_possible=(context->negotiated_version<HTLS_VERSION_TLS13);
+    }
+    else
+    {
+        tls13_possible=context->flags.dtls13 || context->flags.quic || context->flags.tls13
+                      || (context->max_version>=HTLS_VERSION_TLS13);
+        tls12_possible=(context->min_version<=HTLS_VERSION_TLS12);
+    }
+    if(info->flags.tls13)
+    {
+        if(!tls13_possible)
+        {
+            return false;
+        }
+        if(context->flags.dtls13)
+        {
+            return htls_cipher_suite_in_list(htls_dtls13_default_cipher_suites,
+                                             sizeof(htls_dtls13_default_cipher_suites)/sizeof(htls_dtls13_default_cipher_suites[0]),suite);
+        }
+        return htls_cipher_suite_in_list(htls_tls13_default_cipher_suites,
+                                         sizeof(htls_tls13_default_cipher_suites)/sizeof(htls_tls13_default_cipher_suites[0]),suite);
+    }
+    if(!tls12_possible)
+    {
+        return false;
+    }
+    if(htls_cipher_suite_in_list(htls_default_cipher_suites,
+                                 sizeof(htls_default_cipher_suites)/sizeof(htls_default_cipher_suites[0]),suite))
     {
         return true;
     }
-    for(size_t i=0; i<context->htls_tls_config.cipher_suite_count; i++)
+    if(htls_tls_config_has_psk(&context->htls_tls_config))
     {
-        if(context->htls_tls_config.cipher_suites[i]==suite)
-        {
-            return true;
-        }
+        return htls_cipher_suite_in_list(htls_psk_cipher_suites,
+                                         sizeof(htls_psk_cipher_suites)/sizeof(htls_psk_cipher_suites[0]),suite);
     }
     return false;
 }
+
+#if HTLS_ENABLE_INTERNAL_TEST_API
+bool htls_internal_test_cipher_suite_allowed(const htls_context_t *context,uint16_t suite)
+{
+    return htls_cipher_suite_allowed(context,suite);
+}
+#endif
 
 static bool htls_negotiate_encrypt_then_mac(htls_context_t *context,uint16_t suite,bool peer_supports)
 {

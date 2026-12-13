@@ -14789,6 +14789,13 @@ static bool htls_test_server_against_openssl(const htls_test_certificate_t *cert
     config.role=HTLS_ROLE_SERVER;
     config.min_version=(max_version<=HTLS_VERSION_TLS12)?max_version:HTLS_VERSION_TLS12;
     config.max_version=max_version;
+    uint16_t explicit_suite=htls_test_cipher_suite_from_openssl_name(cipher);
+    uint16_t explicit_suites[1]={explicit_suite};
+    if((explicit_suite!=0) && (max_version<=HTLS_VERSION_TLS12))
+    {
+        config.cipher_suites=explicit_suites;
+        config.cipher_suite_count=1;
+    }
     htls_certificate_t client_trust_anchor;
     if(client_auth)
     {
@@ -28276,6 +28283,297 @@ static bool htls_test_anon_null_suite_is_psk(uint8_t key_exchange)
            || (key_exchange==HTLS_KEY_EXCHANGE_ECDHE_PSK);
 }
 
+static htls_context_t *htls_test_policy_context(htls_tls_config_t *config)
+{
+    config->net.read_callback=htls_test_parser_dummy_read;
+    config->net.write_callback=htls_test_parser_dummy_write;
+    return htls_context_create(config);
+}
+
+static std::vector<uint8_t> htls_test_server_hello_body(uint16_t version,uint16_t suite)
+{
+    std::vector<uint8_t> body;
+    htls_test_append_u16(body,version);
+    for(uint8_t i=0; i<32; i++)
+    {
+        body.push_back((uint8_t)(0x40+i));
+    }
+    body.push_back(0); /* session_id */
+    htls_test_append_u16(body,suite);
+    body.push_back(0); /* compression */
+    htls_test_append_u16(body,0); /* extensions */
+    return body;
+}
+
+static bool htls_test_default_cipher_suite_policy(void)
+{
+    static const uint16_t anon_suites[]=
+    {
+        HTLS_CIPHER_DH_ANON_AES128_GCM_SHA256,
+        HTLS_CIPHER_RSA_NULL_SHA,
+        HTLS_CIPHER_ECDH_ANON_AES128_CBC_SHA
+    };
+    static const uint8_t psk[16]= {0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,0x18,0x19,0x1a,0x1b,0x1c,0x1d,0x1e,0x1f};
+    static const uint8_t psk_identity[]="htls-default-policy";
+    bool ok=true;
+
+    /* TLS1.2默认集合：前向保密套件可用，匿名/NULL/静态RSA/PSK默认不可用。 */
+    {
+        htls_tls_config_t config;
+        htls_tls_config_init(&config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+        config.min_version=HTLS_VERSION_TLS12;
+        config.max_version=HTLS_VERSION_TLS12;
+        config.verify_mode=HTLS_VERIFY_NONE;
+        htls_context_t *context=htls_test_policy_context(&config);
+        ok=ok && (context!=NULL);
+        if(ok)
+        {
+            ok=!htls_internal_test_cipher_suite_allowed(context,anon_suites[0])
+               && !htls_internal_test_cipher_suite_allowed(context,anon_suites[1])
+               && !htls_internal_test_cipher_suite_allowed(context,anon_suites[2])
+               && htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256)
+               && !htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_RSA_AES128_SHA)
+               && !htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_PSK_AES128_GCM_SHA256)
+               && !htls_internal_test_cipher_suite_allowed(context,0xFF01);
+        }
+        htls_context_free(context);
+    }
+
+    /* 显式配置匿名/NULL套件时仍然允许。 */
+    {
+        htls_tls_config_t config;
+        htls_tls_config_init(&config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+        config.min_version=HTLS_VERSION_TLS12;
+        config.max_version=HTLS_VERSION_TLS12;
+        config.verify_mode=HTLS_VERIFY_NONE;
+        config.cipher_suites=anon_suites;
+        config.cipher_suite_count=sizeof(anon_suites)/sizeof(anon_suites[0]);
+        htls_context_t *context=htls_test_policy_context(&config);
+        ok=ok && (context!=NULL);
+        if(ok)
+        {
+            ok=htls_internal_test_cipher_suite_allowed(context,anon_suites[0])
+               && htls_internal_test_cipher_suite_allowed(context,anon_suites[1])
+               && htls_internal_test_cipher_suite_allowed(context,anon_suites[2]);
+        }
+        htls_context_free(context);
+    }
+
+    /* 配置PSK后PSK套件进入默认允许集合；TLS1.3-only不匹配TLS1.2 PSK套件。 */
+    {
+        htls_tls_config_t config;
+        htls_tls_config_init(&config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+        config.min_version=HTLS_VERSION_TLS12;
+        config.max_version=HTLS_VERSION_TLS12;
+        config.verify_mode=HTLS_VERIFY_NONE;
+        config.psk=psk;
+        config.psk_length=sizeof(psk);
+        config.psk_identity=psk_identity;
+        config.psk_identity_length=sizeof(psk_identity)-1;
+        htls_context_t *context=htls_test_policy_context(&config);
+        ok=ok && (context!=NULL);
+        if(ok)
+        {
+            ok=htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_PSK_AES128_GCM_SHA256)
+               && htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_ECDHE_PSK_AES128_GCM_SHA256)
+               && htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256);
+        }
+        htls_context_free(context);
+
+        config.min_version=HTLS_VERSION_TLS13;
+        config.max_version=HTLS_VERSION_TLS13;
+        context=htls_test_policy_context(&config);
+        ok=ok && (context!=NULL);
+        if(ok)
+        {
+            ok=!htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_PSK_AES128_GCM_SHA256)
+               && htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_128_GCM_SHA256);
+        }
+        htls_context_free(context);
+    }
+
+    /* TLS1.3默认集合：仅默认TLS1.3套件，SM4与私有套件需显式配置。 */
+    {
+        htls_tls_config_t config;
+        htls_tls_config_init(&config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+        config.min_version=HTLS_VERSION_TLS13;
+        config.max_version=HTLS_VERSION_TLS13;
+        config.verify_mode=HTLS_VERIFY_NONE;
+        htls_context_t *context=htls_test_policy_context(&config);
+        ok=ok && (context!=NULL);
+        if(ok)
+        {
+            ok=htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_128_GCM_SHA256)
+               && htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_256_GCM_SHA384)
+               && htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_CHACHA20_POLY1305_SHA256)
+               && htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_128_CCM_SHA256)
+               && htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_128_CCM_8_SHA256)
+               && !htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_SM4_GCM_SM3)
+               && !htls_internal_test_cipher_suite_allowed(context,0xFF01)
+               && !htls_internal_test_cipher_suite_allowed(context,anon_suites[0]);
+        }
+        htls_context_free(context);
+    }
+
+    /* DTLS1.3默认集合不含CCM_8。 */
+    {
+        htls_tls_config_t config;
+        htls_tls_config_init(&config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+        config.min_version=HTLS_VERSION_TLS13;
+        config.max_version=HTLS_VERSION_TLS13;
+        config.verify_mode=HTLS_VERIFY_NONE;
+        htls_context_t *context=htls_test_policy_context(&config);
+        ok=ok && (context!=NULL);
+        if(ok)
+        {
+            context->flags.dtls=true;
+            context->flags.dtls13=true;
+            ok=htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_128_GCM_SHA256)
+               && htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_128_CCM_SHA256)
+               && !htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_128_CCM_8_SHA256);
+        }
+        htls_context_free(context);
+    }
+    return ok;
+}
+
+static bool htls_test_default_server_rejects_anon_only_client(const htls_test_certificate_t *certificate)
+{
+    static const uint16_t client_suites[]=
+    {
+        HTLS_CIPHER_DH_ANON_AES128_GCM_SHA256,
+        HTLS_CIPHER_RSA_NULL_SHA,
+        HTLS_CIPHER_ECDH_ANON_AES128_CBC_SHA
+    };
+    htls_test_memory_session_t session;
+    bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,
+                                          client_suites,sizeof(client_suites)/sizeof(client_suites[0]),0,0,
+                                          HTLS_REVOCATION_NONE,NULL,NULL,
+                                          HTLS_VERSION_TLS12,HTLS_VERSION_TLS12);
+    if(ok)
+    {
+        /* 服务端保持默认套件策略，只由客户端提供匿名/NULL套件。 */
+        htls_shutdown(session.server);
+        htls_context_free(session.server);
+        session.server=NULL;
+        htls_tls_config_t server_config;
+        htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+        htls_tls_config_set_io(&server_config,htls_test_memory_read,htls_test_memory_write,&session.server_endpoint);
+        htls_tls_config_set_certificate(&server_config,certificate->certificate.data(),certificate->certificate.size(),NULL,0);
+        htls_tls_config_set_rsa_private_key(&server_config,
+                                            certificate->rsa_n.data(),certificate->rsa_n.size(),
+                                            certificate->rsa_e.data(),certificate->rsa_e.size(),
+                                            certificate->rsa_d.data(),certificate->rsa_d.size());
+        htls_tls_config_set_min_tls_version(&server_config,HTLS_VERSION_TLS12);
+        htls_tls_config_set_max_tls_version(&server_config,HTLS_VERSION_TLS12);
+        session.server=htls_context_create(&server_config);
+        ok=(session.server!=NULL);
+    }
+    bool connected=ok && htls_test_memory_session_connect(&session);
+    bool no_cipher=ok && (htls_get_error(session.server)==HTLS_ERROR_NO_CIPHER);
+    htls_test_memory_session_free(&session);
+    return ok && !connected && no_cipher;
+}
+
+static bool htls_test_client_rejects_unoffered_server_hello(const htls_test_certificate_t *certificate)
+{
+    static const uint16_t offered[]= {HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256};
+    static const uint16_t unoffered[]=
+    {
+        HTLS_CIPHER_ECDHE_RSA_AES256_GCM_SHA384,
+        HTLS_CIPHER_DH_ANON_AES128_GCM_SHA256,
+        HTLS_CIPHER_RSA_NULL_SHA,
+        0xFF01
+    };
+    htls_tls_config_t config;
+    htls_tls_config_init(&config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    config.min_version=HTLS_VERSION_TLS12;
+    config.max_version=HTLS_VERSION_TLS12;
+    config.verify_mode=HTLS_VERIFY_NONE;
+    htls_context_t *context=htls_test_policy_context(&config);
+    bool ok=(context!=NULL);
+    if(ok)
+    {
+        /* 默认配置允许该套件，但它不在实际发出的offered列表中。 */
+        ok=htls_internal_test_cipher_suite_allowed(context,unoffered[0]);
+        htls_internal_test_set_offered_cipher_suites(context,offered,sizeof(offered)/sizeof(offered[0]));
+        for(size_t i=0; ok && (i<sizeof(unoffered)/sizeof(unoffered[0])); i++)
+        {
+            std::vector<uint8_t> body=htls_test_server_hello_body(HTLS_VERSION_TLS12,unoffered[i]);
+            ok=!htls_internal_test_parse_server_hello(context,body.data(),body.size())
+               && (htls_get_error(context)==HTLS_ERROR_NO_CIPHER);
+            if(!ok)
+            {
+                break;
+            }
+        }
+    }
+    htls_context_free(context);
+    return ok;
+}
+
+static bool htls_test_client_hello_offered_cache(const htls_test_certificate_t *certificate)
+{
+    static const uint16_t suites[]=
+    {
+        HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256,
+        HTLS_CIPHER_ECDHE_RSA_AES256_GCM_SHA384
+    };
+    htls_test_memory_session_t session;
+    bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,
+                                          suites,sizeof(suites)/sizeof(suites[0]),0,0,
+                                          HTLS_REVOCATION_NONE,NULL,NULL,
+                                          HTLS_VERSION_TLS12,HTLS_VERSION_TLS12);
+    if(ok)
+    {
+        htls_result_t result=htls_connect(session.client);
+        ok=(result==HTLS_WANT_READ) || (result==HTLS_WANT_WRITE);
+        ok=ok && (session.client->offered_cipher_suite_count==sizeof(suites)/sizeof(suites[0]));
+        for(size_t i=0; ok && (i<sizeof(suites)/sizeof(suites[0])); i++)
+        {
+            ok=session.client->offered_cipher_suites[i]==suites[i];
+        }
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_tls13_client_rejects_unoffered_server_hello(void)
+{
+    static const uint16_t offered[]= {HTLS_CIPHER_AES_128_GCM_SHA256};
+    static const uint16_t unoffered[]=
+    {
+        HTLS_CIPHER_AES_256_GCM_SHA384,
+        HTLS_CIPHER_SM4_GCM_SM3,
+        0xFF01
+    };
+    htls_tls_config_t config;
+    htls_tls_config_init(&config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    config.min_version=HTLS_VERSION_TLS13;
+    config.max_version=HTLS_VERSION_TLS13;
+    config.verify_mode=HTLS_VERIFY_NONE;
+    htls_context_t *context=htls_test_policy_context(&config);
+    bool ok=(context!=NULL);
+    if(ok)
+    {
+        /* 默认配置允许该套件，但它不在实际发出的offered列表中。 */
+        ok=htls_internal_test_cipher_suite_allowed(context,unoffered[0]);
+        htls_internal_test_set_offered_cipher_suites(context,offered,sizeof(offered)/sizeof(offered[0]));
+        for(size_t i=0; ok && (i<sizeof(unoffered)/sizeof(unoffered[0])); i++)
+        {
+            std::vector<uint8_t> body=htls_test_server_hello_body(HTLS_VERSION_TLS12,unoffered[i]);
+            ok=!htls_internal_test_parse_tls13_server_hello(context,body.data(),body.size())
+               && (htls_get_error(context)==HTLS_ERROR_PROTOCOL);
+            if(!ok)
+            {
+                break;
+            }
+        }
+    }
+    htls_context_free(context);
+    return ok;
+}
+
 static bool htls_test_tls12_anon_null_mapping(void)
 {
     const size_t count=sizeof(htls_test_anon_null_suites)/sizeof(htls_test_anon_null_suites[0]);
@@ -31757,6 +32055,11 @@ int main(int argc,const char *argv[])
         }
         return htls_test_dhe_dss_negatives(&certificate,&dhe_dss_material);
     }});
+    tests.push_back({"tls12 default cipher suite policy",[](){ return htls_test_default_cipher_suite_policy(); }});
+    tests.push_back({"tls12 default server rejects anon/null client",[&certificate](){ return htls_test_default_server_rejects_anon_only_client(&certificate); }});
+    tests.push_back({"tls12 client hello offered cache",[&certificate](){ return htls_test_client_hello_offered_cache(&certificate); }});
+    tests.push_back({"tls12 client rejects unoffered server hello",[&certificate](){ return htls_test_client_rejects_unoffered_server_hello(&certificate); }});
+    tests.push_back({"tls1.3 client rejects unoffered server hello",[](){ return htls_test_tls13_client_rejects_unoffered_server_hello(); }});
     tests.push_back({"tls12 anon/null cipher suite mapping",[](){ return htls_test_tls12_anon_null_mapping(); }});
     tests.push_back({"tls12 anon/null memory pair suites",[&certificate](){ return htls_test_tls12_anon_null_suites(&certificate); }});
     tests.push_back({"tls1.0/1.1 anon suites",[&certificate](){ return htls_test_tls12_anon_legacy(&certificate); }});

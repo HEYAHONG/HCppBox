@@ -2365,6 +2365,18 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
     return true;
 }
 
+static bool htls_client_offered_cipher_suite(const htls_context_t *context,uint16_t suite)
+{
+    for(size_t i=0; i<context->offered_cipher_suite_count; i++)
+    {
+        if(context->offered_cipher_suites[i]==suite)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool htls_parse_server_hello(htls_context_t *context,const uint8_t *body,size_t body_length)
 {
     htls_reader_t reader;
@@ -2408,7 +2420,9 @@ static bool htls_parse_server_hello(htls_context_t *context,const uint8_t *body,
     }
     uint16_t suite=htls_reader_u16(&reader);
     uint8_t compression=htls_reader_u8(&reader);
-    if(!reader.flags.ok || (compression!=0) || !htls_cipher_suite_supported(suite) || !htls_cipher_suite_allowed(context,suite))
+    if(!reader.flags.ok || (compression!=0) || !htls_cipher_suite_supported(suite)
+            || !htls_cipher_suite_allowed(context,suite)
+            || !htls_client_offered_cipher_suite(context,suite))
     {
         htls_set_error(context,HTLS_ERROR_NO_CIPHER);
         return false;
@@ -5604,6 +5618,7 @@ static htls_result_t htls_tls13_send_new_session_ticket(htls_context_t *context)
 static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t capacity,size_t *body_length)
 {
     uint16_t combined_suites[96];
+    context->offered_cipher_suite_count=0;
     const uint16_t *suites=context->htls_tls_config.cipher_suites;
     size_t suite_count=context->htls_tls_config.cipher_suite_count;
     bool tls12_offered=(context->min_version<=HTLS_VERSION_TLS12) && (context->max_version>=HTLS_VERSION_TLS12);
@@ -5667,6 +5682,18 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
     if(suite_count > 0x7FFF)
     {
         return false;
+    }
+    {
+        size_t cache_count=suite_count;
+        if(cache_count>sizeof(context->offered_cipher_suites)/sizeof(context->offered_cipher_suites[0]))
+        {
+            cache_count=sizeof(context->offered_cipher_suites)/sizeof(context->offered_cipher_suites[0]);
+        }
+        for(size_t i=0; i<cache_count; i++)
+        {
+            context->offered_cipher_suites[i]=suites[i];
+        }
+        context->offered_cipher_suite_count=cache_count;
     }
     bool offer_srp=false;
     for(size_t i=0; i<suite_count; i++)
@@ -11434,7 +11461,8 @@ static bool htls_tls13_parse_server_hello(htls_context_t *context,const uint8_t 
     uint8_t compression=htls_reader_u8(&reader);
     if(!reader.flags.ok || (random==NULL) || (legacy_version!=htls_handshake_wire_version(context,HTLS_VERSION_TLS12))
             || (compression!=0) || !htls_ech_session_id_matches(context,session_id,session_id_length)
-            || !htls_tls13_cipher_suite_supported(suite) || !htls_cipher_suite_allowed(context,suite))
+            || !htls_tls13_cipher_suite_supported(suite) || !htls_cipher_suite_allowed(context,suite)
+            || !htls_client_offered_cipher_suite(context,suite))
     {
         htls_set_error(context,HTLS_ERROR_PROTOCOL);
         return false;
@@ -12017,6 +12045,34 @@ bool htls_internal_test_parse_encrypted_extensions(htls_context_t *context,const
 bool htls_internal_test_parse_tls13_client_hello(htls_context_t *context,const uint8_t *body,size_t body_length)
 {
     return htls_tls13_parse_client_hello(context,body,body_length);
+}
+
+void htls_internal_test_set_offered_cipher_suites(htls_context_t *context,const uint16_t *suites,size_t count)
+{
+    if(context==NULL)
+    {
+        return;
+    }
+    size_t limit=sizeof(context->offered_cipher_suites)/sizeof(context->offered_cipher_suites[0]);
+    if(count>limit)
+    {
+        count=limit;
+    }
+    for(size_t i=0; i<count; i++)
+    {
+        context->offered_cipher_suites[i]=suites[i];
+    }
+    context->offered_cipher_suite_count=count;
+}
+
+bool htls_internal_test_parse_server_hello(htls_context_t *context,const uint8_t *body,size_t body_length)
+{
+    return htls_parse_server_hello(context,body,body_length);
+}
+
+bool htls_internal_test_parse_tls13_server_hello(htls_context_t *context,const uint8_t *body,size_t body_length)
+{
+    return htls_tls13_parse_server_hello(context,body,body_length);
 }
 
 bool htls_internal_test_dtls13_send_ticket(htls_context_t *context)

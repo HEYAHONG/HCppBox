@@ -188,6 +188,10 @@ bool htls_internal_test_cipher_suite_info(uint16_t suite,uint8_t *prf_hash,uint8
 bool htls_internal_test_cipher_suite_parameters(uint16_t suite,uint8_t *prf_hash,uint8_t *mac_hash,uint8_t *mac_key_length,uint8_t *enc_key_length,uint8_t *fixed_iv_length,uint8_t *tag_length,uint8_t *protection);
 bool htls_internal_test_tls13_cipher_suite(uint16_t suite);
 uint8_t htls_internal_test_cipher_suite_key_exchange(uint16_t suite);
+bool htls_internal_test_cipher_suite_allowed(const htls_context_t *context,uint16_t suite);
+void htls_internal_test_set_offered_cipher_suites(htls_context_t *context,const uint16_t *suites,size_t count);
+bool htls_internal_test_parse_server_hello(htls_context_t *context,const uint8_t *body,size_t body_length);
+bool htls_internal_test_parse_tls13_server_hello(htls_context_t *context,const uint8_t *body,size_t body_length);
 bool htls_internal_test_parse_tls13_client_hello(htls_context_t *context,const uint8_t *body,size_t body_length);
 void htls_internal_test_set_peer_spki_mode(htls_context_t *context,uint8_t mode);
 void htls_internal_test_disable_certificate_compression(htls_context_t *context,bool disable);
@@ -1547,6 +1551,8 @@ struct htls_context
     uint16_t negotiated_version;
     uint16_t client_hello_version;
     uint16_t cipher_suite;
+    uint16_t offered_cipher_suites[96]; /**< ClientHello实际发出的套件，用于校验ServerHello。 */
+    size_t offered_cipher_suite_count;
     uint16_t single_cipher_suite;
     const htls_cipher_suite_info_t *suite_info;
     size_t mac_key_length;
