@@ -107,6 +107,9 @@ int hcrypto_symbol_test(int argc,const char *argv[])
         {"hmlxkem_encaps_derand",(uintptr_t)&hmlxkem_encaps_derand},
         {"hmlxkem_decaps",(uintptr_t)&hmlxkem_decaps},
         {"hsm2_ecdh_keygen",(uintptr_t)&hsm2_ecdh_keygen},
+        {"hsm2_encrypt",(uintptr_t)&hsm2_encrypt},
+        {"hsm2_encrypt_with_random",(uintptr_t)&hsm2_encrypt_with_random},
+        {"hsm2_decrypt",(uintptr_t)&hsm2_decrypt},
         {"hmldsa44_keypair",(uintptr_t)&hmldsa44_keypair},
         {"hmldsa44_keypair_derand",(uintptr_t)&hmldsa44_keypair_derand},
         {"hmldsa44_sign",(uintptr_t)&hmldsa44_sign},
@@ -211,6 +214,8 @@ int hcrypto_symbol_test(int argc,const char *argv[])
         {"hhkdf_extract",(uintptr_t)&hhkdf_extract},
         {"hhkdf_expand",(uintptr_t)&hhkdf_expand},
         {"hhkdf",(uintptr_t)&hhkdf},
+        {"hprf_tls1_prf",(uintptr_t)&hprf_tls1_prf},
+        {"hprf_tls12_prf",(uintptr_t)&hprf_tls12_prf},
         {"hkbkdf",(uintptr_t)&hkbkdf},
         {"hsskdf",(uintptr_t)&hsskdf},
         {"hx963kdf",(uintptr_t)&hx963kdf},
@@ -259,6 +264,9 @@ int hcrypto_symbol_test(int argc,const char *argv[])
         {"hrsa_oaep_encrypt",(uintptr_t)&hrsa_oaep_encrypt},
         {"hrsa_oaep_encrypt_with_seed",(uintptr_t)&hrsa_oaep_encrypt_with_seed},
         {"hrsa_oaep_decrypt",(uintptr_t)&hrsa_oaep_decrypt},
+        {"hrsa_kem_encapsulate",(uintptr_t)&hrsa_kem_encapsulate},
+        {"hrsa_kem_encapsulate_with_secret",(uintptr_t)&hrsa_kem_encapsulate_with_secret},
+        {"hrsa_kem_decapsulate",(uintptr_t)&hrsa_kem_decapsulate},
     };
     bool ok=true;
     for(size_t i=0; i<(sizeof(entries)/sizeof(entries[0])); i++)

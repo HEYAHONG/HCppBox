@@ -276,6 +276,13 @@ RFC 5869，支持Extract、Expand与一次性计算，摘要为SHA-256/SHA-384/S
 - [hkdf.h](hkdf.h)
 - [hkdf.c](hkdf.c)
 
+## TLS PRF
+
+TLS1.0/1.1 PRF（P_MD5 xor P_SHA1）与TLS1.2 PRF（P_SHA256/P_SHA384），支持label与seed分段及任意输出长度（上限检查）。
+
+- [hprf.h](hprf.h)
+- [hprf.c](hprf.c)
+
 ## KBKDF
 
 SP 800-108，支持Counter、Feedback与Double-Pipeline模式，PRF为HMAC-SHA2。
@@ -485,6 +492,9 @@ SipHash-2-4与SipHash-1-3，128位密钥与64位标签。
 
 ## SM2
 
+支持签名/验签、ECDH与公钥加密。加密密文采用DER编码的`SM2_Ciphertext`（C1x/C1y/C3/C2），
+密钥派生使用SM3计数器KDF。
+
 - [hsm2.h](hsm2.h)
 - [hsm2.c](hsm2.c)
 - [hsm2](hsm2)
@@ -564,12 +574,14 @@ LMS/HSS 为有状态签名算法，同一私钥叶节点只能使用一次；签
 - [hrsa.c](hrsa.c)
 - [hrsa](hrsa)
 
-支持 PKCS#1 v1.5、PSS与OAEP填充。
+支持 PKCS#1 v1.5、PSS与OAEP填充，以及RSASVE（SP 800-56B Rev 2 7.2.1，无填充RSA-KEM）。
 
 - [hpss.h](hrsa/hpss.h)
 - [hpss.c](hrsa/hpss.c)
 - [hoaep.h](hrsa/hoaep.h)
 - [hoaep.c](hrsa/hoaep.c)
+- [hrsa_kem.h](hrsa/hrsa_kem.h)
+- [hrsa_kem.c](hrsa/hrsa_kem.c)
 
 ## DH
 
