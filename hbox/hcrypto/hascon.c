@@ -16,6 +16,7 @@
 #define HASCON_RATE_BYTES       16
 #define HASCON_DOMAIN_SEPARATOR 0x8000000000000000ULL
 #define HASCON_IV               0x00001000808C0001ULL
+#define HASCON_HASH256_IV       0x0000080100CC0002ULL
 
 static uint64_t hascon_load64_le(const uint8_t *data)
 {
@@ -279,4 +280,96 @@ bool hascon_aead128_decrypt(const hascon_aead128_context_t *ctx,const uint8_t no
         hsecure_zero(out,length);
     }
     return ok;
+}
+
+static void hascon_hash256_absorb_block(uint64_t state[HASCON_STATE_WORDS],const uint8_t block[HASCON_HASH256_BLOCK_SIZE])
+{
+    state[0]^=hascon_load64_le(block);
+    hascon_p12(state);
+}
+
+int hascon_hash256_starts(hascon_hash256_context_t *ctx)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    memset(ctx,0,sizeof(*ctx));
+    ctx->state[0]=HASCON_HASH256_IV;
+    hascon_p12(ctx->state);
+    return 0;
+}
+
+int hascon_hash256_update(hascon_hash256_context_t *ctx,const uint8_t *data,size_t length)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    if(length==0)
+    {
+        return 0;
+    }
+    if(data==NULL)
+    {
+        return -1;
+    }
+    while(length>0)
+    {
+        size_t room=HASCON_HASH256_BLOCK_SIZE-ctx->buffer_length;
+        size_t take=(length<room)?length:room;
+        memcpy(&ctx->buffer[ctx->buffer_length],data,take);
+        ctx->buffer_length+=take;
+        data+=take;
+        length-=take;
+        if(ctx->buffer_length==HASCON_HASH256_BLOCK_SIZE)
+        {
+            hascon_hash256_absorb_block(ctx->state,ctx->buffer);
+            memset(ctx->buffer,0,sizeof(ctx->buffer));
+            ctx->buffer_length=0;
+        }
+    }
+    return 0;
+}
+
+int hascon_hash256_finish(hascon_hash256_context_t *ctx,hascon_hash256_t hash)
+{
+    if((ctx==NULL) || (hash==NULL))
+    {
+        return -1;
+    }
+    /*
+     * 末块填充：在当前写入位置异或0x01，缓冲区其余字节在吸收后已清零。
+     */
+    ctx->buffer[ctx->buffer_length]^=0x01;
+    ctx->state[0]^=hascon_load64_le(ctx->buffer);
+    for(size_t i=0; i<(HASCON_HASH256_SIZE/HASCON_HASH256_BLOCK_SIZE); i++)
+    {
+        hascon_p12(ctx->state);
+        hascon_store64_le(&hash[i*HASCON_HASH256_BLOCK_SIZE],ctx->state[0]);
+    }
+    hsecure_zero(ctx,sizeof(*ctx));
+    return 0;
+}
+
+int hascon_hash256(const uint8_t *data,size_t length,hascon_hash256_t hash)
+{
+    hascon_hash256_context_t ctx;
+    if(hash==NULL)
+    {
+        return -1;
+    }
+    if((length>0) && (data==NULL))
+    {
+        return -1;
+    }
+    if(hascon_hash256_starts(&ctx)!=0)
+    {
+        return -1;
+    }
+    if(hascon_hash256_update(&ctx,data,length)!=0)
+    {
+        return -1;
+    }
+    return hascon_hash256_finish(&ctx,hash);
 }

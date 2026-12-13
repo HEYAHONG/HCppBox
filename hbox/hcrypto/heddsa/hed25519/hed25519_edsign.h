@@ -51,6 +51,71 @@ typedef int (*hed25519_edsign_sign2_callback_t)(void *usr,size_t offset,void *bu
 
 void hed25519_edsign_sign2(hed25519_edsign_signature_t signature,hed25519_sha512_config_t  *cfg,const hed25519_edsign_public_key_t pub,const hed25519_edsign_secret_key_t secret,hed25519_edsign_sign2_callback_t cb, void *usr);
 
+/*
+ * Ed25519ctx/Ed25519ph（RFC 8032 §5.1.6、§5.1.7）。
+ * context最长为255字节。Ed25519ctx在context为空时等同于纯Ed25519；
+ * Ed25519ph始终使用dom2(1, context)并将消息以SHA-512预哈希。
+ */
+#define HED25519_EDSIGN_CONTEXT_MAX_SIZE    (255)
+
+/** \brief Ed25519ctx签名
+ *
+ * \param signature hed25519_edsign_signature_t 签名
+ * \param cfg hed25519_sha512_config_t* SHA-512配置，NULL表示默认配置
+ * \param pub const hed25519_edsign_public_key_t 公钥
+ * \param secret const hed25519_edsign_secret_key_t 私钥
+ * \param message const void* 消息，len为0时可为NULL
+ * \param len size_t 消息长度
+ * \param context const uint8_t* 上下文，context_len为0时可为NULL
+ * \param context_len size_t 上下文长度
+ * \return bool 是否成功
+ *
+ */
+bool hed25519_edsign_sign_ctx(hed25519_edsign_signature_t signature,hed25519_sha512_config_t  *cfg,const hed25519_edsign_public_key_t pub,const hed25519_edsign_secret_key_t secret,const void *message,size_t len,const uint8_t *context,size_t context_len);
+
+/** \brief Ed25519ph签名（内部对消息做SHA-512预哈希）
+ *
+ * \param signature hed25519_edsign_signature_t 签名
+ * \param cfg hed25519_sha512_config_t* SHA-512配置，NULL表示默认配置
+ * \param pub const hed25519_edsign_public_key_t 公钥
+ * \param secret const hed25519_edsign_secret_key_t 私钥
+ * \param message const void* 消息，len为0时可为NULL
+ * \param len size_t 消息长度
+ * \param context const uint8_t* 上下文，context_len为0时可为NULL
+ * \param context_len size_t 上下文长度
+ * \return bool 是否成功
+ *
+ */
+bool hed25519_edsign_sign_ph(hed25519_edsign_signature_t signature,hed25519_sha512_config_t  *cfg,const hed25519_edsign_public_key_t pub,const hed25519_edsign_secret_key_t secret,const void *message,size_t len,const uint8_t *context,size_t context_len);
+
+/** \brief Ed25519ctx验签
+ *
+ * \param cfg hed25519_sha512_config_t* SHA-512配置，NULL表示默认配置
+ * \param sig const hed25519_edsign_signature_t 签名
+ * \param pub const hed25519_edsign_public_key_t 公钥
+ * \param message const void* 消息，len为0时可为NULL
+ * \param len size_t 消息长度
+ * \param context const uint8_t* 上下文，context_len为0时可为NULL
+ * \param context_len size_t 上下文长度
+ * \return bool 是否验证通过
+ *
+ */
+bool hed25519_edsign_verify_ctx(hed25519_sha512_config_t  *cfg,const hed25519_edsign_signature_t sig,const hed25519_edsign_public_key_t pub,const void *message,size_t len,const uint8_t *context,size_t context_len);
+
+/** \brief Ed25519ph验签（内部对消息做SHA-512预哈希）
+ *
+ * \param cfg hed25519_sha512_config_t* SHA-512配置，NULL表示默认配置
+ * \param sig const hed25519_edsign_signature_t 签名
+ * \param pub const hed25519_edsign_public_key_t 公钥
+ * \param message const void* 消息，len为0时可为NULL
+ * \param len size_t 消息长度
+ * \param context const uint8_t* 上下文，context_len为0时可为NULL
+ * \param context_len size_t 上下文长度
+ * \return bool 是否验证通过
+ *
+ */
+bool hed25519_edsign_verify_ph(hed25519_sha512_config_t  *cfg,const hed25519_edsign_signature_t sig,const hed25519_edsign_public_key_t pub,const void *message,size_t len,const uint8_t *context,size_t context_len);
+
 typedef struct hed25519_edsign_verify_state hed25519_edsign_verify_state_t;
 struct hed25519_edsign_verify_state
 {

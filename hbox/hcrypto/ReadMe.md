@@ -81,6 +81,7 @@ AES-EAX基于CTR与OMAC(0/1/2)，支持AES-128/192/256、任意长度nonce/AAD�
 ### ASCON-AEAD128
 
 支持NIST SP 800-232 ASCON-AEAD128，密钥、nonce与标签均为16字节。
+同时提供ASCON-HASH256（一次性与增量接口，输出32字节）。
 
 - [hascon.h](hascon.h)
 - [hascon.c](hascon.c)
@@ -524,7 +525,7 @@ prime域曲线支持112/128/160/192/224/239/256/320/384/512/521位，包含legac
 - [heddsa.c](heddsa.c)
 - [heddsa](heddsa)
 
-当前支持 Ed25519 与 Ed448。
+当前支持 Ed25519 与 Ed448，并提供RFC 8032的Ed25519ctx、Ed25519ph与Ed448ph接口（ph变体在内部完成消息预哈希）。
 
 ## ECDH KEM
 

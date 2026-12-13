@@ -351,10 +351,10 @@ static void hed448_hash_to_scalar(huint1024_t *r,const uint8_t hash[114])
     hsecure_zero(&t,sizeof(t));
 }
 
-static void hed448_shake_init(hsha3_shake256_context_t *ctx,const uint8_t *context,size_t context_len)
+static void hed448_shake_init(hsha3_shake256_context_t *ctx,uint8_t phflag,const uint8_t *context,size_t context_len)
 {
     static const uint8_t dom[8]= {'S','i','g','E','d','4','4','8'};
-    uint8_t prefix[2]= {0,(uint8_t)context_len};
+    uint8_t prefix[2]= {phflag,(uint8_t)context_len};
     hsha3_shake256_starts(ctx);
     hsha3_shake256_update(ctx,dom,sizeof(dom));
     hsha3_shake256_update(ctx,prefix,sizeof(prefix));
@@ -423,10 +423,16 @@ void hed448_sec_to_pub(hed448_context_t *ctx,hed448_public_key_t pub,const hed44
     hsecure_zero(expanded,sizeof(expanded));
 }
 
-void hed448_sign_with_context(hed448_context_t *ctx,hed448_signature_t signature,const hed448_public_key_t pub,const hed448_secret_key_t secret,const void *message,size_t len,const uint8_t *context,size_t context_len)
+/*
+ * Ed448/Ed448ph签名核心。phflag为1时对消息做SHAKE256(m,64)预哈希。
+ */
+static bool hed448_sign_ex(hed448_context_t *ctx,hed448_signature_t signature,const hed448_public_key_t pub,const hed448_secret_key_t secret,const void *message,size_t len,const uint8_t *context,size_t context_len,uint8_t phflag)
 {
     uint8_t expanded[114];
     uint8_t *hash=NULL;
+    uint8_t prehash[64];
+    const uint8_t *m=(const uint8_t *)message;
+    size_t mlen=len;
     huint1024_t *s=NULL;
     huint1024_t *r=NULL;
     huint1024_t *k=NULL;
@@ -435,9 +441,30 @@ void hed448_sign_with_context(hed448_context_t *ctx,hed448_signature_t signature
     hed448_point_t *point=NULL;
     hsha3_shake256_context_t shake;
 
-    if((ctx==NULL) || (signature==NULL) || (pub==NULL) || (secret==NULL) || (context_len>HED448_CONTEXT_MAX_SIZE))
+    if((ctx==NULL) || (signature==NULL) || (pub==NULL) || (secret==NULL))
     {
-        return;
+        return false;
+    }
+    if((len>0) && (message==NULL))
+    {
+        return false;
+    }
+    if((context_len>0) && (context==NULL))
+    {
+        return false;
+    }
+    if(context_len>HED448_CONTEXT_MAX_SIZE)
+    {
+        return false;
+    }
+    if(phflag!=0)
+    {
+        hsha3_shake256_context_t ph;
+        hsha3_shake256_starts(&ph);
+        hsha3_shake256_update(&ph,message,len);
+        hsha3_shake256_finish(&ph,prehash,sizeof(prehash));
+        m=prehash;
+        mlen=sizeof(prehash);
     }
     hash=(uint8_t *)ctx->encoded;
     s=&ctx->scalars[0];
@@ -450,11 +477,11 @@ void hed448_sign_with_context(hed448_context_t *ctx,hed448_signature_t signature
     hed448_expand_secret(secret,expanded);
     huint1024_load(s,expanded,57);
 
-    hed448_shake_init(&shake,context,context_len);
+    hed448_shake_init(&shake,phflag,context,context_len);
     hsha3_shake256_update(&shake,&expanded[57],57);
-    if(len>0)
+    if(mlen>0)
     {
-        hsha3_shake256_update(&shake,message,len);
+        hsha3_shake256_update(&shake,m,mlen);
     }
     hsha3_shake256_finish(&shake,hash,114);
     hed448_hash_to_scalar(r,hash);
@@ -463,12 +490,12 @@ void hed448_sign_with_context(hed448_context_t *ctx,hed448_signature_t signature
     hed448_point_mul(point,base,r);
     hed448_point_encode(signature,point);
 
-    hed448_shake_init(&shake,context,context_len);
+    hed448_shake_init(&shake,phflag,context,context_len);
     hsha3_shake256_update(&shake,signature,HED448_PUBLIC_KEY_SIZE);
     hsha3_shake256_update(&shake,pub,HED448_PUBLIC_KEY_SIZE);
-    if(len>0)
+    if(mlen>0)
     {
-        hsha3_shake256_update(&shake,message,len);
+        hsha3_shake256_update(&shake,m,mlen);
     }
     hsha3_shake256_finish(&shake,hash,114);
     hed448_hash_to_scalar(k,hash);
@@ -477,6 +504,18 @@ void hed448_sign_with_context(hed448_context_t *ctx,hed448_signature_t signature
     hed448_scalar_add(sum,sum,r);
     huint1024_store(sum,&signature[HED448_PUBLIC_KEY_SIZE],57);
     hsecure_zero(expanded,sizeof(expanded));
+    hsecure_zero(prehash,sizeof(prehash));
+    return true;
+}
+
+void hed448_sign_with_context(hed448_context_t *ctx,hed448_signature_t signature,const hed448_public_key_t pub,const hed448_secret_key_t secret,const void *message,size_t len,const uint8_t *context,size_t context_len)
+{
+    (void)hed448_sign_ex(ctx,signature,pub,secret,message,len,context,context_len,0);
+}
+
+bool hed448_sign_ph(hed448_context_t *ctx,hed448_signature_t signature,const hed448_public_key_t pub,const hed448_secret_key_t secret,const void *message,size_t len,const uint8_t *context,size_t context_len)
+{
+    return hed448_sign_ex(ctx,signature,pub,secret,message,len,context,context_len,1);
 }
 
 void hed448_sign(hed448_context_t *ctx,hed448_signature_t signature,const hed448_public_key_t pub,const hed448_secret_key_t secret,const void *message,size_t len)
@@ -484,11 +523,17 @@ void hed448_sign(hed448_context_t *ctx,hed448_signature_t signature,const hed448
     hed448_sign_with_context(ctx,signature,pub,secret,message,len,NULL,0);
 }
 
-bool hed448_verify_with_context(hed448_context_t *ctx,const hed448_signature_t signature,const hed448_public_key_t pub,const void *message,size_t len,const uint8_t *context,size_t context_len)
+/*
+ * Ed448/Ed448ph验签核心。phflag为1时对消息做SHAKE256(m,64)预哈希。
+ */
+static bool hed448_verify_ex(hed448_context_t *ctx,const hed448_signature_t signature,const hed448_public_key_t pub,const void *message,size_t len,const uint8_t *context,size_t context_len,uint8_t phflag)
 {
     uint8_t *hash=NULL;
     uint8_t *encoded_lhs=NULL;
     uint8_t *encoded_rhs=NULL;
+    uint8_t prehash[64];
+    const uint8_t *m=(const uint8_t *)message;
+    size_t mlen=len;
     hed448_point_t *a=NULL;
     hed448_point_t *b=NULL;
     hed448_point_t *r_point=NULL;
@@ -498,9 +543,30 @@ bool hed448_verify_with_context(hed448_context_t *ctx,const hed448_signature_t s
     huint1024_t *l=NULL;
     hsha3_shake256_context_t shake;
 
-    if((ctx==NULL) || (signature==NULL) || (pub==NULL) || (context_len>HED448_CONTEXT_MAX_SIZE))
+    if((ctx==NULL) || (signature==NULL) || (pub==NULL))
     {
         return false;
+    }
+    if((len>0) && (message==NULL))
+    {
+        return false;
+    }
+    if((context_len>0) && (context==NULL))
+    {
+        return false;
+    }
+    if(context_len>HED448_CONTEXT_MAX_SIZE)
+    {
+        return false;
+    }
+    if(phflag!=0)
+    {
+        hsha3_shake256_context_t ph;
+        hsha3_shake256_starts(&ph);
+        hsha3_shake256_update(&ph,message,len);
+        hsha3_shake256_finish(&ph,prehash,sizeof(prehash));
+        m=prehash;
+        mlen=sizeof(prehash);
     }
     hash=(uint8_t *)ctx->encoded;
     encoded_lhs=ctx->encoded[0];
@@ -530,12 +596,12 @@ bool hed448_verify_with_context(hed448_context_t *ctx,const hed448_signature_t s
         return false;
     }
 
-    hed448_shake_init(&shake,context,context_len);
+    hed448_shake_init(&shake,phflag,context,context_len);
     hsha3_shake256_update(&shake,signature,HED448_PUBLIC_KEY_SIZE);
     hsha3_shake256_update(&shake,pub,HED448_PUBLIC_KEY_SIZE);
-    if(len>0)
+    if(mlen>0)
     {
-        hsha3_shake256_update(&shake,message,len);
+        hsha3_shake256_update(&shake,m,mlen);
     }
     hsha3_shake256_finish(&shake,hash,114);
     hed448_hash_to_scalar(k,hash);
@@ -544,16 +610,29 @@ bool hed448_verify_with_context(hed448_context_t *ctx,const hed448_signature_t s
     hed448_point_mul(lhs,b,s);
     if(!hed448_point_encode(encoded_lhs,lhs))
     {
+        hsecure_zero(prehash,sizeof(prehash));
         return false;
     }
     hed448_point_mul(b,a,k);
     hed448_point_add(a,r_point,b);
     if(!hed448_point_encode(encoded_rhs,a))
     {
+        hsecure_zero(prehash,sizeof(prehash));
         return false;
     }
 
+    hsecure_zero(prehash,sizeof(prehash));
     return hconstant_time_memcmp(encoded_lhs,encoded_rhs,HED448_PUBLIC_KEY_SIZE)==0;
+}
+
+bool hed448_verify_with_context(hed448_context_t *ctx,const hed448_signature_t signature,const hed448_public_key_t pub,const void *message,size_t len,const uint8_t *context,size_t context_len)
+{
+    return hed448_verify_ex(ctx,signature,pub,message,len,context,context_len,0);
+}
+
+bool hed448_verify_ph(hed448_context_t *ctx,const hed448_signature_t signature,const hed448_public_key_t pub,const void *message,size_t len,const uint8_t *context,size_t context_len)
+{
+    return hed448_verify_ex(ctx,signature,pub,message,len,context,context_len,1);
 }
 
 bool hed448_verify(hed448_context_t *ctx,const hed448_signature_t signature,const hed448_public_key_t pub,const void *message,size_t len)

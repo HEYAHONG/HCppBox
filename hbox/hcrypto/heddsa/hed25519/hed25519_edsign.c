@@ -106,43 +106,120 @@ static void hed25519_save_hash(hed25519_sha512_config_t  *cfg,hed25519_sha512_co
     hed25519_fprime_from_bytes(out, sha512, sizeof(hed25519_sha512_t), hed25519_ed25519_order);
 }
 
-static void hed25519_generate_k(hed25519_sha512_config_t  *cfg,uint8_t *k, const uint8_t *kgen_key,const uint8_t *message, size_t len)
+static void hed25519_generate_k(hed25519_sha512_config_t  *cfg,uint8_t *k, const uint8_t *kgen_key,const uint8_t *dom2,size_t dom2_len,const uint8_t *message, size_t len)
 {
     hed25519_sha512_context_t s;
 
     hed25519_sha512_starts(cfg,&s);
+    if(dom2_len>0)
+    {
+        hed25519_sha512_update(cfg,&s, dom2, dom2_len);
+    }
     hed25519_sha512_update(cfg,&s, kgen_key, 32);
-    hed25519_sha512_update(cfg,&s, message, len);
+    if(len>0)
+    {
+        hed25519_sha512_update(cfg,&s, message, len);
+    }
     hed25519_save_hash(cfg,&s, k);
 }
 
-static void hed25519_hash_message(hed25519_sha512_config_t  *cfg,uint8_t *z, const uint8_t *r, const uint8_t *a,const uint8_t *m, size_t len)
+static void hed25519_hash_message(hed25519_sha512_config_t  *cfg,uint8_t *z,const uint8_t *dom2,size_t dom2_len,const uint8_t *r, const uint8_t *a,const uint8_t *m, size_t len)
 {
     hed25519_sha512_context_t s;
 
     hed25519_sha512_starts(cfg,&s);
+    if(dom2_len>0)
+    {
+        hed25519_sha512_update(cfg,&s, dom2, dom2_len);
+    }
     hed25519_sha512_update(cfg,&s, r, 32);
     hed25519_sha512_update(cfg,&s, a, 32);
-    hed25519_sha512_update(cfg,&s, m, len);
+    if(len>0)
+    {
+        hed25519_sha512_update(cfg,&s, m, len);
+    }
     hed25519_save_hash(cfg,&s, z);
 }
 
-void hed25519_edsign_sign(hed25519_edsign_signature_t signature,hed25519_sha512_config_t  *cfg,const hed25519_edsign_public_key_t pub,const hed25519_edsign_secret_key_t secret,const void *message, size_t len)
+/*
+ * 构造dom2前缀："SigEd25519 no Ed25519 collisions" || phflag || context长度 || context。
+ */
+static size_t hed25519_dom2(uint8_t *dom2,uint8_t phflag,const uint8_t *context,size_t context_len)
+{
+    static const uint8_t tag[32]=
+    {
+        'S','i','g','E','d','2','5','5','1','9',' ','n','o',' ','E',
+        'd','2','5','5','1','9',' ','c','o','l','l','i','s','i','o','n','s'
+    };
+    memcpy(dom2,tag,sizeof(tag));
+    dom2[sizeof(tag)]=phflag;
+    dom2[sizeof(tag)+1]=(uint8_t)context_len;
+    if(context_len>0)
+    {
+        memcpy(&dom2[sizeof(tag)+2],context,context_len);
+    }
+    return sizeof(tag)+2+context_len;
+}
+
+/*
+ * Ed25519ctx/Ed25519ph签名核心。
+ * phflag为1时对消息做SHA-512预哈希；dom2仅在phflag为1或context非空时使用。
+ */
+static bool hed25519_edsign_sign_ex(hed25519_edsign_signature_t signature,hed25519_sha512_config_t  *cfg,const hed25519_edsign_public_key_t pub,const hed25519_edsign_secret_key_t secret,const void *message,size_t len,uint8_t phflag,const uint8_t *context,size_t context_len)
 {
     uint8_t expanded[HED25519_EXPANDED_SIZE];
     uint8_t e[HED25519_FPRIME_SIZE];
     uint8_t s[HED25519_FPRIME_SIZE];
     uint8_t k[HED25519_FPRIME_SIZE];
     uint8_t z[HED25519_FPRIME_SIZE];
+    uint8_t dom2[34+HED25519_EDSIGN_CONTEXT_MAX_SIZE];
+    uint8_t prehash[sizeof(hed25519_sha512_t)];
+    const uint8_t *m=(const uint8_t *)message;
+    size_t mlen=len;
+    size_t dom2_len=0;
+
+    if((signature==NULL) || (pub==NULL) || (secret==NULL))
+    {
+        return false;
+    }
+    if((len>0) && (message==NULL))
+    {
+        return false;
+    }
+    if((context_len>0) && (context==NULL))
+    {
+        return false;
+    }
+    if(context_len>HED25519_EDSIGN_CONTEXT_MAX_SIZE)
+    {
+        return false;
+    }
+    if((phflag!=0) || (context_len>0))
+    {
+        dom2_len=hed25519_dom2(dom2,phflag,context,context_len);
+    }
+    if(phflag!=0)
+    {
+        hed25519_sha512_context_t s;
+
+        hed25519_sha512_starts(cfg,&s);
+        if(len>0)
+        {
+            hed25519_sha512_update(cfg,&s, message, len);
+        }
+        hed25519_sha512_finish(cfg,&s, prehash);
+        m=prehash;
+        mlen=sizeof(prehash);
+    }
 
     hed25519_expand_key(cfg,expanded, secret);
 
     /* Generate k and R = kB */
-    hed25519_generate_k(cfg,k, expanded + 32, message, len);
+    hed25519_generate_k(cfg,k, expanded + 32, dom2, dom2_len, m, mlen);
     hed25519_sm_pack(signature, k);
 
-    /* Compute z = H(R, A, M) */
-    hed25519_hash_message(cfg,z, signature, pub, message, len);
+    /* Compute z = H(dom2, R, A, M) */
+    hed25519_hash_message(cfg,z, dom2, dom2_len, signature, pub, m, mlen);
 
     /* Obtain e */
     hed25519_fprime_from_bytes(e, expanded, 32, hed25519_ed25519_order);
@@ -157,6 +234,24 @@ void hed25519_edsign_sign(hed25519_edsign_signature_t signature,hed25519_sha512_
     hsecure_zero(s,sizeof(s));
     hsecure_zero(k,sizeof(k));
     hsecure_zero(z,sizeof(z));
+    hsecure_zero(prehash,sizeof(prehash));
+    hsecure_zero(dom2,sizeof(dom2));
+    return true;
+}
+
+void hed25519_edsign_sign(hed25519_edsign_signature_t signature,hed25519_sha512_config_t  *cfg,const hed25519_edsign_public_key_t pub,const hed25519_edsign_secret_key_t secret,const void *message, size_t len)
+{
+    (void)hed25519_edsign_sign_ex(signature,cfg,pub,secret,message,len,0,NULL,0);
+}
+
+bool hed25519_edsign_sign_ctx(hed25519_edsign_signature_t signature,hed25519_sha512_config_t  *cfg,const hed25519_edsign_public_key_t pub,const hed25519_edsign_secret_key_t secret,const void *message,size_t len,const uint8_t *context,size_t context_len)
+{
+    return hed25519_edsign_sign_ex(signature,cfg,pub,secret,message,len,0,context,context_len);
+}
+
+bool hed25519_edsign_sign_ph(hed25519_edsign_signature_t signature,hed25519_sha512_config_t  *cfg,const hed25519_edsign_public_key_t pub,const hed25519_edsign_secret_key_t secret,const void *message,size_t len,const uint8_t *context,size_t context_len)
+{
+    return hed25519_edsign_sign_ex(signature,cfg,pub,secret,message,len,1,context,context_len);
 }
 
 
@@ -308,6 +403,83 @@ bool hed25519_edsign_verify(hed25519_edsign_verify_state_t *st, const hed25519_e
 
     /* Equal? */
     return ok & hed25519_f25519_eq(lhs, rhs);
+}
+
+/*
+ * Ed25519ctx/Ed25519ph验签核心。
+ * phflag为1时对消息做SHA-512预哈希；dom2仅在phflag为1或context非空时使用。
+ */
+static bool hed25519_edsign_verify_ex(hed25519_sha512_config_t  *cfg,const hed25519_edsign_signature_t sig,const hed25519_edsign_public_key_t pub,const void *message,size_t len,uint8_t phflag,const uint8_t *context,size_t context_len)
+{
+    hed25519_edsign_verify_state_t st;
+    uint8_t dom2[34+HED25519_EDSIGN_CONTEXT_MAX_SIZE];
+    uint8_t prehash[sizeof(hed25519_sha512_t)];
+    const uint8_t *m=(const uint8_t *)message;
+    size_t mlen=len;
+    size_t dom2_len=0;
+    bool ok=false;
+
+    if((sig==NULL) || (pub==NULL))
+    {
+        return false;
+    }
+    if((len>0) && (message==NULL))
+    {
+        return false;
+    }
+    if((context_len>0) && (context==NULL))
+    {
+        return false;
+    }
+    if(context_len>HED25519_EDSIGN_CONTEXT_MAX_SIZE)
+    {
+        return false;
+    }
+    if((phflag!=0) || (context_len>0))
+    {
+        dom2_len=hed25519_dom2(dom2,phflag,context,context_len);
+    }
+    if(phflag!=0)
+    {
+        hed25519_sha512_context_t s;
+
+        hed25519_sha512_starts(cfg,&s);
+        if(len>0)
+        {
+            hed25519_sha512_update(cfg,&s, message, len);
+        }
+        hed25519_sha512_finish(cfg,&s, prehash);
+        m=prehash;
+        mlen=sizeof(prehash);
+    }
+
+    st.cfg=cfg;
+    hed25519_sha512_starts(cfg,&st.sha);
+    if(dom2_len>0)
+    {
+        hed25519_sha512_update(cfg,&st.sha, dom2, dom2_len);
+    }
+    hed25519_sha512_update(cfg,&st.sha, sig, 32);
+    hed25519_sha512_update(cfg,&st.sha, pub, 32);
+    if(mlen>0)
+    {
+        hed25519_sha512_update(cfg,&st.sha, m, mlen);
+    }
+    ok=hed25519_edsign_verify(&st,sig,pub);
+
+    hsecure_zero(prehash,sizeof(prehash));
+    hsecure_zero(dom2,sizeof(dom2));
+    return ok;
+}
+
+bool hed25519_edsign_verify_ctx(hed25519_sha512_config_t  *cfg,const hed25519_edsign_signature_t sig,const hed25519_edsign_public_key_t pub,const void *message,size_t len,const uint8_t *context,size_t context_len)
+{
+    return hed25519_edsign_verify_ex(cfg,sig,pub,message,len,0,context,context_len);
+}
+
+bool hed25519_edsign_verify_ph(hed25519_sha512_config_t  *cfg,const hed25519_edsign_signature_t sig,const hed25519_edsign_public_key_t pub,const void *message,size_t len,const uint8_t *context,size_t context_len)
+{
+    return hed25519_edsign_verify_ex(cfg,sig,pub,message,len,1,context,context_len);
 }
 
 

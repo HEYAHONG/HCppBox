@@ -1,8 +1,9 @@
 /*
  * hbox 单元测试
- * ASCON-AEAD128已知答案、篡改、原地与参数校验测试。
- * 向量来源: OpenSSL test/recipes/30-test_evp_data/evpciph_ascon_aead128.txt
+ * ASCON-AEAD128与ASCON-HASH256已知答案、篡改、原地与参数校验测试。
+ * AEAD向量来源: OpenSSL test/recipes/30-test_evp_data/evpciph_ascon_aead128.txt
  * （LWC_AEAD_KAT_128_128_random.txt）。
+ * HASH向量来源: NIST LWC KAT crypto_hash/asconhash256/LWC_HASH_KAT_128_256.txt。
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -197,6 +198,79 @@ static bool hascon_test_parameters(void)
     return ok && reject;
 }
 
+/*
+ * ASCON-HASH256已知答案。
+ * 向量来源: NIST LWC KAT crypto_hash/asconhash256/LWC_HASH_KAT_128_256.txt
+ * （Count = length + 1，消息为00 01 02 ...）。
+ */
+static bool hascon_test_hash256_kat(size_t length,const char *expected_hex)
+{
+    uint8_t message[128];
+    uint8_t expected[HASCON_HASH256_SIZE];
+    uint8_t digest[HASCON_HASH256_SIZE];
+    bool match=(length<=sizeof(message))
+               && hascon_test_hex(expected_hex,expected,sizeof(expected));
+    for(size_t i=0; i<length; i++)
+    {
+        message[i]=(uint8_t)i;
+    }
+    if(match)
+    {
+        match=(hascon_hash256(message,length,digest)==0)
+              && (memcmp(digest,expected,sizeof(expected))==0);
+    }
+    if(match)
+    {
+        hascon_hash256_context_t ctx;
+        size_t offset=0;
+        size_t step=1;
+        match=(hascon_hash256_starts(&ctx)==0);
+        while(match && (offset<length))
+        {
+            size_t chunk=step;
+            if(chunk>(length-offset))
+            {
+                chunk=length-offset;
+            }
+            match=(hascon_hash256_update(&ctx,&message[offset],chunk)==0);
+            offset+=chunk;
+            step=(step%5)+1;
+        }
+        if(match)
+        {
+            match=(hascon_hash256_finish(&ctx,digest)==0)
+                  && (memcmp(digest,expected,sizeof(expected))==0);
+        }
+    }
+    printf("hcrypto ascon hash256 kat (%d bytes): %s\r\n",(int)length,match?"ok":"failed");
+    return match;
+}
+
+static bool hascon_test_hash256_parameters(void)
+{
+    hascon_hash256_context_t ctx;
+    uint8_t digest[HASCON_HASH256_SIZE]= {0};
+    uint8_t input[16]= {0};
+    bool ok=true;
+    bool reject=(hascon_hash256_starts(NULL)!=0)
+                && (hascon_hash256_starts(&ctx)==0)
+                && (hascon_hash256_update(NULL,input,sizeof(input))!=0)
+                && (hascon_hash256_update(&ctx,NULL,sizeof(input))!=0)
+                && (hascon_hash256_update(&ctx,NULL,0)==0)
+                && (hascon_hash256_finish(NULL,digest)!=0)
+                && (hascon_hash256_finish(&ctx,NULL)!=0)
+                && (hascon_hash256(NULL,1,digest)!=0)
+                && (hascon_hash256(input,1,NULL)!=0)
+                && (hascon_hash256(NULL,0,digest)==0);
+    if(!reject)
+    {
+        printf("hcrypto ascon hash256 null parameters: failed\r\n");
+        ok=false;
+    }
+    printf("hcrypto ascon hash256 parameters: %s\r\n",ok?"ok":"failed");
+    return ok && reject;
+}
+
 int hascon_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -212,6 +286,16 @@ int hascon_test(int argc,const char *argv[])
     ok=(ok && hascon_test_tamper());
     ok=(ok && hascon_test_in_place());
     ok=(ok && hascon_test_parameters());
+    ok=(ok && hascon_test_hash256_kat(0,"0B3BE5850F2F6B98CAF29F8FDEA89B64A1FA70AA249B8F839BD53BAA304D92B2"));
+    ok=(ok && hascon_test_hash256_kat(1,"0728621035AF3ED2BCA03BF6FDE900F9456F5330E4B5EE23E7F6A1E70291BC80"));
+    ok=(ok && hascon_test_hash256_kat(8,"B88E497AE8E6FB641B87EF622EB8F2FCA0ED95383F7FFEBE167ACF1099BA764F"));
+    ok=(ok && hascon_test_hash256_kat(9,"94269C30E0296E1EC86655041841823EFA1927F520FD58C8E9BCE6197878C1A6"));
+    ok=(ok && hascon_test_hash256_kat(16,"3158C1940A2FBADBD68AB661777859B94A689E4EFC375911467ADDD641835C38"));
+    ok=(ok && hascon_test_hash256_kat(17,"F149E99DD0F429599BB89B8079BF3F4DCA3F298EFEFCF9B1EA16FE84F9B8B6E2"));
+    ok=(ok && hascon_test_hash256_kat(31,"B900CD3F06F1618B68C16665807206DBE273DF40135361F449847D573903FABD"));
+    ok=(ok && hascon_test_hash256_kat(32,"BD9D3D60A66B53868EAB2A5C74539A518A1F60F01EB176C60E43DEE81680B33E"));
+    ok=(ok && hascon_test_hash256_kat(100,"A4BC453C84F824F10092E8E9031799957E984A29BBAE5E84345E82F48DD71192"));
+    ok=(ok && hascon_test_hash256_parameters());
     return ok?0:1;
 }
 

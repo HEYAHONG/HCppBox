@@ -120,6 +120,35 @@ void hed448_sign_with_context(hed448_context_t *ctx,hed448_signature_t signature
  */
 bool hed448_verify_with_context(hed448_context_t *ctx,const hed448_signature_t signature,const hed448_public_key_t pub,const void *message,size_t len,const uint8_t *context,size_t context_len);
 
+/** \brief Ed448ph签名（dom4(1,context)并对消息做SHAKE256(m,64)预哈希）
+ *
+ * \param ctx hed448_context_t* 上下文
+ * \param signature hed448_signature_t 签名
+ * \param pub const hed448_public_key_t 公钥
+ * \param secret const hed448_secret_key_t 私钥
+ * \param message const void* 消息，len为0时可为NULL
+ * \param len size_t 消息长度
+ * \param context const uint8_t* 上下文，context_len为0时可为NULL
+ * \param context_len size_t 上下文长度
+ * \return bool 是否成功
+ *
+ */
+bool hed448_sign_ph(hed448_context_t *ctx,hed448_signature_t signature,const hed448_public_key_t pub,const hed448_secret_key_t secret,const void *message,size_t len,const uint8_t *context,size_t context_len);
+
+/** \brief Ed448ph验签
+ *
+ * \param ctx hed448_context_t* 上下文
+ * \param signature const hed448_signature_t 签名
+ * \param pub const hed448_public_key_t 公钥
+ * \param message const void* 消息，len为0时可为NULL
+ * \param len size_t 消息长度
+ * \param context const uint8_t* 上下文，context_len为0时可为NULL
+ * \param context_len size_t 上下文长度
+ * \return bool 是否验证通过
+ *
+ */
+bool hed448_verify_ph(hed448_context_t *ctx,const hed448_signature_t signature,const hed448_public_key_t pub,const void *message,size_t len,const uint8_t *context,size_t context_len);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus
