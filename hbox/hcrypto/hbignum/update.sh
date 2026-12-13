@@ -70,4 +70,17 @@ do
     echo "#endif"                 >> huint.c
 done
 
+# 超出循环上限的额外位宽（DH ffdhe6144/8192 需要）
+for i in 12288 16384
+do
+    cp huint128.h huint$i.h
+    sed -i "s/128/$i/g" huint$i.h
+    cp huint128.c huint$i.c
+    sed -i "s/128/$i/g" huint$i.c
+    echo "#include \"huint$i.h\"" >> huint.h
+    echo "#ifdef HUINT$i"         >> huint.c
+    echo "#include \"huint$i.c\"" >> huint.c
+    echo "#endif"                 >> huint.c
+done
+
 popd
