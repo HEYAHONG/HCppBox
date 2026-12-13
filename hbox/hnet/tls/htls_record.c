@@ -389,6 +389,30 @@ static bool htls_record_protect_rc4(htls_context_t *context,uint8_t type,const u
     return true;
 }
 
+/*
+ * NULL加密：不提供机密性，仅按TLS1.0-1.2 MAC-then-encrypt语义附加MAC。
+ * 记录格式为 fragment||MAC，无填充。仅用于兼容性测试。
+ */
+static bool htls_record_protect_null(htls_context_t *context,uint8_t type,const uint8_t *fragment,size_t fragment_length,uint8_t *output,size_t output_capacity,size_t *output_length)
+{
+    size_t total_length=fragment_length+context->mac_key_length;
+    if(total_length > output_capacity)
+    {
+        return false;
+    }
+    if(fragment_length>0)
+    {
+        memcpy(output,fragment,fragment_length);
+    }
+    if(!htls_mac_compute(context,context->write_mac_key,context->mac_key_length,context->write_sequence,type,htls_record_version(context),fragment,fragment_length,output+fragment_length))
+    {
+        return false;
+    }
+    *output_length=total_length;
+    context->write_sequence++;
+    return true;
+}
+
 static bool htls_record_gcm_encrypt(htls_context_t *context,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *input,size_t length,uint8_t *output,uint8_t *tag)
 {
     if(context->htls_tls_protection.gcm.write_is_aria)
@@ -600,6 +624,8 @@ static bool htls_record_protect(htls_context_t *context,uint8_t type,const uint8
         return htls_record_protect_ccm(context,type,fragment,fragment_length,output,output_capacity,output_length);
     case HTLS_PROTECTION_RC4:
         return htls_record_protect_rc4(context,type,fragment,fragment_length,output,output_capacity,output_length);
+    case HTLS_PROTECTION_NULL:
+        return htls_record_protect_null(context,type,fragment,fragment_length,output,output_capacity,output_length);
     default:
         break;
     }
@@ -807,6 +833,44 @@ static bool htls_record_unprotect_rc4(htls_context_t *context,uint8_t type,uint1
     else
     {
         *fragment=plain;
+    }
+    *fragment_length=data_length;
+    return true;
+}
+
+static bool htls_record_unprotect_null(htls_context_t *context,uint8_t type,uint16_t version,const uint8_t *payload,size_t payload_length,const uint8_t **fragment,size_t *fragment_length)
+{
+    if(payload_length < context->mac_key_length)
+    {
+        htls_set_error(context,HTLS_ERROR_DECRYPT);
+        return false;
+    }
+    size_t data_length=payload_length-context->mac_key_length;
+    uint8_t mac[HTLS_MAX_HASH_LENGTH];
+    if(!htls_mac_compute(context,context->read_mac_key,context->mac_key_length,context->read_sequence,type,version,payload,data_length,mac))
+    {
+        htls_set_error(context,HTLS_ERROR_DECRYPT);
+        return false;
+    }
+    if(!htls_secure_equal(mac,payload+data_length,context->mac_key_length))
+    {
+        htls_set_error(context,HTLS_ERROR_DECRYPT);
+        return false;
+    }
+    context->read_sequence++;
+    if((type==HTLS_CONTENT_APPLICATION_DATA) && (context->htls_tls_state==HTLS_STATE_CONNECTED))
+    {
+        if(data_length>context->handshake_capacity)
+        {
+            htls_set_error(context,HTLS_ERROR_DECRYPT);
+            return false;
+        }
+        memcpy(context->handshake_buffer,payload,data_length);
+        *fragment=context->handshake_buffer;
+    }
+    else
+    {
+        *fragment=payload;
     }
     *fragment_length=data_length;
     return true;
@@ -1085,6 +1149,8 @@ static bool htls_record_unprotect(htls_context_t *context,uint8_t type,uint16_t 
         return htls_record_unprotect_ccm(context,type,version,payload,payload_length,fragment,fragment_length);
     case HTLS_PROTECTION_RC4:
         return htls_record_unprotect_rc4(context,type,version,payload,payload_length,fragment,fragment_length);
+    case HTLS_PROTECTION_NULL:
+        return htls_record_unprotect_null(context,type,version,payload,payload_length,fragment,fragment_length);
     default:
         break;
     }
@@ -1131,6 +1197,9 @@ static size_t htls_dtls_record_overhead(const htls_context_t *context)
     }
     break;
     case HTLS_PROTECTION_RC4:
+        overhead+=mac_length;
+        break;
+    case HTLS_PROTECTION_NULL:
         overhead+=mac_length;
         break;
     default:

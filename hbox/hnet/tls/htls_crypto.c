@@ -1219,7 +1219,8 @@ static bool htls_cipher_suite_allowed(const htls_context_t *context,uint16_t sui
     }
     if((context->flags.dtls) && (info!=NULL)
             && ((info->htls_tls_protection==HTLS_PROTECTION_CBC)
-                || (info->htls_tls_protection==HTLS_PROTECTION_RC4)))
+                || (info->htls_tls_protection==HTLS_PROTECTION_RC4)
+                || (info->htls_tls_protection==HTLS_PROTECTION_NULL)))
     {
         return false;
     }
