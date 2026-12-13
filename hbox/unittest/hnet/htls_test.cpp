@@ -2259,7 +2259,7 @@ static uint16_t htls_test_cipher_suite_from_openssl_name(const char *cipher)
     return 0;
 }
 
-static bool htls_test_client_against_openssl(const htls_test_certificate_t *certificate,bool ecdsa,const char *cipher,bool client_auth,bool ecdsa_client_auth,const std::vector<uint8_t> *client_ca,const char *groups,const char *sigalgs=NULL,bool no_etm=false,htls_etm_mode_t etm_mode=HTLS_ETM_REQUIRE,uint16_t max_version=HTLS_VERSION_TLS12,uint16_t client_min_version=0,uint16_t client_max_version=0,bool *extms=NULL,bool *etm=NULL)
+static bool htls_test_client_against_openssl(const htls_test_certificate_t *certificate,bool ecdsa,const char *cipher,bool client_auth,bool ecdsa_client_auth,const std::vector<uint8_t> *client_ca,const char *groups,const char *sigalgs=NULL,bool no_etm=false,htls_etm_mode_t etm_mode=HTLS_ETM_REQUIRE,uint16_t max_version=HTLS_VERSION_TLS12,uint16_t client_min_version=0,uint16_t client_max_version=0,bool *extms=NULL,bool *etm=NULL,uint16_t tmp_dh_group=0)
 {
     htls_test_socket_t sockets[2]= {HTLS_TEST_INVALID_SOCKET,HTLS_TEST_INVALID_SOCKET};
     if(!htls_test_socket_pair(sockets))
@@ -2275,6 +2275,46 @@ static bool htls_test_client_against_openssl(const htls_test_certificate_t *cert
         htls_test_socket_close(sockets[0]);
         htls_test_socket_close(sockets[1]);
         return false;
+    }
+    if(tmp_dh_group!=0)
+    {
+        /*
+         * OpenSSL的TLS1.2服务端不使用-groups列表选择自动DH组，
+         * 需显式设置临时DH参数才能真正使用目标FFDHE组。
+         */
+        int nid=(tmp_dh_group==HTLS_FFDHE6144)?NID_ffdhe6144:((tmp_dh_group==HTLS_FFDHE8192)?NID_ffdhe8192:0);
+        EVP_PKEY_CTX *pctx=(nid!=0)?EVP_PKEY_CTX_new_id(EVP_PKEY_DH,NULL):NULL;
+        EVP_PKEY *dh_params=NULL;
+        bool dh_ok=(pctx!=NULL)
+                   && (EVP_PKEY_paramgen_init(pctx)>0)
+                   && (EVP_PKEY_CTX_set_dh_nid(pctx,nid)>0)
+                   && (EVP_PKEY_paramgen(pctx,&dh_params)>0)
+                   && (dh_params!=NULL)
+                   && (SSL_CTX_set0_tmp_dh_pkey(ssl_context,dh_params)==1);
+        if(dh_ok)
+        {
+            /* dh_auto开启时OpenSSL会忽略显式临时DH参数。 */
+            SSL_CTX_set_dh_auto(ssl_context,0);
+        }
+        if(!dh_ok)
+        {
+            if(dh_params!=NULL)
+            {
+                EVP_PKEY_free(dh_params);
+            }
+            if(pctx!=NULL)
+            {
+                EVP_PKEY_CTX_free(pctx);
+            }
+            SSL_CTX_free(ssl_context);
+            htls_test_socket_close(sockets[0]);
+            htls_test_socket_close(sockets[1]);
+            return false;
+        }
+        if(pctx!=NULL)
+        {
+            EVP_PKEY_CTX_free(pctx);
+        }
     }
 
     htls_test_interop_control_t interop;
@@ -4995,7 +5035,7 @@ static bool htls_test_tls12_dhe_rsa_sha1_mismatch(const htls_test_certificate_t 
     return htls_test_tls12_signature_case(certificate,false,sigalgs,sizeof(sigalgs)/sizeof(sigalgs[0]),0x0201,false,HTLS_CIPHER_DHE_RSA_AES128_GCM_SHA256);
 }
 
-static bool htls_test_server_against_openssl(const htls_test_certificate_t *certificate,bool ecdsa,const char *cipher,bool client_auth,bool ecdsa_client_auth,const char *groups,const char *sigalgs,bool no_etm,htls_etm_mode_t etm_mode,uint16_t max_version,bool *extms,bool *etm,bool omit_cr_sigalgs);
+static bool htls_test_server_against_openssl(const htls_test_certificate_t *certificate,bool ecdsa,const char *cipher,bool client_auth,bool ecdsa_client_auth,const char *groups,const char *sigalgs,bool no_etm,htls_etm_mode_t etm_mode,uint16_t max_version,bool *extms,bool *etm,bool omit_cr_sigalgs,uint16_t forced_dh_group=0);
 static bool htls_test_memory_ems_boundary(const htls_test_certificate_t *certificate,uint16_t min_version,uint16_t max_version,uint16_t suite,bool expected_ems)
 {
     uint16_t suites[1]={suite};
@@ -14798,7 +14838,7 @@ static bool htls_test_server_against_openssl_tls13_mtls(const htls_test_certific
     return ok;
 }
 
-static bool htls_test_server_against_openssl(const htls_test_certificate_t *certificate,bool ecdsa,const char *cipher,bool client_auth,bool ecdsa_client_auth,const char *groups,const char *sigalgs=NULL,bool no_etm=false,htls_etm_mode_t etm_mode=HTLS_ETM_REQUIRE,uint16_t max_version=HTLS_VERSION_TLS12,bool *extms=NULL,bool *etm=NULL,bool omit_cr_sigalgs=false)
+static bool htls_test_server_against_openssl(const htls_test_certificate_t *certificate,bool ecdsa,const char *cipher,bool client_auth,bool ecdsa_client_auth,const char *groups,const char *sigalgs=NULL,bool no_etm=false,htls_etm_mode_t etm_mode=HTLS_ETM_REQUIRE,uint16_t max_version=HTLS_VERSION_TLS12,bool *extms=NULL,bool *etm=NULL,bool omit_cr_sigalgs=false,uint16_t forced_dh_group)
 {
     htls_test_socket_t sockets[2]= {HTLS_TEST_INVALID_SOCKET,HTLS_TEST_INVALID_SOCKET};
     if(!htls_test_socket_pair(sockets))
@@ -14898,6 +14938,10 @@ static bool htls_test_server_against_openssl(const htls_test_certificate_t *cert
     {
         htls_test_interop_set_stage(&interop,"htls handshake");
         htls_context_t *context=htls_context_create(&config);
+        if(forced_dh_group!=0)
+        {
+            htls_internal_test_set_dh_group(context,forced_dh_group);
+        }
         bool local_ok=false;
         if(context!=NULL)
         {
@@ -30404,6 +30448,132 @@ static bool htls_test_tls12_ccs_state(const htls_test_certificate_t *certificate
     return ok;
 }
 
+static bool htls_test_tls12_ffdhe_group_params(void)
+{
+    struct
+    {
+        uint16_t group;
+        size_t length;
+        const char *sha256;
+    } cases[]=
+    {
+        {HTLS_FFDHE6144,768,"227ac9066b3ddd9e193670cda2388fa884f65ba0cf98b742d1fe77a6687c79c7"},
+        {HTLS_FFDHE8192,1024,"770b14efaf6f049929c523113b3fa99a8d11dab1b18af3609590122075d19833"}
+    };
+    static const char hex_digits[]="0123456789abcdef";
+    bool ok=true;
+    for(size_t i=0; (i<(sizeof(cases)/sizeof(cases[0]))) && ok; i++)
+    {
+        size_t length=0;
+        const uint8_t *prime=htls_internal_test_ffdhe_prime(cases[i].group,&length);
+        ok=(prime!=NULL) && (length==cases[i].length);
+        if(!ok)
+        {
+            break;
+        }
+        uint8_t digest[32];
+        ok=(hsha2_sha256(prime,length,digest)==0);
+        if(!ok)
+        {
+            break;
+        }
+        char hex[65];
+        for(size_t j=0; j<sizeof(digest); j++)
+        {
+            hex[2*j]=hex_digits[digest[j]>>4];
+            hex[2*j+1]=hex_digits[digest[j]&0x0f];
+        }
+        hex[64]='\0';
+        ok=(strcmp(hex,cases[i].sha256)==0);
+        /* 引号前后的字节与RFC7919一致：首字节全1，尾字节全1。 */
+        ok=ok && (prime[0]==0xff) && (prime[1]==0xff)
+           && (prime[length-1]==0xff) && (prime[length-2]==0xff);
+    }
+    /* 未定义的组不得返回素数。 */
+    ok=ok && (htls_internal_test_ffdhe_prime(0x0105,NULL)==NULL);
+    ok=ok && (htls_internal_test_ffdhe_prime(0,NULL)==NULL);
+    return ok;
+}
+
+static bool htls_test_tls12_ffdhe_memory(const htls_test_certificate_t *certificate,uint16_t group)
+{
+    static const uint16_t suites[1]={HTLS_CIPHER_DHE_RSA_AES128_GCM_SHA256};
+    htls_test_memory_session_t session;
+    bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_PEER,true,suites,1,0,0,
+                                           HTLS_REVOCATION_NONE,NULL,NULL,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12);
+    if(!ok)
+    {
+        htls_test_memory_session_free(&session);
+        return false;
+    }
+    /*
+     * 客户端显式只提供目标FFDHE组；服务端不得回退到默认的ffdhe2048，
+     * 双方协商出的DH组必须与请求一致。
+     */
+    htls_internal_test_set_client_ffdhe_groups(session.client,&group,1);
+    ok=htls_test_memory_session_connect(&session);
+    ok=ok && (htls_internal_test_dh_negotiated_group(session.client)==group);
+    ok=ok && (htls_internal_test_dh_negotiated_group(session.server)==group);
+    if(ok)
+    {
+        uint8_t buffer[8];
+        ok=htls_test_write_all(session.client,(const uint8_t *)"ffdhe",5);
+        ok=ok && htls_test_read_all(session.server,buffer,5) && (memcmp(buffer,"ffdhe",5)==0);
+        ok=ok && htls_test_write_all(session.server,(const uint8_t *)"reply",5);
+        ok=ok && htls_test_read_all(session.client,buffer,5) && (memcmp(buffer,"reply",5)==0);
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_tls12_ffdhe_peer_key_validation(uint16_t group)
+{
+    size_t prime_length=0;
+    const uint8_t *prime=htls_internal_test_ffdhe_prime(group,&prime_length);
+    if((prime==NULL) || (prime_length<2))
+    {
+        return false;
+    }
+    std::vector<uint8_t> peer(prime_length,0);
+    bool ok=true;
+    /* 0：拒绝。 */
+    ok=ok && !htls_internal_test_dh_peer_public_valid(peer.data(),peer.size(),prime,prime_length);
+    /* 1：拒绝。 */
+    peer[prime_length-1]=1;
+    ok=ok && !htls_internal_test_dh_peer_public_valid(peer.data(),peer.size(),prime,prime_length);
+    /* p-1：拒绝。 */
+    memcpy(peer.data(),prime,prime_length);
+    peer[prime_length-1]--;
+    ok=ok && !htls_internal_test_dh_peer_public_valid(peer.data(),peer.size(),prime,prime_length);
+    /* p：拒绝。 */
+    memcpy(peer.data(),prime,prime_length);
+    ok=ok && !htls_internal_test_dh_peer_public_valid(peer.data(),peer.size(),prime,prime_length);
+    /* 2：接受。 */
+    std::fill(peer.begin(),peer.end(),0);
+    peer[prime_length-1]=2;
+    ok=ok && htls_internal_test_dh_peer_public_valid(peer.data(),peer.size(),prime,prime_length);
+    /* p-2：接受。 */
+    memcpy(peer.data(),prime,prime_length);
+    peer[prime_length-1]-=2;
+    ok=ok && htls_internal_test_dh_peer_public_valid(peer.data(),peer.size(),prime,prime_length);
+    /* 短编码的2（省略前导零）：接受。 */
+    uint8_t two=2;
+    ok=ok && htls_internal_test_dh_peer_public_valid(&two,1,prime,prime_length);
+    return ok;
+}
+
+static bool htls_test_tls12_ffdhe6144(const htls_test_certificate_t *certificate)
+{
+    return htls_test_tls12_ffdhe_memory(certificate,HTLS_FFDHE6144)
+           && htls_test_tls12_ffdhe_peer_key_validation(HTLS_FFDHE6144);
+}
+
+static bool htls_test_tls12_ffdhe8192(const htls_test_certificate_t *certificate)
+{
+    return htls_test_tls12_ffdhe_memory(certificate,HTLS_FFDHE8192)
+           && htls_test_tls12_ffdhe_peer_key_validation(HTLS_FFDHE8192);
+}
+
 static bool htls_test_tls12_reject_modp1024(const htls_test_certificate_t *certificate)
 {
     static const uint16_t suites[1]={HTLS_CIPHER_DHE_RSA_AES128_GCM_SHA256};
@@ -31450,6 +31620,22 @@ int main(int argc,const char *argv[])
     tests.push_back({"server vs OpenSSL DHE ffdhe4096",[&certificate]()
     {
         return htls_test_server_against_openssl(&certificate,false,"DHE-RSA-AES128-GCM-SHA256:@SECLEVEL=0",false,false,"ffdhe4096");
+    }});
+    tests.push_back({"client vs OpenSSL DHE ffdhe6144",[&certificate]()
+    {
+        return htls_test_client_against_openssl(&certificate,false,"DHE-RSA-AES128-GCM-SHA256:@SECLEVEL=0",false,false,NULL,"ffdhe6144",NULL,false,HTLS_ETM_REQUIRE,HTLS_VERSION_TLS12,0,0,NULL,NULL,HTLS_FFDHE6144);
+    }});
+    tests.push_back({"server vs OpenSSL DHE ffdhe6144",[&certificate]()
+    {
+        return htls_test_server_against_openssl(&certificate,false,"DHE-RSA-AES128-GCM-SHA256:@SECLEVEL=0",false,false,"ffdhe6144",NULL,false,HTLS_ETM_REQUIRE,HTLS_VERSION_TLS12,NULL,NULL,false,HTLS_FFDHE6144);
+    }});
+    tests.push_back({"client vs OpenSSL DHE ffdhe8192",[&certificate]()
+    {
+        return htls_test_client_against_openssl(&certificate,false,"DHE-RSA-AES128-GCM-SHA256:@SECLEVEL=0",false,false,NULL,"ffdhe8192",NULL,false,HTLS_ETM_REQUIRE,HTLS_VERSION_TLS12,0,0,NULL,NULL,HTLS_FFDHE8192);
+    }});
+    tests.push_back({"server vs OpenSSL DHE ffdhe8192",[&certificate]()
+    {
+        return htls_test_server_against_openssl(&certificate,false,"DHE-RSA-AES128-GCM-SHA256:@SECLEVEL=0",false,false,"ffdhe8192",NULL,false,HTLS_ETM_REQUIRE,HTLS_VERSION_TLS12,NULL,NULL,false,HTLS_FFDHE8192);
     }});
     tests.push_back({"TLS1.0 client vs OpenSSL(DHE-RSA-AES128-SHA)",[&certificate]()
     {
@@ -32505,6 +32691,9 @@ int main(int argc,const char *argv[])
     tests.push_back({"default tls1.2 suites secure",[&certificate](){ return htls_test_default_tls12_suites_secure(&certificate); }});
     tests.push_back({"tls1.2 CCS state",[&certificate](){ return htls_test_tls12_ccs_state(&certificate); }});
     tests.push_back({"tls1.2 reject MODP1024",[&certificate](){ return htls_test_tls12_reject_modp1024(&certificate); }});
+    tests.push_back({"tls12 ffdhe group params",[](){ return htls_test_tls12_ffdhe_group_params(); }});
+    tests.push_back({"tls12 ffdhe6144 handshake",[&certificate](){ return htls_test_tls12_ffdhe6144(&certificate); }});
+    tests.push_back({"tls12 ffdhe8192 handshake",[&certificate](){ return htls_test_tls12_ffdhe8192(&certificate); }});
     tests.push_back({"tls1.3 psk_ke downgrade rejected",[&certificate](){ return htls_test_tls13_psk_ke_downgrade(&certificate); }});
     tests.push_back({"tls1.3 EE early_data without offer",[&certificate](){ return htls_test_tls13_ee_early_data_without_offer(&certificate); }});
     tests.push_back({"tls1.3 HRR key_share group",[&certificate](){ return htls_test_tls13_hrr_key_share_group(&certificate); }});

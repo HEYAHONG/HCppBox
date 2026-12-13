@@ -217,6 +217,10 @@ int htls_internal_test_peer_spki_source(const htls_context_t *context);
 
 bool htls_internal_test_dhe_psk_parse(htls_context_t *context,uint16_t suite,const uint8_t *body,size_t body_length);
 const uint8_t *htls_internal_test_ffdhe2048(size_t *length);
+const uint8_t *htls_internal_test_ffdhe_prime(uint16_t group,size_t *length);
+void htls_internal_test_set_client_ffdhe_groups(htls_context_t *context,const uint16_t *groups,size_t count);
+uint16_t htls_internal_test_dh_negotiated_group(const htls_context_t *context);
+bool htls_internal_test_dh_peer_public_valid(const uint8_t *peer,size_t peer_length,const uint8_t *prime,size_t prime_length);
 void htls_internal_test_set_srp_private(htls_context_t *context,const uint8_t *private_key,size_t length);
 
 size_t htls_internal_test_dh_secret_trim(uint8_t *secret,size_t length);
@@ -1242,15 +1246,15 @@ typedef struct
 typedef struct
 {
     uint16_t htls_tls_group;
-    uint8_t htls_tls_prime[512];
+    uint8_t htls_tls_prime[1024];
     size_t prime_length;
     uint8_t private_key[64];
     size_t private_key_length;
-    uint8_t public_key[512];
+    uint8_t public_key[1024];
     size_t public_key_length;
-    uint8_t peer_public[512];
+    uint8_t peer_public[1024];
     size_t peer_public_length;
-    uint8_t htls_tls_secret[768];
+    uint8_t htls_tls_secret[1024];
     size_t secret_length;
     const uint8_t *psk;
     size_t psk_length;
@@ -1549,6 +1553,8 @@ struct htls_context
     bool test_corrupt_client_finished;
     uint8_t srp_test_private[64];
     size_t srp_test_private_length;
+    uint16_t test_client_ffdhe_groups[4];
+    size_t test_client_ffdhe_group_count;
     uint8_t last_alert_level;
     uint8_t last_alert_description;
     bool last_alert_valid;

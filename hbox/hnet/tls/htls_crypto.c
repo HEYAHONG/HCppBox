@@ -2027,6 +2027,14 @@ static bool htls_dh_group_prime(uint16_t group,const uint8_t **prime,size_t *pri
         *prime=htls_ffdhe4096_p;
         *prime_length=sizeof(htls_ffdhe4096_p);
         return true;
+    case HTLS_FFDHE6144:
+        *prime=htls_ffdhe6144_p;
+        *prime_length=sizeof(htls_ffdhe6144_p);
+        return true;
+    case HTLS_FFDHE8192:
+        *prime=htls_ffdhe8192_p;
+        *prime_length=sizeof(htls_ffdhe8192_p);
+        return true;
     case HTLS_MODP2048:
         *prime=htls_modp2048_p;
         *prime_length=sizeof(htls_modp2048_p);
@@ -2076,7 +2084,23 @@ static bool htls_dh_generate_key(htls_context_t *context)
         return false;
     }
     size_t prime_length=context->dh_state->prime_length;
-    size_t private_length=(prime_length>=512)?48:32;
+    /*
+     * RFC7919要求私钥长度不低于安全强度的两倍：ffdhe6144至少352位，
+     * ffdhe8192至少400位。取最小值以控制纯软件模幂耗时。
+     */
+    size_t private_length=32;
+    if(prime_length>=1024)
+    {
+        private_length=50;
+    }
+    else if(prime_length>=768)
+    {
+        private_length=44;
+    }
+    else if(prime_length>=512)
+    {
+        private_length=48;
+    }
     htls_random(context,context->dh_state->private_key,private_length);
     context->dh_state->private_key[0]|=0x80;
     context->dh_state->private_key_length=private_length;
@@ -2127,6 +2151,29 @@ static bool htls_dh_generate_key(htls_context_t *context)
         ok=true;
     }
     break;
+    case 768:
+    {
+        /* 模数接近全宽，乘积需要双倍字宽类型保存。 */
+        huint12288_t p,g,x,y;
+        huint12288_load_be(&p,context->dh_state->htls_tls_prime,prime_length);
+        huint12288_load_uint32(&g,2);
+        huint12288_load_be(&x,context->dh_state->private_key,private_length);
+        huint12288_power_mod_with_stack(&y,&g,&x,&p);
+        huint12288_store_be(&y,context->dh_state->public_key,prime_length);
+        ok=true;
+    }
+    break;
+    case 1024:
+    {
+        huint16384_t p,g,x,y;
+        huint16384_load_be(&p,context->dh_state->htls_tls_prime,prime_length);
+        huint16384_load_uint32(&g,2);
+        huint16384_load_be(&x,context->dh_state->private_key,private_length);
+        huint16384_power_mod_with_stack(&y,&g,&x,&p);
+        huint16384_store_be(&y,context->dh_state->public_key,prime_length);
+        ok=true;
+    }
+    break;
     default:
         break;
     }
@@ -2168,7 +2215,7 @@ bool htls_dh_peer_public_valid(const uint8_t *peer,size_t peer_length,const uint
         {
             return false;
         }
-        uint8_t prime_minus_one[512];
+        uint8_t prime_minus_one[1024];
         if(prime_length>sizeof(prime_minus_one))
         {
             return false;
@@ -2216,6 +2263,26 @@ static size_t htls_dh_secret_trim(uint8_t *secret,size_t length)
 size_t htls_internal_test_dh_secret_trim(uint8_t *secret,size_t length)
 {
     return htls_dh_secret_trim(secret,length);
+}
+
+bool htls_internal_test_dh_peer_public_valid(const uint8_t *peer,size_t peer_length,const uint8_t *prime,size_t prime_length)
+{
+    return htls_dh_peer_public_valid(peer,peer_length,prime,prime_length);
+}
+
+const uint8_t *htls_internal_test_ffdhe_prime(uint16_t group,size_t *length)
+{
+    const uint8_t *prime=NULL;
+    size_t prime_length=0;
+    if(!htls_dh_group_prime(group,&prime,&prime_length))
+    {
+        return NULL;
+    }
+    if(length!=NULL)
+    {
+        *length=prime_length;
+    }
+    return prime;
 }
 
 bool htls_internal_test_rsa_verify_hash(uint8_t hash_algorithm,const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *hash,size_t hash_length,const uint8_t *signature,size_t signature_length)
@@ -2282,6 +2349,28 @@ static bool htls_dh_compute_secret(htls_context_t *context)
         huint8192_load_be(&y,context->dh_state->private_key,context->dh_state->private_key_length);
         huint8192_power_mod_with_stack(&z,&x,&y,&p);
         huint8192_store_be(&z,context->dh_state->htls_tls_secret,prime_length);
+        ok=true;
+    }
+    break;
+    case 768:
+    {
+        huint12288_t p,x,y,z;
+        huint12288_load_be(&p,context->dh_state->htls_tls_prime,prime_length);
+        huint12288_load_be(&x,context->dh_state->peer_public,context->dh_state->peer_public_length);
+        huint12288_load_be(&y,context->dh_state->private_key,context->dh_state->private_key_length);
+        huint12288_power_mod_with_stack(&z,&x,&y,&p);
+        huint12288_store_be(&z,context->dh_state->htls_tls_secret,prime_length);
+        ok=true;
+    }
+    break;
+    case 1024:
+    {
+        huint16384_t p,x,y,z;
+        huint16384_load_be(&p,context->dh_state->htls_tls_prime,prime_length);
+        huint16384_load_be(&x,context->dh_state->peer_public,context->dh_state->peer_public_length);
+        huint16384_load_be(&y,context->dh_state->private_key,context->dh_state->private_key_length);
+        huint16384_power_mod_with_stack(&z,&x,&y,&p);
+        huint16384_store_be(&z,context->dh_state->htls_tls_secret,prime_length);
         ok=true;
     }
     break;

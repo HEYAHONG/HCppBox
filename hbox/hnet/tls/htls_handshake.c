@@ -375,6 +375,30 @@ void htls_internal_test_set_dh_group(htls_context_t *context,uint16_t group)
     }
 }
 
+void htls_internal_test_set_client_ffdhe_groups(htls_context_t *context,const uint16_t *groups,size_t count)
+{
+    if((context==NULL) || (groups==NULL))
+    {
+        return;
+    }
+    size_t capacity=sizeof(context->test_client_ffdhe_groups)/sizeof(context->test_client_ffdhe_groups[0]);
+    if(count>capacity)
+    {
+        count=capacity;
+    }
+    memcpy(context->test_client_ffdhe_groups,groups,count*sizeof(uint16_t));
+    context->test_client_ffdhe_group_count=count;
+}
+
+uint16_t htls_internal_test_dh_negotiated_group(const htls_context_t *context)
+{
+    if((context==NULL) || (context->dh_state==NULL))
+    {
+        return 0;
+    }
+    return context->dh_state->htls_tls_group;
+}
+
 void htls_internal_test_force_server_psk_ke(htls_context_t *context,bool enabled)
 {
     if(context!=NULL)
@@ -1266,6 +1290,8 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
     bool offered_ffdhe2048=false;
     bool offered_ffdhe3072=false;
     bool offered_ffdhe4096=false;
+    bool offered_ffdhe6144=false;
+    bool offered_ffdhe8192=false;
     bool has_supported_groups=false;
     bool supports_rsa_sha1=false;
     bool supports_rsa_sha256=false;
@@ -1453,6 +1479,14 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
                         else if(group==HTLS_FFDHE4096)
                         {
                             offered_ffdhe4096=true;
+                        }
+                        else if(group==HTLS_FFDHE6144)
+                        {
+                            offered_ffdhe6144=true;
+                        }
+                        else if(group==HTLS_FFDHE8192)
+                        {
+                            offered_ffdhe8192=true;
                         }
                         if((htls_ec_field_bytes(group)!=0)
                                 && (group!=HTLS_NAMED_CURVE_BRAINPOOLP256R1_TLS13)
@@ -1792,6 +1826,14 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
     {
         context->dh_server_group=HTLS_FFDHE4096;
     }
+    else if(offered_ffdhe6144)
+    {
+        context->dh_server_group=HTLS_FFDHE6144;
+    }
+    else if(offered_ffdhe8192)
+    {
+        context->dh_server_group=HTLS_FFDHE8192;
+    }
 
     if((context->htls_tls_config.sni_callback!=NULL) && context->flags.server_name_set)
     {
@@ -1966,7 +2008,8 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
         if(((info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA) || (info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS) || (info->key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK) || (info->key_exchange==HTLS_KEY_EXCHANGE_DH_ANON))
                 && (context->negotiated_version>=HTLS_VERSION_TLS12)
                 && has_supported_groups
-                && !offered_ffdhe2048 && !offered_ffdhe3072 && !offered_ffdhe4096)
+                && !offered_ffdhe2048 && !offered_ffdhe3072 && !offered_ffdhe4096
+                && !offered_ffdhe6144 && !offered_ffdhe8192)
         {
             /* RFC7919：客户端声明了组列表但未包含FFDHE组时不得选择FFDHE。 */
             continue;
@@ -3014,7 +3057,7 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
         {
             return false;
         }
-        uint8_t parameters[1024];
+        uint8_t parameters[2+1024+2+1+2+1024];
         htls_writer_t parameters_writer;
         htls_writer_init(&parameters_writer,parameters,sizeof(parameters));
         htls_writer_u16(&parameters_writer,(uint16_t)context->dh_state->prime_length);
@@ -3028,7 +3071,7 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
             return false;
         }
         {
-        uint8_t signature_input[2048];
+        uint8_t signature_input[64+2+1024+2+1+2+1024];
         if((64+parameters_writer.htls_tls_length)>sizeof(signature_input))
         {
             return false;
@@ -3664,6 +3707,14 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
         {
             group=HTLS_FFDHE4096;
         }
+        else if((prime_length==sizeof(htls_ffdhe6144_p)) && (memcmp(htls_ffdhe6144_p,prime,prime_length)==0))
+        {
+            group=HTLS_FFDHE6144;
+        }
+        else if((prime_length==sizeof(htls_ffdhe8192_p)) && (memcmp(htls_ffdhe8192_p,prime,prime_length)==0))
+        {
+            group=HTLS_FFDHE8192;
+        }
         else if((prime_length==sizeof(htls_modp2048_p)) && (memcmp(htls_modp2048_p,prime,prime_length)==0))
         {
             group=HTLS_MODP2048;
@@ -3720,6 +3771,14 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
         {
             group=HTLS_FFDHE4096;
         }
+        else if((prime_length==sizeof(htls_ffdhe6144_p)) && (memcmp(htls_ffdhe6144_p,prime,prime_length)==0))
+        {
+            group=HTLS_FFDHE6144;
+        }
+        else if((prime_length==sizeof(htls_ffdhe8192_p)) && (memcmp(htls_ffdhe8192_p,prime,prime_length)==0))
+        {
+            group=HTLS_FFDHE8192;
+        }
         else if((prime_length==sizeof(htls_modp2048_p)) && (memcmp(htls_modp2048_p,prime,prime_length)==0))
         {
             group=HTLS_MODP2048;
@@ -3744,7 +3803,7 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
             htls_set_error(context,HTLS_ERROR_INTERNAL);
             return false;
         }
-        uint8_t shared[512];
+        uint8_t shared[1024];
         size_t shared_length=context->dh_state->secret_length;
         if(shared_length>sizeof(shared))
         {
@@ -3801,6 +3860,20 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
             expected_prime=htls_ffdhe4096_p;
             expected_prime_length=sizeof(htls_ffdhe4096_p);
         }
+        else if((prime_length==sizeof(htls_ffdhe6144_p))
+                && (memcmp(htls_ffdhe6144_p,prime,prime_length)==0))
+        {
+            group=HTLS_FFDHE6144;
+            expected_prime=htls_ffdhe6144_p;
+            expected_prime_length=sizeof(htls_ffdhe6144_p);
+        }
+        else if((prime_length==sizeof(htls_ffdhe8192_p))
+                && (memcmp(htls_ffdhe8192_p,prime,prime_length)==0))
+        {
+            group=HTLS_FFDHE8192;
+            expected_prime=htls_ffdhe8192_p;
+            expected_prime_length=sizeof(htls_ffdhe8192_p);
+        }
         else if((prime_length==sizeof(htls_modp2048_p))
                 && (memcmp(htls_modp2048_p,prime,prime_length)==0))
         {
@@ -3843,7 +3916,7 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
             htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
             return false;
         }
-        uint8_t signature_input[2048];
+        uint8_t signature_input[64+2+1024+2+1+2+1024];
         if((64+parameters_length)>sizeof(signature_input))
         {
             htls_set_error(context,HTLS_ERROR_INTERNAL);
@@ -3985,7 +4058,7 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
             htls_set_error(context,HTLS_ERROR_DECODE);
             return false;
         }
-        uint8_t legacy_signature_input[512];
+        uint8_t legacy_signature_input[64+2+1024+2+1+2+1024];
         if((64+parameters_length)>sizeof(legacy_signature_input))
         {
             htls_set_error(context,HTLS_ERROR_INTERNAL);
@@ -4186,7 +4259,7 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
         }
     }
 
-    uint8_t signature_input[512];
+    uint8_t signature_input[64+2+1024+2+1+2+1024];
     if((64+parameters_length) > sizeof(signature_input))
     {
         htls_set_error(context,HTLS_ERROR_INTERNAL);
@@ -6021,7 +6094,7 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
     htls_writer_u8(&ext_writer,2);
     htls_writer_u16(&ext_writer,1);
     {
-        uint16_t supported_groups[16];
+        uint16_t supported_groups[24];
         size_t supported_group_count=0;
         if(context->htls_tls_config.flags.hybrid_kem)
         {
@@ -6034,9 +6107,24 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
         supported_groups[supported_group_count++]=HTLS_NAMED_CURVE_X448;
         if(tls12_offered || legacy_offered)
         {
-            supported_groups[supported_group_count++]=HTLS_FFDHE2048;
-            supported_groups[supported_group_count++]=HTLS_FFDHE3072;
-            supported_groups[supported_group_count++]=HTLS_FFDHE4096;
+            static const uint16_t default_ffdhe_groups[]=
+            {
+                HTLS_FFDHE2048,HTLS_FFDHE3072,HTLS_FFDHE4096,HTLS_FFDHE6144,HTLS_FFDHE8192
+            };
+            const uint16_t *ffdhe_groups=default_ffdhe_groups;
+            size_t ffdhe_group_count=sizeof(default_ffdhe_groups)/sizeof(default_ffdhe_groups[0]);
+#if HTLS_ENABLE_INTERNAL_TEST_API
+            if(context->test_client_ffdhe_group_count>0)
+            {
+                ffdhe_groups=context->test_client_ffdhe_groups;
+                ffdhe_group_count=context->test_client_ffdhe_group_count;
+            }
+#endif
+            for(size_t i=0; (i<ffdhe_group_count)
+                    && (supported_group_count<(sizeof(supported_groups)/sizeof(supported_groups[0]))); i++)
+            {
+                supported_groups[supported_group_count++]=ffdhe_groups[i];
+            }
         }
         if(offer_tls13)
         {
@@ -6982,7 +7070,7 @@ static bool htls_parse_client_key_exchange(htls_context_t *context,const uint8_t
                 htls_set_error(context,HTLS_ERROR_DECRYPT);
                 return false;
             }
-            uint8_t shared[512];
+            uint8_t shared[1024];
             size_t shared_length=context->dh_state->secret_length;
             if(shared_length>sizeof(shared))
             {
