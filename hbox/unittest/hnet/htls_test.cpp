@@ -26717,7 +26717,7 @@ static bool htls_test_srp_vector(uint16_t bits,const char *verifier_hex,const ch
     {
         return false;
     }
-    htls_test_srp_material_t material;
+    htls_test_srp_material_t material= {};
     material.username="alice";
     {
         std::vector<uint8_t> salt;
