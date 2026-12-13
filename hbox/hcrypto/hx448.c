@@ -154,28 +154,28 @@ void hx448_scalarmult(uint8_t output[HX448_BYTES],const uint8_t scalar[HX448_BYT
     huint1024_div_with_stack(&t1,&quotient,&t0,&p);
     huint1024_store(&t1,output,HX448_BYTES);
 
-    memset(k,0,sizeof(k));
-    memset(u,0,sizeof(u));
-    memset(&p,0,sizeof(p));
-    memset(&x1,0,sizeof(x1));
-    memset(&x2,0,sizeof(x2));
-    memset(&z2,0,sizeof(z2));
-    memset(&x3,0,sizeof(x3));
-    memset(&z3,0,sizeof(z3));
-    memset(&a,0,sizeof(a));
-    memset(&aa,0,sizeof(aa));
-    memset(&b,0,sizeof(b));
-    memset(&bb,0,sizeof(bb));
-    memset(&e,0,sizeof(e));
-    memset(&c,0,sizeof(c));
-    memset(&d,0,sizeof(d));
-    memset(&da,0,sizeof(da));
-    memset(&cb,0,sizeof(cb));
-    memset(&t0,0,sizeof(t0));
-    memset(&t1,0,sizeof(t1));
-    memset(&a24,0,sizeof(a24));
-    memset(&inv,0,sizeof(inv));
-    memset(&exponent,0,sizeof(exponent));
+    hsecure_zero(k,sizeof(k));
+    hsecure_zero(u,sizeof(u));
+    hsecure_zero(&p,sizeof(p));
+    hsecure_zero(&x1,sizeof(x1));
+    hsecure_zero(&x2,sizeof(x2));
+    hsecure_zero(&z2,sizeof(z2));
+    hsecure_zero(&x3,sizeof(x3));
+    hsecure_zero(&z3,sizeof(z3));
+    hsecure_zero(&a,sizeof(a));
+    hsecure_zero(&aa,sizeof(aa));
+    hsecure_zero(&b,sizeof(b));
+    hsecure_zero(&bb,sizeof(bb));
+    hsecure_zero(&e,sizeof(e));
+    hsecure_zero(&c,sizeof(c));
+    hsecure_zero(&d,sizeof(d));
+    hsecure_zero(&da,sizeof(da));
+    hsecure_zero(&cb,sizeof(cb));
+    hsecure_zero(&t0,sizeof(t0));
+    hsecure_zero(&t1,sizeof(t1));
+    hsecure_zero(&a24,sizeof(a24));
+    hsecure_zero(&inv,sizeof(inv));
+    hsecure_zero(&exponent,sizeof(exponent));
 }
 
 bool hx448_keygen(uint8_t public_key[HX448_BYTES],uint8_t private_key[HX448_BYTES])

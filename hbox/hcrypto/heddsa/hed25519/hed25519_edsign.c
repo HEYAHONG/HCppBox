@@ -7,6 +7,7 @@
  * License:   MIT
  **************************************************************/
 #include "hed25519_edsign.h"
+#include "../../hsecurezero.h"
 
 #define HED25519_EXPANDED_SIZE      (64)
 
@@ -95,6 +96,7 @@ void hed25519_edsign_sec_to_pub(hed25519_sha512_config_t  *cfg,hed25519_edsign_p
 
     hed25519_expand_key(cfg,expanded, secret);
     hed25519_sm_pack(pub, expanded);
+    hsecure_zero(expanded,sizeof(expanded));
 }
 
 static void hed25519_save_hash(hed25519_sha512_config_t  *cfg,hed25519_sha512_context_t *s, uint8_t *out)
@@ -149,6 +151,12 @@ void hed25519_edsign_sign(hed25519_edsign_signature_t signature,hed25519_sha512_
     hed25519_fprime_mul(s, z, e, hed25519_ed25519_order);
     hed25519_fprime_add(s, k, hed25519_ed25519_order);
     memcpy(signature + 32, s, 32);
+
+    hsecure_zero(expanded,sizeof(expanded));
+    hsecure_zero(e,sizeof(e));
+    hsecure_zero(s,sizeof(s));
+    hsecure_zero(k,sizeof(k));
+    hsecure_zero(z,sizeof(z));
 }
 
 
@@ -245,6 +253,12 @@ void hed25519_edsign_sign2(hed25519_edsign_signature_t signature,hed25519_sha512
     hed25519_fprime_mul(s, z, e, hed25519_ed25519_order);
     hed25519_fprime_add(s, k, hed25519_ed25519_order);
     memcpy(signature + 32, s, 32);
+
+    hsecure_zero(expanded,sizeof(expanded));
+    hsecure_zero(e,sizeof(e));
+    hsecure_zero(s,sizeof(s));
+    hsecure_zero(k,sizeof(k));
+    hsecure_zero(z,sizeof(z));
 }
 
 void hed25519_edsign_verify_init(hed25519_edsign_verify_state_t *st,hed25519_sha512_config_t  *cfg,const hed25519_edsign_signature_t sig,const hed25519_edsign_public_key_t pub)

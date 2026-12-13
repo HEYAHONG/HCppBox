@@ -332,6 +332,7 @@ static void hed448_scalar_add(huint1024_t *r,const huint1024_t *a,const huint102
     huint1024_t t;
     huint1024_add(&t,a,b);
     hed448_scalar_mod(r,&t);
+    hsecure_zero(&t,sizeof(t));
 }
 
 static void hed448_scalar_mul(huint1024_t *r,const huint1024_t *a,const huint1024_t *b)
@@ -339,6 +340,7 @@ static void hed448_scalar_mul(huint1024_t *r,const huint1024_t *a,const huint102
     huint1024_t t;
     huint1024_mul_with_stack(&t,a,b);
     hed448_scalar_mod(r,&t);
+    hsecure_zero(&t,sizeof(t));
 }
 
 static void hed448_hash_to_scalar(huint1024_t *r,const uint8_t hash[114])
@@ -346,6 +348,7 @@ static void hed448_hash_to_scalar(huint1024_t *r,const uint8_t hash[114])
     huint1024_t t;
     huint1024_load(&t,hash,114);
     hed448_scalar_mod(r,&t);
+    hsecure_zero(&t,sizeof(t));
 }
 
 static void hed448_shake_init(hsha3_shake256_context_t *ctx,const uint8_t *context,size_t context_len)
@@ -417,6 +420,7 @@ void hed448_sec_to_pub(hed448_context_t *ctx,hed448_public_key_t pub,const hed44
     hed448_base_point(base);
     hed448_point_mul(point,base,s);
     hed448_point_encode(pub,point);
+    hsecure_zero(expanded,sizeof(expanded));
 }
 
 void hed448_sign_with_context(hed448_context_t *ctx,hed448_signature_t signature,const hed448_public_key_t pub,const hed448_secret_key_t secret,const void *message,size_t len,const uint8_t *context,size_t context_len)
@@ -472,6 +476,7 @@ void hed448_sign_with_context(hed448_context_t *ctx,hed448_signature_t signature
     hed448_scalar_mul(sum,k,s);
     hed448_scalar_add(sum,sum,r);
     huint1024_store(sum,&signature[HED448_PUBLIC_KEY_SIZE],57);
+    hsecure_zero(expanded,sizeof(expanded));
 }
 
 void hed448_sign(hed448_context_t *ctx,hed448_signature_t signature,const hed448_public_key_t pub,const hed448_secret_key_t secret,const void *message,size_t len)
