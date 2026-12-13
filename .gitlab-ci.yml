@@ -45,6 +45,7 @@ workflow:
 # ---------------------------------------------------------------------------
 cmake-native:
   stage: build
+  timeout: 3h
   before_script:
     - !reference [.base, before_script]
     - !reference [.libs, before_script]
@@ -68,6 +69,7 @@ cmake-native:
 # ---------------------------------------------------------------------------
 cmake-i686:
   stage: build
+  timeout: 3h
   variables:
     LDFLAGS: -static -static-libgcc -static-libstdc++
   before_script:
@@ -91,6 +93,7 @@ cmake-i686:
 # ---------------------------------------------------------------------------
 cmake-i686-mingw:
   stage: build
+  timeout: 3h
   variables:
     LDFLAGS: -static -static-libgcc -static-libstdc++
   before_script:
@@ -118,6 +121,7 @@ cmake-i686-mingw:
 # ---------------------------------------------------------------------------
 cmake-x86_64-mingw:
   stage: build
+  timeout: 3h
   variables:
     LDFLAGS: -static -static-libgcc -static-libstdc++
   before_script:
@@ -145,6 +149,7 @@ cmake-x86_64-mingw:
 # ---------------------------------------------------------------------------
 cmake-aarch64:
   stage: build
+  timeout: 3h
   variables:
     LDFLAGS: -static -static-libgcc -static-libstdc++
   before_script:
@@ -168,6 +173,7 @@ cmake-aarch64:
 # ---------------------------------------------------------------------------
 scons-native:
   stage: build
+  timeout: 3h
   before_script:
     - !reference [.base, before_script]
     - !reference [.libs, before_script]
@@ -181,7 +187,7 @@ scons-native:
 android-test:
   stage: build
   # The Android SDK/NDK download and the Gradle builds take a while.
-  timeout: 2h
+  timeout: 3h
   variables:
     ANDROID_COMPILE_SDK: "34"
     ANDROID_BUILD_TOOLS: "34.0.0"
@@ -204,7 +210,7 @@ android-test:
 # ---------------------------------------------------------------------------
 emscripten-test:
   stage: build
-  timeout: 1h
+  timeout: 3h
   before_script:
     - apt-get update
     - >-
@@ -528,6 +534,7 @@ windows-msvc:
 # ---------------------------------------------------------------------------
 .release:
   stage: release
+  timeout: 3h
   before_script:
     - !reference [.base, before_script]
   rules:
@@ -613,6 +620,7 @@ release-test-mingw-x86_64:
 # ---------------------------------------------------------------------------
 .release-artifacts:
   stage: release
+  timeout: 3h
   before_script:
     - !reference [.base, before_script]
   variables:
