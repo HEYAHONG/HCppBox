@@ -3174,6 +3174,8 @@ static const hruntime_symbol_t hruntime_hbox_symbol[]=
     {hdefaults_str(htls_tls_config_set_psk),(uintptr_t)&htls_tls_config_set_psk},
     {hdefaults_str(htls_tls_config_set_psk_entries),(uintptr_t)&htls_tls_config_set_psk_entries},
     {hdefaults_str(htls_tls_config_set_psk_key_exchange_modes),(uintptr_t)&htls_tls_config_set_psk_key_exchange_modes},
+    {hdefaults_str(htls_tls_config_set_hybrid_kem_group),(uintptr_t)&htls_tls_config_set_hybrid_kem_group},
+    {hdefaults_str(htls_tls_config_set_hybrid_kem_groups),(uintptr_t)&htls_tls_config_set_hybrid_kem_groups},
     {hdefaults_str(htls_tls_config_set_srp_client),(uintptr_t)&htls_tls_config_set_srp_client},
     {hdefaults_str(htls_tls_config_set_srp_server),(uintptr_t)&htls_tls_config_set_srp_server},
     {hdefaults_str(htls_tls_config_set_srp_group),(uintptr_t)&htls_tls_config_set_srp_group},
