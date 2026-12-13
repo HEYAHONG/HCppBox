@@ -531,6 +531,182 @@ int htls_internal_test_peer_spki_source(const htls_context_t *context)
 
 #endif // HTLS_ENABLE_INTERNAL_TEST_API
 
+typedef struct
+{
+    uint16_t group;
+    bool x25519_mlkem768;
+    hmlxkem_algorithm_t algorithm;
+    size_t client_share_bytes;
+    size_t server_share_bytes;
+    size_t shared_secret_bytes;
+    size_t secret_key_bytes;
+}   htls_tls13_hybrid_group_info_t;
+
+static const htls_tls13_hybrid_group_info_t htls_tls13_hybrid_group_table[]=
+{
+    {
+        HTLS_NAMED_CURVE_X25519MLKEM768,true,HMLXKEM_SECP256R1_MLKEM512,
+        HTLS_X25519MLKEM768_CLIENT_SHARE_BYTES,HTLS_X25519MLKEM768_SERVER_SHARE_BYTES,
+        HTLS_X25519MLKEM768_SHARED_SECRET_BYTES,HTLS_X25519MLKEM768_MLKEM_PRIVATE_BYTES
+    },
+    {
+        HTLS_NAMED_CURVE_SECP256R1MLKEM512,false,HMLXKEM_SECP256R1_MLKEM512,
+        HMLXKEM_SECP256R1_MLKEM512_PUBLIC_KEY_BYTES,HMLXKEM_SECP256R1_MLKEM512_CIPHERTEXT_BYTES,
+        HMLXKEM_SECP256R1_MLKEM512_SHARED_SECRET_BYTES,HMLXKEM_SECP256R1_MLKEM512_SECRET_KEY_BYTES
+    },
+    {
+        HTLS_NAMED_CURVE_SECP256R1MLKEM768,false,HMLXKEM_SECP256R1_MLKEM768,
+        HMLXKEM_SECP256R1_MLKEM768_PUBLIC_KEY_BYTES,HMLXKEM_SECP256R1_MLKEM768_CIPHERTEXT_BYTES,
+        HMLXKEM_SECP256R1_MLKEM768_SHARED_SECRET_BYTES,HMLXKEM_SECP256R1_MLKEM768_SECRET_KEY_BYTES
+    },
+    {
+        HTLS_NAMED_CURVE_SECP384R1MLKEM1024,false,HMLXKEM_SECP384R1_MLKEM1024,
+        HMLXKEM_SECP384R1_MLKEM1024_PUBLIC_KEY_BYTES,HMLXKEM_SECP384R1_MLKEM1024_CIPHERTEXT_BYTES,
+        HMLXKEM_SECP384R1_MLKEM1024_SHARED_SECRET_BYTES,HMLXKEM_SECP384R1_MLKEM1024_SECRET_KEY_BYTES
+    },
+    {
+        HTLS_NAMED_CURVE_CURVESM2MLKEM768,false,HMLXKEM_CURVESM2_MLKEM768,
+        HMLXKEM_CURVESM2_MLKEM768_PUBLIC_KEY_BYTES,HMLXKEM_CURVESM2_MLKEM768_CIPHERTEXT_BYTES,
+        HMLXKEM_CURVESM2_MLKEM768_SHARED_SECRET_BYTES,HMLXKEM_CURVESM2_MLKEM768_SECRET_KEY_BYTES
+    },
+    {
+        HTLS_NAMED_CURVE_MLKEM1024X448,false,HMLXKEM_X448_MLKEM1024,
+        HMLXKEM_X448_MLKEM1024_PUBLIC_KEY_BYTES,HMLXKEM_X448_MLKEM1024_CIPHERTEXT_BYTES,
+        HMLXKEM_X448_MLKEM1024_SHARED_SECRET_BYTES,HMLXKEM_X448_MLKEM1024_SECRET_KEY_BYTES
+    },
+};
+
+static const htls_tls13_hybrid_group_info_t *htls_tls13_hybrid_group_info(uint16_t group)
+{
+    for(size_t i=0; i<(sizeof(htls_tls13_hybrid_group_table)/sizeof(htls_tls13_hybrid_group_table[0])); i++)
+    {
+        if(htls_tls13_hybrid_group_table[i].group==group)
+        {
+            return &htls_tls13_hybrid_group_table[i];
+        }
+    }
+    return NULL;
+}
+
+static size_t htls_tls13_hybrid_config_groups(const htls_context_t *context,const uint16_t **groups)
+{
+    static const uint16_t default_group=HTLS_NAMED_CURVE_X25519MLKEM768;
+    if((context==NULL) || (groups==NULL))
+    {
+        return 0;
+    }
+    if(!context->htls_tls_config.flags.hybrid_kem)
+    {
+        *groups=NULL;
+        return 0;
+    }
+    if((context->htls_tls_config.hybrid_kem_group_count>0)
+            && (context->htls_tls_config.hybrid_kem_group_count<=HTLS_MAX_HYBRID_KEM_GROUPS))
+    {
+        *groups=context->htls_tls_config.hybrid_kem_groups;
+        return context->htls_tls_config.hybrid_kem_group_count;
+    }
+    *groups=&default_group;
+    return 1;
+}
+
+static size_t htls_tls13_hybrid_group_priority(const htls_context_t *context,uint16_t group)
+{
+    const uint16_t *groups=NULL;
+    size_t count=htls_tls13_hybrid_config_groups(context,&groups);
+    for(size_t i=0; i<count; i++)
+    {
+        if(groups[i]==group)
+        {
+            return i;
+        }
+    }
+    return (size_t)-1;
+}
+
+static bool htls_tls13_hybrid_group_enabled(const htls_context_t *context,uint16_t group)
+{
+    return (htls_tls13_hybrid_group_info(group)!=NULL)
+           && (htls_tls13_hybrid_group_priority(context,group)!=((size_t)-1));
+}
+
+static uint16_t htls_tls13_hybrid_client_group(const htls_context_t *context)
+{
+    const uint16_t *groups=NULL;
+    size_t count=htls_tls13_hybrid_config_groups(context,&groups);
+    if((count==0) || (groups==NULL))
+    {
+        return 0;
+    }
+    return groups[0];
+}
+
+static bool htls_tls13_client_supports_group(const htls_context_t *context,uint16_t group)
+{
+    if(context==NULL)
+    {
+        return false;
+    }
+    for(size_t i=0; i<context->tls13_supported_group_count; i++)
+    {
+        if(context->tls13_supported_groups[i]==group)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* 服务端配置优先级中，客户端supported_groups里出现的第一个混合组。 */
+static uint16_t htls_tls13_hybrid_server_preferred_group(const htls_context_t *context)
+{
+    const uint16_t *groups=NULL;
+    size_t count=htls_tls13_hybrid_config_groups(context,&groups);
+    for(size_t i=0; i<count; i++)
+    {
+        if(htls_tls13_client_supports_group(context,groups[i]))
+        {
+            return groups[i];
+        }
+    }
+    return 0;
+}
+
+/* HRR选择：优先服务端配置的混合组，其次客户端支持的可启用混合组，最后经典组。 */
+static uint16_t htls_tls13_choose_hrr_group(const htls_context_t *context)
+{
+    uint16_t hybrid_group=htls_tls13_hybrid_server_preferred_group(context);
+    if(hybrid_group!=0)
+    {
+        return hybrid_group;
+    }
+    if(context==NULL)
+    {
+        return 0;
+    }
+    for(size_t i=0; i<context->tls13_supported_group_count; i++)
+    {
+        uint16_t candidate=context->tls13_supported_groups[i];
+        if(HTLS_EC_GROUP_IS_HYBRID(candidate)
+                && htls_tls13_hybrid_group_enabled(context,candidate))
+        {
+            return candidate;
+        }
+    }
+    for(size_t i=0; i<context->tls13_supported_group_count; i++)
+    {
+        uint16_t candidate=context->tls13_supported_groups[i];
+        if((htls_ec_field_bytes(candidate)!=0)
+                && (candidate!=HTLS_NAMED_CURVE_BRAINPOOLP256R1)
+                && (candidate!=HTLS_NAMED_CURVE_BRAINPOOLP384R1)
+                && (candidate!=HTLS_NAMED_CURVE_BRAINPOOLP512R1))
+        {
+            return candidate;
+        }
+    }
+    return 0;
+}
+
 static htls_tls13_hybrid_state_t *htls_tls13_hybrid_alloc(htls_context_t *context)
 {
     if((context==NULL) || (context->tls13_state==NULL))
@@ -544,9 +720,10 @@ static htls_tls13_hybrid_state_t *htls_tls13_hybrid_alloc(htls_context_t *contex
     return context->tls13_state->hybrid_state;
 }
 
-static bool htls_tls13_hybrid_client_keygen(htls_context_t *context)
+static bool htls_tls13_hybrid_client_keygen(htls_context_t *context,uint16_t group)
 {
-    if(!context->htls_tls_config.flags.hybrid_kem)
+    const htls_tls13_hybrid_group_info_t *info=htls_tls13_hybrid_group_info(group);
+    if(info==NULL)
     {
         return false;
     }
@@ -555,18 +732,28 @@ static bool htls_tls13_hybrid_client_keygen(htls_context_t *context)
     {
         return false;
     }
-    if(!hmlkem768_keypair(state->client_public,state->mlkem_private))
+    state->group=group;
+    state->client_public_length=0;
+    if(info->x25519_mlkem768)
+    {
+        if(!hmlkem768_keypair(state->client_public,state->secret_key))
+        {
+            return false;
+        }
+        if(!hx25519_keygen(state->client_public+HTLS_X25519MLKEM768_MLKEM_PUBLIC_BYTES,state->x25519_private))
+        {
+            return false;
+        }
+    }
+    else if(!hmlxkem_keypair(info->algorithm,state->client_public,state->secret_key))
     {
         return false;
     }
-    if(!hx25519_keygen(state->client_public+HTLS_X25519MLKEM768_MLKEM_PUBLIC_BYTES,state->x25519_private))
-    {
-        return false;
-    }
+    state->client_public_length=info->client_share_bytes;
 #if HTLS_ENABLE_INTERNAL_TEST_API
     if(context->hybrid_test_mode==1)
     {
-        /* 使第一个12位系数>=q，触发服务端FIPS 203公钥模数检查。 */
+        /* 使客户端key_share失效：EC点或ML-KEM公钥模数检查失败。 */
         state->client_public[1]=0xFF;
     }
 #endif
@@ -581,32 +768,49 @@ static bool htls_tls13_hybrid_client_finish(htls_context_t *context)
         htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
         return false;
     }
-    uint8_t mlkem_secret[HMLKEM768_SHARED_SECRET_BYTES];
-    uint8_t x25519_secret[HTLS_X25519MLKEM768_X25519_BYTES];
-    if(!hmlkem768_decaps(mlkem_secret,state->server_share,state->mlkem_private))
+    const htls_tls13_hybrid_group_info_t *info=htls_tls13_hybrid_group_info(state->group);
+    if((info==NULL) || (state->server_share_length!=info->server_share_bytes))
     {
-        htls_secure_zero(mlkem_secret,sizeof(mlkem_secret));
-        htls_set_error(context,HTLS_ERROR_INTERNAL);
-        return false;
-    }
-    hx25519_scalarmult(x25519_secret,state->x25519_private,state->server_share+HTLS_X25519MLKEM768_MLKEM_CIPHERTEXT_BYTES);
-    uint8_t nonzero=0;
-    for(size_t i=0;i<sizeof(x25519_secret);i++)
-    {
-        nonzero|=x25519_secret[i];
-    }
-    if(nonzero==0)
-    {
-        htls_secure_zero(mlkem_secret,sizeof(mlkem_secret));
-        htls_secure_zero(x25519_secret,sizeof(x25519_secret));
         htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
         return false;
     }
-    memcpy(context->tls13_shared_secret,mlkem_secret,sizeof(mlkem_secret));
-    memcpy(context->tls13_shared_secret+sizeof(mlkem_secret),x25519_secret,sizeof(x25519_secret));
-    context->tls13_shared_secret_length=sizeof(mlkem_secret)+sizeof(x25519_secret);
-    htls_secure_zero(mlkem_secret,sizeof(mlkem_secret));
-    htls_secure_zero(x25519_secret,sizeof(x25519_secret));
+    if(state->group==HTLS_NAMED_CURVE_X25519MLKEM768)
+    {
+        uint8_t mlkem_secret[HMLKEM768_SHARED_SECRET_BYTES];
+        uint8_t x25519_secret[HTLS_X25519MLKEM768_X25519_BYTES];
+        if(!hmlkem768_decaps(mlkem_secret,state->server_share,state->secret_key))
+        {
+            htls_secure_zero(mlkem_secret,sizeof(mlkem_secret));
+            htls_set_error(context,HTLS_ERROR_INTERNAL);
+            return false;
+        }
+        hx25519_scalarmult(x25519_secret,state->x25519_private,state->server_share+HTLS_X25519MLKEM768_MLKEM_CIPHERTEXT_BYTES);
+        uint8_t nonzero=0;
+        for(size_t i=0;i<sizeof(x25519_secret);i++)
+        {
+            nonzero|=x25519_secret[i];
+        }
+        if(nonzero==0)
+        {
+            htls_secure_zero(mlkem_secret,sizeof(mlkem_secret));
+            htls_secure_zero(x25519_secret,sizeof(x25519_secret));
+            htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+            return false;
+        }
+        memcpy(context->tls13_shared_secret,mlkem_secret,sizeof(mlkem_secret));
+        memcpy(context->tls13_shared_secret+sizeof(mlkem_secret),x25519_secret,sizeof(x25519_secret));
+        context->tls13_shared_secret_length=info->shared_secret_bytes;
+        htls_secure_zero(mlkem_secret,sizeof(mlkem_secret));
+        htls_secure_zero(x25519_secret,sizeof(x25519_secret));
+        return true;
+    }
+    if(!hmlxkem_decaps(info->algorithm,context->tls13_shared_secret,state->server_share,state->secret_key))
+    {
+        context->tls13_shared_secret_length=0;
+        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+        return false;
+    }
+    context->tls13_shared_secret_length=info->shared_secret_bytes;
     return true;
 }
 
@@ -618,49 +822,75 @@ static bool htls_tls13_hybrid_server_respond(htls_context_t *context)
         htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
         return false;
     }
-    /* FIPS 203 7.2：封装前必须执行公钥模数检查。 */
-    if(!hmlkem768_check_encapsulation_key(state->peer_mlkem_public))
+    const htls_tls13_hybrid_group_info_t *info=htls_tls13_hybrid_group_info(state->group);
+    if((info==NULL) || (state->peer_public_length!=info->client_share_bytes))
     {
         htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
         return false;
     }
-    uint8_t mlkem_secret[HMLKEM768_SHARED_SECRET_BYTES];
-    uint8_t x25519_secret[HTLS_X25519MLKEM768_X25519_BYTES];
-    if(!hmlkem768_encaps(state->server_share,mlkem_secret,state->peer_mlkem_public))
+    state->server_share_length=0;
+    if(state->group==HTLS_NAMED_CURVE_X25519MLKEM768)
     {
-        htls_set_error(context,HTLS_ERROR_INTERNAL);
+        /* FIPS 203 7.2：封装前必须执行公钥模数检查。 */
+        if(!hmlkem768_check_encapsulation_key(state->peer_public))
+        {
+            htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+            return false;
+        }
+        uint8_t mlkem_secret[HMLKEM768_SHARED_SECRET_BYTES];
+        uint8_t x25519_secret[HTLS_X25519MLKEM768_X25519_BYTES];
+        if(!hmlkem768_encaps(state->server_share,mlkem_secret,state->peer_public))
+        {
+            htls_set_error(context,HTLS_ERROR_INTERNAL);
+            return false;
+        }
+#if HTLS_ENABLE_INTERNAL_TEST_API
+        if(context->hybrid_test_mode==2)
+        {
+            state->server_share[0]^=0x01;
+        }
+#endif
+        if(!hx25519_keygen(state->server_share+HTLS_X25519MLKEM768_MLKEM_CIPHERTEXT_BYTES,state->x25519_private))
+        {
+            htls_secure_zero(mlkem_secret,sizeof(mlkem_secret));
+            htls_set_error(context,HTLS_ERROR_INTERNAL);
+            return false;
+        }
+        hx25519_scalarmult(x25519_secret,state->x25519_private,state->peer_public+HTLS_X25519MLKEM768_MLKEM_PUBLIC_BYTES);
+        uint8_t nonzero=0;
+        for(size_t i=0;i<sizeof(x25519_secret);i++)
+        {
+            nonzero|=x25519_secret[i];
+        }
+        if(nonzero==0)
+        {
+            htls_secure_zero(mlkem_secret,sizeof(mlkem_secret));
+            htls_secure_zero(x25519_secret,sizeof(x25519_secret));
+            htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+            return false;
+        }
+        memcpy(context->tls13_shared_secret,mlkem_secret,sizeof(mlkem_secret));
+        memcpy(context->tls13_shared_secret+sizeof(mlkem_secret),x25519_secret,sizeof(x25519_secret));
+        context->tls13_shared_secret_length=info->shared_secret_bytes;
+        state->server_share_length=info->server_share_bytes;
+        htls_secure_zero(mlkem_secret,sizeof(mlkem_secret));
+        htls_secure_zero(x25519_secret,sizeof(x25519_secret));
+        return true;
+    }
+    if(!hmlxkem_encaps(info->algorithm,state->server_share,context->tls13_shared_secret,state->peer_public))
+    {
+        context->tls13_shared_secret_length=0;
+        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
         return false;
     }
+    context->tls13_shared_secret_length=info->shared_secret_bytes;
+    state->server_share_length=info->server_share_bytes;
 #if HTLS_ENABLE_INTERNAL_TEST_API
     if(context->hybrid_test_mode==2)
     {
         state->server_share[0]^=0x01;
     }
 #endif
-    if(!hx25519_keygen(state->server_share+HTLS_X25519MLKEM768_MLKEM_CIPHERTEXT_BYTES,state->x25519_private))
-    {
-        htls_secure_zero(mlkem_secret,sizeof(mlkem_secret));
-        htls_set_error(context,HTLS_ERROR_INTERNAL);
-        return false;
-    }
-    hx25519_scalarmult(x25519_secret,state->x25519_private,state->peer_x25519_public);
-    uint8_t nonzero=0;
-    for(size_t i=0;i<sizeof(x25519_secret);i++)
-    {
-        nonzero|=x25519_secret[i];
-    }
-    if(nonzero==0)
-    {
-        htls_secure_zero(mlkem_secret,sizeof(mlkem_secret));
-        htls_secure_zero(x25519_secret,sizeof(x25519_secret));
-        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
-        return false;
-    }
-    memcpy(context->tls13_shared_secret,mlkem_secret,sizeof(mlkem_secret));
-    memcpy(context->tls13_shared_secret+sizeof(mlkem_secret),x25519_secret,sizeof(x25519_secret));
-    context->tls13_shared_secret_length=sizeof(mlkem_secret)+sizeof(x25519_secret);
-    htls_secure_zero(mlkem_secret,sizeof(mlkem_secret));
-    htls_secure_zero(x25519_secret,sizeof(x25519_secret));
     return true;
 }
 
@@ -5941,9 +6171,10 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
 
         uint16_t default_key_share_groups[3];
         size_t default_key_share_group_count=0;
-        if(context->htls_tls_config.flags.hybrid_kem)
+        uint16_t hybrid_key_share_group=htls_tls13_hybrid_client_group(context);
+        if(hybrid_key_share_group!=0)
         {
-            default_key_share_groups[default_key_share_group_count++]=HTLS_NAMED_CURVE_X25519MLKEM768;
+            default_key_share_groups[default_key_share_group_count++]=hybrid_key_share_group;
         }
         default_key_share_groups[default_key_share_group_count++]=HTLS_NAMED_CURVE_X25519;
         default_key_share_groups[default_key_share_group_count++]=HTLS_NAMED_CURVE_SECP256R1;
@@ -5963,11 +6194,16 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
             uint16_t key_share_group=key_share_groups[i];
             if(HTLS_EC_GROUP_IS_HYBRID(key_share_group))
             {
-                if(!htls_tls13_hybrid_client_keygen(context))
+                if(!htls_tls13_hybrid_client_keygen(context,key_share_group))
                 {
                     return false;
                 }
-                size_t hybrid_share_length=HTLS_X25519MLKEM768_CLIENT_SHARE_BYTES;
+                const htls_tls13_hybrid_group_info_t *group_info=htls_tls13_hybrid_group_info(key_share_group);
+                if(group_info==NULL)
+                {
+                    return false;
+                }
+                size_t hybrid_share_length=group_info->client_share_bytes;
 #if HTLS_ENABLE_INTERNAL_TEST_API
                 if(context->hybrid_test_mode==4)
                 {
@@ -6003,7 +6239,7 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
             context->tls13_key_share_public_lengths[i]=actual_public_length;
             context->tls13_key_share_count++;
             key_share_list_length+=4+actual_public_length;
-            if((context->ec_named_curve==0) || (context->ec_named_curve==HTLS_NAMED_CURVE_X25519MLKEM768))
+            if((context->ec_named_curve==0) || HTLS_EC_GROUP_IS_HYBRID(context->ec_named_curve))
             {
                 context->ec_named_curve=key_share_group;
             }
@@ -6012,7 +6248,7 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
         {
             return false;
         }
-        if(context->ec_named_curve==HTLS_NAMED_CURVE_X25519MLKEM768)
+        if(HTLS_EC_GROUP_IS_HYBRID(context->ec_named_curve))
         {
             context->ec_named_curve=0;
         }
@@ -6094,11 +6330,16 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
     htls_writer_u8(&ext_writer,2);
     htls_writer_u16(&ext_writer,1);
     {
-        uint16_t supported_groups[24];
+        uint16_t supported_groups[32];
         size_t supported_group_count=0;
-        if(context->htls_tls_config.flags.hybrid_kem)
         {
-            supported_groups[supported_group_count++]=HTLS_NAMED_CURVE_X25519MLKEM768;
+            const uint16_t *hybrid_groups=NULL;
+            size_t hybrid_group_count=htls_tls13_hybrid_config_groups(context,&hybrid_groups);
+            for(size_t i=0; (i<hybrid_group_count)
+                    && (supported_group_count<(sizeof(supported_groups)/sizeof(supported_groups[0]))); i++)
+            {
+                supported_groups[supported_group_count++]=hybrid_groups[i];
+            }
         }
         supported_groups[supported_group_count++]=HTLS_NAMED_CURVE_X25519;
         supported_groups[supported_group_count++]=HTLS_NAMED_CURVE_SECP256R1;
@@ -7477,8 +7718,9 @@ static void htls_ech_transcript_restore(htls_context_t *context,const htls_ech_t
 
 typedef struct
 {
-    uint8_t client_public[HTLS_X25519MLKEM768_CLIENT_SHARE_BYTES];
-    uint8_t mlkem_private[HTLS_X25519MLKEM768_MLKEM_PRIVATE_BYTES];
+    uint16_t group;
+    uint8_t client_public[HTLS_HYBRID_MAX_CLIENT_SHARE_BYTES];
+    uint8_t secret_key[HTLS_HYBRID_MAX_SECRET_KEY_BYTES];
     uint8_t x25519_private[HTLS_X25519MLKEM768_X25519_BYTES];
 }   htls_ech_hybrid_keys_t;
 
@@ -7498,8 +7740,9 @@ static bool htls_ech_hybrid_keys_save(htls_context_t *context,htls_ech_hybrid_ke
     {
         return false;
     }
+    keys->group=state->group;
     memcpy(keys->client_public,state->client_public,sizeof(keys->client_public));
-    memcpy(keys->mlkem_private,state->mlkem_private,sizeof(keys->mlkem_private));
+    memcpy(keys->secret_key,state->secret_key,sizeof(keys->secret_key));
     memcpy(keys->x25519_private,state->x25519_private,sizeof(keys->x25519_private));
     return true;
 }
@@ -7511,8 +7754,9 @@ static bool htls_ech_hybrid_keys_restore(htls_context_t *context,const htls_ech_
     {
         return false;
     }
+    state->group=keys->group;
     memcpy(state->client_public,keys->client_public,sizeof(state->client_public));
-    memcpy(state->mlkem_private,keys->mlkem_private,sizeof(state->mlkem_private));
+    memcpy(state->secret_key,keys->secret_key,sizeof(state->secret_key));
     memcpy(state->x25519_private,keys->x25519_private,sizeof(state->x25519_private));
     return true;
 }
@@ -7534,13 +7778,20 @@ static bool htls_ech_hybrid_fallback(htls_context_t *context,htls_ech_hybrid_key
         return false;
     }
     /* ServerHello已按inner解析，保留server_share，仅恢复outer客户端密钥。 */
-    uint8_t server_share[HTLS_X25519MLKEM768_SERVER_SHARE_BYTES];
-    memcpy(server_share,state->server_share,sizeof(server_share));
+    uint8_t server_share[HTLS_HYBRID_MAX_SERVER_SHARE_BYTES];
+    size_t server_share_length=state->server_share_length;
+    if(server_share_length>sizeof(server_share))
+    {
+        htls_set_error(context,HTLS_ERROR_PROTOCOL);
+        return false;
+    }
+    memcpy(server_share,state->server_share,server_share_length);
     if(!htls_ech_hybrid_keys_restore(context,keys))
     {
         return false;
     }
-    memcpy(state->server_share,server_share,sizeof(server_share));
+    memcpy(state->server_share,server_share,server_share_length);
+    state->server_share_length=server_share_length;
     htls_secure_zero(server_share,sizeof(server_share));
     htls_ech_hybrid_keys_clear(keys);
     return true;
@@ -10657,6 +10908,7 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
                     return false;
                 }
                 has_key_share_extension=true;
+                size_t hybrid_priority=(size_t)-1;
                 while(share_reader.htls_tls_offset+4<=share_reader.htls_tls_length)
                 {
                     uint16_t group=htls_reader_u16(&share_reader);
@@ -10674,21 +10926,33 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
                     }
                     if(HTLS_EC_GROUP_IS_HYBRID(group))
                     {
-                        if(context->htls_tls_config.flags.hybrid_kem)
+                        const htls_tls13_hybrid_group_info_t *group_info=htls_tls13_hybrid_group_info(group);
+                        if((group_info==NULL) || !htls_tls13_hybrid_group_enabled(context,group))
                         {
-                            if(key_length!=HTLS_X25519MLKEM768_CLIENT_SHARE_BYTES)
-                            {
-                                htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
-                                return false;
-                            }
+                            /* 未配置/不支持的混合组：忽略该key_share。 */
+                            continue;
+                        }
+                        if(key_length!=group_info->client_share_bytes)
+                        {
+                            htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                            return false;
+                        }
+                        size_t priority=htls_tls13_hybrid_group_priority(context,group);
+                        if((priority<hybrid_priority)
+                                || context->flags.tls13_hrr_sent
+                                || ((context->tls13_state->hybrid_state==NULL)
+                                    || (context->tls13_state->hybrid_state->peer_public_length==0)))
+                        {
                             htls_tls13_hybrid_state_t *state=htls_tls13_hybrid_alloc(context);
                             if(state==NULL)
                             {
                                 htls_set_error(context,HTLS_ERROR_INTERNAL);
                                 return false;
                             }
-                            memcpy(state->peer_mlkem_public,key,HTLS_X25519MLKEM768_MLKEM_PUBLIC_BYTES);
-                            memcpy(state->peer_x25519_public,key+HTLS_X25519MLKEM768_MLKEM_PUBLIC_BYTES,HTLS_X25519MLKEM768_X25519_BYTES);
+                            memcpy(state->peer_public,key,key_length);
+                            state->peer_public_length=key_length;
+                            state->group=group;
+                            hybrid_priority=priority;
                             context->tls13_peer_public_key_length=0;
                             context->tls13_peer_group=group;
                             has_key_share=true;
@@ -11373,6 +11637,26 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
         context->negotiated_version=HTLS_VERSION_TLS13;
         return true;
     }
+    if(!context->flags.tls13_psk_ke)
+    {
+        uint16_t preferred_hybrid_group=htls_tls13_hybrid_server_preferred_group(context);
+        if((preferred_hybrid_group!=0)
+                && (!has_key_share || (context->tls13_peer_group!=preferred_hybrid_group)))
+        {
+            /* 客户端支持配置的混合组但未提供对应key_share：发送HRR索取。 */
+            if(context->flags.tls13_hrr_sent)
+            {
+                htls_set_error(context,HTLS_ERROR_PROTOCOL);
+                return false;
+            }
+            context->tls13_hrr_group=preferred_hybrid_group;
+            context->flags.tls13_hrr_needed=true;
+            context->flags.tls13_early_data_accepted=false;
+            context->flags.tls13=true;
+            context->negotiated_version=HTLS_VERSION_TLS13;
+            return true;
+        }
+    }
     if(!has_key_share && !context->flags.tls13_psk_ke)
     {
         if(context->flags.tls13_hrr_sent)
@@ -11380,19 +11664,7 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
             htls_set_error(context,HTLS_ERROR_PROTOCOL);
             return false;
         }
-        uint16_t retry_group=0;
-        for(size_t i=0; i<context->tls13_supported_group_count; i++)
-        {
-            uint16_t candidate=context->tls13_supported_groups[i];
-            if((htls_ec_field_bytes(candidate)!=0)
-                    && (candidate!=HTLS_NAMED_CURVE_BRAINPOOLP256R1)
-                    && (candidate!=HTLS_NAMED_CURVE_BRAINPOOLP384R1)
-                    && (candidate!=HTLS_NAMED_CURVE_BRAINPOOLP512R1))
-            {
-                retry_group=candidate;
-                break;
-            }
-        }
+        uint16_t retry_group=htls_tls13_choose_hrr_group(context);
         if(retry_group==0)
         {
             htls_set_error(context,HTLS_ERROR_PROTOCOL);
@@ -11656,8 +11928,10 @@ static bool htls_tls13_parse_server_hello(htls_context_t *context,const uint8_t 
                 uint16_t key_length=(uint16_t)(((uint16_t)ext_data[2]<<8)|ext_data[3]);
                 if(HTLS_EC_GROUP_IS_HYBRID(group))
                 {
-                    if(!context->htls_tls_config.flags.hybrid_kem
-                            || (key_length!=HTLS_X25519MLKEM768_SERVER_SHARE_BYTES)
+                    const htls_tls13_hybrid_group_info_t *group_info=htls_tls13_hybrid_group_info(group);
+                    if((group_info==NULL)
+                            || !htls_tls13_hybrid_group_enabled(context,group)
+                            || (key_length!=group_info->server_share_bytes)
                             || ((4+key_length)!=ext_length))
                     {
                         htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
@@ -11669,7 +11943,14 @@ static bool htls_tls13_parse_server_hello(htls_context_t *context,const uint8_t 
                         htls_set_error(context,HTLS_ERROR_INTERNAL);
                         return false;
                     }
-                    memcpy(state->server_share,ext_data+4,HTLS_X25519MLKEM768_SERVER_SHARE_BYTES);
+                    if(state->group!=group)
+                    {
+                        /* 服务端选择了客户端未生成key_share的混合组。 */
+                        htls_set_error(context,HTLS_ERROR_PROTOCOL);
+                        return false;
+                    }
+                    memcpy(state->server_share,ext_data+4,key_length);
+                    state->server_share_length=key_length;
                     context->tls13_peer_public_key_length=0;
                     context->tls13_peer_group=group;
                     has_key_share=true;
@@ -11847,7 +12128,7 @@ static bool htls_tls13_build_server_hello(htls_context_t *context,uint8_t *body,
     htls_writer_bytes(&writer,context->session_id,context->session_id_length);
     htls_writer_u16(&writer,context->cipher_suite);
     htls_writer_u8(&writer,0);
-    uint8_t extensions[1536];
+    uint8_t extensions[4096];
     htls_writer_t ext_writer;
     htls_writer_init(&ext_writer,extensions,sizeof(extensions));
     htls_writer_u16(&ext_writer,HTLS_EXTENSION_SUPPORTED_VERSIONS);
@@ -11875,7 +12156,7 @@ static bool htls_tls13_build_server_hello(htls_context_t *context,uint8_t *body,
                 return false;
             }
             key_share_data=state->server_share;
-            key_share_length=HTLS_X25519MLKEM768_SERVER_SHARE_BYTES;
+            key_share_length=state->server_share_length;
 #if HTLS_ENABLE_INTERNAL_TEST_API
             if(context->hybrid_test_mode==3)
             {

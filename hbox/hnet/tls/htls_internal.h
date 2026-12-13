@@ -312,14 +312,24 @@ htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 #define HTLS_NAMED_CURVE_BRAINPOOLP512R1    28
 #define HTLS_NAMED_CURVE_X25519             29
 #define HTLS_NAMED_CURVE_X448               30
+#define HTLS_NAMED_CURVE_SECP256R1MLKEM512  0x11E9
+#define HTLS_NAMED_CURVE_SECP256R1MLKEM768  0x11EB
 #define HTLS_NAMED_CURVE_X25519MLKEM768     0x11EC
+#define HTLS_NAMED_CURVE_SECP384R1MLKEM1024 0x11ED
+#define HTLS_NAMED_CURVE_CURVESM2MLKEM768   0x11EE
+#define HTLS_NAMED_CURVE_MLKEM1024X448      0x11EF
 #define HTLS_NAMED_CURVE_BRAINPOOLP256R1_TLS13 31
 #define HTLS_NAMED_CURVE_BRAINPOOLP384R1_TLS13 32
 #define HTLS_NAMED_CURVE_BRAINPOOLP512R1_TLS13 33
 
 #define HTLS_TLS13_HRR_RANDOM {0xCF,0x21,0xAD,0x74,0xE5,0x9A,0x61,0x11,0xBE,0x1D,0x8C,0x02,0x1E,0x65,0xB8,0x91,0xC2,0xA2,0x11,0x16,0x7A,0xBB,0x8C,0x5E,0x07,0x9E,0x09,0xE2,0xC8,0xA8,0x33,0x9C}
 #define HTLS_EC_GROUP_IS_RAW(g) (((g)==HTLS_NAMED_CURVE_X25519)||((g)==HTLS_NAMED_CURVE_X448))
-#define HTLS_EC_GROUP_IS_HYBRID(g) ((g)==HTLS_NAMED_CURVE_X25519MLKEM768)
+#define HTLS_EC_GROUP_IS_HYBRID(g) (((g)==HTLS_NAMED_CURVE_SECP256R1MLKEM512) \
+                                    ||((g)==HTLS_NAMED_CURVE_SECP256R1MLKEM768) \
+                                    ||((g)==HTLS_NAMED_CURVE_X25519MLKEM768) \
+                                    ||((g)==HTLS_NAMED_CURVE_SECP384R1MLKEM1024) \
+                                    ||((g)==HTLS_NAMED_CURVE_CURVESM2MLKEM768) \
+                                    ||((g)==HTLS_NAMED_CURVE_MLKEM1024X448))
 #define HTLS_X25519MLKEM768_MLKEM_PUBLIC_BYTES   1184
 #define HTLS_X25519MLKEM768_MLKEM_PRIVATE_BYTES  2400
 #define HTLS_X25519MLKEM768_MLKEM_CIPHERTEXT_BYTES 1088
@@ -327,6 +337,11 @@ htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 #define HTLS_X25519MLKEM768_CLIENT_SHARE_BYTES   (HTLS_X25519MLKEM768_MLKEM_PUBLIC_BYTES+HTLS_X25519MLKEM768_X25519_BYTES)
 #define HTLS_X25519MLKEM768_SERVER_SHARE_BYTES   (HTLS_X25519MLKEM768_MLKEM_CIPHERTEXT_BYTES+HTLS_X25519MLKEM768_X25519_BYTES)
 #define HTLS_X25519MLKEM768_SHARED_SECRET_BYTES  (2*32)
+/* 混合组状态的最大长度：SecP384r1MLKEM1024（公钥/密文1665、共享80、私钥3216），X448MLKEM1024共享88/私钥3224。 */
+#define HTLS_HYBRID_MAX_CLIENT_SHARE_BYTES      1665
+#define HTLS_HYBRID_MAX_SERVER_SHARE_BYTES      1665
+#define HTLS_HYBRID_MAX_SHARED_SECRET_BYTES     88
+#define HTLS_HYBRID_MAX_SECRET_KEY_BYTES        3224
 #define HTLS_SIGNATURE_ALGORITHM_RSA_SHA1 0x0201
 #define HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA1 0x0203
 #define HTLS_SIGNATURE_ALGORITHM_RSA_SHA256 0x0401
@@ -1127,16 +1142,21 @@ typedef struct
 }   htls_custom_extension_state_t;
 
 /*
- * X25519MLKEM768混合密钥交换状态。仅在显式启用 hybrid_kem 时从连接堆按需分配。
+ * TLS1.3混合密钥交换状态。仅在启用混合组时从连接堆按需分配。
+ * X25519MLKEM768沿用ML-KEM/X25519分量拼接；其余组合由hmlxkem按
+ * OpenSSL mlx_kem.c的分量顺序处理（EC在前，X448组合ML-KEM在前）。
  */
 typedef struct
 {
-    uint8_t client_public[HTLS_X25519MLKEM768_CLIENT_SHARE_BYTES];   /**< ML-KEM ek || X25519 pk */
-    uint8_t mlkem_private[HTLS_X25519MLKEM768_MLKEM_PRIVATE_BYTES];  /**< 客户端ML-KEM私钥 */
-    uint8_t x25519_private[HTLS_X25519MLKEM768_X25519_BYTES];        /**< 客户端X25519私钥 */
-    uint8_t server_share[HTLS_X25519MLKEM768_SERVER_SHARE_BYTES];    /**< ML-KEM ct || X25519 pk */
-    uint8_t peer_mlkem_public[HTLS_X25519MLKEM768_MLKEM_PUBLIC_BYTES]; /**< 服务端收到的客户端ML-KEM公钥 */
-    uint8_t peer_x25519_public[HTLS_X25519MLKEM768_X25519_BYTES];    /**< 服务端收到的客户端X25519公钥 */
+    uint16_t group;                                                 /**< 当前混合组 */
+    uint8_t client_public[HTLS_HYBRID_MAX_CLIENT_SHARE_BYTES];      /**< 客户端key_share */
+    size_t client_public_length;
+    uint8_t secret_key[HTLS_HYBRID_MAX_SECRET_KEY_BYTES];           /**< 私钥（hmlxkem或ML-KEM） */
+    uint8_t x25519_private[HTLS_X25519MLKEM768_X25519_BYTES];       /**< X25519MLKEM768专用 */
+    uint8_t server_share[HTLS_HYBRID_MAX_SERVER_SHARE_BYTES];       /**< 服务端key_share */
+    size_t server_share_length;
+    uint8_t peer_public[HTLS_HYBRID_MAX_CLIENT_SHARE_BYTES];        /**< 服务端收到的客户端key_share */
+    size_t peer_public_length;
 }   htls_tls13_hybrid_state_t;
 
 typedef struct
@@ -1161,7 +1181,7 @@ typedef struct
     uint8_t peer_public_key[133];
     size_t peer_public_key_length;
     uint16_t peer_group;
-    uint8_t shared_secret[66];
+    uint8_t shared_secret[HTLS_HYBRID_MAX_SHARED_SECRET_BYTES];
     size_t shared_secret_length;
     uint8_t private_key[66];
     size_t private_key_length;
