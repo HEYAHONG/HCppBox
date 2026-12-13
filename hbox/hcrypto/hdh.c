@@ -285,7 +285,11 @@ size_t hdh_params_bits(const hdh_params_t *params)
     return bits;
 }
 
-bool hdh_params_is_ok(const hdh_params_t *params)
+/*
+ * 参数的轻量结构检查,用于密钥生成与交换等内部快速路径。
+ * 素数性等完整校验由hdh_params_is_ok完成。
+ */
+static bool hdh_params_usable(const hdh_params_t *params)
 {
     if(params==NULL)
     {
@@ -475,7 +479,7 @@ bool hdh_compute_public_key(const hdh_params_t *params,const uint8_t *private_ke
 {
     if((public_key==NULL) || (public_key_length==NULL) || (private_key==NULL)
             || (private_key_length==0) || (private_key_length>HDH_MAX_KEY_BYTES)
-            || !hdh_params_is_ok(params))
+            || !hdh_params_usable(params))
     {
         return false;
     }
@@ -493,7 +497,7 @@ bool hdh_compute_public_key(const hdh_params_t *params,const uint8_t *private_ke
 
 bool hdh_keygen(const hdh_params_t *params,hdh_key_t *key)
 {
-    if((key==NULL) || !hdh_params_is_ok(params))
+    if((key==NULL) || !hdh_params_usable(params))
     {
         return false;
     }
@@ -560,7 +564,7 @@ bool hdh_shared_secret_ex(const hdh_params_t *params,const hdh_key_t *key,const 
             || (peer_public_key_length>HDH_MAX_KEY_BYTES)
             || (secret==NULL) || (secret_length==NULL) || (key->x_length==0)
             || (key->x_length>HDH_MAX_KEY_BYTES)
-            || !hdh_params_is_ok(params))
+            || !hdh_params_usable(params))
     {
         return false;
     }
