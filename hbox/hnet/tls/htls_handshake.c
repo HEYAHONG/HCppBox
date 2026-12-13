@@ -906,7 +906,8 @@ static bool htls_tls12_signature_scheme_offered(const htls_context_t *context,ui
     if(context->htls_tls_config.flags.omit_signature_algorithms)
     {
         return (scheme==HTLS_SIGNATURE_ALGORITHM_RSA_SHA1)
-               || (scheme==HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA1);
+               || (scheme==HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA1)
+               || (scheme==HTLS_SIGNATURE_ALGORITHM_DSA_SHA1);
     }
     const uint16_t *algorithms=htls_tls12_default_signature_algorithms;
     size_t count=sizeof(htls_tls12_default_signature_algorithms)/sizeof(htls_tls12_default_signature_algorithms[0]);
@@ -1280,6 +1281,8 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
     bool reneg_ext_seen=false;
     bool has_srp_username=false;
     bool supports_dsa=false;
+    bool supports_dsa_sha1=false;
+    bool supports_dsa_sha256=false;
     bool reneg_previous_ems=context->flags.renegotiating && context->flags.use_extended_master_secret;
     context->flags.use_extended_master_secret=false;
     context->flags.peer_encrypt_then_mac=false;
@@ -1508,6 +1511,8 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
                                 || (algorithm==HTLS_SIGNATURE_ALGORITHM_DSA_SHA512))
                         {
                             supports_dsa=true;
+                            supports_dsa_sha1=supports_dsa_sha1 || (algorithm==HTLS_SIGNATURE_ALGORITHM_DSA_SHA1);
+                            supports_dsa_sha256=supports_dsa_sha256 || (algorithm==HTLS_SIGNATURE_ALGORITHM_DSA_SHA256);
                         }
                         if(algorithm==HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA256)
                         {
@@ -1886,6 +1891,8 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
         /* RFC5246：未发送signature_algorithms时按SHA1处理。 */
         supports_rsa_sha1=true;
         supports_ecdsa_sha1=true;
+        supports_dsa=true;
+        supports_dsa_sha1=true;
     }
     if(context->negotiated_version<=HTLS_VERSION_TLS11)
     {
@@ -1904,6 +1911,8 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
         supports_rsa_pss_pss_sha512=true;
         supports_ed25519=true;
         supports_ed448=true;
+        supports_dsa=true;
+        supports_dsa_sha1=true;
         has_ec_point_formats=false;
         if(offered_curve_count==0)
         {
@@ -1926,7 +1935,7 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
         {
             continue;
         }
-        if(((info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA) || (info->key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK))
+        if(((info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA) || (info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS) || (info->key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK))
                 && (context->negotiated_version>=HTLS_VERSION_TLS12)
                 && has_supported_groups
                 && !offered_ffdhe2048 && !offered_ffdhe3072 && !offered_ffdhe4096)
@@ -2045,6 +2054,31 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
                     continue;
                 }
                 context->selected_signature_algorithm=HTLS_SIGNATURE_ALGORITHM_DSA_SHA256;
+            }
+            selected=suite;
+            break;
+        }
+        if(info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS)
+        {
+            if((context->certificate_key_type!=HTLS_CERTIFICATE_KEY_DSA) || !supports_dsa)
+            {
+                continue;
+            }
+            if(context->negotiated_version<=HTLS_VERSION_TLS11)
+            {
+                context->selected_signature_algorithm=HTLS_SIGNATURE_ALGORITHM_DSA_SHA1;
+            }
+            else if(supports_dsa_sha256)
+            {
+                context->selected_signature_algorithm=HTLS_SIGNATURE_ALGORITHM_DSA_SHA256;
+            }
+            else if(supports_dsa_sha1)
+            {
+                context->selected_signature_algorithm=HTLS_SIGNATURE_ALGORITHM_DSA_SHA1;
+            }
+            else
+            {
+                continue;
             }
             selected=suite;
             break;
@@ -2529,6 +2563,39 @@ static bool htls_parse_server_hello(htls_context_t *context,const uint8_t *body,
     return true;
 }
 
+static bool htls_dsa_sign_config(htls_context_t *context,const uint8_t *input,size_t input_length,
+                                 hx509_signature_algorithm_t algorithm,uint8_t *signature,size_t *signature_length)
+{
+    if((context==NULL) || (input==NULL) || (signature==NULL) || (signature_length==NULL))
+    {
+        return false;
+    }
+    const htls_tls_config_t *config=&context->htls_tls_config;
+    if((config->dsa_p==NULL) || (config->dsa_q==NULL) || (config->dsa_g==NULL) || (config->dsa_x==NULL)
+            || (config->dsa_p_length>HDSA_MAX_P_BYTES) || (config->dsa_q_length>HDSA_MAX_Q_BYTES)
+            || (config->dsa_g_length>HDSA_MAX_P_BYTES) || (config->dsa_x_length>HDSA_MAX_Q_BYTES))
+    {
+        return false;
+    }
+    hdsa_key_t dsa;
+    memset(&dsa,0,sizeof(dsa));
+    memcpy(dsa.p,config->dsa_p,config->dsa_p_length);
+    dsa.p_length=config->dsa_p_length;
+    memcpy(dsa.q,config->dsa_q,config->dsa_q_length);
+    dsa.q_length=config->dsa_q_length;
+    memcpy(dsa.g,config->dsa_g,config->dsa_g_length);
+    dsa.g_length=config->dsa_g_length;
+    memcpy(dsa.x,config->dsa_x,config->dsa_x_length);
+    dsa.x_length=config->dsa_x_length;
+    hx509_private_key_t key;
+    memset(&key,0,sizeof(key));
+    key.dsa_key=&dsa;
+    bool ok=hx509_tbs_sign(algorithm,input,input_length,&key,signature,signature_length);
+    hsecure_zero(&dsa,sizeof(dsa));
+    hsecure_zero(&key,sizeof(key));
+    return ok;
+}
+
 static bool htls_srp_ske_sign(htls_context_t *context,const uint8_t *params,size_t params_length,
                               uint8_t *signature,size_t *signature_length,
                               uint8_t *hash_algorithm_value,uint8_t *signature_algorithm_value)
@@ -2549,31 +2616,7 @@ static bool htls_srp_ske_sign(htls_context_t *context,const uint8_t *params,size
     size_t input_length=64+params_length;
     if((context->suite_info!=NULL) && (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_SRP_DSS))
     {
-        const htls_tls_config_t *config=&context->htls_tls_config;
-        if((config->dsa_p==NULL) || (config->dsa_q==NULL) || (config->dsa_g==NULL) || (config->dsa_x==NULL)
-                || (config->dsa_p_length>HDSA_MAX_P_BYTES) || (config->dsa_q_length>HDSA_MAX_Q_BYTES)
-                || (config->dsa_g_length>HDSA_MAX_P_BYTES) || (config->dsa_x_length>HDSA_MAX_Q_BYTES))
-        {
-            return false;
-        }
-        hdsa_key_t dsa;
-        memset(&dsa,0,sizeof(dsa));
-        memcpy(dsa.p,config->dsa_p,config->dsa_p_length);
-        dsa.p_length=config->dsa_p_length;
-        memcpy(dsa.q,config->dsa_q,config->dsa_q_length);
-        dsa.q_length=config->dsa_q_length;
-        memcpy(dsa.g,config->dsa_g,config->dsa_g_length);
-        dsa.g_length=config->dsa_g_length;
-        memcpy(dsa.x,config->dsa_x,config->dsa_x_length);
-        dsa.x_length=config->dsa_x_length;
-        hx509_private_key_t key;
-        memset(&key,0,sizeof(key));
-        key.dsa_key=&dsa;
-        bool ok=hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_DSA_SHA256,signature_input,input_length,
-                               &key,signature,signature_length);
-        hsecure_zero(&dsa,sizeof(dsa));
-        hsecure_zero(&key,sizeof(key));
-        if(!ok)
+        if(!htls_dsa_sign_config(context,signature_input,input_length,HX509_SIGNATURE_ALGORITHM_DSA_SHA256,signature,signature_length))
         {
             return false;
         }
@@ -2851,7 +2894,9 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
         *body_length=writer.htls_tls_length;
         return true;
     }
-    if((context->suite_info!=NULL) && (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA))
+    if((context->suite_info!=NULL)
+            && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA)
+                || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS)))
     {
         if(!htls_dh_generate_key(context))
         {
@@ -2885,6 +2930,16 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
         uint8_t signature_algorithm_value=1;
         if(context->negotiated_version<=HTLS_VERSION_TLS11)
         {
+            if(context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS)
+            {
+                if(!htls_dsa_sign_config(context,signature_input,64+parameters_writer.htls_tls_length,
+                                         HX509_SIGNATURE_ALGORITHM_DSA_SHA1,signature,&signature_length))
+                {
+                    return false;
+                }
+            }
+            else
+            {
             hmd5_md5_t md5_hash;
             hsha1_sha_t sha1_hash;
             uint8_t md5_sha1[36];
@@ -2899,9 +2954,34 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
             {
                 return false;
             }
+            }
         }
         else
         {
+            if(context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS)
+            {
+                uint16_t scheme=context->selected_signature_algorithm;
+                if(scheme==HTLS_SIGNATURE_ALGORITHM_DSA_SHA1)
+                {
+                    hash_algorithm_value=2;
+                }
+                else
+                {
+                    scheme=HTLS_SIGNATURE_ALGORITHM_DSA_SHA256;
+                    hash_algorithm_value=4;
+                }
+                hx509_signature_algorithm_t algorithm=(scheme==HTLS_SIGNATURE_ALGORITHM_DSA_SHA1)
+                                                      ?HX509_SIGNATURE_ALGORITHM_DSA_SHA1
+                                                      :HX509_SIGNATURE_ALGORITHM_DSA_SHA256;
+                signature_algorithm_value=2;
+                if(!htls_dsa_sign_config(context,signature_input,64+parameters_writer.htls_tls_length,
+                                         algorithm,signature,&signature_length))
+                {
+                    return false;
+                }
+            }
+            else
+            {
             hx509_private_key_t key;
             memset(&key,0,sizeof(key));
             key.rsa_n=context->htls_tls_config.rsa_n;
@@ -2954,6 +3034,7 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
                 {
                     return false;
                 }
+            }
             }
         }
         htls_writer_t writer;
@@ -3497,7 +3578,9 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
         }
         return true;
     }
-    if((context->suite_info!=NULL) && (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA))
+    if((context->suite_info!=NULL)
+            && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA)
+                || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS)))
     {
         uint16_t prime_length=htls_reader_u16(&reader);
         const uint8_t *prime=htls_reader_bytes(&reader,prime_length);
@@ -3587,7 +3670,40 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
         memcpy(signature_input+32,context->server_random,32);
         memcpy(signature_input+64,body,parameters_length);
         bool verified=false;
-        if(context->negotiated_version<=HTLS_VERSION_TLS11)
+        bool dhe_dss=(context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS);
+        if(dhe_dss)
+        {
+            if(context->peer_key_type!=HTLS_CERTIFICATE_KEY_DSA)
+            {
+                htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+                return false;
+            }
+            static const uint8_t dsa_sha1_alg[]={0x30,0x09,0x06,0x07,0x2a,0x86,0x48,0xce,0x38,0x04,0x03};
+            static const uint8_t dsa_sha256_alg[]={0x30,0x0B,0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x03,0x02};
+            const uint8_t *algorithm=dsa_sha1_alg;
+            size_t algorithm_length=sizeof(dsa_sha1_alg);
+            if(context->negotiated_version>=HTLS_VERSION_TLS12)
+            {
+                if((hash_algorithm==4) && (signature_algorithm==2))
+                {
+                    algorithm=dsa_sha256_alg;
+                    algorithm_length=sizeof(dsa_sha256_alg);
+                }
+                else if((hash_algorithm==2) && (signature_algorithm==2))
+                {
+                    algorithm=dsa_sha1_alg;
+                }
+                else
+                {
+                    htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
+                    return false;
+                }
+            }
+            verified=hx509_public_key_verify(context->peer_key.ec.spki,context->peer_key.ec.spki_length,
+                                             algorithm,algorithm_length,signature,signature_length,
+                                             signature_input,64+parameters_length);
+        }
+        else if(context->negotiated_version<=HTLS_VERSION_TLS11)
         {
             uint8_t md5_sha1[36];
             hmd5_md5_t md5_hash;
@@ -6490,7 +6606,9 @@ static bool htls_build_client_key_exchange(htls_context_t *context,uint8_t *body
         *body_length=writer.htls_tls_length;
         return true;
     }
-    if((context->suite_info!=NULL) && (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA))
+    if((context->suite_info!=NULL)
+            && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA)
+                || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS)))
     {
         if((context->dh_state==NULL) || (context->dh_state->public_key_length==0)
                 || (context->dh_state->secret_length==0))
@@ -6687,7 +6805,9 @@ static bool htls_parse_client_key_exchange(htls_context_t *context,const uint8_t
         }
         return true;
     }
-    if((context->suite_info!=NULL) && (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA))
+    if((context->suite_info!=NULL)
+            && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA)
+                || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS)))
     {
         uint16_t peer_public_length=htls_reader_u16(&reader);
         const uint8_t *peer_public=htls_reader_bytes(&reader,peer_public_length);
@@ -8572,7 +8692,7 @@ static htls_result_t htls_client_step(htls_context_t *context)
             htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
             return HTLS_ERROR;
         }
-        if(((context->suite_info!=NULL) && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_ECDSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_SRP_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_SRP_DSS))))
+        if(((context->suite_info!=NULL) && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_ECDSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_SRP_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_SRP_DSS))))
         {
             context->htls_tls_state=HTLS_STATE_CLIENT_SERVER_KEY_EXCHANGE;
         }
@@ -9279,7 +9399,7 @@ static htls_result_t htls_server_step(htls_context_t *context)
         {
             context->htls_tls_state=HTLS_STATE_SERVER_CERTIFICATE_STATUS;
         }
-        else if(((context->suite_info!=NULL) && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_ECDSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_SRP_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_SRP_DSS))))
+        else if(((context->suite_info!=NULL) && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_ECDSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_SRP_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_SRP_DSS))))
         {
             context->htls_tls_state=HTLS_STATE_SERVER_SERVER_KEY_EXCHANGE;
         }
@@ -9301,7 +9421,7 @@ static htls_result_t htls_server_step(htls_context_t *context)
         {
             return HTLS_ERROR;
         }
-        if(((context->suite_info!=NULL) && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_ECDSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_SRP_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_SRP_DSS))))
+        if(((context->suite_info!=NULL) && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_ECDSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_SRP_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_SRP_DSS))))
         {
             context->htls_tls_state=HTLS_STATE_SERVER_SERVER_KEY_EXCHANGE;
         }
