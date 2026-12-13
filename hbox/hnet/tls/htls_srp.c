@@ -151,20 +151,6 @@ static bool htls_srp_state_setup(htls_context_t *context,uint16_t bits)
     return true;
 }
 
-static bool htls_srp_sha1(const uint8_t *data,size_t length,uint8_t output[20])
-{
-    hsha1_context_t sha1;
-    if(hsha1_starts(&sha1)!=0)
-    {
-        return false;
-    }
-    if((length>0) && (hsha1_update(&sha1,data,length)!=0))
-    {
-        return false;
-    }
-    return hsha1_finish(&sha1,output)==0;
-}
-
 static bool htls_srp_pad(uint8_t *output,size_t output_length,const uint8_t *input,size_t input_length)
 {
     if((output==NULL) || (input==NULL) || (input_length>output_length))
@@ -271,13 +257,6 @@ static bool htls_srp_bn_load(huint4096_t *number,const uint8_t *bytes,size_t len
         return false;
     }
     huint4096_load_be(number,bytes,length);
-    return true;
-}
-
-static bool htls_srp_mod(huint4096_t *output,const huint4096_t *value,const huint4096_t *modulus)
-{
-    huint4096_t quotient;
-    huint4096_div_with_stack(output,&quotient,value,modulus);
     return true;
 }
 
