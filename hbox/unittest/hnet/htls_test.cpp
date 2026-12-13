@@ -28640,9 +28640,51 @@ static bool htls_test_tls12_ccm_suites(const htls_test_certificate_t *certificat
         {HTLS_CIPHER_PSK_DHE_AES128_CCM_8,0,true,true},
         {HTLS_CIPHER_PSK_DHE_AES256_CCM_8,0,true,true},
         {HTLS_CIPHER_ECDHE_ECDSA_AES128_CCM_8,1,false,true},
-        {HTLS_CIPHER_ECDHE_ECDSA_AES256_CCM_8,1,false,true}
+        {HTLS_CIPHER_ECDHE_ECDSA_AES256_CCM_8,1,false,true},
+        {HTLS_CIPHER_ECDHE_PSK_AES128_CCM_SHA256,0,true,false},
+        {HTLS_CIPHER_ECDHE_PSK_AES128_CCM_8_SHA256,0,true,true}
     };
     return htls_test_tls12_new_suite_matrix(certificate,cases,sizeof(cases)/sizeof(cases[0]));
+}
+
+static bool htls_test_tls12_ecdhe_psk_ccm_mapping(void)
+{
+    static const struct
+    {
+        uint16_t suite;
+        uint16_t expected_id;
+        uint8_t tag_length;
+    } cases[]=
+    {
+        {HTLS_CIPHER_ECDHE_PSK_AES128_CCM_SHA256,0xD005,16},
+        {HTLS_CIPHER_ECDHE_PSK_AES128_CCM_8_SHA256,0xD003,8}
+    };
+    for(size_t i=0; i<sizeof(cases)/sizeof(cases[0]); i++)
+    {
+        uint8_t prf_hash=0;
+        uint8_t mac_hash=0;
+        uint8_t mac_key_length=0;
+        uint8_t enc_key_length=0;
+        uint8_t fixed_iv_length=0;
+        uint8_t tag_length=0;
+        uint8_t protection=0;
+        if((cases[i].suite!=cases[i].expected_id)
+                || !htls_internal_test_cipher_suite_info(cases[i].suite,&prf_hash,&mac_hash)
+                || !htls_internal_test_cipher_suite_parameters(cases[i].suite,&prf_hash,&mac_hash,
+                        &mac_key_length,&enc_key_length,&fixed_iv_length,&tag_length,&protection)
+                || (prf_hash!=HTLS_PRF_SHA256) || (mac_hash!=HTLS_MAC_NONE)
+                || (mac_key_length!=0) || (enc_key_length!=16)
+                || (fixed_iv_length!=4) || (tag_length!=cases[i].tag_length)
+                || (protection!=HTLS_PROTECTION_CCM)
+                || (htls_internal_test_cipher_suite_key_exchange(cases[i].suite)!=HTLS_KEY_EXCHANGE_ECDHE_PSK)
+                || htls_internal_test_tls13_cipher_suite(cases[i].suite)
+                || htls_internal_test_tls12_default_cipher_suite(cases[i].suite)
+                || !htls_internal_test_tls12_psk_cipher_suite(cases[i].suite))
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 static bool htls_test_tls12_aria_gcm_suites(const htls_test_certificate_t *certificate)
@@ -29742,7 +29784,9 @@ static bool htls_test_tls12_new_psk_negatives(const htls_test_certificate_t *cer
         HTLS_CIPHER_RSA_PSK_CAMELLIA_128_CBC_SHA256,
         HTLS_CIPHER_RSA_PSK_CAMELLIA_256_CBC_SHA384,
         HTLS_CIPHER_ECDHE_PSK_CAMELLIA_128_CBC_SHA256,
-        HTLS_CIPHER_ECDHE_PSK_CAMELLIA_256_CBC_SHA384
+        HTLS_CIPHER_ECDHE_PSK_CAMELLIA_256_CBC_SHA384,
+        HTLS_CIPHER_ECDHE_PSK_AES128_CCM_SHA256,
+        HTLS_CIPHER_ECDHE_PSK_AES128_CCM_8_SHA256
     };
     for(size_t i=0; i<sizeof(psk_suites)/sizeof(psk_suites[0]); i++)
     {
@@ -32659,6 +32703,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"tls1.2 ECDHE_RSA CCM not in default",[&certificate](){ return htls_test_tls12_ccm_not_in_default(&certificate); }});
     tests.push_back({"tls1.2 ECDHE_RSA CCM suite mismatch rejected",[&certificate](){ return htls_test_tls12_ccm_suite_mismatch(&certificate); }});
     tests.push_back({"tls1.2 AES-CCM/CCM_8 suites",[&certificate](){ return htls_test_tls12_ccm_suites(&certificate); }});
+    tests.push_back({"tls1.2 ECDHE_PSK AES-CCM suite mapping",[](){ return htls_test_tls12_ecdhe_psk_ccm_mapping(); }});
     tests.push_back({"tls1.2 ARIA-GCM suites",[&certificate](){ return htls_test_tls12_aria_gcm_suites(&certificate); }});
     tests.push_back({"tls1.2 Camellia-CBC-SHA2 suites",[&certificate](){ return htls_test_tls12_camellia_cbc_sha2_suites(&certificate); }});
     tests.push_back({"tls1.2 new PSK suites wrong identity/key",[&certificate](){ return htls_test_tls12_new_psk_negatives(&certificate); }});
