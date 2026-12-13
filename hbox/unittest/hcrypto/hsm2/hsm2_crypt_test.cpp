@@ -231,11 +231,11 @@ int hsm2_crypt_test(int argc,const char *argv[])
         }
 
         {
-            uint8_t small[16];
-            size_t small_length=sizeof(small);
-            bool encrypt_small=hsm2_encrypt_with_random(&hsm2_curve_sm2,public_key,message,sizeof(message)-1,random,small,&small_length);
-            printf("hcrypto sm2 small ciphertext buffer: %s\r\n",(!encrypt_small && small_length==0)?"ok":"failed");
-            ok=(ok && !encrypt_small && small_length==0);
+            uint8_t tiny[16];
+            size_t tiny_length=sizeof(tiny);
+            bool encrypt_tiny=hsm2_encrypt_with_random(&hsm2_curve_sm2,public_key,message,sizeof(message)-1,random,tiny,&tiny_length);
+            printf("hcrypto sm2 small ciphertext buffer: %s\r\n",(!encrypt_tiny && tiny_length==0)?"ok":"failed");
+            ok=(ok && !encrypt_tiny && tiny_length==0);
         }
 
         {
