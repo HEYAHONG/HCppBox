@@ -938,6 +938,14 @@ static int hecdsa224_sign_internal(const hecdsa224_curve_t *curve,const hecdsa22
     memcpy(&curve_g.x,curve->x,sizeof(curve->x));
     memcpy(&curve_g.y,curve->y,sizeof(curve->y));
 
+    hecdsa224_ecc_bytes2native(tmp, private_key);
+    if(hecdsa224_vli_iszero(tmp) || (hecdsa224_vli_cmp(curve->n, tmp) != 1))
+    {
+        hsecure_zero(signature,signature_width*2);
+        hsecure_zero(tmp,sizeof(tmp));
+        return 0;
+    }
+
     for(;;)
     {
         if(!hecdsa224_get_random_number(k) || (retry++ >= HECDSA224_MAX_RETRY))
@@ -968,6 +976,10 @@ static int hecdsa224_sign_internal(const hecdsa224_curve_t *curve,const hecdsa22
         hecdsa224_vli_modadd(s, tmp, s, curve->n);
         hecdsa224_vli_modinv(k, k, curve->n);
         hecdsa224_vli_modmult(s, s, k, curve->n);
+        if(hecdsa224_vli_iszero(s))
+        {
+            continue;
+        }
         if(hecdsa224_vli_numbits(s) > (unsigned int)(signature_width*8))
         {
             /* s无法用固定宽度表示，重新选择k而不是截断 */

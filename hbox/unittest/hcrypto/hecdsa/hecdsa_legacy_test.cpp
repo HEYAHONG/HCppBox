@@ -138,6 +138,23 @@ do \
         hecdsa_legacy_test_report(curve_name,"sign",sign_ok,&ok); \
     } \
     { \
+        memset(priv_edge,0,sizeof(priv_edge)); \
+        bool zero_sign=(hecdsa##SIZE##_sign(curve,priv_edge,hash,signature_bad)==0); \
+        memset(priv_edge,0xFF,sizeof(priv_edge)); \
+        bool ff_sign=true; \
+        if(FF_INVALID) \
+        { \
+            ff_sign=(hecdsa##SIZE##_sign(curve,priv_edge,hash,signature_bad)==0); \
+        } \
+        bool n_sign=true; \
+        if((N_HEX)[0]!='\0') \
+        { \
+            n_sign=hecdsa_legacy_test_hex(N_HEX,priv_edge,sizeof(priv_edge)) \
+                   && (hecdsa##SIZE##_sign(curve,priv_edge,hash,signature_bad)==0); \
+        } \
+        hecdsa_legacy_test_report(curve_name,"sign private boundary",zero_sign && ff_sign && n_sign,&ok); \
+    } \
+    { \
         bool keygen_ok=true; \
         for(size_t i=0; i<4; i++) \
         { \
@@ -197,6 +214,35 @@ static bool hecdsa_legacy_test(void)
     HECDSA_LEGACY_CURVE_TEST(239,prime239v1,30,"4668995daaabdeed7586218ad5c1fbe54feb29cd7ef1832ac5c5e1002464","027c82695608025d444e1e05f887987aebfd0f82bfda32d32a1311d03fbcf1","01B191468060A87554045A2DE66F58B66F1153E212900DF756042B1C633F","0375180fb0bfcc8b7b9c25c6226ef1494310c3c8baa0507de2324dbae91007","2ef92070f7a5fa14c8a67a8aa3080b4c4a597eafaa81d3f698599ac0be1e","db7d37fe99b17a23dc91cfad70abb3bdcf3ec759d8a3e263f884d64a2d14","261b871087885d3a56a7503f3a5bb3be91f4ec26743e6e3e9e4cab478f43026460d64f300ac8cf76073000ddf96f95f1fb15daf77baf5f0b07b7f919","032EE914A1D090B26C3319547794B106290EAAB8677A9035CD0E38DC32B0DA","7FFFFFFFFFFFFFFFFFFFFFFF7FFFFFFFFFFF8000000000007FFFFFFFFFFF","7FFFFFFFFFFFFFFFFFFFFFFF7FFFFF9E5E9A9F5D9071FBD1522688909D0B",1);
     HECDSA_LEGACY_CURVE_TEST(239,prime239v2,30,"7a6aba4b9a6e1c5f78656fd6e813118a6f87145334cf1559429586f9b7f6","032ee914a1d090b26c3319547794b106290eaab8677a9035cd0e38dc32b0da","004682C3BBA517C1997266E368399CAF0F067B1FA15F4ACDBF0CE80BBFBA","022a1d049985298fa5dbb841b130168f984093f0bfbe8a15169ace316aed11","5bdab282dc371ee88ade318a6aad2b329ec3ea957e0df18b7a691c1bf703","2588143b841c43543179504dd661e01282891dbf695d304ed1c9f3275cea","7a2c2e866fc5faa71b46ced8f04c6e10234373bf69c82dc0455f1a2ed43b5ed0f4716fddfda965badfc8b2356cb3e6168140624418800929008c5a17","03165201E1897EE49DAEE092D8BFCCFE8ADC1FF979CE2FF043A8D2B7B91A18","7FFFFFFFFFFFFFFFFFFFFFFF7FFFFFFFFFFF8000000000007FFFFFFFFFFF","7FFFFFFFFFFFFFFFFFFFFFFF800000CFA7E8594377D414C03821BC582063",1);
     HECDSA_LEGACY_CURVE_TEST(239,prime239v3,30,"1a5c123c061f9a23fdaf69c0483e7656a2b266912753e266ca795fd8323b","03165201e1897ee49daee092d8bfccfe8adc1ff979ce2ff043a8d2b7b91a18","5352887C9046BC8B6BF3FFE0916D73A0F92F7A8F65BD70659D4579FF9AC3","027a9734dc010480e9c8fa2be98c6578ca9be7f2c45069501bdd001e204603","78e80ae760061178bd005e9e3634333971468bc6d3f82baee238c5ed32f9","bee42149d40fda7094788292f7a91df7427cf286ca21242c43f8854f2374","7b93c726faaf810a0e3e1b8d7ed9f47f0496b93e1bdad5f21c04b8dd79b93bee4c019eddb3eb4934653d2b84a28bfd6af439263e71ded3f143b85337","027C82695608025D444E1E05F887987AEBFD0F82BFDA32D32A1311D03FBCF1","7FFFFFFFFFFFFFFFFFFFFFFF7FFFFFFFFFFF8000000000007FFFFFFFFFFF","7FFFFFFFFFFFFFFFFFFFFFFF7FFFFF975DEB41B3A6057C3C432146526551",1);
+
+    /*
+     * 余因子大于1的曲线必须拒绝对端点阶不为n的小子群点。
+     * 下方点为nP（P为曲线上的任意点），其阶为4而不是n。
+     */
+    {
+        hecdsa112_private_key_t private_one;
+        hecdsa112_public_key_t small_subgroup;
+        hecdsa112_shared_key_t shared;
+        memset(private_one,0,sizeof(private_one));
+        private_one[sizeof(private_one)-1]=1;
+        bool data_ok=hecdsa_legacy_test_hex("033469b5974bc948140bbe4464608e",small_subgroup,sizeof(small_subgroup));
+        bool rejected=data_ok
+                      && !hecdsa112_ecdh256_keygen(&hecdsa112_curve_secp112r2,small_subgroup,private_one,shared)
+                      && hecdsa_legacy_test_is_zero(shared,sizeof(shared));
+        hecdsa_legacy_test_report("secp112r2","small subgroup",rejected,&ok);
+    }
+    {
+        hecdsa128_private_key_t private_one;
+        hecdsa128_public_key_t small_subgroup;
+        hecdsa128_shared_key_t shared;
+        memset(private_one,0,sizeof(private_one));
+        private_one[sizeof(private_one)-1]=1;
+        bool data_ok=hecdsa_legacy_test_hex("021b5abc99714478ed4cdabf202c736f7b",small_subgroup,sizeof(small_subgroup));
+        bool rejected=data_ok
+                      && !hecdsa128_ecdh256_keygen(&hecdsa128_curve_secp128r2,small_subgroup,private_one,shared)
+                      && hecdsa_legacy_test_is_zero(shared,sizeof(shared));
+        hecdsa_legacy_test_report("secp128r2","small subgroup",rejected,&ok);
+    }
     return ok;
 }
 

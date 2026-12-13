@@ -263,6 +263,21 @@ static bool hecdsa_bin_test_vector(const hecdsa_bin_vector_t *vector)
         ok = ok && zero_sig_ok && order_sig_ok;
     }
 
+    if(curve->cofactor > 1)
+    {
+        uint8_t private_one[HECDSA_BIN_MAX_PRIVATE_KEY_SIZE];
+        uint8_t small_subgroup[HECDSA_BIN_MAX_PUBLIC_KEY_SIZE];
+        memset(private_one,0,sizeof(private_one));
+        private_one[curve->bytes - 1] = 1;
+        memset(small_subgroup,0,sizeof(small_subgroup));
+        small_subgroup[0] = 0x02;
+        /* x=0对应y^2=b，是余因子为2的曲线上的2阶点，不在n阶子群中 */
+        bool rejected = !hecdsa_bin_ecdh(curve,shared_left,small_subgroup,private_one)
+                        && hecdsa_bin_test_private_is_valid(curve,private_one);
+        printf("hcrypto hecdsa_bin %s: small subgroup %s\r\n",vector->name,rejected ? "ok" : "failed");
+        ok = ok && rejected;
+    }
+
     return ok;
 }
 

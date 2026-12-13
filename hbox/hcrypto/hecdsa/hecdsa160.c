@@ -938,6 +938,14 @@ static int hecdsa160_sign_internal(const hecdsa160_curve_t *curve,const hecdsa16
     memcpy(&curve_g.x,curve->x,sizeof(curve->x));
     memcpy(&curve_g.y,curve->y,sizeof(curve->y));
 
+    hecdsa160_ecc_bytes2native(tmp, private_key);
+    if(hecdsa160_vli_iszero(tmp) || (hecdsa160_vli_cmp(curve->n, tmp) != 1))
+    {
+        hsecure_zero(signature,signature_width*2);
+        hsecure_zero(tmp,sizeof(tmp));
+        return 0;
+    }
+
     for(;;)
     {
         if(!hecdsa160_get_random_number(k) || (retry++ >= HECDSA160_MAX_RETRY))
@@ -969,6 +977,10 @@ static int hecdsa160_sign_internal(const hecdsa160_curve_t *curve,const hecdsa16
         hecdsa160_vli_modadd(s, tmp, s, curve->n);
         hecdsa160_vli_modinv(k, k, curve->n);
         hecdsa160_vli_modmult(s, s, k, curve->n);
+        if(hecdsa160_vli_iszero(s))
+        {
+            continue;
+        }
         if(hecdsa160_vli_numbits(s) > (unsigned int)(signature_width*8))
         {
             /* s无法用固定宽度表示，重新选择k而不是截断 */

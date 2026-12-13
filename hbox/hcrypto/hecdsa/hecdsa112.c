@@ -770,6 +770,8 @@ int hecdsa112_ecdh256_keygen(const hecdsa112_curve_t *curve,const hecdsa112_publ
 {
     struct hecdsa112_point_t lpublic;
     struct hecdsa112_point_t product;
+    struct hecdsa112_point_t order_check;
+    uint64_t order[HECDSA112_NUM_DIGITS];
     uint64_t lprivate[HECDSA112_NUM_DIGITS];
     uint64_t lrandom[HECDSA112_NUM_DIGITS];
 
@@ -793,6 +795,22 @@ int hecdsa112_ecdh256_keygen(const hecdsa112_curve_t *curve,const hecdsa112_publ
     }
     hecdsa112_ecc_bytes2native(lprivate, private_key);
     if(hecdsa112_vli_iszero(lprivate) || (hecdsa112_vli_cmp(curve->n, lprivate) != 1))
+    {
+        hsecure_zero(lrandom,sizeof(lrandom));
+        hsecure_zero(lprivate,sizeof(lprivate));
+        hsecure_zero(shared_key,HECDSA112_SHARED_KEY_SIZE);
+        return 0;
+    }
+    /*
+     * 校验对端公钥位于n阶子群: nQ必须为无穷远点。
+     * 对余因子大于1的曲线(如secp112r2)可拒绝小子群点。
+     */
+    memcpy(order,curve->n,sizeof(order));
+    hecdsa112_eccpoint_mult(curve,&order_check,&lpublic,order,NULL);
+    bool subgroup_ok=hecdsa112_eccpoint_iszero(&order_check);
+    hsecure_zero(&order_check,sizeof(order_check));
+    hsecure_zero(order,sizeof(order));
+    if(!subgroup_ok)
     {
         hsecure_zero(lrandom,sizeof(lrandom));
         hsecure_zero(lprivate,sizeof(lprivate));
@@ -907,9 +925,15 @@ int hecdsa112_sign(const hecdsa112_curve_t *curve,const hecdsa112_private_key_t 
     memcpy(&curve_g.x,curve->x,sizeof(curve->x));
     memcpy(&curve_g.y,curve->y,sizeof(curve->y));
 
+    hecdsa112_ecc_bytes2native(tmp, private_key);
+    if(hecdsa112_vli_iszero(tmp) || (hecdsa112_vli_cmp(curve->n, tmp) != 1))
+    {
+        hsecure_zero(signature,HECDSA112_SIGNATURE_SIZE);
+        hsecure_zero(tmp,sizeof(tmp));
+        return 0;
+    }
 
-
-    do
+    for(;;)
     {
         if(!hecdsa112_get_random_number(k) || (retry++ >= HECDSA112_MAX_RETRY))
         {
@@ -919,21 +943,28 @@ int hecdsa112_sign(const hecdsa112_curve_t *curve,const hecdsa112_private_key_t 
         }
         if(hecdsa112_vli_iszero(k) || (hecdsa112_vli_cmp(curve->n, k) != 1))
         {
-            hecdsa112_vli_clear(p.x);
             continue;
         }
         hecdsa112_eccpoint_mult(curve,&p, &curve_g, k, NULL);
         while(hecdsa112_vli_cmp(curve->n, p.x) != 1)
             hecdsa112_vli_sub(p.x, p.x, curve->n);
+        if(hecdsa112_vli_iszero(p.x))
+        {
+            continue;
+        }
+        hecdsa112_ecc_bytes2native(tmp, private_key);
+        hecdsa112_vli_modmult(s, p.x, tmp, curve->n);
+        hecdsa112_ecc_hash2native(curve,tmp,hash256);
+        hecdsa112_vli_modadd(s, tmp, s, curve->n);
+        hecdsa112_vli_modinv(k, k, curve->n);
+        hecdsa112_vli_modmult(s, s, k, curve->n);
+        if(hecdsa112_vli_iszero(s))
+        {
+            continue;
+        }
+        break;
     }
-    while(hecdsa112_vli_iszero(p.x));
     hecdsa112_ecc_native2bytes(signature, p.x);
-    hecdsa112_ecc_bytes2native(tmp, private_key);
-    hecdsa112_vli_modmult(s, p.x, tmp, curve->n);
-    hecdsa112_ecc_hash2native(curve,tmp,hash256);
-    hecdsa112_vli_modadd(s, tmp, s, curve->n);
-    hecdsa112_vli_modinv(k, k, curve->n);
-    hecdsa112_vli_modmult(s, s, k, curve->n);
     hecdsa112_ecc_native2bytes(signature + HECDSA112_BYTES, s);
     hsecure_zero(k,sizeof(k));
     hsecure_zero(tmp,sizeof(tmp));

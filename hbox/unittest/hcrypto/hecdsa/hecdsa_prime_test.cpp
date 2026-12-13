@@ -133,6 +133,15 @@ do \
         hecdsa_prime_test_report(curve_name,"sign",sign_ok,&ok); \
     } \
     { \
+        memset(priv_edge,0,sizeof(priv_edge)); \
+        bool zero_sign=(hecdsa##SIZE##_sign(curve,priv_edge,hash,signature_bad)==0); \
+        memset(priv_edge,0xFF,sizeof(priv_edge)); \
+        bool ff_sign=(hecdsa##SIZE##_sign(curve,priv_edge,hash,signature_bad)==0); \
+        bool n_sign=hecdsa_prime_test_hex(N_HEX,priv_edge,sizeof(priv_edge)) \
+                    && (hecdsa##SIZE##_sign(curve,priv_edge,hash,signature_bad)==0); \
+        hecdsa_prime_test_report(curve_name,"sign private boundary",zero_sign && ff_sign && n_sign,&ok); \
+    } \
+    { \
         bool keygen_ok=true; \
         for(size_t i=0; i<4; i++) \
         { \

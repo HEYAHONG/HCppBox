@@ -779,6 +779,7 @@ bool hecdsa_bin_ecdh(const hecdsa_bin_curve_t *curve,uint8_t *shared_key,const u
     hecdsa_bin_uint_t scalar;
     hecdsa_bin_point_t peer;
     hecdsa_bin_point_t product;
+    hecdsa_bin_point_t order_check;
     bool ok = false;
 
     if((curve == NULL) || (shared_key == NULL) || (peer_public_key == NULL) || (private_key == NULL))
@@ -794,11 +795,24 @@ bool hecdsa_bin_ecdh(const hecdsa_bin_curve_t *curve,uint8_t *shared_key,const u
     {
         if(hecdsa_bin_point_decompress(&ctx,&peer,peer_public_key))
         {
-            hecdsa_bin_point_scalar_mul(&ctx,&product,&peer,private_key,curve->bytes);
-            if(!product.infinity)
+            /*
+             * 余因子大于1时校验对端公钥位于n阶子群: nQ必须为无穷远点。
+             */
+            bool subgroup_ok = true;
+            if(curve->cofactor > 1)
             {
-                hgf2m_to_bytes(shared_key,&ctx.field,&product.x);
-                ok = true;
+                hecdsa_bin_point_scalar_mul(&ctx,&order_check,&peer,curve->n,curve->bytes);
+                subgroup_ok = order_check.infinity;
+                hsecure_zero(&order_check,sizeof(order_check));
+            }
+            if(subgroup_ok)
+            {
+                hecdsa_bin_point_scalar_mul(&ctx,&product,&peer,private_key,curve->bytes);
+                if(!product.infinity)
+                {
+                    hgf2m_to_bytes(shared_key,&ctx.field,&product.x);
+                    ok = true;
+                }
             }
         }
     }

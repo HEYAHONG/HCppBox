@@ -780,9 +780,15 @@ int hecdsa384_sign(const hecdsa384_curve_t *curve,const hecdsa384_private_key_t 
     memcpy(&curve_g.x,curve->x,sizeof(curve->x));
     memcpy(&curve_g.y,curve->y,sizeof(curve->y));
 
+    hecdsa384_ecc_bytes2native(tmp, private_key);
+    if(hecdsa384_vli_iszero(tmp) || (hecdsa384_vli_cmp(curve->n, tmp) != 1))
+    {
+        hsecure_zero(signature,HECDSA384_SIGNATURE_SIZE);
+        hsecure_zero(tmp,sizeof(tmp));
+        return 0;
+    }
 
-
-    do
+    for(;;)
     {
         if(!hecdsa384_get_random_number(k) || (retry++ >= HECDSA384_MAX_RETRY))
         {
@@ -797,15 +803,19 @@ int hecdsa384_sign(const hecdsa384_curve_t *curve,const hecdsa384_private_key_t 
         hecdsa384_eccpoint_mult(curve,&p, &curve_g, k, NULL);
         if(hecdsa384_vli_cmp(curve->n, p.x) != 1)
             hecdsa384_vli_sub(p.x, p.x, curve->n);
+        if(hecdsa384_vli_iszero(p.x))
+            continue;
+        hecdsa384_ecc_bytes2native(tmp, private_key);
+        hecdsa384_vli_modmult(s, p.x, tmp, curve->n);
+        hecdsa384_ecc_bytes2native(tmp, hash256);
+        hecdsa384_vli_modadd(s, tmp, s, curve->n);
+        hecdsa384_vli_modinv(k, k, curve->n);
+        hecdsa384_vli_modmult(s, s, k, curve->n);
+        if(hecdsa384_vli_iszero(s))
+            continue;
+        break;
     }
-    while(hecdsa384_vli_iszero(p.x));
     hecdsa384_ecc_native2bytes(signature, p.x);
-    hecdsa384_ecc_bytes2native(tmp, private_key);
-    hecdsa384_vli_modmult(s, p.x, tmp, curve->n);
-    hecdsa384_ecc_bytes2native(tmp, hash256);
-    hecdsa384_vli_modadd(s, tmp, s, curve->n);
-    hecdsa384_vli_modinv(k, k, curve->n);
-    hecdsa384_vli_modmult(s, s, k, curve->n);
     hecdsa384_ecc_native2bytes(signature + HECDSA384_BYTES, s);
     hsecure_zero(k,sizeof(k));
     hsecure_zero(tmp,sizeof(tmp));

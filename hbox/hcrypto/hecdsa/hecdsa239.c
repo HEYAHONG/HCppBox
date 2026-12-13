@@ -907,9 +907,15 @@ int hecdsa239_sign(const hecdsa239_curve_t *curve,const hecdsa239_private_key_t 
     memcpy(&curve_g.x,curve->x,sizeof(curve->x));
     memcpy(&curve_g.y,curve->y,sizeof(curve->y));
 
+    hecdsa239_ecc_bytes2native(tmp, private_key);
+    if(hecdsa239_vli_iszero(tmp) || (hecdsa239_vli_cmp(curve->n, tmp) != 1))
+    {
+        hsecure_zero(signature,HECDSA239_SIGNATURE_SIZE);
+        hsecure_zero(tmp,sizeof(tmp));
+        return 0;
+    }
 
-
-    do
+    for(;;)
     {
         if(!hecdsa239_get_random_number(k) || (retry++ >= HECDSA239_MAX_RETRY))
         {
@@ -919,21 +925,28 @@ int hecdsa239_sign(const hecdsa239_curve_t *curve,const hecdsa239_private_key_t 
         }
         if(hecdsa239_vli_iszero(k) || (hecdsa239_vli_cmp(curve->n, k) != 1))
         {
-            hecdsa239_vli_clear(p.x);
             continue;
         }
         hecdsa239_eccpoint_mult(curve,&p, &curve_g, k, NULL);
         while(hecdsa239_vli_cmp(curve->n, p.x) != 1)
             hecdsa239_vli_sub(p.x, p.x, curve->n);
+        if(hecdsa239_vli_iszero(p.x))
+        {
+            continue;
+        }
+        hecdsa239_ecc_bytes2native(tmp, private_key);
+        hecdsa239_vli_modmult(s, p.x, tmp, curve->n);
+        hecdsa239_ecc_hash2native(curve,tmp,hash256);
+        hecdsa239_vli_modadd(s, tmp, s, curve->n);
+        hecdsa239_vli_modinv(k, k, curve->n);
+        hecdsa239_vli_modmult(s, s, k, curve->n);
+        if(hecdsa239_vli_iszero(s))
+        {
+            continue;
+        }
+        break;
     }
-    while(hecdsa239_vli_iszero(p.x));
     hecdsa239_ecc_native2bytes(signature, p.x);
-    hecdsa239_ecc_bytes2native(tmp, private_key);
-    hecdsa239_vli_modmult(s, p.x, tmp, curve->n);
-    hecdsa239_ecc_hash2native(curve,tmp,hash256);
-    hecdsa239_vli_modadd(s, tmp, s, curve->n);
-    hecdsa239_vli_modinv(k, k, curve->n);
-    hecdsa239_vli_modmult(s, s, k, curve->n);
     hecdsa239_ecc_native2bytes(signature + HECDSA239_BYTES, s);
     hsecure_zero(k,sizeof(k));
     hsecure_zero(tmp,sizeof(tmp));
