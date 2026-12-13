@@ -9,6 +9,7 @@
 #include "hsm2.h"
 #include "../hsm3.h"
 #include "../hsecurezero.h"
+#include "../hconstanttime.h"
 
 #define HSM2_NUM_DIGITS        (HSM2_BYTES / sizeof(uint64_t))
 #define HSM2_MAX_RETRY         (16)
@@ -1168,4 +1169,612 @@ int hsm2_verify(const hsm2_curve_t *curve,const hsm2_public_key_t public_key,con
         return 0;
     }
     return hsm2_verify_hash(curve,public_key,digest,signature);
+}
+
+/*
+ * DER编码辅助函数。SM2_Ciphertext使用DER编码,不是裸C1C3C2。
+ */
+static size_t hsm2_der_length_size(size_t length)
+{
+    if(length<128)
+    {
+        return 1;
+    }
+    size_t bytes=0;
+    while(length!=0)
+    {
+        bytes++;
+        length>>=8;
+    }
+    return bytes+1;
+}
+
+static int hsm2_der_put_length(uint8_t *buffer,size_t capacity,size_t *offset,size_t length)
+{
+    if((buffer==NULL) || (offset==NULL))
+    {
+        return 0;
+    }
+    if(length<128)
+    {
+        if(*offset>=capacity)
+        {
+            return 0;
+        }
+        buffer[(*offset)++]=(uint8_t)length;
+        return 1;
+    }
+    size_t bytes=0;
+    size_t value=length;
+    while(value!=0)
+    {
+        bytes++;
+        value>>=8;
+    }
+    if((*offset+1+bytes)>capacity)
+    {
+        return 0;
+    }
+    buffer[(*offset)++]=(uint8_t)(0x80|bytes);
+    for(size_t i=0; i<bytes; i++)
+    {
+        buffer[(*offset)++]=(uint8_t)(length>>(8*(bytes-1-i)));
+    }
+    return 1;
+}
+
+static size_t hsm2_der_integer_size(const uint64_t *value)
+{
+    uint8_t bytes[HSM2_BYTES];
+    hsm2_ecc_native2bytes(bytes,value);
+    size_t offset=0;
+    while((offset<HSM2_BYTES-1) && (bytes[offset]==0))
+    {
+        offset++;
+    }
+    size_t length=HSM2_BYTES-offset;
+    if((bytes[offset]&0x80)!=0)
+    {
+        length++;
+    }
+    return 1+hsm2_der_length_size(length)+length;
+}
+
+static int hsm2_der_put_integer(uint8_t *buffer,size_t capacity,size_t *offset,const uint64_t *value)
+{
+    uint8_t bytes[HSM2_BYTES];
+    hsm2_ecc_native2bytes(bytes,value);
+    size_t start=0;
+    while((start<HSM2_BYTES-1) && (bytes[start]==0))
+    {
+        start++;
+    }
+    size_t length=HSM2_BYTES-start;
+    size_t prefix=((bytes[start]&0x80)!=0)?1:0;
+    if((*offset+1+hsm2_der_length_size(length+prefix)+length+prefix)>capacity)
+    {
+        return 0;
+    }
+    buffer[(*offset)++]=0x02;
+    if(!hsm2_der_put_length(buffer,capacity,offset,length+prefix))
+    {
+        return 0;
+    }
+    if(prefix!=0)
+    {
+        buffer[(*offset)++]=0;
+    }
+    memcpy(&buffer[*offset],&bytes[start],length);
+    *offset+=length;
+    return 1;
+}
+
+static int hsm2_der_get_length(const uint8_t *buffer,size_t length,size_t *offset,size_t *value)
+{
+    if((buffer==NULL) || (offset==NULL) || (value==NULL) || (*offset>=length))
+    {
+        return 0;
+    }
+    uint8_t first=buffer[(*offset)++];
+    if(first<128)
+    {
+        *value=first;
+        return 1;
+    }
+    size_t bytes=first&0x7f;
+    if((bytes==0) || (bytes>sizeof(size_t)) || ((*offset+bytes)>length))
+    {
+        return 0;
+    }
+    if(buffer[*offset]==0)
+    {
+        return 0;
+    }
+    size_t result=0;
+    for(size_t i=0; i<bytes; i++)
+    {
+        if(result>(SIZE_MAX>>8))
+        {
+            return 0;
+        }
+        result=(result<<8)|buffer[(*offset)++];
+    }
+    if(result<128)
+    {
+        return 0;
+    }
+    *value=result;
+    return 1;
+}
+
+static int hsm2_der_get_tlv(const uint8_t *buffer,size_t length,size_t *offset,uint8_t tag,const uint8_t **value,size_t *value_length)
+{
+    if((buffer==NULL) || (offset==NULL) || (value==NULL) || (value_length==NULL) || (*offset>=length))
+    {
+        return 0;
+    }
+    if(buffer[(*offset)++]!=tag)
+    {
+        return 0;
+    }
+    size_t content_length=0;
+    if(!hsm2_der_get_length(buffer,length,offset,&content_length))
+    {
+        return 0;
+    }
+    if(content_length>(length-*offset))
+    {
+        return 0;
+    }
+    *value=&buffer[*offset];
+    *value_length=content_length;
+    *offset+=content_length;
+    return 1;
+}
+
+static int hsm2_der_get_integer32(const uint8_t *value,size_t length,uint8_t output[HSM2_BYTES])
+{
+    if((value==NULL) || (length==0) || (length>HSM2_BYTES+1))
+    {
+        return 0;
+    }
+    if((value[0]&0x80)!=0)
+    {
+        /*
+         * DER INTEGER为有符号数,坐标必须使用前导0表示正数。
+         */
+        return 0;
+    }
+    if(value[0]==0)
+    {
+        if((length>1) && ((value[1]&0x80)==0))
+        {
+            return 0;
+        }
+        value++;
+        length--;
+    }
+    else if(length>HSM2_BYTES)
+    {
+        return 0;
+    }
+    memset(output,0,HSM2_BYTES);
+    if(length>0)
+    {
+        memcpy(&output[HSM2_BYTES-length],value,length);
+    }
+    return 1;
+}
+
+/*
+ * SM2的SM3计数器KDF: KDF(x2||y2,len)与输入逐字节异或。
+ */
+static int hsm2_kdf_xor(const uint8_t x2[HSM2_BYTES],const uint8_t y2[HSM2_BYTES],const uint8_t *input,uint8_t *output,size_t length)
+{
+    uint8_t buffer[HSM2_BYTES*2+4];
+    uint8_t digest[HSM2_DIGEST_SIZE];
+    int ret=0;
+
+    if(length>((size_t)UINT32_MAX*HSM2_DIGEST_SIZE))
+    {
+        return 0;
+    }
+    memcpy(buffer,x2,HSM2_BYTES);
+    memcpy(&buffer[HSM2_BYTES],y2,HSM2_BYTES);
+    size_t offset=0;
+    uint32_t counter=1;
+    while(offset<length)
+    {
+        buffer[HSM2_BYTES*2+0]=(uint8_t)(counter>>24);
+        buffer[HSM2_BYTES*2+1]=(uint8_t)(counter>>16);
+        buffer[HSM2_BYTES*2+2]=(uint8_t)(counter>>8);
+        buffer[HSM2_BYTES*2+3]=(uint8_t)counter;
+        hsm3_context_t ctx;
+        if(hsm3_starts(&ctx)!=0)
+        {
+            goto done;
+        }
+        if((hsm3_update(&ctx,buffer,sizeof(buffer))!=0)
+                || (hsm3_finish(&ctx,digest)!=0))
+        {
+            goto done;
+        }
+        size_t copy_length=length-offset;
+        if(copy_length>sizeof(digest))
+        {
+            copy_length=sizeof(digest);
+        }
+        for(size_t i=0; i<copy_length; i++)
+        {
+            output[offset+i]=(uint8_t)(input[offset+i]^digest[i]);
+        }
+        offset+=copy_length;
+        counter++;
+    }
+    ret=1;
+done:
+    hsecure_zero(buffer,sizeof(buffer));
+    hsecure_zero(digest,sizeof(digest));
+    return ret;
+}
+
+static int hsm2_compute_c3(const uint8_t x2[HSM2_BYTES],const uint8_t *message,size_t message_length,const uint8_t y2[HSM2_BYTES],uint8_t digest[HSM2_DIGEST_SIZE])
+{
+    hsm3_context_t ctx;
+    if(hsm3_starts(&ctx)!=0)
+    {
+        return 0;
+    }
+    if((hsm3_update(&ctx,x2,HSM2_BYTES)!=0)
+            || ((message_length>0) && (hsm3_update(&ctx,message,message_length)!=0))
+            || (hsm3_update(&ctx,y2,HSM2_BYTES)!=0)
+            || (hsm3_finish(&ctx,digest)!=0))
+    {
+        hsecure_zero(&ctx,sizeof(ctx));
+        return 0;
+    }
+    hsecure_zero(&ctx,sizeof(ctx));
+    return 1;
+}
+
+/*
+ * 返回值: 1=成功,0=随机数无效,-1=参数错误。
+ */
+static int hsm2_encrypt_core(const hsm2_curve_t *curve,const hsm2_public_key_t public_key,const uint8_t *message,size_t message_length,const hsm2_private_key_t random,uint8_t *ciphertext,size_t *ciphertext_length)
+{
+    struct hsm2_point_t lpublic;
+    struct hsm2_point_t curve_g;
+    struct hsm2_point_t c1;
+    struct hsm2_point_t shared;
+    uint64_t k[HSM2_NUM_DIGITS];
+    uint8_t x2[HSM2_BYTES];
+    uint8_t y2[HSM2_BYTES];
+    uint8_t c3[HSM2_DIGEST_SIZE];
+    int ret=-1;
+
+    if(ciphertext_length==NULL)
+    {
+        return -1;
+    }
+    size_t capacity=*ciphertext_length;
+    *ciphertext_length=0;
+    if((public_key==NULL) || (random==NULL) || (ciphertext==NULL))
+    {
+        return -1;
+    }
+    if((message_length>0) && (message==NULL))
+    {
+        return -1;
+    }
+    if(message_length>(SIZE_MAX/2))
+    {
+        return -1;
+    }
+    if(curve==NULL)
+    {
+        curve=&hsm2_curve_sm2;
+    }
+    if(!hsm2_ecc_point_decode(curve,&lpublic,public_key) || hsm2_eccpoint_iszero(&lpublic))
+    {
+        goto done;
+    }
+    hsm2_ecc_bytes2native(k,random);
+    if(hsm2_vli_iszero(k) || (hsm2_vli_cmp(curve->n,k)!=1))
+    {
+        if(!hsm2_vli_iszero(k))
+        {
+            hsm2_vli_sub(k,k,curve->n);
+        }
+        if(hsm2_vli_iszero(k) || (hsm2_vli_cmp(curve->n,k)!=1))
+        {
+            ret=0;
+            goto done;
+        }
+    }
+    memcpy(&curve_g.x,curve->x,sizeof(curve->x));
+    memcpy(&curve_g.y,curve->y,sizeof(curve->y));
+    hsm2_eccpoint_mult(curve,&c1,&curve_g,k,NULL);
+    if(hsm2_eccpoint_iszero(&c1))
+    {
+        goto done;
+    }
+    hsm2_eccpoint_mult(curve,&shared,&lpublic,k,NULL);
+    if(hsm2_eccpoint_iszero(&shared))
+    {
+        goto done;
+    }
+    hsm2_ecc_native2bytes(x2,shared.x);
+    hsm2_ecc_native2bytes(y2,shared.y);
+
+    size_t c3_length=1+hsm2_der_length_size(HSM2_DIGEST_SIZE)+HSM2_DIGEST_SIZE;
+    size_t c2_length=1+hsm2_der_length_size(message_length)+message_length;
+    size_t content_length=hsm2_der_integer_size(c1.x)+hsm2_der_integer_size(c1.y)+c3_length+c2_length;
+    size_t total_length=1+hsm2_der_length_size(content_length)+content_length;
+    if(capacity<total_length)
+    {
+        goto done;
+    }
+    size_t offset=0;
+    ciphertext[offset++]=0x30;
+    if(!hsm2_der_put_length(ciphertext,capacity,&offset,content_length)
+            || !hsm2_der_put_integer(ciphertext,capacity,&offset,c1.x)
+            || !hsm2_der_put_integer(ciphertext,capacity,&offset,c1.y))
+    {
+        goto done;
+    }
+    if((offset+1+hsm2_der_length_size(HSM2_DIGEST_SIZE)+HSM2_DIGEST_SIZE)>capacity)
+    {
+        goto done;
+    }
+    ciphertext[offset++]=0x04;
+    if(!hsm2_der_put_length(ciphertext,capacity,&offset,HSM2_DIGEST_SIZE))
+    {
+        goto done;
+    }
+    uint8_t *c3_output=&ciphertext[offset];
+    offset+=HSM2_DIGEST_SIZE;
+    if((offset+1+hsm2_der_length_size(message_length)+message_length)>capacity)
+    {
+        goto done;
+    }
+    ciphertext[offset++]=0x04;
+    if(!hsm2_der_put_length(ciphertext,capacity,&offset,message_length))
+    {
+        goto done;
+    }
+    {
+        uint8_t *c2_output=&ciphertext[offset];
+        if(!hsm2_kdf_xor(x2,y2,message,c2_output,message_length))
+        {
+            goto done;
+        }
+        offset+=message_length;
+        if(!hsm2_compute_c3(x2,message,message_length,y2,c3))
+        {
+            goto done;
+        }
+        memcpy(c3_output,c3,sizeof(c3));
+    }
+    if(offset!=total_length)
+    {
+        goto done;
+    }
+    *ciphertext_length=total_length;
+    ret=1;
+done:
+    if(ret!=1)
+    {
+        if((ciphertext!=NULL) && (capacity>0))
+        {
+            hsecure_zero(ciphertext,capacity);
+        }
+    }
+    hsecure_zero(k,sizeof(k));
+    hsecure_zero(x2,sizeof(x2));
+    hsecure_zero(y2,sizeof(y2));
+    hsecure_zero(c3,sizeof(c3));
+    hsecure_zero(&lpublic,sizeof(lpublic));
+    hsecure_zero(&curve_g,sizeof(curve_g));
+    hsecure_zero(&c1,sizeof(c1));
+    hsecure_zero(&shared,sizeof(shared));
+    return ret;
+}
+
+int hsm2_encrypt_with_random(const hsm2_curve_t *curve,const hsm2_public_key_t public_key,const uint8_t *message,size_t message_length,const hsm2_private_key_t random,uint8_t *ciphertext,size_t *ciphertext_length)
+{
+    if(hsm2_encrypt_core(curve,public_key,message,message_length,random,ciphertext,ciphertext_length)>0)
+    {
+        return 1;
+    }
+    return 0;
+}
+
+int hsm2_encrypt(const hsm2_curve_t *curve,const hsm2_public_key_t public_key,const uint8_t *message,size_t message_length,uint8_t *ciphertext,size_t *ciphertext_length)
+{
+    uint64_t k[HSM2_NUM_DIGITS];
+    hsm2_private_key_t random;
+    int retry=0;
+
+    if((public_key==NULL) || (ciphertext==NULL) || (ciphertext_length==NULL) || ((message_length>0) && (message==NULL)))
+    {
+        if(ciphertext_length!=NULL)
+        {
+            *ciphertext_length=0;
+        }
+        return 0;
+    }
+    while(retry++<HSM2_MAX_RETRY)
+    {
+        if(!hsm2_get_random_number(k))
+        {
+            break;
+        }
+        hsm2_ecc_native2bytes(random,k);
+        int result=hsm2_encrypt_core(curve,public_key,message,message_length,random,ciphertext,ciphertext_length);
+        if(result>0)
+        {
+            hsecure_zero(k,sizeof(k));
+            hsecure_zero(random,sizeof(random));
+            return 1;
+        }
+        if(result<0)
+        {
+            break;
+        }
+    }
+    hsecure_zero(k,sizeof(k));
+    hsecure_zero(random,sizeof(random));
+    return 0;
+}
+
+int hsm2_decrypt(const hsm2_curve_t *curve,const hsm2_private_key_t private_key,const uint8_t *ciphertext,size_t ciphertext_length,uint8_t *message,size_t *message_length)
+{
+    const uint8_t *sequence=NULL;
+    size_t sequence_length=0;
+    const uint8_t *c1x_value=NULL;
+    const uint8_t *c1y_value=NULL;
+    const uint8_t *c3_value=NULL;
+    const uint8_t *c2_value=NULL;
+    size_t c1x_length=0;
+    size_t c1y_length=0;
+    size_t c3_length=0;
+    size_t c2_length=0;
+    uint8_t c1x[HSM2_BYTES];
+    uint8_t c1y[HSM2_BYTES];
+    uint8_t public_key[HSM2_PUBLIC_KEY_SIZE];
+    uint8_t x2[HSM2_BYTES];
+    uint8_t y2[HSM2_BYTES];
+    uint8_t digest[HSM2_DIGEST_SIZE];
+    uint64_t d[HSM2_NUM_DIGITS];
+    uint64_t lrandom[HSM2_NUM_DIGITS];
+    struct hsm2_point_t point;
+    struct hsm2_point_t shared;
+    size_t capacity=0;
+    int ret=0;
+
+    if(message_length==NULL)
+    {
+        return 0;
+    }
+    capacity=*message_length;
+    *message_length=0;
+    if((private_key==NULL) || (ciphertext==NULL) || (ciphertext_length==0))
+    {
+        goto done;
+    }
+    if((message==NULL) && (capacity>0))
+    {
+        goto done;
+    }
+    if(curve==NULL)
+    {
+        curve=&hsm2_curve_sm2;
+    }
+    {
+        size_t offset=0;
+        if(!hsm2_der_get_tlv(ciphertext,ciphertext_length,&offset,0x30,&sequence,&sequence_length) || (offset!=ciphertext_length))
+        {
+            goto done;
+        }
+        offset=0;
+        const uint8_t *value=NULL;
+        size_t value_length=0;
+        if(!hsm2_der_get_tlv(sequence,sequence_length,&offset,0x02,&value,&value_length))
+        {
+            goto done;
+        }
+        c1x_value=value;
+        c1x_length=value_length;
+        if(!hsm2_der_get_tlv(sequence,sequence_length,&offset,0x02,&value,&value_length))
+        {
+            goto done;
+        }
+        c1y_value=value;
+        c1y_length=value_length;
+        if(!hsm2_der_get_tlv(sequence,sequence_length,&offset,0x04,&value,&value_length))
+        {
+            goto done;
+        }
+        c3_value=value;
+        c3_length=value_length;
+        if(!hsm2_der_get_tlv(sequence,sequence_length,&offset,0x04,&value,&value_length))
+        {
+            goto done;
+        }
+        c2_value=value;
+        c2_length=value_length;
+        if(offset!=sequence_length)
+        {
+            goto done;
+        }
+    }
+    if(c3_length!=HSM2_DIGEST_SIZE)
+    {
+        goto done;
+    }
+    if(!hsm2_der_get_integer32(c1x_value,c1x_length,c1x) || !hsm2_der_get_integer32(c1y_value,c1y_length,c1y))
+    {
+        goto done;
+    }
+    public_key[0]=0x04;
+    memcpy(&public_key[1],c1x,HSM2_BYTES);
+    memcpy(&public_key[1+HSM2_BYTES],c1y,HSM2_BYTES);
+    if(!hsm2_ecc_point_decode(curve,&point,public_key) || hsm2_eccpoint_iszero(&point))
+    {
+        goto done;
+    }
+    hsm2_ecc_bytes2native(d,private_key);
+    if(hsm2_vli_iszero(d) || (hsm2_vli_cmp(curve->n,d)!=1))
+    {
+        goto done;
+    }
+    if(c2_length>capacity)
+    {
+        goto done;
+    }
+    if(!hsm2_get_random_number(lrandom))
+    {
+        goto done;
+    }
+    hsm2_eccpoint_mult(curve,&shared,&point,d,lrandom);
+    if(hsm2_eccpoint_iszero(&shared))
+    {
+        goto done;
+    }
+    hsm2_ecc_native2bytes(x2,shared.x);
+    hsm2_ecc_native2bytes(y2,shared.y);
+    if(!hsm2_kdf_xor(x2,y2,c2_value,message,c2_length))
+    {
+        goto done;
+    }
+    if(!hsm2_compute_c3(x2,message,c2_length,y2,digest))
+    {
+        goto done;
+    }
+    if(hconstant_time_memcmp(digest,c3_value,HSM2_DIGEST_SIZE)!=0)
+    {
+        goto done;
+    }
+    *message_length=c2_length;
+    ret=1;
+done:
+    if(!ret)
+    {
+        if((message!=NULL) && (capacity>0))
+        {
+            hsecure_zero(message,capacity);
+        }
+        *message_length=0;
+    }
+    hsecure_zero(c1x,sizeof(c1x));
+    hsecure_zero(c1y,sizeof(c1y));
+    hsecure_zero(public_key,sizeof(public_key));
+    hsecure_zero(x2,sizeof(x2));
+    hsecure_zero(y2,sizeof(y2));
+    hsecure_zero(digest,sizeof(digest));
+    hsecure_zero(d,sizeof(d));
+    hsecure_zero(lrandom,sizeof(lrandom));
+    hsecure_zero(&point,sizeof(point));
+    hsecure_zero(&shared,sizeof(shared));
+    return ret;
 }

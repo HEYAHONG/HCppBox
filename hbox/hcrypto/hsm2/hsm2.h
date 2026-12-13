@@ -142,6 +142,51 @@ int hsm2_verify(const hsm2_curve_t *curve,const hsm2_public_key_t public_key,con
  */
 int hsm2_ecdh_keygen(const hsm2_curve_t *curve,const hsm2_public_key_t public_key,const hsm2_private_key_t private_key,uint8_t shared_key[HSM2_BYTES]);
 
+/** \brief SM2公钥加密
+ *
+ * 密文为DER编码的SM2_Ciphertext:
+ * SEQUENCE { C1x INTEGER, C1y INTEGER, C3 OCTET STRING, C2 OCTET STRING }。
+ * 随机数k在[1,n-1]内生成。
+ *
+ * \param curve const hsm2_curve_t* 曲线参数，为NULL时使用默认曲线
+ * \param public_key const hsm2_public_key_t 公钥(0x04||x||y)
+ * \param message const uint8_t* 明文
+ * \param message_length size_t 明文长度
+ * \param ciphertext uint8_t* 密文输出
+ * \param ciphertext_length size_t* 输入为密文缓冲区容量,输出为密文长度
+ * \return int 是否成功
+ */
+int hsm2_encrypt(const hsm2_curve_t *curve,const hsm2_public_key_t public_key,const uint8_t *message,size_t message_length,uint8_t *ciphertext,size_t *ciphertext_length);
+
+/** \brief SM2公钥加密(指定随机数)
+ *
+ * 用于测试与确定性向量,random为标量k的大端编码,要求1<=k<=n-1。
+ *
+ * \param curve const hsm2_curve_t* 曲线参数，为NULL时使用默认曲线
+ * \param public_key const hsm2_public_key_t 公钥(0x04||x||y)
+ * \param message const uint8_t* 明文
+ * \param message_length size_t 明文长度
+ * \param random const hsm2_private_key_t 随机数k
+ * \param ciphertext uint8_t* 密文输出
+ * \param ciphertext_length size_t* 输入为密文缓冲区容量,输出为密文长度
+ * \return int 是否成功
+ */
+int hsm2_encrypt_with_random(const hsm2_curve_t *curve,const hsm2_public_key_t public_key,const uint8_t *message,size_t message_length,const hsm2_private_key_t random,uint8_t *ciphertext,size_t *ciphertext_length);
+
+/** \brief SM2私钥解密
+ *
+ * 解密失败时不区分具体原因,统一返回失败。
+ *
+ * \param curve const hsm2_curve_t* 曲线参数，为NULL时使用默认曲线
+ * \param private_key const hsm2_private_key_t 私钥
+ * \param ciphertext const uint8_t* DER编码的SM2_Ciphertext
+ * \param ciphertext_length size_t 密文长度
+ * \param message uint8_t* 明文输出
+ * \param message_length size_t* 输入为明文缓冲区容量,输出为明文长度
+ * \return int 是否成功
+ */
+int hsm2_decrypt(const hsm2_curve_t *curve,const hsm2_private_key_t private_key,const uint8_t *ciphertext,size_t ciphertext_length,uint8_t *message,size_t *message_length);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus
