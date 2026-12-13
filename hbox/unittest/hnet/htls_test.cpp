@@ -2660,7 +2660,9 @@ static int htls_test_memory_write(htls_net_t *net,const uint8_t *buffer,size_t l
 static bool htls_test_memory_session_init(htls_test_memory_session_t *session,const htls_test_certificate_t *certificate,const char *server_name,htls_verify_mode_t verify_mode,bool require_hostname,const uint16_t *cipher_suites,size_t cipher_suite_count,size_t max_record_size=0,size_t max_handshake_size=0,htls_revocation_mode_t revocation_mode=HTLS_REVOCATION_NONE,htls_revocation_fetch_callback_t revocation_fetch_callback=NULL,void *revocation_fetch_usr=NULL,uint16_t min_version=0,uint16_t max_version=0,const uint16_t *cert_sigalgs=NULL,size_t cert_sigalg_count=0,bool send_fallback_scsv=false,uint16_t server_min_version=0,uint16_t server_max_version=0,htls_keylog_callback_t keylog_callback=NULL,void *keylog_usr=NULL,htls_msg_callback_t msg_callback=NULL,void *msg_usr=NULL,const uint8_t *psk=NULL,size_t psk_length=0,const uint8_t *psk_identity=NULL,size_t psk_identity_length=0,const uint8_t *server_psk_identity=NULL,size_t server_psk_identity_length=0,const htls_psk_entry_t *client_psk_entries=NULL,size_t client_psk_entry_count=0,const htls_psk_entry_t *server_psk_entries=NULL,size_t server_psk_entry_count=0,bool omit_signature_algorithms=false,bool client_hybrid_kem=false,bool server_hybrid_kem=false,
     const htls_custom_extension_set_t *client_custom_extensions=NULL,const htls_custom_extension_set_t *server_custom_extensions=NULL,
     const htls_certificate_store_t *server_certificate_store=NULL,htls_verify_callback_t verify_callback=NULL,void *verify_usr=NULL,int server_cert_kind=0,
-    const htls_test_dsa_material_t *dsa_material=NULL,const htls_test_dsa_material_t *dsa_cert_material=NULL)
+    const htls_test_dsa_material_t *dsa_material=NULL,const htls_test_dsa_material_t *dsa_cert_material=NULL,
+    const uint16_t *client_hybrid_groups=NULL,size_t client_hybrid_group_count=0,
+    const uint16_t *server_hybrid_groups=NULL,size_t server_hybrid_group_count=0)
 {
     *session=htls_test_memory_session_t();
     session->client_endpoint.link=&session->link;
@@ -2733,6 +2735,10 @@ static bool htls_test_memory_session_init(htls_test_memory_session_t *session,co
     client_config.flags.omit_signature_algorithms=omit_signature_algorithms;
     client_config.flags.send_fallback_scsv=send_fallback_scsv;
     client_config.flags.hybrid_kem=client_hybrid_kem;
+    if((client_hybrid_groups!=NULL) && (client_hybrid_group_count>0))
+    {
+        htls_tls_config_set_hybrid_kem_groups(&client_config,client_hybrid_groups,client_hybrid_group_count);
+    }
     client_config.custom_extensions=client_custom_extensions;
     client_config.verify_callback=verify_callback;
     client_config.verify_usr=verify_usr;
@@ -2864,6 +2870,10 @@ static bool htls_test_memory_session_init(htls_test_memory_session_t *session,co
     server_config.keylog_callback=keylog_callback;
     server_config.keylog_usr=keylog_usr;
     server_config.flags.hybrid_kem=server_hybrid_kem;
+    if((server_hybrid_groups!=NULL) && (server_hybrid_group_count>0))
+    {
+        htls_tls_config_set_hybrid_kem_groups(&server_config,server_hybrid_groups,server_hybrid_group_count);
+    }
     server_config.custom_extensions=server_custom_extensions;
     server_config.certificate_store=server_certificate_store;
     server_config.msg_callback=msg_callback;
@@ -2871,6 +2881,17 @@ static bool htls_test_memory_session_init(htls_test_memory_session_t *session,co
     session->client=htls_context_create(&client_config);
     session->server=htls_context_create(&server_config);
     return (session->client!=NULL) && (session->server!=NULL);
+}
+
+static bool htls_test_memory_session_init_hybrid(htls_test_memory_session_t *session,const htls_test_certificate_t *certificate,
+        const uint16_t *client_groups,size_t client_group_count,
+        const uint16_t *server_groups,size_t server_group_count)
+{
+    return htls_test_memory_session_init(session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,NULL,0,0,0,
+                                         HTLS_REVOCATION_NONE,NULL,NULL,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,
+                                         NULL,0,false,0,0,NULL,NULL,NULL,NULL,NULL,0,NULL,0,NULL,0,NULL,0,NULL,0,false,
+                                         client_group_count>0,server_group_count>0,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,
+                                         client_groups,client_group_count,server_groups,server_group_count);
 }
 
 static void htls_test_memory_session_free(htls_test_memory_session_t *session)
@@ -11913,6 +11934,157 @@ static bool htls_test_tls13_hybrid_negative(const htls_test_certificate_t *certi
     return true;
 }
 
+static bool htls_test_tls13_hybrid_group_case(const htls_test_certificate_t *certificate,uint16_t group,bool tamper)
+{
+    uint16_t groups[1]= {group};
+    htls_test_memory_session_t session;
+    bool ok=htls_test_memory_session_init_hybrid(&session,certificate,groups,1,groups,1);
+    ok=ok && htls_test_memory_session_connect(&session);
+    ok=ok && (htls_get_version(session.client)==HTLS_VERSION_TLS13);
+    ok=ok && (htls_get_version(session.server)==HTLS_VERSION_TLS13);
+    ok=ok && (htls_internal_test_get_negotiated_group(session.client)==group);
+    ok=ok && (htls_internal_test_get_negotiated_group(session.server)==group);
+    if(ok)
+    {
+        uint8_t buffer[16];
+        ok=htls_test_write_all(session.client,(const uint8_t *)"hybrid-c",8);
+        ok=ok && htls_test_read_all(session.server,buffer,8) && (memcmp(buffer,"hybrid-c",8)==0);
+        ok=ok && htls_test_write_all(session.server,(const uint8_t *)"hybrid-s",8);
+        ok=ok && htls_test_read_all(session.client,buffer,8) && (memcmp(buffer,"hybrid-s",8)==0);
+        if(ok && tamper)
+        {
+            session.link.corrupt_client_record=true;
+            ok=htls_test_write_all(session.client,(const uint8_t *)"bad",3);
+            size_t read_length=0;
+            htls_result_t result=htls_read(session.server,buffer,sizeof(buffer),&read_length);
+            ok=ok && (result==HTLS_ERROR) && (htls_get_error(session.server)==HTLS_ERROR_DECRYPT);
+        }
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_tls13_hybrid_group_selection(const htls_test_certificate_t *certificate)
+{
+    /* 客户端优先SecP256r1MLKEM768，服务端优先SecP384r1MLKEM1024，预期HRR到服务端组。 */
+    const uint16_t client_groups[2]= {HTLS_NAMED_CURVE_SECP256R1MLKEM768,HTLS_NAMED_CURVE_SECP384R1MLKEM1024};
+    const uint16_t server_groups[2]= {HTLS_NAMED_CURVE_SECP384R1MLKEM1024,HTLS_NAMED_CURVE_SECP256R1MLKEM768};
+    htls_test_memory_session_t session;
+    bool ok=htls_test_memory_session_init_hybrid(&session,certificate,client_groups,2,server_groups,2);
+    ok=ok && htls_test_memory_session_connect(&session);
+    ok=ok && (htls_internal_test_get_negotiated_group(session.client)==HTLS_NAMED_CURVE_SECP384R1MLKEM1024);
+    ok=ok && (htls_internal_test_get_negotiated_group(session.server)==HTLS_NAMED_CURVE_SECP384R1MLKEM1024);
+    if(ok)
+    {
+        uint8_t buffer[8];
+        ok=htls_test_write_all(session.client,(const uint8_t *)"sel",3);
+        ok=ok && htls_test_read_all(session.server,buffer,3) && (memcmp(buffer,"sel",3)==0);
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_tls13_hybrid_group_negative(const htls_test_certificate_t *certificate)
+{
+    /* 配置不同且互不支持的混合组：忽略混合组，回退经典组。 */
+    {
+        const uint16_t client_groups[1]= {HTLS_NAMED_CURVE_SECP256R1MLKEM512};
+        const uint16_t server_groups[1]= {HTLS_NAMED_CURVE_MLKEM1024X448};
+        htls_test_memory_session_t session;
+        bool ok=htls_test_memory_session_init_hybrid(&session,certificate,client_groups,1,server_groups,1);
+        ok=ok && htls_test_memory_session_connect(&session);
+        ok=ok && (htls_get_version(session.client)==HTLS_VERSION_TLS13);
+        uint16_t client_group=htls_internal_test_get_negotiated_group(session.client);
+        uint16_t server_group=htls_internal_test_get_negotiated_group(session.server);
+        ok=ok && (client_group==server_group)
+           && (client_group!=HTLS_NAMED_CURVE_SECP256R1MLKEM512)
+           && (client_group!=HTLS_NAMED_CURVE_MLKEM1024X448);
+        htls_test_memory_session_free(&session);
+        if(!ok) return false;
+    }
+    /* key_share/密文长度错误及内容篡改。 */
+    for(uint8_t mode=1; mode<=4; mode++)
+    {
+        uint16_t groups[1]= {HTLS_NAMED_CURVE_SECP256R1MLKEM768};
+        htls_test_memory_session_t session;
+        bool ok=htls_test_memory_session_init_hybrid(&session,certificate,groups,1,groups,1);
+        if(ok)
+        {
+            if((mode==2) || (mode==3))
+            {
+                htls_internal_test_set_hybrid_mode(session.server,mode);
+            }
+            else
+            {
+                htls_internal_test_set_hybrid_mode(session.client,mode);
+            }
+        }
+        bool connected=ok && htls_test_memory_session_connect(&session);
+        htls_test_memory_session_free(&session);
+        if(connected)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool htls_test_tls13_hybrid_group_config(void)
+{
+    htls_tls_config_t config;
+    htls_tls_config_init(&config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    htls_tls_config_set_hybrid_kem_group(NULL,HTLS_NAMED_CURVE_SECP256R1MLKEM512);
+    htls_tls_config_set_hybrid_kem_groups(NULL,NULL,0);
+    htls_tls_config_set_hybrid_kem_group(&config,0x1234);
+    bool ok=(config.hybrid_kem_group_count==0) && !config.flags.hybrid_kem;
+    htls_tls_config_set_hybrid_kem_group(&config,HTLS_NAMED_CURVE_SECP256R1MLKEM512);
+    ok=ok && (config.hybrid_kem_group_count==1)
+       && (config.hybrid_kem_groups[0]==HTLS_NAMED_CURVE_SECP256R1MLKEM512)
+       && config.flags.hybrid_kem;
+    const uint16_t groups[5]=
+    {
+        HTLS_NAMED_CURVE_SECP256R1MLKEM512,
+        0x1234,
+        HTLS_NAMED_CURVE_SECP256R1MLKEM512,
+        HTLS_NAMED_CURVE_MLKEM1024X448,
+        HTLS_NAMED_CURVE_CURVESM2MLKEM768
+    };
+    htls_tls_config_set_hybrid_kem_groups(&config,groups,5);
+    ok=ok && (config.hybrid_kem_group_count==3)
+       && (config.hybrid_kem_groups[0]==HTLS_NAMED_CURVE_SECP256R1MLKEM512)
+       && (config.hybrid_kem_groups[1]==HTLS_NAMED_CURVE_MLKEM1024X448)
+       && (config.hybrid_kem_groups[2]==HTLS_NAMED_CURVE_CURVESM2MLKEM768);
+    htls_tls_config_set_hybrid_kem(&config,true);
+    ok=ok && (config.hybrid_kem_group_count==0) && config.flags.hybrid_kem;
+    htls_tls_config_set_hybrid_kem(&config,false);
+    ok=ok && !config.flags.hybrid_kem;
+    htls_tls_config_set_hybrid_kem_groups(&config,NULL,0);
+    ok=ok && (config.hybrid_kem_group_count==0);
+    return ok;
+}
+
+static bool htls_test_tls13_hybrid_group(const htls_test_certificate_t *certificate)
+{
+    static const uint16_t groups[]=
+    {
+        HTLS_NAMED_CURVE_SECP256R1MLKEM512,
+        HTLS_NAMED_CURVE_SECP256R1MLKEM768,
+        HTLS_NAMED_CURVE_SECP384R1MLKEM1024,
+        HTLS_NAMED_CURVE_CURVESM2MLKEM768,
+        HTLS_NAMED_CURVE_MLKEM1024X448,
+    };
+    for(size_t i=0; i<(sizeof(groups)/sizeof(groups[0])); i++)
+    {
+        if(!htls_test_tls13_hybrid_group_case(certificate,groups[i],true))
+        {
+            return false;
+        }
+    }
+    return htls_test_tls13_hybrid_group_selection(certificate)
+           && htls_test_tls13_hybrid_group_negative(certificate)
+           && htls_test_tls13_hybrid_group_config();
+}
+
 static bool htls_test_tls13_external_psk_entries(const htls_test_certificate_t *certificate)
 {
     return htls_test_tls13_external_psk_case(certificate,0,0,
@@ -13984,7 +14156,7 @@ static bool htls_test_tls13_cipher_suite_name(const char *cipher,uint16_t *suite
     return true;
 }
 
-static bool htls_test_client_against_openssl_tls13(const htls_test_certificate_t *certificate,int cert_kind,const char *cipher,const char *groups=NULL,bool hybrid_kem=false)
+static bool htls_test_client_against_openssl_tls13(const htls_test_certificate_t *certificate,int cert_kind,const char *cipher,const char *groups=NULL,bool hybrid_kem=false,uint16_t hybrid_group=0)
 {
     htls_test_socket_t sockets[2]= {HTLS_TEST_INVALID_SOCKET,HTLS_TEST_INVALID_SOCKET};
     if(!htls_test_socket_pair(sockets))
@@ -14017,6 +14189,10 @@ static bool htls_test_client_against_openssl_tls13(const htls_test_certificate_t
     htls_tls_config_set_min_tls_version(&config,HTLS_VERSION_TLS13);
     htls_tls_config_set_max_tls_version(&config,HTLS_VERSION_TLS13);
     config.flags.hybrid_kem=hybrid_kem;
+    if(hybrid_group!=0)
+    {
+        htls_tls_config_set_hybrid_kem_group(&config,hybrid_group);
+    }
     uint16_t cipher_suite=0;
     if(htls_test_tls13_cipher_suite_name(cipher,&cipher_suite))
     {
@@ -14549,7 +14725,7 @@ static bool htls_test_server_tls12_ticket_vs_openssl(const htls_test_certificate
     return ok && reused;
 }
 
-static bool htls_test_server_against_openssl_tls13(const htls_test_certificate_t *certificate,int cert_kind,const char *cipher,const char *groups=NULL,const char *client_sigalgs=NULL,bool hybrid_kem=false)
+static bool htls_test_server_against_openssl_tls13(const htls_test_certificate_t *certificate,int cert_kind,const char *cipher,const char *groups=NULL,const char *client_sigalgs=NULL,bool hybrid_kem=false,uint16_t hybrid_group=0)
 {
     htls_test_socket_t sockets[2]= {HTLS_TEST_INVALID_SOCKET,HTLS_TEST_INVALID_SOCKET};
     if(!htls_test_socket_pair(sockets))
@@ -14607,6 +14783,10 @@ static bool htls_test_server_against_openssl_tls13(const htls_test_certificate_t
     htls_tls_config_set_min_tls_version(&config,HTLS_VERSION_TLS13);
     htls_tls_config_set_max_tls_version(&config,HTLS_VERSION_TLS13);
     config.flags.hybrid_kem=hybrid_kem;
+    if(hybrid_group!=0)
+    {
+        htls_tls_config_set_hybrid_kem_group(&config,hybrid_group);
+    }
     uint16_t cipher_suite=0;
     if(htls_test_tls13_cipher_suite_name(cipher,&cipher_suite))
     {
@@ -31810,6 +31990,10 @@ int main(int argc,const char *argv[])
     {
         return htls_test_tls13_hybrid_negative(&certificate);
     }});
+    tests.push_back({"TLS1.3 hybrid groups",[&certificate]()
+    {
+        return htls_test_tls13_hybrid_group(&certificate);
+    }});
     tests.push_back({"TLS1.3 client hybrid X25519MLKEM768 vs OpenSSL",[&certificate]()
     {
         return htls_test_client_against_openssl_tls13(&certificate,0,"TLS_AES_128_GCM_SHA256","X25519MLKEM768",true);
@@ -31817,6 +32001,26 @@ int main(int argc,const char *argv[])
     tests.push_back({"TLS1.3 server hybrid X25519MLKEM768 vs OpenSSL",[&certificate]()
     {
         return htls_test_server_against_openssl_tls13(&certificate,0,"TLS_AES_128_GCM_SHA256","X25519MLKEM768",NULL,true);
+    }});
+    tests.push_back({"TLS1.3 client hybrid SecP256r1MLKEM768 vs OpenSSL",[&certificate]()
+    {
+        if(!htls_test_openssl_at_least(3,5)) return true;
+        return htls_test_client_against_openssl_tls13(&certificate,0,"TLS_AES_128_GCM_SHA256","SecP256r1MLKEM768",true,HTLS_NAMED_CURVE_SECP256R1MLKEM768);
+    }});
+    tests.push_back({"TLS1.3 server hybrid SecP256r1MLKEM768 vs OpenSSL",[&certificate]()
+    {
+        if(!htls_test_openssl_at_least(3,5)) return true;
+        return htls_test_server_against_openssl_tls13(&certificate,0,"TLS_AES_128_GCM_SHA256","SecP256r1MLKEM768",NULL,true,HTLS_NAMED_CURVE_SECP256R1MLKEM768);
+    }});
+    tests.push_back({"TLS1.3 client hybrid SecP384r1MLKEM1024 vs OpenSSL",[&certificate]()
+    {
+        if(!htls_test_openssl_at_least(3,5)) return true;
+        return htls_test_client_against_openssl_tls13(&certificate,0,"TLS_AES_128_GCM_SHA256","SecP384r1MLKEM1024",true,HTLS_NAMED_CURVE_SECP384R1MLKEM1024);
+    }});
+    tests.push_back({"TLS1.3 server hybrid SecP384r1MLKEM1024 vs OpenSSL",[&certificate]()
+    {
+        if(!htls_test_openssl_at_least(3,5)) return true;
+        return htls_test_server_against_openssl_tls13(&certificate,0,"TLS_AES_128_GCM_SHA256","SecP384r1MLKEM1024",NULL,true,HTLS_NAMED_CURVE_SECP384R1MLKEM1024);
     }});
     tests.push_back({"TLS1.3 client X448 group vs OpenSSL",[&certificate]()
     {
