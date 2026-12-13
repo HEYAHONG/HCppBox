@@ -6437,6 +6437,18 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
             }
             memcpy(transcript_hash,digest,sizeof(digest));
         }
+        else if(psk_binder_prf_hash==HTLS_PRF_SM3)
+        {
+            hsm3_context_t hash_context=context->transcript_sm3;
+            hsm3_sm3_t digest;
+            if((hsm3_update(&hash_context,header,sizeof(header))!=0)
+                    || (hsm3_update(&hash_context,body,prefix_length)!=0)
+                    || (hsm3_finish(&hash_context,digest)!=0))
+            {
+                return false;
+            }
+            memcpy(transcript_hash,digest,sizeof(digest));
+        }
         else
         {
             hsha2_sha256_context_t hash_context=context->transcript_sha256;
@@ -7295,6 +7307,7 @@ typedef struct
     hsha2_sha512_context_t sha512;
     hmd5_context_t md5;
     hsha1_context_t sha1;
+    hsm3_context_t sm3;
     size_t transcript_length;
     bool overflow;
 }   htls_ech_transcript_snapshot_t;
@@ -7306,6 +7319,7 @@ static void htls_ech_transcript_snapshot(const htls_context_t *context,htls_ech_
     snapshot->sha512=context->transcript_sha512;
     snapshot->md5=context->transcript_md5;
     snapshot->sha1=context->transcript_sha1;
+    snapshot->sm3=context->transcript_sm3;
     snapshot->transcript_length=context->transcript_length;
     snapshot->overflow=context->flags.transcript_overflow;
 }
@@ -7317,6 +7331,7 @@ static void htls_ech_transcript_restore(htls_context_t *context,const htls_ech_t
     context->transcript_sha512=snapshot->sha512;
     context->transcript_md5=snapshot->md5;
     context->transcript_sha1=snapshot->sha1;
+    context->transcript_sm3=snapshot->sm3;
     context->transcript_length=snapshot->transcript_length;
     context->flags.transcript_overflow=snapshot->overflow;
 }
@@ -10260,6 +10275,20 @@ static bool htls_tls13_client_hello_prefix_hash(htls_context_t *context,uint8_t 
         if((hsha2_sha384_update(&hash_context,header,sizeof(header))!=0)
                 || (hsha2_sha384_update(&hash_context,body,prefix_length)!=0)
                 || (hsha2_sha384_finish(&hash_context,digest)!=0))
+        {
+            return false;
+        }
+        memcpy(hash,digest,sizeof(digest));
+        *hash_length=sizeof(digest);
+        return true;
+    }
+    if(prf_hash==HTLS_PRF_SM3)
+    {
+        hsm3_context_t hash_context=context->transcript_sm3;
+        hsm3_sm3_t digest;
+        if((hsm3_update(&hash_context,header,sizeof(header))!=0)
+                || (hsm3_update(&hash_context,body,prefix_length)!=0)
+                || (hsm3_finish(&hash_context,digest)!=0))
         {
             return false;
         }

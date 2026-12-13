@@ -1042,7 +1042,8 @@ htls_context_t *htls_context_init(void *buffer,size_t buffer_size,const htls_tls
             || (hsha2_sha384_starts(&context->transcript_sha384)!=0)
             || (hsha2_sha512_starts(&context->transcript_sha512)!=0)
             || (hmd5_starts(&context->transcript_md5)!=0)
-            || (hsha1_starts(&context->transcript_sha1)!=0))
+            || (hsha1_starts(&context->transcript_sha1)!=0)
+            || (hsm3_starts(&context->transcript_sm3)!=0))
     {
         htls_secure_zero(context,total_size);
         return NULL;
@@ -1601,6 +1602,10 @@ bool htls_export_keying_material(const htls_context_t *context,const char *label
     if(context->prf_hash==HTLS_PRF_SHA384)
     {
         (void)hsha2_sha384((context_length>0)?context_value:empty,context_length,context_hash);
+    }
+    else if(context->prf_hash==HTLS_PRF_SM3)
+    {
+        (void)hsm3_sm3((context_length>0)?context_value:empty,context_length,context_hash);
     }
     else
     {

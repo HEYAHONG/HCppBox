@@ -237,6 +237,8 @@ typedef enum
     HTLS_CIPHER_AES_256_GCM_SHA384              = 0x1302,
     HTLS_CIPHER_CHACHA20_POLY1305_SHA256        = 0x1303,
     HTLS_CIPHER_ECDHE_RSA_SM4_CBC_SM3          = 0xC0FF,  /**< 项目内实验套件：ECDHE_RSA + SM4-CBC + HMAC-SM3 */
+    HTLS_CIPHER_SM4_GCM_SM3                     = 0x00C6,  /**< TLS1.3：SM4-GCM + SM3 */
+    HTLS_CIPHER_SM4_CCM_SM3                     = 0x00C7,  /**< TLS1.3：SM4-CCM + SM3 */
     HTLS_CIPHER_AES_128_CCM_SHA256              = 0x1304,
     HTLS_CIPHER_AES_128_CCM_8_SHA256            = 0x1305
 }   htls_cipher_suite_id_t;

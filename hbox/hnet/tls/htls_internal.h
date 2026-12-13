@@ -186,6 +186,7 @@ bool htls_internal_test_tls12_default_cipher_suite(uint16_t suite);
 bool htls_internal_test_tls12_psk_cipher_suite(uint16_t suite);
 bool htls_internal_test_cipher_suite_info(uint16_t suite,uint8_t *prf_hash,uint8_t *mac_hash);
 bool htls_internal_test_cipher_suite_parameters(uint16_t suite,uint8_t *prf_hash,uint8_t *mac_hash,uint8_t *mac_key_length,uint8_t *enc_key_length,uint8_t *fixed_iv_length,uint8_t *tag_length,uint8_t *protection);
+bool htls_internal_test_tls13_cipher_suite(uint16_t suite);
 uint8_t htls_internal_test_cipher_suite_key_exchange(uint16_t suite);
 bool htls_internal_test_parse_tls13_client_hello(htls_context_t *context,const uint8_t *body,size_t body_length);
 void htls_internal_test_set_peer_spki_mode(htls_context_t *context,uint8_t mode);
@@ -374,7 +375,9 @@ typedef enum
     HTLS_PROTECTION_CHACHA20_POLY1305 = 2,
     HTLS_PROTECTION_CCM = 3,
     HTLS_PROTECTION_RC4 = 4,
-    HTLS_PROTECTION_NULL = 5
+    HTLS_PROTECTION_NULL = 5,
+    HTLS_PROTECTION_SM4_GCM = 6,
+    HTLS_PROTECTION_SM4_CCM = 7
 }   htls_protection_t;
 
 typedef enum
@@ -407,7 +410,8 @@ typedef enum
 {
     HTLS_PRF_SHA256 = 0,
     HTLS_PRF_SHA384 = 1,
-    HTLS_PRF_TLS10 = 2
+    HTLS_PRF_TLS10 = 2,
+    HTLS_PRF_SM3 = 3
 }   htls_prf_hash_t;
 
 typedef struct
@@ -628,6 +632,8 @@ static const htls_cipher_suite_info_t htls_cipher_suite_infos[]=
     {HTLS_CIPHER_RSA_PSK_CAMELLIA_256_CBC_SHA384,48,32,0,0,HTLS_PRF_SHA384,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA_PSK,HTLS_MAC_SHA384,{false}},
     {HTLS_CIPHER_ECDHE_PSK_CAMELLIA_128_CBC_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_PSK,HTLS_MAC_SHA256,{false}},
     {HTLS_CIPHER_ECDHE_PSK_CAMELLIA_256_CBC_SHA384,48,32,0,0,HTLS_PRF_SHA384,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_PSK,HTLS_MAC_SHA384,{false}},
+    {HTLS_CIPHER_SM4_GCM_SM3,0,16,12,16,HTLS_PRF_SM3,HTLS_PROTECTION_SM4_GCM,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}},
+    {HTLS_CIPHER_SM4_CCM_SM3,0,16,12,16,HTLS_PRF_SM3,HTLS_PROTECTION_SM4_CCM,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}},
     {HTLS_CIPHER_AES_128_GCM_SHA256,0,16,12,16,HTLS_PRF_SHA256,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}},
     {HTLS_CIPHER_AES_256_GCM_SHA384,0,32,12,16,HTLS_PRF_SHA384,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}},
     {HTLS_CIPHER_CHACHA20_POLY1305_SHA256,0,32,12,16,HTLS_PRF_SHA256,HTLS_PROTECTION_CHACHA20_POLY1305,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}},
@@ -972,11 +978,25 @@ typedef struct
     hccm_context_t htls_tls_write;
 }   htls_ccm_protection_t;
 
+typedef struct
+{
+    hsm4_gcm_context_t htls_tls_read;
+    hsm4_gcm_context_t htls_tls_write;
+}   htls_sm4_gcm_protection_t;
+
+typedef struct
+{
+    hsm4_ccm_context_t htls_tls_read;
+    hsm4_ccm_context_t htls_tls_write;
+}   htls_sm4_ccm_protection_t;
+
 typedef union
 {
     htls_cbc_protection_t cbc;
     htls_gcm_protection_t gcm;
     htls_ccm_protection_t ccm;
+    htls_sm4_gcm_protection_t sm4_gcm;
+    htls_sm4_ccm_protection_t sm4_ccm;
     htls_rc4_protection_t rc4;
 }   htls_protection_state_t;
 
@@ -1602,6 +1622,7 @@ struct htls_context
     hsha2_sha512_context_t transcript_sha512;
     hmd5_context_t transcript_md5;
     hsha1_context_t transcript_sha1;
+    hsm3_context_t transcript_sm3;
 
     uint8_t *rx_buffer;
     size_t rx_capacity;
