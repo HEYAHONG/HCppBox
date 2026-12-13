@@ -446,7 +446,7 @@ static std::vector<uint8_t> htls_test_bn_to_vector(const BIGNUM *value)
     return result;
 }
 
-static bool htls_test_certificate_generate(htls_test_certificate_t *certificate)
+static bool htls_test_certificate_generate_bits(htls_test_certificate_t *certificate,size_t bits,long serial)
 {
     EVP_PKEY_CTX *key_context=EVP_PKEY_CTX_new_id(EVP_PKEY_RSA,NULL);
     if(key_context==NULL)
@@ -455,7 +455,8 @@ static bool htls_test_certificate_generate(htls_test_certificate_t *certificate)
     }
     EVP_PKEY *private_key=NULL;
     bool ok=(EVP_PKEY_keygen_init(key_context)>0)
-            && (EVP_PKEY_CTX_set_rsa_keygen_bits(key_context,2048)>0)
+            && (bits>=1024) && (bits<=4096)
+            && (EVP_PKEY_CTX_set_rsa_keygen_bits(key_context,(int)bits)>0)
             && (EVP_PKEY_keygen(key_context,&private_key)>0);
     EVP_PKEY_CTX_free(key_context);
     if(!ok)
@@ -470,7 +471,7 @@ static bool htls_test_certificate_generate(htls_test_certificate_t *certificate)
         return false;
     }
     X509_set_version(x509,2);
-    ASN1_INTEGER_set(X509_get_serialNumber(x509),1);
+    ASN1_INTEGER_set(X509_get_serialNumber(x509),serial);
     X509_gmtime_adj(X509_getm_notBefore(x509),-3600);
     X509_gmtime_adj(X509_getm_notAfter(x509),24*3600);
     X509_set_pubkey(x509,private_key);
@@ -550,6 +551,11 @@ static bool htls_test_certificate_generate(htls_test_certificate_t *certificate)
     certificate->private_key=private_key;
     certificate->x509=x509;
     return true;
+}
+
+static bool htls_test_certificate_generate(htls_test_certificate_t *certificate)
+{
+    return htls_test_certificate_generate_bits(certificate,2048,1);
 }
 
 static bool htls_test_ec_certificate_generate(htls_test_certificate_t *certificate)
@@ -1104,14 +1110,15 @@ static bool htls_test_make_self_signed_cert(EVP_PKEY *key,const EVP_MD *digest,s
     return ok;
 }
 
-static bool htls_test_make_dsa_material(htls_test_dsa_material_t &material)
+static bool htls_test_make_dsa_material_bits(htls_test_dsa_material_t &material,size_t bits)
 {
     EVP_PKEY_CTX *param_ctx=EVP_PKEY_CTX_new_id(EVP_PKEY_DSA,NULL);
     EVP_PKEY *params=NULL;
     EVP_PKEY *key=NULL;
     bool ok=false;
     if((param_ctx!=NULL) && (EVP_PKEY_paramgen_init(param_ctx)>0)
-            && (EVP_PKEY_CTX_set_dsa_paramgen_bits(param_ctx,2048)>0)
+            && (bits>=1024) && (bits<=4096)
+            && (EVP_PKEY_CTX_set_dsa_paramgen_bits(param_ctx,(int)bits)>0)
             && (EVP_PKEY_paramgen(param_ctx,&params)>0))
     {
         EVP_PKEY_CTX *key_ctx=EVP_PKEY_CTX_new(params,NULL);
@@ -1141,6 +1148,11 @@ static bool htls_test_make_dsa_material(htls_test_dsa_material_t &material)
     EVP_PKEY_free(params);
     EVP_PKEY_CTX_free(param_ctx);
     return ok;
+}
+
+static bool htls_test_make_dsa_material(htls_test_dsa_material_t &material)
+{
+    return htls_test_make_dsa_material_bits(material,2048);
 }
 
 static bool htls_test_make_sm2_material(htls_test_sm2_material_t &material)
@@ -27184,15 +27196,16 @@ static bool htls_test_srp_roundtrip(htls_test_memory_session_t *session)
     return ok;
 }
 
-static bool htls_test_srp_memory_pair(const htls_test_certificate_t *certificate,const htls_test_dsa_material_t *dsa,uint16_t suite)
+static bool htls_test_srp_memory_pair(const htls_test_certificate_t *certificate,const htls_test_dsa_material_t *dsa,
+                                      uint16_t suite,uint16_t bits)
 {
     htls_test_srp_material_t material;
-    if(!htls_test_srp_material_init(material,"alice","password123",1024))
+    if(!htls_test_srp_material_init(material,"alice","password123",bits))
     {
         return false;
     }
     htls_test_memory_session_t session;
-    bool ok=htls_test_srp_memory_session_init(&session,&material,certificate,dsa,suite,1024,
+    bool ok=htls_test_srp_memory_session_init(&session,&material,certificate,dsa,suite,bits,
                                               "alice","password123","alice");
     ok=ok && htls_test_srp_roundtrip(&session);
     htls_test_memory_session_free(&session);
@@ -27367,39 +27380,38 @@ static bool htls_test_srp_rfc5054_vector(void)
     return ok;
 }
 
-static bool htls_test_srp_memory_suites(const htls_test_certificate_t *certificate)
+#define HTLS_TEST_SRP_CERT_NONE 0
+#define HTLS_TEST_SRP_CERT_RSA  1
+#define HTLS_TEST_SRP_CERT_DSS  2
+
+typedef struct
 {
-    htls_test_dsa_material_t dsa;
-    if(!htls_test_make_dsa_material(dsa))
-    {
-        return false;
-    }
-    static const uint16_t suites[]=
-    {
-        HTLS_CIPHER_SRP_SHA_3DES_EDE_CBC_SHA,
-        HTLS_CIPHER_SRP_SHA_AES128_CBC_SHA,
-        HTLS_CIPHER_SRP_SHA_AES256_CBC_SHA,
-        HTLS_CIPHER_SRP_SHA_RSA_3DES_EDE_CBC_SHA,
-        HTLS_CIPHER_SRP_SHA_RSA_AES128_CBC_SHA,
-        HTLS_CIPHER_SRP_SHA_RSA_AES256_CBC_SHA,
-        HTLS_CIPHER_SRP_SHA_DSS_3DES_EDE_CBC_SHA,
-        HTLS_CIPHER_SRP_SHA_DSS_AES128_CBC_SHA,
-        HTLS_CIPHER_SRP_SHA_DSS_AES256_CBC_SHA
-    };
-    bool ok=true;
-    for(size_t i=0; i<sizeof(suites)/sizeof(suites[0]); i++)
-    {
-        bool is_dss=(suites[i]==HTLS_CIPHER_SRP_SHA_DSS_3DES_EDE_CBC_SHA)
-                    || (suites[i]==HTLS_CIPHER_SRP_SHA_DSS_AES128_CBC_SHA)
-                    || (suites[i]==HTLS_CIPHER_SRP_SHA_DSS_AES256_CBC_SHA);
-        ok=ok && htls_test_srp_memory_pair(certificate,is_dss?&dsa:NULL,suites[i]);
-        if(!ok)
-        {
-            return false;
-        }
-    }
-    return ok;
-}
+    const char *name;
+    uint16_t suite;
+    uint16_t bits;
+    uint8_t cert_kind;
+}   htls_test_srp_suite_t;
+
+/*
+ * 9个SRP密码套件全部保留，握手默认使用1024位组；
+ * 额外保留SRP_SHA与SRP_RSA的2048位端到端握手，覆盖默认组参数。
+ * SRP握手本身不依赖证书密钥长度，RSA/DSS用例使用1024位辅助密钥，
+ * 2048位RSA/DSA路径由其他套件测试覆盖。
+ */
+static const htls_test_srp_suite_t htls_test_srp_suites[]=
+{
+    {"SRP_SHA_3DES",HTLS_CIPHER_SRP_SHA_3DES_EDE_CBC_SHA,1024,HTLS_TEST_SRP_CERT_NONE},
+    {"SRP_SHA_AES128",HTLS_CIPHER_SRP_SHA_AES128_CBC_SHA,1024,HTLS_TEST_SRP_CERT_NONE},
+    {"SRP_SHA_AES256",HTLS_CIPHER_SRP_SHA_AES256_CBC_SHA,1024,HTLS_TEST_SRP_CERT_NONE},
+    {"SRP_SHA_RSA_3DES",HTLS_CIPHER_SRP_SHA_RSA_3DES_EDE_CBC_SHA,1024,HTLS_TEST_SRP_CERT_RSA},
+    {"SRP_SHA_RSA_AES128",HTLS_CIPHER_SRP_SHA_RSA_AES128_CBC_SHA,1024,HTLS_TEST_SRP_CERT_RSA},
+    {"SRP_SHA_RSA_AES256",HTLS_CIPHER_SRP_SHA_RSA_AES256_CBC_SHA,1024,HTLS_TEST_SRP_CERT_RSA},
+    {"SRP_SHA_DSS_3DES",HTLS_CIPHER_SRP_SHA_DSS_3DES_EDE_CBC_SHA,1024,HTLS_TEST_SRP_CERT_DSS},
+    {"SRP_SHA_DSS_AES128",HTLS_CIPHER_SRP_SHA_DSS_AES128_CBC_SHA,1024,HTLS_TEST_SRP_CERT_DSS},
+    {"SRP_SHA_DSS_AES256",HTLS_CIPHER_SRP_SHA_DSS_AES256_CBC_SHA,1024,HTLS_TEST_SRP_CERT_DSS},
+    {"SRP_SHA_AES128",HTLS_CIPHER_SRP_SHA_AES128_CBC_SHA,2048,HTLS_TEST_SRP_CERT_NONE},
+    {"SRP_SHA_RSA_AES128",HTLS_CIPHER_SRP_SHA_RSA_AES128_CBC_SHA,2048,HTLS_TEST_SRP_CERT_RSA}
+};
 
 static bool htls_test_srp_negatives(const htls_test_certificate_t *certificate)
 {
@@ -30328,6 +30340,22 @@ int main(int argc,const char *argv[])
     {
         printf("htls: skipped: OpenSSL %s lacks DSA key generation\r\n",openssl_version);
     }
+    /*
+     * SRP握手不依赖证书密钥长度，使用1024位辅助密钥以降低签名开销；
+     * 2048位RSA/DSA路径由其他套件测试覆盖。
+     */
+    htls_test_certificate_t srp_rsa_certificate {};
+    bool srp_rsa_certificate_ok=htls_test_certificate_generate_bits(&srp_rsa_certificate,1024,101);
+    if(!srp_rsa_certificate_ok)
+    {
+        printf("htls: skipped: OpenSSL %s lacks RSA certificate capability\r\n",openssl_version);
+    }
+    htls_test_dsa_material_t srp_dsa_material;
+    bool srp_dsa_material_ok=htls_test_make_dsa_material_bits(srp_dsa_material,1024);
+    if(!srp_dsa_material_ok)
+    {
+        printf("htls: skipped: OpenSSL %s lacks DSA key generation\r\n",openssl_version);
+    }
 
     static const char *rsa_ciphers[]=
     {
@@ -31680,7 +31708,27 @@ int main(int argc,const char *argv[])
     tests.push_back({"ccm vector",[](){ return htls_test_ccm_vector(); }});
     tests.push_back({"tls12 cipher suite id mapping",[](){ return htls_test_cipher_suite_id_mapping(); }});
     tests.push_back({"srp rfc5054 vector",[](){ return htls_test_srp_rfc5054_vector(); }});
-    tests.push_back({"srp memory pair suites",[&certificate](){ return htls_test_srp_memory_suites(&certificate); }});
+    for(size_t i=0; i<(sizeof(htls_test_srp_suites)/sizeof(htls_test_srp_suites[0])); i++)
+    {
+        const htls_test_srp_suite_t suite=htls_test_srp_suites[i];
+        tests.push_back({std::string("tls1.2 srp suite ")+suite.name+" ("+std::to_string(suite.bits)+" bits)",
+        [&certificate,&srp_rsa_certificate,&srp_rsa_certificate_ok,&srp_dsa_material,&srp_dsa_material_ok,suite]()
+        {
+            if((suite.cert_kind==HTLS_TEST_SRP_CERT_RSA) && !srp_rsa_certificate_ok)
+            {
+                htls_test_note_skip("OpenSSL lacks RSA key generation");
+                return true;
+            }
+            if((suite.cert_kind==HTLS_TEST_SRP_CERT_DSS) && !srp_dsa_material_ok)
+            {
+                htls_test_note_skip("OpenSSL lacks DSA key generation");
+                return true;
+            }
+            const htls_test_certificate_t *server_certificate=(suite.cert_kind==HTLS_TEST_SRP_CERT_RSA)?&srp_rsa_certificate:&certificate;
+            const htls_test_dsa_material_t *dsa=(suite.cert_kind==HTLS_TEST_SRP_CERT_DSS)?&srp_dsa_material:NULL;
+            return htls_test_srp_memory_pair(server_certificate,dsa,suite.suite,suite.bits);
+        }});
+    }
     tests.push_back({"srp negative cases",[&certificate](){ return htls_test_srp_negatives(&certificate); }});
     tests.push_back({"tls1.2 DHE-DSS suites",[&]()
     {
@@ -31816,6 +31864,7 @@ int main(int argc,const char *argv[])
         {
             printf("htls: summary passed=0 total=%zu skipped=%zu failed=0\r\n",skipped,skipped);
             htls_test_certificate_free(&certificate);
+            htls_test_certificate_free(&srp_rsa_certificate);
             htls_test_socket_deinit();
             return 77;
         }
@@ -31968,6 +32017,7 @@ int main(int argc,const char *argv[])
     printf("htls: summary passed=%zu total=%zu skipped=%zu failed=%zu\r\n",passed,total,skipped_total,failed);
 
     htls_test_certificate_free(&certificate);
+    htls_test_certificate_free(&srp_rsa_certificate);
     htls_test_socket_deinit();
 #if defined(HTLS_HAVE_WOLFSSL)
     htls_wolfssl_dtls13_deinit();
