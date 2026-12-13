@@ -16,6 +16,9 @@ implementation.
 - Randomness: `hgetrandom` for key generation and randomized signing;
   `_sign_derand` accepts a caller-provided `opt_rand` (passing `PK.seed`
   selects the FIPS 205 deterministic variant).
+- Context: `_sign_ctx`/`_sign_ctx_derand`/`_verify_ctx` encode the message as
+  `M' = 0x00 || len(ctx) || ctx || M` with `len(ctx) ≤ 255`; the original
+  entries are equivalent to the context variants with an empty context.
 - Workspaces holding secret or intermediate values are cleared before being
   released.
 

@@ -12,6 +12,8 @@ runtime-parameterized implementation.
   `sig = c_tilde || z || h`).
 - Randomness: `hgetrandom` for key generation and randomized signing;
   `_derand` entry points accept caller-provided seeds/randomizers.
+- External mu: `hmldsa*_mu` computes `mu = SHAKE256(tr || 0x00 || len(ctx) || ctx || M)`
+  and `_sign_mu`/`_verify_mu` consume it directly (FIPS 204 external-mu interface).
 - Workspaces holding secret or intermediate values are cleared before being
   released.
 

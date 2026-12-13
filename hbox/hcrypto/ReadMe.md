@@ -551,7 +551,9 @@ PFX 存在 MAC 时进行校验；MAC 使用 id-PBMAC1 时通过 `hpkcs12_parse_e
 
 ## ML-DSA
 
-支持 ML-DSA-44/65/87（FIPS 204），支持消息签名、上下文与确定性种子/随机数接口。
+支持 ML-DSA-44/65/87（FIPS 204），支持消息签名、上下文、external-mu 与确定性种子/随机数接口。
+`hmldsa{44,65,87}_mu` 按 `mu = SHAKE256(tr || 0x00 || len(ctx) || ctx || message, 64)`
+计算外部 mu，`_sign_mu`/`_verify_mu` 直接使用该值签名/验签。
 
 - [hmldsa.h](hmldsa.h)
 - [hmldsa.c](hmldsa.c)
@@ -560,7 +562,8 @@ PFX 存在 MAC 时进行校验；MAC 使用 id-PBMAC1 时通过 `hpkcs12_parse_e
 ## SLH-DSA
 
 支持 SLH-DSA 全部 12 个参数集（FIPS 205）：SHA2/SHAKE 的 128s/128f、192s/192f、256s/256f。
-每个参数集提供随机/确定性密钥生成、随机/确定性签名与验签接口。
+每个参数集提供随机/确定性密钥生成、随机/确定性签名与验签接口，并提供支持非空上下文的
+`_sign_ctx`/`_sign_ctx_derand`/`_verify_ctx` 变体（`M' = 0x00 || len(ctx) || ctx || M`，`len(ctx) ≤ 255`）。
 
 - [hslhdsa.h](hslhdsa.h)
 - [hslhdsa.c](hslhdsa.c)

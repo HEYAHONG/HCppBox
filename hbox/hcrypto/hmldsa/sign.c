@@ -153,9 +153,8 @@ static bool hmldsa_keypair_internal(uint8_t *public_key,uint8_t *secret_key,cons
     return result;
 }
 
-static bool hmldsa_sign_internal(uint8_t *signature,const uint8_t *message,size_t message_len,const uint8_t *ctx,size_t ctx_len,const uint8_t *secret_key,const uint8_t rnd[32],const hmldsa_params_t *params)
+static bool hmldsa_sign_internal(uint8_t *signature,const uint8_t mu[64],const uint8_t *secret_key,const uint8_t rnd[32],const hmldsa_params_t *params)
 {
-    uint8_t mu[64];
     uint8_t ctilde[HMLDSA_MAX_CTILDE_BYTES];
     hmldsa_workspace_t *workspace=hmldsa_workspace_create();
     bool result=false;
@@ -172,7 +171,6 @@ static bool hmldsa_sign_internal(uint8_t *signature,const uint8_t *message,size_
 
     hmldsa_unpack_sk(rho,key,tr,&workspace->k[1],&workspace->l[0],&workspace->k[0],secret_key,params);
 
-    hmldsa_hash_mu(mu,tr,ctx,ctx_len,message,message_len);
     hmldsa_hash_rhoprime(rhoprime,key,rnd,mu);
     hmldsa_matrix_expand(workspace->matrix,rho,params);
 
@@ -251,16 +249,13 @@ static bool hmldsa_sign_internal(uint8_t *signature,const uint8_t *message,size_
     {
         memset(signature,0,params->signature_bytes);
     }
-    hsecure_zero(mu,sizeof(mu));
     hsecure_zero(ctilde,sizeof(ctilde));
     hmldsa_workspace_clear(workspace);
     return result;
 }
 
-static bool hmldsa_verify_internal(const uint8_t *signature,const uint8_t *message,size_t message_len,const uint8_t *ctx,size_t ctx_len,const uint8_t *public_key,const hmldsa_params_t *params)
+static bool hmldsa_verify_internal(const uint8_t *signature,const uint8_t mu[64],const uint8_t *public_key,const hmldsa_params_t *params)
 {
-    uint8_t mu[64];
-    uint8_t tr[HMLDSA_TR_BYTES];
     uint8_t ctilde[HMLDSA_MAX_CTILDE_BYTES];
     uint8_t expected[HMLDSA_MAX_CTILDE_BYTES];
     hmldsa_workspace_t *workspace=hmldsa_workspace_create();
@@ -283,9 +278,6 @@ static bool hmldsa_verify_internal(const uint8_t *signature,const uint8_t *messa
         goto cleanup;
     }
 
-    hmldsa_shake256(tr,sizeof(tr),public_key,params->public_key_bytes);
-    hmldsa_hash_mu(mu,tr,ctx,ctx_len,message,message_len);
-
     hmldsa_poly_challenge(&workspace->challenge,ctilde,params->ctilde_bytes,params->tau);
     hmldsa_ntt(&workspace->challenge);
     hmldsa_polyveck_shiftl(&workspace->k[0],params->k);
@@ -307,8 +299,6 @@ static bool hmldsa_verify_internal(const uint8_t *signature,const uint8_t *messa
     result=(hconstant_time_memcmp(expected,ctilde,params->ctilde_bytes)==0);
 
 cleanup:
-    hsecure_zero(mu,sizeof(mu));
-    hsecure_zero(tr,sizeof(tr));
     hsecure_zero(ctilde,sizeof(ctilde));
     hsecure_zero(expected,sizeof(expected));
     hmldsa_workspace_clear(workspace);

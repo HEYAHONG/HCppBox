@@ -57,8 +57,8 @@ static void hslhdsa_hash_f(hslhdsa_hash_ctx_t *hash,const hslhdsa_adrs_t *adrs,c
 static void hslhdsa_hash_t(hslhdsa_hash_ctx_t *hash,const hslhdsa_adrs_t *adrs,const uint8_t *message,size_t message_length,uint8_t *output);
 static void hslhdsa_hash_h(hslhdsa_hash_ctx_t *hash,const hslhdsa_adrs_t *adrs,const uint8_t *left,const uint8_t *right,uint8_t *output);
 static void hslhdsa_hash_prf(hslhdsa_hash_ctx_t *hash,const hslhdsa_adrs_t *adrs,const uint8_t *sk_seed,uint8_t *output);
-static void hslhdsa_hash_prf_msg(hslhdsa_hash_ctx_t *hash,const uint8_t *sk_prf,const uint8_t *opt_rand,const uint8_t *message,size_t message_length,uint8_t *output);
-static void hslhdsa_hash_h_msg(hslhdsa_hash_ctx_t *hash,const uint8_t *r,const uint8_t *pk_seed,const uint8_t *pk_root,const uint8_t *message,size_t message_length,uint8_t *output);
+static void hslhdsa_hash_prf_msg(hslhdsa_hash_ctx_t *hash,const uint8_t *sk_prf,const uint8_t *opt_rand,const uint8_t *context,size_t context_length,const uint8_t *message,size_t message_length,uint8_t *output);
+static void hslhdsa_hash_h_msg(hslhdsa_hash_ctx_t *hash,const uint8_t *r,const uint8_t *pk_seed,const uint8_t *pk_root,const uint8_t *context,size_t context_length,const uint8_t *message,size_t message_length,uint8_t *output);
 
 static void hslhdsa_wots_chain(hslhdsa_hash_ctx_t *hash,hslhdsa_adrs_t *adrs,const uint8_t *input,uint8_t start,uint8_t steps,uint8_t *output);
 static void hslhdsa_wots_pk_gen(hslhdsa_hash_ctx_t *hash,hslhdsa_adrs_t *adrs,const uint8_t *sk_seed,uint8_t *public_key);
@@ -75,8 +75,8 @@ static bool hslhdsa_ht_verify(hslhdsa_hash_ctx_t *hash,const uint8_t *message,co
 static void hslhdsa_fors_sign(hslhdsa_hash_ctx_t *hash,hslhdsa_adrs_t *adrs,const uint8_t *md,const uint8_t *sk_seed,uint8_t *signature);
 static void hslhdsa_fors_pk_from_sig(hslhdsa_hash_ctx_t *hash,hslhdsa_adrs_t *adrs,const uint8_t *signature,const uint8_t *md,uint8_t *public_key);
 
-static void hslhdsa_sign_internal(const hslhdsa_params_t *params,const uint8_t *secret_key,const uint8_t *opt_rand,const uint8_t *message,size_t message_length,uint8_t *signature);
-static bool hslhdsa_verify_internal(const hslhdsa_params_t *params,const uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *public_key);
+static void hslhdsa_sign_internal(const hslhdsa_params_t *params,const uint8_t *secret_key,const uint8_t *opt_rand,const uint8_t *context,size_t context_length,const uint8_t *message,size_t message_length,uint8_t *signature);
+static bool hslhdsa_verify_internal(const hslhdsa_params_t *params,const uint8_t *signature,const uint8_t *context,size_t context_length,const uint8_t *message,size_t message_length,const uint8_t *public_key);
 static void hslhdsa_keypair_internal(const hslhdsa_params_t *params,const uint8_t *seed,uint8_t *public_key,uint8_t *secret_key);
 
 #endif /* HSLHDSA_INTERNAL_H */

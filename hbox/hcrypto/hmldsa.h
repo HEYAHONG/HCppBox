@@ -22,6 +22,7 @@ extern "C"
 
 #define HMLDSA_SEED_BYTES           32
 #define HMLDSA_RANDOMIZER_BYTES     32
+#define HMLDSA_MU_BYTES             64
 #define HMLDSA_MAX_CONTEXT_BYTES    255
 
 #define HMLDSA44_PUBLIC_KEY_BYTES   1312
@@ -121,6 +122,48 @@ bool hmldsa44_verify(const uint8_t *signature,const uint8_t *message,size_t mess
  */
 bool hmldsa44_verify_ctx(const uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *public_key);
 
+/** \brief ML-DSA-44计算外部mu值(pure模式)
+ *
+ * mu = SHAKE256(tr || 0x00 || len(ctx) || ctx || message,64),其中tr = SHAKE256(public_key,64)。
+ *
+ * \param public_key const uint8_t* 公钥
+ * \param message const uint8_t* 消息(NULL且长度为0时视为空消息)
+ * \param message_length size_t 消息长度
+ * \param context const uint8_t* 上下文(可为NULL)
+ * \param context_length size_t 上下文长度(不超过HMLDSA_MAX_CONTEXT_BYTES)
+ * \param mu uint8_t* mu值(HMLDSA_MU_BYTES)
+ * \return bool 是否成功
+ */
+bool hmldsa44_mu(const uint8_t *public_key,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,uint8_t *mu);
+
+/** \brief ML-DSA-44使用外部mu值签名(随机化)
+ *
+ * \param signature uint8_t* 签名(HMLDSA44_SIGNATURE_BYTES)
+ * \param mu const uint8_t* mu值(HMLDSA_MU_BYTES)
+ * \param secret_key const uint8_t* 私钥
+ * \return bool 是否成功
+ */
+bool hmldsa44_sign_mu(uint8_t *signature,const uint8_t *mu,const uint8_t *secret_key);
+
+/** \brief ML-DSA-44使用外部mu值确定性签名
+ *
+ * \param signature uint8_t* 签名
+ * \param mu const uint8_t* mu值(HMLDSA_MU_BYTES)
+ * \param secret_key const uint8_t* 私钥
+ * \param randomizer const uint8_t* 随机数(HMLDSA_RANDOMIZER_BYTES)
+ * \return bool 是否成功
+ */
+bool hmldsa44_sign_mu_derand(uint8_t *signature,const uint8_t *mu,const uint8_t *secret_key,const uint8_t *randomizer);
+
+/** \brief ML-DSA-44使用外部mu值验签
+ *
+ * \param signature const uint8_t* 签名
+ * \param mu const uint8_t* mu值(HMLDSA_MU_BYTES)
+ * \param public_key const uint8_t* 公钥
+ * \return bool 是否通过
+ */
+bool hmldsa44_verify_mu(const uint8_t *signature,const uint8_t *mu,const uint8_t *public_key);
+
 /** \brief ML-DSA-65生成密钥对
  *
  * \param public_key uint8_t* 公钥(HMLDSA65_PUBLIC_KEY_BYTES)
@@ -206,6 +249,48 @@ bool hmldsa65_verify(const uint8_t *signature,const uint8_t *message,size_t mess
  */
 bool hmldsa65_verify_ctx(const uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *public_key);
 
+/** \brief ML-DSA-65计算外部mu值(pure模式)
+ *
+ * mu = SHAKE256(tr || 0x00 || len(ctx) || ctx || message,64),其中tr = SHAKE256(public_key,64)。
+ *
+ * \param public_key const uint8_t* 公钥
+ * \param message const uint8_t* 消息(NULL且长度为0时视为空消息)
+ * \param message_length size_t 消息长度
+ * \param context const uint8_t* 上下文(可为NULL)
+ * \param context_length size_t 上下文长度(不超过HMLDSA_MAX_CONTEXT_BYTES)
+ * \param mu uint8_t* mu值(HMLDSA_MU_BYTES)
+ * \return bool 是否成功
+ */
+bool hmldsa65_mu(const uint8_t *public_key,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,uint8_t *mu);
+
+/** \brief ML-DSA-65使用外部mu值签名(随机化)
+ *
+ * \param signature uint8_t* 签名(HMLDSA65_SIGNATURE_BYTES)
+ * \param mu const uint8_t* mu值(HMLDSA_MU_BYTES)
+ * \param secret_key const uint8_t* 私钥
+ * \return bool 是否成功
+ */
+bool hmldsa65_sign_mu(uint8_t *signature,const uint8_t *mu,const uint8_t *secret_key);
+
+/** \brief ML-DSA-65使用外部mu值确定性签名
+ *
+ * \param signature uint8_t* 签名
+ * \param mu const uint8_t* mu值(HMLDSA_MU_BYTES)
+ * \param secret_key const uint8_t* 私钥
+ * \param randomizer const uint8_t* 随机数(HMLDSA_RANDOMIZER_BYTES)
+ * \return bool 是否成功
+ */
+bool hmldsa65_sign_mu_derand(uint8_t *signature,const uint8_t *mu,const uint8_t *secret_key,const uint8_t *randomizer);
+
+/** \brief ML-DSA-65使用外部mu值验签
+ *
+ * \param signature const uint8_t* 签名
+ * \param mu const uint8_t* mu值(HMLDSA_MU_BYTES)
+ * \param public_key const uint8_t* 公钥
+ * \return bool 是否通过
+ */
+bool hmldsa65_verify_mu(const uint8_t *signature,const uint8_t *mu,const uint8_t *public_key);
+
 /** \brief ML-DSA-87生成密钥对
  *
  * \param public_key uint8_t* 公钥(HMLDSA87_PUBLIC_KEY_BYTES)
@@ -290,6 +375,48 @@ bool hmldsa87_verify(const uint8_t *signature,const uint8_t *message,size_t mess
  * \return bool 是否通过
  */
 bool hmldsa87_verify_ctx(const uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *public_key);
+
+/** \brief ML-DSA-87计算外部mu值(pure模式)
+ *
+ * mu = SHAKE256(tr || 0x00 || len(ctx) || ctx || message,64),其中tr = SHAKE256(public_key,64)。
+ *
+ * \param public_key const uint8_t* 公钥
+ * \param message const uint8_t* 消息(NULL且长度为0时视为空消息)
+ * \param message_length size_t 消息长度
+ * \param context const uint8_t* 上下文(可为NULL)
+ * \param context_length size_t 上下文长度(不超过HMLDSA_MAX_CONTEXT_BYTES)
+ * \param mu uint8_t* mu值(HMLDSA_MU_BYTES)
+ * \return bool 是否成功
+ */
+bool hmldsa87_mu(const uint8_t *public_key,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,uint8_t *mu);
+
+/** \brief ML-DSA-87使用外部mu值签名(随机化)
+ *
+ * \param signature uint8_t* 签名(HMLDSA87_SIGNATURE_BYTES)
+ * \param mu const uint8_t* mu值(HMLDSA_MU_BYTES)
+ * \param secret_key const uint8_t* 私钥
+ * \return bool 是否成功
+ */
+bool hmldsa87_sign_mu(uint8_t *signature,const uint8_t *mu,const uint8_t *secret_key);
+
+/** \brief ML-DSA-87使用外部mu值确定性签名
+ *
+ * \param signature uint8_t* 签名
+ * \param mu const uint8_t* mu值(HMLDSA_MU_BYTES)
+ * \param secret_key const uint8_t* 私钥
+ * \param randomizer const uint8_t* 随机数(HMLDSA_RANDOMIZER_BYTES)
+ * \return bool 是否成功
+ */
+bool hmldsa87_sign_mu_derand(uint8_t *signature,const uint8_t *mu,const uint8_t *secret_key,const uint8_t *randomizer);
+
+/** \brief ML-DSA-87使用外部mu值验签
+ *
+ * \param signature const uint8_t* 签名
+ * \param mu const uint8_t* mu值(HMLDSA_MU_BYTES)
+ * \param public_key const uint8_t* 公钥
+ * \return bool 是否通过
+ */
+bool hmldsa87_verify_mu(const uint8_t *signature,const uint8_t *mu,const uint8_t *public_key);
 
 #ifdef __cplusplus
 }

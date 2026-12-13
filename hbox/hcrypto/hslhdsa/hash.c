@@ -210,10 +210,10 @@ static void hslhdsa_hash_mgf1(hslhdsa_hash_ctx_t *hash,const uint8_t *seed,size_
     }
 }
 
-static void hslhdsa_hash_prf_msg(hslhdsa_hash_ctx_t *hash,const uint8_t *sk_prf,const uint8_t *opt_rand,const uint8_t *message,size_t message_length,uint8_t *output)
+static void hslhdsa_hash_prf_msg(hslhdsa_hash_ctx_t *hash,const uint8_t *sk_prf,const uint8_t *opt_rand,const uint8_t *context,size_t context_length,const uint8_t *message,size_t message_length,uint8_t *output)
 {
     const hslhdsa_params_t *params=hash->params;
-    uint8_t domain[2]= {0,0};
+    uint8_t domain[2]= {0,(uint8_t)context_length};
     if(params->is_shake)
     {
         hsha3_context_t *ctx=&hash->scratch_shake;
@@ -221,6 +221,7 @@ static void hslhdsa_hash_prf_msg(hslhdsa_hash_ctx_t *hash,const uint8_t *sk_prf,
         hsha3_shake256_update(ctx,sk_prf,params->n);
         hsha3_shake256_update(ctx,opt_rand,params->n);
         hsha3_shake256_update(ctx,domain,sizeof(domain));
+        hsha3_shake256_update(ctx,context,context_length);
         hsha3_shake256_update(ctx,message,message_length);
         hsha3_shake256_finish(ctx,output,params->n);
     }
@@ -230,6 +231,7 @@ static void hslhdsa_hash_prf_msg(hslhdsa_hash_ctx_t *hash,const uint8_t *sk_prf,
         hhmac_sha2_sha256_starts(&hmac,sk_prf,params->n);
         hhmac_sha2_sha256_update(&hmac,opt_rand,params->n);
         hhmac_sha2_sha256_update(&hmac,domain,sizeof(domain));
+        hhmac_sha2_sha256_update(&hmac,context,context_length);
         hhmac_sha2_sha256_update(&hmac,message,message_length);
         hhmac_sha2_sha256_finish(&hmac);
         memcpy(output,hmac.hash_result,params->n);
@@ -241,6 +243,7 @@ static void hslhdsa_hash_prf_msg(hslhdsa_hash_ctx_t *hash,const uint8_t *sk_prf,
         hhmac_sha2_sha512_starts(&hmac,sk_prf,params->n);
         hhmac_sha2_sha512_update(&hmac,opt_rand,params->n);
         hhmac_sha2_sha512_update(&hmac,domain,sizeof(domain));
+        hhmac_sha2_sha512_update(&hmac,context,context_length);
         hhmac_sha2_sha512_update(&hmac,message,message_length);
         hhmac_sha2_sha512_finish(&hmac);
         memcpy(output,hmac.hash_result,params->n);
@@ -248,10 +251,10 @@ static void hslhdsa_hash_prf_msg(hslhdsa_hash_ctx_t *hash,const uint8_t *sk_prf,
     }
 }
 
-static void hslhdsa_hash_h_msg(hslhdsa_hash_ctx_t *hash,const uint8_t *r,const uint8_t *pk_seed,const uint8_t *pk_root,const uint8_t *message,size_t message_length,uint8_t *output)
+static void hslhdsa_hash_h_msg(hslhdsa_hash_ctx_t *hash,const uint8_t *r,const uint8_t *pk_seed,const uint8_t *pk_root,const uint8_t *context,size_t context_length,const uint8_t *message,size_t message_length,uint8_t *output)
 {
     const hslhdsa_params_t *params=hash->params;
-    uint8_t domain[2]= {0,0};
+    uint8_t domain[2]= {0,(uint8_t)context_length};
     uint8_t inner[64];
     uint8_t seed[2*HSLHDSA_MAX_N+sizeof(inner)];
     size_t inner_length=0;
@@ -263,6 +266,7 @@ static void hslhdsa_hash_h_msg(hslhdsa_hash_ctx_t *hash,const uint8_t *r,const u
         hsha3_shake256_update(ctx,pk_seed,params->n);
         hsha3_shake256_update(ctx,pk_root,params->n);
         hsha3_shake256_update(ctx,domain,sizeof(domain));
+        hsha3_shake256_update(ctx,context,context_length);
         hsha3_shake256_update(ctx,message,message_length);
         hsha3_shake256_finish(ctx,output,params->m);
         return;
@@ -275,6 +279,7 @@ static void hslhdsa_hash_h_msg(hslhdsa_hash_ctx_t *hash,const uint8_t *r,const u
         hsha2_sha256_update(ctx,pk_seed,params->n);
         hsha2_sha256_update(ctx,pk_root,params->n);
         hsha2_sha256_update(ctx,domain,sizeof(domain));
+        hsha2_sha256_update(ctx,context,context_length);
         hsha2_sha256_update(ctx,message,message_length);
         hsha2_sha256_finish(ctx,(uint8_t *)inner);
         inner_length=32;
@@ -287,6 +292,7 @@ static void hslhdsa_hash_h_msg(hslhdsa_hash_ctx_t *hash,const uint8_t *r,const u
         hsha2_sha512_update(ctx,pk_seed,params->n);
         hsha2_sha512_update(ctx,pk_root,params->n);
         hsha2_sha512_update(ctx,domain,sizeof(domain));
+        hsha2_sha512_update(ctx,context,context_length);
         hsha2_sha512_update(ctx,message,message_length);
         hsha2_sha512_finish(ctx,(uint8_t *)inner);
         inner_length=64;

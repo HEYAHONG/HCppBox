@@ -27,7 +27,7 @@ static void hslhdsa_message_ids(const hslhdsa_params_t *params,const uint8_t *di
     *leaf_id=(uint32_t)(hslhdsa_bytes_to_u64_be(leaf_bytes,params->leaf_id_bytes) & leaf_mask);
 }
 
-static void hslhdsa_sign_internal(const hslhdsa_params_t *params,const uint8_t *secret_key,const uint8_t *opt_rand,const uint8_t *message,size_t message_length,uint8_t *signature)
+static void hslhdsa_sign_internal(const hslhdsa_params_t *params,const uint8_t *secret_key,const uint8_t *opt_rand,const uint8_t *context,size_t context_length,const uint8_t *message,size_t message_length,uint8_t *signature)
 {
     size_t n=params->n;
     size_t fors_signature_bytes=(size_t)params->k*(params->a+1)*n;
@@ -43,8 +43,8 @@ static void hslhdsa_sign_internal(const hslhdsa_params_t *params,const uint8_t *
     hslhdsa_hash_ctx_t hash;
 
     hslhdsa_hash_init(&hash,params,pk_seed);
-    hslhdsa_hash_prf_msg(&hash,sk_prf,opt_rand,message,message_length,signature);
-    hslhdsa_hash_h_msg(&hash,signature,pk_seed,pk_root,message,message_length,digest);
+    hslhdsa_hash_prf_msg(&hash,sk_prf,opt_rand,context,context_length,message,message_length,signature);
+    hslhdsa_hash_h_msg(&hash,signature,pk_seed,pk_root,context,context_length,message,message_length,digest);
     hslhdsa_message_ids(params,digest,&tree_id,&leaf_id);
 
     hslhdsa_adrs_init(&adrs,params->compressed_adrs);
@@ -60,7 +60,7 @@ static void hslhdsa_sign_internal(const hslhdsa_params_t *params,const uint8_t *
     hslhdsa_hash_clear(&hash);
 }
 
-static bool hslhdsa_verify_internal(const hslhdsa_params_t *params,const uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *public_key)
+static bool hslhdsa_verify_internal(const hslhdsa_params_t *params,const uint8_t *signature,const uint8_t *context,size_t context_length,const uint8_t *message,size_t message_length,const uint8_t *public_key)
 {
     size_t n=params->n;
     size_t fors_signature_bytes=(size_t)params->k*(params->a+1)*n;
@@ -75,7 +75,7 @@ static bool hslhdsa_verify_internal(const hslhdsa_params_t *params,const uint8_t
     bool result;
 
     hslhdsa_hash_init(&hash,params,pk_seed);
-    hslhdsa_hash_h_msg(&hash,signature,pk_seed,pk_root,message,message_length,digest);
+    hslhdsa_hash_h_msg(&hash,signature,pk_seed,pk_root,context,context_length,message,message_length,digest);
     hslhdsa_message_ids(params,digest,&tree_id,&leaf_id);
 
     hslhdsa_adrs_init(&adrs,params->compressed_adrs);

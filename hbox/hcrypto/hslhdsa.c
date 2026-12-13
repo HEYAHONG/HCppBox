@@ -57,7 +57,16 @@ static bool hslhdsa_message_valid(const uint8_t *message,size_t message_length)
     return (message!=NULL) || (message_length==0);
 }
 
-static bool hslhdsa_sign_message(const hslhdsa_params_t *parameter_set,uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key,const uint8_t *opt_rand)
+static bool hslhdsa_context_valid(const uint8_t *context,size_t context_length)
+{
+    if((context==NULL) && (context_length!=0))
+    {
+        return false;
+    }
+    return context_length<=HSLHDSA_MAX_CONTEXT_BYTES;
+}
+
+static bool hslhdsa_sign_message(const hslhdsa_params_t *parameter_set,uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key,const uint8_t *opt_rand)
 {
     uint8_t randomizer[HSLHDSA_MAX_N];
 
@@ -65,7 +74,7 @@ static bool hslhdsa_sign_message(const hslhdsa_params_t *parameter_set,uint8_t *
     {
         return false;
     }
-    if(!hslhdsa_message_valid(message,message_length))
+    if(!hslhdsa_message_valid(message,message_length) || !hslhdsa_context_valid(context,context_length))
     {
         return false;
     }
@@ -80,22 +89,22 @@ static bool hslhdsa_sign_message(const hslhdsa_params_t *parameter_set,uint8_t *
     {
         memcpy(randomizer,opt_rand,parameter_set->n);
     }
-    hslhdsa_sign_internal(parameter_set,secret_key,randomizer,message,message_length,signature);
+    hslhdsa_sign_internal(parameter_set,secret_key,randomizer,context,context_length,message,message_length,signature);
     hsecure_zero(randomizer,sizeof(randomizer));
     return true;
 }
 
-static bool hslhdsa_verify_message(const hslhdsa_params_t *parameter_set,const uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *public_key)
+static bool hslhdsa_verify_message(const hslhdsa_params_t *parameter_set,const uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *public_key)
 {
     if((signature==NULL) || (public_key==NULL))
     {
         return false;
     }
-    if(!hslhdsa_message_valid(message,message_length))
+    if(!hslhdsa_message_valid(message,message_length) || !hslhdsa_context_valid(context,context_length))
     {
         return false;
     }
-    return hslhdsa_verify_internal(parameter_set,signature,message,message_length,public_key);
+    return hslhdsa_verify_internal(parameter_set,signature,context,context_length,message,message_length,public_key);
 }
 
 #define HSLHDSA_DEFINE_PARAMETER_SET(prefix,parameter_set) \
@@ -109,7 +118,7 @@ static bool hslhdsa_verify_message(const hslhdsa_params_t *parameter_set,const u
     } \
     bool prefix##_sign(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key) \
     { \
-        return hslhdsa_sign_message(&(parameter_set),signature,message,message_length,secret_key,NULL); \
+        return hslhdsa_sign_message(&(parameter_set),signature,message,message_length,NULL,0,secret_key,NULL); \
     } \
     bool prefix##_sign_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key,const uint8_t *opt_rand) \
     { \
@@ -117,11 +126,27 @@ static bool hslhdsa_verify_message(const hslhdsa_params_t *parameter_set,const u
         { \
             return false; \
         } \
-        return hslhdsa_sign_message(&(parameter_set),signature,message,message_length,secret_key,opt_rand); \
+        return hslhdsa_sign_message(&(parameter_set),signature,message,message_length,NULL,0,secret_key,opt_rand); \
+    } \
+    bool prefix##_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key) \
+    { \
+        return hslhdsa_sign_message(&(parameter_set),signature,message,message_length,context,context_length,secret_key,NULL); \
+    } \
+    bool prefix##_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key,const uint8_t *opt_rand) \
+    { \
+        if(opt_rand==NULL) \
+        { \
+            return false; \
+        } \
+        return hslhdsa_sign_message(&(parameter_set),signature,message,message_length,context,context_length,secret_key,opt_rand); \
     } \
     bool prefix##_verify(const uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *public_key) \
     { \
-        return hslhdsa_verify_message(&(parameter_set),signature,message,message_length,public_key); \
+        return hslhdsa_verify_message(&(parameter_set),signature,message,message_length,NULL,0,public_key); \
+    } \
+    bool prefix##_verify_ctx(const uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *public_key) \
+    { \
+        return hslhdsa_verify_message(&(parameter_set),signature,message,message_length,context,context_length,public_key); \
     }
 
 HSLHDSA_DEFINE_PARAMETER_SET(hslhdsa_sha2_128s,hslhdsa_params_sha2_128s)
