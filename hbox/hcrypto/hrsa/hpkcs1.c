@@ -140,6 +140,46 @@ static bool hpkcs1_check_padding_internal(const uint8_t *data_block,size_t data_
     }
     break;
     case HPKCS1_BT_TYPE_1:
+    {
+        /*
+         * BT=1要求PS全部为0xFF,遇到首个非0xFF字节后必须紧跟0x00作为结束符,
+         * 否则视为非法填充。
+         */
+        size_t i=2;
+        while((i<data_block_length) && (data_block[i]==0xFF))
+        {
+            i++;
+        }
+        if(i>=data_block_length-1)
+        {
+            /*
+             * 未找到0x00结束符,或者结束符位于最后一个字节(数据为空)
+             */
+            break;
+        }
+        if(data_block[i]!=0)
+        {
+            /*
+             * PS中包含非0xFF字节
+             */
+            break;
+        }
+        if(require_min_ps && ((i-2)<HPKCS1_PS_MIN_LENGTH))
+        {
+            break;
+        }
+        i++;
+        if(data_ptr!=NULL)
+        {
+            (*data_ptr)=&data_block[i];
+        }
+        if(length_ptr!=NULL)
+        {
+            (*length_ptr)=data_block_length-i;
+        }
+        ret=true;
+    }
+    break;
     case HPKCS1_BT_TYPE_2:
     default:
     {
@@ -153,7 +193,7 @@ static bool hpkcs1_check_padding_internal(const uint8_t *data_block,size_t data_
             if(data_block[i]==0)
             {
                 /*
-                 * 找到0x00作为填充内容的结束
+                 * 找到0x00作为填充内容的结束,PS中的非0字节不受限制
                  */
                 if(require_min_ps && ((i-2)<HPKCS1_PS_MIN_LENGTH))
                 {

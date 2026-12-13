@@ -200,6 +200,32 @@ static bool hrsa_test_pkcs1_padding(void)
     ok=ok && hpkcs1_check_padding_ex(block,sizeof(block),&data,&data_length,HPKCS1_BT_TYPE_1,true);
     ok=ok && (data_length==(sizeof(block)-11)) && (data==&block[11]);
 
+    /*
+     * BT=1要求PS全部为0xFF。将PS中的字节改为0xFE(非0xFF的非零字节),
+     * 即使后面存在合法的0x00结束符也必须拒绝。
+     */
+    memset(block,0,sizeof(block));
+    block[0]=HPKCS1_BT_TYPE_0;
+    block[1]=HPKCS1_BT_TYPE_1;
+    memset(&block[2],0xFF,77);
+    block[79]=0;
+    for(size_t i=0; i<48; i++)
+    {
+        block[80+i]=(uint8_t)(0x90+i);
+    }
+    block[2]=0xFE;
+    data=NULL;
+    data_length=0;
+    ok=ok && !hpkcs1_check_padding_ex(block,sizeof(block),&data,&data_length,HPKCS1_BT_TYPE_1,true);
+    ok=ok && !hpkcs1_check_padding(block,sizeof(block),&data,&data_length);
+
+    block[2]=0xFF;
+    block[50]=0xFE;
+    data=NULL;
+    data_length=0;
+    ok=ok && !hpkcs1_check_padding_ex(block,sizeof(block),&data,&data_length,HPKCS1_BT_TYPE_1,true);
+    ok=ok && !hpkcs1_check_padding(block,sizeof(block),&data,&data_length);
+
     printf("hcrypto rsa pkcs1 padding test: %s\r\n",ok?"ok":"failed");
     return ok;
 }

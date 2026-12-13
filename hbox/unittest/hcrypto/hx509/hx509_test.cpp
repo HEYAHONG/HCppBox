@@ -540,9 +540,23 @@ static bool hx509_test_rsa_pkcs1_strict(void)
     hx509_test_pkcs1_block(block,sizeof(block),HPKCS1_BT_TYPE_1,sizeof(block)-3-(digest_info_length+1),trailing,digest_info_length+1);
     bool trailing_reject=!hx509_test_verify_data_block(tbs,tbs_length,n,d,block);
 
-    printf("hcrypto hx509: rsa pkcs1 strict valid=%s bt0=%s short-ps=%s trailing=%s\r\n",
-           valid_ok?"ok":"failed",bt0_reject?"ok":"failed",short_ps_reject?"ok":"failed",trailing_reject?"ok":"failed");
-    return ok && valid_ok && bt0_reject && short_ps_reject && trailing_reject;
+    /*
+     * BT=1填充的PS必须全部为0xFF。PS中的0xFE(非0xFF的非零字节)与0x00
+     * (提前结束PS)都使签名编码非法,验签必须失败。
+     */
+    hx509_test_pkcs1_block(block,sizeof(block),HPKCS1_BT_TYPE_1,sizeof(block)-3-digest_info_length,digest_info,digest_info_length);
+    uint8_t tampered[HRSA1024_DATA_BLOCK_BYTES];
+    memcpy(tampered,block,sizeof(tampered));
+    tampered[10]=0xFE;
+    bool ps_fe_reject=!hx509_test_verify_data_block(tbs,tbs_length,n,d,tampered);
+    memcpy(tampered,block,sizeof(tampered));
+    tampered[10]=0x00;
+    bool ps_zero_reject=!hx509_test_verify_data_block(tbs,tbs_length,n,d,tampered);
+
+    printf("hcrypto hx509: rsa pkcs1 strict valid=%s bt0=%s short-ps=%s trailing=%s ps-fe=%s ps-zero=%s\r\n",
+           valid_ok?"ok":"failed",bt0_reject?"ok":"failed",short_ps_reject?"ok":"failed",trailing_reject?"ok":"failed",
+           ps_fe_reject?"ok":"failed",ps_zero_reject?"ok":"failed");
+    return ok && valid_ok && bt0_reject && short_ps_reject && trailing_reject && ps_fe_reject && ps_zero_reject;
 }
 
 static bool hx509_test_pss_salt_length(void)
