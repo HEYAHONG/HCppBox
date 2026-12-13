@@ -243,7 +243,10 @@ typedef enum
     HTLS_CIPHER_SM4_GCM_SM3                     = 0x00C6,  /**< TLS1.3：SM4-GCM + SM3 */
     HTLS_CIPHER_SM4_CCM_SM3                     = 0x00C7,  /**< TLS1.3：SM4-CCM + SM3 */
     HTLS_CIPHER_AES_128_CCM_SHA256              = 0x1304,
-    HTLS_CIPHER_AES_128_CCM_8_SHA256            = 0x1305
+    HTLS_CIPHER_AES_128_CCM_8_SHA256            = 0x1305,
+    /* TLS1.3 仅完整性保护：无加密，HMAC-SHA256/384作为记录认证。 */
+    HTLS_CIPHER_TLS_SHA256_SHA256               = 0xC0B4,
+    HTLS_CIPHER_TLS_SHA384_SHA384               = 0xC0B5
 }   htls_cipher_suite_id_t;
 
 typedef enum

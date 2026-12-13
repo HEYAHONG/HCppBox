@@ -1600,6 +1600,18 @@ static SSL_CTX *htls_test_make_ssl_context_tls13(const htls_test_certificate_t *
         SSL_CTX_free(context);
         return NULL;
     }
+    /*
+     * OpenSSL把仅完整性套件（SSL_eNULL+HMAC）与NULL加密共享同一策略位；
+     * 若未在旧式cipher列表启用eNULL，服务端会以no shared cipher拒绝。
+     */
+    if((strcmp(cipher,"TLS_SHA256_SHA256")==0) || (strcmp(cipher,"TLS_SHA384_SHA384")==0))
+    {
+        if(SSL_CTX_set_cipher_list(context,"ALL:eNULL:@SECLEVEL=0")!=1)
+        {
+            SSL_CTX_free(context);
+            return NULL;
+        }
+    }
     if((groups!=NULL) && (SSL_CTX_set1_groups_list(context,groups)!=1))
     {
         SSL_CTX_free(context);
@@ -13449,6 +13461,68 @@ static bool htls_test_tls13_sm4_suite_mapping(void)
     return true;
 }
 
+static bool htls_test_tls13_integrity_only_mapping(void)
+{
+    struct
+    {
+        uint16_t suite;
+        uint16_t expected_id;
+        uint8_t prf_hash;
+        uint8_t key_length;
+    } suites[]=
+    {
+        {HTLS_CIPHER_TLS_SHA256_SHA256,0xC0B4,HTLS_PRF_SHA256,32},
+        {HTLS_CIPHER_TLS_SHA384_SHA384,0xC0B5,HTLS_PRF_SHA384,48}
+    };
+    for(size_t i=0;i<sizeof(suites)/sizeof(suites[0]);i++)
+    {
+        uint8_t prf_hash=0;
+        uint8_t mac_hash=0;
+        uint8_t mac_key_length=0;
+        uint8_t enc_key_length=0;
+        uint8_t fixed_iv_length=0;
+        uint8_t tag_length=0;
+        uint8_t protection=0;
+        if((suites[i].suite!=suites[i].expected_id)
+                || !htls_internal_test_tls13_cipher_suite(suites[i].suite)
+                || !htls_internal_test_cipher_suite_parameters(suites[i].suite,&prf_hash,&mac_hash,
+                        &mac_key_length,&enc_key_length,&fixed_iv_length,&tag_length,&protection)
+                || (prf_hash!=suites[i].prf_hash) || (mac_hash!=HTLS_MAC_NONE)
+                || (mac_key_length!=0) || (enc_key_length!=suites[i].key_length)
+                || (fixed_iv_length!=suites[i].key_length) || (tag_length!=suites[i].key_length)
+                || (protection!=HTLS_PROTECTION_INTEGRITY_ONLY)
+                || (htls_internal_test_cipher_suite_key_exchange(suites[i].suite)!=HTLS_KEY_EXCHANGE_TLS13)
+                || htls_internal_test_tls13_default_cipher_suite(suites[i].suite,false)
+                || htls_internal_test_tls13_default_cipher_suite(suites[i].suite,true))
+        {
+            return false;
+        }
+    }
+    /* 同一摘要的正常AEAD套件必须保持独立语义，不能被识别为仅完整性套件。 */
+    static const uint16_t aead_suites[]={HTLS_CIPHER_AES_128_GCM_SHA256,HTLS_CIPHER_AES_256_GCM_SHA384};
+    for(size_t i=0;i<sizeof(aead_suites)/sizeof(aead_suites[0]);i++)
+    {
+        uint8_t protection=0;
+        uint8_t tag_length=0;
+        uint8_t fixed_iv_length=0;
+        if(!htls_internal_test_cipher_suite_parameters(aead_suites[i],NULL,NULL,NULL,NULL,
+                &fixed_iv_length,&tag_length,&protection)
+                || (protection!=HTLS_PROTECTION_GCM) || (tag_length!=16) || (fixed_iv_length!=12))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool htls_test_tls13_integrity_only_handshake(const htls_test_certificate_t *certificate)
+{
+    return htls_test_tls13_prf_suite_case(certificate,HTLS_CIPHER_TLS_SHA256_SHA256,HTLS_PRF_SHA256,HTLS_PROTECTION_INTEGRITY_ONLY)
+           && htls_test_tls13_prf_suite_case(certificate,HTLS_CIPHER_TLS_SHA384_SHA384,HTLS_PRF_SHA384,HTLS_PROTECTION_INTEGRITY_ONLY)
+           && htls_test_tls13_prf_suite_case(certificate,HTLS_CIPHER_AES_128_GCM_SHA256,HTLS_PRF_SHA256,HTLS_PROTECTION_GCM)
+           && htls_test_tls13_prf_suite_case(certificate,HTLS_CIPHER_AES_256_GCM_SHA384,HTLS_PRF_SHA384,HTLS_PROTECTION_GCM);
+}
+
 static bool htls_test_tls13_key_update_keylog(const htls_test_certificate_t *certificate)
 {
     htls_test_keylog_store_t store;
@@ -14149,6 +14223,14 @@ static bool htls_test_tls13_cipher_suite_name(const char *cipher,uint16_t *suite
     {
         *suite=HTLS_CIPHER_AES_128_CCM_8_SHA256;
     }
+    else if(strcmp(cipher,"TLS_SHA256_SHA256")==0)
+    {
+        *suite=HTLS_CIPHER_TLS_SHA256_SHA256;
+    }
+    else if(strcmp(cipher,"TLS_SHA384_SHA384")==0)
+    {
+        *suite=HTLS_CIPHER_TLS_SHA384_SHA384;
+    }
     else
     {
         return false;
@@ -14176,7 +14258,12 @@ static bool htls_test_client_against_openssl_tls13(const htls_test_certificate_t
     args.fd=sockets[1];
     args.context=ssl_context;
     args.do_export=true;
-    args.do_key_update=true;
+    /*
+     * OpenSSL 3.5.5的仅完整性套件在KeyUpdate后无法继续写记录
+     * （tls13_meth.c报internal error，OpenSSL自身互连同样失败），
+     * 因此该套件的互通只验证握手、导出与双向应用数据。
+     */
+    args.do_key_update=(strcmp(cipher,"TLS_SHA256_SHA256")!=0) && (strcmp(cipher,"TLS_SHA384_SHA384")!=0);
     std::thread server_thread(htls_test_openssl_server_thread,&args);
 
     htls_test_io_t io;
@@ -14745,7 +14832,8 @@ static bool htls_test_server_against_openssl_tls13(const htls_test_certificate_t
     args.fd=sockets[1];
     args.context=ssl_context;
     args.do_export=true;
-    args.do_key_update=true;
+    /* 见htls_test_client_against_openssl_tls13：OpenSSL 3.5.5不支持仅完整性套件的KeyUpdate。 */
+    args.do_key_update=(strcmp(cipher,"TLS_SHA256_SHA256")!=0) && (strcmp(cipher,"TLS_SHA384_SHA384")!=0);
     std::thread client_thread(htls_test_openssl_client_thread,&args);
 
     htls_test_io_t io;
@@ -31381,6 +31469,32 @@ static bool htls_test_openssl_at_least(int major,int minor)
     return (current_major>major) || ((current_major==major) && (current_minor>=minor));
 }
 
+/* OpenSSL可能因构建选项不提供仅完整性套件（OPENSSL_NO_INTEGRITY_ONLY_CIPHERS）。 */
+static bool htls_test_openssl_has_integrity_only_ciphers(void)
+{
+    SSL_CTX *context=SSL_CTX_new(TLS_client_method());
+    if(context==NULL)
+    {
+        return false;
+    }
+    bool found=false;
+    if(SSL_CTX_set_ciphersuites(context,"TLS_SHA256_SHA256:TLS_SHA384_SHA384")==1)
+    {
+        STACK_OF(SSL_CIPHER) *ciphers=SSL_CTX_get_ciphers(context);
+        for(int i=0;(ciphers!=NULL) && (i<sk_SSL_CIPHER_num(ciphers));i++)
+        {
+            unsigned long id=SSL_CIPHER_get_id(sk_SSL_CIPHER_value(ciphers,i));
+            if((id==0x0300C0B4UL) || (id==0x0300C0B5UL))
+            {
+                found=true;
+                break;
+            }
+        }
+    }
+    SSL_CTX_free(context);
+    return found;
+}
+
 typedef struct
 {
     bool rsa;
@@ -31395,6 +31509,7 @@ typedef struct
     bool p256_extra;
     bool brainpool_p384;
     bool brainpool_p512;
+    bool integrity_only;
 }   htls_test_capabilities_t;
 
 /*
@@ -31423,6 +31538,10 @@ static const char *htls_test_capability_skip_reason(const std::string &name,cons
     if(!capabilities.pss && has("RSA-PSS"))
     {
         return "RSA-PSS certificate";
+    }
+    if(!capabilities.integrity_only && has("vs OpenSSL") && has("integrity-only"))
+    {
+        return "integrity-only cipher suites";
     }
     if(!capabilities.p224 && has("P-224"))
     {
@@ -31660,6 +31779,11 @@ int main(int argc,const char *argv[])
     htls_test_certificate_t certificate {};
     htls_test_capabilities_t capabilities {};
     const char *openssl_version=OpenSSL_version(OPENSSL_VERSION);
+    capabilities.integrity_only=htls_test_openssl_has_integrity_only_ciphers();
+    if(!capabilities.integrity_only)
+    {
+        printf("htls: skipped: OpenSSL %s lacks integrity-only cipher suites\r\n",openssl_version);
+    }
     capabilities.rsa=htls_test_certificate_generate(&certificate);
     if(!capabilities.rsa)
     {
@@ -31951,6 +32075,23 @@ int main(int argc,const char *argv[])
         tests.push_back({std::string("TLS1.3 server Ed25519 vs OpenSSL(")+cipher+")",[&certificate,cipher]()
         {
             return htls_test_server_against_openssl_tls13(&certificate,2,cipher);
+        }});
+    }
+    static const char *tls13_integrity_only_ciphers[]=
+    {
+        "TLS_SHA256_SHA256",
+        "TLS_SHA384_SHA384"
+    };
+    for(size_t i=0; i<(sizeof(tls13_integrity_only_ciphers)/sizeof(tls13_integrity_only_ciphers[0])); i++)
+    {
+        const char *cipher=tls13_integrity_only_ciphers[i];
+        tests.push_back({std::string("TLS1.3 client vs OpenSSL(integrity-only ")+cipher+")",[&certificate,cipher]()
+        {
+            return htls_test_client_against_openssl_tls13(&certificate,0,cipher);
+        }});
+        tests.push_back({std::string("TLS1.3 server vs OpenSSL(integrity-only ")+cipher+")",[&certificate,cipher]()
+        {
+            return htls_test_server_against_openssl_tls13(&certificate,0,cipher);
         }});
     }
     tests.push_back({"TLS1.3 client mTLS vs OpenSSL",[&certificate]()
@@ -32611,6 +32752,11 @@ int main(int argc,const char *argv[])
     tests.push_back({"hostname optional",[&certificate](){ return htls_test_memory_hostname_optional(&certificate); }});
     tests.push_back({"tls1.3 memory pair",[&certificate](){ return htls_test_memory_tls13_pair(&certificate); }});
     tests.push_back({"tls1.3 SM4 suite mapping",[](){ return htls_test_tls13_sm4_suite_mapping(); }});
+    tests.push_back({"tls1.3 integrity-only suite mapping",[](){ return htls_test_tls13_integrity_only_mapping(); }});
+    tests.push_back({"tls1.3 integrity-only records and KeyUpdate",[&certificate]()
+    {
+        return htls_test_tls13_integrity_only_handshake(&certificate);
+    }});
     tests.push_back({"tls1.3 SM4-GCM record and finished",[&certificate]()
     {
         return htls_test_tls13_prf_suite_case(&certificate,HTLS_CIPHER_SM4_GCM_SM3,HTLS_PRF_SM3,HTLS_PROTECTION_SM4_GCM);

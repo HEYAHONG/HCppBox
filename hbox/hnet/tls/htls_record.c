@@ -1237,12 +1237,64 @@ static size_t htls_tx_record_size(const htls_context_t *context)
     return size;
 }
 
-static void htls_tls13_nonce(const uint8_t *iv,uint64_t sequence,uint8_t output[12])
+/*
+ * TLS1.3仅完整性保护（无加密）：tag = HMAC(key, nonce || 记录头 || inner plaintext)。
+ * nonce长度与tag/key/IV长度一致，均为套件摘要长度（32或48）。
+ */
+static bool htls_tls13_integrity_tag(uint8_t prf_hash,const uint8_t *key,size_t key_length,
+                                     const uint8_t *nonce,size_t nonce_length,
+                                     const uint8_t *header,size_t header_length,
+                                     const uint8_t *data,size_t data_length,
+                                     uint8_t *tag,size_t tag_length)
 {
-    memcpy(output,iv,12);
+    if((prf_hash==HTLS_PRF_SHA384) && (tag_length==48))
+    {
+        hhmac_sha2_sha384_context_t context;
+        if((hhmac_sha2_sha384_starts(&context,key,key_length)!=0)
+                || ((nonce_length>0) && (hhmac_sha2_sha384_update(&context,nonce,nonce_length)!=0))
+                || ((header_length>0) && (hhmac_sha2_sha384_update(&context,header,header_length)!=0))
+                || ((data_length>0) && (hhmac_sha2_sha384_update(&context,data,data_length)!=0))
+                || (hhmac_sha2_sha384_finish(&context)!=0))
+        {
+            return false;
+        }
+        memcpy(tag,context.hash_result,tag_length);
+        return true;
+    }
+    if((prf_hash==HTLS_PRF_SHA256) && (tag_length==32))
+    {
+        hhmac_sha2_sha256_context_t context;
+        if((hhmac_sha2_sha256_starts(&context,key,key_length)!=0)
+                || ((nonce_length>0) && (hhmac_sha2_sha256_update(&context,nonce,nonce_length)!=0))
+                || ((header_length>0) && (hhmac_sha2_sha256_update(&context,header,header_length)!=0))
+                || ((data_length>0) && (hhmac_sha2_sha256_update(&context,data,data_length)!=0))
+                || (hhmac_sha2_sha256_finish(&context)!=0))
+        {
+            return false;
+        }
+        memcpy(tag,context.hash_result,tag_length);
+        return true;
+    }
+    return false;
+}
+
+static bool htls_tls13_integrity_tag_equal(const uint8_t *expected,const uint8_t *actual,size_t length)
+{
+    uint8_t difference=0;
+    for(size_t i=0; i<length; i++)
+    {
+        difference|=(uint8_t)(expected[i]^actual[i]);
+    }
+    return difference==0;
+}
+
+/* RFC 8446 5.3：nonce为静态IV与序号异或，序号占用末尾8字节。 */
+static void htls_tls13_nonce(const uint8_t *iv,size_t iv_length,uint64_t sequence,uint8_t *output)
+{
+    memcpy(output,iv,iv_length);
     for(size_t i=0; i<8; i++)
     {
-        output[4+i]^=(uint8_t)(sequence>>((7-i)*8));
+        output[iv_length-8+i]^=(uint8_t)(sequence>>((7-i)*8));
     }
 }
 
@@ -1310,12 +1362,13 @@ static bool htls_tls13_record_protect(htls_context_t *context,uint8_t inner_type
     header[2]=0x03;
     header[3]=(uint8_t)(cipher_length>>8);
     header[4]=(uint8_t)cipher_length;
-    uint8_t nonce[12];
-    htls_tls13_nonce(context->write_iv,context->write_sequence,nonce);
+    uint8_t nonce[HTLS_MAX_HASH_LENGTH];
+    size_t nonce_length=context->fixed_iv_length;
+    htls_tls13_nonce(context->write_iv,nonce_length,context->write_sequence,nonce);
     bool ok=false;
     if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_GCM)
     {
-        ok=haes_gcm_encrypt(&context->htls_tls_protection.gcm.htls_tls_write,nonce,sizeof(nonce),header,5,plaintext,inner_length,plaintext,plaintext+inner_length);
+        ok=haes_gcm_encrypt(&context->htls_tls_protection.gcm.htls_tls_write,nonce,nonce_length,header,5,plaintext,inner_length,plaintext,plaintext+inner_length);
     }
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_CHACHA20_POLY1305)
     {
@@ -1323,15 +1376,21 @@ static bool htls_tls13_record_protect(htls_context_t *context,uint8_t inner_type
     }
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_CCM)
     {
-        ok=hccm_encrypt(&context->htls_tls_protection.ccm.htls_tls_write,nonce,sizeof(nonce),header,5,plaintext,inner_length,plaintext,plaintext+inner_length);
+        ok=hccm_encrypt(&context->htls_tls_protection.ccm.htls_tls_write,nonce,nonce_length,header,5,plaintext,inner_length,plaintext,plaintext+inner_length);
+    }
+    else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_INTEGRITY_ONLY)
+    {
+        ok=htls_tls13_integrity_tag(context->prf_hash,context->write_enc_key,context->tls13_key_length,
+                                    nonce,nonce_length,header,5,plaintext,inner_length,
+                                    plaintext+inner_length,context->tag_length);
     }
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_SM4_GCM)
     {
-        ok=hsm4_gcm_encrypt(&context->htls_tls_protection.sm4_gcm.htls_tls_write,nonce,sizeof(nonce),header,5,plaintext,inner_length,plaintext,plaintext+inner_length);
+        ok=hsm4_gcm_encrypt(&context->htls_tls_protection.sm4_gcm.htls_tls_write,nonce,nonce_length,header,5,plaintext,inner_length,plaintext,plaintext+inner_length);
     }
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_SM4_CCM)
     {
-        ok=hsm4_ccm_encrypt(&context->htls_tls_protection.sm4_ccm.htls_tls_write,nonce,sizeof(nonce),header,5,plaintext,inner_length,plaintext,plaintext+inner_length);
+        ok=hsm4_ccm_encrypt(&context->htls_tls_protection.sm4_ccm.htls_tls_write,nonce,nonce_length,header,5,plaintext,inner_length,plaintext,plaintext+inner_length);
     }
     if(!ok)
     {
@@ -1381,7 +1440,7 @@ static bool htls_dtls13_record_protect(htls_context_t *context,uint8_t inner_typ
         memset(ciphertext+fragment_length+1,0,inner_length-fragment_length-1);
     }
     uint8_t nonce[12];
-    htls_tls13_nonce(context->write_iv,sequence,nonce);
+    htls_tls13_nonce(context->write_iv,sizeof(nonce),sequence,nonce);
     bool ok=false;
     if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_GCM)
     {
@@ -1524,7 +1583,7 @@ static bool htls_tls13_early_protect(htls_context_t *context,uint8_t inner_type,
             memset(ciphertext+fragment_length+1,0,inner_length-fragment_length-1);
         }
         uint8_t nonce[12];
-        htls_tls13_nonce(context->tls13_state->early_write_iv,sequence,nonce);
+        htls_tls13_nonce(context->tls13_state->early_write_iv,sizeof(nonce),sequence,nonce);
         bool ok=false;
         if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_GCM)
         {
@@ -1608,12 +1667,13 @@ static bool htls_tls13_early_protect(htls_context_t *context,uint8_t inner_type,
     header[2]=0x03;
     header[3]=(uint8_t)(cipher_length>>8);
     header[4]=(uint8_t)cipher_length;
-    uint8_t nonce[12];
-    htls_tls13_nonce(context->tls13_state->early_write_iv,context->tls13_state->early_write_sequence,nonce);
+    uint8_t nonce[HTLS_MAX_HASH_LENGTH];
+    size_t nonce_length=context->fixed_iv_length;
+    htls_tls13_nonce(context->tls13_state->early_write_iv,nonce_length,context->tls13_state->early_write_sequence,nonce);
     bool ok=false;
     if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_GCM)
     {
-        ok=haes_gcm_encrypt(&context->tls13_state->early_protection.gcm.htls_tls_write,nonce,sizeof(nonce),header,5,plaintext,inner_length,plaintext,plaintext+inner_length);
+        ok=haes_gcm_encrypt(&context->tls13_state->early_protection.gcm.htls_tls_write,nonce,nonce_length,header,5,plaintext,inner_length,plaintext,plaintext+inner_length);
     }
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_CHACHA20_POLY1305)
     {
@@ -1621,15 +1681,22 @@ static bool htls_tls13_early_protect(htls_context_t *context,uint8_t inner_type,
     }
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_CCM)
     {
-        ok=hccm_encrypt(&context->tls13_state->early_protection.ccm.htls_tls_write,nonce,sizeof(nonce),header,5,plaintext,inner_length,plaintext,plaintext+inner_length);
+        ok=hccm_encrypt(&context->tls13_state->early_protection.ccm.htls_tls_write,nonce,nonce_length,header,5,plaintext,inner_length,plaintext,plaintext+inner_length);
+    }
+    else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_INTEGRITY_ONLY)
+    {
+        ok=htls_tls13_integrity_tag(context->prf_hash,context->tls13_state->early_key,
+                                    context->tls13_state->early_key_length,
+                                    nonce,nonce_length,header,5,plaintext,inner_length,
+                                    plaintext+inner_length,context->tag_length);
     }
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_SM4_GCM)
     {
-        ok=hsm4_gcm_encrypt(&context->tls13_state->early_protection.sm4_gcm.htls_tls_write,nonce,sizeof(nonce),header,5,plaintext,inner_length,plaintext,plaintext+inner_length);
+        ok=hsm4_gcm_encrypt(&context->tls13_state->early_protection.sm4_gcm.htls_tls_write,nonce,nonce_length,header,5,plaintext,inner_length,plaintext,plaintext+inner_length);
     }
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_SM4_CCM)
     {
-        ok=hsm4_ccm_encrypt(&context->tls13_state->early_protection.sm4_ccm.htls_tls_write,nonce,sizeof(nonce),header,5,plaintext,inner_length,plaintext,plaintext+inner_length);
+        ok=hsm4_ccm_encrypt(&context->tls13_state->early_protection.sm4_ccm.htls_tls_write,nonce,nonce_length,header,5,plaintext,inner_length,plaintext,plaintext+inner_length);
     }
     if(!ok)
     {
@@ -1662,12 +1729,13 @@ static bool htls_tls13_early_unprotect(htls_context_t *context,uint8_t type,uint
     header[2]=(uint8_t)version;
     header[3]=(uint8_t)(payload_length>>8);
     header[4]=(uint8_t)payload_length;
-    uint8_t nonce[12];
-    htls_tls13_nonce(context->tls13_state->early_read_iv,context->tls13_state->early_read_sequence,nonce);
+    uint8_t nonce[HTLS_MAX_HASH_LENGTH];
+    size_t nonce_length=context->fixed_iv_length;
+    htls_tls13_nonce(context->tls13_state->early_read_iv,nonce_length,context->tls13_state->early_read_sequence,nonce);
     bool ok=false;
     if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_GCM)
     {
-        ok=haes_gcm_decrypt(&context->tls13_state->early_protection.gcm.htls_tls_read,nonce,sizeof(nonce),header,5,payload,cipher_length,payload+cipher_length,plaintext);
+        ok=haes_gcm_decrypt(&context->tls13_state->early_protection.gcm.htls_tls_read,nonce,nonce_length,header,5,payload,cipher_length,payload+cipher_length,plaintext);
     }
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_CHACHA20_POLY1305)
     {
@@ -1675,15 +1743,24 @@ static bool htls_tls13_early_unprotect(htls_context_t *context,uint8_t type,uint
     }
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_CCM)
     {
-        ok=hccm_decrypt(&context->tls13_state->early_protection.ccm.htls_tls_read,nonce,sizeof(nonce),header,5,payload,cipher_length,payload+cipher_length,plaintext);
+        ok=hccm_decrypt(&context->tls13_state->early_protection.ccm.htls_tls_read,nonce,nonce_length,header,5,payload,cipher_length,payload+cipher_length,plaintext);
+    }
+    else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_INTEGRITY_ONLY)
+    {
+        uint8_t tag[HTLS_MAX_HASH_LENGTH];
+        ok=htls_tls13_integrity_tag(context->prf_hash,context->tls13_state->early_key,
+                                    context->tls13_state->early_key_length,
+                                    nonce,nonce_length,header,5,payload,cipher_length,
+                                    tag,context->tag_length)
+           && htls_tls13_integrity_tag_equal(tag,payload+cipher_length,context->tag_length);
     }
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_SM4_GCM)
     {
-        ok=hsm4_gcm_decrypt(&context->tls13_state->early_protection.sm4_gcm.htls_tls_read,nonce,sizeof(nonce),header,5,payload,cipher_length,payload+cipher_length,plaintext);
+        ok=hsm4_gcm_decrypt(&context->tls13_state->early_protection.sm4_gcm.htls_tls_read,nonce,nonce_length,header,5,payload,cipher_length,payload+cipher_length,plaintext);
     }
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_SM4_CCM)
     {
-        ok=hsm4_ccm_decrypt(&context->tls13_state->early_protection.sm4_ccm.htls_tls_read,nonce,sizeof(nonce),header,5,payload,cipher_length,payload+cipher_length,plaintext);
+        ok=hsm4_ccm_decrypt(&context->tls13_state->early_protection.sm4_ccm.htls_tls_read,nonce,nonce_length,header,5,payload,cipher_length,payload+cipher_length,plaintext);
     }
     if(!ok)
     {
@@ -1798,13 +1875,14 @@ static bool htls_tls13_record_unprotect(htls_context_t *context,uint8_t type,uin
     header[2]=(uint8_t)version;
     header[3]=(uint8_t)(payload_length>>8);
     header[4]=(uint8_t)payload_length;
-    uint8_t nonce[12];
-    htls_tls13_nonce(context->read_iv,context->read_sequence,nonce);
+    uint8_t nonce[HTLS_MAX_HASH_LENGTH];
+    size_t nonce_length=context->fixed_iv_length;
+    htls_tls13_nonce(context->read_iv,nonce_length,context->read_sequence,nonce);
     uint8_t *plaintext=(uint8_t *)payload;
     bool ok=false;
     if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_GCM)
     {
-        ok=haes_gcm_decrypt(&context->htls_tls_protection.gcm.htls_tls_read,nonce,sizeof(nonce),header,5,payload,cipher_length,payload+cipher_length,plaintext);
+        ok=haes_gcm_decrypt(&context->htls_tls_protection.gcm.htls_tls_read,nonce,nonce_length,header,5,payload,cipher_length,payload+cipher_length,plaintext);
     }
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_CHACHA20_POLY1305)
     {
@@ -1812,15 +1890,23 @@ static bool htls_tls13_record_unprotect(htls_context_t *context,uint8_t type,uin
     }
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_CCM)
     {
-        ok=hccm_decrypt(&context->htls_tls_protection.ccm.htls_tls_read,nonce,sizeof(nonce),header,5,payload,cipher_length,payload+cipher_length,plaintext);
+        ok=hccm_decrypt(&context->htls_tls_protection.ccm.htls_tls_read,nonce,nonce_length,header,5,payload,cipher_length,payload+cipher_length,plaintext);
+    }
+    else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_INTEGRITY_ONLY)
+    {
+        uint8_t tag[HTLS_MAX_HASH_LENGTH];
+        ok=htls_tls13_integrity_tag(context->prf_hash,context->read_enc_key,context->tls13_key_length,
+                                    nonce,nonce_length,header,5,payload,cipher_length,
+                                    tag,context->tag_length)
+           && htls_tls13_integrity_tag_equal(tag,payload+cipher_length,context->tag_length);
     }
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_SM4_GCM)
     {
-        ok=hsm4_gcm_decrypt(&context->htls_tls_protection.sm4_gcm.htls_tls_read,nonce,sizeof(nonce),header,5,payload,cipher_length,payload+cipher_length,plaintext);
+        ok=hsm4_gcm_decrypt(&context->htls_tls_protection.sm4_gcm.htls_tls_read,nonce,nonce_length,header,5,payload,cipher_length,payload+cipher_length,plaintext);
     }
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_SM4_CCM)
     {
-        ok=hsm4_ccm_decrypt(&context->htls_tls_protection.sm4_ccm.htls_tls_read,nonce,sizeof(nonce),header,5,payload,cipher_length,payload+cipher_length,plaintext);
+        ok=hsm4_ccm_decrypt(&context->htls_tls_protection.sm4_ccm.htls_tls_read,nonce,nonce_length,header,5,payload,cipher_length,payload+cipher_length,plaintext);
     }
     if(!ok)
     {
@@ -1981,15 +2067,15 @@ static bool htls_dtls13_record_unprotect(htls_context_t *context,uint8_t *record
     uint8_t nonce[12];
     if(early)
     {
-        htls_tls13_nonce(context->tls13_state->early_read_iv,candidate,nonce);
+        htls_tls13_nonce(context->tls13_state->early_read_iv,sizeof(nonce),candidate,nonce);
     }
     else if(previous)
     {
-        htls_tls13_nonce(state->dtls13_old_read_iv,candidate,nonce);
+        htls_tls13_nonce(state->dtls13_old_read_iv,sizeof(nonce),candidate,nonce);
     }
     else
     {
-        htls_tls13_nonce(context->read_iv,candidate,nonce);
+        htls_tls13_nonce(context->read_iv,sizeof(nonce),candidate,nonce);
     }
     bool ok=false;    if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_GCM)
     {

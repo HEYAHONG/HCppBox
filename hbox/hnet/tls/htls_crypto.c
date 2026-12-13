@@ -772,14 +772,20 @@ static bool htls_tls13_derive_secret_empty(bool dtls13,uint8_t prf_hash,const ui
 static bool htls_tls13_install_traffic_keys(htls_context_t *context,bool write,const uint8_t *secret,size_t secret_length)
 {
     size_t hash_length=htls_hash_length(context->prf_hash);
+    size_t iv_length=context->fixed_iv_length;
     uint8_t key[HTLS_MAX_KEY];
-    uint8_t iv[12];
+    uint8_t iv[HTLS_MAX_HASH_LENGTH];
     uint8_t sn_key[HTLS_MAX_KEY];
+    if((iv_length==0) || (iv_length>sizeof(iv))
+            || (context->tls13_key_length>sizeof(key)))
+    {
+        return false;
+    }
     if(!htls_hkdf_expand_label(context->flags.dtls13,context->prf_hash,secret,secret_length,"key",NULL,0,key,context->tls13_key_length))
     {
         return false;
     }
-    if(!htls_hkdf_expand_label(context->flags.dtls13,context->prf_hash,secret,secret_length,"iv",NULL,0,iv,sizeof(iv))
+    if(!htls_hkdf_expand_label(context->flags.dtls13,context->prf_hash,secret,secret_length,"iv",NULL,0,iv,iv_length)
             || !htls_hkdf_expand_label(context->flags.dtls13,context->prf_hash,secret,secret_length,"sn",NULL,0,sn_key,context->tls13_key_length))
     {
         htls_secure_zero(key,sizeof(key));
@@ -832,13 +838,13 @@ static bool htls_tls13_install_traffic_keys(htls_context_t *context,bool write,c
     if(write)
     {
         memcpy(context->write_enc_key,key,context->tls13_key_length);
-        memcpy(context->write_iv,iv,sizeof(iv));
+        memcpy(context->write_iv,iv,iv_length);
         memcpy(context->tls13_state->write_sn_key,sn_key,context->tls13_key_length);
     }
     else
     {
         memcpy(context->read_enc_key,key,context->tls13_key_length);
-        memcpy(context->read_iv,iv,sizeof(iv));
+        memcpy(context->read_iv,iv,iv_length);
         memcpy(context->tls13_state->read_sn_key,sn_key,context->tls13_key_length);
     }
     htls_secure_zero(key,sizeof(key));
@@ -959,10 +965,17 @@ static bool htls_tls13_derive_early_keys(htls_context_t *context)
         return false;
     }
     uint8_t key[HTLS_MAX_KEY];
-    uint8_t iv[12];
+    uint8_t iv[HTLS_MAX_HASH_LENGTH];
     uint8_t sn_key[HTLS_MAX_KEY];
+    size_t iv_length=info->fixed_iv_length;
+    if((iv_length==0) || (iv_length>sizeof(iv)))
+    {
+        htls_secure_zero(early_secret,sizeof(early_secret));
+        htls_secure_zero(secret,sizeof(secret));
+        return false;
+    }
     if(!htls_hkdf_expand_label(context->flags.dtls13,info->prf_hash,secret,hash_length,"key",NULL,0,key,info->enc_key_length)
-            || !htls_hkdf_expand_label(context->flags.dtls13,info->prf_hash,secret,hash_length,"iv",NULL,0,iv,sizeof(iv))
+            || !htls_hkdf_expand_label(context->flags.dtls13,info->prf_hash,secret,hash_length,"iv",NULL,0,iv,iv_length)
             || !htls_hkdf_expand_label(context->flags.dtls13,info->prf_hash,secret,hash_length,"sn",NULL,0,sn_key,info->enc_key_length))
     {
         htls_secure_zero(early_secret,sizeof(early_secret));
@@ -974,12 +987,13 @@ static bool htls_tls13_derive_early_keys(htls_context_t *context)
     context->suite_info=info;
     context->tag_length=info->tag_length;
     context->enc_key_length=info->enc_key_length;
+    context->fixed_iv_length=info->fixed_iv_length;
     memcpy(context->tls13_state->early_secret,early_secret,hash_length);
     memcpy(context->tls13_state->early_traffic_secret,secret,hash_length);
     memcpy(context->tls13_state->early_key,key,info->enc_key_length);
     memcpy(context->tls13_state->early_sn_key,sn_key,info->enc_key_length);
-    memcpy(context->tls13_state->early_write_iv,iv,sizeof(iv));
-    memcpy(context->tls13_state->early_read_iv,iv,sizeof(iv));
+    memcpy(context->tls13_state->early_write_iv,iv,iv_length);
+    memcpy(context->tls13_state->early_read_iv,iv,iv_length);
     context->tls13_state->early_key_length=info->enc_key_length;
     context->tls13_state->early_write_sequence=0;
     context->tls13_state->early_read_sequence=0;
@@ -1316,6 +1330,12 @@ static bool htls_cipher_suite_allowed(const htls_context_t *context,uint16_t sui
             && (info->htls_tls_identifier==HTLS_CIPHER_AES_128_CCM_8_SHA256))
     {
         /* DTLS1.3不使用CCM_8：8字节标签缺少伪造上限。 */
+        return false;
+    }
+    if((context->flags.dtls13) && (info!=NULL)
+            && (info->htls_tls_protection==HTLS_PROTECTION_INTEGRITY_ONLY))
+    {
+        /* 仅完整性套件目前只实现TLS1.3记录层，不在DTLS1.3中协商。 */
         return false;
     }
     if((context->htls_tls_config.cipher_suites!=NULL)
@@ -2790,8 +2810,8 @@ static void htls_reneg_compose(htls_context_t *context)
     memcpy(context->write_mac_key,write_spec->write_mac_key,sizeof(context->write_mac_key));
     memcpy(context->read_enc_key,read_spec->read_enc_key,sizeof(context->read_enc_key));
     memcpy(context->write_enc_key,write_spec->write_enc_key,sizeof(context->write_enc_key));
-    memcpy(context->read_iv,read_spec->read_iv,sizeof(context->read_iv));
-    memcpy(context->write_iv,write_spec->write_iv,sizeof(context->write_iv));
+    memcpy(context->read_iv,read_spec->read_iv,sizeof(read_spec->read_iv));
+    memcpy(context->write_iv,write_spec->write_iv,sizeof(write_spec->write_iv));
     memset(&context->htls_tls_protection,0,sizeof(context->htls_tls_protection));
     if(context->suite_info!=NULL)
     {

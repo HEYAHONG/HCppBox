@@ -241,7 +241,8 @@ uint64_t htls_internal_monotonic_now_us(void);
 uint64_t htls_internal_monotonic_now_ms(void);
 htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 
-#define HTLS_MAX_KEY            32
+/* TLS1.3仅完整性套件使用与摘要等长的HMAC密钥（SHA384为48字节）。 */
+#define HTLS_MAX_KEY            48
 #ifndef HTLS_MAX_CERTIFICATE_CHAIN
 #define HTLS_MAX_CERTIFICATE_CHAIN 32
 #endif
@@ -417,7 +418,8 @@ typedef enum
     HTLS_PROTECTION_RC4 = 4,
     HTLS_PROTECTION_NULL = 5,
     HTLS_PROTECTION_SM4_GCM = 6,
-    HTLS_PROTECTION_SM4_CCM = 7
+    HTLS_PROTECTION_SM4_CCM = 7,
+    HTLS_PROTECTION_INTEGRITY_ONLY = 8
 }   htls_protection_t;
 
 typedef enum
@@ -688,7 +690,14 @@ static const htls_cipher_suite_info_t htls_cipher_suite_infos[]=
     {HTLS_CIPHER_AES_256_GCM_SHA384,0,32,12,16,HTLS_PRF_SHA384,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}},
     {HTLS_CIPHER_CHACHA20_POLY1305_SHA256,0,32,12,16,HTLS_PRF_SHA256,HTLS_PROTECTION_CHACHA20_POLY1305,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}},
     {HTLS_CIPHER_AES_128_CCM_SHA256,0,16,12,16,HTLS_PRF_SHA256,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}},
-    {HTLS_CIPHER_AES_128_CCM_8_SHA256,0,16,12,8,HTLS_PRF_SHA256,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}}
+    {HTLS_CIPHER_AES_128_CCM_8_SHA256,0,16,12,8,HTLS_PRF_SHA256,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}},
+    /*
+     * TLS1.3仅完整性保护（OpenSSL TLS_SHA256_SHA256/TLS_SHA384_SHA384）：
+     * key/IV/tag长度均等于摘要长度，key schedule仍使用套件摘要。
+     * 与OpenSSL一致，该类套件默认不启用，需通过cipher_suites显式配置。
+     */
+    {HTLS_CIPHER_TLS_SHA256_SHA256,0,32,32,32,HTLS_PRF_SHA256,HTLS_PROTECTION_INTEGRITY_ONLY,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}},
+    {HTLS_CIPHER_TLS_SHA384_SHA384,0,48,48,48,HTLS_PRF_SHA384,HTLS_PROTECTION_INTEGRITY_ONLY,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}}
 };
 
 /*
@@ -1176,8 +1185,8 @@ typedef struct
     uint8_t exporter_master_secret[48];
     uint8_t read_traffic_secret[48];
     uint8_t write_traffic_secret[48];
-    uint8_t read_sn_key[32];
-    uint8_t write_sn_key[32];
+    uint8_t read_sn_key[HTLS_MAX_KEY];
+    uint8_t write_sn_key[HTLS_MAX_KEY];
     size_t hash_length;
     size_t key_length;
     uint32_t read_generation;
@@ -1223,10 +1232,10 @@ typedef struct
     uint8_t pha_step;
     uint8_t early_secret[48];
     uint8_t early_traffic_secret[48];
-    uint8_t early_key[32];
-    uint8_t early_sn_key[32];
-    uint8_t early_write_iv[12];
-    uint8_t early_read_iv[12];
+    uint8_t early_key[HTLS_MAX_KEY];
+    uint8_t early_sn_key[HTLS_MAX_KEY];
+    uint8_t early_write_iv[HTLS_MAX_HASH_LENGTH];
+    uint8_t early_read_iv[HTLS_MAX_HASH_LENGTH];
     uint64_t early_write_sequence;
     uint64_t early_read_sequence;
     size_t early_key_length;
@@ -1615,8 +1624,8 @@ struct htls_context
     hdes3_key_t *write_des3;
     uint8_t read_enc_key[HTLS_MAX_KEY];
     uint8_t write_enc_key[HTLS_MAX_KEY];
-    uint8_t read_iv[16];
-    uint8_t write_iv[16];
+    uint8_t read_iv[HTLS_MAX_HASH_LENGTH];
+    uint8_t write_iv[HTLS_MAX_HASH_LENGTH];
 
     htls_protection_state_t htls_tls_protection;
 
