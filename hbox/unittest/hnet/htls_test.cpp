@@ -13911,6 +13911,39 @@ static bool htls_test_config_validation(const htls_test_certificate_t *certifica
     return ok;
 }
 
+static bool htls_test_tls13_cipher_suite_name(const char *cipher,uint16_t *suite)
+{
+    if((cipher==NULL) || (suite==NULL))
+    {
+        return false;
+    }
+    if(strcmp(cipher,"TLS_AES_128_GCM_SHA256")==0)
+    {
+        *suite=HTLS_CIPHER_AES_128_GCM_SHA256;
+    }
+    else if(strcmp(cipher,"TLS_AES_256_GCM_SHA384")==0)
+    {
+        *suite=HTLS_CIPHER_AES_256_GCM_SHA384;
+    }
+    else if(strcmp(cipher,"TLS_CHACHA20_POLY1305_SHA256")==0)
+    {
+        *suite=HTLS_CIPHER_CHACHA20_POLY1305_SHA256;
+    }
+    else if(strcmp(cipher,"TLS_AES_128_CCM_SHA256")==0)
+    {
+        *suite=HTLS_CIPHER_AES_128_CCM_SHA256;
+    }
+    else if(strcmp(cipher,"TLS_AES_128_CCM_8_SHA256")==0)
+    {
+        *suite=HTLS_CIPHER_AES_128_CCM_8_SHA256;
+    }
+    else
+    {
+        return false;
+    }
+    return true;
+}
+
 static bool htls_test_client_against_openssl_tls13(const htls_test_certificate_t *certificate,int cert_kind,const char *cipher,const char *groups=NULL,bool hybrid_kem=false)
 {
     htls_test_socket_t sockets[2]= {HTLS_TEST_INVALID_SOCKET,HTLS_TEST_INVALID_SOCKET};
@@ -13944,6 +13977,11 @@ static bool htls_test_client_against_openssl_tls13(const htls_test_certificate_t
     htls_tls_config_set_min_tls_version(&config,HTLS_VERSION_TLS13);
     htls_tls_config_set_max_tls_version(&config,HTLS_VERSION_TLS13);
     config.flags.hybrid_kem=hybrid_kem;
+    uint16_t cipher_suite=0;
+    if(htls_test_tls13_cipher_suite_name(cipher,&cipher_suite))
+    {
+        htls_tls_config_set_cipher_suites(&config,&cipher_suite,1);
+    }
 
     bool ok=false;
     htls_context_t *context=htls_context_create(&config);
@@ -14529,6 +14567,11 @@ static bool htls_test_server_against_openssl_tls13(const htls_test_certificate_t
     htls_tls_config_set_min_tls_version(&config,HTLS_VERSION_TLS13);
     htls_tls_config_set_max_tls_version(&config,HTLS_VERSION_TLS13);
     config.flags.hybrid_kem=hybrid_kem;
+    uint16_t cipher_suite=0;
+    if(htls_test_tls13_cipher_suite_name(cipher,&cipher_suite))
+    {
+        htls_tls_config_set_cipher_suites(&config,&cipher_suite,1);
+    }
 
     bool ok=false;
     htls_context_t *context=htls_context_create(&config);
@@ -17821,13 +17864,14 @@ static bool htls_test_dtls13_default_suite_policy(const htls_test_certificate_t 
 {
     bool dtls_has_ccm8=htls_internal_test_tls13_default_cipher_suite(HTLS_CIPHER_AES_128_CCM_8_SHA256,true);
     bool tls_has_ccm8=htls_internal_test_tls13_default_cipher_suite(HTLS_CIPHER_AES_128_CCM_8_SHA256,false);
+    bool tls_has_ccm=htls_internal_test_tls13_default_cipher_suite(HTLS_CIPHER_AES_128_CCM_SHA256,false);
     htls_test_dtls_pair_options_t options;
     memset(&options,0,sizeof(options));
     options.dtls13=true;
     options.use_default_cipher_suites=true;
     options.retransmit_timeout_ms=100;
     options.expect_negotiated_suite=HTLS_CIPHER_AES_128_GCM_SHA256;
-    return !dtls_has_ccm8 && tls_has_ccm8
+    return !dtls_has_ccm8 && !tls_has_ccm8 && !tls_has_ccm
            && htls_test_dtls_memory_pair_ex(certificate,0,options);
 }
 
@@ -17859,16 +17903,16 @@ static bool htls_test_dtls13_ccm8_rejected(void)
     return ok;
 }
 
-static bool htls_test_tls13_ccm8_available(const htls_test_certificate_t *certificate)
+static bool htls_test_tls13_ccm8_available(const htls_test_certificate_t *certificate,uint16_t suite=HTLS_CIPHER_AES_128_CCM_8_SHA256)
 {
-    static const uint16_t suites[]={HTLS_CIPHER_AES_128_CCM_8_SHA256};
+    uint16_t suites[1]={suite};
     htls_test_memory_session_t session;
     bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,suites,1,0,0,
                                           HTLS_REVOCATION_NONE,NULL,NULL,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13);
     ok=ok && htls_test_memory_session_connect(&session);
     ok=ok && (htls_get_version(session.client)==HTLS_VERSION_TLS13)
-       && (htls_get_cipher_suite(session.client)==HTLS_CIPHER_AES_128_CCM_8_SHA256)
-       && (htls_get_cipher_suite(session.server)==HTLS_CIPHER_AES_128_CCM_8_SHA256);
+       && (htls_get_cipher_suite(session.client)==suite)
+       && (htls_get_cipher_suite(session.server)==suite);
     if(ok)
     {
         uint8_t buffer[8];
@@ -17876,6 +17920,41 @@ static bool htls_test_tls13_ccm8_available(const htls_test_certificate_t *certif
         ok=ok && htls_test_read_all(session.server,buffer,2) && (memcmp(buffer,"c8",2)==0);
     }
     htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static htls_context_t *htls_test_policy_context(htls_tls_config_t *config);
+
+static bool htls_test_tls13_default_suite_policy(const htls_test_certificate_t *certificate)
+{
+    /*
+     * 默认集合与OpenSSL一致，仅AES-GCM/ChaCha20；CCM/CCM_8需显式配置，
+     * 8字节标签的CCM_8不得出现在默认列表中。
+     */
+    bool ok=htls_internal_test_tls13_default_cipher_suite(HTLS_CIPHER_AES_128_GCM_SHA256,false)
+            && htls_internal_test_tls13_default_cipher_suite(HTLS_CIPHER_AES_256_GCM_SHA384,false)
+            && htls_internal_test_tls13_default_cipher_suite(HTLS_CIPHER_CHACHA20_POLY1305_SHA256,false)
+            && !htls_internal_test_tls13_default_cipher_suite(HTLS_CIPHER_AES_128_CCM_SHA256,false)
+            && !htls_internal_test_tls13_default_cipher_suite(HTLS_CIPHER_AES_128_CCM_8_SHA256,false);
+    htls_tls_config_t config;
+    htls_tls_config_init(&config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    config.min_version=HTLS_VERSION_TLS13;
+    config.max_version=HTLS_VERSION_TLS13;
+    config.verify_mode=HTLS_VERIFY_NONE;
+    htls_context_t *context=htls_test_policy_context(&config);
+    ok=ok && (context!=NULL);
+    if(ok)
+    {
+        ok=htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_128_GCM_SHA256)
+           && htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_256_GCM_SHA384)
+           && htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_CHACHA20_POLY1305_SHA256)
+           && !htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_128_CCM_SHA256)
+           && !htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_128_CCM_8_SHA256);
+    }
+    htls_context_free(context);
+    /* 移除默认项后，显式配置CCM与CCM_8仍可完成握手。 */
+    ok=ok && htls_test_tls13_ccm8_available(certificate,HTLS_CIPHER_AES_128_CCM_8_SHA256)
+       && htls_test_tls13_ccm8_available(certificate,HTLS_CIPHER_AES_128_CCM_SHA256);
     return ok;
 }
 
@@ -19768,7 +19847,9 @@ static bool htls_test_quic_ack_range_bounded(void)
 
 static bool htls_test_quic_config_pair(const htls_test_certificate_t *certificate,htls_test_quic_link_t *link,
                                        htls_test_quic_endpoint_t *client_endpoint,htls_test_quic_endpoint_t *server_endpoint,
-                                       htls_quic_context_t **client,htls_quic_context_t **server)
+                                       htls_quic_context_t **client,htls_quic_context_t **server,
+                                       const uint16_t *client_suites=NULL,size_t client_suite_count=0,
+                                       const uint16_t *server_suites=NULL,size_t server_suite_count=0)
 {
     static const char *alpn_protocols[]={"hq-interop"};
     static const uint8_t client_cid[4]={0x11,0x22,0x33,0x44};
@@ -19783,6 +19864,11 @@ static bool htls_test_quic_config_pair(const htls_test_certificate_t *certificat
     client_config.tls.trust_anchor=certificate->certificate.data();
     client_config.tls.trust_anchor_length=certificate->certificate.size();
     client_config.tls.server_name="localhost";
+    if((client_suites!=NULL) && (client_suite_count>0))
+    {
+        client_config.tls.cipher_suites=client_suites;
+        client_config.tls.cipher_suite_count=client_suite_count;
+    }
     htls_tls_config_set_alpn(&client_config.tls,alpn_protocols,1);
     htls_quic_config_set_io(&client_config,htls_test_quic_read,htls_test_quic_write,client_endpoint);
     htls_quic_config_set_initial_connection_id(&client_config,client_cid,sizeof(client_cid),false);
@@ -19799,6 +19885,11 @@ static bool htls_test_quic_config_pair(const htls_test_certificate_t *certificat
     server_config.tls.rsa_d=certificate->rsa_d.data();
     server_config.tls.rsa_d_length=certificate->rsa_d.size();
     HTLS_TEST_SET_RSA_CRT(server_config.tls,*certificate);
+    if((server_suites!=NULL) && (server_suite_count>0))
+    {
+        server_config.tls.cipher_suites=server_suites;
+        server_config.tls.cipher_suite_count=server_suite_count;
+    }
     htls_tls_config_set_alpn(&server_config.tls,alpn_protocols,1);
     htls_quic_config_set_io(&server_config,htls_test_quic_read,htls_test_quic_write,server_endpoint);
     htls_quic_config_set_initial_connection_id(&server_config,server_cid,sizeof(server_cid),false);
@@ -19826,6 +19917,79 @@ static bool htls_test_quic_connect_pair(htls_quic_context_t *client,htls_quic_co
         if(!(client_connected && server_connected)) htls_test_poll_backoff();
     }
     return ok && client_connected && server_connected;
+}
+
+static bool htls_test_quic_cipher_suite_restriction(const htls_test_certificate_t *certificate)
+{
+    static const uint16_t client_suites[]=
+    {
+        HTLS_CIPHER_AES_128_GCM_SHA256,
+        HTLS_CIPHER_CHACHA20_POLY1305_SHA256,
+        HTLS_CIPHER_AES_128_CCM_SHA256,
+        HTLS_CIPHER_AES_128_CCM_8_SHA256,
+        HTLS_CIPHER_SM4_GCM_SM3
+    };
+    static const uint16_t disallowed_suites[]=
+    {
+        HTLS_CIPHER_AES_128_CCM_SHA256,
+        HTLS_CIPHER_AES_128_CCM_8_SHA256,
+        HTLS_CIPHER_SM4_GCM_SM3
+    };
+    htls_tls_config_t config;
+    htls_tls_config_init(&config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    config.net.read_callback=htls_test_parser_dummy_read;
+    config.net.write_callback=htls_test_parser_dummy_write;
+    config.min_version=HTLS_VERSION_TLS13;
+    config.max_version=HTLS_VERSION_TLS13;
+    config.verify_mode=HTLS_VERIFY_NONE;
+    config.cipher_suites=client_suites;
+    config.cipher_suite_count=sizeof(client_suites)/sizeof(client_suites[0]);
+    htls_context_t *context=htls_context_create(&config);
+    bool ok=(context!=NULL);
+    if(ok)
+    {
+        context->flags.quic=true;
+        ok=htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_128_GCM_SHA256)
+           && htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_CHACHA20_POLY1305_SHA256)
+           && !htls_internal_test_cipher_suite_allowed(context,disallowed_suites[0])
+           && !htls_internal_test_cipher_suite_allowed(context,disallowed_suites[1])
+           && !htls_internal_test_cipher_suite_allowed(context,disallowed_suites[2]);
+        /* 触发ClientHello构造，核对实际下发的套件缓存。 */
+        (void)htls_connect(context);
+        ok=ok && (context->offered_cipher_suite_count==2)
+           && (context->offered_cipher_suites[0]==HTLS_CIPHER_AES_128_GCM_SHA256)
+           && (context->offered_cipher_suites[1]==HTLS_CIPHER_CHACHA20_POLY1305_SHA256);
+        for(size_t i=0; ok && (i<context->offered_cipher_suite_count); i++)
+        {
+            ok=htls_quic_cipher_suite_allowed(context->offered_cipher_suites[i]);
+        }
+    }
+    htls_context_free(context);
+
+    /* 显式配置CCM/CCM_8的QUIC端点不协商，握手失败。 */
+    static const uint16_t quic_client_suites[]=
+    {
+        HTLS_CIPHER_AES_128_GCM_SHA256,
+        HTLS_CIPHER_AES_128_CCM_SHA256,
+        HTLS_CIPHER_AES_128_CCM_8_SHA256
+    };
+    static const uint16_t quic_server_suites[]=
+    {
+        HTLS_CIPHER_AES_128_CCM_SHA256,
+        HTLS_CIPHER_AES_128_CCM_8_SHA256
+    };
+    htls_test_quic_link_t link={};
+    htls_test_quic_endpoint_t client_endpoint;
+    htls_test_quic_endpoint_t server_endpoint;
+    htls_quic_context_t *client=NULL;
+    htls_quic_context_t *server=NULL;
+    ok=ok && htls_test_quic_config_pair(certificate,&link,&client_endpoint,&server_endpoint,&client,&server,
+                                        quic_client_suites,sizeof(quic_client_suites)/sizeof(quic_client_suites[0]),
+                                        quic_server_suites,sizeof(quic_server_suites)/sizeof(quic_server_suites[0]));
+    ok=ok && !htls_test_quic_connect_pair(client,server);
+    if(client!=NULL) htls_quic_context_free(client);
+    if(server!=NULL) htls_quic_context_free(server);
+    return ok;
 }
 
 static bool htls_test_quic_nonblocking_handshake(const htls_test_certificate_t *certificate)
@@ -27618,6 +27782,63 @@ static bool htls_test_tls12_block_cipher_matrix(const htls_test_certificate_t *c
     return true;
 }
 
+static bool htls_test_tls12_named_block_cipher_actual(const htls_test_certificate_t *certificate,const htls_test_dsa_material_t *dsa)
+{
+    /* 逐套件核对记录层实际使用的分组密码，防止映射缺失时静默回退到AES。 */
+    static const struct
+    {
+        uint16_t suite;
+        uint8_t cipher;
+        bool dss;
+    } cases[]=
+    {
+        {HTLS_CIPHER_DHE_DSS_SEED_CBC_SHA,HTLS_TEST_RECORD_CIPHER_SEED,true},
+        {HTLS_CIPHER_DH_ANON_SEED_CBC_SHA,HTLS_TEST_RECORD_CIPHER_SEED,false},
+        {HTLS_CIPHER_DHE_DSS_CAMELLIA_128_CBC_SHA,HTLS_TEST_RECORD_CIPHER_CAMELLIA,true},
+        {HTLS_CIPHER_DHE_DSS_CAMELLIA_256_CBC_SHA,HTLS_TEST_RECORD_CIPHER_CAMELLIA,true},
+        {HTLS_CIPHER_DH_ANON_CAMELLIA_128_CBC_SHA,HTLS_TEST_RECORD_CIPHER_CAMELLIA,false},
+        {HTLS_CIPHER_DH_ANON_CAMELLIA_256_CBC_SHA,HTLS_TEST_RECORD_CIPHER_CAMELLIA,false},
+        {HTLS_CIPHER_DHE_DSS_CAMELLIA_128_CBC_SHA256,HTLS_TEST_RECORD_CIPHER_CAMELLIA,true},
+        {HTLS_CIPHER_DHE_DSS_CAMELLIA_256_CBC_SHA256,HTLS_TEST_RECORD_CIPHER_CAMELLIA,true},
+        {HTLS_CIPHER_DH_ANON_CAMELLIA_128_CBC_SHA256,HTLS_TEST_RECORD_CIPHER_CAMELLIA,false},
+        {HTLS_CIPHER_DH_ANON_CAMELLIA_256_CBC_SHA256,HTLS_TEST_RECORD_CIPHER_CAMELLIA,false},
+        {HTLS_CIPHER_DHE_DSS_ARIA_128_GCM_SHA256,HTLS_TEST_RECORD_CIPHER_ARIA,true},
+        {HTLS_CIPHER_DHE_DSS_ARIA_256_GCM_SHA384,HTLS_TEST_RECORD_CIPHER_ARIA,true}
+    };
+    for(size_t i=0; i<sizeof(cases)/sizeof(cases[0]); i++)
+    {
+        uint16_t suites[1]={cases[i].suite};
+        int server_cert_kind=cases[i].dss?3:0;
+        htls_test_memory_session_t session;
+        bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_NONE,false,
+                                              suites,1,0,0,HTLS_REVOCATION_NONE,NULL,NULL,
+                                              HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,NULL,0,false,
+                                              HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,
+                                              NULL,NULL,NULL,NULL,NULL,0,NULL,0,NULL,0,NULL,0,NULL,0,
+                                              false,false,false,NULL,NULL,NULL,NULL,NULL,server_cert_kind,
+                                              cases[i].dss?dsa:NULL,NULL);
+        ok=ok && htls_test_memory_session_connect(&session);
+        ok=ok && (htls_get_cipher_suite(session.client)==cases[i].suite)
+           && (htls_get_cipher_suite(session.server)==cases[i].suite);
+        ok=ok && (htls_internal_test_record_cipher(session.client)==cases[i].cipher)
+           && (htls_internal_test_record_cipher(session.server)==cases[i].cipher);
+        if(ok)
+        {
+            uint8_t buffer[8];
+            ok=htls_test_write_all(session.client,(const uint8_t *)"cipher",6);
+            ok=ok && htls_test_read_all(session.server,buffer,6) && (memcmp(buffer,"cipher",6)==0);
+            ok=ok && htls_test_write_all(session.server,(const uint8_t *)"ok",2);
+            ok=ok && htls_test_read_all(session.client,buffer,2) && (memcmp(buffer,"ok",2)==0);
+        }
+        htls_test_memory_session_free(&session);
+        if(!ok)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool htls_test_tls12_block_cipher_default_off(const htls_test_certificate_t *certificate)
 {
     /* 默认列表不得自动选择ARIA/Camellia/3DES；显式配置才可用。 */
@@ -28406,8 +28627,8 @@ static bool htls_test_default_cipher_suite_policy(void)
             ok=htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_128_GCM_SHA256)
                && htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_256_GCM_SHA384)
                && htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_CHACHA20_POLY1305_SHA256)
-               && htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_128_CCM_SHA256)
-               && htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_128_CCM_8_SHA256)
+               && !htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_128_CCM_SHA256)
+               && !htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_AES_128_CCM_8_SHA256)
                && !htls_internal_test_cipher_suite_allowed(context,HTLS_CIPHER_SM4_GCM_SM3)
                && !htls_internal_test_cipher_suite_allowed(context,0xFF01)
                && !htls_internal_test_cipher_suite_allowed(context,anon_suites[0]);
@@ -30022,6 +30243,42 @@ static bool htls_test_tls12_cbc_etm_fallback(const htls_test_certificate_t *cert
     return ok;
 }
 
+static bool htls_test_tls12_psk_etm_suite_scan(const htls_test_certificate_t *certificate)
+{
+    static const uint8_t psk[16]={0x20,0x21,0x22,0x23,0x24,0x25,0x26,0x27,0x28,0x29,0x2a,0x2b,0x2c,0x2d,0x2e,0x2f};
+    static const uint8_t identity[]="htls-psk-etm-scan";
+    static const uint16_t suites[2]=
+    {
+        HTLS_CIPHER_PSK_AES128_CBC_SHA256,
+        HTLS_CIPHER_PSK_AES128_GCM_SHA256
+    };
+    htls_test_memory_session_t session;
+    bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,
+                                          suites,2,0,0,HTLS_REVOCATION_NONE,NULL,NULL,
+                                          HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,NULL,0,false,
+                                          HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,
+                                          NULL,NULL,NULL,NULL,psk,sizeof(psk),identity,sizeof(identity)-1);
+    if(ok)
+    {
+        /* 客户端不支持EtM；服务端要求EtM，必须先跳过PSK-CBC再选择PSK-GCM。 */
+        htls_internal_test_omit_etm_extension(session.client);
+        session.server->htls_tls_config.encrypt_then_mac=HTLS_ETM_REQUIRE;
+    }
+    ok=ok && htls_test_memory_session_connect(&session);
+    ok=ok && (htls_get_cipher_suite(session.client)==HTLS_CIPHER_PSK_AES128_GCM_SHA256)
+       && (htls_get_cipher_suite(session.server)==HTLS_CIPHER_PSK_AES128_GCM_SHA256);
+    if(ok)
+    {
+        uint8_t buffer[8];
+        ok=htls_test_write_all(session.client,(const uint8_t *)"scan",4);
+        ok=ok && htls_test_read_all(session.server,buffer,4) && (memcmp(buffer,"scan",4)==0);
+        ok=ok && htls_test_write_all(session.server,(const uint8_t *)"ok",2);
+        ok=ok && htls_test_read_all(session.client,buffer,2) && (memcmp(buffer,"ok",2)==0);
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
 #if HTLS_ENABLE_INSECURE_MTE
 static bool htls_test_tls12_mte_cbc(const htls_test_certificate_t *certificate)
 {
@@ -30146,6 +30403,75 @@ static bool htls_test_tls12_cbc_mac_budget(const htls_test_certificate_t *certif
         ok=ok && session.server->htls_tls_net.flags.closed;
     }
     htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_record_decrypt_alert(const htls_test_certificate_t *certificate)
+{
+    static const uint16_t record_suites[]=
+    {
+        HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256,
+        HTLS_CIPHER_ECDHE_RSA_AES128_SHA256
+    };
+    bool ok=true;
+
+    /* 记录层AEAD/CBC校验失败：告警必须是bad_record_mac(20)。 */
+    for(size_t s=0; s<sizeof(record_suites)/sizeof(record_suites[0]); s++)
+    {
+        uint16_t suites[1]={record_suites[s]};
+        htls_test_memory_session_t session;
+        ok=ok && htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,
+                                               suites,1,0,0,HTLS_REVOCATION_NONE,NULL,NULL,
+                                               HTLS_VERSION_TLS12,HTLS_VERSION_TLS12);
+        ok=ok && htls_test_memory_session_connect(&session);
+        if(ok)
+        {
+            session.link.corrupt_client_record=true;
+            ok=htls_test_write_all(session.client,(const uint8_t *)"bad",3);
+            uint8_t buffer[8];
+            htls_result_t result=HTLS_WANT_READ;
+            for(size_t i=0; ok && (i<200000) && (result!=HTLS_ERROR) && (result!=HTLS_CLOSED); i++)
+            {
+                size_t read_length=0;
+                result=htls_read(session.server,buffer,sizeof(buffer),&read_length);
+                if((result==HTLS_WANT_READ) || (result==HTLS_WANT_WRITE))
+                {
+                    htls_test_poll_backoff();
+                }
+            }
+            uint8_t level=0;
+            uint8_t description=0;
+            ok=ok && (result==HTLS_ERROR)
+               && (htls_get_error(session.server)==HTLS_ERROR_DECRYPT)
+               && htls_internal_test_last_alert(session.server,&level,&description)
+               && (level==2) && (description==20);
+        }
+        htls_test_memory_session_free(&session);
+    }
+
+    /*
+     * Finished校验失败（记录本身可解密）仍使用decrypt_error(51)，
+     * 测试钩子强制服务端计算出的verify_data与对端消息不匹配。
+     */
+    {
+        htls_test_memory_session_t session;
+        ok=ok && htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,
+                                               record_suites,1,0,0,HTLS_REVOCATION_NONE,NULL,NULL,
+                                               HTLS_VERSION_TLS12,HTLS_VERSION_TLS12);
+        if(ok)
+        {
+            /* 记录可正常解密，但Finished verify_data不匹配，必须使用decrypt_error(51)。 */
+            htls_internal_test_corrupt_client_finished(session.server);
+            bool connected=htls_test_memory_session_connect(&session);
+            uint8_t level=0;
+            uint8_t description=0;
+            ok=!connected
+               && (htls_get_error(session.server)==HTLS_ERROR_DECRYPT)
+               && htls_internal_test_last_alert(session.server,&level,&description)
+               && (level==2) && (description==51);
+        }
+        htls_test_memory_session_free(&session);
+    }
     return ok;
 }
 
@@ -31605,6 +31931,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"tls1.2 alert semantics",[&certificate](){ return htls_test_alert_semantics(&certificate,HTLS_VERSION_TLS12); }});
     tests.push_back({"tls1.2 warning alert limit",[&certificate](){ return htls_test_tls12_warning_alert_limit(&certificate); }});
     tests.push_back({"tls1.3 CCM_8 available",[&certificate](){ return htls_test_tls13_ccm8_available(&certificate); }});
+    tests.push_back({"tls1.3 default suite policy",[&certificate](){ return htls_test_tls13_default_suite_policy(&certificate); }});
     tests.push_back({"tls1.3 ClientHello extension strictness",[&certificate](){ return htls_test_tls13_client_hello_extension_strict(&certificate); }});
     tests.push_back({"tls1.3 ServerHello extension strictness",[&certificate](){ return htls_test_hello_extension_strict(&certificate,HTLS_VERSION_TLS13); }});
     tests.push_back({"tls1.2 ServerHello extension strictness",[&certificate](){ return htls_test_hello_extension_strict(&certificate,HTLS_VERSION_TLS12); }});
@@ -31814,7 +32141,9 @@ int main(int argc,const char *argv[])
     tests.push_back({"tls1.3 HRR key_share group",[&certificate](){ return htls_test_tls13_hrr_key_share_group(&certificate); }});
     tests.push_back({"tls1.3 CertificateVerify scheme",[&certificate](){ return htls_test_tls13_certificate_verify_scheme(&certificate); }});
     tests.push_back({"tls1.2 CBC EtM fallback",[&certificate](){ return htls_test_tls12_cbc_etm_fallback(&certificate); }});
+    tests.push_back({"tls1.2 PSK EtM suite scan",[&certificate](){ return htls_test_tls12_psk_etm_suite_scan(&certificate); }});
     tests.push_back({"tls1.2 CBC MAC failure budget",[&certificate](){ return htls_test_tls12_cbc_mac_budget(&certificate); }});
+    tests.push_back({"record decrypt alert code",[&certificate](){ return htls_test_record_decrypt_alert(&certificate); }});
     tests.push_back({"tls internal hardening",[&certificate](){ return htls_test_tls_internal_hardening(&certificate); }});
     tests.push_back({"long SNI/ALPN",[&certificate](){ return htls_test_tls13_long_sni_alpn(&certificate); }});
 #if HTLS_ENABLE_INSECURE_MTE
@@ -31832,6 +32161,15 @@ int main(int argc,const char *argv[])
     tests.push_back({"x448 vector",[](){ return htls_test_x448_vector(); }});
     tests.push_back({"des vector",[](){ return htls_test_des_vector(); }});
     tests.push_back({"tls1.2 ARIA/Camellia/3DES matrix",[&certificate](){ return htls_test_tls12_block_cipher_matrix(&certificate); }});
+    tests.push_back({"tls1.2 named block cipher actual",[&]()
+    {
+        if(!dhe_dss_material_ok)
+        {
+            htls_test_note_skip("OpenSSL lacks DSA key generation");
+            return true;
+        }
+        return htls_test_tls12_named_block_cipher_actual(&certificate,&dhe_dss_material);
+    }});
     tests.push_back({"tls1.2 block suites default off",[&certificate](){ return htls_test_tls12_block_cipher_default_off(&certificate); }});
     tests.push_back({"aria vector",[](){ return htls_test_aria_vector(); }});
     tests.push_back({"camellia vector",[](){ return htls_test_camellia_vector(); }});
@@ -31843,6 +32181,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"dtls config/header",[](){ return htls_test_dtls_basic(); }});
     tests.push_back({"quic codec",[](){ return htls_test_quic_codec(); }});
     tests.push_back({"quic connection",[&certificate](){ return htls_test_quic_connection(&certificate); }});
+    tests.push_back({"quic cipher suite restriction",[&certificate](){ return htls_test_quic_cipher_suite_restriction(&certificate); }});
     tests.push_back({"quic idle timeout",[&certificate](){ return htls_test_quic_idle_timeout(&certificate); }});
     tests.push_back({"quic key update",[&certificate](){ return htls_test_quic_key_update(&certificate); }});
     tests.push_back({"quic 0-RTT",[&certificate](){ return htls_test_quic_zero_rtt(&certificate); }});

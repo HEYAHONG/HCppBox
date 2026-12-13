@@ -101,6 +101,21 @@ static inline bool htls_copy_host(char *output,size_t output_size,const char *ho
  * 仅供单元测试使用的内部接口。生产构建默认关闭，避免导出测试符号。
  */
 #if HTLS_ENABLE_INTERNAL_TEST_API
+typedef enum
+{
+    HTLS_TEST_RECORD_CIPHER_NONE = 0,
+    HTLS_TEST_RECORD_CIPHER_AES = 1,
+    HTLS_TEST_RECORD_CIPHER_CAMELLIA = 2,
+    HTLS_TEST_RECORD_CIPHER_ARIA = 3,
+    HTLS_TEST_RECORD_CIPHER_SEED = 4,
+    HTLS_TEST_RECORD_CIPHER_IDEA = 5,
+    HTLS_TEST_RECORD_CIPHER_3DES = 6,
+    HTLS_TEST_RECORD_CIPHER_SM4 = 7,
+    HTLS_TEST_RECORD_CIPHER_CHACHA20_POLY1305 = 8,
+    HTLS_TEST_RECORD_CIPHER_CCM = 9,
+    HTLS_TEST_RECORD_CIPHER_RC4 = 10,
+    HTLS_TEST_RECORD_CIPHER_NULL = 11
+}   htls_test_record_cipher_t;
 #ifdef __cplusplus
 extern "C"
 {
@@ -172,6 +187,7 @@ bool htls_internal_test_range_valid(size_t offset,size_t length,size_t total);
 bool htls_internal_test_dtls_replay_check(htls_context_t *context,uint16_t epoch,uint64_t sequence);
 size_t htls_internal_test_certificate_chain_limit(size_t configured);
 void htls_internal_test_corrupt_transcript(htls_context_t *context);
+void htls_internal_test_corrupt_client_finished(htls_context_t *context);
 bool htls_internal_test_renegotiating(const htls_context_t *context);
 void htls_internal_test_set_resume_ticket_age_offset(htls_context_t *context,uint32_t offset_ms);
 void htls_internal_test_set_hybrid_mode(htls_context_t *context,uint8_t mode);
@@ -179,6 +195,7 @@ uint16_t htls_internal_test_get_negotiated_group(const htls_context_t *context);
 void htls_internal_test_push_error(htls_context_t *context,htls_error_t error);
 void htls_internal_test_set_custom_extension_mode(htls_context_t *context,uint8_t mode);
 bool htls_internal_test_send_alert(htls_context_t *context,uint8_t level,uint8_t description,const uint8_t *extra,size_t extra_length);
+bool htls_internal_test_last_alert(const htls_context_t *context,uint8_t *level,uint8_t *description);
 bool htls_internal_test_send_key_update(htls_context_t *context,const uint8_t *body,size_t body_length);
 bool htls_internal_test_parse_encrypted_extensions(htls_context_t *context,const uint8_t *body,size_t body_length);
 bool htls_internal_test_tls13_default_cipher_suite(uint16_t suite,bool dtls13);
@@ -189,6 +206,7 @@ bool htls_internal_test_cipher_suite_parameters(uint16_t suite,uint8_t *prf_hash
 bool htls_internal_test_tls13_cipher_suite(uint16_t suite);
 uint8_t htls_internal_test_cipher_suite_key_exchange(uint16_t suite);
 bool htls_internal_test_cipher_suite_allowed(const htls_context_t *context,uint16_t suite);
+uint8_t htls_internal_test_record_cipher(const htls_context_t *context);
 void htls_internal_test_set_offered_cipher_suites(htls_context_t *context,const uint16_t *suites,size_t count);
 bool htls_internal_test_parse_server_hello(htls_context_t *context,const uint8_t *body,size_t body_length);
 bool htls_internal_test_parse_tls13_server_hello(htls_context_t *context,const uint8_t *body,size_t body_length);
@@ -418,6 +436,14 @@ typedef enum
     HTLS_PRF_SM3 = 3
 }   htls_prf_hash_t;
 
+/* RFC 9001 4.2：QUIC仅使用TLS1.3 AEAD套件中的AES-GCM与ChaCha20-Poly1305。 */
+static inline bool htls_quic_cipher_suite_allowed(uint16_t suite)
+{
+    return (suite==HTLS_CIPHER_AES_128_GCM_SHA256)
+           || (suite==HTLS_CIPHER_AES_256_GCM_SHA384)
+           || (suite==HTLS_CIPHER_CHACHA20_POLY1305_SHA256);
+}
+
 typedef struct
 {
     uint16_t htls_tls_identifier;
@@ -645,13 +671,15 @@ static const htls_cipher_suite_info_t htls_cipher_suite_infos[]=
     {HTLS_CIPHER_AES_128_CCM_8_SHA256,0,16,12,8,HTLS_PRF_SHA256,HTLS_PROTECTION_CCM,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}}
 };
 
+/*
+ * 默认仅启用AES-GCM与ChaCha20-Poly1305（与OpenSSL默认TLS1.3套件一致）。
+ * CCM/CCM_8仍受支持，但需要调用方显式配置；CCM_8的8字节标签不进入默认集合。
+ */
 static const uint16_t htls_tls13_default_cipher_suites[]=
 {
     HTLS_CIPHER_AES_128_GCM_SHA256,
     HTLS_CIPHER_AES_256_GCM_SHA384,
-    HTLS_CIPHER_CHACHA20_POLY1305_SHA256,
-    HTLS_CIPHER_AES_128_CCM_SHA256,
-    HTLS_CIPHER_AES_128_CCM_8_SHA256
+    HTLS_CIPHER_CHACHA20_POLY1305_SHA256
 };
 
 /* DTLS1.3不含CCM_8：8字节标签缺少伪造上限。 */
@@ -1420,6 +1448,7 @@ struct htls_context
         unsigned encrypt_then_mac:1;
         unsigned alert_sent:1;
         unsigned peer_fatal_alert:1;
+        unsigned record_bad_mac:1; /**< 记录层AEAD/CBC校验失败，致命告警应为bad_record_mac(20) */
         unsigned certificate_is_ec:1;
         unsigned client_certificate_requested:1;
         unsigned client_certificate_present:1;
@@ -1542,8 +1571,12 @@ struct htls_context
     uint8_t custom_extension_test_mode;
     uint8_t peer_spki_test_mode;
     bool certificate_compression_disabled;
+    bool test_corrupt_client_finished;
     uint8_t srp_test_private[64];
     size_t srp_test_private_length;
+    uint8_t last_alert_level;
+    uint8_t last_alert_description;
+    bool last_alert_valid;
 #endif
     uint16_t min_version;
     uint16_t max_version;

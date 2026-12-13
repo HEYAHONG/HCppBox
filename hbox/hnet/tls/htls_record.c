@@ -2955,6 +2955,11 @@ static htls_result_t htls_send_alert(htls_context_t *context,uint8_t level,uint8
         return HTLS_OK;
     }
     uint8_t alert[2]= {level,description};
+#if HTLS_ENABLE_INTERNAL_TEST_API
+    context->last_alert_level=level;
+    context->last_alert_description=description;
+    context->last_alert_valid=true;
+#endif
     if(!htls_record_append(context,HTLS_CONTENT_ALERT,alert,sizeof(alert)))
     {
         htls_set_error(context,HTLS_ERROR_INTERNAL);
@@ -2991,7 +2996,11 @@ static void htls_try_send_fatal_alert(htls_context_t *context)
     {
         return;
     }
-    uint8_t description=htls_alert_from_error(context->htls_tls_error);
+    /*
+     * 记录层AEAD/CBC校验失败必须发送bad_record_mac(20)；
+     * 握手密码校验（如Finished）失败仍按decrypt_error(51)映射。
+     */
+    uint8_t description=context->flags.record_bad_mac?20:htls_alert_from_error(context->htls_tls_error);
     if(description==0)
     {
         return;
@@ -3130,6 +3139,10 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                 uint8_t inner_type=0;
                 if(!htls_tls13_record_unprotect(context,type,version,payload,payload_length,&inner_type,&data,&data_length))
                 {
+                    if(!context->flags.dtls13)
+                    {
+                        context->flags.record_bad_mac=true;
+                    }
                     return -1;
                 }
                 type=inner_type;
@@ -3147,6 +3160,10 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                 size_t plain_length=0;
                 if(!htls_record_unprotect(context,type,version,payload,payload_length,&plain,&plain_length))
                 {
+                    if(!context->flags.dtls)
+                    {
+                        context->flags.record_bad_mac=true;
+                    }
                     return -1;
                 }
                 if((plain_length!=1) || (plain[0]!=1))
@@ -3216,6 +3233,10 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
 
         if(!htls_record_unprotect(context,type,version,payload,payload_length,&data,&data_length))
         {
+            if(!context->flags.dtls)
+            {
+                context->flags.record_bad_mac=true;
+            }
             return -1;
         }
     }
@@ -4540,6 +4561,23 @@ bool htls_internal_test_record_version_valid(htls_context_t *context,uint16_t ve
     return htls_record_version_valid(context,version);
 }
 
+bool htls_internal_test_last_alert(const htls_context_t *context,uint8_t *level,uint8_t *description)
+{
+    if((context==NULL) || !context->last_alert_valid)
+    {
+        return false;
+    }
+    if(level!=NULL)
+    {
+        *level=context->last_alert_level;
+    }
+    if(description!=NULL)
+    {
+        *description=context->last_alert_description;
+    }
+    return true;
+}
+
 bool htls_internal_test_cbc_bad_record(htls_context_t *context,size_t nonce)
 {
     if((context==NULL) || (context->suite_info==NULL)
@@ -4556,5 +4594,59 @@ bool htls_internal_test_cbc_bad_record(htls_context_t *context,size_t nonce)
     bool accepted=htls_record_unprotect(context,HTLS_CONTENT_APPLICATION_DATA,HTLS_VERSION_TLS12,
                                         payload,sizeof(payload),&fragment,&fragment_length);
     return !accepted;
+}
+
+uint8_t htls_internal_test_record_cipher(const htls_context_t *context)
+{
+    if((context==NULL) || (context->suite_info==NULL))
+    {
+        return HTLS_TEST_RECORD_CIPHER_NONE;
+    }
+    switch(context->suite_info->htls_tls_protection)
+    {
+    case HTLS_PROTECTION_CBC:
+        if(context->htls_tls_protection.cbc.is_aria)
+        {
+            return HTLS_TEST_RECORD_CIPHER_ARIA;
+        }
+        if(context->htls_tls_protection.cbc.is_camellia)
+        {
+            return HTLS_TEST_RECORD_CIPHER_CAMELLIA;
+        }
+        if(context->htls_tls_protection.cbc.is_seed)
+        {
+            return HTLS_TEST_RECORD_CIPHER_SEED;
+        }
+        if(context->htls_tls_protection.cbc.is_idea)
+        {
+            return HTLS_TEST_RECORD_CIPHER_IDEA;
+        }
+        if(context->htls_tls_protection.cbc.is_des3)
+        {
+            return HTLS_TEST_RECORD_CIPHER_3DES;
+        }
+        if(context->htls_tls_protection.cbc.is_sm4)
+        {
+            return HTLS_TEST_RECORD_CIPHER_SM4;
+        }
+        return HTLS_TEST_RECORD_CIPHER_AES;
+    case HTLS_PROTECTION_GCM:
+        return context->htls_tls_protection.gcm.write_is_aria
+               ?HTLS_TEST_RECORD_CIPHER_ARIA :HTLS_TEST_RECORD_CIPHER_AES;
+    case HTLS_PROTECTION_CCM:
+        return HTLS_TEST_RECORD_CIPHER_CCM;
+    case HTLS_PROTECTION_CHACHA20_POLY1305:
+        return HTLS_TEST_RECORD_CIPHER_CHACHA20_POLY1305;
+    case HTLS_PROTECTION_SM4_GCM:
+    case HTLS_PROTECTION_SM4_CCM:
+        return HTLS_TEST_RECORD_CIPHER_SM4;
+    case HTLS_PROTECTION_RC4:
+        return HTLS_TEST_RECORD_CIPHER_RC4;
+    case HTLS_PROTECTION_NULL:
+        return HTLS_TEST_RECORD_CIPHER_NULL;
+    default:
+        break;
+    }
+    return HTLS_TEST_RECORD_CIPHER_NONE;
 }
 #endif

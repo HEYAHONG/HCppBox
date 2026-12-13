@@ -1264,6 +1264,11 @@ static bool htls_cipher_suite_in_list(const uint16_t *suites,size_t count,uint16
 
 static bool htls_cipher_suite_allowed(const htls_context_t *context,uint16_t suite)
 {
+    if(context->flags.quic && !htls_quic_cipher_suite_allowed(suite))
+    {
+        /* QUIC只允许AES-GCM与ChaCha20-Poly1305，显式配置的CCM/CCM_8/SM4也不协商。 */
+        return false;
+    }
     const htls_cipher_suite_info_t *info=htls_cipher_suite_info_get(suite);
     if((info!=NULL) && !info->flags.tls13 && (context->negotiated_version!=0)
             && (context->negotiated_version<HTLS_VERSION_TLS12)
@@ -2458,7 +2463,8 @@ static bool htls_derive_keys(htls_context_t *context)
             context->htls_tls_protection.cbc.is_seed=false;
             context->htls_tls_protection.cbc.is_idea=false;
             uint16_t sid=context->suite_info->htls_tls_identifier;
-            bool is_seed=(sid==HTLS_CIPHER_RSA_SEED_CBC_SHA)||(sid==HTLS_CIPHER_DHE_RSA_SEED_CBC_SHA);
+            bool is_seed=(sid==HTLS_CIPHER_RSA_SEED_CBC_SHA)||(sid==HTLS_CIPHER_DHE_RSA_SEED_CBC_SHA)
+                         ||(sid==HTLS_CIPHER_DHE_DSS_SEED_CBC_SHA)||(sid==HTLS_CIPHER_DH_ANON_SEED_CBC_SHA);
             bool is_idea=(sid==HTLS_CIPHER_RSA_IDEA_CBC_SHA);
             bool is_aria=(sid==HTLS_CIPHER_RSA_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_RSA_ARIA_256_CBC_SHA384)
                          ||(sid==HTLS_CIPHER_DHE_RSA_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DHE_RSA_ARIA_256_CBC_SHA384)
@@ -2473,7 +2479,11 @@ static bool htls_derive_keys(htls_context_t *context)
                              ||(sid==HTLS_CIPHER_PSK_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_PSK_CAMELLIA_256_CBC_SHA384)
                              ||(sid==HTLS_CIPHER_DHE_PSK_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DHE_PSK_CAMELLIA_256_CBC_SHA384)
                              ||(sid==HTLS_CIPHER_RSA_PSK_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_RSA_PSK_CAMELLIA_256_CBC_SHA384)
-                             ||(sid==HTLS_CIPHER_ECDHE_PSK_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_ECDHE_PSK_CAMELLIA_256_CBC_SHA384);
+                             ||(sid==HTLS_CIPHER_ECDHE_PSK_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_ECDHE_PSK_CAMELLIA_256_CBC_SHA384)
+                             ||(sid==HTLS_CIPHER_DHE_DSS_CAMELLIA_128_CBC_SHA)||(sid==HTLS_CIPHER_DHE_DSS_CAMELLIA_256_CBC_SHA)
+                             ||(sid==HTLS_CIPHER_DH_ANON_CAMELLIA_128_CBC_SHA)||(sid==HTLS_CIPHER_DH_ANON_CAMELLIA_256_CBC_SHA)
+                             ||(sid==HTLS_CIPHER_DHE_DSS_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DHE_DSS_CAMELLIA_256_CBC_SHA256)
+                             ||(sid==HTLS_CIPHER_DH_ANON_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DH_ANON_CAMELLIA_256_CBC_SHA256);
             if(is_aria)
             {
                 context->htls_tls_protection.cbc.block_size=16;
@@ -2620,7 +2630,8 @@ static bool htls_derive_keys(htls_context_t *context)
                          ||(sid==HTLS_CIPHER_ECDHE_RSA_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_ECDHE_RSA_ARIA_256_GCM_SHA384)
                          ||(sid==HTLS_CIPHER_PSK_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_PSK_ARIA_256_GCM_SHA384)
                          ||(sid==HTLS_CIPHER_DHE_PSK_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DHE_PSK_ARIA_256_GCM_SHA384)
-                         ||(sid==HTLS_CIPHER_RSA_PSK_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_RSA_PSK_ARIA_256_GCM_SHA384);
+                         ||(sid==HTLS_CIPHER_RSA_PSK_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_RSA_PSK_ARIA_256_GCM_SHA384)
+                         ||(sid==HTLS_CIPHER_DHE_DSS_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DHE_DSS_ARIA_256_GCM_SHA384);
             if(is_aria)
             {
                 context->htls_tls_protection.gcm.read_is_aria=true;

@@ -434,6 +434,14 @@ void htls_internal_test_corrupt_transcript(htls_context_t *context)
     }
 }
 
+void htls_internal_test_corrupt_client_finished(htls_context_t *context)
+{
+    if(context!=NULL)
+    {
+        context->test_corrupt_client_finished=true;
+    }
+}
+
 void htls_internal_test_set_resume_ticket_age_offset(htls_context_t *context,uint32_t offset_ms)
 {
     if(context!=NULL)
@@ -1962,6 +1970,20 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
             /* RFC7919：客户端声明了组列表但未包含FFDHE组时不得选择FFDHE。 */
             continue;
         }
+#if !HTLS_ENABLE_INSECURE_MTE
+        /* 安全构建只支持EtM CBC；对端不支持EtM时继续尝试下一个套件（PSK套件同样适用）。 */
+        if((info->htls_tls_protection==HTLS_PROTECTION_CBC) && !context->flags.peer_encrypt_then_mac)
+        {
+            continue;
+        }
+#else
+        if((info->htls_tls_protection==HTLS_PROTECTION_CBC)
+                && (context->htls_tls_config.encrypt_then_mac==HTLS_ETM_REQUIRE)
+                && !context->flags.peer_encrypt_then_mac)
+        {
+            continue;
+        }
+#endif
         if((info->key_exchange==HTLS_KEY_EXCHANGE_PSK) || (info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_PSK)
                 || (info->key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK)
                 || (info->key_exchange==HTLS_KEY_EXCHANGE_RSA_PSK))
@@ -1998,20 +2020,6 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
             selected=suite;
             break;
         }
-#if !HTLS_ENABLE_INSECURE_MTE
-        /* 安全构建只支持EtM CBC；对端不支持EtM时继续尝试下一个套件。 */
-        if((info->htls_tls_protection==HTLS_PROTECTION_CBC) && !context->flags.peer_encrypt_then_mac)
-        {
-            continue;
-        }
-#else
-        if((info->htls_tls_protection==HTLS_PROTECTION_CBC)
-                && (context->htls_tls_config.encrypt_then_mac==HTLS_ETM_REQUIRE)
-                && !context->flags.peer_encrypt_then_mac)
-        {
-            continue;
-        }
-#endif
         if((info->key_exchange==HTLS_KEY_EXCHANGE_SRP)
                 || (info->key_exchange==HTLS_KEY_EXCHANGE_SRP_RSA)
                 || (info->key_exchange==HTLS_KEY_EXCHANGE_SRP_DSS))
@@ -5618,6 +5626,7 @@ static htls_result_t htls_tls13_send_new_session_ticket(htls_context_t *context)
 static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t capacity,size_t *body_length)
 {
     uint16_t combined_suites[96];
+    uint16_t quic_suites[96];
     context->offered_cipher_suite_count=0;
     const uint16_t *suites=context->htls_tls_config.cipher_suites;
     size_t suite_count=context->htls_tls_config.cipher_suite_count;
@@ -5682,6 +5691,20 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
     if(suite_count > 0x7FFF)
     {
         return false;
+    }
+    if(context->flags.quic)
+    {
+        /* QUIC ClientHello不得下发CCM/CCM_8/SM4等非QUIC套件。 */
+        size_t filtered_count=0;
+        for(size_t i=0; (i<suite_count) && (filtered_count<sizeof(quic_suites)/sizeof(quic_suites[0])); i++)
+        {
+            if(htls_quic_cipher_suite_allowed(suites[i]))
+            {
+                quic_suites[filtered_count++]=suites[i];
+            }
+        }
+        suites=quic_suites;
+        suite_count=filtered_count;
     }
     {
         size_t cache_count=suite_count;
@@ -9163,6 +9186,8 @@ static htls_result_t htls_client_step(htls_context_t *context)
         }
         if(!htls_secure_equal(verify_data,body,sizeof(verify_data)))
         {
+            /* Finished校验失败属于握手密码校验失败，使用decrypt_error(51)。 */
+            htls_set_error(context,HTLS_ERROR_DECRYPT);
             return HTLS_ERROR;
         }
         memcpy(context->reneg_server_verify,body,sizeof(verify_data));
@@ -9268,6 +9293,8 @@ static htls_result_t htls_client_step(htls_context_t *context)
         }
         if(!htls_secure_equal(verify_data,body,sizeof(verify_data)))
         {
+            /* Finished校验失败属于握手密码校验失败，使用decrypt_error(51)。 */
+            htls_set_error(context,HTLS_ERROR_DECRYPT);
             return HTLS_ERROR;
         }
         memcpy(context->reneg_server_verify,body,sizeof(verify_data));
@@ -9813,8 +9840,16 @@ static htls_result_t htls_server_step(htls_context_t *context)
         {
             return HTLS_ERROR;
         }
+#if HTLS_ENABLE_INTERNAL_TEST_API
+        if(context->test_corrupt_client_finished)
+        {
+            verify_data[0]^=0xFF;
+        }
+#endif
         if(!htls_secure_equal(verify_data,body,sizeof(verify_data)))
         {
+            /* Finished校验失败属于握手密码校验失败，使用decrypt_error(51)。 */
+            htls_set_error(context,HTLS_ERROR_DECRYPT);
             return HTLS_ERROR;
         }
         memcpy(context->reneg_client_verify,body,sizeof(verify_data));
@@ -9961,6 +9996,8 @@ static htls_result_t htls_server_step(htls_context_t *context)
         }
         if(!htls_secure_equal(verify_data,body,sizeof(verify_data)))
         {
+            /* Finished校验失败属于握手密码校验失败，使用decrypt_error(51)。 */
+            htls_set_error(context,HTLS_ERROR_DECRYPT);
             return HTLS_ERROR;
         }
         memcpy(context->reneg_client_verify,body,sizeof(verify_data));
