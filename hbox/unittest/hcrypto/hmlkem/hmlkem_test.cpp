@@ -673,6 +673,7 @@ typedef struct
 {
     bool (*keypair_derand)(uint8_t *public_key,uint8_t *secret_key,const uint8_t *coins);
     bool (*check_encapsulation_key)(const uint8_t *public_key);
+    bool (*encaps)(uint8_t *ciphertext,uint8_t *shared_secret,const uint8_t *public_key);
     bool (*encaps_derand)(uint8_t *ciphertext,uint8_t *shared_secret,const uint8_t *public_key,const uint8_t *coins);
     bool (*decaps)(uint8_t *shared_secret,const uint8_t *ciphertext,const uint8_t *secret_key);
     size_t public_key_bytes;
@@ -712,6 +713,14 @@ static bool hmlkem_test_variant(const hmlkem_test_vector_t *vector)
     /* 使用向量0的公钥/私钥进行封装与解封装。 */
     ok=ok && hmlkem_test_decode(vector->keygen_pk[0],public_key,vector->public_key_bytes);
     ok=ok && hmlkem_test_decode(vector->keygen_sk[0],secret_key,vector->secret_key_bytes);
+
+    /* 非确定性封装与解封装往返。 */
+    uint8_t roundtrip_ct[HMLKEM1024_CIPHERTEXT_BYTES]={0};
+    uint8_t roundtrip_ss[HMLKEM1024_SHARED_SECRET_BYTES]={0};
+    uint8_t roundtrip_dec_ss[HMLKEM1024_SHARED_SECRET_BYTES]={0};
+    ok=ok && vector->encaps(roundtrip_ct,roundtrip_ss,public_key);
+    ok=ok && vector->decaps(roundtrip_dec_ss,roundtrip_ct,secret_key);
+    ok=ok && (memcmp(roundtrip_ss,roundtrip_dec_ss,vector->shared_secret_bytes)==0);
 
     uint8_t expected_ct[HMLKEM1024_CIPHERTEXT_BYTES]={0};
     uint8_t expected_ss[HMLKEM1024_SHARED_SECRET_BYTES]={0};
@@ -756,6 +765,33 @@ static bool hmlkem_test_variant(const hmlkem_test_vector_t *vector)
     bad_pk[1]=0xff;
     ok=ok && !vector->check_encapsulation_key(bad_pk);
 
+    /* 非规范公钥必须在封装入口被拒绝,且密文与共享密钥被清零。 */
+    uint8_t encaps_reject_ct[HMLKEM1024_CIPHERTEXT_BYTES];
+    uint8_t encaps_reject_ss[HMLKEM1024_SHARED_SECRET_BYTES];
+    memset(encaps_reject_ct,0xA5,sizeof(encaps_reject_ct));
+    memset(encaps_reject_ss,0xA5,sizeof(encaps_reject_ss));
+    ok=ok && !vector->encaps(encaps_reject_ct,encaps_reject_ss,bad_pk);
+    for(size_t i=0;i<vector->ciphertext_bytes;i++)
+    {
+        ok=ok && (encaps_reject_ct[i]==0);
+    }
+    for(size_t i=0;i<vector->shared_secret_bytes;i++)
+    {
+        ok=ok && (encaps_reject_ss[i]==0);
+    }
+
+    memset(encaps_reject_ct,0xA5,sizeof(encaps_reject_ct));
+    memset(encaps_reject_ss,0xA5,sizeof(encaps_reject_ss));
+    ok=ok && !vector->encaps_derand(encaps_reject_ct,encaps_reject_ss,bad_pk,coins);
+    for(size_t i=0;i<vector->ciphertext_bytes;i++)
+    {
+        ok=ok && (encaps_reject_ct[i]==0);
+    }
+    for(size_t i=0;i<vector->shared_secret_bytes;i++)
+    {
+        ok=ok && (encaps_reject_ss[i]==0);
+    }
+
     ok=ok && !vector->keypair_derand(NULL,secret_key,coins);
     ok=ok && !vector->keypair_derand(public_key,NULL,coins);
     ok=ok && !vector->keypair_derand(public_key,secret_key,NULL);
@@ -774,6 +810,7 @@ static const hmlkem_test_vector_t hmlkem_test_512_vector=
 {
     hmlkem512_keypair_derand,
     hmlkem512_check_encapsulation_key,
+    hmlkem512_encaps,
     hmlkem512_encaps_derand,
     hmlkem512_decaps,
     HMLKEM512_PUBLIC_KEY_BYTES,
@@ -794,6 +831,7 @@ static const hmlkem_test_vector_t hmlkem_test_1024_vector=
 {
     hmlkem1024_keypair_derand,
     hmlkem1024_check_encapsulation_key,
+    hmlkem1024_encaps,
     hmlkem1024_encaps_derand,
     hmlkem1024_decaps,
     HMLKEM1024_PUBLIC_KEY_BYTES,
@@ -875,6 +913,44 @@ static bool hmlkem_test_encaps_decaps(void)
     bad_pk[1]=0xff;
     ok=ok && !hmlkem768_check_encapsulation_key(bad_pk);
 
+    /* 非确定性封装与解封装往返。 */
+    uint8_t roundtrip_ct[HMLKEM768_CIPHERTEXT_BYTES]={0};
+    uint8_t roundtrip_ss[HMLKEM768_SHARED_SECRET_BYTES]={0};
+    uint8_t roundtrip_dec_ss[HMLKEM768_SHARED_SECRET_BYTES]={0};
+    ok=ok && hmlkem768_encaps(roundtrip_ct,roundtrip_ss,public_key);
+    ok=ok && hmlkem768_decaps(roundtrip_dec_ss,roundtrip_ct,secret_key);
+    ok=ok && (memcmp(roundtrip_ss,roundtrip_dec_ss,sizeof(roundtrip_ss))==0);
+
+    /* 非规范公钥必须在封装入口被拒绝,且密文与共享密钥被清零。 */
+    uint8_t encaps_reject_ct[HMLKEM768_CIPHERTEXT_BYTES];
+    uint8_t encaps_reject_ss[HMLKEM768_SHARED_SECRET_BYTES];
+    memset(encaps_reject_ct,0xA5,sizeof(encaps_reject_ct));
+    memset(encaps_reject_ss,0xA5,sizeof(encaps_reject_ss));
+    ok=ok && !hmlkem768_encaps(encaps_reject_ct,encaps_reject_ss,bad_pk);
+    for(size_t i=0;i<sizeof(encaps_reject_ct);i++)
+    {
+        ok=ok && (encaps_reject_ct[i]==0);
+    }
+    for(size_t i=0;i<sizeof(encaps_reject_ss);i++)
+    {
+        ok=ok && (encaps_reject_ss[i]==0);
+    }
+
+    memset(encaps_reject_ct,0xA5,sizeof(encaps_reject_ct));
+    memset(encaps_reject_ss,0xA5,sizeof(encaps_reject_ss));
+    ok=ok && !hmlkem768_encaps_derand(encaps_reject_ct,encaps_reject_ss,bad_pk,coins);
+    for(size_t i=0;i<sizeof(encaps_reject_ct);i++)
+    {
+        ok=ok && (encaps_reject_ct[i]==0);
+    }
+    for(size_t i=0;i<sizeof(encaps_reject_ss);i++)
+    {
+        ok=ok && (encaps_reject_ss[i]==0);
+    }
+
+    ok=ok && !hmlkem768_encaps(NULL,ss,public_key);
+    ok=ok && !hmlkem768_encaps(ct,NULL,public_key);
+    ok=ok && !hmlkem768_encaps(ct,ss,NULL);
     ok=ok && !hmlkem768_encaps_derand(NULL,ss,public_key,coins);
     ok=ok && !hmlkem768_encaps_derand(ct,NULL,public_key,coins);
     ok=ok && !hmlkem768_encaps_derand(ct,ss,NULL,coins);

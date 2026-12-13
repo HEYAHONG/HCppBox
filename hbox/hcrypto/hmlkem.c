@@ -7,6 +7,7 @@
  * License:   MIT
  **************************************************************/
 #include "hmlkem.h"
+#include "hsecurezero.h"
 
 /*
  * SHA3/SHAKE与参数集无关,只包含一次。
@@ -62,6 +63,12 @@ bool hmlkem768_encaps(uint8_t *ciphertext,uint8_t *shared_secret,const uint8_t *
     {
         return false;
     }
+    if(!hmlkem768_check_encapsulation_key(public_key))
+    {
+        hsecure_zero(ciphertext,HMLKEM768_CIPHERTEXT_BYTES);
+        hsecure_zero(shared_secret,HMLKEM768_SHARED_SECRET_BYTES);
+        return false;
+    }
     return hmlkem768_crypto_kem_enc(ciphertext,shared_secret,public_key)==0;
 }
 
@@ -69,6 +76,12 @@ bool hmlkem768_encaps_derand(uint8_t *ciphertext,uint8_t *shared_secret,const ui
 {
     if((ciphertext==NULL) || (shared_secret==NULL) || (public_key==NULL) || (coins==NULL))
     {
+        return false;
+    }
+    if(!hmlkem768_check_encapsulation_key(public_key))
+    {
+        hsecure_zero(ciphertext,HMLKEM768_CIPHERTEXT_BYTES);
+        hsecure_zero(shared_secret,HMLKEM768_SHARED_SECRET_BYTES);
         return false;
     }
     return hmlkem768_crypto_kem_enc_derand(ciphertext,shared_secret,public_key,coins)==0;
@@ -137,6 +150,12 @@ bool hmlkem512_encaps(uint8_t *ciphertext,uint8_t *shared_secret,const uint8_t *
     {
         return false;
     }
+    if(!hmlkem512_check_encapsulation_key(public_key))
+    {
+        hsecure_zero(ciphertext,HMLKEM512_CIPHERTEXT_BYTES);
+        hsecure_zero(shared_secret,HMLKEM512_SHARED_SECRET_BYTES);
+        return false;
+    }
     return hmlkem512_crypto_kem_enc(ciphertext,shared_secret,public_key)==0;
 }
 
@@ -144,6 +163,12 @@ bool hmlkem512_encaps_derand(uint8_t *ciphertext,uint8_t *shared_secret,const ui
 {
     if((ciphertext==NULL) || (shared_secret==NULL) || (public_key==NULL) || (coins==NULL))
     {
+        return false;
+    }
+    if(!hmlkem512_check_encapsulation_key(public_key))
+    {
+        hsecure_zero(ciphertext,HMLKEM512_CIPHERTEXT_BYTES);
+        hsecure_zero(shared_secret,HMLKEM512_SHARED_SECRET_BYTES);
         return false;
     }
     return hmlkem512_crypto_kem_enc_derand(ciphertext,shared_secret,public_key,coins)==0;
@@ -212,6 +237,12 @@ bool hmlkem1024_encaps(uint8_t *ciphertext,uint8_t *shared_secret,const uint8_t 
     {
         return false;
     }
+    if(!hmlkem1024_check_encapsulation_key(public_key))
+    {
+        hsecure_zero(ciphertext,HMLKEM1024_CIPHERTEXT_BYTES);
+        hsecure_zero(shared_secret,HMLKEM1024_SHARED_SECRET_BYTES);
+        return false;
+    }
     return hmlkem1024_crypto_kem_enc(ciphertext,shared_secret,public_key)==0;
 }
 
@@ -219,6 +250,12 @@ bool hmlkem1024_encaps_derand(uint8_t *ciphertext,uint8_t *shared_secret,const u
 {
     if((ciphertext==NULL) || (shared_secret==NULL) || (public_key==NULL) || (coins==NULL))
     {
+        return false;
+    }
+    if(!hmlkem1024_check_encapsulation_key(public_key))
+    {
+        hsecure_zero(ciphertext,HMLKEM1024_CIPHERTEXT_BYTES);
+        hsecure_zero(shared_secret,HMLKEM1024_SHARED_SECRET_BYTES);
         return false;
     }
     return hmlkem1024_crypto_kem_enc_derand(ciphertext,shared_secret,public_key,coins)==0;
