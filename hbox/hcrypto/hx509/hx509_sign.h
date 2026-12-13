@@ -48,6 +48,10 @@ typedef struct
     const uint8_t *sm2_private_key;
     size_t sm2_private_key_length;
     const hdsa_key_t *dsa_key;
+    const uint8_t *ml_dsa_secret;               /**< ML-DSA私钥(FIPS 204扩展私钥) */
+    size_t ml_dsa_secret_length;
+    const uint8_t *slh_dsa_secret;              /**< SLH-DSA私钥(FIPS 205私钥) */
+    size_t slh_dsa_secret_length;
 }   hx509_private_key_t;
 
 /** \brief 对证书TBS签名
