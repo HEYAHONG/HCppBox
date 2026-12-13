@@ -8,6 +8,7 @@
  **************************************************************/
 #include "hprf.h"
 #include "hhmac.h"
+#include "hkdf.h"
 #include "hsecurezero.h"
 #include <string.h>
 
@@ -303,4 +304,125 @@ int hprf_tls12_prf(hprf_hash_t hash,const uint8_t *secret,size_t secret_length,c
     seed[2].data=seed2;
     seed[2].length=seed2_length;
     return hprf_p_hash(hmac_hash,secret,secret_length,seed,3,output,output_length,false);
+}
+
+size_t hprf_tls13_hash_length(hprf_hash_t hash)
+{
+    switch(hash)
+    {
+    case HPRF_HASH_SHA256:
+        return 32;
+    case HPRF_HASH_SHA384:
+        return 48;
+    default:
+        break;
+    }
+    return 0;
+}
+
+static int hprf_tls13_hkdf_hash(hprf_hash_t hash,hhkdf_hash_t *hkdf_hash)
+{
+    switch(hash)
+    {
+    case HPRF_HASH_SHA256:
+        *hkdf_hash=HHKDF_HASH_SHA256;
+        return 0;
+    case HPRF_HASH_SHA384:
+        *hkdf_hash=HHKDF_HASH_SHA384;
+        return 0;
+    default:
+        break;
+    }
+    return -1;
+}
+
+int hprf_tls13_extract(hprf_hash_t hash,const uint8_t *salt,size_t salt_length,const uint8_t *ikm,size_t ikm_length,uint8_t *prk,size_t prk_length)
+{
+    hhkdf_hash_t hkdf_hash=HHKDF_HASH_SHA256;
+    size_t hash_length=hprf_tls13_hash_length(hash);
+    if((hash_length==0) || (hprf_tls13_hkdf_hash(hash,&hkdf_hash)!=0))
+    {
+        return -1;
+    }
+    if((prk==NULL) || (prk_length!=hash_length))
+    {
+        return -1;
+    }
+    return hhkdf_extract(hkdf_hash,salt,salt_length,ikm,ikm_length,prk,prk_length);
+}
+
+int hprf_tls13_expand_label_ex(hprf_hash_t hash,const uint8_t *secret,size_t secret_length,const uint8_t *label,size_t label_length,const uint8_t *context,size_t context_length,uint8_t *output,size_t output_length)
+{
+    static const char prefix[]="tls13 ";
+    const size_t prefix_length=sizeof(prefix)-1;
+    hhkdf_hash_t hkdf_hash=HHKDF_HASH_SHA256;
+    size_t hash_length=hprf_tls13_hash_length(hash);
+    if((hash_length==0) || (hprf_tls13_hkdf_hash(hash,&hkdf_hash)!=0))
+    {
+        return -1;
+    }
+    if((secret==NULL) || (secret_length!=hash_length))
+    {
+        return -1;
+    }
+    if((label==NULL) || (label_length==0) || (label_length>HPRF_TLS13_MAX_LABEL_LENGTH))
+    {
+        return -1;
+    }
+    if((context==NULL) && (context_length>0))
+    {
+        return -1;
+    }
+    if(context_length>HPRF_TLS13_MAX_CONTEXT_LENGTH)
+    {
+        return -1;
+    }
+    if((output==NULL) && (output_length>0))
+    {
+        return -1;
+    }
+    if((output_length>HPRF_MAX_OUTPUT_LENGTH) || (output_length>(255u*hash_length)))
+    {
+        return -1;
+    }
+
+    /*
+     * HkdfLabel:
+     * uint16 length;
+     * opaque label<7..255> = "tls13 " + Label;
+     * opaque context<0..255>;
+     */
+    uint8_t info[2+1+sizeof(prefix)-1+HPRF_TLS13_MAX_LABEL_LENGTH+1+HPRF_TLS13_MAX_CONTEXT_LENGTH];
+    size_t offset=0;
+    info[offset++]=(uint8_t)(output_length>>8);
+    info[offset++]=(uint8_t)output_length;
+    info[offset++]=(uint8_t)(prefix_length+label_length);
+    memcpy(&info[offset],prefix,prefix_length);
+    offset+=prefix_length;
+    memcpy(&info[offset],label,label_length);
+    offset+=label_length;
+    info[offset++]=(uint8_t)context_length;
+    if(context_length>0)
+    {
+        memcpy(&info[offset],context,context_length);
+        offset+=context_length;
+    }
+
+    int ret=hhkdf_expand(hkdf_hash,secret,secret_length,info,offset,output,output_length);
+    hsecure_zero(info,sizeof(info));
+    return ret;
+}
+
+int hprf_tls13_expand_label(hprf_hash_t hash,const uint8_t *secret,size_t secret_length,const char *label,const uint8_t *context,size_t context_length,uint8_t *output,size_t output_length)
+{
+    if(label==NULL)
+    {
+        return -1;
+    }
+    size_t label_length=strlen(label);
+    if(label_length==0)
+    {
+        return -1;
+    }
+    return hprf_tls13_expand_label_ex(hash,secret,secret_length,(const uint8_t *)label,label_length,context,context_length,output,output_length);
 }

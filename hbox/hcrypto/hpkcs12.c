@@ -823,6 +823,47 @@ static bool hp_pkcs12_kdf(uint8_t hash,const uint8_t *password,size_t password_l
     return true;
 }
 
+int hpkcs12_kdf(const uint8_t *password,size_t password_length,const uint8_t *salt,size_t salt_length,uint8_t id,uint32_t iterations,hpkcs12_kdf_hash_t hash,uint8_t *output,size_t output_length)
+{
+    if((id<1) || (id>3))
+    {
+        return -1;
+    }
+    if((iterations==0) || (iterations>HPKCS12_MAX_KDF_ITERATIONS))
+    {
+        return -1;
+    }
+    if((output==NULL) || (output_length==0) || (output_length>HPKCS12_KDF_MAX_OUTPUT_LENGTH))
+    {
+        return -1;
+    }
+    if((password==NULL) && (password_length>0))
+    {
+        return -1;
+    }
+    if((salt==NULL) && (salt_length>0))
+    {
+        return -1;
+    }
+    if((password_length>HPKCS12_KDF_MAX_PASSWORD_LENGTH) || (salt_length>HPKCS12_KDF_MAX_SALT_LENGTH))
+    {
+        return -1;
+    }
+    uint8_t hash_code=0;
+    switch(hash)
+    {
+    case HPKCS12_KDF_HASH_SHA1:
+        hash_code=0;
+        break;
+    case HPKCS12_KDF_HASH_SHA256:
+        hash_code=1;
+        break;
+    default:
+        return -1;
+    }
+    return hp_pkcs12_kdf(hash_code,password,password_length,salt,salt_length,iterations,id,output,output_length)?0:-1;
+}
+
 static bool hp_password_to_bmp(const uint8_t *password,size_t password_length,uint8_t *bmp,size_t *bmp_length);
 static bool hp_decrypt_pbes1(const uint8_t *oid,size_t oid_length,hp_reader_t *params,const uint8_t *password,size_t password_length,const uint8_t *ciphertext,size_t ciphertext_length,uint8_t **output,size_t *output_length)
 {

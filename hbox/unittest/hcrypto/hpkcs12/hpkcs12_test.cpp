@@ -557,6 +557,107 @@ static bool hpkcs12_test_rc2_pfx(void)
     return ok;
 }
 
+static bool hpkcs12_test_hex(const char *hex,uint8_t *output,size_t output_length)
+{
+    if(strlen(hex)!=output_length*2)
+    {
+        return false;
+    }
+    for(size_t i=0; i<output_length; i++)
+    {
+        unsigned int value=0;
+        if(sscanf(&hex[i*2],"%02x",&value)!=1)
+        {
+            return false;
+        }
+        output[i]=(uint8_t)value;
+    }
+    return true;
+}
+
+/*
+ * PKCS#12 KDF向量由OpenSSL 3.5.5 PKCS12KDF生成,并经独立Python实现核对。
+ */
+static bool hpkcs12_test_kdf(void)
+{
+    static const struct
+    {
+        hpkcs12_kdf_hash_t hash;
+        uint8_t id;
+        uint32_t iterations;
+        size_t output_length;
+        const char *expected;
+    } vectors[]=
+    {
+        {HPKCS12_KDF_HASH_SHA1,1,1000,32,"0F9E0D20B30A0520B47AF13F8AEF4A858055D6DE9C8DA13D7783D9B2E8CD7A80"},
+        {HPKCS12_KDF_HASH_SHA1,2,1000,32,"B916905FF2A49525821235F549B01EFECCEC7B50E1E7A65AB43D15B0F339CD8B"},
+        {HPKCS12_KDF_HASH_SHA1,3,1000,32,"A7E049A843BFDDA4F11DC90FFF20793229D322F353103D34772C837D44C58D6E"},
+        {HPKCS12_KDF_HASH_SHA256,1,1000,32,"37447F212F7CAE443E667703DEDFEF7DFCB0997CC9D155426207A2DC10B5D46D"},
+        {HPKCS12_KDF_HASH_SHA256,2,1000,32,"7845ECF153344A7048D0AA4ECD9CCC597FDE80B8250AD41DAC34F74BCF5F7F00"},
+        {HPKCS12_KDF_HASH_SHA256,3,1000,32,"933E088731EC0B22742B2108E1C6F41C98021515DD98F5894D7B60E3F8AE5567"},
+        {HPKCS12_KDF_HASH_SHA256,1,1000,64,"37447F212F7CAE443E667703DEDFEF7DFCB0997CC9D155426207A2DC10B5D46DD312EC3B0934E6D08AA37F50D55E0E58AD1E57AB58DEE4B6CEB345A0A43C76C0"},
+        {HPKCS12_KDF_HASH_SHA1,1,1,32,"D7A5D2CBFE0339C3EFE6F595E40E7BADBE65FB33FFA0D80A1753D06BE302C0B1"},
+        {HPKCS12_KDF_HASH_SHA256,2,1,32,"95E3FAD47F0B9A213AE147DDCEEB36494862082E1971F2F63F5E8C862C745E45"}
+    };
+    static const uint8_t password[]="password";
+    static const uint8_t salt[]="saltsalt";
+    uint8_t output[HPKCS12_KDF_MAX_OUTPUT_LENGTH];
+    uint8_t expected[HPKCS12_KDF_MAX_OUTPUT_LENGTH];
+    bool ok=true;
+    for(size_t i=0; i<sizeof(vectors)/sizeof(vectors[0]); i++)
+    {
+        bool expected_ok=hpkcs12_test_hex(vectors[i].expected,expected,vectors[i].output_length);
+        memset(output,0,sizeof(output));
+        int ret=hpkcs12_kdf(password,sizeof(password)-1,salt,sizeof(salt)-1,vectors[i].id,vectors[i].iterations,vectors[i].hash,output,vectors[i].output_length);
+        bool same=expected_ok && (ret==0) && (memcmp(output,expected,vectors[i].output_length)==0);
+        printf("hcrypto pkcs12 kdf hash=%u id=%u iter=%u len=%u: %s\r\n",(unsigned int)vectors[i].hash,(unsigned int)vectors[i].id,(unsigned int)vectors[i].iterations,(unsigned int)vectors[i].output_length,same?"ok":"failed");
+        ok=(ok && same);
+    }
+
+    /* 输出长度上限与前缀一致性。 */
+    {
+        uint8_t prefix[32];
+        bool prefix_ok=hpkcs12_test_hex(vectors[3].expected,prefix,sizeof(prefix));
+        memset(output,0,sizeof(output));
+        int ret=hpkcs12_kdf(password,sizeof(password)-1,salt,sizeof(salt)-1,1,1000,HPKCS12_KDF_HASH_SHA256,output,sizeof(output));
+        bool same=ret==0 && prefix_ok && (memcmp(output,prefix,sizeof(prefix))==0);
+        printf("hcrypto pkcs12 kdf max output: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+
+    /* 短输出边界。 */
+    {
+        uint8_t one=0;
+        int ret=hpkcs12_kdf(password,sizeof(password)-1,salt,sizeof(salt)-1,1,1000,HPKCS12_KDF_HASH_SHA256,&one,1);
+        bool same=(ret==0) && (one==0x37);
+        printf("hcrypto pkcs12 kdf short output: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+
+    /* 错误参数。 */
+    {
+        uint8_t output_small[32];
+        uint8_t long_buffer[HPKCS12_KDF_MAX_PASSWORD_LENGTH+1]={0};
+        bool bad_id0=(hpkcs12_kdf(password,sizeof(password)-1,salt,sizeof(salt)-1,0,1000,HPKCS12_KDF_HASH_SHA1,output_small,sizeof(output_small))!=0);
+        bool bad_id4=(hpkcs12_kdf(password,sizeof(password)-1,salt,sizeof(salt)-1,4,1000,HPKCS12_KDF_HASH_SHA1,output_small,sizeof(output_small))!=0);
+        bool bad_hash=(hpkcs12_kdf(password,sizeof(password)-1,salt,sizeof(salt)-1,1,1000,(hpkcs12_kdf_hash_t)99,output_small,sizeof(output_small))!=0);
+        bool bad_iterations0=(hpkcs12_kdf(password,sizeof(password)-1,salt,sizeof(salt)-1,1,0,HPKCS12_KDF_HASH_SHA1,output_small,sizeof(output_small))!=0);
+        bool bad_iterations_max=(hpkcs12_kdf(password,sizeof(password)-1,salt,sizeof(salt)-1,1,HPKCS12_MAX_KDF_ITERATIONS+1,HPKCS12_KDF_HASH_SHA1,output_small,sizeof(output_small))!=0);
+        bool null_output=(hpkcs12_kdf(password,sizeof(password)-1,salt,sizeof(salt)-1,1,1000,HPKCS12_KDF_HASH_SHA1,NULL,sizeof(output_small))!=0);
+        bool zero_output=(hpkcs12_kdf(password,sizeof(password)-1,salt,sizeof(salt)-1,1,1000,HPKCS12_KDF_HASH_SHA1,output_small,0)!=0);
+        bool huge_output=(hpkcs12_kdf(password,sizeof(password)-1,salt,sizeof(salt)-1,1,1000,HPKCS12_KDF_HASH_SHA1,output_small,HPKCS12_KDF_MAX_OUTPUT_LENGTH+1)!=0);
+        bool null_password=(hpkcs12_kdf(NULL,sizeof(password)-1,salt,sizeof(salt)-1,1,1000,HPKCS12_KDF_HASH_SHA1,output_small,sizeof(output_small))!=0);
+        bool null_salt=(hpkcs12_kdf(password,sizeof(password)-1,NULL,sizeof(salt)-1,1,1000,HPKCS12_KDF_HASH_SHA1,output_small,sizeof(output_small))!=0);
+        bool long_password=(hpkcs12_kdf(long_buffer,sizeof(long_buffer),salt,sizeof(salt)-1,1,1000,HPKCS12_KDF_HASH_SHA1,output_small,sizeof(output_small))!=0);
+        bool long_salt=(hpkcs12_kdf(password,sizeof(password)-1,long_buffer,sizeof(long_buffer),1,1000,HPKCS12_KDF_HASH_SHA1,output_small,sizeof(output_small))!=0);
+        bool all_bad=bad_id0 && bad_id4 && bad_hash && bad_iterations0 && bad_iterations_max && null_output
+                     && zero_output && huge_output && null_password && null_salt && long_password && long_salt;
+        printf("hcrypto pkcs12 kdf invalid parameters: %s\r\n",all_bad?"ok":"failed");
+        ok=(ok && all_bad);
+    }
+    return ok;
+}
+
 int hpkcs12_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -600,6 +701,8 @@ int hpkcs12_test(int argc,const char *argv[])
     ok=(ok && hpkcs12_test_decrypt_one("pbes1-rc2-128",p12test_pbes1_rc2_128_der,p12test_pbes1_rc2_128_der_length,pkcs8_plain_sha256));
     ok=(ok && hpkcs12_test_decrypt_one("pbes2-sha224",p12test_pbes2_sha224_der,p12test_pbes2_sha224_der_length,pkcs8_plain_sha256));
     ok=(ok && hpkcs12_test_rc2_pfx());
+    bool kdf_ok=hpkcs12_test_kdf();
+    ok=(ok && kdf_ok);
 
     return ok?0:1;
 }

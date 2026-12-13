@@ -25,6 +25,27 @@ extern "C"
 #define HPKCS12_MAX_KDF_ITERATIONS 10000000u
 #endif
 
+#ifndef HPKCS12_KDF_MAX_OUTPUT_LENGTH
+#define HPKCS12_KDF_MAX_OUTPUT_LENGTH 1024u
+#endif
+
+#ifndef HPKCS12_KDF_MAX_SALT_LENGTH
+#define HPKCS12_KDF_MAX_SALT_LENGTH 256u
+#endif
+
+#ifndef HPKCS12_KDF_MAX_PASSWORD_LENGTH
+#define HPKCS12_KDF_MAX_PASSWORD_LENGTH 256u
+#endif
+
+/*
+ * PKCS#12 KDF摘要。
+ */
+typedef enum hpkcs12_kdf_hash
+{
+    HPKCS12_KDF_HASH_SHA1   =   1,  /**< SHA-1 */
+    HPKCS12_KDF_HASH_SHA256 =   2   /**< SHA-256 */
+} hpkcs12_kdf_hash_t;
+
 typedef struct
 {
     uint8_t *key_der;
@@ -93,6 +114,24 @@ bool hpkcs12_parse_ex(const uint8_t *pfx,size_t pfx_length,const uint8_t *passwo
 /** \brief 释放解析结果
  */
 void hpkcs12_result_free(hpkcs12_result_t *result);
+
+/** \brief PKCS#12密钥派生函数(RFC 7292 Appendix B.2)
+ *
+ * 以id重复v次作为D,将salt与password分别补零至v的整数倍后拼接为I,
+ * 迭代计算A=Hash^iterations(D||I)并更新I,输出A的前output_length字节。
+ *
+ * \param password const uint8_t* 口令,password_length为0时可为NULL
+ * \param password_length size_t 口令长度,最大为HPKCS12_KDF_MAX_PASSWORD_LENGTH
+ * \param salt const uint8_t* 盐,salt_length为0时可为NULL
+ * \param salt_length size_t 盐长度,最大为HPKCS12_KDF_MAX_SALT_LENGTH
+ * \param id uint8_t 用途,1=密钥,2=IV,3=MAC
+ * \param iterations uint32_t 迭代次数,范围1~HPKCS12_MAX_KDF_ITERATIONS
+ * \param hash hpkcs12_kdf_hash_t 摘要
+ * \param output uint8_t* 输出
+ * \param output_length size_t 输出长度,范围1~HPKCS12_KDF_MAX_OUTPUT_LENGTH
+ * \return int 0=成功,-1=参数错误
+ */
+int hpkcs12_kdf(const uint8_t *password,size_t password_length,const uint8_t *salt,size_t salt_length,uint8_t id,uint32_t iterations,hpkcs12_kdf_hash_t hash,uint8_t *output,size_t output_length);
 
 #ifdef __cplusplus
 }

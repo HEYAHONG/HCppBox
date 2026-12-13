@@ -165,6 +165,137 @@ int hprf_test(int argc,const char *argv[])
         ok=(ok && bad_hash && null_secret && empty_secret && null_label && null_seed && null_output && too_long && tls1_too_long);
     }
 
+    /*
+     * TLS1.3 KDF向量来自OpenSSL evpkdf_tls13_kdf.txt(ACVP);
+     * 带salt的Extract向量由OpenSSL HKDF生成,并经独立Python实现核对。
+     */
+    {
+        uint8_t ikm[32];
+        uint8_t prk[32];
+        bool input_ok=hprf_test_hex("f8af6aea2d397baf2948a25b2834200692cff17eee9165e4e27babee9edefd05",ikm,sizeof(ikm));
+        bool derive_ok=input_ok && (hprf_tls13_extract(HPRF_HASH_SHA256,NULL,0,ikm,sizeof(ikm),prk,sizeof(prk))==0);
+        bool same=derive_ok && hprf_test_output(prk,sizeof(prk),"153b6394a9c03cf3f5accc6e455a7693281138a1bcfa3803c26735dd1194d216");
+        printf("hcrypto tls13 extract sha256: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+
+    {
+        uint8_t ikm[32];
+        uint8_t salt[32];
+        uint8_t prk[32];
+        bool input_ok=hprf_test_hex("8e27fad32236cb11bb497eb878d636c3f1599f5ffdfae784cbf73e74746769d4",ikm,sizeof(ikm));
+        input_ok=(input_ok && hprf_test_hex("153b6394a9c03cf3f5accc6e455a7693281138a1bcfa3803c26735dd1194d216",salt,sizeof(salt)));
+        bool derive_ok=input_ok && (hprf_tls13_extract(HPRF_HASH_SHA256,salt,sizeof(salt),ikm,sizeof(ikm),prk,sizeof(prk))==0);
+        bool same=derive_ok && hprf_test_output(prk,sizeof(prk),"2653713fe026d982fc0cd3040500dddf27b3587dfa91e9767cba2642094fedb9");
+        printf("hcrypto tls13 extract sha256 salt: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+
+    {
+        uint8_t ikm[48]={0};
+        uint8_t prk[48];
+        bool derive_ok=(hprf_tls13_extract(HPRF_HASH_SHA384,NULL,0,ikm,sizeof(ikm),prk,sizeof(prk))==0);
+        bool same=derive_ok && hprf_test_output(prk,sizeof(prk),"7ee8206f5570023e6dc7519eb1073bc4e791ad37b5c382aa10ba18e2357e716971f9362f2c2fe2a76bfd78dfec4ea9b5");
+        printf("hcrypto tls13 extract sha384 zero ikm: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+
+    {
+        uint8_t secret[32];
+        uint8_t context[32];
+        uint8_t output[32];
+        bool input_ok=hprf_test_hex("153b6394a9c03cf3f5accc6e455a7693281138a1bcfa3803c26735dd1194d216",secret,sizeof(secret));
+        input_ok=(input_ok && hprf_test_hex("7c92f68bd5bf3638ea338a6494722e1b44127e1b7e8aad535f2322a644ff22b3",context,sizeof(context)));
+        bool derive_ok=input_ok && (hprf_tls13_expand_label(HPRF_HASH_SHA256,secret,sizeof(secret),"c e traffic",context,sizeof(context),output,sizeof(output))==0);
+        bool same=derive_ok && hprf_test_output(output,sizeof(output),"c80583a90e995c489600492a5da642e6b1f679ba674828792df087b939636171");
+        printf("hcrypto tls13 expand label sha256: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+
+    {
+        uint8_t secret[48];
+        uint8_t context[48];
+        uint8_t output[48];
+        bool input_ok=hprf_test_hex("7ee8206f5570023e6dc7519eb1073bc4e791ad37b5c382aa10ba18e2357e716971f9362f2c2fe2a76bfd78dfec4ea9b5",secret,sizeof(secret));
+        input_ok=(input_ok && hprf_test_hex("910113657bdc298e97ebedd20511eb096f973f55fee0fcbb2d9cb5a686e7ed200ed417839066bbea4c05209434590daf",context,sizeof(context)));
+        bool derive_ok=input_ok && (hprf_tls13_expand_label_ex(HPRF_HASH_SHA384,secret,sizeof(secret),(const uint8_t *)"c e traffic",11,context,sizeof(context),output,sizeof(output))==0);
+        bool same=derive_ok && hprf_test_output(output,sizeof(output),"b7af828d2d478d384d2a3c49e4068156de9ecefce3deebf281e2cb0947cd83dd28d1472bcf4b0484a9e2fd3b33d3cb81");
+        printf("hcrypto tls13 expand label sha384: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+
+    /*
+     * 空context向量由OpenSSL 3.5.5 TLS13-KDF生成,并经独立Python实现核对。
+     */
+    {
+        uint8_t secret[32];
+        uint8_t output[32];
+        bool input_ok=hprf_test_hex("153b6394a9c03cf3f5accc6e455a7693281138a1bcfa3803c26735dd1194d216",secret,sizeof(secret));
+        bool derive_ok=input_ok && (hprf_tls13_expand_label(HPRF_HASH_SHA256,secret,sizeof(secret),"finished",NULL,0,output,sizeof(output))==0);
+        bool same=derive_ok && hprf_test_output(output,sizeof(output),"0d0df0f522789c4d98f0d7d993f13df32ba713dc0b0a9ce11057eeed5176d430");
+        printf("hcrypto tls13 expand label empty context sha256: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+
+    {
+        uint8_t secret[48];
+        uint8_t output[48];
+        bool input_ok=hprf_test_hex("7ee8206f5570023e6dc7519eb1073bc4e791ad37b5c382aa10ba18e2357e716971f9362f2c2fe2a76bfd78dfec4ea9b5",secret,sizeof(secret));
+        bool derive_ok=input_ok && (hprf_tls13_expand_label(HPRF_HASH_SHA384,secret,sizeof(secret),"finished",NULL,0,output,sizeof(output))==0);
+        bool same=derive_ok && hprf_test_output(output,sizeof(output),"67821fe38fe191a64add771cd551ebe7ca5d291ff5bdaca60c86428d6f7338948611d7b79a4e4cd7999abdf215b02a66");
+        printf("hcrypto tls13 expand label empty context sha384: %s\r\n",same?"ok":"failed");
+        ok=(ok && same);
+    }
+
+    /*
+     * 最大输出长度边界(SHA-256为255*32字节),校验首尾分组。
+     */
+    {
+        uint8_t secret[32];
+        uint8_t output[255*32];
+        uint8_t prefix[32];
+        uint8_t suffix[32];
+        bool input_ok=hprf_test_hex("153b6394a9c03cf3f5accc6e455a7693281138a1bcfa3803c26735dd1194d216",secret,sizeof(secret));
+        bool derive_ok=input_ok && (hprf_tls13_expand_label(HPRF_HASH_SHA256,secret,sizeof(secret),"finished",NULL,0,output,sizeof(output))==0);
+        bool edge_ok=input_ok && (hprf_tls13_expand_label(HPRF_HASH_SHA256,secret,sizeof(secret),"finished",NULL,0,output,sizeof(output)+1)!=0);
+        bool expected_ok=hprf_test_hex("17cb236e85e869966049eb022cf3feff57b83440fd6dd9c3d265754ab59956d8",prefix,sizeof(prefix));
+        expected_ok=(expected_ok && hprf_test_hex("8ac13ac42bbfcb0211928d492305c8a1a52228904c2d6af2bf762ca9bd3ba6de",suffix,sizeof(suffix)));
+        bool same=derive_ok && expected_ok && (memcmp(output,prefix,sizeof(prefix))==0) && (memcmp(output+sizeof(output)-sizeof(suffix),suffix,sizeof(suffix))==0);
+        printf("hcrypto tls13 expand label max output sha256: %s\r\n",same?"ok":"failed");
+        printf("hcrypto tls13 expand label over max output: %s\r\n",edge_ok?"ok":"failed");
+        ok=(ok && same && edge_ok);
+    }
+
+    /*
+     * 参数检查。
+     */
+    {
+        uint8_t secret[32]={0};
+        uint8_t context[256]={0};
+        uint8_t output[64];
+        uint8_t label[251];
+        memset(label,'a',250);
+        label[250]='\0';
+        bool bad_hash_extract=(hprf_tls13_extract((hprf_hash_t)99,NULL,0,secret,sizeof(secret),output,32)!=0);
+        bool bad_hash_expand=(hprf_tls13_expand_label((hprf_hash_t)99,secret,sizeof(secret),"finished",NULL,0,output,sizeof(output))!=0);
+        bool bad_secret_length=(hprf_tls13_expand_label(HPRF_HASH_SHA256,secret,sizeof(secret)-1,"finished",NULL,0,output,sizeof(output))!=0);
+        bool bad_prk_length=(hprf_tls13_extract(HPRF_HASH_SHA256,NULL,0,secret,sizeof(secret),output,sizeof(output))!=0);
+        bool null_output=(hprf_tls13_expand_label(HPRF_HASH_SHA256,secret,sizeof(secret),"finished",NULL,0,NULL,sizeof(output))!=0);
+        bool null_label=(hprf_tls13_expand_label(HPRF_HASH_SHA256,secret,sizeof(secret),NULL,NULL,0,output,sizeof(output))!=0);
+        bool empty_label=(hprf_tls13_expand_label(HPRF_HASH_SHA256,secret,sizeof(secret),"",NULL,0,output,sizeof(output))!=0);
+        bool long_label=(hprf_tls13_expand_label(HPRF_HASH_SHA256,secret,sizeof(secret),(const char *)label,NULL,0,output,sizeof(output))!=0);
+        bool null_context=(hprf_tls13_expand_label(HPRF_HASH_SHA256,secret,sizeof(secret),"finished",NULL,1,output,sizeof(output))!=0);
+        bool long_context=(hprf_tls13_expand_label(HPRF_HASH_SHA256,secret,sizeof(secret),"finished",context,sizeof(context),output,sizeof(output))!=0);
+        bool zero_output=(hprf_tls13_expand_label(HPRF_HASH_SHA256,secret,sizeof(secret),"finished",NULL,0,NULL,0)==0);
+        bool hash_length=(hprf_tls13_hash_length(HPRF_HASH_SHA256)==32) && (hprf_tls13_hash_length(HPRF_HASH_SHA384)==48) && (hprf_tls13_hash_length((hprf_hash_t)99)==0);
+        label[249]='\0';
+        bool max_label_ok=(hprf_tls13_expand_label(HPRF_HASH_SHA256,secret,sizeof(secret),(const char *)label,NULL,0,output,sizeof(output))==0);
+        bool all_bad=bad_hash_extract && bad_hash_expand && bad_secret_length && bad_prk_length && null_output && null_label
+                     && empty_label && long_label && null_context && long_context && zero_output;
+        printf("hcrypto tls13 invalid parameters: %s\r\n",(all_bad && zero_output && hash_length && max_label_ok)?"ok":"failed");
+        ok=(ok && all_bad && zero_output && hash_length && max_label_ok);
+    }
+
     return ok?0:1;
 }
 

@@ -24,6 +24,7 @@
 #include "hcrypto/haes_ocb.c"
 #include "hcrypto/haes_siv.c"
 #include "hcrypto/haes_gcm_siv.c"
+#include "hcrypto/haes_eax.c"
 #include "hcrypto/haes_wrap.c"
 #include "hcrypto/haes_cts.c"
 #include "hcrypto/haes_cbc_hmac.c"

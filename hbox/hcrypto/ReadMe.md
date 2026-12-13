@@ -71,6 +71,8 @@ GF(2^m)多项式基有限域运算，支持加/减、乘法、平方、求逆、
 haes_cbc_hmac提供TLS CBC记录接口，支持HMAC-SHA1/SHA256的MtE与EtM模式，
 以及HMAC-SHA512的EtM模式(AES-128/192/256-CBC-HMAC-SHA512-ETM)。
 
+AES-EAX基于CTR与OMAC(0/1/2)，支持AES-128/192/256、任意长度nonce/AAD与16字节标签。
+
 - [haes.h](haes.h)
 - [haes.c](haes.c)
 - [hccm.h](hccm.h)
@@ -290,6 +292,8 @@ RFC 5869，支持Extract、Expand与一次性计算，摘要为SHA-256/SHA-384/S
 ## TLS PRF
 
 TLS1.0/1.1 PRF（P_MD5 xor P_SHA1）与TLS1.2 PRF（P_SHA256/P_SHA384），支持label与seed分段及任意输出长度（上限检查）。
+
+TLS1.3 KDF提供HKDF-Extract与HKDF-Expand-Label（`tls13 `前缀、length字段、label/context），支持SHA-256/SHA-384及最大255*HashLen输出。
 
 - [hprf.h](hprf.h)
 - [hprf.c](hprf.c)
@@ -550,6 +554,8 @@ prime域曲线支持112/128/160/192/224/239/256/320/384/512/521位，包含legac
 - [hpkcs12.c](hpkcs12.c)
 
 支持 PKCS#8 EncryptedPrivateKeyInfo（PBES2 + PBKDF2 + AES-CBC）与 PKCS#12 PFX（keyBag、pkcs8ShroudedKeyBag、certBag）。
+
+`hpkcs12_kdf` 提供 RFC 7292 Appendix B.2 的 PKCS#12 KDF，摘要支持 SHA-1/SHA-256，可用于密钥、IV 与 MAC 派生（id=1/2/3）。
 
 PFX 存在 MAC 时进行校验；MAC 使用 id-PBMAC1 时通过 `hpkcs12_parse_ex` 返回 `HPKCS12_PARSE_STATUS_UNSUPPORTED_PBMAC1`。证书数量超过 `HPKCS12_MAX_CERTIFICATES` 时解析失败。
 

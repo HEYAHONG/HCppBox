@@ -456,6 +456,59 @@ bool haes_gcm_siv_encrypt(const haes_gcm_siv_context_t *ctx,const uint8_t nonce[
  */
 bool haes_gcm_siv_decrypt(const haes_gcm_siv_context_t *ctx,const uint8_t nonce[HAES_GCM_SIV_NONCE_SIZE],const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t tag[HAES_GCM_SIV_TAG_SIZE],uint8_t *out);
 
+#define HAES_EAX_TAG_SIZE 16
+
+typedef struct haes_eax_context haes_eax_context_t;
+struct haes_eax_context
+{
+    haes_key_t key;                         /**< AES密钥 */
+    int bits;                               /**< 密钥长度 */
+};
+
+/** \brief AES-EAX初始化密钥
+ *
+ * \param ctx haes_eax_context_t* EAX上下文
+ * \param userKey const uint8_t* 密钥
+ * \param bits int 128/192/256
+ * \return int 0表示成功
+ *
+ */
+int haes_eax_set_key(haes_eax_context_t *ctx,const uint8_t *userKey,const int bits);
+
+/** \brief AES-EAX加密
+ *
+ * 认证标签固定为16字节，nonce与AAD可为任意长度（长度为0时指针可为NULL）。
+ *
+ * \param ctx const haes_eax_context_t* EAX上下文
+ * \param nonce const uint8_t* 随机数
+ * \param nonce_length size_t 随机数长度
+ * \param aad const uint8_t* 附加认证数据
+ * \param aad_length size_t 附加认证数据长度
+ * \param in const uint8_t* 明文
+ * \param length size_t 明文长度
+ * \param out uint8_t* 密文，允许与in相同
+ * \param tag uint8_t[16] 认证标签
+ * \return bool 是否成功
+ *
+ */
+bool haes_eax_encrypt(const haes_eax_context_t *ctx,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t tag[HAES_EAX_TAG_SIZE]);
+
+/** \brief AES-EAX解密
+ *
+ * \param ctx const haes_eax_context_t* EAX上下文
+ * \param nonce const uint8_t* 随机数
+ * \param nonce_length size_t 随机数长度
+ * \param aad const uint8_t* 附加认证数据
+ * \param aad_length size_t 附加认证数据长度
+ * \param in const uint8_t* 密文
+ * \param length size_t 密文长度
+ * \param tag const uint8_t[16] 认证标签
+ * \param out uint8_t* 明文，标签校验失败时清零
+ * \return bool 标签校验是否通过
+ *
+ */
+bool haes_eax_decrypt(const haes_eax_context_t *ctx,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t tag[HAES_EAX_TAG_SIZE],uint8_t *out);
+
 /** \brief AES密钥包装（RFC 3394）
  *
  * 输入长度必须是8的整数倍且不小于16字节，输出长度为in_length+8。
