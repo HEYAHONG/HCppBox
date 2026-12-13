@@ -368,36 +368,110 @@ static bool htls_srp_mod_sub(uint8_t *output,size_t output_length,
     return true;
 }
 
+/*
+ * Barrett模约减。
+ *
+ * 对固定的模数n（k位），预计算
+ * mu=floor(2^(2k)/n)。对任意x<n^2，先计算q=floor(x*mu/2^(2k))，
+ * 则x-q*n < 2n，再执行少量条件减法即可得到x mod n。
+ *
+ * 与逐位长除法相比，Barrett约减把每次模乘的开销从O(k^2)位操作
+ * 降低到两次乘法，2048位模幂的耗时可下降数倍。
+ */
+static bool htls_srp_barrett_mu(huint8192_t *mu,const huint8192_t *modulus,size_t modulus_bits)
+{
+    if((mu==NULL) || (modulus==NULL) || (modulus_bits==0)
+            || (modulus_bits>HUINT8192_BITS_COUNT/4) || huint8192_t_is_zero(modulus))
+    {
+        return false;
+    }
+    huint8192_t numerator,remainder,quotient;
+    huint8192_load_uint32(&numerator,1);
+    huint8192_left_shift(&numerator,&numerator,2*modulus_bits);
+    huint8192_div_with_stack(&remainder,&quotient,&numerator,modulus);
+    huint8192_copy(mu,&quotient);
+    hsecure_zero(&numerator,sizeof(numerator));
+    hsecure_zero(&remainder,sizeof(remainder));
+    hsecure_zero(&quotient,sizeof(quotient));
+    return true;
+}
+
+static void htls_srp_barrett_reduce(huint8192_t *result,const huint8192_t *value,
+                                    const huint8192_t *modulus,const huint8192_t *mu,
+                                    size_t modulus_bits)
+{
+    huint8192_t quotient,multiple,reduced,difference;
+    huint8192_mul_with_stack(&quotient,value,mu);
+    huint8192_right_shift(&quotient,&quotient,2*modulus_bits);
+    huint8192_mul_with_stack(&multiple,&quotient,modulus);
+    huint8192_sub(&reduced,value,&multiple);
+    /*
+     * Barrett约减的误差不超过2n，条件减法最多执行两次；这里保留
+     * 少量余量并限制循环次数，避免异常输入导致长时间循环。
+     */
+    for(size_t i=0; (i<4) && (huint8192_compare(&reduced,modulus)>=0); i++)
+    {
+        huint8192_sub(&difference,&reduced,modulus);
+        huint8192_copy(&reduced,&difference);
+    }
+    huint8192_copy(result,&reduced);
+    hsecure_zero(&quotient,sizeof(quotient));
+    hsecure_zero(&multiple,sizeof(multiple));
+    hsecure_zero(&reduced,sizeof(reduced));
+    hsecure_zero(&difference,sizeof(difference));
+}
+
 static bool htls_srp_mod_pow(uint8_t *output,size_t output_length,
                              const uint8_t *base,size_t base_length,
                              const uint8_t *exponent,size_t exponent_length,
                              const uint8_t *modulus,size_t modulus_length)
 {
-    if((output==NULL) || (modulus==NULL) || (output_length<modulus_length))
+    if((output==NULL) || (base==NULL) || (exponent==NULL) || (modulus==NULL)
+            || (base_length==0) || (base_length>sizeof(huint8192_t)) || (exponent_length==0)
+            || (modulus_length==0) || (modulus_length>HTLS_SRP_MAX_MODULUS)
+            || (exponent_length>sizeof(huint8192_t)) || (output_length<modulus_length))
     {
         return false;
     }
     memset(output,0,output_length);
-    if(modulus_length<=128)
-    {
-        huint2048_t b,e,n,result;
-        if(!htls_srp_bn_load_2048(&b,base,base_length) || !htls_srp_bn_load_2048(&e,exponent,exponent_length)
-                || !htls_srp_bn_load_2048(&n,modulus,modulus_length))
-        {
-            return false;
-        }
-        huint2048_power_mod_with_stack(&result,&b,&e,&n);
-        huint2048_store_be(&result,output,output_length);
-        return true;
-    }
-    huint4096_t b,e,n,result;
-    if(!htls_srp_bn_load(&b,base,base_length) || !htls_srp_bn_load(&e,exponent,exponent_length)
-            || !htls_srp_bn_load(&n,modulus,modulus_length))
+    huint8192_t b,e,n,mu,result,base_power,product,reduced;
+    huint8192_load_be(&b,base,base_length);
+    huint8192_load_be(&e,exponent,exponent_length);
+    huint8192_load_be(&n,modulus,modulus_length);
+    size_t modulus_bits=HUINT8192_BITS_COUNT-huint8192_clz(&n);
+    if(!htls_srp_barrett_mu(&mu,&n,modulus_bits))
     {
         return false;
     }
-    huint4096_power_mod_with_stack(&result,&b,&e,&n);
-    huint4096_store_be(&result,output,output_length);
+    huint8192_load_uint32(&result,1);
+    huint8192_copy(&base_power,&b);
+    if(huint8192_compare(&base_power,&n)>=0)
+    {
+        htls_srp_barrett_reduce(&reduced,&base_power,&n,&mu,modulus_bits);
+        huint8192_copy(&base_power,&reduced);
+    }
+    size_t exponent_bits=HUINT8192_BITS_COUNT-huint8192_clz(&e);
+    for(size_t i=0; i<exponent_bits; i++)
+    {
+        if(huint8192_bit(&e,i))
+        {
+            huint8192_mul_with_stack(&product,&result,&base_power);
+            htls_srp_barrett_reduce(&reduced,&product,&n,&mu,modulus_bits);
+            huint8192_copy(&result,&reduced);
+        }
+        huint8192_mul_with_stack(&product,&base_power,&base_power);
+        htls_srp_barrett_reduce(&reduced,&product,&n,&mu,modulus_bits);
+        huint8192_copy(&base_power,&reduced);
+    }
+    huint8192_store_be(&result,output,output_length);
+    hsecure_zero(&b,sizeof(b));
+    hsecure_zero(&e,sizeof(e));
+    hsecure_zero(&n,sizeof(n));
+    hsecure_zero(&mu,sizeof(mu));
+    hsecure_zero(&result,sizeof(result));
+    hsecure_zero(&base_power,sizeof(base_power));
+    hsecure_zero(&product,sizeof(product));
+    hsecure_zero(&reduced,sizeof(reduced));
     return true;
 }
 
