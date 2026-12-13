@@ -129,14 +129,72 @@ static bool hecdsa_bin_uint_bit(const hecdsa_bin_uint_t *value,uint32_t bit)
     return (value->limb[bit / 64] & ((uint64_t)1 << (bit % 64))) != 0;
 }
 
+/*
+ * 64位加减与乘法基础运算。
+ *
+ * 支持__int128的编译器使用128位快路径,其余平台使用32位半字实现,
+ * 两条路径的结果逐位一致。
+ */
+static uint64_t hecdsa_bin_add_carry(uint64_t left,uint64_t right,uint64_t carry_in,uint64_t *result)
+{
+#if defined(__SIZEOF_INT128__)
+    unsigned __int128 sum = (unsigned __int128)left + right + carry_in;
+    *result = (uint64_t)sum;
+    return (uint64_t)(sum >> 64);
+#else
+    uint64_t sum = left + right;
+    uint64_t carry = (sum < left);
+    uint64_t total = sum + carry_in;
+    carry += (total < sum);
+    *result = total;
+    return carry;
+#endif
+}
+
+static uint64_t hecdsa_bin_sub_borrow(uint64_t left,uint64_t right,uint64_t borrow_in,uint64_t *result)
+{
+#if defined(__SIZEOF_INT128__)
+    unsigned __int128 difference = (unsigned __int128)left - right - borrow_in;
+    *result = (uint64_t)difference;
+    return (uint64_t)((difference >> 64) & 1u);
+#else
+    uint64_t difference = left - right;
+    uint64_t borrow = (left < right);
+    uint64_t total = difference - borrow_in;
+    borrow += (difference < borrow_in);
+    *result = total;
+    return borrow;
+#endif
+}
+
+static void hecdsa_bin_mul64(uint64_t left,uint64_t right,uint64_t *high,uint64_t *low)
+{
+#if defined(__SIZEOF_INT128__)
+    unsigned __int128 product = (unsigned __int128)left * right;
+    *low = (uint64_t)product;
+    *high = (uint64_t)(product >> 64);
+#else
+    uint64_t left_low = left & 0xffffffffu;
+    uint64_t left_high = left >> 32;
+    uint64_t right_low = right & 0xffffffffu;
+    uint64_t right_high = right >> 32;
+    uint64_t product_low = left_low * right_low;
+    uint64_t product_mid1 = left_low * right_high;
+    uint64_t product_mid2 = left_high * right_low;
+    uint64_t product_high = left_high * right_high;
+    uint64_t middle = (product_low >> 32) + (product_mid1 & 0xffffffffu) + (product_mid2 & 0xffffffffu);
+
+    *low = (product_low & 0xffffffffu) | (middle << 32);
+    *high = product_high + (product_mid1 >> 32) + (product_mid2 >> 32) + (middle >> 32);
+#endif
+}
+
 static void hecdsa_bin_uint_add(hecdsa_bin_uint_t *result,const hecdsa_bin_uint_t *left,const hecdsa_bin_uint_t *right)
 {
     uint64_t carry = 0;
     for(size_t i = 0; i < HECDSA_BIN_LIMBS; i++)
     {
-        unsigned __int128 sum = (unsigned __int128)left->limb[i] + right->limb[i] + carry;
-        result->limb[i] = (uint64_t)sum;
-        carry = (uint64_t)(sum >> 64);
+        carry = hecdsa_bin_add_carry(left->limb[i],right->limb[i],carry,&result->limb[i]);
     }
 }
 
@@ -145,9 +203,7 @@ static void hecdsa_bin_uint_sub(hecdsa_bin_uint_t *result,const hecdsa_bin_uint_
     uint64_t borrow = 0;
     for(size_t i = 0; i < HECDSA_BIN_LIMBS; i++)
     {
-        unsigned __int128 diff = (unsigned __int128)left->limb[i] - right->limb[i] - borrow;
-        result->limb[i] = (uint64_t)diff;
-        borrow = (uint64_t)((diff >> 64) & 1u);
+        borrow = hecdsa_bin_sub_borrow(left->limb[i],right->limb[i],borrow,&result->limb[i]);
     }
 }
 
@@ -156,9 +212,7 @@ static void hecdsa_bin_uint_sub_small(hecdsa_bin_uint_t *result,const hecdsa_bin
     uint64_t borrow = value;
     for(size_t i = 0; i < HECDSA_BIN_LIMBS; i++)
     {
-        unsigned __int128 diff = (unsigned __int128)left->limb[i] - borrow;
-        result->limb[i] = (uint64_t)diff;
-        borrow = (uint64_t)((diff >> 64) & 1u);
+        borrow = hecdsa_bin_sub_borrow(left->limb[i],0,borrow,&result->limb[i]);
     }
 }
 
@@ -238,9 +292,15 @@ static void hecdsa_bin_mod_mul(hecdsa_bin_uint_t *result,const hecdsa_bin_uint_t
         uint64_t carry = 0;
         for(size_t j = 0; j < HECDSA_BIN_LIMBS; j++)
         {
-            unsigned __int128 current = (unsigned __int128)left->limb[i] * right->limb[j] + product.limb[i + j] + carry;
-            product.limb[i + j] = (uint64_t)current;
-            carry = (uint64_t)(current >> 64);
+            uint64_t high = 0;
+            uint64_t low = 0;
+            uint64_t sum = 0;
+            uint64_t carry_low = 0;
+            uint64_t carry_mid = 0;
+            hecdsa_bin_mul64(left->limb[i],right->limb[j],&high,&low);
+            carry_low = hecdsa_bin_add_carry(low,product.limb[i + j],0,&sum);
+            carry_mid = hecdsa_bin_add_carry(sum,carry,0,&product.limb[i + j]);
+            carry = high + carry_low + carry_mid;
         }
         product.limb[i + HECDSA_BIN_LIMBS] = carry;
     }
