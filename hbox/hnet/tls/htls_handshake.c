@@ -1869,7 +1869,26 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
                                  && (context->htls_tls_config.certificate_length>0))
                                 || ((context->htls_tls_config.certificate_chain!=NULL)
                                     && (context->htls_tls_config.certificate_chain_count>0));
-    if(server_has_certificate
+    bool anonymous_only=false;
+    for(size_t i=0; (i<context->htls_tls_config.cipher_suite_count) && (context->htls_tls_config.cipher_suites!=NULL); i++)
+    {
+        const htls_cipher_suite_info_t *info=htls_cipher_suite_info_get(context->htls_tls_config.cipher_suites[i]);
+        if((info==NULL) || !htls_key_exchange_is_anonymous(info->key_exchange))
+        {
+            anonymous_only=false;
+            break;
+        }
+        anonymous_only=true;
+    }
+    if(anonymous_only)
+    {
+        /* 仅配置匿名套件时不使用证书，也不发送Certificate。 */
+        context->certificate_key_type=HTLS_CERTIFICATE_KEY_NONE;
+        context->flags.certificate_is_ec=false;
+        context->certificate_ec_named_curve=0;
+        memset(&context->certificate_pss,0,sizeof(context->certificate_pss));
+    }
+    else if(server_has_certificate
             || (context->htls_tls_config.srp_verifier_callback==NULL))
     {
         if(!htls_context_apply_server_certificate(context,context->flags.server_name_set?context->server_name:NULL,false))
@@ -1935,7 +1954,7 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
         {
             continue;
         }
-        if(((info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA) || (info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS) || (info->key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK))
+        if(((info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA) || (info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS) || (info->key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK) || (info->key_exchange==HTLS_KEY_EXCHANGE_DH_ANON))
                 && (context->negotiated_version>=HTLS_VERSION_TLS12)
                 && has_supported_groups
                 && !offered_ffdhe2048 && !offered_ffdhe3072 && !offered_ffdhe4096)
@@ -2054,6 +2073,23 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
                     continue;
                 }
                 context->selected_signature_algorithm=HTLS_SIGNATURE_ALGORITHM_DSA_SHA256;
+            }
+            selected=suite;
+            break;
+        }
+        if(htls_key_exchange_is_anonymous(info->key_exchange))
+        {
+            if(info->key_exchange==HTLS_KEY_EXCHANGE_ECDH_ANON)
+            {
+                if(offered_curve_count==0)
+                {
+                    continue;
+                }
+                if(has_ec_point_formats && !supports_uncompressed)
+                {
+                    continue;
+                }
+                selected_curve=offered_curves[0];
             }
             selected=suite;
             break;
@@ -2813,6 +2849,38 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
         *body_length=writer.htls_tls_length;
         return true;
     }
+    if((context->suite_info!=NULL) && (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDH_ANON))
+    {
+        size_t field_bytes=htls_ec_field_bytes(context->ec_named_curve);
+        if(field_bytes==0)
+        {
+            return false;
+        }
+        uint8_t compressed[67];
+        if(!htls_ec_keygen(context->ec_named_curve,compressed,context->ec_private))
+        {
+            return false;
+        }
+        size_t point_length=0;
+        size_t public_length=HTLS_EC_GROUP_IS_RAW(context->ec_named_curve)?field_bytes:(field_bytes+1);
+        if(!htls_ec_public_uncompress(context->ec_named_curve,compressed,public_length,context->ec_public_state.public_key.htls_tls_data,&point_length))
+        {
+            return false;
+        }
+        context->ec_public_state.public_key.htls_tls_length=point_length;
+        htls_writer_t writer;
+        htls_writer_init(&writer,body,capacity);
+        htls_writer_u8(&writer,3);
+        htls_writer_u16(&writer,context->ec_named_curve);
+        htls_writer_u8(&writer,(uint8_t)context->ec_public_state.public_key.htls_tls_length);
+        htls_writer_bytes(&writer,context->ec_public_state.public_key.htls_tls_data,context->ec_public_state.public_key.htls_tls_length);
+        if(!writer.flags.ok)
+        {
+            return false;
+        }
+        *body_length=writer.htls_tls_length;
+        return true;
+    }
     if((context->suite_info!=NULL) && (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_PSK))
     {
         size_t field_bytes=htls_ec_field_bytes(context->ec_named_curve);
@@ -2852,6 +2920,27 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
         htls_writer_u16(&writer,context->ec_named_curve);
         htls_writer_u8(&writer,(uint8_t)context->ec_public_state.public_key.htls_tls_length);
         htls_writer_bytes(&writer,context->ec_public_state.public_key.htls_tls_data,context->ec_public_state.public_key.htls_tls_length);
+        if(!writer.flags.ok)
+        {
+            return false;
+        }
+        *body_length=writer.htls_tls_length;
+        return true;
+    }
+    if((context->suite_info!=NULL) && (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DH_ANON))
+    {
+        if(!htls_dh_generate_key(context))
+        {
+            return false;
+        }
+        htls_writer_t writer;
+        htls_writer_init(&writer,body,capacity);
+        htls_writer_u16(&writer,(uint16_t)context->dh_state->prime_length);
+        htls_writer_bytes(&writer,context->dh_state->htls_tls_prime,context->dh_state->prime_length);
+        htls_writer_u16(&writer,1);
+        htls_writer_u8(&writer,2);
+        htls_writer_u16(&writer,(uint16_t)context->dh_state->public_key_length);
+        htls_writer_bytes(&writer,context->dh_state->public_key,context->dh_state->public_key_length);
         if(!writer.flags.ok)
         {
             return false;
@@ -3451,6 +3540,26 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
         }
         return true;
     }
+    if((context->suite_info!=NULL) && (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDH_ANON))
+    {
+        uint8_t curve_type=htls_reader_u8(&reader);
+        uint16_t named_curve=htls_reader_u16(&reader);
+        uint8_t point_length=htls_reader_u8(&reader);
+        const uint8_t *point=htls_reader_bytes(&reader,point_length);
+        if(!reader.flags.ok || (point==NULL) || (curve_type!=3) || (htls_ec_field_bytes(named_curve)==0)
+                || (reader.htls_tls_offset!=reader.htls_tls_length))
+        {
+            htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
+            return false;
+        }
+        context->ec_named_curve=named_curve;
+        if(!htls_ec_public_compress(named_curve,point,point_length,context->ec_public_state.peer_public_key.htls_tls_data,&context->ec_public_state.peer_public_key.htls_tls_length))
+        {
+            htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
+            return false;
+        }
+        return true;
+    }
     if((context->suite_info!=NULL) && (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_PSK))
     {
         uint16_t hint_length=htls_reader_u16(&reader);
@@ -3500,6 +3609,57 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
         if(!ok)
         {
             htls_set_error(context,HTLS_ERROR_INTERNAL);
+            return false;
+        }
+        return true;
+    }
+    if((context->suite_info!=NULL) && (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DH_ANON))
+    {
+        uint16_t prime_length=htls_reader_u16(&reader);
+        const uint8_t *prime=htls_reader_bytes(&reader,prime_length);
+        uint16_t generator_length=htls_reader_u16(&reader);
+        const uint8_t *generator=htls_reader_bytes(&reader,generator_length);
+        uint16_t peer_public_length=htls_reader_u16(&reader);
+        const uint8_t *peer_public=htls_reader_bytes(&reader,peer_public_length);
+        if(!reader.flags.ok || (prime==NULL) || (generator==NULL) || (peer_public==NULL)
+                || (generator_length!=1) || (generator[0]!=2)
+                || (reader.htls_tls_offset!=reader.htls_tls_length))
+        {
+            htls_set_error(context,HTLS_ERROR_DECODE);
+            return false;
+        }
+        uint16_t group=0;
+        if((prime_length==sizeof(htls_ffdhe2048_p)) && (memcmp(htls_ffdhe2048_p,prime,prime_length)==0))
+        {
+            group=HTLS_FFDHE2048;
+        }
+        else if((prime_length==sizeof(htls_ffdhe3072_p)) && (memcmp(htls_ffdhe3072_p,prime,prime_length)==0))
+        {
+            group=HTLS_FFDHE3072;
+        }
+        else if((prime_length==sizeof(htls_ffdhe4096_p)) && (memcmp(htls_ffdhe4096_p,prime,prime_length)==0))
+        {
+            group=HTLS_FFDHE4096;
+        }
+        else if((prime_length==sizeof(htls_modp2048_p)) && (memcmp(htls_modp2048_p,prime,prime_length)==0))
+        {
+            group=HTLS_MODP2048;
+        }
+        if((group==0) || (peer_public_length==0) || (peer_public_length>sizeof(context->dh_state->peer_public)))
+        {
+            htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
+            return false;
+        }
+        if(!htls_dh_setup(context,group))
+        {
+            return false;
+        }
+        memcpy(context->dh_state->peer_public,peer_public,peer_public_length);
+        context->dh_state->peer_public_length=peer_public_length;
+        /* htls_dh_compute_secret校验1 < Ys < p-1。 */
+        if(!htls_dh_generate_key(context) || !htls_dh_compute_secret(context))
+        {
+            htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
             return false;
         }
         return true;
@@ -6573,7 +6733,7 @@ static bool htls_build_client_key_exchange(htls_context_t *context,uint8_t *body
         *body_length=writer.htls_tls_length;
         return true;
     }
-    if(((context->suite_info!=NULL) && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_ECDSA))))
+    if(((context->suite_info!=NULL) && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_ECDSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDH_ANON))))
     {
         size_t field_bytes=htls_ec_field_bytes(context->ec_named_curve);
         if(field_bytes==0)
@@ -6608,7 +6768,8 @@ static bool htls_build_client_key_exchange(htls_context_t *context,uint8_t *body
     }
     if((context->suite_info!=NULL)
             && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA)
-                || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS)))
+                || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS)
+                || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DH_ANON)))
     {
         if((context->dh_state==NULL) || (context->dh_state->public_key_length==0)
                 || (context->dh_state->secret_length==0))
@@ -6807,7 +6968,8 @@ static bool htls_parse_client_key_exchange(htls_context_t *context,const uint8_t
     }
     if((context->suite_info!=NULL)
             && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA)
-                || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS)))
+                || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS)
+                || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DH_ANON)))
     {
         uint16_t peer_public_length=htls_reader_u16(&reader);
         const uint8_t *peer_public=htls_reader_bytes(&reader,peer_public_length);
@@ -6826,7 +6988,7 @@ static bool htls_parse_client_key_exchange(htls_context_t *context,const uint8_t
         }
         return true;
     }
-    if(((context->suite_info!=NULL) && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_ECDSA))))
+    if(((context->suite_info!=NULL) && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_ECDSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDH_ANON))))
     {
         uint8_t point_length=htls_reader_u8(&reader);
         const uint8_t *point=htls_reader_bytes(&reader,point_length);
@@ -8625,7 +8787,8 @@ static htls_result_t htls_client_step(htls_context_t *context)
             else if((context->suite_info!=NULL)
                     && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_PSK)
                         || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK)
-                        || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_SRP)))
+                        || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_SRP)
+                        || htls_key_exchange_is_anonymous(context->suite_info->key_exchange)))
             {
                 context->htls_tls_state=HTLS_STATE_CLIENT_SERVER_KEY_EXCHANGE;
             }
@@ -8754,6 +8917,12 @@ static htls_result_t htls_client_step(htls_context_t *context)
         }
         if(type==HTLS_HANDSHAKE_CERTIFICATE_REQUEST)
         {
+            if((context->suite_info!=NULL) && htls_key_exchange_is_anonymous(context->suite_info->key_exchange))
+            {
+                /* 匿名套件不要求客户端证书。 */
+                htls_set_error(context,HTLS_ERROR_PROTOCOL);
+                return HTLS_ERROR;
+            }
             if(!htls_parse_certificate_request(context,body,body_length))
             {
                 return HTLS_ERROR;
@@ -9373,7 +9542,8 @@ static htls_result_t htls_server_step(htls_context_t *context)
         else if((context->suite_info!=NULL)
                 && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_PSK)
                     || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK)
-                    || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_SRP)))
+                    || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_SRP)
+                    || htls_key_exchange_is_anonymous(context->suite_info->key_exchange)))
         {
             context->htls_tls_state=HTLS_STATE_SERVER_SERVER_KEY_EXCHANGE;
         }
@@ -9446,7 +9616,8 @@ static htls_result_t htls_server_step(htls_context_t *context)
         if((context->suite_info!=NULL)
                 && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_PSK)
                     || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_PSK)
-                    || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK)))
+                    || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK)
+                    || htls_key_exchange_is_anonymous(context->suite_info->key_exchange)))
         {
             context->htls_tls_state=HTLS_STATE_SERVER_HELLO_DONE;
         }
@@ -9482,7 +9653,8 @@ static htls_result_t htls_server_step(htls_context_t *context)
         if((context->suite_info!=NULL)
                 && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_PSK)
                     || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_PSK)
-                    || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK)))
+                    || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK)
+                    || htls_key_exchange_is_anonymous(context->suite_info->key_exchange)))
         {
             context->htls_tls_state=HTLS_STATE_SERVER_CLIENT_KEY_EXCHANGE;
         }

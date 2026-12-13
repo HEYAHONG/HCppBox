@@ -1327,7 +1327,8 @@ static bool htls_cipher_suite_setup(htls_context_t *context,uint16_t suite)
     context->fixed_iv_length=info->fixed_iv_length;
     context->tag_length=info->tag_length;
     context->prf_hash=info->prf_hash;
-    if((info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA) || (info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS) || (info->key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK))
+    if((info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA) || (info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS)
+            || (info->key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK) || (info->key_exchange==HTLS_KEY_EXCHANGE_DH_ANON))
     {
         uint16_t group=(context->dh_server_group!=0)?context->dh_server_group:HTLS_FFDHE2048;
         if(!htls_dh_setup(context,group))
@@ -2217,6 +2218,7 @@ static bool htls_derive_master_secret(htls_context_t *context)
     if((context->suite_info!=NULL)
             && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA)
                 || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS)
+                || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DH_ANON)
                 || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_PSK)
                 || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_PSK)
                 || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK)
