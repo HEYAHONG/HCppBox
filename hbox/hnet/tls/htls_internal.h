@@ -423,6 +423,9 @@ static const htls_cipher_suite_info_t htls_cipher_suite_infos[]=
     {HTLS_CIPHER_RSA_RC4_128_MD5,16,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_RC4,HTLS_KEY_EXCHANGE_RSA,HTLS_MAC_MD5,{false}},
     {HTLS_CIPHER_RSA_RC4_128_SHA,20,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_RC4,HTLS_KEY_EXCHANGE_RSA,HTLS_MAC_SHA1,{false}},
     {HTLS_CIPHER_RSA_3DES_EDE_CBC_SHA,20,24,8,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_RSA_SEED_CBC_SHA,20,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_DHE_RSA_SEED_CBC_SHA,20,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DHE_RSA,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_RSA_IDEA_CBC_SHA,20,16,8,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA,HTLS_MAC_SHA1,{false}},
     {HTLS_CIPHER_DHE_RSA_3DES_EDE_CBC_SHA,20,24,8,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DHE_RSA,HTLS_MAC_SHA1,{false}},
     {HTLS_CIPHER_DHE_RSA_AES128_SHA,20,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DHE_RSA,HTLS_MAC_SHA1,{false}},
     {HTLS_CIPHER_DHE_RSA_AES256_SHA,20,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DHE_RSA,HTLS_MAC_SHA1,{false}},
@@ -830,6 +833,16 @@ typedef struct
             hcamellia_context_t read;
             hcamellia_context_t write;
         }   camellia;
+        struct
+        {
+            hseed_key_t read;
+            hseed_key_t write;
+        }   seed;
+        struct
+        {
+            hidea_key_t read;
+            hidea_key_t write;
+        }   idea;
     }   schedule;
 }   htls_block_cipher_keys_t;
 
@@ -843,6 +856,8 @@ typedef struct
     unsigned is_sm4:1;
     unsigned is_aria:1;
     unsigned is_camellia:1;
+    unsigned is_seed:1;
+    unsigned is_idea:1;
 }   htls_cbc_protection_t;
 
 typedef struct

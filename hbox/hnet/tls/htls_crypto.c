@@ -1372,7 +1372,7 @@ static bool htls_cipher_suite_setup(htls_context_t *context,uint16_t suite)
     if((info->htls_tls_protection==HTLS_PROTECTION_CBC) && (context->negotiated_version<=HTLS_VERSION_TLS10))
     {
         /* TLS1.0使用隐式IV，IV由密钥块派生。 */
-        context->fixed_iv_length=(info->enc_key_length==24)?8:16;
+        context->fixed_iv_length=((info->enc_key_length==24) || (info->htls_tls_identifier==HTLS_CIPHER_RSA_IDEA_CBC_SHA))?8:16;
     }
     return true;
 }
@@ -2267,7 +2267,8 @@ static bool htls_derive_keys(htls_context_t *context)
         htls_secure_zero(key_block,sizeof(key_block));
         return false;
     }
-    if((context->htls_tls_protection.cbc.is_aria || context->htls_tls_protection.cbc.is_camellia)
+    if((context->htls_tls_protection.cbc.is_aria || context->htls_tls_protection.cbc.is_camellia
+            || context->htls_tls_protection.cbc.is_seed || context->htls_tls_protection.cbc.is_idea)
             && (context->htls_tls_protection.cbc.keys.dynamic_keys!=NULL))
     {
         htls_secure_zero(context->htls_tls_protection.cbc.keys.dynamic_keys,sizeof(htls_block_cipher_keys_t));
@@ -2316,7 +2317,11 @@ static bool htls_derive_keys(htls_context_t *context)
         {
             context->htls_tls_protection.cbc.is_aria=false;
             context->htls_tls_protection.cbc.is_camellia=false;
+            context->htls_tls_protection.cbc.is_seed=false;
+            context->htls_tls_protection.cbc.is_idea=false;
             uint16_t sid=context->suite_info->htls_tls_identifier;
+            bool is_seed=(sid==HTLS_CIPHER_RSA_SEED_CBC_SHA)||(sid==HTLS_CIPHER_DHE_RSA_SEED_CBC_SHA);
+            bool is_idea=(sid==HTLS_CIPHER_RSA_IDEA_CBC_SHA);
             bool is_aria=(sid==HTLS_CIPHER_RSA_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_RSA_ARIA_256_CBC_SHA384)
                          ||(sid==HTLS_CIPHER_DHE_RSA_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DHE_RSA_ARIA_256_CBC_SHA384)
                          ||(sid==HTLS_CIPHER_ECDHE_RSA_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_ECDHE_RSA_ARIA_256_CBC_SHA384)
@@ -2364,6 +2369,44 @@ static bool htls_derive_keys(htls_context_t *context)
                 if((camellia_keys==NULL)
                         || !hcamellia_set_key(&camellia_keys->schedule.camellia.read,context->read_enc_key,context->enc_key_length)
                         || !hcamellia_set_key(&camellia_keys->schedule.camellia.write,context->write_enc_key,context->enc_key_length))
+                {
+                    htls_secure_zero(key_block,sizeof(key_block));
+                    return false;
+                }
+            }
+            else if(is_seed)
+            {
+                context->htls_tls_protection.cbc.block_size=16;
+                context->htls_tls_protection.cbc.is_des3=false;
+                context->htls_tls_protection.cbc.is_sm4=false;
+                context->htls_tls_protection.cbc.is_seed=true;
+                if(context->htls_tls_protection.cbc.keys.dynamic_keys==NULL)
+                {
+                    context->htls_tls_protection.cbc.keys.dynamic_keys=hmalloc(sizeof(htls_block_cipher_keys_t));
+                }
+                htls_block_cipher_keys_t *seed_keys=(htls_block_cipher_keys_t *)context->htls_tls_protection.cbc.keys.dynamic_keys;
+                if((seed_keys==NULL)
+                        || (hseed_set_key(context->read_enc_key,&seed_keys->schedule.seed.read)!=0)
+                        || (hseed_set_key(context->write_enc_key,&seed_keys->schedule.seed.write)!=0))
+                {
+                    htls_secure_zero(key_block,sizeof(key_block));
+                    return false;
+                }
+            }
+            else if(is_idea)
+            {
+                context->htls_tls_protection.cbc.block_size=8;
+                context->htls_tls_protection.cbc.is_des3=false;
+                context->htls_tls_protection.cbc.is_sm4=false;
+                context->htls_tls_protection.cbc.is_idea=true;
+                if(context->htls_tls_protection.cbc.keys.dynamic_keys==NULL)
+                {
+                    context->htls_tls_protection.cbc.keys.dynamic_keys=hmalloc(sizeof(htls_block_cipher_keys_t));
+                }
+                htls_block_cipher_keys_t *idea_keys=(htls_block_cipher_keys_t *)context->htls_tls_protection.cbc.keys.dynamic_keys;
+                if((idea_keys==NULL)
+                        || (hidea_set_key(context->read_enc_key,&idea_keys->schedule.idea.read)!=0)
+                        || (hidea_set_key(context->write_enc_key,&idea_keys->schedule.idea.write)!=0))
                 {
                     htls_secure_zero(key_block,sizeof(key_block));
                     return false;

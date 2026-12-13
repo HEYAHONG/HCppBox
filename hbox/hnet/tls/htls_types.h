@@ -36,7 +36,10 @@ typedef enum
 {
     HTLS_CIPHER_RSA_RC4_128_MD5                 = 0x0004,
     HTLS_CIPHER_RSA_RC4_128_SHA                 = 0x0005,
+    HTLS_CIPHER_RSA_IDEA_CBC_SHA                = 0x0007,
     HTLS_CIPHER_RSA_3DES_EDE_CBC_SHA            = 0x000A,
+    HTLS_CIPHER_RSA_SEED_CBC_SHA                = 0x0096,
+    HTLS_CIPHER_DHE_RSA_SEED_CBC_SHA            = 0x009A,
     HTLS_CIPHER_DHE_RSA_3DES_EDE_CBC_SHA        = 0x0016,
     HTLS_CIPHER_RSA_AES128_SHA                  = 0x002F,
     HTLS_CIPHER_DHE_RSA_AES128_SHA              = 0x0033,

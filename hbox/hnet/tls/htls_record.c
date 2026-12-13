@@ -118,6 +118,30 @@ static void htls_cbc_encrypt_blocks(htls_context_t *context,uint8_t *data,size_t
             memcpy(chain,data+offset,16);
         }
     }
+    else if(context->htls_tls_protection.cbc.is_seed)
+    {
+        uint8_t chain[16];
+        memcpy(chain,iv,16);
+        for(size_t offset=0; offset<length; offset+=16)
+        {
+            uint8_t block[16];
+            for(size_t i=0; i<16; i++) block[i]=(uint8_t)(data[offset+i]^chain[i]);
+            hseed_encrypt_block(&((htls_block_cipher_keys_t *)context->htls_tls_protection.cbc.keys.dynamic_keys)->schedule.seed.write,block,data+offset);
+            memcpy(chain,data+offset,16);
+        }
+    }
+    else if(context->htls_tls_protection.cbc.is_idea)
+    {
+        uint8_t chain[8];
+        memcpy(chain,iv,8);
+        for(size_t offset=0; offset<length; offset+=8)
+        {
+            uint8_t block[8];
+            for(size_t i=0; i<8; i++) block[i]=(uint8_t)(data[offset+i]^chain[i]);
+            hidea_encrypt_block(&((htls_block_cipher_keys_t *)context->htls_tls_protection.cbc.keys.dynamic_keys)->schedule.idea.write,block,data+offset);
+            memcpy(chain,data+offset,8);
+        }
+    }
     else if(context->htls_tls_protection.cbc.is_sm4)
     {
         hsm4_cbc_encrypt(data,data,length,&context->htls_tls_protection.cbc.keys.symmetric.write_sm4,iv,true);
@@ -171,6 +195,34 @@ static void htls_cbc_decrypt_blocks(htls_context_t *context,uint8_t *data,size_t
             hcamellia_decrypt_block(&((htls_block_cipher_keys_t *)context->htls_tls_protection.cbc.keys.dynamic_keys)->schedule.camellia.read,cipher,block);
             for(size_t i=0; i<16; i++) data[offset+i]=(uint8_t)(block[i]^chain[i]);
             memcpy(chain,cipher,16);
+        }
+    }
+    else if(context->htls_tls_protection.cbc.is_seed)
+    {
+        uint8_t chain[16];
+        memcpy(chain,iv,16);
+        for(size_t offset=0; offset<length; offset+=16)
+        {
+            uint8_t cipher[16];
+            uint8_t block[16];
+            memcpy(cipher,data+offset,16);
+            hseed_decrypt_block(&((htls_block_cipher_keys_t *)context->htls_tls_protection.cbc.keys.dynamic_keys)->schedule.seed.read,cipher,block);
+            for(size_t i=0; i<16; i++) data[offset+i]=(uint8_t)(block[i]^chain[i]);
+            memcpy(chain,cipher,16);
+        }
+    }
+    else if(context->htls_tls_protection.cbc.is_idea)
+    {
+        uint8_t chain[8];
+        memcpy(chain,iv,8);
+        for(size_t offset=0; offset<length; offset+=8)
+        {
+            uint8_t cipher[8];
+            uint8_t block[8];
+            memcpy(cipher,data+offset,8);
+            hidea_decrypt_block(&((htls_block_cipher_keys_t *)context->htls_tls_protection.cbc.keys.dynamic_keys)->schedule.idea.read,cipher,block);
+            for(size_t i=0; i<8; i++) data[offset+i]=(uint8_t)(block[i]^chain[i]);
+            memcpy(chain,cipher,8);
         }
     }
     else if(context->htls_tls_protection.cbc.is_sm4)

@@ -1123,7 +1123,8 @@ void htls_context_deinit(htls_context_t *context)
             hfree(context->custom_extension_state);
             context->custom_extension_state=NULL;
         }
-        if((context->htls_tls_protection.cbc.is_aria || context->htls_tls_protection.cbc.is_camellia)
+        if((context->htls_tls_protection.cbc.is_aria || context->htls_tls_protection.cbc.is_camellia
+                || context->htls_tls_protection.cbc.is_seed || context->htls_tls_protection.cbc.is_idea)
                 && (context->htls_tls_protection.cbc.keys.dynamic_keys!=NULL))
         {
             htls_secure_zero(context->htls_tls_protection.cbc.keys.dynamic_keys,sizeof(htls_block_cipher_keys_t));
