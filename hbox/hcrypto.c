@@ -94,6 +94,7 @@
 #include "hcrypto/hkmac.c"
 #include "hcrypto/hsiphash.c"
 #include "hcrypto/hecdsa.c"
+#include "hcrypto/hecdh.c"
 #include "hcrypto/hdsa.c"
 #include "hcrypto/hsm2.c"
 #include "hcrypto/heddsa.c"

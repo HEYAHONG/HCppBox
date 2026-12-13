@@ -194,3 +194,56 @@ bool hx448_keygen(uint8_t public_key[HX448_BYTES],uint8_t private_key[HX448_BYTE
     hx448_scalarmult(public_key,private_key,base_point);
     return true;
 }
+
+static bool hx448_kem_is_zero(const uint8_t *value)
+{
+    uint8_t acc=0;
+    for(size_t i=0; i<HX448_BYTES; i++)
+    {
+        acc|=value[i];
+    }
+    return acc==0;
+}
+
+bool hx448_kem_keygen(uint8_t public_key[HX448_BYTES],uint8_t private_key[HX448_BYTES])
+{
+    return hx448_keygen(public_key,private_key);
+}
+
+bool hx448_kem_encapsulate(const uint8_t recipient_public_key[HX448_BYTES],uint8_t ciphertext[HX448_BYTES],uint8_t shared_secret[HX448_BYTES])
+{
+    if((recipient_public_key==NULL) || (ciphertext==NULL) || (shared_secret==NULL))
+    {
+        return false;
+    }
+    uint8_t ephemeral_private_key[HX448_BYTES];
+    if(!hx448_keygen(ciphertext,ephemeral_private_key))
+    {
+        hsecure_zero(shared_secret,HX448_BYTES);
+        return false;
+    }
+    hx448_scalarmult(shared_secret,ephemeral_private_key,recipient_public_key);
+    hsecure_zero(ephemeral_private_key,sizeof(ephemeral_private_key));
+    if(hx448_kem_is_zero(shared_secret))
+    {
+        hsecure_zero(ciphertext,HX448_BYTES);
+        hsecure_zero(shared_secret,HX448_BYTES);
+        return false;
+    }
+    return true;
+}
+
+bool hx448_kem_decapsulate(const uint8_t private_key[HX448_BYTES],const uint8_t ciphertext[HX448_BYTES],uint8_t shared_secret[HX448_BYTES])
+{
+    if((private_key==NULL) || (ciphertext==NULL) || (shared_secret==NULL))
+    {
+        return false;
+    }
+    hx448_scalarmult(shared_secret,private_key,ciphertext);
+    if(hx448_kem_is_zero(shared_secret))
+    {
+        hsecure_zero(shared_secret,HX448_BYTES);
+        return false;
+    }
+    return true;
+}

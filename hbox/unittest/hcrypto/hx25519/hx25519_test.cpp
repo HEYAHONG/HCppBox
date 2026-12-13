@@ -157,6 +157,68 @@ int hx25519_test(int argc,const char *argv[])
         ok=ok && keygen_args_ok;
     }
 
+    /*
+     * KEM: 固定私钥/密文/共享密钥已知答案。
+     */
+    {
+        static const char private_hex[]="01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3da";
+        static const char ciphertext_hex[]="7f701b57745fa4fc912df7d7919dbaa2cef82f22f438aaba68180a3dab0a8168";
+        static const char secret_hex[]="0bc241ab9eed00aab6544f1e7639f035ba741044b1fd09ccb1fdcc1a1509942d";
+        uint8_t private_key[HX25519_BYTES];
+        uint8_t ciphertext[HX25519_BYTES];
+        uint8_t expected[HX25519_BYTES];
+        uint8_t secret[HX25519_BYTES];
+        bool kat_ok=hx25519_test_hex(private_hex,private_key,sizeof(private_key))
+                    && hx25519_test_hex(ciphertext_hex,ciphertext,sizeof(ciphertext))
+                    && hx25519_test_hex(secret_hex,expected,sizeof(expected))
+                    && hx25519_kem_decapsulate(private_key,ciphertext,secret)
+                    && (memcmp(secret,expected,sizeof(secret))==0);
+        printf("hcrypto x25519: kem kat %s\r\n",kat_ok?"ok":"failed");
+        ok=ok && kat_ok;
+    }
+
+    /*
+     * KEM自洽往返与篡改密文。
+     */
+    {
+        uint8_t recipient_public_key[HX25519_BYTES];
+        uint8_t recipient_private_key[HX25519_BYTES];
+        uint8_t ciphertext[HX25519_BYTES];
+        uint8_t tampered[HX25519_BYTES];
+        uint8_t sender_secret[HX25519_BYTES];
+        uint8_t recipient_secret[HX25519_BYTES];
+        bool kem_ok=hx25519_kem_keygen(recipient_public_key,recipient_private_key)
+                    && hx25519_kem_encapsulate(recipient_public_key,ciphertext,sender_secret)
+                    && (memcmp(ciphertext,recipient_public_key,sizeof(ciphertext))!=0)
+                    && hx25519_kem_decapsulate(recipient_private_key,ciphertext,recipient_secret)
+                    && (memcmp(sender_secret,recipient_secret,sizeof(sender_secret))==0);
+        if(kem_ok)
+        {
+            memcpy(tampered,ciphertext,sizeof(tampered));
+            tampered[0]^=0x01;
+            kem_ok=hx25519_kem_decapsulate(recipient_private_key,tampered,recipient_secret)
+                   && (memcmp(sender_secret,recipient_secret,sizeof(sender_secret))!=0);
+        }
+        if(kem_ok)
+        {
+            memset(tampered,0,sizeof(tampered));
+            kem_ok=!hx25519_kem_decapsulate(recipient_private_key,tampered,recipient_secret);
+        }
+        if(kem_ok)
+        {
+            kem_ok=!hx25519_kem_keygen(NULL,recipient_private_key)
+                   && !hx25519_kem_keygen(recipient_public_key,NULL)
+                   && !hx25519_kem_encapsulate(NULL,ciphertext,sender_secret)
+                   && !hx25519_kem_encapsulate(recipient_public_key,NULL,sender_secret)
+                   && !hx25519_kem_encapsulate(recipient_public_key,ciphertext,NULL)
+                   && !hx25519_kem_decapsulate(NULL,ciphertext,recipient_secret)
+                   && !hx25519_kem_decapsulate(recipient_private_key,NULL,recipient_secret)
+                   && !hx25519_kem_decapsulate(recipient_private_key,ciphertext,NULL);
+        }
+        printf("hcrypto x25519: kem roundtrip/tamper %s\r\n",kem_ok?"ok":"failed");
+        ok=ok && kem_ok;
+    }
+
     return ok?0:1;
 }
 
