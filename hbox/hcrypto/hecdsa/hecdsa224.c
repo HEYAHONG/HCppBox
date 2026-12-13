@@ -585,10 +585,13 @@ static void hecdsa224_mod_sqrt(const hecdsa224_curve_t *curve,uint64_t * a)
     hecdsa224_vli_sub(p_minus_1,curve->p,one);
     if((curve->p[0] & 3) == 3)
     {
-        hecdsa224_vli_add(exp,curve->p,one);
+        uint64_t carry = hecdsa224_vli_add(exp,curve->p,one);
         hecdsa224_vli_rshift1(exp);
+        if(carry)
+            exp[HECDSA224_NUM_DIGITS - 1] |= 0x8000000000000000ull;
         hecdsa224_vli_rshift1(exp);
-        hecdsa224_vli_modpow(curve,a,a,exp,curve->p);
+        hecdsa224_vli_modpow(curve,tmp,a,exp,curve->p);
+        hecdsa224_vli_set(a,tmp);
         return;
     }
     s = 0;

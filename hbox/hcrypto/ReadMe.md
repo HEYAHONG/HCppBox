@@ -486,6 +486,8 @@ SipHash-2-4与SipHash-1-3，128位密钥与64位标签。
 
 注意：本组件只实现了某些常用位数的版本(如256位)，本组件需要哈希运算的结果作为输入值，不包含哈希过程。
 
+prime域曲线支持112/128/160/192/224/239/256/320/384/512/521位，包含legacy曲线(brainpoolP160r1/brainpoolP192r1/brainpoolP224r1/brainpoolP320r1与secp192r1/prime192v1等)。
+
 - [hecdsa.h](hecdsa.h)
 - [hecdsa.c](hecdsa.c)
 - [hecdsa](hecdsa)

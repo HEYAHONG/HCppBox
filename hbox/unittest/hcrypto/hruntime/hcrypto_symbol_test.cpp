@@ -267,6 +267,18 @@ int hcrypto_symbol_test(int argc,const char *argv[])
         {"hrsa_kem_encapsulate",(uintptr_t)&hrsa_kem_encapsulate},
         {"hrsa_kem_encapsulate_with_secret",(uintptr_t)&hrsa_kem_encapsulate_with_secret},
         {"hrsa_kem_decapsulate",(uintptr_t)&hrsa_kem_decapsulate},
+        {"hecdsa160_curve_brainpoolP160r1",(uintptr_t)&hecdsa160_curve_brainpoolP160r1},
+        {"hecdsa192_curve_secp192r1",(uintptr_t)&hecdsa192_curve_secp192r1},
+        {"hecdsa192_curve_prime192v1",(uintptr_t)&hecdsa192_curve_prime192v1},
+        {"hecdsa192_curve_brainpoolP192r1",(uintptr_t)&hecdsa192_curve_brainpoolP192r1},
+        {"hecdsa224_curve_brainpoolP224r1",(uintptr_t)&hecdsa224_curve_brainpoolP224r1},
+        {"hecdsa320_curve_brainpoolP320r1",(uintptr_t)&hecdsa320_curve_brainpoolP320r1},
+        {"hecdsa320_ecdh256_keygen",(uintptr_t)&hecdsa320_ecdh256_keygen},
+        {"hecdsa320_public_key_from_private",(uintptr_t)&hecdsa320_public_key_from_private},
+        {"hecdsa320_keygen",(uintptr_t)&hecdsa320_keygen},
+        {"hecdsa320_public_key_decompress",(uintptr_t)&hecdsa320_public_key_decompress},
+        {"hecdsa320_sign",(uintptr_t)&hecdsa320_sign},
+        {"hecdsa320_verify",(uintptr_t)&hecdsa320_verify},
     };
     bool ok=true;
     for(size_t i=0; i<(sizeof(entries)/sizeof(entries[0])); i++)

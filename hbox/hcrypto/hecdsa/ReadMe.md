@@ -12,13 +12,41 @@
 注意：
 
 - 公钥为压缩公钥，格式为 `0x02/0x03 || x`。
-- 支持 224、256、384、521 位曲线。
+- 支持 160、192、224、256、320、384、512、521 位曲线。
 
 # 曲线
+
+## 160位
+
+- `brainpoolP160r1`
+
+文件：
+
+- [hecdsa160.h](hecdsa160.h)
+- [hecdsa160.c](hecdsa160.c)
+- [hecdsa160_curve_brainpoolP160r1.h](hecdsa160_curve_brainpoolP160r1.h)
+- [hecdsa160_curve_brainpoolP160r1.c](hecdsa160_curve_brainpoolP160r1.c)
+
+## 192位
+
+- `brainpoolP192r1`
+- `secp192r1`（与 `prime192v1` 参数相同）
+
+文件：
+
+- [hecdsa192.h](hecdsa192.h)
+- [hecdsa192.c](hecdsa192.c)
+- [hecdsa192_curve_brainpoolP192r1.h](hecdsa192_curve_brainpoolP192r1.h)
+- [hecdsa192_curve_brainpoolP192r1.c](hecdsa192_curve_brainpoolP192r1.c)
+- [hecdsa192_curve_secp192r1.h](hecdsa192_curve_secp192r1.h)
+- [hecdsa192_curve_secp192r1.c](hecdsa192_curve_secp192r1.c)
+- [hecdsa192_curve_prime192v1.h](hecdsa192_curve_prime192v1.h)
+- [hecdsa192_curve_prime192v1.c](hecdsa192_curve_prime192v1.c)
 
 ## 224位
 
 - `secp224r1`
+- `brainpoolP224r1`
 
 文件：
 
@@ -26,6 +54,8 @@
 - [hecdsa224.c](hecdsa224.c)
 - [hecdsa224_curve_secp224r1.h](hecdsa224_curve_secp224r1.h)
 - [hecdsa224_curve_secp224r1.c](hecdsa224_curve_secp224r1.c)
+- [hecdsa224_curve_brainpoolP224r1.h](hecdsa224_curve_brainpoolP224r1.h)
+- [hecdsa224_curve_brainpoolP224r1.c](hecdsa224_curve_brainpoolP224r1.c)
 
 ## 256位
 
@@ -41,6 +71,17 @@
 - [hecdsa256_secp256k1.c](hecdsa256_secp256k1.c)
 - [hecdsa256_brainpool256r1.h](hecdsa256_brainpool256r1.h)
 - [hecdsa256_brainpool256r1.c](hecdsa256_brainpool256r1.c)
+
+## 320位
+
+- `brainpoolP320r1`
+
+文件：
+
+- [hecdsa320.h](hecdsa320.h)
+- [hecdsa320.c](hecdsa320.c)
+- [hecdsa320_curve_brainpoolP320r1.h](hecdsa320_curve_brainpoolP320r1.h)
+- [hecdsa320_curve_brainpoolP320r1.c](hecdsa320_curve_brainpoolP320r1.c)
 
 ## 384位
 
