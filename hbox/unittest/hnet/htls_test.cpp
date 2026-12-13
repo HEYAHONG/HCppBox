@@ -2230,6 +2230,8 @@ static uint16_t htls_test_cipher_suite_from_openssl_name(const char *cipher)
         {"AES256-CCM",HTLS_CIPHER_RSA_AES256_CCM},
         {"AES128-GCM-SHA256",HTLS_CIPHER_RSA_AES128_GCM_SHA256},
         {"AES256-GCM-SHA384",HTLS_CIPHER_RSA_AES256_GCM_SHA384},
+        {"ARIA128-GCM-SHA256",HTLS_CIPHER_RSA_ARIA_128_GCM_SHA256},
+        {"ARIA256-GCM-SHA384",HTLS_CIPHER_RSA_ARIA_256_GCM_SHA384},
         {"AES128-SHA256",HTLS_CIPHER_RSA_AES128_SHA256},
         {"AES256-SHA256",HTLS_CIPHER_RSA_AES256_SHA256},
         {"AES128-SHA",HTLS_CIPHER_RSA_AES128_SHA},
@@ -26404,7 +26406,20 @@ static bool htls_test_cipher_suite_id_mapping(void)
         {HTLS_CIPHER_RSA_PSK_CAMELLIA_128_CBC_SHA256,0xC098,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA_PSK},
         {HTLS_CIPHER_RSA_PSK_CAMELLIA_256_CBC_SHA384,0xC099,HTLS_PRF_SHA384,HTLS_MAC_SHA384,48,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA_PSK},
         {HTLS_CIPHER_ECDHE_PSK_CAMELLIA_128_CBC_SHA256,0xC09A,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_PSK},
-        {HTLS_CIPHER_ECDHE_PSK_CAMELLIA_256_CBC_SHA384,0xC09B,HTLS_PRF_SHA384,HTLS_MAC_SHA384,48,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_PSK}
+        {HTLS_CIPHER_ECDHE_PSK_CAMELLIA_256_CBC_SHA384,0xC09B,HTLS_PRF_SHA384,HTLS_MAC_SHA384,48,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_PSK},
+        {HTLS_CIPHER_RSA_SEED_CBC_SHA,0x0096,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA},
+        {HTLS_CIPHER_DHE_RSA_SEED_CBC_SHA,0x009A,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DHE_RSA},
+        {HTLS_CIPHER_RSA_IDEA_CBC_SHA,0x0007,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,16,8,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA},
+        {HTLS_CIPHER_PSK_RC4_128_SHA,0x008A,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,16,0,0,HTLS_PROTECTION_RC4,HTLS_KEY_EXCHANGE_PSK},
+        {HTLS_CIPHER_PSK_3DES_EDE_CBC_SHA,0x008B,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,24,8,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_PSK},
+        {HTLS_CIPHER_DHE_PSK_RC4_128_SHA,0x008E,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,16,0,0,HTLS_PROTECTION_RC4,HTLS_KEY_EXCHANGE_DHE_PSK},
+        {HTLS_CIPHER_DHE_PSK_3DES_EDE_CBC_SHA,0x008F,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,24,8,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DHE_PSK},
+        {HTLS_CIPHER_RSA_PSK_RC4_128_SHA,0x0092,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,16,0,0,HTLS_PROTECTION_RC4,HTLS_KEY_EXCHANGE_RSA_PSK},
+        {HTLS_CIPHER_RSA_PSK_3DES_EDE_CBC_SHA,0x0093,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,24,8,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA_PSK},
+        {HTLS_CIPHER_ECDHE_PSK_RC4_128_SHA,0xC033,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,16,0,0,HTLS_PROTECTION_RC4,HTLS_KEY_EXCHANGE_ECDHE_PSK},
+        {HTLS_CIPHER_ECDHE_PSK_3DES_EDE_CBC_SHA,0xC034,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,24,8,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_PSK},
+        {HTLS_CIPHER_RSA_ARIA_128_GCM_SHA256,0xC050,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_RSA},
+        {HTLS_CIPHER_RSA_ARIA_256_GCM_SHA384,0xC051,HTLS_PRF_SHA384,HTLS_MAC_NONE,0,32,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_RSA}
     };
     for(size_t i=0; i<sizeof(new_suites)/sizeof(new_suites[0]); i++)
     {
@@ -29902,6 +29917,45 @@ int main(int argc,const char *argv[])
     tests.push_back({"TLS1.0 memory pair RSA-PSK-AES128-CBC-SHA",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS10,HTLS_CIPHER_RSA_PSK_AES128_CBC_SHA); }});
     tests.push_back({"TLS1.2 memory pair RSA-AES128-GCM",[&certificate](){ return htls_test_memory_legacy_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_RSA_AES128_GCM_SHA256,true); }});
     tests.push_back({"TLS1.2 memory pair RSA-AES256-GCM",[&certificate](){ return htls_test_memory_legacy_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_RSA_AES256_GCM_SHA384,true); }});
+    tests.push_back({"TLS1.2 memory pair RSA-SEED-SHA",[&certificate](){ return htls_test_memory_legacy_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_RSA_SEED_CBC_SHA,true); }});
+    tests.push_back({"TLS1.2 memory pair DHE-RSA-SEED-SHA",[&certificate](){ return htls_test_memory_legacy_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_DHE_RSA_SEED_CBC_SHA,true); }});
+    tests.push_back({"TLS1.2 memory pair RSA-IDEA-CBC-SHA",[&certificate](){ return htls_test_memory_legacy_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_RSA_IDEA_CBC_SHA,true); }});
+    tests.push_back({"TLS1.0 memory pair RSA-SEED-SHA",[&certificate](){ return htls_test_memory_legacy_suite(&certificate,HTLS_VERSION_TLS10,HTLS_CIPHER_RSA_SEED_CBC_SHA); }});
+    tests.push_back({"TLS1.0 memory pair RSA-IDEA-CBC-SHA",[&certificate](){ return htls_test_memory_legacy_suite(&certificate,HTLS_VERSION_TLS10,HTLS_CIPHER_RSA_IDEA_CBC_SHA); }});
+    tests.push_back({"TLS1.2 memory pair RSA-ARIA128-GCM",[&certificate](){ return htls_test_memory_legacy_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_RSA_ARIA_128_GCM_SHA256,true); }});
+    tests.push_back({"TLS1.2 memory pair RSA-ARIA256-GCM",[&certificate](){ return htls_test_memory_legacy_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_RSA_ARIA_256_GCM_SHA384,true); }});
+    tests.push_back({"TLS1.2 client RSA-ARIA128-GCM vs OpenSSL",[&certificate]()
+    {
+        return htls_test_client_against_openssl(&certificate,false,"ARIA128-GCM-SHA256:@SECLEVEL=0",false,false,NULL,NULL);
+    }});
+    tests.push_back({"TLS1.2 client RSA-ARIA256-GCM vs OpenSSL",[&certificate]()
+    {
+        return htls_test_client_against_openssl(&certificate,false,"ARIA256-GCM-SHA384:@SECLEVEL=0",false,false,NULL,NULL);
+    }});
+    tests.push_back({"TLS1.2 memory pair PSK-RC4-SHA",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_PSK_RC4_128_SHA,true); }});
+    tests.push_back({"TLS1.2 memory pair PSK-3DES-SHA",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_PSK_3DES_EDE_CBC_SHA,true); }});
+    tests.push_back({"TLS1.2 memory pair DHE-PSK-RC4-SHA",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_DHE_PSK_RC4_128_SHA,true); }});
+    tests.push_back({"TLS1.2 memory pair DHE-PSK-3DES-SHA",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_DHE_PSK_3DES_EDE_CBC_SHA,true); }});
+    tests.push_back({"TLS1.2 memory pair RSA-PSK-RC4-SHA",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_RSA_PSK_RC4_128_SHA,true); }});
+    tests.push_back({"TLS1.2 memory pair RSA-PSK-3DES-SHA",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_RSA_PSK_3DES_EDE_CBC_SHA,true); }});
+    tests.push_back({"TLS1.2 memory pair ECDHE-PSK-RC4-SHA",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_ECDHE_PSK_RC4_128_SHA,true); }});
+    tests.push_back({"TLS1.2 memory pair ECDHE-PSK-3DES-SHA",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_ECDHE_PSK_3DES_EDE_CBC_SHA,true); }});
+    tests.push_back({"TLS1.2 PSK-RC4-SHA wrong identity",[&certificate](){ return htls_test_memory_psk_wrong_identity(&certificate,HTLS_CIPHER_PSK_RC4_128_SHA); }});
+    tests.push_back({"TLS1.2 PSK-RC4-SHA wrong key",[&certificate](){ return htls_test_memory_psk_wrong_key(&certificate,HTLS_CIPHER_PSK_RC4_128_SHA); }});
+    tests.push_back({"TLS1.2 PSK-3DES-SHA wrong identity",[&certificate](){ return htls_test_memory_psk_wrong_identity(&certificate,HTLS_CIPHER_PSK_3DES_EDE_CBC_SHA); }});
+    tests.push_back({"TLS1.2 PSK-3DES-SHA wrong key",[&certificate](){ return htls_test_memory_psk_wrong_key(&certificate,HTLS_CIPHER_PSK_3DES_EDE_CBC_SHA); }});
+    tests.push_back({"TLS1.2 DHE-PSK-RC4-SHA wrong identity",[&certificate](){ return htls_test_memory_psk_wrong_identity(&certificate,HTLS_CIPHER_DHE_PSK_RC4_128_SHA); }});
+    tests.push_back({"TLS1.2 DHE-PSK-RC4-SHA wrong key",[&certificate](){ return htls_test_memory_psk_wrong_key(&certificate,HTLS_CIPHER_DHE_PSK_RC4_128_SHA); }});
+    tests.push_back({"TLS1.2 DHE-PSK-3DES-SHA wrong identity",[&certificate](){ return htls_test_memory_psk_wrong_identity(&certificate,HTLS_CIPHER_DHE_PSK_3DES_EDE_CBC_SHA); }});
+    tests.push_back({"TLS1.2 DHE-PSK-3DES-SHA wrong key",[&certificate](){ return htls_test_memory_psk_wrong_key(&certificate,HTLS_CIPHER_DHE_PSK_3DES_EDE_CBC_SHA); }});
+    tests.push_back({"TLS1.2 RSA-PSK-RC4-SHA wrong identity",[&certificate](){ return htls_test_memory_psk_wrong_identity(&certificate,HTLS_CIPHER_RSA_PSK_RC4_128_SHA); }});
+    tests.push_back({"TLS1.2 RSA-PSK-RC4-SHA wrong key",[&certificate](){ return htls_test_memory_psk_wrong_key(&certificate,HTLS_CIPHER_RSA_PSK_RC4_128_SHA); }});
+    tests.push_back({"TLS1.2 RSA-PSK-3DES-SHA wrong identity",[&certificate](){ return htls_test_memory_psk_wrong_identity(&certificate,HTLS_CIPHER_RSA_PSK_3DES_EDE_CBC_SHA); }});
+    tests.push_back({"TLS1.2 RSA-PSK-3DES-SHA wrong key",[&certificate](){ return htls_test_memory_psk_wrong_key(&certificate,HTLS_CIPHER_RSA_PSK_3DES_EDE_CBC_SHA); }});
+    tests.push_back({"TLS1.2 ECDHE-PSK-RC4-SHA wrong identity",[&certificate](){ return htls_test_memory_psk_wrong_identity(&certificate,HTLS_CIPHER_ECDHE_PSK_RC4_128_SHA); }});
+    tests.push_back({"TLS1.2 ECDHE-PSK-RC4-SHA wrong key",[&certificate](){ return htls_test_memory_psk_wrong_key(&certificate,HTLS_CIPHER_ECDHE_PSK_RC4_128_SHA); }});
+    tests.push_back({"TLS1.2 ECDHE-PSK-3DES-SHA wrong identity",[&certificate](){ return htls_test_memory_psk_wrong_identity(&certificate,HTLS_CIPHER_ECDHE_PSK_3DES_EDE_CBC_SHA); }});
+    tests.push_back({"TLS1.2 ECDHE-PSK-3DES-SHA wrong key",[&certificate](){ return htls_test_memory_psk_wrong_key(&certificate,HTLS_CIPHER_ECDHE_PSK_3DES_EDE_CBC_SHA); }});
     tests.push_back({"TLS1.2 memory pair RSA-PSK-AES128-CBC-SHA256",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_RSA_PSK_AES128_CBC_SHA256,true); }});
     tests.push_back({"TLS1.2 memory pair RSA-PSK-AES256-CBC-SHA384",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_RSA_PSK_AES256_CBC_SHA384,true); }});
     tests.push_back({"TLS1.2 memory pair ECDHE-PSK-AES128-CBC-SHA256",[&certificate](){ return htls_test_memory_psk_suite(&certificate,HTLS_VERSION_TLS12,HTLS_CIPHER_ECDHE_PSK_AES128_CBC_SHA256,true); }});
