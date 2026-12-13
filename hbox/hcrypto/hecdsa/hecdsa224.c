@@ -522,20 +522,55 @@ static void hecdsa224_eccpoint_mult(const hecdsa224_curve_t *curve,struct hecdsa
     hecdsa224_vli_set(result->y, Ry[0]);
 }
 
-static void hecdsa224_ecc_bytes2native(uint64_t * native, const uint8_t * bytes)
+static void hecdsa224_ecc_bytes2native_n(uint64_t * native, const uint8_t * bytes,size_t length)
 {
     memset(native,0,sizeof(uint64_t)*HECDSA224_NUM_DIGITS);
-    for(size_t i=0; i < HECDSA224_BYTES; i++)
+    for(size_t i=0; i < length; i++)
     {
-        native[i/8] |= ((uint64_t)bytes[HECDSA224_BYTES-1-i]) << ((i%8)*8);
+        native[i/8] |= ((uint64_t)bytes[length-1-i]) << ((i%8)*8);
     }
+}
+
+static void hecdsa224_ecc_native2bytes_n(uint8_t * bytes, const uint64_t * native,size_t length)
+{
+    for(size_t i=0; i < length; i++)
+    {
+        bytes[length-1-i] = (uint8_t)(native[i/8] >> ((i%8)*8));
+    }
+}
+
+static void hecdsa224_ecc_bytes2native(uint64_t * native, const uint8_t * bytes)
+{
+    hecdsa224_ecc_bytes2native_n(native,bytes,HECDSA224_BYTES);
 }
 
 static void hecdsa224_ecc_native2bytes(uint8_t * bytes, const uint64_t * native)
 {
-    for(size_t i=0; i < HECDSA224_BYTES; i++)
+    hecdsa224_ecc_native2bytes_n(bytes,native,HECDSA224_BYTES);
+}
+
+/*
+ * 将任意长度的哈希转换为内部表示：按FIPS 186-4取哈希最左侧的
+ * min(哈希位数,阶n位数)位。哈希长度超过内部字长时只需左侧部分。
+ */
+static void hecdsa224_ecc_hash2native(const hecdsa224_curve_t *curve,uint64_t * native,const uint8_t * hash,size_t hash_length)
+{
+    size_t loaded=hash_length;
+    const size_t max_bytes=HECDSA224_NUM_DIGITS*sizeof(uint64_t);
+    if(loaded>max_bytes)
     {
-        bytes[HECDSA224_BYTES-1-i] = (uint8_t)(native[i/8] >> ((i%8)*8));
+        loaded=max_bytes;
+    }
+    hecdsa224_ecc_bytes2native_n(native,hash,loaded);
+    unsigned int nbits=hecdsa224_vli_numbits(curve->n);
+    unsigned int hbits=(unsigned int)(loaded*8);
+    if(hbits > nbits)
+    {
+        unsigned int shift=hbits-nbits;
+        while(shift--)
+        {
+            hecdsa224_vli_rshift1(native);
+        }
     }
 }
 
@@ -877,29 +912,38 @@ int hecdsa224_public_key_decompress(const hecdsa224_curve_t *curve,const hecdsa2
     return 1;
 }
 
-int hecdsa224_sign(const hecdsa224_curve_t *curve,const hecdsa224_private_key_t private_key, const hecdsa224_hash_t hash256, hecdsa224_signature_t signature)
+/*
+ * 通用签名实现。
+ * signature_width为r、s各自的编码字节数：固定接口为HECDSA224_BYTES(28字节)，
+ * 扩展接口为HECDSA224_MAX_BYTES(29字节，可容纳225位阶的r/s)。
+ * 当r或s超出signature_width可表示范围时重新选择k，绝不静默截断。
+ */
+static int hecdsa224_sign_internal(const hecdsa224_curve_t *curve,const hecdsa224_private_key_t private_key, const uint8_t *hash,size_t hash_length, uint8_t *signature,size_t signature_width)
 {
     uint64_t k[HECDSA224_NUM_DIGITS];
     uint64_t tmp[HECDSA224_NUM_DIGITS];
     uint64_t s[HECDSA224_NUM_DIGITS];
     struct hecdsa224_point_t p;
+    struct hecdsa224_point_t curve_g;
     int retry = 0;
     if(curve==NULL)
     {
         curve=&hecdsa224_curve_secp224r1;
     }
-    struct hecdsa224_point_t curve_g;
+    if((signature==NULL) || (hash==NULL) || (hash_length==0) || (private_key==NULL)
+            || (signature_width<HECDSA224_BYTES) || (signature_width>HECDSA224_MAX_BYTES))
+    {
+        return 0;
+    }
     memcpy(&curve_g.x,curve->x,sizeof(curve->x));
     memcpy(&curve_g.y,curve->y,sizeof(curve->y));
 
-
-
-    do
+    for(;;)
     {
         if(!hecdsa224_get_random_number(k) || (retry++ >= HECDSA224_MAX_RETRY))
         {
             hsecure_zero(k,sizeof(k));
-            hsecure_zero(signature,HECDSA224_SIGNATURE_SIZE);
+            hsecure_zero(signature,signature_width*2);
             return 0;
         }
         if(hecdsa224_vli_iszero(k))
@@ -909,16 +953,30 @@ int hecdsa224_sign(const hecdsa224_curve_t *curve,const hecdsa224_private_key_t 
         hecdsa224_eccpoint_mult(curve,&p, &curve_g, k, NULL);
         if(hecdsa224_vli_cmp(curve->n, p.x) != 1)
             hecdsa224_vli_sub(p.x, p.x, curve->n);
+        if(hecdsa224_vli_iszero(p.x))
+        {
+            continue;
+        }
+        if(hecdsa224_vli_numbits(p.x) > (unsigned int)(signature_width*8))
+        {
+            /* r无法用固定宽度表示，重新选择k而不是截断 */
+            continue;
+        }
+        hecdsa224_ecc_bytes2native(tmp, private_key);
+        hecdsa224_vli_modmult(s, p.x, tmp, curve->n);
+        hecdsa224_ecc_hash2native(curve,tmp,hash,hash_length);
+        hecdsa224_vli_modadd(s, tmp, s, curve->n);
+        hecdsa224_vli_modinv(k, k, curve->n);
+        hecdsa224_vli_modmult(s, s, k, curve->n);
+        if(hecdsa224_vli_numbits(s) > (unsigned int)(signature_width*8))
+        {
+            /* s无法用固定宽度表示，重新选择k而不是截断 */
+            continue;
+        }
+        break;
     }
-    while(hecdsa224_vli_iszero(p.x));
-    hecdsa224_ecc_native2bytes(signature, p.x);
-    hecdsa224_ecc_bytes2native(tmp, private_key);
-    hecdsa224_vli_modmult(s, p.x, tmp, curve->n);
-    hecdsa224_ecc_bytes2native(tmp, hash256);
-    hecdsa224_vli_modadd(s, tmp, s, curve->n);
-    hecdsa224_vli_modinv(k, k, curve->n);
-    hecdsa224_vli_modmult(s, s, k, curve->n);
-    hecdsa224_ecc_native2bytes(signature + HECDSA224_BYTES, s);
+    hecdsa224_ecc_native2bytes_n(signature, p.x, signature_width);
+    hecdsa224_ecc_native2bytes_n(signature + signature_width, s, signature_width);
     hsecure_zero(k,sizeof(k));
     hsecure_zero(tmp,sizeof(tmp));
     hsecure_zero(s,sizeof(s));
@@ -927,7 +985,17 @@ int hecdsa224_sign(const hecdsa224_curve_t *curve,const hecdsa224_private_key_t 
     return 1;
 }
 
-int hecdsa224_verify(const hecdsa224_curve_t *curve,const hecdsa224_public_key_t public_key, const hecdsa224_hash_t hash256, const hecdsa224_signature_t signature)
+int hecdsa224_sign(const hecdsa224_curve_t *curve,const hecdsa224_private_key_t private_key, const hecdsa224_hash_t hash256, hecdsa224_signature_t signature)
+{
+    return hecdsa224_sign_internal(curve,private_key,hash256,HECDSA224_BYTES,signature,HECDSA224_BYTES);
+}
+
+int hecdsa224_sign_ex(const hecdsa224_curve_t *curve,const hecdsa224_private_key_t private_key,const uint8_t *hash,size_t hash_length,hecdsa224_signature_ex_t signature)
+{
+    return hecdsa224_sign_internal(curve,private_key,hash,hash_length,signature,HECDSA224_MAX_BYTES);
+}
+
+static int hecdsa224_verify_internal(const hecdsa224_curve_t *curve,const hecdsa224_public_key_t public_key, const uint8_t *hash,size_t hash_length, const uint8_t *signature,size_t signature_width)
 {
     uint64_t u1[HECDSA224_NUM_DIGITS], u2[HECDSA224_NUM_DIGITS];
     uint64_t z[HECDSA224_NUM_DIGITS];
@@ -938,29 +1006,32 @@ int hecdsa224_verify(const hecdsa224_curve_t *curve,const hecdsa224_public_key_t
     uint64_t ty[HECDSA224_NUM_DIGITS];
     uint64_t tz[HECDSA224_NUM_DIGITS];
     uint64_t r[HECDSA224_NUM_DIGITS], s[HECDSA224_NUM_DIGITS];
+    struct hecdsa224_point_t curve_g;
     int i;
     if(curve==NULL)
     {
         curve=&hecdsa224_curve_secp224r1;
     }
-    struct hecdsa224_point_t curve_g;
+    if((public_key==NULL) || (signature==NULL) || (hash==NULL) || (hash_length==0)
+            || (signature_width<HECDSA224_BYTES) || (signature_width>HECDSA224_MAX_BYTES))
+    {
+        return 0;
+    }
     memcpy(&curve_g.x,curve->x,sizeof(curve->x));
     memcpy(&curve_g.y,curve->y,sizeof(curve->y));
-
-
 
     if(!hecdsa224_ecc_point_decompress(curve,&lpublic, public_key))
     {
         return 0;
     }
-    hecdsa224_ecc_bytes2native(r, signature);
-    hecdsa224_ecc_bytes2native(s, signature + HECDSA224_BYTES);
+    hecdsa224_ecc_bytes2native_n(r, signature, signature_width);
+    hecdsa224_ecc_bytes2native_n(s, signature + signature_width, signature_width);
     if(hecdsa224_vli_iszero(r) || hecdsa224_vli_iszero(s))
         return 0;
     if(hecdsa224_vli_cmp(curve->n, r) != 1 || hecdsa224_vli_cmp(curve->n, s) != 1)
         return 0;
     hecdsa224_vli_modinv(z, s, curve->n);
-    hecdsa224_ecc_bytes2native(u1, hash256);
+    hecdsa224_ecc_hash2native(curve,u1,hash,hash_length);
     hecdsa224_vli_modmult(u1, u1, z, curve->n);
     hecdsa224_vli_modmult(u2, r, z, curve->n);
     hecdsa224_vli_set(sum.x, lpublic.x);
@@ -998,4 +1069,14 @@ int hecdsa224_verify(const hecdsa224_curve_t *curve,const hecdsa224_public_key_t
     if(hecdsa224_vli_cmp(curve->n, rx) != 1)
         hecdsa224_vli_sub(rx, rx, curve->n);
     return (hecdsa224_vli_cmp(rx, r) == 0);
+}
+
+int hecdsa224_verify(const hecdsa224_curve_t *curve,const hecdsa224_public_key_t public_key, const hecdsa224_hash_t hash256, const hecdsa224_signature_t signature)
+{
+    return hecdsa224_verify_internal(curve,public_key,hash256,HECDSA224_BYTES,signature,HECDSA224_BYTES);
+}
+
+int hecdsa224_verify_ex(const hecdsa224_curve_t *curve,const hecdsa224_public_key_t public_key,const uint8_t *hash,size_t hash_length,const hecdsa224_signature_ex_t signature)
+{
+    return hecdsa224_verify_internal(curve,public_key,hash,hash_length,signature,HECDSA224_MAX_BYTES);
 }

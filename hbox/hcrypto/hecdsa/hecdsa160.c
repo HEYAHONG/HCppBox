@@ -522,31 +522,51 @@ static void hecdsa160_eccpoint_mult(const hecdsa160_curve_t *curve,struct hecdsa
     hecdsa160_vli_set(result->y, Ry[0]);
 }
 
-static void hecdsa160_ecc_bytes2native(uint64_t * native, const uint8_t * bytes)
+static void hecdsa160_ecc_bytes2native_n(uint64_t * native, const uint8_t * bytes,size_t length)
 {
     memset(native,0,sizeof(uint64_t)*HECDSA160_NUM_DIGITS);
-    for(size_t i=0; i < HECDSA160_BYTES; i++)
+    for(size_t i=0; i < length; i++)
     {
-        native[i/8] |= ((uint64_t)bytes[HECDSA160_BYTES-1-i]) << ((i%8)*8);
+        native[i/8] |= ((uint64_t)bytes[length-1-i]) << ((i%8)*8);
     }
+}
+
+static void hecdsa160_ecc_native2bytes_n(uint8_t * bytes, const uint64_t * native,size_t length)
+{
+    for(size_t i=0; i < length; i++)
+    {
+        bytes[length-1-i] = (uint8_t)(native[i/8] >> ((i%8)*8));
+    }
+}
+
+static void hecdsa160_ecc_bytes2native(uint64_t * native, const uint8_t * bytes)
+{
+    hecdsa160_ecc_bytes2native_n(native,bytes,HECDSA160_BYTES);
 }
 
 static void hecdsa160_ecc_native2bytes(uint8_t * bytes, const uint64_t * native)
 {
-    for(size_t i=0; i < HECDSA160_BYTES; i++)
-    {
-        bytes[HECDSA160_BYTES-1-i] = (uint8_t)(native[i/8] >> ((i%8)*8));
-    }
+    hecdsa160_ecc_native2bytes_n(bytes,native,HECDSA160_BYTES);
 }
 
-static void hecdsa160_ecc_hash2native(const hecdsa160_curve_t *curve,uint64_t * native,const uint8_t * hash)
+/*
+ * 将任意长度的哈希转换为内部表示：按FIPS 186-4取哈希最左侧的
+ * min(哈希位数,阶n位数)位。哈希长度超过内部字长时只需左侧部分。
+ */
+static void hecdsa160_ecc_hash2native(const hecdsa160_curve_t *curve,uint64_t * native,const uint8_t * hash,size_t hash_length)
 {
-    unsigned int nbits;
-    hecdsa160_ecc_bytes2native(native,hash);
-    nbits=hecdsa160_vli_numbits(curve->n);
-    if(nbits < HECDSA160_BYTES*8)
+    size_t loaded=hash_length;
+    const size_t max_bytes=HECDSA160_NUM_DIGITS*sizeof(uint64_t);
+    if(loaded>max_bytes)
     {
-        unsigned int shift=HECDSA160_BYTES*8-nbits;
+        loaded=max_bytes;
+    }
+    hecdsa160_ecc_bytes2native_n(native,hash,loaded);
+    unsigned int nbits=hecdsa160_vli_numbits(curve->n);
+    unsigned int hbits=(unsigned int)(loaded*8);
+    if(hbits > nbits)
+    {
+        unsigned int shift=hbits-nbits;
         while(shift--)
         {
             hecdsa160_vli_rshift1(native);
@@ -892,29 +912,38 @@ int hecdsa160_public_key_decompress(const hecdsa160_curve_t *curve,const hecdsa1
     return 1;
 }
 
-int hecdsa160_sign(const hecdsa160_curve_t *curve,const hecdsa160_private_key_t private_key, const hecdsa160_hash_t hash256, hecdsa160_signature_t signature)
+/*
+ * 通用签名实现。
+ * signature_width为r、s各自的编码字节数：固定接口为HECDSA160_BYTES(20字节)，
+ * 扩展接口为HECDSA160_MAX_BYTES(21字节，可容纳161位阶的r/s)。
+ * 当r或s超出signature_width可表示范围时重新选择k，绝不静默截断。
+ */
+static int hecdsa160_sign_internal(const hecdsa160_curve_t *curve,const hecdsa160_private_key_t private_key, const uint8_t *hash,size_t hash_length, uint8_t *signature,size_t signature_width)
 {
     uint64_t k[HECDSA160_NUM_DIGITS];
     uint64_t tmp[HECDSA160_NUM_DIGITS];
     uint64_t s[HECDSA160_NUM_DIGITS];
     struct hecdsa160_point_t p;
+    struct hecdsa160_point_t curve_g;
     int retry = 0;
     if(curve==NULL)
     {
         curve=&hecdsa160_curve_secp160k1;
     }
-    struct hecdsa160_point_t curve_g;
+    if((signature==NULL) || (hash==NULL) || (hash_length==0) || (private_key==NULL)
+            || (signature_width<HECDSA160_BYTES) || (signature_width>HECDSA160_MAX_BYTES))
+    {
+        return 0;
+    }
     memcpy(&curve_g.x,curve->x,sizeof(curve->x));
     memcpy(&curve_g.y,curve->y,sizeof(curve->y));
 
-
-
-    do
+    for(;;)
     {
         if(!hecdsa160_get_random_number(k) || (retry++ >= HECDSA160_MAX_RETRY))
         {
             hsecure_zero(k,sizeof(k));
-            hsecure_zero(signature,HECDSA160_SIGNATURE_SIZE);
+            hsecure_zero(signature,signature_width*2);
             return 0;
         }
         if(hecdsa160_vli_iszero(k) || (hecdsa160_vli_cmp(curve->n, k) != 1))
@@ -925,16 +954,30 @@ int hecdsa160_sign(const hecdsa160_curve_t *curve,const hecdsa160_private_key_t 
         hecdsa160_eccpoint_mult(curve,&p, &curve_g, k, NULL);
         while(hecdsa160_vli_cmp(curve->n, p.x) != 1)
             hecdsa160_vli_sub(p.x, p.x, curve->n);
+        if(hecdsa160_vli_iszero(p.x))
+        {
+            continue;
+        }
+        if(hecdsa160_vli_numbits(p.x) > (unsigned int)(signature_width*8))
+        {
+            /* r无法用固定宽度表示，重新选择k而不是截断 */
+            continue;
+        }
+        hecdsa160_ecc_bytes2native(tmp, private_key);
+        hecdsa160_vli_modmult(s, p.x, tmp, curve->n);
+        hecdsa160_ecc_hash2native(curve,tmp,hash,hash_length);
+        hecdsa160_vli_modadd(s, tmp, s, curve->n);
+        hecdsa160_vli_modinv(k, k, curve->n);
+        hecdsa160_vli_modmult(s, s, k, curve->n);
+        if(hecdsa160_vli_numbits(s) > (unsigned int)(signature_width*8))
+        {
+            /* s无法用固定宽度表示，重新选择k而不是截断 */
+            continue;
+        }
+        break;
     }
-    while(hecdsa160_vli_iszero(p.x));
-    hecdsa160_ecc_native2bytes(signature, p.x);
-    hecdsa160_ecc_bytes2native(tmp, private_key);
-    hecdsa160_vli_modmult(s, p.x, tmp, curve->n);
-    hecdsa160_ecc_hash2native(curve,tmp,hash256);
-    hecdsa160_vli_modadd(s, tmp, s, curve->n);
-    hecdsa160_vli_modinv(k, k, curve->n);
-    hecdsa160_vli_modmult(s, s, k, curve->n);
-    hecdsa160_ecc_native2bytes(signature + HECDSA160_BYTES, s);
+    hecdsa160_ecc_native2bytes_n(signature, p.x, signature_width);
+    hecdsa160_ecc_native2bytes_n(signature + signature_width, s, signature_width);
     hsecure_zero(k,sizeof(k));
     hsecure_zero(tmp,sizeof(tmp));
     hsecure_zero(s,sizeof(s));
@@ -943,7 +986,17 @@ int hecdsa160_sign(const hecdsa160_curve_t *curve,const hecdsa160_private_key_t 
     return 1;
 }
 
-int hecdsa160_verify(const hecdsa160_curve_t *curve,const hecdsa160_public_key_t public_key, const hecdsa160_hash_t hash256, const hecdsa160_signature_t signature)
+int hecdsa160_sign(const hecdsa160_curve_t *curve,const hecdsa160_private_key_t private_key, const hecdsa160_hash_t hash256, hecdsa160_signature_t signature)
+{
+    return hecdsa160_sign_internal(curve,private_key,hash256,HECDSA160_BYTES,signature,HECDSA160_BYTES);
+}
+
+int hecdsa160_sign_ex(const hecdsa160_curve_t *curve,const hecdsa160_private_key_t private_key,const uint8_t *hash,size_t hash_length,hecdsa160_signature_ex_t signature)
+{
+    return hecdsa160_sign_internal(curve,private_key,hash,hash_length,signature,HECDSA160_MAX_BYTES);
+}
+
+static int hecdsa160_verify_internal(const hecdsa160_curve_t *curve,const hecdsa160_public_key_t public_key, const uint8_t *hash,size_t hash_length, const uint8_t *signature,size_t signature_width)
 {
     uint64_t u1[HECDSA160_NUM_DIGITS], u2[HECDSA160_NUM_DIGITS];
     uint64_t z[HECDSA160_NUM_DIGITS];
@@ -954,29 +1007,32 @@ int hecdsa160_verify(const hecdsa160_curve_t *curve,const hecdsa160_public_key_t
     uint64_t ty[HECDSA160_NUM_DIGITS];
     uint64_t tz[HECDSA160_NUM_DIGITS];
     uint64_t r[HECDSA160_NUM_DIGITS], s[HECDSA160_NUM_DIGITS];
+    struct hecdsa160_point_t curve_g;
     int i;
     if(curve==NULL)
     {
         curve=&hecdsa160_curve_secp160k1;
     }
-    struct hecdsa160_point_t curve_g;
+    if((public_key==NULL) || (signature==NULL) || (hash==NULL) || (hash_length==0)
+            || (signature_width<HECDSA160_BYTES) || (signature_width>HECDSA160_MAX_BYTES))
+    {
+        return 0;
+    }
     memcpy(&curve_g.x,curve->x,sizeof(curve->x));
     memcpy(&curve_g.y,curve->y,sizeof(curve->y));
-
-
 
     if(!hecdsa160_ecc_point_decompress(curve,&lpublic, public_key))
     {
         return 0;
     }
-    hecdsa160_ecc_bytes2native(r, signature);
-    hecdsa160_ecc_bytes2native(s, signature + HECDSA160_BYTES);
+    hecdsa160_ecc_bytes2native_n(r, signature, signature_width);
+    hecdsa160_ecc_bytes2native_n(s, signature + signature_width, signature_width);
     if(hecdsa160_vli_iszero(r) || hecdsa160_vli_iszero(s))
         return 0;
     if(hecdsa160_vli_cmp(curve->n, r) != 1 || hecdsa160_vli_cmp(curve->n, s) != 1)
         return 0;
     hecdsa160_vli_modinv(z, s, curve->n);
-    hecdsa160_ecc_hash2native(curve,u1,hash256);
+    hecdsa160_ecc_hash2native(curve,u1,hash,hash_length);
     hecdsa160_vli_modmult(u1, u1, z, curve->n);
     hecdsa160_vli_modmult(u2, r, z, curve->n);
     hecdsa160_vli_set(sum.x, lpublic.x);
@@ -1014,4 +1070,14 @@ int hecdsa160_verify(const hecdsa160_curve_t *curve,const hecdsa160_public_key_t
     while(hecdsa160_vli_cmp(curve->n, rx) != 1)
         hecdsa160_vli_sub(rx, rx, curve->n);
     return (hecdsa160_vli_cmp(rx, r) == 0);
+}
+
+int hecdsa160_verify(const hecdsa160_curve_t *curve,const hecdsa160_public_key_t public_key, const hecdsa160_hash_t hash256, const hecdsa160_signature_t signature)
+{
+    return hecdsa160_verify_internal(curve,public_key,hash256,HECDSA160_BYTES,signature,HECDSA160_BYTES);
+}
+
+int hecdsa160_verify_ex(const hecdsa160_curve_t *curve,const hecdsa160_public_key_t public_key,const uint8_t *hash,size_t hash_length,const hecdsa160_signature_ex_t signature)
+{
+    return hecdsa160_verify_internal(curve,public_key,hash,hash_length,signature,HECDSA160_MAX_BYTES);
 }
