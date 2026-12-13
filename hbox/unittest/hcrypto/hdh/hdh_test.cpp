@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "hbox.h"
 
 static bool hdh_test_hex(const char *hex,uint8_t *value,size_t value_length)
@@ -102,7 +103,9 @@ int hdh_test(int argc,const char *argv[])
         {
             {HDH_GROUP_FFDHE2048,2048,"9cd3b7f336872f46c09428d1bbc19877a4d440512cda8d1c1cf0cd6e33698966"},
             {HDH_GROUP_FFDHE3072,3072,"0eaf67db3a839156d5013494a5318a772b5697d270d721f37f092efc69ea5a17"},
-            {HDH_GROUP_FFDHE4096,4096,"4648414224ac881b3d0dc59b466f96d06a558278776807797ecf1f66ff397b3e"}
+            {HDH_GROUP_FFDHE4096,4096,"4648414224ac881b3d0dc59b466f96d06a558278776807797ecf1f66ff397b3e"},
+            {HDH_GROUP_FFDHE6144,6144,"227ac9066b3ddd9e193670cda2388fa884f65ba0cf98b742d1fe77a6687c79c7"},
+            {HDH_GROUP_FFDHE8192,8192,"770b14efaf6f049929c523113b3fa99a8d11dab1b18af3609590122075d19833"}
         };
         printf("hcrypto dh: rfc7919 groups start!\r\n");
         for(size_t i=0; i<sizeof(groups)/sizeof(groups[0]); i++)
@@ -311,9 +314,9 @@ int hdh_test(int argc,const char *argv[])
             hdh_params_t params;
             hdh_key_t alice;
             hdh_key_t bob;
-            uint8_t public_key[512];
-            uint8_t alice_secret[512];
-            uint8_t bob_secret[512];
+            uint8_t public_key[HDH_MAX_KEY_BYTES];
+            uint8_t alice_secret[HDH_MAX_KEY_BYTES];
+            uint8_t bob_secret[HDH_MAX_KEY_BYTES];
             size_t public_key_length=sizeof(public_key);
             size_t alice_secret_length=sizeof(alice_secret);
             size_t bob_secret_length=sizeof(bob_secret);
@@ -398,7 +401,7 @@ int hdh_test(int argc,const char *argv[])
         hdh_params_t params;
         hdh_key_t key;
         uint8_t peer[256];
-        uint8_t large_peer[513];
+        uint8_t large_peer[HDH_MAX_KEY_BYTES+1];
         uint8_t secret[256];
         size_t secret_length=sizeof(secret);
         printf("hcrypto dh: parameter/NULL tests start!\r\n");
@@ -488,6 +491,100 @@ int hdh_test(int argc,const char *argv[])
         if(ok)
         {
             printf("hcrypto dh: parameter/NULL tests ok!\r\n");
+        }
+    }
+
+    /*
+     * RFC 7919 ffdhe6144/ffdhe8192 密钥生成、双方交换与非法公钥。
+     * 8192位模幂较慢,每组的模幂次数保持最少。
+     */
+    {
+        static const hdh_group_t groups[]={HDH_GROUP_FFDHE6144,HDH_GROUP_FFDHE8192};
+        for(size_t i=0; i<sizeof(groups)/sizeof(groups[0]); i++)
+        {
+            hdh_params_t params;
+            hdh_key_t alice;
+            hdh_key_t bob;
+            uint8_t peer[HDH_MAX_KEY_BYTES+1];
+            uint8_t secret[HDH_MAX_KEY_BYTES];
+            uint8_t bob_secret[HDH_MAX_KEY_BYTES];
+            size_t secret_length=sizeof(secret);
+            size_t bob_secret_length=sizeof(bob_secret);
+            if(!hdh_get_group_params(groups[i],&params))
+            {
+                printf("hcrypto dh: group %zu params failed!\r\n",i);
+                ok=false;
+                continue;
+            }
+            clock_t start=clock();
+            bool group_ok=hdh_keygen(&params,&alice) && hdh_keygen(&params,&bob);
+            if(!group_ok)
+            {
+                printf("hcrypto dh: group %zu keygen failed!\r\n",i);
+                ok=false;
+                continue;
+            }
+            group_ok=group_ok
+                     && (alice.x_length==48) && (bob.x_length==48)
+                     && (alice.y_length==params.p_length) && (bob.y_length==params.p_length)
+                     && hdh_shared_secret_ex(&params,&alice,bob.y,bob.y_length,secret,&secret_length,false)
+                     && hdh_shared_secret_ex(&params,&bob,alice.y,alice.y_length,bob_secret,&bob_secret_length,false)
+                     && (secret_length==params.p_length) && (bob_secret_length==params.p_length)
+                     && (memcmp(secret,bob_secret,params.p_length)==0);
+            if(!group_ok)
+            {
+                printf("hcrypto dh: group %zu keygen/exchange failed!\r\n",i);
+                ok=false;
+                continue;
+            }
+            bool nonzero=false;
+            for(size_t j=0; j<params.p_length; j++)
+            {
+                if(secret[j]!=0)
+                {
+                    nonzero=true;
+                    break;
+                }
+            }
+            group_ok=nonzero;
+
+            /*
+             * 非法公钥: 0/1/p-1/p。
+             */
+            memset(peer,0,sizeof(peer));
+            secret_length=sizeof(secret);
+            group_ok=group_ok && !hdh_shared_secret_ex(&params,&alice,peer,1,secret,&secret_length,false);
+            memset(peer,0,sizeof(peer));
+            peer[params.p_length-1]=1;
+            secret_length=sizeof(secret);
+            group_ok=group_ok && !hdh_shared_secret_ex(&params,&alice,peer,params.p_length,secret,&secret_length,false);
+            memcpy(peer,params.p,params.p_length);
+            hdh_test_sub_one(peer,params.p_length);
+            secret_length=sizeof(secret);
+            group_ok=group_ok && !hdh_shared_secret_ex(&params,&alice,peer,params.p_length,secret,&secret_length,false);
+            memcpy(peer,params.p,params.p_length);
+            secret_length=sizeof(secret);
+            group_ok=group_ok && !hdh_shared_secret_ex(&params,&alice,peer,params.p_length,secret,&secret_length,false);
+
+            /*
+             * 边界长度: 超长公钥、空公钥、不足的共享密钥缓冲区、NULL参数。
+             */
+            memset(peer,0,sizeof(peer));
+            peer[params.p_length-1]=2;
+            secret_length=sizeof(secret);
+            group_ok=group_ok && !hdh_shared_secret_ex(&params,&alice,peer,0,secret,&secret_length,false)
+                      && !hdh_shared_secret_ex(&params,&alice,peer,HDH_MAX_KEY_BYTES+1,secret,&secret_length,false);
+            secret_length=params.p_length-1;
+            group_ok=group_ok && !hdh_shared_secret_ex(&params,&alice,peer,params.p_length,secret,&secret_length,false);
+            secret_length=sizeof(secret);
+            group_ok=group_ok && !hdh_shared_secret_ex(NULL,&alice,peer,params.p_length,secret,&secret_length,false)
+                      && !hdh_shared_secret_ex(&params,NULL,peer,params.p_length,secret,&secret_length,false)
+                      && !hdh_shared_secret_ex(&params,&alice,NULL,params.p_length,secret,&secret_length,false)
+                      && !hdh_shared_secret_ex(&params,&alice,peer,params.p_length,NULL,&secret_length,false)
+                      && !hdh_shared_secret_ex(&params,&alice,peer,params.p_length,secret,NULL,false);
+            double elapsed=(double)(clock()-start)/CLOCKS_PER_SEC;
+            printf("hcrypto dh: group %zu bits %zu keygen+exchange%s (%.3fs)\r\n",i,hdh_params_bits(&params),group_ok?" ok":" failed",elapsed);
+            ok=ok && group_ok;
         }
     }
 

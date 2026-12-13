@@ -758,3 +758,9 @@
 #ifdef HUINT8224
 #include "huint8224.c"
 #endif
+#ifdef HUINT12288
+#include "huint12288.c"
+#endif
+#ifdef HUINT16384
+#include "huint16384.c"
+#endif

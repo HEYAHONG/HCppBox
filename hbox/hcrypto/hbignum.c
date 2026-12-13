@@ -79,5 +79,12 @@
 #define HUINT8224 1
 #endif // HUINT8224
 
+#ifndef HUINT12288
+#define HUINT12288 1
+#endif // HUINT12288
+#ifndef HUINT16384
+#define HUINT16384 1
+#endif // HUINT16384
+
 #include "hbignum/huint.c"
 

@@ -17,13 +17,15 @@ extern "C"
 {
 #endif // __cplusplus
 
-#define HDH_MAX_KEY_BYTES       (512)
+#define HDH_MAX_KEY_BYTES       (1024)
 
 typedef enum
 {
     HDH_GROUP_FFDHE2048     = 1,    /**< RFC 7919 ffdhe2048 */
     HDH_GROUP_FFDHE3072     = 2,    /**< RFC 7919 ffdhe3072 */
-    HDH_GROUP_FFDHE4096     = 3     /**< RFC 7919 ffdhe4096 */
+    HDH_GROUP_FFDHE4096     = 3,    /**< RFC 7919 ffdhe4096 */
+    HDH_GROUP_FFDHE6144     = 4,    /**< RFC 7919 ffdhe6144 */
+    HDH_GROUP_FFDHE8192     = 5     /**< RFC 7919 ffdhe8192 */
 }   hdh_group_t;
 
 typedef struct

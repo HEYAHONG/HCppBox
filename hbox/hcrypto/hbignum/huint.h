@@ -252,3 +252,5 @@
 #include "huint8160.h"
 #include "huint8192.h"
 #include "huint8224.h"
+#include "huint12288.h"
+#include "huint16384.h"
