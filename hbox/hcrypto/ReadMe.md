@@ -14,6 +14,14 @@
 - [hbignum.c](hbignum.c)
 - [hbignum](hbignum)
 
+## hgf2m
+
+GF(2^m)多项式基有限域运算，支持加/减、乘法、平方、求逆、平方根与二次方程求解，
+元素采用大端、固定`ceil(m/8)`字节编码，可用于二进制域椭圆曲线。
+
+- [hgf2m.h](hgf2m.h)
+- [hgf2m.c](hgf2m.c)
+
 # 数据编码/解码
 
 ## base16
@@ -490,6 +498,8 @@ SipHash-2-4与SipHash-1-3，128位密钥与64位标签。
 注意：本组件只实现了某些常用位数的版本(如256位)，本组件需要哈希运算的结果作为输入值，不包含哈希过程。
 
 prime域曲线支持112/128/160/192/224/239/256/320/384/512/521位，包含legacy曲线(brainpoolP160r1/brainpoolP192r1/brainpoolP224r1/brainpoolP320r1与secp192r1/prime192v1等)。
+
+二进制域曲线支持sect113r1/sect113r2/sect131r1/sect131r2/sect163k1/sect163r1/sect233k1/sect233r1/sect283k1/sect283r1/sect409k1/sect409r1/sect571k1/sect571r1，提供密钥生成、公钥压缩/解压、ECDH与ECDSA。
 
 - [hecdsa.h](hecdsa.h)
 - [hecdsa.c](hecdsa.c)

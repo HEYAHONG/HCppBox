@@ -11,8 +11,9 @@
 
 注意：
 
-- 公钥为压缩公钥，格式为 `0x02/0x03 || x`。
-- 支持 160、192、224、256、320、384、512、521 位曲线。
+- 公钥为压缩公钥，格式为 `0x02/0x03 || x`；二进制域曲线的压缩位为 `y/x` 的最低位。
+- prime域支持 160、192、224、256、320、384、512、521 位曲线。
+- 二进制域支持 113、131、163、233、283、409、571 位曲线。
 
 # 曲线
 
@@ -118,3 +119,30 @@
 - [hecdsa521.c](hecdsa521.c)
 - [hecdsa521_curve_secp521r1.h](hecdsa521_curve_secp521r1.h)
 - [hecdsa521_curve_secp521r1.c](hecdsa521_curve_secp521r1.c)
+
+# 二进制域曲线
+
+支持以下 `sect*` 曲线：
+
+- `sect113r1`
+- `sect113r2`
+- `sect131r1`
+- `sect131r2`
+- `sect163k1`
+- `sect163r1`
+- `sect233k1`
+- `sect233r1`
+- `sect283k1`
+- `sect283r1`
+- `sect409k1`
+- `sect409r1`
+- `sect571k1`
+- `sect571r1`
+
+文件：
+
+- [hecdsa_bin.h](hecdsa_bin.h)
+- [hecdsa_bin.c](hecdsa_bin.c)
+- [hecdsa_bin_curve.c](hecdsa_bin_curve.c)
+
+曲线参数取自 OpenSSL `crypto/ec/ec_curve.c`。`c2pnb*`/`c2tnb*` 曲线暂不支持。

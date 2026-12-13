@@ -49,5 +49,6 @@
 
 #include "hecdsa/hecdsa256_secp256k1.h"
 #include "hecdsa/hecdsa256_brainpool256r1.h"
+#include "hecdsa/hecdsa_bin.h"
 
 #endif // __HECDSA_H__

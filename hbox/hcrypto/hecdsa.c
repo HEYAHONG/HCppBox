@@ -47,3 +47,5 @@
 
 #include "hecdsa/hecdsa256_secp256k1.c"
 #include "hecdsa/hecdsa256_brainpool256r1.c"
+#include "hecdsa/hecdsa_bin.c"
+#include "hecdsa/hecdsa_bin_curve.c"
