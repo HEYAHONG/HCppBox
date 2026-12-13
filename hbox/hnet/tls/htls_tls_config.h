@@ -75,6 +75,17 @@ typedef enum
     HTLS_TLS_PROFILE_FULL    = 2        /**< 全功能：TLS1.0~1.3、会话票据、PHA、最大缓冲 */
 }   htls_tls_profile_t;
 
+/** \brief TLS1.3混合KEM组（OpenSSL tlsgroups.h） */
+#define HTLS_HYBRID_KEM_GROUP_SECP256R1MLKEM512  0x11E9
+#define HTLS_HYBRID_KEM_GROUP_SECP256R1MLKEM768  0x11EB
+#define HTLS_HYBRID_KEM_GROUP_X25519MLKEM768     0x11EC
+#define HTLS_HYBRID_KEM_GROUP_SECP384R1MLKEM1024 0x11ED
+#define HTLS_HYBRID_KEM_GROUP_CURVESM2MLKEM768   0x11EE
+#define HTLS_HYBRID_KEM_GROUP_MLKEM1024X448      0x11EF
+
+/** \brief 配置内可保存的混合组上限 */
+#define HTLS_MAX_HYBRID_KEM_GROUPS 6
+
 /** \brief profile应用结果 */
 typedef enum
 {
@@ -116,6 +127,9 @@ typedef struct
         unsigned ech_fallback:1;                /**< 客户端ECH被拒时接受outer握手（默认abort） */
         unsigned nonblocking:1;                 /**< 非阻塞I/O：回调返回0时立即返回WANT_* */
     } flags;
+
+    uint16_t hybrid_kem_groups[HTLS_MAX_HYBRID_KEM_GROUPS]; /**< 配置的混合KEM组，按优先级排列 */
+    size_t hybrid_kem_group_count;                          /**< 混合KEM组数量，0表示按flags使用默认X25519MLKEM768 */
 
     union
     {
@@ -467,6 +481,19 @@ void htls_tls_config_set_keylog(htls_tls_config_t *config,htls_keylog_callback_t
  * 对端不支持时仍可回退到X25519/P-256。
  */
 void htls_tls_config_set_hybrid_kem(htls_tls_config_t *config,bool enable);
+
+/** \brief 设置TLS1.3混合KEM组（单个，启用混合KEM）
+ *
+ * group取HTLS_HYBRID_KEM_GROUP_*。非法组不修改配置。
+ */
+void htls_tls_config_set_hybrid_kem_group(htls_tls_config_t *config,uint16_t group);
+
+/** \brief 设置TLS1.3混合KEM组列表（按优先级，启用混合KEM）
+ *
+ * 仅保留受支持的混合组并去重，最多HTLS_MAX_HYBRID_KEM_GROUPS个。
+ * groups为NULL或count为0时清除列表，保留flags.hybrid_kem原值。
+ */
+void htls_tls_config_set_hybrid_kem_groups(htls_tls_config_t *config,const uint16_t *groups,size_t count);
 
 /** \brief 设置非阻塞I/O语义
  *

@@ -456,6 +456,77 @@ void htls_tls_config_set_hybrid_kem(htls_tls_config_t *config,bool enable)
 {
     if(config==NULL) return;
     config->flags.hybrid_kem=enable;
+    /* 该接口固定表示X25519MLKEM768，清除可能存在的其它组选择。 */
+    config->hybrid_kem_group_count=0;
+    memset(config->hybrid_kem_groups,0,sizeof(config->hybrid_kem_groups));
+}
+
+static bool htls_tls_config_is_hybrid_kem_group(uint16_t group)
+{
+    switch(group)
+    {
+    case HTLS_HYBRID_KEM_GROUP_SECP256R1MLKEM512:
+    case HTLS_HYBRID_KEM_GROUP_SECP256R1MLKEM768:
+    case HTLS_HYBRID_KEM_GROUP_X25519MLKEM768:
+    case HTLS_HYBRID_KEM_GROUP_SECP384R1MLKEM1024:
+    case HTLS_HYBRID_KEM_GROUP_CURVESM2MLKEM768:
+    case HTLS_HYBRID_KEM_GROUP_MLKEM1024X448:
+        return true;
+    default:
+        return false;
+    }
+}
+
+void htls_tls_config_set_hybrid_kem_group(htls_tls_config_t *config,uint16_t group)
+{
+    if(config==NULL) return;
+    if(!htls_tls_config_is_hybrid_kem_group(group))
+    {
+        return;
+    }
+    config->hybrid_kem_groups[0]=group;
+    config->hybrid_kem_group_count=1;
+    config->flags.hybrid_kem=true;
+}
+
+void htls_tls_config_set_hybrid_kem_groups(htls_tls_config_t *config,const uint16_t *groups,size_t count)
+{
+    if(config==NULL) return;
+    size_t stored=0;
+    if((groups!=NULL) && (count>0))
+    {
+        for(size_t i=0; (i<count) && (stored<HTLS_MAX_HYBRID_KEM_GROUPS); i++)
+        {
+            uint16_t group=groups[i];
+            if(!htls_tls_config_is_hybrid_kem_group(group))
+            {
+                continue;
+            }
+            bool duplicate=false;
+            for(size_t j=0; j<stored; j++)
+            {
+                if(config->hybrid_kem_groups[j]==group)
+                {
+                    duplicate=true;
+                    break;
+                }
+            }
+            if(!duplicate)
+            {
+                config->hybrid_kem_groups[stored++]=group;
+            }
+        }
+    }
+    if(stored>0)
+    {
+        config->hybrid_kem_group_count=stored;
+        config->flags.hybrid_kem=true;
+    }
+    else
+    {
+        config->hybrid_kem_group_count=0;
+        memset(config->hybrid_kem_groups,0,sizeof(config->hybrid_kem_groups));
+    }
 }
 
 void htls_tls_config_set_nonblocking(htls_tls_config_t *config,bool nonblocking)
