@@ -12,6 +12,7 @@
 #include "hcrypto.h"
 
 #include "hcrypto/hbignum.c"
+#include "hcrypto/hgf2m.c"
 
 #include "hcrypto/hbase16.c"
 #include "hcrypto/hbase64.c"

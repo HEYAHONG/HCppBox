@@ -10,6 +10,7 @@
 #define __HCRYPTO_H__
 
 #include "hcrypto/hbignum.h"
+#include "hcrypto/hgf2m.h"
 #include "hcrypto/hbase16.h"
 #include "hcrypto/hbase64.h"
 #include "hcrypto/hasn1.h"
