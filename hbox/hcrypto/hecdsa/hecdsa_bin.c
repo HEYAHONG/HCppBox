@@ -132,48 +132,31 @@ static bool hecdsa_bin_uint_bit(const hecdsa_bin_uint_t *value,uint32_t bit)
 /*
  * 64位加减与乘法基础运算。
  *
- * 支持__int128的编译器使用128位快路径,其余平台使用32位半字实现,
- * 两条路径的结果逐位一致。
+ * 统一使用32位半字实现64x64->128乘法与进位/借位，
+ * 不依赖编译器扩展（如__int128），保证所有平台行为一致。
  */
 static uint64_t hecdsa_bin_add_carry(uint64_t left,uint64_t right,uint64_t carry_in,uint64_t *result)
 {
-#if defined(__SIZEOF_INT128__)
-    unsigned __int128 sum = (unsigned __int128)left + right + carry_in;
-    *result = (uint64_t)sum;
-    return (uint64_t)(sum >> 64);
-#else
     uint64_t sum = left + right;
     uint64_t carry = (sum < left);
     uint64_t total = sum + carry_in;
     carry += (total < sum);
     *result = total;
     return carry;
-#endif
 }
 
 static uint64_t hecdsa_bin_sub_borrow(uint64_t left,uint64_t right,uint64_t borrow_in,uint64_t *result)
 {
-#if defined(__SIZEOF_INT128__)
-    unsigned __int128 difference = (unsigned __int128)left - right - borrow_in;
-    *result = (uint64_t)difference;
-    return (uint64_t)((difference >> 64) & 1u);
-#else
     uint64_t difference = left - right;
     uint64_t borrow = (left < right);
     uint64_t total = difference - borrow_in;
     borrow += (difference < borrow_in);
     *result = total;
     return borrow;
-#endif
 }
 
 static void hecdsa_bin_mul64(uint64_t left,uint64_t right,uint64_t *high,uint64_t *low)
 {
-#if defined(__SIZEOF_INT128__)
-    unsigned __int128 product = (unsigned __int128)left * right;
-    *low = (uint64_t)product;
-    *high = (uint64_t)(product >> 64);
-#else
     uint64_t left_low = left & 0xffffffffu;
     uint64_t left_high = left >> 32;
     uint64_t right_low = right & 0xffffffffu;
@@ -186,7 +169,6 @@ static void hecdsa_bin_mul64(uint64_t left,uint64_t right,uint64_t *high,uint64_
 
     *low = (product_low & 0xffffffffu) | (middle << 32);
     *high = product_high + (product_mid1 >> 32) + (product_mid2 >> 32) + (middle >> 32);
-#endif
 }
 
 static void hecdsa_bin_uint_add(hecdsa_bin_uint_t *result,const hecdsa_bin_uint_t *left,const hecdsa_bin_uint_t *right)
