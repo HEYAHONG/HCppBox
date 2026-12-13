@@ -27778,6 +27778,400 @@ static bool htls_test_tls12_camellia_cbc_sha2_suites(const htls_test_certificate
     return htls_test_tls12_new_suite_matrix(certificate,cases,sizeof(cases)/sizeof(cases[0]));
 }
 
+/*
+ * 匿名与NULL套件矩阵。匿名套件不认证服务端，NULL套件不提供机密性，
+ * 两者都只能用于兼容性测试，默认不启用。
+ */
+typedef struct
+{
+    uint16_t suite;
+    uint16_t expected_id;
+    uint8_t key_exchange;
+    uint8_t protection;
+    uint8_t mac_hash;
+    uint8_t prf_hash;
+    uint8_t mac_key_length;
+    uint8_t enc_key_length;
+    uint8_t fixed_iv_length;
+    uint8_t tag_length;
+}   htls_test_anon_null_suite_t;
+
+static const htls_test_anon_null_suite_t htls_test_anon_null_suites[]=
+{
+    {HTLS_CIPHER_DH_ANON_RC4_128_MD5,0x0018,HTLS_KEY_EXCHANGE_DH_ANON,HTLS_PROTECTION_RC4,HTLS_MAC_MD5,HTLS_PRF_SHA256,16,16,0,0},
+    {HTLS_CIPHER_DH_ANON_3DES_EDE_CBC_SHA,0x001B,HTLS_KEY_EXCHANGE_DH_ANON,HTLS_PROTECTION_CBC,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,24,0,0},
+    {HTLS_CIPHER_DH_ANON_AES128_CBC_SHA,0x0034,HTLS_KEY_EXCHANGE_DH_ANON,HTLS_PROTECTION_CBC,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,16,0,0},
+    {HTLS_CIPHER_DH_ANON_AES256_CBC_SHA,0x003A,HTLS_KEY_EXCHANGE_DH_ANON,HTLS_PROTECTION_CBC,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,32,0,0},
+    {HTLS_CIPHER_DH_ANON_AES128_CBC_SHA256,0x006C,HTLS_KEY_EXCHANGE_DH_ANON,HTLS_PROTECTION_CBC,HTLS_MAC_SHA256,HTLS_PRF_SHA256,32,16,0,0},
+    {HTLS_CIPHER_DH_ANON_AES256_CBC_SHA256,0x006D,HTLS_KEY_EXCHANGE_DH_ANON,HTLS_PROTECTION_CBC,HTLS_MAC_SHA256,HTLS_PRF_SHA256,32,32,0,0},
+    {HTLS_CIPHER_DH_ANON_AES128_GCM_SHA256,0x00A6,HTLS_KEY_EXCHANGE_DH_ANON,HTLS_PROTECTION_GCM,HTLS_MAC_NONE,HTLS_PRF_SHA256,0,16,4,16},
+    {HTLS_CIPHER_DH_ANON_AES256_GCM_SHA384,0x00A7,HTLS_KEY_EXCHANGE_DH_ANON,HTLS_PROTECTION_GCM,HTLS_MAC_NONE,HTLS_PRF_SHA384,0,32,4,16},
+    {HTLS_CIPHER_DH_ANON_CAMELLIA_128_CBC_SHA,0x0046,HTLS_KEY_EXCHANGE_DH_ANON,HTLS_PROTECTION_CBC,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,16,0,0},
+    {HTLS_CIPHER_DH_ANON_CAMELLIA_256_CBC_SHA,0x0089,HTLS_KEY_EXCHANGE_DH_ANON,HTLS_PROTECTION_CBC,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,32,0,0},
+    {HTLS_CIPHER_DH_ANON_CAMELLIA_128_CBC_SHA256,0x00BF,HTLS_KEY_EXCHANGE_DH_ANON,HTLS_PROTECTION_CBC,HTLS_MAC_SHA256,HTLS_PRF_SHA256,32,16,0,0},
+    {HTLS_CIPHER_DH_ANON_CAMELLIA_256_CBC_SHA256,0x00C5,HTLS_KEY_EXCHANGE_DH_ANON,HTLS_PROTECTION_CBC,HTLS_MAC_SHA256,HTLS_PRF_SHA256,32,32,0,0},
+    {HTLS_CIPHER_DH_ANON_SEED_CBC_SHA,0x009B,HTLS_KEY_EXCHANGE_DH_ANON,HTLS_PROTECTION_CBC,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,16,0,0},
+    {HTLS_CIPHER_ECDH_ANON_NULL_SHA,0xC015,HTLS_KEY_EXCHANGE_ECDH_ANON,HTLS_PROTECTION_NULL,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,0,0,0},
+    {HTLS_CIPHER_ECDH_ANON_RC4_128_SHA,0xC016,HTLS_KEY_EXCHANGE_ECDH_ANON,HTLS_PROTECTION_RC4,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,16,0,0},
+    {HTLS_CIPHER_ECDH_ANON_3DES_EDE_CBC_SHA,0xC017,HTLS_KEY_EXCHANGE_ECDH_ANON,HTLS_PROTECTION_CBC,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,24,0,0},
+    {HTLS_CIPHER_ECDH_ANON_AES128_CBC_SHA,0xC018,HTLS_KEY_EXCHANGE_ECDH_ANON,HTLS_PROTECTION_CBC,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,16,0,0},
+    {HTLS_CIPHER_ECDH_ANON_AES256_CBC_SHA,0xC019,HTLS_KEY_EXCHANGE_ECDH_ANON,HTLS_PROTECTION_CBC,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,32,0,0},
+    {HTLS_CIPHER_RSA_NULL_MD5,0x0001,HTLS_KEY_EXCHANGE_RSA,HTLS_PROTECTION_NULL,HTLS_MAC_MD5,HTLS_PRF_SHA256,16,0,0,0},
+    {HTLS_CIPHER_RSA_NULL_SHA,0x0002,HTLS_KEY_EXCHANGE_RSA,HTLS_PROTECTION_NULL,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,0,0,0},
+    {HTLS_CIPHER_RSA_NULL_SHA256,0x003B,HTLS_KEY_EXCHANGE_RSA,HTLS_PROTECTION_NULL,HTLS_MAC_SHA256,HTLS_PRF_SHA256,32,0,0,0},
+    {HTLS_CIPHER_PSK_NULL_SHA,0x002C,HTLS_KEY_EXCHANGE_PSK,HTLS_PROTECTION_NULL,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,0,0,0},
+    {HTLS_CIPHER_DHE_PSK_NULL_SHA,0x002D,HTLS_KEY_EXCHANGE_DHE_PSK,HTLS_PROTECTION_NULL,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,0,0,0},
+    {HTLS_CIPHER_RSA_PSK_NULL_SHA,0x002E,HTLS_KEY_EXCHANGE_RSA_PSK,HTLS_PROTECTION_NULL,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,0,0,0},
+    {HTLS_CIPHER_PSK_NULL_SHA256,0x00B0,HTLS_KEY_EXCHANGE_PSK,HTLS_PROTECTION_NULL,HTLS_MAC_SHA256,HTLS_PRF_SHA256,32,0,0,0},
+    {HTLS_CIPHER_PSK_NULL_SHA384,0x00B1,HTLS_KEY_EXCHANGE_PSK,HTLS_PROTECTION_NULL,HTLS_MAC_SHA384,HTLS_PRF_SHA384,48,0,0,0},
+    {HTLS_CIPHER_DHE_PSK_NULL_SHA256,0x00B4,HTLS_KEY_EXCHANGE_DHE_PSK,HTLS_PROTECTION_NULL,HTLS_MAC_SHA256,HTLS_PRF_SHA256,32,0,0,0},
+    {HTLS_CIPHER_DHE_PSK_NULL_SHA384,0x00B5,HTLS_KEY_EXCHANGE_DHE_PSK,HTLS_PROTECTION_NULL,HTLS_MAC_SHA384,HTLS_PRF_SHA384,48,0,0,0},
+    {HTLS_CIPHER_RSA_PSK_NULL_SHA256,0x00B8,HTLS_KEY_EXCHANGE_RSA_PSK,HTLS_PROTECTION_NULL,HTLS_MAC_SHA256,HTLS_PRF_SHA256,32,0,0,0},
+    {HTLS_CIPHER_RSA_PSK_NULL_SHA384,0x00B9,HTLS_KEY_EXCHANGE_RSA_PSK,HTLS_PROTECTION_NULL,HTLS_MAC_SHA384,HTLS_PRF_SHA384,48,0,0,0},
+    {HTLS_CIPHER_ECDHE_ECDSA_NULL_SHA,0xC006,HTLS_KEY_EXCHANGE_ECDHE_ECDSA,HTLS_PROTECTION_NULL,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,0,0,0},
+    {HTLS_CIPHER_ECDHE_RSA_NULL_SHA,0xC010,HTLS_KEY_EXCHANGE_ECDHE_RSA,HTLS_PROTECTION_NULL,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,0,0,0},
+    {HTLS_CIPHER_ECDHE_PSK_NULL_SHA,0xC039,HTLS_KEY_EXCHANGE_ECDHE_PSK,HTLS_PROTECTION_NULL,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,0,0,0},
+    {HTLS_CIPHER_ECDHE_PSK_NULL_SHA256,0xC03A,HTLS_KEY_EXCHANGE_ECDHE_PSK,HTLS_PROTECTION_NULL,HTLS_MAC_SHA256,HTLS_PRF_SHA256,32,0,0,0},
+    {HTLS_CIPHER_ECDHE_PSK_NULL_SHA384,0xC03B,HTLS_KEY_EXCHANGE_ECDHE_PSK,HTLS_PROTECTION_NULL,HTLS_MAC_SHA384,HTLS_PRF_SHA384,48,0,0,0}
+};
+
+static bool htls_test_anon_null_suite_is_psk(uint8_t key_exchange)
+{
+    return (key_exchange==HTLS_KEY_EXCHANGE_PSK)
+           || (key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK)
+           || (key_exchange==HTLS_KEY_EXCHANGE_RSA_PSK)
+           || (key_exchange==HTLS_KEY_EXCHANGE_ECDHE_PSK);
+}
+
+static bool htls_test_tls12_anon_null_mapping(void)
+{
+    const size_t count=sizeof(htls_test_anon_null_suites)/sizeof(htls_test_anon_null_suites[0]);
+    if(count!=35)
+    {
+        return false;
+    }
+    for(size_t i=0; i<count; i++)
+    {
+        const htls_test_anon_null_suite_t *item=&htls_test_anon_null_suites[i];
+        if(item->suite!=item->expected_id)
+        {
+            return false;
+        }
+        uint8_t prf_hash=0;
+        uint8_t mac_hash=0;
+        uint8_t mac_key_length=0;
+        uint8_t enc_key_length=0;
+        uint8_t fixed_iv_length=0;
+        uint8_t tag_length=0;
+        uint8_t protection=0;
+        if(!htls_internal_test_cipher_suite_parameters(item->suite,&prf_hash,&mac_hash,&mac_key_length,
+                                                        &enc_key_length,&fixed_iv_length,&tag_length,&protection))
+        {
+            return false;
+        }
+        if((prf_hash!=item->prf_hash) || (mac_hash!=item->mac_hash)
+                || (mac_key_length!=item->mac_key_length) || (enc_key_length!=item->enc_key_length)
+                || (fixed_iv_length!=item->fixed_iv_length) || (tag_length!=item->tag_length)
+                || (protection!=item->protection))
+        {
+            return false;
+        }
+        if(htls_internal_test_cipher_suite_key_exchange(item->suite)!=item->key_exchange)
+        {
+            return false;
+        }
+        /* 默认列表不得包含匿名/NULL套件。 */
+        if(htls_internal_test_tls12_default_cipher_suite(item->suite))
+        {
+            return false;
+        }
+        /* PSK变体必须出现在PSK可用列表，其余不得出现。 */
+        if(htls_internal_test_tls12_psk_cipher_suite(item->suite)!=htls_test_anon_null_suite_is_psk(item->key_exchange))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool htls_test_tls12_anon_null_suites(const htls_test_certificate_t *certificate)
+{
+    for(size_t i=0; i<sizeof(htls_test_anon_null_suites)/sizeof(htls_test_anon_null_suites[0]); i++)
+    {
+        const htls_test_anon_null_suite_t *item=&htls_test_anon_null_suites[i];
+        int server_cert_kind=(item->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_ECDSA)?1:0;
+        bool psk=htls_test_anon_null_suite_is_psk(item->key_exchange);
+        if(!htls_test_tls12_new_suite_record_case(certificate,item->suite,server_cert_kind,psk,false))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool htls_test_anon_memory_init(htls_test_memory_session_t *session,const htls_test_certificate_t *certificate,
+                                       const uint16_t *suites,size_t suite_count,uint16_t min_version,uint16_t max_version,
+                                       const uint8_t *psk,size_t psk_length,const uint8_t *psk_identity,size_t psk_identity_length,
+                                       htls_msg_callback_t msg_callback,void *msg_usr)
+{
+    return htls_test_memory_session_init(session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,
+                                         suites,suite_count,0,0,HTLS_REVOCATION_NONE,NULL,NULL,
+                                         min_version,max_version,NULL,0,false,
+                                         min_version,max_version,
+                                         NULL,NULL,msg_callback,msg_usr,
+                                         psk,psk_length,psk_identity,psk_identity_length,NULL,0,
+                                         NULL,0,NULL,0,
+                                         false,false,false,
+                                         NULL,NULL,NULL,NULL,NULL,0);
+}
+
+static bool htls_test_tls12_anon_legacy_pair(const htls_test_certificate_t *certificate,uint16_t suite,uint16_t version)
+{
+    uint16_t suites[1]={suite};
+    htls_test_memory_session_t session;
+    bool ok=htls_test_anon_memory_init(&session,certificate,suites,1,version,version,NULL,0,NULL,0,NULL,NULL);
+    ok=ok && htls_test_memory_session_connect(&session);
+    ok=ok && (htls_get_version(session.client)==version);
+    if(ok)
+    {
+        uint8_t buffer[8];
+        ok=htls_test_write_all(session.client,(const uint8_t *)"anon-cli",8);
+        ok=ok && htls_test_read_all(session.server,buffer,8) && (memcmp(buffer,"anon-cli",8)==0);
+        ok=ok && htls_test_write_all(session.server,(const uint8_t *)"anon-srv",8);
+        ok=ok && htls_test_read_all(session.client,buffer,8) && (memcmp(buffer,"anon-srv",8)==0);
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_tls12_anon_legacy(const htls_test_certificate_t *certificate)
+{
+    static const uint16_t versions[]={HTLS_VERSION_TLS10,HTLS_VERSION_TLS11};
+    static const uint16_t suites[]=
+    {
+        HTLS_CIPHER_DH_ANON_RC4_128_MD5,
+        HTLS_CIPHER_DH_ANON_3DES_EDE_CBC_SHA,
+        HTLS_CIPHER_DH_ANON_AES128_CBC_SHA,
+        HTLS_CIPHER_ECDH_ANON_RC4_128_SHA,
+        HTLS_CIPHER_ECDH_ANON_3DES_EDE_CBC_SHA,
+        HTLS_CIPHER_ECDH_ANON_AES128_CBC_SHA
+    };
+    for(size_t v=0; v<sizeof(versions)/sizeof(versions[0]); v++)
+    {
+        for(size_t i=0; i<sizeof(suites)/sizeof(suites[0]); i++)
+        {
+            if(!htls_test_tls12_anon_legacy_pair(certificate,suites[i],versions[v]))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static bool htls_test_tls12_null_record(const htls_test_certificate_t *certificate)
+{
+    static const uint8_t psk_key[32]={0x30,0x31,0x32,0x33,0x34,0x35,0x36,0x37,0x38,0x39,0x3a,0x3b,0x3c,0x3d,0x3e,0x3f,
+                                      0x40,0x41,0x42,0x43,0x44,0x45,0x46,0x47,0x48,0x49,0x4a,0x4b,0x4c,0x4d,0x4e,0x4f};
+    static const uint8_t psk_identity[]="htls-null-psk";
+    static const uint8_t marker[16]={'N','U','L','L','-','P','L','A','I','N','T','E','X','T','!','!'};
+    const size_t mac_key_length=32;
+    uint16_t suites[1]={HTLS_CIPHER_PSK_NULL_SHA256};
+    htls_test_memory_session_t session;
+    bool ok=htls_test_anon_memory_init(&session,certificate,suites,1,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,
+                                       psk_key,sizeof(psk_key),psk_identity,sizeof(psk_identity)-1,NULL,NULL);
+    ok=ok && htls_test_memory_session_connect(&session);
+    if(ok)
+    {
+        size_t start=session.link.client_sent_bytes.size();
+        uint8_t buffer[16];
+        ok=htls_test_write_all(session.client,marker,sizeof(marker));
+        ok=ok && htls_test_read_all(session.server,buffer,sizeof(marker)) && (memcmp(buffer,marker,sizeof(marker))==0);
+        if(ok)
+        {
+            const std::vector<uint8_t> &bytes=session.link.client_sent_bytes;
+            size_t offset=start;
+            bool record_found=false;
+            while((offset+5)<=bytes.size())
+            {
+                uint8_t type=bytes[offset];
+                size_t record_length=((size_t)bytes[offset+3]<<8)|bytes[offset+4];
+                if((offset+5+record_length)>bytes.size())
+                {
+                    break;
+                }
+                if(type==HTLS_CONTENT_APPLICATION_DATA)
+                {
+                    /* NULL只追加MAC：明文完整可见，开销恰为MAC长度。 */
+                    record_found=(record_length==(sizeof(marker)+mac_key_length))
+                                 && (memcmp(bytes.data()+offset+5,marker,sizeof(marker))==0);
+                    /* MAC不参与明文比较，但记录中应仍有非零校验值。 */
+                    bool mac_nonzero=false;
+                    for(size_t i=sizeof(marker); i<record_length; i++)
+                    {
+                        if(bytes[offset+5+i]!=0)
+                        {
+                            mac_nonzero=true;
+                            break;
+                        }
+                    }
+                    record_found=record_found && mac_nonzero;
+                    break;
+                }
+                offset+=5+record_length;
+            }
+            ok=record_found;
+        }
+        if(ok)
+        {
+            /* NULL记录的最后一个字节是MAC，篡改必须返回解密错误。 */
+            session.link.corrupt_client_record=true;
+            ok=htls_test_write_all(session.client,(const uint8_t *)"bad-mac",7);
+            uint8_t tampered[8];
+            size_t read_length=0;
+            htls_result_t result=htls_read(session.server,tampered,sizeof(tampered),&read_length);
+            ok=ok && (result==HTLS_ERROR) && (htls_get_error(session.server)==HTLS_ERROR_DECRYPT);
+        }
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+typedef struct
+{
+    int certificates;
+    int certificate_requests;
+}   htls_test_anon_capture_t;
+
+static void htls_test_anon_msg_callback(void *usr,bool write,uint8_t content_type,const uint8_t *data,size_t length)
+{
+    (void)write;
+    htls_test_anon_capture_t *capture=(htls_test_anon_capture_t *)usr;
+    if((capture==NULL) || (content_type!=HTLS_CONTENT_HANDSHAKE) || (data==NULL))
+    {
+        return;
+    }
+    size_t offset=0;
+    while((offset+4)<=length)
+    {
+        uint8_t type=data[offset];
+        size_t message_length=((size_t)data[offset+1]<<16)|((size_t)data[offset+2]<<8)|data[offset+3];
+        if((offset+4+message_length)>length)
+        {
+            break;
+        }
+        if(type==HTLS_HANDSHAKE_CERTIFICATE)
+        {
+            capture->certificates++;
+        }
+        else if(type==HTLS_HANDSHAKE_CERTIFICATE_REQUEST)
+        {
+            capture->certificate_requests++;
+        }
+        offset+=4+message_length;
+    }
+}
+
+static bool htls_test_tls12_anon_no_certificate(const htls_test_certificate_t *certificate,uint16_t suite)
+{
+    uint16_t suites[1]={suite};
+    htls_test_anon_capture_t capture= {};
+    htls_test_memory_session_t session;
+    bool ok=htls_test_anon_memory_init(&session,certificate,suites,1,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,
+                                       NULL,0,NULL,0,htls_test_anon_msg_callback,&capture);
+    ok=ok && htls_test_memory_session_connect(&session);
+    if(ok)
+    {
+        uint8_t buffer[8];
+        ok=htls_test_write_all(session.client,(const uint8_t *)"anon-c2s",8);
+        ok=ok && htls_test_read_all(session.server,buffer,8) && (memcmp(buffer,"anon-c2s",8)==0);
+        ok=ok && htls_test_write_all(session.server,(const uint8_t *)"anon-s2c",8);
+        ok=ok && htls_test_read_all(session.client,buffer,8) && (memcmp(buffer,"anon-s2c",8)==0);
+    }
+    ok=ok && (capture.certificates==0) && (capture.certificate_requests==0);
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_tls12_anon_negative(const htls_test_certificate_t *certificate,uint16_t suite,int mode)
+{
+    uint16_t suites[1]={suite};
+    htls_test_memory_session_t session;
+    bool ok=htls_test_anon_memory_init(&session,certificate,suites,1,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,
+                                       NULL,0,NULL,0,NULL,NULL);
+    if(ok)
+    {
+        if(mode==0)
+        {
+            session.link.corrupt_server_ske=true;
+        }
+        else if(mode==1)
+        {
+            session.link.corrupt_client_cke=true;
+        }
+        else
+        {
+            session.link.zero_client_cke_public=true;
+        }
+    }
+    bool connected=ok && htls_test_memory_session_connect(&session);
+    htls_test_memory_session_free(&session);
+    return ok && !connected;
+}
+
+static bool htls_test_tls12_anon_dh_public_validation(void)
+{
+    static const char prime_hex[]=
+        "ffffffffffffffffadf85458a2bb4a9aafdc5620273d3cf1d8b9c583ce2d3695a9e13641146433fbcc939dce249b3ef9"
+        "7d2fe363630c75d8f681b202aec4617ad3df1ed5d5fd65612433f51f5f066ed0856365553ded1af3b557135e7f57c935"
+        "984f0c70e0e68b77e2a689daf3efe8721df158a136ade73530acca4f483a797abc0ab182b324fb61d108a94bb2c8e3fb"
+        "b96adab760d7f4681d4f42a3de394df4ae56ede76372bb190b07a7c8ee0a6d709e02fce1cdf7e2ecc03404cd28342f61"
+        "9172fe9ce98583ff8e4f1232eef28183c3fe3b1b4c6fad733bb5fcbc2ec22005c58ef1837d1683b2c6f34a26c1b2ef"
+        "fa886b423861285c97ffffffffffffffff";
+    std::vector<uint8_t> prime;
+    if(!htls_test_hex_decode(prime_hex,prime) || (prime.size()!=256))
+    {
+        return false;
+    }
+    std::vector<uint8_t> zero(prime.size(),0);
+    std::vector<uint8_t> one(prime.size(),0);
+    one[one.size()-1]=1;
+    std::vector<uint8_t> two(prime.size(),0);
+    two[two.size()-1]=2;
+    std::vector<uint8_t> prime_minus_one(prime);
+    prime_minus_one[prime_minus_one.size()-1]--;
+    return htls_dh_peer_public_valid(two.data(),two.size(),prime.data(),prime.size())
+           && !htls_dh_peer_public_valid(zero.data(),zero.size(),prime.data(),prime.size())
+           && !htls_dh_peer_public_valid(one.data(),one.size(),prime.data(),prime.size())
+           && !htls_dh_peer_public_valid(prime_minus_one.data(),prime_minus_one.size(),prime.data(),prime.size())
+           && !htls_dh_peer_public_valid(prime.data(),prime.size(),prime.data(),prime.size());
+}
+
+static bool htls_test_tls12_anon_special(const htls_test_certificate_t *certificate)
+{
+    static const uint16_t suites[]=
+    {
+        HTLS_CIPHER_DH_ANON_AES128_GCM_SHA256,
+        HTLS_CIPHER_ECDH_ANON_AES128_CBC_SHA
+    };
+    for(size_t i=0; i<sizeof(suites)/sizeof(suites[0]); i++)
+    {
+        if(!htls_test_tls12_anon_no_certificate(certificate,suites[i]))
+        {
+            return false;
+        }
+        for(int mode=0; mode<3; mode++)
+        {
+            if(!htls_test_tls12_anon_negative(certificate,suites[i],mode))
+            {
+                return false;
+            }
+        }
+    }
+    return htls_test_tls12_anon_dh_public_validation();
+}
+
+
 static bool htls_test_tls12_new_psk_negatives(const htls_test_certificate_t *certificate)
 {
     static const uint16_t psk_suites[]=
@@ -30880,6 +31274,11 @@ int main(int argc,const char *argv[])
         }
         return htls_test_dhe_dss_negatives(&certificate,&dhe_dss_material);
     }});
+    tests.push_back({"tls12 anon/null cipher suite mapping",[](){ return htls_test_tls12_anon_null_mapping(); }});
+    tests.push_back({"tls12 anon/null memory pair suites",[&certificate](){ return htls_test_tls12_anon_null_suites(&certificate); }});
+    tests.push_back({"tls1.0/1.1 anon suites",[&certificate](){ return htls_test_tls12_anon_legacy(&certificate); }});
+    tests.push_back({"tls12 NULL record protection",[&certificate](){ return htls_test_tls12_null_record(&certificate); }});
+    tests.push_back({"tls12 anon handshake",[&certificate](){ return htls_test_tls12_anon_special(&certificate); }});
     tests.push_back({"fuzz smoke",[&certificate](){ return htls_test_fuzz_smoke(&certificate); }});
 
     if((filter!=NULL) && (strcmp(filter,"--groups")==0))
