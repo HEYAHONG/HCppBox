@@ -408,7 +408,14 @@ static bool hdh_shared_##bits(const hdh_params_t *params,const uint8_t *x,size_t
     } \
     if(check_subgroup) \
     { \
-        huint##bits##_right_shift(&ctx.q,&ctx.pm1,1); \
+        if((params->q_length>0) && (params->q_length<=HDH_MAX_KEY_BYTES)) \
+        { \
+            huint##bits##_load_be(&ctx.q,params->q,params->q_length); \
+        } \
+        else \
+        { \
+            huint##bits##_right_shift(&ctx.q,&ctx.pm1,1); \
+        } \
         huint##bits##_power_mod_with_external_state(&ctx.state,&ctx.result,&ctx.peer,&ctx.q,&ctx.p); \
         if(!huint##bits##_t_is_one(&ctx.result)) \
         { \
@@ -509,6 +516,10 @@ bool hdh_keygen(const hdh_params_t *params,hdh_key_t *key)
         return false;
     }
     size_t x_bits=384;
+    if(p_bits>=8192)
+    {
+        x_bits=400;
+    }
     if(p_bits<=3072)
     {
         x_bits=320;

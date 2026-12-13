@@ -34,6 +34,8 @@ typedef struct
     size_t  p_length;
     uint8_t g[HDH_MAX_KEY_BYTES];       /**< 生成元g,大端模式 */
     size_t  g_length;
+    uint8_t q[HDH_MAX_KEY_BYTES];       /**< 子群阶q,大端模式(可选,由参数生成填充) */
+    size_t  q_length;
 }   hdh_params_t;
 
 typedef struct
@@ -64,6 +66,7 @@ size_t hdh_params_bits(const hdh_params_t *params);
 /** \brief 检查参数是否有效
  *
  * 检查p素数性、1<g<p以及g在p的二次剩余子群中。
+ * 若提供q(q_length>0),则检查q为素数、q|p-1且g^q mod p=1(即g的阶为q)。
  * RFC 7919 FFDHE组直接按已知素数返回有效。
  *
  * \param params const hdh_params_t* 参数
@@ -75,7 +78,7 @@ bool hdh_params_is_ok(const hdh_params_t *params);
 /** \brief 生成DH参数(p,g)
  *
  * 生成FIPS 186风格参数:p=k*q+1(q为素数),g为q阶子群生成元。
- * 支持1024/2048/3072/4096位素数p。
+ * 支持1024/2048/3072/4096位素数p。生成时同时填充params->q与q_length。
  *
  * \param params hdh_params_t* 参数输出
  * \param bits uint16_t 素数p位数
@@ -124,7 +127,8 @@ bool hdh_shared_secret(const hdh_params_t *params,const hdh_key_t *key,const uin
 
 /** \brief 计算DH共享密钥(可选子群检查)
  *
- * check_subgroup为true时要求params为安全素数群且对端公钥y满足y^((p-1)/2) mod p = 1。
+ * check_subgroup为true时要求对端公钥满足子群检查:params提供q(q_length>0)时检查
+ * y^q mod p = 1,否则按安全素数群检查y^((p-1)/2) mod p = 1。
  *
  * \param check_subgroup bool 是否检查子群
  * \return bool 是否成功

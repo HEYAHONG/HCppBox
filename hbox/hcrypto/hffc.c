@@ -1119,8 +1119,10 @@ bool hdh_params_generate(hdh_params_t *params,uint16_t bits)
 
     memset(params,0,sizeof(*params));
     memcpy(params->p,p,p_length);
+    memcpy(params->q,q,q_length);
     memcpy(params->g,g,p_length);
     params->p_length=p_length;
+    params->q_length=q_length;
     params->g_length=p_length;
     result=true;
 
@@ -1150,6 +1152,15 @@ bool hdh_params_is_ok(const hdh_params_t *params)
     if(!hffc_is_prime(params->p,params->p_length,hffc_check_rounds(bits)))
     {
         return false;
+    }
+    if(params->q_length>0)
+    {
+        if((params->q_length>HDH_MAX_KEY_BYTES)
+                || !hffc_is_prime(params->q,params->q_length,HFFC_Q_ROUNDS))
+        {
+            return false;
+        }
+        return hffc_dsa_check(params->p,params->p_length,params->q,params->q_length,params->g,params->g_length);
     }
     return hffc_dh_check(params->p,params->p_length,params->g,params->g_length);
 }

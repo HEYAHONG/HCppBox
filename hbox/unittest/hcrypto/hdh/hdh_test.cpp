@@ -495,6 +495,53 @@ int hdh_test(int argc,const char *argv[])
     }
 
     /*
+     * 参数生成输出q，并检查q阶子群。
+     */
+    {
+        hdh_params_t params;
+        bool group_ok=true;
+        memset(&params,0,sizeof(params));
+        params.p[0]=41;
+        params.p_length=1;
+        params.g[0]=10;
+        params.g_length=1;
+        params.q[0]=5;
+        params.q_length=1;
+        group_ok=group_ok && hdh_params_bits(&params)==6 && hdh_params_is_ok(&params);
+        params.g[0]=2;
+        group_ok=group_ok && !hdh_params_is_ok(&params);
+        params.g[0]=10;
+        params.q[0]=7;
+        group_ok=group_ok && !hdh_params_is_ok(&params);
+        params.q[0]=5;
+        params.q_length=0;
+        group_ok=group_ok && hdh_params_is_ok(&params);
+        printf("hcrypto dh: explicit q subgroup check: %s\r\n",group_ok?"ok":"failed");
+        ok=group_ok && ok;
+    }
+    {
+        hdh_params_t params;
+        bool group_ok=true;
+        memset(&params,0,sizeof(params));
+        if(!hdh_params_generate(&params,1024))
+        {
+            group_ok=false;
+        }
+        else
+        {
+            group_ok=group_ok && (params.q_length==20) && (params.q_length>0);
+            group_ok=group_ok && hdh_params_is_ok(&params);
+            /*
+             * 破坏q后必须因阶数/素数检查失败。
+             */
+            params.q[params.q_length-1]^=0x01;
+            group_ok=group_ok && !hdh_params_is_ok(&params);
+        }
+        printf("hcrypto dh: generated params q check: %s\r\n",group_ok?"ok":"failed");
+        ok=group_ok && ok;
+    }
+
+    /*
      * RFC 7919 ffdhe6144/ffdhe8192 密钥生成、双方交换与非法公钥。
      * 8192位模幂较慢,每组的模幂次数保持最少。
      */
@@ -524,8 +571,10 @@ int hdh_test(int argc,const char *argv[])
                 ok=false;
                 continue;
             }
+            size_t expected_x_length=(groups[i]==HDH_GROUP_FFDHE8192)?50:48;
             group_ok=group_ok
-                     && (alice.x_length==48) && (bob.x_length==48)
+                     && (alice.x_length==expected_x_length) && (bob.x_length==expected_x_length)
+                     && ((alice.x[0]&0x80)!=0) && ((bob.x[0]&0x80)!=0)
                      && (alice.y_length==params.p_length) && (bob.y_length==params.p_length)
                      && hdh_shared_secret_ex(&params,&alice,bob.y,bob.y_length,secret,&secret_length,false)
                      && hdh_shared_secret_ex(&params,&bob,alice.y,alice.y_length,bob_secret,&bob_secret_length,false)
