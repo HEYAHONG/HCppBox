@@ -56,12 +56,7 @@ static void haes_siv_s2v(const haes_siv_context_t *ctx,const haes_siv_aad_t *aad
         }
     }
 
-    if(length==0)
-    {
-        haes_siv_dbl(d);
-        haead_cmac(haes_siv_encrypt_block,&ctx->mac_key,d,HAES_BLOCK_SIZE,tag);
-    }
-    else if(length>=HAES_BLOCK_SIZE)
+    if(length>=HAES_BLOCK_SIZE)
     {
         haead_cmac_context_t cmac;
         haead_cmac_init(&cmac,haes_siv_encrypt_block,&ctx->mac_key);
@@ -78,8 +73,15 @@ static void haes_siv_s2v(const haes_siv_context_t *ctx,const haes_siv_aad_t *aad
     }
     else
     {
+        /*
+         * 短于一个分组(含空明文): T = dbl(D) XOR pad(P),
+         * pad(P) = P || 0x80 || 0...0；空明文的 pad("") 为 0x80 || 0^15。
+         */
         uint8_t t[HAES_BLOCK_SIZE]= {0};
-        memcpy(t,plaintext,length);
+        if(length>0)
+        {
+            memcpy(t,plaintext,length);
+        }
         t[length]=0x80;
         haes_siv_dbl(d);
         for(size_t i=0; i<HAES_BLOCK_SIZE; i++)
