@@ -274,7 +274,7 @@ RFC 9861 KT128/256，支持自定义字符串。
 
 ## HMAC
 
-基于哈希运算的消息认证码。
+基于哈希运算的消息认证码，支持MD4/MD5/SHA-1/SHA-2（含SHA-512/224、SHA-512/256）/SHA-3/SM3/RIPEMD-160。
 
 注意：仅仅实现了本组件支持的消息摘要算法的HMAC算法。
 
@@ -432,7 +432,7 @@ SP 800-90A HMAC-DRBG，支持SHA-1/SHA-224/SHA-256/SHA-384/SHA-512、重播种�
 
 ## CMAC
 
-AES-CMAC（RFC 4493），支持AES-128/192/256。
+AES-CMAC（RFC 4493），支持AES-128/192/256；DES3-CMAC使用24字节密钥的DES-EDE3。
 
 - [hcmac.h](hcmac.h)
 - [hcmac.c](hcmac.c)

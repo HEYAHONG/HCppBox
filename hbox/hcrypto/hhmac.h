@@ -288,6 +288,80 @@ int hhmac_sha2_sha512_update(hhmac_sha2_sha512_context_t *ctx,const uint8_t *mes
  */
 int hhmac_sha2_sha512_finish(hhmac_sha2_sha512_context_t  *ctx);
 
+typedef struct hhmac_sha2_sha512_224_context hhmac_sha2_sha512_224_context_t;
+struct hhmac_sha2_sha512_224_context
+{
+    hsha2_sha512_224_context_t      ctx;            /**< 上下文 */
+    hsha2_sha512_224_t              hash_result;    /**< 结果 */
+    hsha2_message2_block_t          buffer;
+};
+
+/** \brief HMAC起始
+ *
+ * \param ctx hhmac_sha2_sha512_224_context_t* HMAC上下文
+ * \param key const uint8_t* 密钥
+ * \param key_len size_t 密钥长度
+ * \return int 0=未出错
+ *
+ */
+int hhmac_sha2_sha512_224_starts(hhmac_sha2_sha512_224_context_t *ctx,const uint8_t *key,size_t key_len);
+
+/** \brief HMAC更新
+ *
+ * \param ctx hhmac_sha2_sha512_224_context_t* HMAC上下文
+ * \param message const uint8_t* 消息
+ * \param message_len size_t 消息长度
+ * \return int 0=未出错
+ *
+ */
+int hhmac_sha2_sha512_224_update(hhmac_sha2_sha512_224_context_t *ctx,const uint8_t *message,size_t message_len);
+
+
+/** \brief HMAC完成
+ *
+ * \param ctx hhmac_sha2_sha512_224_context_t* HMAC上下文,输出见hash_result成员
+ * \return int 0=未出错
+ *
+ */
+int hhmac_sha2_sha512_224_finish(hhmac_sha2_sha512_224_context_t  *ctx);
+
+typedef struct hhmac_sha2_sha512_256_context hhmac_sha2_sha512_256_context_t;
+struct hhmac_sha2_sha512_256_context
+{
+    hsha2_sha512_256_context_t      ctx;            /**< 上下文 */
+    hsha2_sha512_256_t              hash_result;    /**< 结果 */
+    hsha2_message2_block_t          buffer;
+};
+
+/** \brief HMAC起始
+ *
+ * \param ctx hhmac_sha2_sha512_256_context_t* HMAC上下文
+ * \param key const uint8_t* 密钥
+ * \param key_len size_t 密钥长度
+ * \return int 0=未出错
+ *
+ */
+int hhmac_sha2_sha512_256_starts(hhmac_sha2_sha512_256_context_t *ctx,const uint8_t *key,size_t key_len);
+
+/** \brief HMAC更新
+ *
+ * \param ctx hhmac_sha2_sha512_256_context_t* HMAC上下文
+ * \param message const uint8_t* 消息
+ * \param message_len size_t 消息长度
+ * \return int 0=未出错
+ *
+ */
+int hhmac_sha2_sha512_256_update(hhmac_sha2_sha512_256_context_t *ctx,const uint8_t *message,size_t message_len);
+
+
+/** \brief HMAC完成
+ *
+ * \param ctx hhmac_sha2_sha512_256_context_t* HMAC上下文,输出见hash_result成员
+ * \return int 0=未出错
+ *
+ */
+int hhmac_sha2_sha512_256_finish(hhmac_sha2_sha512_256_context_t  *ctx);
+
 typedef struct hhmac_sm3_context hhmac_sm3_context_t;
 struct hhmac_sm3_context
 {

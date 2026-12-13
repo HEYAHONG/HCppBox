@@ -355,6 +355,127 @@ int hhmac_test(int argc,const char *argv[])
         }
     }
 
+    {
+        /*
+         * HMAC-SHA512/224与HMAC-SHA512/256固定向量。
+         * 向量由OpenSSL 3.5.5 EVP_MAC HMAC生成，并与Python hmac交叉验证。
+         * 覆盖空密钥/空消息、短密钥、块长密钥、超块长密钥与多块消息。
+         */
+        static const char *key_empty="";
+        static const char *key_short="0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b";
+        static const char *key_block="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        static const char *key_long="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        static const char *key_mid="0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c";
+        static const char *message_short="4869205468657265";
+        static const char *message_block="dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+        static const char *message_multi="000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7";
+        static const char *message_text1="54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a65204b6579202d2048617368204b6579204669727374";
+        static const char *message_text2="54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a65204b657920616e64204c6172676572205468616e204f6e6520426c6f636b2d53697a652044617461";
+        static const struct
+        {
+            const char *key;
+            const char *message;
+            const char *output_224;
+            const char *output_256;
+        } vectors[]=
+        {
+            {key_empty, "", "de43f6b96f2d08cebe1ee9c02c53d96b68c1e55b6c15d6843b410d4c", "b79c9951df595274582dc094a1ba46c33e4a36878b2d83cb8553f0fe467dcdcf"},
+            {key_short, message_short, "b244ba01307c0e7a8ccaad13b1067a4cf6b961fe0c6a20bda3d92039", "9f9126c3d9c3c330d760425ca8a217e31feae31bfe70196ff81642b868402eab"},
+            {key_block, message_block, "277390b95b0df1ef9dfd8b3d3fb743f926c1a218b7395f069a849a55", "43f646ed8c6943876be9d998cb56cf2936ce6bba342b4230e9a0c5ebbb35b239"},
+            {key_long, message_text1, "29bef8ce88b54d4226c3c7718ea9e32ace2429026f089e38cea9aeda", "87123c45f7c537a404f8f47cdbedda1fc9bec60eeb971982ce7ef10e774e6539"},
+            {key_mid, message_multi, "98a7742de7cd36d5fda507a26d9d4591de1b47fd836a325c3184bee7", "d131b4e28e6b216e66cb63113bdc0cc6f1b18a2d596f831488d9b34a8369bebe"},
+            {key_short, message_text2, "ee0d7027f4c50336c38c4ee0149d79607f56b21adc686aef7ff940fd", "62fb7c33cc291729bb39c8daaa75c5520ed0827ba8bc3a7ecf3ab820f360b362"}
+        };
+        for(size_t i=0; i<(sizeof(vectors)/sizeof(vectors[0])); i++)
+        {
+            for(size_t k=0; k<2; k++)
+            {
+                const char *output_hex=(k==0)?vectors[i].output_224:vectors[i].output_256;
+                uint8_t key[256];
+                uint8_t message[256];
+                uint8_t expected[32];
+                size_t key_length=strlen(vectors[i].key)/2;
+                size_t message_length=strlen(vectors[i].message)/2;
+                size_t output_length=strlen(output_hex)/2;
+                bool match=hhmac_test_hex(vectors[i].key,key,key_length)
+                           && ((message_length==0) || hhmac_test_hex(vectors[i].message,message,message_length))
+                           && hhmac_test_hex(output_hex,expected,output_length)
+                           && (output_length==(k==0?28:32));
+                if(match)
+                {
+                    if(k==0)
+                    {
+                        hhmac_sha2_sha512_224_context_t ctx;
+                        match=(hhmac_sha2_sha512_224_starts(&ctx,key,key_length)==0);
+                        size_t offset=0;
+                        size_t chunk=1;
+                        while(match && (offset<message_length))
+                        {
+                            size_t current=chunk;
+                            if(current>message_length-offset)
+                            {
+                                current=message_length-offset;
+                            }
+                            match=(hhmac_sha2_sha512_224_update(&ctx,&message[offset],current)==0);
+                            offset+=current;
+                            chunk=(chunk%7)+1;
+                        }
+                        match=match && (hhmac_sha2_sha512_224_finish(&ctx)==0)
+                              && (memcmp(ctx.hash_result,expected,output_length)==0);
+                    }
+                    else
+                    {
+                        hhmac_sha2_sha512_256_context_t ctx;
+                        match=(hhmac_sha2_sha512_256_starts(&ctx,key,key_length)==0);
+                        size_t offset=0;
+                        size_t chunk=1;
+                        while(match && (offset<message_length))
+                        {
+                            size_t current=chunk;
+                            if(current>message_length-offset)
+                            {
+                                current=message_length-offset;
+                            }
+                            match=(hhmac_sha2_sha512_256_update(&ctx,&message[offset],current)==0);
+                            offset+=current;
+                            chunk=(chunk%7)+1;
+                        }
+                        match=match && (hhmac_sha2_sha512_256_finish(&ctx)==0)
+                              && (memcmp(ctx.hash_result,expected,output_length)==0);
+                    }
+                }
+                printf("hcrypto hmac-%s kat %d: %s\r\n",(k==0)?"SHA512/224":"SHA512/256",(int)i,match?"ok":"failed");
+                if(!match)
+                {
+                    ok=false;
+                }
+            }
+        }
+    }
+
+    {
+        uint8_t key[20]= {0};
+        uint8_t message[1]= {0};
+        hhmac_sha2_sha512_224_context_t ctx224;
+        hhmac_sha2_sha512_256_context_t ctx256;
+        bool same=(hhmac_sha2_sha512_224_starts(NULL,key,sizeof(key))!=0)
+                  && (hhmac_sha2_sha512_224_starts(&ctx224,NULL,1)!=0)
+                  && (hhmac_sha2_sha512_224_starts(&ctx224,NULL,0)==0)
+                  && (hhmac_sha2_sha512_224_update(NULL,message,sizeof(message))!=0)
+                  && (hhmac_sha2_sha512_224_update(&ctx224,NULL,0)==0)
+                  && (hhmac_sha2_sha512_224_finish(NULL)!=0)
+                  && (hhmac_sha2_sha512_224_finish(&ctx224)==0)
+                  && (hhmac_sha2_sha512_256_starts(NULL,key,sizeof(key))!=0)
+                  && (hhmac_sha2_sha512_256_starts(&ctx256,NULL,1)!=0)
+                  && (hhmac_sha2_sha512_256_starts(&ctx256,NULL,0)==0)
+                  && (hhmac_sha2_sha512_256_update(NULL,message,sizeof(message))!=0)
+                  && (hhmac_sha2_sha512_256_update(&ctx256,NULL,0)==0)
+                  && (hhmac_sha2_sha512_256_finish(NULL)!=0)
+                  && (hhmac_sha2_sha512_256_finish(&ctx256)==0);
+        printf("hcrypto hmac SHA512/224 SHA512/256 invalid parameters: %s\r\n",same?"ok":"failed");
+        ok=same && ok;
+    }
+
     return ok?0:1;
 }
 
