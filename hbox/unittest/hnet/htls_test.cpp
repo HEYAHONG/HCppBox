@@ -12863,6 +12863,368 @@ static bool htls_test_keylog_secret(const htls_test_keylog_store_t &store,const 
     return consistent && (count>0);
 }
 
+/* TLS1.3 Finished独立校验：用指定PRF重算verify_data，防止SM3被误派发到SHA256。 */
+static bool htls_test_tls13_hex_to_bytes(const std::string &hex,std::vector<uint8_t> &output)
+{
+    output.clear();
+    if((hex.empty()) || ((hex.size()%2)!=0))
+    {
+        return false;
+    }
+    for(size_t i=0;i<hex.size();i+=2)
+    {
+        int value=0;
+        for(size_t j=0;j<2;j++)
+        {
+            char c=hex[i+j];
+            int digit=-1;
+            if((c>='0') && (c<='9')) digit=c-'0';
+            else if((c>='a') && (c<='f')) digit=c-'a'+10;
+            else if((c>='A') && (c<='F')) digit=c-'A'+10;
+            if(digit<0)
+            {
+                return false;
+            }
+            value=(value<<4)|digit;
+        }
+        output.push_back((uint8_t)value);
+    }
+    return true;
+}
+
+static size_t htls_test_tls13_prf_length(uint8_t prf_hash)
+{
+    return (prf_hash==HTLS_PRF_SHA384)?48:32;
+}
+
+static bool htls_test_tls13_prf_hash(uint8_t prf_hash,const uint8_t *data,size_t length,uint8_t *output)
+{
+    if(prf_hash==HTLS_PRF_SM3)
+    {
+        return hsm3_sm3(data,length,output)==0;
+    }
+    if(prf_hash==HTLS_PRF_SHA384)
+    {
+        return hsha2_sha384(data,length,output)==0;
+    }
+    return hsha2_sha256(data,length,output)==0;
+}
+
+static bool htls_test_tls13_hmac(uint8_t prf_hash,const uint8_t *key,size_t key_length,const uint8_t *data,size_t length,uint8_t *output)
+{
+    if(prf_hash==HTLS_PRF_SM3)
+    {
+        hhmac_sm3_context_t context;
+        if((hhmac_sm3_starts(&context,key,key_length)!=0)
+                || (hhmac_sm3_update(&context,data,length)!=0)
+                || (hhmac_sm3_finish(&context)!=0))
+        {
+            return false;
+        }
+        memcpy(output,context.hash_result,32);
+        return true;
+    }
+    if(prf_hash==HTLS_PRF_SHA384)
+    {
+        hhmac_sha2_sha384_context_t context;
+        if((hhmac_sha2_sha384_starts(&context,key,key_length)!=0)
+                || (hhmac_sha2_sha384_update(&context,data,length)!=0)
+                || (hhmac_sha2_sha384_finish(&context)!=0))
+        {
+            return false;
+        }
+        memcpy(output,context.hash_result,48);
+        return true;
+    }
+    hhmac_sha2_sha256_context_t context;
+    if((hhmac_sha2_sha256_starts(&context,key,key_length)!=0)
+            || (hhmac_sha2_sha256_update(&context,data,length)!=0)
+            || (hhmac_sha2_sha256_finish(&context)!=0))
+    {
+        return false;
+    }
+    memcpy(output,context.hash_result,32);
+    return true;
+}
+
+static bool htls_test_tls13_hkdf_expand(uint8_t prf_hash,const uint8_t *secret,size_t secret_length,const uint8_t *info,size_t info_length,uint8_t *output,size_t output_length)
+{
+    size_t hash_length=htls_test_tls13_prf_length(prf_hash);
+    uint8_t previous[HTLS_MAX_HASH_LENGTH];
+    uint8_t block[HTLS_MAX_HASH_LENGTH];
+    size_t previous_length=0;
+    size_t offset=0;
+    uint8_t counter=1;
+    while(offset<output_length)
+    {
+        uint8_t input[HTLS_MAX_HASH_LENGTH+256+1];
+        if((previous_length+info_length+1)>sizeof(input))
+        {
+            return false;
+        }
+        memcpy(input,previous,previous_length);
+        memcpy(input+previous_length,info,info_length);
+        input[previous_length+info_length]=counter;
+        if(!htls_test_tls13_hmac(prf_hash,secret,secret_length,input,previous_length+info_length+1,block))
+        {
+            return false;
+        }
+        memcpy(previous,block,hash_length);
+        previous_length=hash_length;
+        size_t copy_length=output_length-offset;
+        if(copy_length>hash_length)
+        {
+            copy_length=hash_length;
+        }
+        memcpy(output+offset,block,copy_length);
+        offset+=copy_length;
+        counter++;
+    }
+    return true;
+}
+
+static bool htls_test_tls13_hkdf_expand_label(uint8_t prf_hash,const uint8_t *secret,size_t secret_length,const char *label,uint8_t *output,size_t output_length)
+{
+    static const char prefix[]="tls13 ";
+    size_t label_length=strlen(label);
+    uint8_t info[2+1+sizeof(prefix)-1+64+1];
+    size_t prefix_length=sizeof(prefix)-1;
+    size_t offset=0;
+    info[offset++]=(uint8_t)(output_length>>8);
+    info[offset++]=(uint8_t)output_length;
+    info[offset++]=(uint8_t)(prefix_length+label_length);
+    memcpy(info+offset,prefix,prefix_length);
+    offset+=prefix_length;
+    memcpy(info+offset,label,label_length);
+    offset+=label_length;
+    info[offset++]=0;
+    return htls_test_tls13_hkdf_expand(prf_hash,secret,secret_length,info,offset,output,output_length);
+}
+
+typedef struct
+{
+    std::vector<uint8_t> data;
+}   htls_test_transcript_capture_t;
+
+static void htls_test_transcript_capture(void *usr,bool write,uint8_t content_type,const uint8_t *data,size_t length)
+{
+    (void)write;
+    htls_test_transcript_capture_t *capture=(htls_test_transcript_capture_t *)usr;
+    if((capture==NULL) || (content_type!=HTLS_CONTENT_HANDSHAKE) || (data==NULL) || (length==0))
+    {
+        return;
+    }
+    capture->data.insert(capture->data.end(),data,data+length);
+}
+
+typedef struct
+{
+    size_t offset;
+    size_t length;
+}   htls_test_tls13_finished_t;
+
+static bool htls_test_tls13_collect_finished(const std::vector<uint8_t> &transcript,htls_test_tls13_finished_t finished[2],size_t *finished_count)
+{
+    if((finished==NULL) || (finished_count==NULL))
+    {
+        return false;
+    }
+    size_t count=0;
+    size_t offset=0;
+    while((offset+4)<=transcript.size())
+    {
+        uint8_t type=transcript[offset];
+        size_t length=((size_t)transcript[offset+1]<<16)
+                      |((size_t)transcript[offset+2]<<8)
+                      |(size_t)transcript[offset+3];
+        if((offset+4+length)>transcript.size())
+        {
+            return false;
+        }
+        if(type==HTLS_HANDSHAKE_FINISHED)
+        {
+            if(count>=2)
+            {
+                break;
+            }
+            finished[count].offset=offset;
+            finished[count].length=length;
+            count++;
+        }
+        offset+=4+length;
+    }
+    *finished_count=count;
+    return (count==2);
+}
+
+static bool htls_test_tls13_finished_verify(const std::vector<uint8_t> &transcript,const htls_test_tls13_finished_t &finished,const char *secret_label,const htls_test_keylog_store_t &store,uint8_t prf_hash)
+{
+    std::string secret_hex;
+    size_t secret_count=0;
+    if(!htls_test_keylog_secret(store,secret_label,secret_hex,secret_count) || (secret_count!=1))
+    {
+        return false;
+    }
+    std::vector<uint8_t> secret;
+    if(!htls_test_tls13_hex_to_bytes(secret_hex,secret) || (secret.size()!=htls_test_tls13_prf_length(prf_hash)))
+    {
+        return false;
+    }
+    uint8_t transcript_hash[HTLS_MAX_HASH_LENGTH];
+    if(!htls_test_tls13_prf_hash(prf_hash,transcript.data(),finished.offset,transcript_hash))
+    {
+        return false;
+    }
+    size_t hash_length=htls_test_tls13_prf_length(prf_hash);
+    uint8_t finished_key[HTLS_MAX_HASH_LENGTH];
+    uint8_t expected[HTLS_MAX_HASH_LENGTH];
+    if(!htls_test_tls13_hkdf_expand_label(prf_hash,secret.data(),secret.size(),"finished",finished_key,hash_length)
+            || !htls_test_tls13_hmac(prf_hash,finished_key,hash_length,transcript_hash,hash_length,expected))
+    {
+        return false;
+    }
+    return (finished.length==hash_length)
+           && ((finished.offset+4+hash_length)<=transcript.size())
+           && (memcmp(expected,transcript.data()+finished.offset+4,hash_length)==0);
+}
+
+static bool htls_test_tls13_prf_suite_case(const htls_test_certificate_t *certificate,uint16_t suite,uint8_t expected_prf_hash,uint8_t expected_protection)
+{
+    const uint16_t suites[1]={suite};
+    htls_test_keylog_store_t keylog;
+    htls_test_transcript_capture_t transcript;
+    htls_test_memory_session_t session;
+    session=htls_test_memory_session_t();
+    session.client_endpoint.link=&session.link;
+    session.client_endpoint.from_a=true;
+    session.server_endpoint.link=&session.link;
+    session.server_endpoint.from_a=false;
+
+    htls_tls_config_t client_config;
+    htls_tls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    htls_tls_config_set_io(&client_config,htls_test_memory_read,htls_test_memory_write,&session.client_endpoint);
+    htls_tls_config_set_verify(&client_config,HTLS_VERIFY_PEER,certificate->certificate.data(),certificate->certificate.size(),"localhost",true);
+    htls_tls_config_set_min_tls_version(&client_config,HTLS_VERSION_TLS13);
+    htls_tls_config_set_max_tls_version(&client_config,HTLS_VERSION_TLS13);
+    htls_tls_config_set_cipher_suites(&client_config,suites,1);
+
+    htls_tls_config_t server_config;
+    htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+    htls_tls_config_set_io(&server_config,htls_test_memory_read,htls_test_memory_write,&session.server_endpoint);
+    htls_tls_config_set_certificate(&server_config,certificate->certificate.data(),certificate->certificate.size(),NULL,0);
+    htls_tls_config_set_rsa_private_key(&server_config,
+                                    certificate->rsa_n.data(),certificate->rsa_n.size(),
+                                    certificate->rsa_e.data(),certificate->rsa_e.size(),
+                                    certificate->rsa_d.data(),certificate->rsa_d.size());
+    htls_tls_config_set_min_tls_version(&server_config,HTLS_VERSION_TLS13);
+    htls_tls_config_set_max_tls_version(&server_config,HTLS_VERSION_TLS13);
+    htls_tls_config_set_cipher_suites(&server_config,suites,1);
+    htls_tls_config_set_keylog(&server_config,htls_test_keylog_capture,&keylog);
+    server_config.msg_callback=htls_test_transcript_capture;
+    server_config.msg_usr=&transcript;
+
+    session.client=htls_context_create(&client_config);
+    session.server=htls_context_create(&server_config);
+    bool ok=(session.client!=NULL) && (session.server!=NULL);
+    ok=ok && htls_test_memory_session_connect(&session);
+    if(ok)
+    {
+        uint8_t actual_protection=0;
+        ok=(htls_get_version(session.client)==HTLS_VERSION_TLS13)
+           && (htls_get_version(session.server)==HTLS_VERSION_TLS13)
+           && (htls_get_cipher_suite(session.client)==suite)
+           && (htls_get_cipher_suite(session.server)==suite)
+           && (session.client->prf_hash==expected_prf_hash)
+           && (session.server->prf_hash==expected_prf_hash)
+           && htls_internal_test_cipher_suite_parameters(suite,NULL,NULL,NULL,NULL,NULL,NULL,&actual_protection)
+           && (actual_protection==expected_protection);
+        htls_test_tls13_finished_t finished[2];
+        size_t finished_count=0;
+        ok=ok && htls_test_tls13_collect_finished(transcript.data,finished,&finished_count);
+        if(ok)
+        {
+            /* 服务端Finished使用server hs secret，客户端Finished使用client hs secret。 */
+            ok=htls_test_tls13_finished_verify(transcript.data,finished[0],"SERVER_HANDSHAKE_TRAFFIC_SECRET",keylog,expected_prf_hash)
+               && htls_test_tls13_finished_verify(transcript.data,finished[1],"CLIENT_HANDSHAKE_TRAFFIC_SECRET",keylog,expected_prf_hash);
+        }
+    }
+    if(ok)
+    {
+        uint8_t buffer[16];
+        ok=htls_test_write_all(session.client,(const uint8_t *)"sm4",3);
+        ok=ok && htls_test_read_all(session.server,buffer,3) && (memcmp(buffer,"sm4",3)==0);
+        ok=ok && htls_test_write_all(session.server,(const uint8_t *)"ok",2);
+        ok=ok && htls_test_read_all(session.client,buffer,2) && (memcmp(buffer,"ok",2)==0);
+        ok=ok && (htls_key_update(session.client,true)!=HTLS_ERROR);
+        ok=ok && htls_test_write_all(session.client,(const uint8_t *)"ku",2);
+        ok=ok && htls_test_read_all(session.server,buffer,2) && (memcmp(buffer,"ku",2)==0);
+        ok=ok && htls_test_write_all(session.server,(const uint8_t *)"ku",2);
+        ok=ok && htls_test_read_all(session.client,buffer,2) && (memcmp(buffer,"ku",2)==0);
+        session.link.corrupt_client_record=true;
+        ok=ok && htls_test_write_all(session.client,(const uint8_t *)"bad",3);
+        size_t read_length=0;
+        htls_result_t result=htls_read(session.server,buffer,sizeof(buffer),&read_length);
+        ok=ok && (result==HTLS_ERROR) && (htls_get_error(session.server)==HTLS_ERROR_DECRYPT);
+        session.link.corrupt_client_record=false;
+    }
+    if(!ok)
+    {
+        fprintf(stderr,"tls13 prf suite 0x%04X failed client_err=%s server_err=%s\n",(unsigned)suite,
+                session.client!=NULL?htls_error_string(htls_get_error(session.client)):"null",
+                session.server!=NULL?htls_error_string(htls_get_error(session.server)):"null");
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_tls13_sm4_suite_mapping(void)
+{
+    struct
+    {
+        uint16_t suite;
+        uint16_t expected_id;
+        uint8_t protection;
+    } suites[]=
+    {
+        {HTLS_CIPHER_SM4_GCM_SM3,0x00C6,HTLS_PROTECTION_SM4_GCM},
+        {HTLS_CIPHER_SM4_CCM_SM3,0x00C7,HTLS_PROTECTION_SM4_CCM}
+    };
+    for(size_t i=0;i<sizeof(suites)/sizeof(suites[0]);i++)
+    {
+        uint8_t prf_hash=0;
+        uint8_t mac_hash=0;
+        uint8_t mac_key_length=0;
+        uint8_t enc_key_length=0;
+        uint8_t fixed_iv_length=0;
+        uint8_t tag_length=0;
+        uint8_t protection=0;
+        if((suites[i].suite!=suites[i].expected_id)
+                || !htls_internal_test_tls13_cipher_suite(suites[i].suite)
+                || !htls_internal_test_cipher_suite_parameters(suites[i].suite,&prf_hash,&mac_hash,
+                        &mac_key_length,&enc_key_length,&fixed_iv_length,&tag_length,&protection)
+                || (prf_hash!=HTLS_PRF_SM3) || (mac_hash!=HTLS_MAC_NONE)
+                || (mac_key_length!=0) || (enc_key_length!=16)
+                || (fixed_iv_length!=12) || (tag_length!=16)
+                || (protection!=suites[i].protection)
+                || (htls_internal_test_cipher_suite_key_exchange(suites[i].suite)!=HTLS_KEY_EXCHANGE_TLS13)
+                || htls_internal_test_tls13_default_cipher_suite(suites[i].suite,false)
+                || htls_internal_test_tls13_default_cipher_suite(suites[i].suite,true))
+        {
+            return false;
+        }
+    }
+    /* 现有TLS1.2实验套件保持非TLS1.3语义。 */
+    uint8_t prf_hash=0;
+    uint8_t mac_hash=0;
+    if(!htls_internal_test_cipher_suite_info(HTLS_CIPHER_ECDHE_RSA_SM4_CBC_SM3,&prf_hash,&mac_hash)
+            || (prf_hash!=HTLS_PRF_SHA256) || (mac_hash!=HTLS_MAC_SM3)
+            || htls_internal_test_tls13_cipher_suite(HTLS_CIPHER_ECDHE_RSA_SM4_CBC_SM3))
+    {
+        return false;
+    }
+    return true;
+}
+
 static bool htls_test_tls13_key_update_keylog(const htls_test_certificate_t *certificate)
 {
     htls_test_keylog_store_t store;
@@ -30734,6 +31096,20 @@ int main(int argc,const char *argv[])
     tests.push_back({"hostname mismatch",[&certificate](){ return htls_test_memory_hostname_mismatch(&certificate); }});
     tests.push_back({"hostname optional",[&certificate](){ return htls_test_memory_hostname_optional(&certificate); }});
     tests.push_back({"tls1.3 memory pair",[&certificate](){ return htls_test_memory_tls13_pair(&certificate); }});
+    tests.push_back({"tls1.3 SM4 suite mapping",[](){ return htls_test_tls13_sm4_suite_mapping(); }});
+    tests.push_back({"tls1.3 SM4-GCM record and finished",[&certificate]()
+    {
+        return htls_test_tls13_prf_suite_case(&certificate,HTLS_CIPHER_SM4_GCM_SM3,HTLS_PRF_SM3,HTLS_PROTECTION_SM4_GCM);
+    }});
+    tests.push_back({"tls1.3 SM4-CCM record and finished",[&certificate]()
+    {
+        return htls_test_tls13_prf_suite_case(&certificate,HTLS_CIPHER_SM4_CCM_SM3,HTLS_PRF_SM3,HTLS_PROTECTION_SM4_CCM);
+    }});
+    tests.push_back({"tls1.3 Finished PRF cross-check",[&certificate]()
+    {
+        return htls_test_tls13_prf_suite_case(&certificate,HTLS_CIPHER_AES_128_GCM_SHA256,HTLS_PRF_SHA256,HTLS_PROTECTION_GCM)
+               && htls_test_tls13_prf_suite_case(&certificate,HTLS_CIPHER_AES_256_GCM_SHA384,HTLS_PRF_SHA384,HTLS_PROTECTION_GCM);
+    }});
     tests.push_back({"tls1.3 memory pair ECDSA",[&certificate]()
     {
         return htls_test_memory_tls13_generic(&certificate,1,NULL,0,NULL,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13);
