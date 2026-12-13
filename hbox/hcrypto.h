@@ -57,6 +57,7 @@
 #include "hcrypto/hslhdsa.h"
 #include "hcrypto/hhmac.h"
 #include "hcrypto/hkdf.h"
+#include "hcrypto/hprf.h"
 #include "hcrypto/hkbkdf.h"
 #include "hcrypto/hsskdf.h"
 #include "hcrypto/hx963kdf.h"
