@@ -60,6 +60,9 @@
 
 支持AES-CBC、AES-GCM与AES-CCM/CCM8。
 
+haes_cbc_hmac提供TLS CBC记录接口，支持HMAC-SHA1/SHA256的MtE与EtM模式，
+以及HMAC-SHA512的EtM模式(AES-128/192/256-CBC-HMAC-SHA512-ETM)。
+
 - [haes.h](haes.h)
 - [haes.c](haes.c)
 - [hccm.h](hccm.h)
@@ -509,19 +512,27 @@ prime域曲线支持112/128/160/192/224/239/256/320/384/512/521位，包含legac
 
 当前支持 Ed25519 与 Ed448。
 
+## ECDH KEM
+
+支持NIST P-256/P-384/P-521的DHKEM接口。公钥与密文均为SEC1未压缩编码，
+共享密钥为ECDH结果的X坐标；解封装校验密文点合法性。
+
+- [hecdh.h](hecdh.h)
+- [hecdh.c](hecdh.c)
+
 ## X25519
 
 - [hx25519.h](hx25519.h)
 - [hx25519.c](hx25519.c)
 
-当前支持 X25519 ECDHE。
+当前支持 X25519 ECDHE 与 X25519 KEM(密文为临时公钥，共享密钥为原始X25519结果)。
 
 ## X448
 
 - [hx448.h](hx448.h)
 - [hx448.c](hx448.c)
 
-当前支持 X448 ECDHE。
+当前支持 X448 ECDHE 与 X448 KEM(密文为临时公钥，共享密钥为原始X448结果)。
 
 ## PKCS#12 / 加密私钥
 
@@ -587,7 +598,7 @@ LMS/HSS 为有状态签名算法，同一私钥叶节点只能使用一次；签
 
 ## DH
 
-支持RFC 7919 ffdhe2048/ffdhe3072/ffdhe4096组与自定义p/g参数，
+支持RFC 7919 ffdhe2048/ffdhe3072/ffdhe4096/ffdhe6144/ffdhe8192组与自定义p/g参数，
 提供密钥对生成、公钥计算与共享密钥派生，支持对端公钥范围检查与子群检查。
 
 - [hdh.h](hdh.h)

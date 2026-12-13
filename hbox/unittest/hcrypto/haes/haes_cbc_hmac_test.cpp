@@ -172,6 +172,161 @@ static bool haes_cbc_hmac_negative(void)
     return ok;
 }
 
+
+/*
+ * AES-128/192/256-CBC-HMAC-SHA512-ETM 固定记录向量。
+ * 向量来源: TLS1.2 EtM 语义,由OpenSSL(3.5.5)原语生成
+ * (record = explicit_iv||AES-CBC(plaintext||padding)||HMAC-SHA512(seq||header||explicit_iv||ciphertext))。
+ */
+static bool haes_cbc_hmac_sha512_kat(void)
+{
+    static const struct
+    {
+        int bits;
+        const char *key;
+        const char *record;
+    } vectors[]=
+    {
+        {
+            128,"0104070a0d101316191c1f2225282b2e",
+            "020d18232e39444f5a65707b86919ca7799d666e459dad9528498cadcd3431d0df778de3847e295b47b42ab6e69bc96cb6bd8c71b691a20aa8ae883168d62156920525fe91791e2b1a45edadb5eafcb07f7209a2d33bd6b237f55c15b3b51ddaa9c042385556a6ce73b6f91098019ffd6d0f22376bf07802d95f2f7722549947"
+        },
+        {
+            192,"0104070a0d101316191c1f2225282b2e3134373a3d404346",
+            "020d18232e39444f5a65707b86919ca7e5a387e7a02f9268cc91125519c49e2627a33b4f10b184501f014c24dbf19b7ddfaa886497bda7e35c59c24284f9298493bbfa789743f9fc68c2d1547d07c6189eb1ad27f81e0db7f925d6fb9c2623e6411170290a02bcd6db3fbd2d8c5c26debdea790c6b15736736477be5ada9126a"
+        },
+        {
+            256,"0104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5e",
+            "020d18232e39444f5a65707b86919ca7fe8f9052f323d454f70ba4afd69aaeecb87203fbda1f1fa5167b4e2c983d919445f80061218bbe50287c6ccc9d3d7b972ab6b5cde3b9d0dceb8fb221fa42d4e8150120d68224626dd77dc5c0d3657d55c27eea3bae8f9c110dc346a742608c4d9909cdb1e23b8376b00a9f3b8d206de5"
+        }
+    };
+    static const char mac_key_hex[]="070c11161b20252a2f34393e43484d52575c61666b70757a7f84898e93989da2a7acb1b6bbc0c5cacfd4d9dee3e8edf2f7fc01060b10151a1f24292e33383d42";
+    static const char iv_hex[]="020d18232e39444f5a65707b86919ca7";
+    static const char header_hex[]="1703030040";
+    static const char plaintext_hex[]="091a2b3c4d5e6f8091a2b3c4d5e6f708192a3b4c5d6e7f90a1b2c3d4e5f60718293a4b5c6d";
+    uint8_t mac_key[64],iv[16],header[5],plaintext[48];
+    bool ok=hcrypto_hex2bin(mac_key_hex,mac_key,sizeof(mac_key))
+            && hcrypto_hex2bin(iv_hex,iv,sizeof(iv))
+            && hcrypto_hex2bin(header_hex,header,sizeof(header))
+            && hcrypto_hex2bin(plaintext_hex,plaintext,sizeof(plaintext));
+    size_t plaintext_length=strlen(plaintext_hex)/2;
+    for(size_t i=0; ok && i<sizeof(vectors)/sizeof(vectors[0]); i++)
+    {
+        uint8_t key[32],record[192],output[192];
+        size_t record_length=strlen(vectors[i].record)/2;
+        size_t output_length=0;
+        haes_cbc_hmac_context_t context;
+        ok=hcrypto_hex2bin(vectors[i].key,key,sizeof(key))
+           && (haes_cbc_hmac_sha512_set_key(&context,key,vectors[i].bits,mac_key,sizeof(mac_key))==0)
+           && hcrypto_hex2bin(vectors[i].record,record,sizeof(record));
+        if(!ok)
+        {
+            break;
+        }
+        /*
+         * SHA512变体仅EtM: 尝试关闭EtM仍应保持EtM。
+         */
+        haes_cbc_hmac_set_encrypt_then_mac(&context,false);
+        ok=haes_cbc_hmac_encrypt(&context,iv,0x0102030405060708ULL,header,plaintext,plaintext_length,output,&output_length,sizeof(output))
+           && (output_length==record_length)
+           && (memcmp(output,record,record_length)==0);
+        if(!ok)
+        {
+            break;
+        }
+        memset(output,0,sizeof(output));
+        ok=haes_cbc_hmac_decrypt(&context,record,record_length,0x0102030405060708ULL,header,output,&output_length,sizeof(output))
+           && (output_length==plaintext_length)
+           && (memcmp(output,plaintext,plaintext_length)==0);
+    }
+    if(!ok)
+    {
+        return false;
+    }
+
+    /*
+     * 篡改密文、MAC、序号、头部与长度必须失败。
+     */
+    {
+        uint8_t key[16],record[128],output[128],bad[128];
+        haes_cbc_hmac_context_t context;
+        size_t record_length=strlen(vectors[0].record)/2;
+        size_t output_length=0;
+        ok=hcrypto_hex2bin(vectors[0].key,key,sizeof(key))
+           && hcrypto_hex2bin(vectors[0].record,record,sizeof(record))
+           && (haes_cbc_hmac_sha512_set_key(&context,key,128,mac_key,sizeof(mac_key))==0);
+        memcpy(bad,record,record_length);
+        bad[16]^=0x01;
+        ok=ok && !haes_cbc_hmac_decrypt(&context,bad,record_length,0x0102030405060708ULL,header,output,&output_length,sizeof(output));
+        memcpy(bad,record,record_length);
+        bad[record_length-1]^=0x01;
+        ok=ok && !haes_cbc_hmac_decrypt(&context,bad,record_length,0x0102030405060708ULL,header,output,&output_length,sizeof(output));
+        memcpy(bad,record,record_length);
+        bad[0]^=0x01;
+        ok=ok && !haes_cbc_hmac_decrypt(&context,bad,record_length,0x0102030405060708ULL,header,output,&output_length,sizeof(output));
+        ok=ok && !haes_cbc_hmac_decrypt(&context,record,record_length,0x0102030405060709ULL,header,output,&output_length,sizeof(output));
+        {
+            uint8_t wrong_header[5];
+            memcpy(wrong_header,header,sizeof(wrong_header));
+            wrong_header[4]^=0x01;
+            ok=ok && !haes_cbc_hmac_decrypt(&context,record,record_length,0x0102030405060708ULL,wrong_header,output,&output_length,sizeof(output));
+        }
+        ok=ok && !haes_cbc_hmac_decrypt(&context,record,record_length-1,0x0102030405060708ULL,header,output,&output_length,sizeof(output));
+        ok=ok && !haes_cbc_hmac_decrypt(&context,record,record_length,0x0102030405060708ULL,header,output,&output_length,47);
+    }
+    if(!ok)
+    {
+        return false;
+    }
+
+    /*
+     * 任意长度往返(0~62)。
+     */
+    {
+        uint8_t key[32],iv[16],record[256],output[256],plain[64];
+        haes_cbc_hmac_context_t context;
+        ok=hcrypto_hex2bin(vectors[2].key,key,sizeof(key))
+           && hcrypto_hex2bin(iv_hex,iv,sizeof(iv))
+           && (haes_cbc_hmac_sha512_set_key(&context,key,256,mac_key,sizeof(mac_key))==0);
+        for(size_t length=0; ok && length<=62; length++)
+        {
+            size_t record_length=0,output_length=0;
+            for(size_t i=0; i<length; i++)
+            {
+                plain[i]=(uint8_t)(i*17+9);
+            }
+            ok=haes_cbc_hmac_encrypt(&context,iv,length,header,length>0?plain:NULL,length,record,&record_length,sizeof(record))
+               && (record_length==(16+((length/16)+1)*16+HAES_CBC_HMAC_SHA512_SIZE))
+               && haes_cbc_hmac_decrypt(&context,record,record_length,length,header,output,&output_length,sizeof(output))
+               && (output_length==length)
+               && (memcmp(output,plain,length)==0);
+        }
+    }
+
+    /*
+     * 参数检查。
+     */
+    {
+        uint8_t key[32],short_mac_key[63],iv[16],plain[16],record[128],output[128];
+        haes_cbc_hmac_context_t context;
+        size_t record_length=0,output_length=0;
+        memset(short_mac_key,0,sizeof(short_mac_key));
+        memset(plain,0,sizeof(plain));
+        ok=ok && (haes_cbc_hmac_sha512_set_key(NULL,key,128,mac_key,sizeof(mac_key))!=0)
+           && (haes_cbc_hmac_sha512_set_key(&context,NULL,128,mac_key,sizeof(mac_key))!=0)
+           && (haes_cbc_hmac_sha512_set_key(&context,key,100,mac_key,sizeof(mac_key))!=0)
+           && (haes_cbc_hmac_sha512_set_key(&context,key,128,NULL,sizeof(mac_key))!=0)
+           && (haes_cbc_hmac_sha512_set_key(&context,key,128,short_mac_key,0)!=0)
+           && (haes_cbc_hmac_sha512_set_key(&context,key,128,mac_key,sizeof(mac_key))==0)
+           && !haes_cbc_hmac_encrypt(&context,iv,0,header,NULL,1,record,&record_length,sizeof(record))
+           && !haes_cbc_hmac_encrypt(&context,iv,0,header,plain,16,record,&record_length,16)
+           && !haes_cbc_hmac_decrypt(&context,record,0,0,header,output,&output_length,sizeof(output))
+           && !haes_cbc_hmac_encrypt(NULL,iv,0,header,plain,16,record,&record_length,sizeof(record))
+           && !haes_cbc_hmac_decrypt(&context,NULL,0,0,header,output,&output_length,sizeof(output));
+    }
+    return ok;
+}
+
 int main(int argc,const char *argv[])
 {
     (void)argc;
@@ -180,5 +335,7 @@ int main(int argc,const char *argv[])
     printf("hcrypto aes-cbc-hmac kat %s\r\n",kat?"ok":"failed");
     bool negative=haes_cbc_hmac_negative();
     printf("hcrypto aes-cbc-hmac negative %s\r\n",negative?"ok":"failed");
-    return (kat && negative)?0:1;
+    bool sha512=haes_cbc_hmac_sha512_kat();
+    printf("hcrypto aes-cbc-hmac-sha512 %s\r\n",sha512?"ok":"failed");
+    return (kat && negative && sha512)?0:1;
 }

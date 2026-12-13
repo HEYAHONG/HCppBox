@@ -58,6 +58,22 @@ static bool haes_cbc_hmac_compute(const haes_cbc_hmac_context_t *ctx,const uint6
         hsecure_zero(&hmac,sizeof(hmac));
         return true;
     }
+    if(ctx->hash==HAES_CBC_HMAC_SHA512)
+    {
+        hhmac_sha2_sha512_context_t hmac;
+        if((hhmac_sha2_sha512_starts(&hmac,ctx->mac_key,ctx->mac_key_length)!=0)
+                || (hhmac_sha2_sha512_update(&hmac,seq_bytes,sizeof(seq_bytes))!=0)
+                || (hhmac_sha2_sha512_update(&hmac,header,HAES_CBC_HMAC_TLS_HEADER_SIZE)!=0)
+                || ((length>0) && (hhmac_sha2_sha512_update(&hmac,data,length)!=0))
+                || (hhmac_sha2_sha512_finish(&hmac)!=0))
+        {
+            hsecure_zero(&hmac,sizeof(hmac));
+            return false;
+        }
+        memcpy(mac,hmac.hash_result,HAES_CBC_HMAC_SHA512_SIZE);
+        hsecure_zero(&hmac,sizeof(hmac));
+        return true;
+    }
     return false;
 }
 
@@ -71,7 +87,7 @@ static int haes_cbc_hmac_set_key_internal(haes_cbc_hmac_context_t *ctx,const uin
     {
         return -1;
     }
-    if((hash!=HAES_CBC_HMAC_SHA1) && (hash!=HAES_CBC_HMAC_SHA256))
+    if((hash!=HAES_CBC_HMAC_SHA1) && (hash!=HAES_CBC_HMAC_SHA256) && (hash!=HAES_CBC_HMAC_SHA512))
     {
         return -1;
     }
@@ -82,10 +98,21 @@ static int haes_cbc_hmac_set_key_internal(haes_cbc_hmac_context_t *ctx,const uin
     }
     memcpy(ctx->mac_key,mac_key,mac_key_length);
     ctx->mac_key_length=mac_key_length;
-    ctx->mac_size=(hash==HAES_CBC_HMAC_SHA1)?HAES_CBC_HMAC_SHA1_SIZE:HAES_CBC_HMAC_SHA256_SIZE;
+    if(hash==HAES_CBC_HMAC_SHA1)
+    {
+        ctx->mac_size=HAES_CBC_HMAC_SHA1_SIZE;
+    }
+    else if(hash==HAES_CBC_HMAC_SHA256)
+    {
+        ctx->mac_size=HAES_CBC_HMAC_SHA256_SIZE;
+    }
+    else
+    {
+        ctx->mac_size=HAES_CBC_HMAC_SHA512_SIZE;
+    }
     ctx->bits=bits;
     ctx->hash=hash;
-    ctx->encrypt_then_mac=false;
+    ctx->encrypt_then_mac=(hash==HAES_CBC_HMAC_SHA512);
     return 0;
 }
 
@@ -99,11 +126,19 @@ int haes_cbc_hmac_sha256_set_key(haes_cbc_hmac_context_t *ctx,const uint8_t *key
     return haes_cbc_hmac_set_key_internal(ctx,key,bits,mac_key,mac_key_length,HAES_CBC_HMAC_SHA256);
 }
 
+int haes_cbc_hmac_sha512_set_key(haes_cbc_hmac_context_t *ctx,const uint8_t *key,const int bits,const uint8_t *mac_key,const size_t mac_key_length)
+{
+    return haes_cbc_hmac_set_key_internal(ctx,key,bits,mac_key,mac_key_length,HAES_CBC_HMAC_SHA512);
+}
+
 void haes_cbc_hmac_set_encrypt_then_mac(haes_cbc_hmac_context_t *ctx,const bool enable)
 {
     if(ctx!=NULL)
     {
-        ctx->encrypt_then_mac=enable;
+        /*
+         * SHA512变体仅提供EtM模式。
+         */
+        ctx->encrypt_then_mac=enable || (ctx->hash==HAES_CBC_HMAC_SHA512);
     }
 }
 
@@ -113,7 +148,11 @@ bool haes_cbc_hmac_encrypt(const haes_cbc_hmac_context_t *ctx,const uint8_t iv[H
     {
         return false;
     }
-    if((ctx->hash!=HAES_CBC_HMAC_SHA1) && (ctx->hash!=HAES_CBC_HMAC_SHA256))
+    if((ctx->hash!=HAES_CBC_HMAC_SHA1) && (ctx->hash!=HAES_CBC_HMAC_SHA256) && (ctx->hash!=HAES_CBC_HMAC_SHA512))
+    {
+        return false;
+    }
+    if((ctx->hash==HAES_CBC_HMAC_SHA512) && !ctx->encrypt_then_mac)
     {
         return false;
     }
@@ -186,7 +225,11 @@ bool haes_cbc_hmac_decrypt(const haes_cbc_hmac_context_t *ctx,const uint8_t *in,
     {
         return false;
     }
-    if((ctx->hash!=HAES_CBC_HMAC_SHA1) && (ctx->hash!=HAES_CBC_HMAC_SHA256))
+    if((ctx->hash!=HAES_CBC_HMAC_SHA1) && (ctx->hash!=HAES_CBC_HMAC_SHA256) && (ctx->hash!=HAES_CBC_HMAC_SHA512))
+    {
+        return false;
+    }
+    if((ctx->hash==HAES_CBC_HMAC_SHA512) && !ctx->encrypt_then_mac)
     {
         return false;
     }

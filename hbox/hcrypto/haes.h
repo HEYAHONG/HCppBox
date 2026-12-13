@@ -554,12 +554,14 @@ int haes_cbc_cts_decrypt(const uint8_t *in,uint8_t *out,const size_t length,cons
 #define HAES_CBC_HMAC_MAX_MAC_KEY_SIZE 64
 #define HAES_CBC_HMAC_SHA1_SIZE 20
 #define HAES_CBC_HMAC_SHA256_SIZE 32
+#define HAES_CBC_HMAC_SHA512_SIZE 64
 #define HAES_CBC_HMAC_TLS_HEADER_SIZE 5
 
 typedef enum haes_cbc_hmac_hash
 {
     HAES_CBC_HMAC_SHA1=1,                   /**< HMAC-SHA1 */
-    HAES_CBC_HMAC_SHA256=2                  /**< HMAC-SHA256 */
+    HAES_CBC_HMAC_SHA256=2,                 /**< HMAC-SHA256 */
+    HAES_CBC_HMAC_SHA512=3                  /**< HMAC-SHA512(仅EtM) */
 } haes_cbc_hmac_hash_t;
 
 typedef struct haes_cbc_hmac_context haes_cbc_hmac_context_t;
@@ -598,6 +600,20 @@ int haes_cbc_hmac_sha1_set_key(haes_cbc_hmac_context_t *ctx,const uint8_t *key,c
  *
  */
 int haes_cbc_hmac_sha256_set_key(haes_cbc_hmac_context_t *ctx,const uint8_t *key,const int bits,const uint8_t *mac_key,const size_t mac_key_length);
+
+/** \brief AES-CBC-HMAC-SHA512初始化密钥(仅EtM)
+ *
+ * MAC密钥与MAC长度均为64字节,自动启用Encrypt-then-MAC模式。
+ *
+ * \param ctx haes_cbc_hmac_context_t* 上下文
+ * \param key const uint8_t* AES密钥
+ * \param bits int 128/192/256
+ * \param mac_key const uint8_t* MAC密钥
+ * \param mac_key_length size_t MAC密钥长度（不超过64字节）
+ * \return int 0表示成功
+ *
+ */
+int haes_cbc_hmac_sha512_set_key(haes_cbc_hmac_context_t *ctx,const uint8_t *key,const int bits,const uint8_t *mac_key,const size_t mac_key_length);
 
 /** \brief 设置是否为Encrypt-then-MAC模式
  *
