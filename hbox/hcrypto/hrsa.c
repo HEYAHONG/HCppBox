@@ -16,4 +16,5 @@
 #include "hrsa/hpkcs1.c"
 #include "hrsa/hpss.c"
 #include "hrsa/hoaep.c"
+#include "hrsa/hrsa_kem.c"
 #include "hrsa/hrsa_keygen.c"

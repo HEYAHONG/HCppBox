@@ -19,5 +19,6 @@
 #include "hrsa/hpkcs1.h"
 #include "hrsa/hpss.h"
 #include "hrsa/hoaep.h"
+#include "hrsa/hrsa_kem.h"
 
 #endif // __HRSA_H__
