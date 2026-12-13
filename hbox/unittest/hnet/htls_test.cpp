@@ -1342,7 +1342,7 @@ static void htls_test_poll_backoff(void)
  * 当前用例的失败详情：由公共辅助函数或用例自身记录，
  * 失败时随日志一起输出，便于定位超时/协议错误。
  */
-static thread_local char htls_test_failure_detail[256]= {0};
+static thread_local char htls_test_failure_detail[512]= {0};
 
 static void htls_test_clear_failure_detail(void)
 {
@@ -20283,6 +20283,8 @@ static bool htls_test_quic_profile_pair(const htls_test_certificate_t *certifica
 
     htls_quic_config_t client_config;
     (void)htls_quic_config_init_profile(&client_config,HTLS_ROLE_CLIENT,profile);
+    /* 仅验证profile握手与数据收发，关闭空闲超时，避免慢速插桩构建在握手期间被关闭。 */
+    client_config.idle_timeout_ms=0;
     client_config.tls.trust_anchor=certificate->certificate.data();
     client_config.tls.trust_anchor_length=certificate->certificate.size();
     client_config.tls.server_name="localhost";
@@ -20293,6 +20295,7 @@ static bool htls_test_quic_profile_pair(const htls_test_certificate_t *certifica
 
     htls_quic_config_t server_config;
     (void)htls_quic_config_init_profile(&server_config,HTLS_ROLE_SERVER,profile);
+    server_config.idle_timeout_ms=0;
     server_config.tls.certificate=certificate->certificate.data();
     server_config.tls.certificate_length=certificate->certificate.size();
     server_config.tls.rsa_n=certificate->rsa_n.data();
@@ -20311,17 +20314,36 @@ static bool htls_test_quic_profile_pair(const htls_test_certificate_t *certifica
     bool ok=(client!=NULL) && (server!=NULL);
     bool client_connected=false;
     bool server_connected=false;
-    for(size_t i=0; (i<200000) && ok && !(client_connected && server_connected); i++)
+    size_t polls=0;
+    htls_result_t client_result=HTLS_OK;
+    htls_result_t server_result=HTLS_OK;
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+htls_test_handshake_timeout;
+    while(ok && !(client_connected && server_connected) && (std::chrono::steady_clock::now()<deadline))
     {
-        htls_result_t result=htls_quic_connect(client);
-        if(result==HTLS_OK) client_connected=true;
-        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE)) ok=false;
-        result=htls_quic_connect(server);
-        if(result==HTLS_OK) server_connected=true;
-        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE)) ok=false;
+        client_result=htls_quic_connect(client);
+        if(client_result==HTLS_OK) client_connected=true;
+        else if((client_result!=HTLS_WANT_READ) && (client_result!=HTLS_WANT_WRITE)) ok=false;
+        server_result=htls_quic_connect(server);
+        if(server_result==HTLS_OK) server_connected=true;
+        else if((server_result!=HTLS_WANT_READ) && (server_result!=HTLS_WANT_WRITE)) ok=false;
+        polls++;
         if(!(client_connected && server_connected)) htls_test_poll_backoff();
     }
-    ok=ok && client_connected && server_connected;
+    bool connected=ok && client_connected && server_connected;
+    if(!connected)
+    {
+        htls_test_note_failure("quic profile setup ok=%d client_connected=%d server_connected=%d polls=%zu "
+                               "timed_out=%d client_result=%d server_result=%d "
+                               "client_tls_error=%d server_tls_error=%d client_state=%d server_state=%d",
+                               (int)ok,(int)client_connected,(int)server_connected,polls,
+                               (int)(ok && !(client_connected && server_connected)),
+                               (int)client_result,(int)server_result,
+                               (int)((client!=NULL)?htls_internal_test_quic_tls_error(client):HTLS_ERROR_INVALID_ARGUMENT),
+                               (int)((server!=NULL)?htls_internal_test_quic_tls_error(server):HTLS_ERROR_INVALID_ARGUMENT),
+                               (int)((client!=NULL)?htls_quic_get_state(client):HTLS_QUIC_STATE_CLOSED),
+                               (int)((server!=NULL)?htls_quic_get_state(server):HTLS_QUIC_STATE_CLOSED));
+    }
+    ok=connected;
     if(ok)
     {
         size_t written=0;
@@ -21081,6 +21103,14 @@ static bool htls_test_quic_stream_setup(const htls_test_certificate_t *certifica
     htls_quic_config_t server_config;
     (void)htls_quic_config_init_profile(&client_config,HTLS_ROLE_CLIENT,client_profile);
     (void)htls_quic_config_init_profile(&server_config,HTLS_ROLE_SERVER,server_profile);
+    /*
+     * 本辅助函数只负责建立连接，不验证空闲超时。
+     * MIN profile的空闲超时是10s，而开启ASan/UBSan并并发运行16个用例时，
+     * 一次握手（RSA签名/验签）可能超过该值，导致连接在握手期间被空闲超时关闭。
+     * 这里关闭空闲超时，握手本身仍由htls_test_handshake_timeout截止时间约束。
+     */
+    client_config.idle_timeout_ms=0;
+    server_config.idle_timeout_ms=0;
     if(server_stream_data!=0)
     {
         server_config.initial_max_stream_data=server_stream_data;
@@ -21114,32 +21144,61 @@ static bool htls_test_quic_stream_setup(const htls_test_certificate_t *certifica
     bool ok=(*client!=NULL) && (*server!=NULL);
     bool client_connected=false;
     bool server_connected=false;
-    for(size_t i=0; (i<200000) && ok && !(client_connected && server_connected); i++)
+    size_t polls=0;
+    htls_result_t client_result=HTLS_OK;
+    htls_result_t server_result=HTLS_OK;
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+htls_test_handshake_timeout;
+    while(ok && !(client_connected && server_connected) && (std::chrono::steady_clock::now()<deadline))
     {
-        htls_result_t result=htls_quic_connect(*client);
-        if(result==HTLS_OK)
+        client_result=htls_quic_connect(*client);
+        if(client_result==HTLS_OK)
         {
             client_connected=true;
         }
-        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        else if((client_result!=HTLS_WANT_READ) && (client_result!=HTLS_WANT_WRITE))
         {
             ok=false;
         }
-        result=htls_quic_connect(*server);
-        if(result==HTLS_OK)
+        server_result=htls_quic_connect(*server);
+        if(server_result==HTLS_OK)
         {
             server_connected=true;
         }
-        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        else if((server_result!=HTLS_WANT_READ) && (server_result!=HTLS_WANT_WRITE))
         {
             ok=false;
         }
+        polls++;
         if(!(client_connected && server_connected))
         {
             htls_test_poll_backoff();
         }
     }
-    return ok && client_connected && server_connected;
+    bool connected=ok && client_connected && server_connected;
+    if(!connected)
+    {
+        htls_quic_connection_stats_t client_stats;
+        memset(&client_stats,0,sizeof(client_stats));
+        bool client_stats_ok=(*client!=NULL) && htls_quic_get_connection_stats(*client,&client_stats);
+        htls_test_note_failure("quic stream setup ok=%d client_connected=%d server_connected=%d polls=%zu "
+                               "timed_out=%d client_result=%d server_result=%d "
+                               "client_tls_error=%d server_tls_error=%d "
+                               "client_state=%d server_state=%d client_idle=%d client_close=%d "
+                               "client_close_error=%llu client_deadline=%llu now=%llu",
+                               (int)ok,(int)client_connected,(int)server_connected,polls,
+                               (int)(ok && !(client_connected && server_connected)),
+                               (int)client_result,(int)server_result,
+                               (int)(((*client!=NULL)?htls_internal_test_quic_tls_error(*client):HTLS_ERROR_INVALID_ARGUMENT)),
+                               (int)(((*server!=NULL)?htls_internal_test_quic_tls_error(*server):HTLS_ERROR_INVALID_ARGUMENT)),
+                               (int)(((*client!=NULL)?htls_quic_get_state(*client):HTLS_QUIC_STATE_CLOSED)),
+                               (int)(((*server!=NULL)?htls_quic_get_state(*server):HTLS_QUIC_STATE_CLOSED)),
+                               (int)(client_stats_ok?client_stats.flags.idle_timeout:0),
+                               (int)(client_stats_ok?client_stats.flags.close_received:0),
+                               (unsigned long long)(client_stats_ok?client_stats.close_error_code:0),
+                               (unsigned long long)((*client!=NULL)?htls_quic_get_idle_deadline(*client):0),
+                               (unsigned long long)htls_internal_test_quic_now_ms());
+    }
+    return connected;
 }
 
 static bool htls_test_quic_stream_recycle(const htls_test_certificate_t *certificate)
