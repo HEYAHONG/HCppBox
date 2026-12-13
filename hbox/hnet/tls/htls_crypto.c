@@ -2477,6 +2477,7 @@ static bool htls_derive_keys(htls_context_t *context)
         {
             uint16_t sid=context->suite_info->htls_tls_identifier;
             bool is_aria=(sid==HTLS_CIPHER_DHE_RSA_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DHE_RSA_ARIA_256_GCM_SHA384)
+                         ||(sid==HTLS_CIPHER_RSA_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_RSA_ARIA_256_GCM_SHA384)
                          ||(sid==HTLS_CIPHER_ECDHE_ECDSA_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_ECDHE_ECDSA_ARIA_256_GCM_SHA384)
                          ||(sid==HTLS_CIPHER_ECDHE_RSA_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_ECDHE_RSA_ARIA_256_GCM_SHA384)
                          ||(sid==HTLS_CIPHER_PSK_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_PSK_ARIA_256_GCM_SHA384)
