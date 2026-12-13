@@ -200,7 +200,7 @@ static bool hdsa_key_check(const hdsa_key_t *key,bool need_private)
     return true;
 }
 
-bool hdsa_sign(hdsa_context_t *ctx,const hdsa_key_t *key,const uint8_t *digest,size_t digest_length,uint8_t *signature,size_t *signature_length)
+static bool hdsa_sign_internal(hdsa_context_t *ctx,const hdsa_key_t *key,const uint8_t *digest,size_t digest_length,uint8_t *signature,size_t *signature_length,size_t signature_capacity)
 {
     huint1024_t q,one,z,k,w,x,r,s,xr,sum;
     uint8_t buffer[HDSA_MAX_Q_BYTES];
@@ -208,6 +208,11 @@ bool hdsa_sign(hdsa_context_t *ctx,const hdsa_key_t *key,const uint8_t *digest,s
 
     if((ctx==NULL) || !hdsa_key_check(key,true) || (digest==NULL) || (signature==NULL) || (signature_length==NULL))
     {
+        return false;
+    }
+    if((key->q_length>HDSA_MAX_Q_BYTES) || (signature_capacity<(key->q_length*2)))
+    {
+        *signature_length=0;
         return false;
     }
 
@@ -218,6 +223,10 @@ bool hdsa_sign(hdsa_context_t *ctx,const hdsa_key_t *key,const uint8_t *digest,s
         return false;
     }
     huint1024_load_be(&x,key->x,key->x_length);
+    if(huint1024_t_is_zero(&x) || (huint1024_compare(&q,&x)<=0))
+    {
+        goto cleanup;
+    }
     hdsa_digest_to_z(&z,digest,digest_length,&q,key->q_length*8);
     hdsa_load_pqg(ctx,key);
 
@@ -263,6 +272,11 @@ bool hdsa_sign(hdsa_context_t *ctx,const hdsa_key_t *key,const uint8_t *digest,s
         break;
     }
 cleanup:
+    if(!result && (signature!=NULL))
+    {
+        hsecure_zero(signature,key->q_length*2);
+        *signature_length=0;
+    }
     hsecure_zero(&q,sizeof(q));
     hsecure_zero(&one,sizeof(one));
     hsecure_zero(&z,sizeof(z));
@@ -275,6 +289,21 @@ cleanup:
     hsecure_zero(&sum,sizeof(sum));
     hsecure_zero(buffer,sizeof(buffer));
     return result;
+}
+
+bool hdsa_sign(hdsa_context_t *ctx,const hdsa_key_t *key,const uint8_t *digest,size_t digest_length,uint8_t *signature,size_t *signature_length)
+{
+    return hdsa_sign_internal(ctx,key,digest,digest_length,signature,signature_length,HDSA_SIGNATURE_SIZE);
+}
+
+bool hdsa_sign_ex(hdsa_context_t *ctx,const hdsa_key_t *key,const uint8_t *digest,size_t digest_length,uint8_t *signature,size_t *signature_length)
+{
+    if(signature_length==NULL)
+    {
+        return false;
+    }
+    size_t signature_capacity=*signature_length;
+    return hdsa_sign_internal(ctx,key,digest,digest_length,signature,signature_length,signature_capacity);
 }
 
 bool hdsa_verify(hdsa_context_t *ctx,const hdsa_key_t *key,const uint8_t *digest,size_t digest_length,const uint8_t *signature,size_t signature_length)
@@ -336,6 +365,16 @@ bool hdsa_sign_message(hdsa_context_t *ctx,hdsa_hash_algorithm_t hash,const hdsa
         return false;
     }
     return hdsa_sign(ctx,key,digest,hdsa_hash_length(hash),signature,signature_length);
+}
+
+bool hdsa_sign_message_ex(hdsa_context_t *ctx,hdsa_hash_algorithm_t hash,const hdsa_key_t *key,const uint8_t *message,size_t message_length,uint8_t *signature,size_t *signature_length)
+{
+    uint8_t digest[64];
+    if(!hdsa_digest(hash,message,message_length,digest))
+    {
+        return false;
+    }
+    return hdsa_sign_ex(ctx,key,digest,hdsa_hash_length(hash),signature,signature_length);
 }
 
 bool hdsa_verify_message(hdsa_context_t *ctx,hdsa_hash_algorithm_t hash,const hdsa_key_t *key,const uint8_t *message,size_t message_length,const uint8_t *signature,size_t signature_length)
@@ -468,15 +507,21 @@ bool hdsa_signature_from_der(const uint8_t *der,size_t der_length,uint8_t *signa
         }
         offset+=count;
     }
-    if((offset+content_length)>der_length)
+    if((content_length>der_length-offset))
     {
+        return false;
+    }
+    size_t content_end=offset+content_length;
+    if(content_end!=der_length)
+    {
+        /* 拒绝SEQUENCE之后的尾随数据 */
         return false;
     }
 
     memset(signature,0,*signature_length);
     for(size_t index=0; index<2; index++)
     {
-        if((offset+2)>der_length)
+        if((offset+2)>content_end)
         {
             return false;
         }
@@ -486,11 +531,11 @@ bool hdsa_signature_from_der(const uint8_t *der,size_t der_length,uint8_t *signa
         }
         size_t length=der[offset+1];
         offset+=2;
-        if((length&0x80)!=0)
+        if((length==0) || ((length&0x80)!=0))
         {
             return false;
         }
-        if((offset+length)>der_length)
+        if((length>content_end-offset))
         {
             return false;
         }
@@ -508,7 +553,7 @@ bool hdsa_signature_from_der(const uint8_t *der,size_t der_length,uint8_t *signa
         memcpy(&signature[index*q_length+q_length-value_length],value,value_length);
         offset+=length;
     }
-    return true;
+    return offset==content_end;
 }
 
 size_t hdsa_context_size(void)

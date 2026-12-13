@@ -391,6 +391,8 @@ int hcrypto_symbol_test(int argc,const char *argv[])
         {"hecdsa_bin_ecdh",(uintptr_t)&hecdsa_bin_ecdh},
         {"hecdsa_bin_sign",(uintptr_t)&hecdsa_bin_sign},
         {"hecdsa_bin_verify",(uintptr_t)&hecdsa_bin_verify},
+        {"hdsa_sign_ex",(uintptr_t)&hdsa_sign_ex},
+        {"hdsa_sign_message_ex",(uintptr_t)&hdsa_sign_message_ex},
     };
     bool ok=true;
     for(size_t i=0; i<(sizeof(entries)/sizeof(entries[0])); i++)

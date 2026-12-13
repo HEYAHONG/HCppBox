@@ -102,6 +102,21 @@ size_t hdsa_hash_length(hdsa_hash_algorithm_t hash);
  */
 bool hdsa_sign(hdsa_context_t *ctx,const hdsa_key_t *key,const uint8_t *digest,size_t digest_length,uint8_t *signature,size_t *signature_length);
 
+/** \brief DSA签名(摘要,带输出容量检查)
+ *
+ * signature_length在调用时为签名缓冲区容量,成功时为实际签名长度。
+ *
+ * \param ctx hdsa_context_t* 上下文
+ * \param key const hdsa_key_t* 密钥(需要p,q,g,x)
+ * \param digest const uint8_t* 摘要
+ * \param digest_length size_t 摘要长度
+ * \param signature uint8_t* 签名输出(r||s,每部分q_length字节)
+ * \param signature_length size_t* 输入为缓冲区容量,输出为签名长度
+ * \return bool 是否成功
+ *
+ */
+bool hdsa_sign_ex(hdsa_context_t *ctx,const hdsa_key_t *key,const uint8_t *digest,size_t digest_length,uint8_t *signature,size_t *signature_length);
+
 /** \brief DSA验签(摘要)
  *
  * \param ctx hdsa_context_t* 上下文
@@ -128,6 +143,22 @@ bool hdsa_verify(hdsa_context_t *ctx,const hdsa_key_t *key,const uint8_t *digest
  *
  */
 bool hdsa_sign_message(hdsa_context_t *ctx,hdsa_hash_algorithm_t hash,const hdsa_key_t *key,const uint8_t *message,size_t message_length,uint8_t *signature,size_t *signature_length);
+
+/** \brief DSA签名(消息,带输出容量检查)
+ *
+ * signature_length在调用时为签名缓冲区容量,成功时为实际签名长度。
+ *
+ * \param ctx hdsa_context_t* 上下文
+ * \param hash hdsa_hash_algorithm_t 摘要算法
+ * \param key const hdsa_key_t* 密钥(需要p,q,g,x)
+ * \param message const uint8_t* 消息
+ * \param message_length size_t 消息长度
+ * \param signature uint8_t* 签名输出(r||s,每部分q_length字节)
+ * \param signature_length size_t* 输入为缓冲区容量,输出为签名长度
+ * \return bool 是否成功
+ *
+ */
+bool hdsa_sign_message_ex(hdsa_context_t *ctx,hdsa_hash_algorithm_t hash,const hdsa_key_t *key,const uint8_t *message,size_t message_length,uint8_t *signature,size_t *signature_length);
 
 /** \brief DSA验签(消息)
  *

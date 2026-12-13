@@ -130,6 +130,67 @@ int hdsa_test(int argc,const char *argv[])
             printf("hcrypto dsa: sign/verify ok!\r\n");
         }
     }
+    {
+        printf("hcrypto dsa: private key boundary start!\r\n");
+        uint8_t signature[HDSA_SIGNATURE_SIZE];
+        size_t signature_length=0;
+        uint8_t saved_x[HDSA_MAX_Q_BYTES];
+        memcpy(saved_x,key.x,sizeof(saved_x));
+        memset(key.x,0,key.x_length);
+        bool zero_rejected=(hdsa_sign_message(&ctx,HDSA_HASH_SHA256,&key,message,sizeof(message),signature,&signature_length)==0);
+        memcpy(key.x,key.q,key.q_length);
+        signature_length=0;
+        bool q_rejected=(hdsa_sign_message(&ctx,HDSA_HASH_SHA256,&key,message,sizeof(message),signature,&signature_length)==0);
+        memset(key.x,0xFF,key.x_length);
+        signature_length=0;
+        bool large_rejected=(hdsa_sign_message(&ctx,HDSA_HASH_SHA256,&key,message,sizeof(message),signature,&signature_length)==0);
+        memcpy(key.x,saved_x,sizeof(saved_x));
+        bool pass=zero_rejected && q_rejected && large_rejected;
+        printf("hcrypto dsa: private key boundary %s!\r\n",pass?"ok":"failed");
+        ok=ok && pass;
+    }
+    {
+        printf("hcrypto dsa: der trailing data start!\r\n");
+        uint8_t signature[HDSA_SIGNATURE_SIZE];
+        uint8_t der[160];
+        uint8_t raw[HDSA_SIGNATURE_SIZE];
+        size_t signature_length=0;
+        size_t der_length=sizeof(der);
+        bool pass=hdsa_sign_message(&ctx,HDSA_HASH_SHA256,&key,message,sizeof(message),signature,&signature_length)
+                  && hdsa_signature_to_der(signature,signature_length,der,&der_length);
+        if(pass)
+        {
+            size_t raw_length=q_length*2;
+            der[der_length]=0x00;
+            pass=!hdsa_signature_from_der(der,der_length+1,raw,&raw_length);
+            raw_length=q_length*2;
+            pass=pass && hdsa_signature_from_der(der,der_length,raw,&raw_length)
+                 && (raw_length==signature_length)
+                 && (memcmp(raw,signature,signature_length)==0);
+        }
+        printf("hcrypto dsa: der trailing data %s!\r\n",pass?"ok":"failed");
+        ok=ok && pass;
+    }
+    {
+        printf("hcrypto dsa: signature capacity start!\r\n");
+        uint8_t signature[HDSA_SIGNATURE_SIZE];
+        size_t signature_length=sizeof(signature);
+        bool pass=hdsa_sign_message_ex(&ctx,HDSA_HASH_SHA256,&key,message,sizeof(message),signature,&signature_length)
+                  && (signature_length==q_length*2);
+        size_t tiny_length=(q_length*2)-1;
+        uint8_t tiny[HDSA_SIGNATURE_SIZE];
+        bool tiny_rejected=!hdsa_sign_message_ex(&ctx,HDSA_HASH_SHA256,&key,message,sizeof(message),tiny,&tiny_length)
+                            && (tiny_length==0);
+        size_t digest_length=32;
+        uint8_t digest[32];
+        memset(digest,0x5A,sizeof(digest));
+        signature_length=q_length*2;
+        bool exact_ok=hdsa_sign_ex(&ctx,&key,digest,digest_length,signature,&signature_length)
+                      && (signature_length==q_length*2);
+        pass=pass && tiny_rejected && exact_ok;
+        printf("hcrypto dsa: signature capacity %s!\r\n",pass?"ok":"failed");
+        ok=ok && pass;
+    }
     return ok?0:1;
 }
 
