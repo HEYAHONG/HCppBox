@@ -327,6 +327,172 @@ static bool haes_cbc_hmac_sha512_kat(void)
     return ok;
 }
 
+/*
+ * 构造MAC-then-Encrypt记录: 用给定数据与填充字节生成合法MAC并加密，
+ * 用于测试填充检查路径(填充本身可能非法，但MAC按内容计算正确)。
+ */
+static bool haes_cbc_hmac_test_mac(const haes_cbc_hmac_context_t *context,const uint64_t seq,const uint8_t header[HAES_CBC_HMAC_TLS_HEADER_SIZE],const uint8_t *data,const size_t length,uint8_t *mac)
+{
+    uint8_t seq_bytes[8];
+    for(size_t i=0; i<8; i++)
+    {
+        seq_bytes[7-i]=(uint8_t)(seq>>(i*8));
+    }
+    if(context->hash==HAES_CBC_HMAC_SHA1)
+    {
+        hhmac_sha1_context_t hmac;
+        if((hhmac_sha1_starts(&hmac,context->mac_key,context->mac_key_length)!=0)
+                || (hhmac_sha1_update(&hmac,seq_bytes,sizeof(seq_bytes))!=0)
+                || (hhmac_sha1_update(&hmac,header,HAES_CBC_HMAC_TLS_HEADER_SIZE)!=0)
+                || ((length>0) && (hhmac_sha1_update(&hmac,data,length)!=0))
+                || (hhmac_sha1_finish(&hmac)!=0))
+        {
+            return false;
+        }
+        memcpy(mac,hmac.hash_result,HAES_CBC_HMAC_SHA1_SIZE);
+        return true;
+    }
+    hhmac_sha2_sha256_context_t hmac;
+    if((hhmac_sha2_sha256_starts(&hmac,context->mac_key,context->mac_key_length)!=0)
+            || (hhmac_sha2_sha256_update(&hmac,seq_bytes,sizeof(seq_bytes))!=0)
+            || (hhmac_sha2_sha256_update(&hmac,header,HAES_CBC_HMAC_TLS_HEADER_SIZE)!=0)
+            || ((length>0) && (hhmac_sha2_sha256_update(&hmac,data,length)!=0))
+            || (hhmac_sha2_sha256_finish(&hmac)!=0))
+    {
+        return false;
+    }
+    memcpy(mac,hmac.hash_result,HAES_CBC_HMAC_SHA256_SIZE);
+    return true;
+}
+
+static bool haes_cbc_hmac_test_craft(const haes_cbc_hmac_context_t *context,const uint8_t iv[HAES_BLOCK_SIZE],const uint64_t seq,const uint8_t header[HAES_CBC_HMAC_TLS_HEADER_SIZE],const uint8_t *data,const size_t length,const uint8_t *padding,const size_t padding_length,uint8_t *record,size_t *record_length)
+{
+    uint8_t payload[256];
+    uint8_t mac[HAES_CBC_HMAC_MAX_MAC_KEY_SIZE];
+    const size_t payload_length=length+context->mac_size+padding_length;
+    if((payload_length%HAES_BLOCK_SIZE)!=0 || payload_length>sizeof(payload))
+    {
+        return false;
+    }
+    if(!haes_cbc_hmac_test_mac(context,seq,header,data,length,mac))
+    {
+        return false;
+    }
+    if(length>0)
+    {
+        memcpy(payload,data,length);
+    }
+    memcpy(payload+length,mac,context->mac_size);
+    if(padding_length>0)
+    {
+        memcpy(payload+length+context->mac_size,padding,padding_length);
+    }
+    memcpy(record,iv,HAES_BLOCK_SIZE);
+    uint8_t chain[HAES_BLOCK_SIZE];
+    memcpy(chain,iv,HAES_BLOCK_SIZE);
+    haes_cbc_encrypt(payload,record+HAES_BLOCK_SIZE,payload_length,&context->enc_key,chain,true);
+    *record_length=HAES_BLOCK_SIZE+payload_length;
+    return true;
+}
+
+/*
+ * MAC-then-Encrypt填充检查: 合法填充必须成功，多种非法填充(0x00/0xFF/超长/
+ * 长度不匹配)必须统一失败并清零输出，不能因填充内容不同而出现不同行为。
+ */
+static bool haes_cbc_hmac_unpad(void)
+{
+    uint8_t key[16],mac_key[16],iv[16],header[5],plaintext[16],record[128],output[128];
+    bool ok=true;
+    size_t record_length=0,output_length=0;
+    ok=ok && hcrypto_hex2bin("000102030405060708090A0B0C0D0E0F",key,sizeof(key));
+    ok=ok && hcrypto_hex2bin("101112131415161718191A1B1C1D1E1F",mac_key,sizeof(mac_key));
+    ok=ok && hcrypto_hex2bin("202122232425262728292A2B2C2D2E2F",iv,sizeof(iv));
+    ok=ok && hcrypto_hex2bin("1703030021",header,sizeof(header));
+    for(size_t i=0; i<sizeof(plaintext); i++)
+    {
+        plaintext[i]=(uint8_t)(0xA0+i);
+    }
+    haes_cbc_hmac_context_t context;
+    ok=ok && (haes_cbc_hmac_sha256_set_key(&context,key,128,mac_key,sizeof(mac_key))==0);
+    if(!ok)
+    {
+        return false;
+    }
+    /* 合法: 16字节数据 + 16字节填充 >= 0x0F */
+    {
+        uint8_t padding[16];
+        memset(padding,0x0F,sizeof(padding));
+        ok=ok && haes_cbc_hmac_test_craft(&context,iv,9,header,plaintext,sizeof(plaintext),padding,sizeof(padding),record,&record_length);
+        output_length=0;
+        bool decrypt_ok=haes_cbc_hmac_decrypt(&context,record,record_length,9,header,output,&output_length,sizeof(output));
+        ok=ok && decrypt_ok && (output_length==sizeof(plaintext))
+           && (memcmp(output,plaintext,sizeof(plaintext))==0);
+        printf("hcrypto aes-cbc-hmac unpad valid: %s\r\n",(decrypt_ok && output_length==sizeof(plaintext))?"ok":"failed");
+    }
+    /* 合法: 0x00作为单字节填充(数据15字节) */
+    {
+        uint8_t padding[1]= {0x00};
+        output_length=0;
+        ok=ok && haes_cbc_hmac_test_craft(&context,iv,9,header,plaintext,sizeof(plaintext)-1,padding,sizeof(padding),record,&record_length);
+        bool decrypt_ok=haes_cbc_hmac_decrypt(&context,record,record_length,9,header,output,&output_length,sizeof(output));
+        ok=ok && decrypt_ok && (output_length==sizeof(plaintext)-1)
+           && (memcmp(output,plaintext,sizeof(plaintext)-1)==0);
+        printf("hcrypto aes-cbc-hmac unpad zero: %s\r\n",(decrypt_ok && output_length==sizeof(plaintext)-1)?"ok":"failed");
+    }
+    /*
+     * 非法填充: 0xFF(超出长度)、长度不匹配(含0x00字节)、超长填充长度。
+     * 每种情况都必须失败且输出被清零。
+     */
+    {
+        uint8_t padding_ff[1]= {0xFF};
+        uint8_t padding_mixed[5]= {0x04,0x00,0x04,0x04,0x04};
+        uint8_t padding_zero[16];
+        memset(padding_zero,0x00,sizeof(padding_zero));
+        struct
+        {
+            const uint8_t *padding;
+            size_t padding_length;
+            size_t data_length;
+            const char *name;
+        } cases[]=
+        {
+            {padding_ff,sizeof(padding_ff),sizeof(plaintext)-1,"0xff"},
+            {padding_mixed,sizeof(padding_mixed),sizeof(plaintext)-5,"mixed"},
+            {padding_zero,sizeof(padding_zero),0,"zero-block"}
+        };
+        for(size_t i=0; i<sizeof(cases)/sizeof(cases[0]); i++)
+        {
+            memset(output,0xA5,sizeof(output));
+            output_length=0xFFFF;
+            bool crafted=haes_cbc_hmac_test_craft(&context,iv,9,header,cases[i].data_length>0?plaintext:NULL,cases[i].data_length,cases[i].padding,cases[i].padding_length,record,&record_length);
+            bool rejected=crafted && !haes_cbc_hmac_decrypt(&context,record,record_length,9,header,output,&output_length,sizeof(output));
+            bool zeroed=true;
+            for(size_t j=0; j+HAES_BLOCK_SIZE<record_length; j++)
+            {
+                if(output[j]!=0)
+                {
+                    zeroed=false;
+                }
+            }
+            bool same=rejected && zeroed && (output_length==0xFFFF);
+            printf("hcrypto aes-cbc-hmac unpad %s: %s\r\n",cases[i].name,same?"ok":"failed");
+            ok=ok && same;
+        }
+    }
+    /* SHA-1 MtE同样的常量时间填充检查 */
+    {
+        uint8_t padding_ff[16];
+        memset(padding_ff,0xFF,sizeof(padding_ff));
+        ok=ok && (haes_cbc_hmac_sha1_set_key(&context,key,128,mac_key,sizeof(mac_key))==0);
+        output_length=0xFFFF;
+        bool crafted=haes_cbc_hmac_test_craft(&context,iv,9,header,plaintext,sizeof(plaintext)-4,padding_ff,sizeof(padding_ff),record,&record_length);
+        bool rejected=crafted && !haes_cbc_hmac_decrypt(&context,record,record_length,9,header,output,&output_length,sizeof(output));
+        printf("hcrypto aes-cbc-hmac unpad sha1: %s\r\n",rejected?"ok":"failed");
+        ok=ok && rejected;
+    }
+    return ok;
+}
+
 int main(int argc,const char *argv[])
 {
     (void)argc;
@@ -337,5 +503,6 @@ int main(int argc,const char *argv[])
     printf("hcrypto aes-cbc-hmac negative %s\r\n",negative?"ok":"failed");
     bool sha512=haes_cbc_hmac_sha512_kat();
     printf("hcrypto aes-cbc-hmac-sha512 %s\r\n",sha512?"ok":"failed");
-    return (kat && negative && sha512)?0:1;
+    bool unpad=haes_cbc_hmac_unpad();
+    return (kat && negative && sha512 && unpad)?0:1;
 }

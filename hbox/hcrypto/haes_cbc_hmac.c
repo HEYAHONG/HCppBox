@@ -219,6 +219,36 @@ bool haes_cbc_hmac_encrypt(const haes_cbc_hmac_context_t *ctx,const uint8_t iv[H
     return true;
 }
 
+/*
+ * 常量时间检查MAC-then-Encrypt的TLS CBC填充。
+ * 对全部256种候选填充长度统一扫描，不因填充是否有效提前返回；
+ * 无效填充时content_length为0，调用方仍需计算MAC并统一返回。
+ */
+static bool haes_cbc_hmac_mte_unpad(const uint8_t *payload,const size_t total_length,const size_t mac_size,size_t *content_length)
+{
+    if((payload==NULL) || (content_length==NULL) || (total_length==0))
+    {
+        return false;
+    }
+    const uint32_t padding=payload[total_length-1];
+    uint32_t mismatch=0;
+    for(size_t i=0; i<256; i++)
+    {
+        /* i<total_length为公开信息,避免越界读取 */
+        uint32_t in_range=(uint32_t)(i<total_length);
+        uint8_t byte=in_range?payload[total_length-1-i]:0;
+        /* i<=padding时use为1,否则为0(不使用分支) */
+        uint32_t use=((uint32_t)i-(uint32_t)padding-1)>>31;
+        use&=in_range;
+        uint8_t mask=(uint8_t)(0u-(uint8_t)use);
+        mismatch|=(uint8_t)((byte^(uint8_t)padding)&mask);
+    }
+    uint32_t length_ok=(uint32_t)(((size_t)padding+1+mac_size)<=total_length);
+    uint32_t ok=length_ok & (uint32_t)(mismatch==0);
+    *content_length=(total_length-mac_size-((size_t)padding+1)) & (size_t)(0u-(size_t)ok);
+    return ok!=0;
+}
+
 bool haes_cbc_hmac_decrypt(const haes_cbc_hmac_context_t *ctx,const uint8_t *in,const size_t length,const uint64_t seq,const uint8_t header[HAES_CBC_HMAC_TLS_HEADER_SIZE],uint8_t *out,size_t *out_length,const size_t out_size)
 {
     if((ctx==NULL) || (header==NULL) || (out==NULL) || (out_length==NULL) || (in==NULL))
@@ -250,29 +280,22 @@ bool haes_cbc_hmac_decrypt(const haes_cbc_hmac_context_t *ctx,const uint8_t *in,
         haes_cbc_encrypt(in+HAES_BLOCK_SIZE,out,total_length,&ctx->dec_key,chain,false);
         hsecure_zero(chain,sizeof(chain));
 
-        const uint8_t padding=out[total_length-1];
-        bool ok=true;
-        if(((size_t)padding+1+ctx->mac_size)>total_length)
+        size_t content_length=0;
+        bool padding_ok=haes_cbc_hmac_mte_unpad(out,total_length,ctx->mac_size,&content_length);
+        uint8_t mac[HAES_CBC_HMAC_MAX_MAC_KEY_SIZE];
+        memset(mac,0,sizeof(mac));
+        bool mac_ok=haes_cbc_hmac_compute(ctx,seq,header,out,content_length,mac);
+        uint8_t received_mac[HAES_CBC_HMAC_MAX_MAC_KEY_SIZE];
+        if(ctx->mac_size<=total_length)
         {
-            ok=false;
+            memcpy(received_mac,out+content_length,ctx->mac_size);
         }
         else
         {
-            for(size_t i=0; i<=(size_t)padding; i++)
-            {
-                if(out[total_length-1-i]!=padding)
-                {
-                    ok=false;
-                }
-            }
+            memset(received_mac,0,sizeof(received_mac));
         }
-        const size_t content_length=ok?(total_length-ctx->mac_size-((size_t)padding+1)):0;
-        uint8_t mac[HAES_CBC_HMAC_MAX_MAC_KEY_SIZE];
-        if(ok)
-        {
-            ok=haes_cbc_hmac_compute(ctx,seq,header,out,content_length,mac);
-            ok=ok && (hconstant_time_memcmp(mac,out+content_length,ctx->mac_size)==0);
-        }
+        bool ok=(padding_ok & mac_ok & (hconstant_time_memcmp(mac,received_mac,ctx->mac_size)==0));
+        hsecure_zero(received_mac,sizeof(received_mac));
         if(!ok)
         {
             hsecure_zero(out,total_length);
