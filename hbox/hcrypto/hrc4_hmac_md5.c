@@ -78,9 +78,9 @@ int hrc4_hmac_md5_set_tls_aad(hrc4_hmac_md5_context_t *ctx,const uint8_t aad[HRC
     return 0;
 }
 
-int hrc4_hmac_md5_encrypt(const hrc4_hmac_md5_context_t *ctx,const uint8_t *in,size_t in_length,uint8_t *out,size_t out_size,size_t *out_length)
+static int hrc4_hmac_md5_encrypt_core(const hrc4_hmac_md5_context_t *ctx,hrc4_context_t *rc4,const uint8_t *in,size_t in_length,uint8_t *out,size_t out_size,size_t *out_length)
 {
-    if((ctx==NULL) || (!ctx->initialized) || (out==NULL) || (out_length==NULL))
+    if((ctx==NULL) || (!ctx->initialized) || (rc4==NULL) || (out==NULL) || (out_length==NULL))
     {
         return -1;
     }
@@ -116,9 +116,7 @@ int hrc4_hmac_md5_encrypt(const hrc4_hmac_md5_context_t *ctx,const uint8_t *in,s
         memmove(out,in,in_length);
         memcpy(out+in_length,digest,sizeof(digest));
         hsecure_zero(digest,sizeof(digest));
-        hrc4_context_t rc4=ctx->rc4;
-        hrc4_rc4(&rc4,total_length,out,out);
-        hsecure_zero(&rc4,sizeof(rc4));
+        hrc4_rc4(rc4,total_length,out,out);
         *out_length=total_length;
         return 0;
     }
@@ -126,16 +124,14 @@ int hrc4_hmac_md5_encrypt(const hrc4_hmac_md5_context_t *ctx,const uint8_t *in,s
     {
         return -1;
     }
-    hrc4_context_t rc4=ctx->rc4;
-    hrc4_rc4(&rc4,in_length,in,out);
-    hsecure_zero(&rc4,sizeof(rc4));
+    hrc4_rc4(rc4,in_length,in,out);
     *out_length=in_length;
     return 0;
 }
 
-int hrc4_hmac_md5_decrypt(const hrc4_hmac_md5_context_t *ctx,const uint8_t *in,size_t in_length,uint8_t *out,size_t out_size,size_t *out_length)
+static int hrc4_hmac_md5_decrypt_core(const hrc4_hmac_md5_context_t *ctx,hrc4_context_t *rc4,const uint8_t *in,size_t in_length,uint8_t *out,size_t out_size,size_t *out_length)
 {
-    if((ctx==NULL) || (!ctx->initialized) || (in==NULL) || (out==NULL) || (out_length==NULL))
+    if((ctx==NULL) || (!ctx->initialized) || (rc4==NULL) || (in==NULL) || (out==NULL) || (out_length==NULL))
     {
         return -1;
     }
@@ -164,9 +160,7 @@ int hrc4_hmac_md5_decrypt(const hrc4_hmac_md5_context_t *ctx,const uint8_t *in,s
         {
             return -1;
         }
-        hrc4_context_t rc4=ctx->rc4;
-        hrc4_rc4(&rc4,in_length,in,buffer);
-        hsecure_zero(&rc4,sizeof(rc4));
+        hrc4_rc4(rc4,in_length,in,buffer);
         uint8_t digest[HRC4_HMAC_MD5_DIGEST_SIZE];
         uint8_t aad[HRC4_HMAC_MD5_TLS_AAD_SIZE];
         memcpy(aad,ctx->aad,sizeof(aad));
@@ -196,9 +190,81 @@ int hrc4_hmac_md5_decrypt(const hrc4_hmac_md5_context_t *ctx,const uint8_t *in,s
     {
         return -1;
     }
-    hrc4_context_t rc4=ctx->rc4;
-    hrc4_rc4(&rc4,in_length,in,out);
-    hsecure_zero(&rc4,sizeof(rc4));
+    hrc4_rc4(rc4,in_length,in,out);
     *out_length=in_length;
+    return 0;
+}
+
+int hrc4_hmac_md5_encrypt(const hrc4_hmac_md5_context_t *ctx,const uint8_t *in,size_t in_length,uint8_t *out,size_t out_size,size_t *out_length)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    hrc4_context_t rc4=ctx->rc4;
+    int ret=hrc4_hmac_md5_encrypt_core(ctx,&rc4,in,in_length,out,out_size,out_length);
+    hsecure_zero(&rc4,sizeof(rc4));
+    return ret;
+}
+
+int hrc4_hmac_md5_decrypt(const hrc4_hmac_md5_context_t *ctx,const uint8_t *in,size_t in_length,uint8_t *out,size_t out_size,size_t *out_length)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    hrc4_context_t rc4=ctx->rc4;
+    int ret=hrc4_hmac_md5_decrypt_core(ctx,&rc4,in,in_length,out,out_size,out_length);
+    hsecure_zero(&rc4,sizeof(rc4));
+    return ret;
+}
+
+int hrc4_hmac_md5_encrypt_update(hrc4_hmac_md5_context_t *ctx,const uint8_t *in,size_t in_length,uint8_t *out,size_t out_size,size_t *out_length)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    hrc4_context_t rc4=ctx->rc4;
+    int ret=hrc4_hmac_md5_encrypt_core(ctx,&rc4,in,in_length,out,out_size,out_length);
+    if(ret==0)
+    {
+        ctx->rc4=rc4;
+    }
+    hsecure_zero(&rc4,sizeof(rc4));
+    return ret;
+}
+
+int hrc4_hmac_md5_decrypt_update(hrc4_hmac_md5_context_t *ctx,const uint8_t *in,size_t in_length,uint8_t *out,size_t out_size,size_t *out_length)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    hrc4_context_t rc4=ctx->rc4;
+    int ret=hrc4_hmac_md5_decrypt_core(ctx,&rc4,in,in_length,out,out_size,out_length);
+    if(ret==0)
+    {
+        ctx->rc4=rc4;
+    }
+    hsecure_zero(&rc4,sizeof(rc4));
+    return ret;
+}
+
+int hrc4_hmac_md5_advance(hrc4_hmac_md5_context_t *ctx,size_t length)
+{
+    uint8_t zeros[64];
+    if((ctx==NULL) || (!ctx->initialized))
+    {
+        return -1;
+    }
+    memset(zeros,0,sizeof(zeros));
+    while(length>0)
+    {
+        size_t chunk=(length<sizeof(zeros))?length:sizeof(zeros);
+        hrc4_rc4(&ctx->rc4,chunk,zeros,zeros);
+        length-=chunk;
+    }
+    hsecure_zero(zeros,sizeof(zeros));
     return 0;
 }
