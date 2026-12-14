@@ -717,6 +717,334 @@ static bool hx509_test_rsa_digestinfo_parameters(void)
     return ok;
 }
 
+static bool hx509_test_der_tlv(uint8_t *output,size_t capacity,size_t *output_length,uint8_t tag,const uint8_t *value,size_t value_length)
+{
+    uint8_t length_bytes[4];
+    size_t length_bytes_length=0;
+    if((output==NULL) || (output_length==NULL) || (value==NULL) || !hx509_test_der_length(length_bytes,value_length,&length_bytes_length))
+    {
+        return false;
+    }
+    if((1+length_bytes_length+value_length)>capacity)
+    {
+        return false;
+    }
+    size_t offset=0;
+    output[offset++]=tag;
+    memcpy(&output[offset],length_bytes,length_bytes_length);
+    offset+=length_bytes_length;
+    memcpy(&output[offset],value,value_length);
+    offset+=value_length;
+    *output_length=offset;
+    return true;
+}
+
+static bool hx509_test_build_crl(uint8_t *crl,size_t capacity,size_t *crl_length,
+                                 const uint8_t *issuer,size_t issuer_length,
+                                 const uint8_t *inner_algorithm,size_t inner_algorithm_length,
+                                 const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length)
+{
+    static const uint8_t outer_algorithm[]=
+    {
+        0x30,0x0D,0x06,0x09,0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0B,0x05,0x00
+    };
+    static const uint8_t version[]={0x02,0x01,0x01};
+    static const uint8_t this_update[]="260101000000Z";
+    static const uint8_t next_update[]="270101000000Z";
+    uint8_t body[1024];
+    size_t body_length=0;
+    uint8_t time_tlv[32];
+    size_t time_tlv_length=0;
+    if((issuer==NULL) || (inner_algorithm==NULL))
+    {
+        return false;
+    }
+    if(sizeof(version)+inner_algorithm_length+issuer_length+sizeof(time_tlv)*2 > sizeof(body))
+    {
+        return false;
+    }
+    memcpy(&body[body_length],version,sizeof(version));
+    body_length+=sizeof(version);
+    memcpy(&body[body_length],inner_algorithm,inner_algorithm_length);
+    body_length+=inner_algorithm_length;
+    memcpy(&body[body_length],issuer,issuer_length);
+    body_length+=issuer_length;
+    if(!hx509_test_der_tlv(time_tlv,sizeof(time_tlv),&time_tlv_length,0x17,this_update,sizeof(this_update)-1)
+            || ((body_length+time_tlv_length)>sizeof(body)))
+    {
+        return false;
+    }
+    memcpy(&body[body_length],time_tlv,time_tlv_length);
+    body_length+=time_tlv_length;
+    if(!hx509_test_der_tlv(time_tlv,sizeof(time_tlv),&time_tlv_length,0x17,next_update,sizeof(next_update)-1)
+            || ((body_length+time_tlv_length)>sizeof(body)))
+    {
+        return false;
+    }
+    memcpy(&body[body_length],time_tlv,time_tlv_length);
+    body_length+=time_tlv_length;
+    uint8_t tbs[1100];
+    size_t tbs_length=0;
+    if(!hx509_test_der_tlv(tbs,sizeof(tbs),&tbs_length,0x30,body,body_length))
+    {
+        return false;
+    }
+    hx509_private_key_t key;
+    memset(&key,0,sizeof(key));
+    key.rsa_n=n;
+    key.rsa_n_length=n_length;
+    key.rsa_d=d;
+    key.rsa_d_length=d_length;
+    uint8_t signature[256];
+    size_t signature_length=sizeof(signature);
+    if(!hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_SHA256,tbs,tbs_length,&key,signature,&signature_length))
+    {
+        return false;
+    }
+    uint8_t bit_string_value[300];
+    if((signature_length+1)>sizeof(bit_string_value))
+    {
+        return false;
+    }
+    bit_string_value[0]=0;
+    memcpy(&bit_string_value[1],signature,signature_length);
+    uint8_t bit_string[320];
+    size_t bit_string_length=0;
+    if(!hx509_test_der_tlv(bit_string,sizeof(bit_string),&bit_string_length,0x03,bit_string_value,1+signature_length))
+    {
+        return false;
+    }
+    uint8_t crl_body[2048];
+    size_t crl_body_length=0;
+    if((tbs_length+sizeof(outer_algorithm)+bit_string_length)>sizeof(crl_body))
+    {
+        return false;
+    }
+    memcpy(&crl_body[crl_body_length],tbs,tbs_length);
+    crl_body_length+=tbs_length;
+    memcpy(&crl_body[crl_body_length],outer_algorithm,sizeof(outer_algorithm));
+    crl_body_length+=sizeof(outer_algorithm);
+    memcpy(&crl_body[crl_body_length],bit_string,bit_string_length);
+    crl_body_length+=bit_string_length;
+    return hx509_test_der_tlv(crl,capacity,crl_length,0x30,crl_body,crl_body_length);
+}
+
+static bool hx509_test_algorithm_consistency(void)
+{
+    static const uint8_t sha256_rsa_algorithm[]=
+    {
+        0x30,0x0D,0x06,0x09,0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0B,0x05,0x00
+    };
+    static const uint8_t sha1_rsa_algorithm[]=
+    {
+        0x30,0x0D,0x06,0x09,0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x05,0x05,0x00
+    };
+    uint8_t n[128];
+    uint8_t d[128];
+    uint8_t tbs[512];
+    size_t tbs_length=strlen(hx509_test_sign_tbs)/2;
+    bool ok=hx509_test_hex(hx509_test_sign_n,n,sizeof(n))
+            && hx509_test_hex(hx509_test_sign_d,d,sizeof(d))
+            && hx509_test_hex(hx509_test_sign_tbs,tbs,tbs_length);
+    if(!ok)
+    {
+        printf("hcrypto hx509: algorithm consistency data parse failed\r\n");
+        return false;
+    }
+    hx509_private_key_t key;
+    memset(&key,0,sizeof(key));
+    key.rsa_n=n;
+    key.rsa_n_length=sizeof(n);
+    key.rsa_d=d;
+    key.rsa_d_length=sizeof(d);
+
+    uint8_t signature[256];
+    size_t signature_length=sizeof(signature);
+    uint8_t cert[1024];
+    size_t cert_length=0;
+    bool cert_ok = hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_SHA256,tbs,tbs_length,&key,signature,&signature_length)
+         && hx509_test_build_certificate(cert,sizeof(cert),&cert_length,tbs,tbs_length,signature,signature_length);
+    cert_ok = cert_ok && hx509_certificate_verify_self(cert,cert_length);
+
+    size_t algorithm_offset=SIZE_MAX;
+    for(size_t i=0; (i+sizeof(sha256_rsa_algorithm))<=tbs_length; i++)
+    {
+        if(memcmp(&tbs[i],sha256_rsa_algorithm,sizeof(sha256_rsa_algorithm))==0)
+        {
+            algorithm_offset=i;
+            break;
+        }
+    }
+    cert_ok = cert_ok && (algorithm_offset!=SIZE_MAX);
+    if(cert_ok)
+    {
+        uint8_t tbs_bad[512];
+        memcpy(tbs_bad,tbs,tbs_length);
+        memcpy(&tbs_bad[algorithm_offset],sha1_rsa_algorithm,sizeof(sha1_rsa_algorithm));
+        uint8_t signature_bad[256];
+        size_t signature_bad_length=sizeof(signature_bad);
+        uint8_t cert_bad[1024];
+        size_t cert_bad_length=0;
+        cert_ok = hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_SHA256,tbs_bad,tbs_length,&key,signature_bad,&signature_bad_length)
+             && hx509_test_build_certificate(cert_bad,sizeof(cert_bad),&cert_bad_length,tbs_bad,tbs_length,signature_bad,signature_bad_length);
+        bool mismatch_rejected=cert_ok && (!hx509_certificate_verify_self(cert_bad,cert_bad_length));
+        printf("hcrypto hx509: cert algorithm consistency reject=%d\r\n",(int)mismatch_rejected);
+        cert_ok = cert_ok && mismatch_rejected;
+    }
+    ok = ok && cert_ok;
+
+    hasn1_file_pem_object_t certificate;
+    bool cert_parse_ok = hasn1_file_pem_parse_object(cert,cert_length,"CERTIFICATE",&certificate,NULL,NULL)
+         && (certificate.type==HASN1_FILE_PEM_OBJECT_TYPE_CERTIFICATE);
+    ok = ok && cert_parse_ok;
+    if(cert_parse_ok)
+    {
+        const hasn1_file_pem_slice_t *issuer=&certificate.data.certificate.issuer;
+        const hasn1_file_pem_slice_t *spki=&certificate.data.certificate.subject_public_key_info;
+        uint8_t crl[1024];
+        size_t crl_length=0;
+        bool crl_ok=hx509_test_build_crl(crl,sizeof(crl),&crl_length,issuer->data,issuer->length,
+                                         sha256_rsa_algorithm,sizeof(sha256_rsa_algorithm),n,sizeof(n),d,sizeof(d));
+        bool revoked=true;
+        bool good_check=crl_ok && hx509_certificate_check_crl_at(cert,cert_length,crl,crl_length,spki->data,spki->length,(int64_t)1796342400,&revoked) && (!revoked);
+        crl_ok=good_check;
+        uint8_t crl_bad[1024];
+        size_t crl_bad_length=0;
+        crl_ok=crl_ok && hx509_test_build_crl(crl_bad,sizeof(crl_bad),&crl_bad_length,issuer->data,issuer->length,
+                                              sha1_rsa_algorithm,sizeof(sha1_rsa_algorithm),n,sizeof(n),d,sizeof(d));
+        revoked=true;
+        bool bad_check=crl_ok && hx509_certificate_check_crl_at(cert,cert_length,crl_bad,crl_bad_length,spki->data,spki->length,(int64_t)1796342400,&revoked);
+        bool mismatch_rejected=crl_ok && (!bad_check);
+        printf("hcrypto hx509: crl algorithm consistency bad=%d reject=%d\r\n",(int)bad_check,(int)mismatch_rejected);
+        crl_ok=crl_ok && mismatch_rejected;
+        ok = ok && crl_ok;
+    }
+    return ok;
+}
+
+static bool hx509_test_null_message(void)
+{
+    uint8_t n[128];
+    uint8_t d[128];
+    uint8_t tbs[512];
+    size_t tbs_length=strlen(hx509_test_sign_tbs)/2;
+    bool ok=hx509_test_hex(hx509_test_sign_n,n,sizeof(n))
+            && hx509_test_hex(hx509_test_sign_d,d,sizeof(d))
+            && hx509_test_hex(hx509_test_sign_tbs,tbs,tbs_length);
+    if(!ok)
+    {
+        return false;
+    }
+    hx509_private_key_t key;
+    memset(&key,0,sizeof(key));
+    key.rsa_n=n;
+    key.rsa_n_length=sizeof(n);
+    key.rsa_d=d;
+    key.rsa_d_length=sizeof(d);
+    uint8_t signature[256];
+    size_t signature_length=sizeof(signature);
+    ok = hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_SHA256,NULL,0,&key,signature,&signature_length);
+    uint8_t cert[1024];
+    size_t cert_length=0;
+    ok = ok && hx509_test_build_certificate(cert,sizeof(cert),&cert_length,tbs,tbs_length,signature,signature_length);
+    hasn1_file_pem_object_t certificate;
+    ok = ok && hasn1_file_pem_parse_object(cert,cert_length,"CERTIFICATE",&certificate,NULL,NULL);
+    if(ok)
+    {
+        static const uint8_t algorithm[]=
+        {
+            0x30,0x0D,0x06,0x09,0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0B,0x05,0x00
+        };
+        const hasn1_file_pem_slice_t *spki=&certificate.data.certificate.subject_public_key_info;
+        ok = hx509_public_key_verify(spki->data,spki->length,algorithm,sizeof(algorithm),signature,signature_length,NULL,0);
+        ok = ok && (!hx509_public_key_verify(spki->data,spki->length,algorithm,sizeof(algorithm),signature,signature_length,NULL,1));
+        size_t bad_length=sizeof(signature);
+        ok = ok && (!hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_SHA256,NULL,1,&key,signature,&bad_length));
+    }
+    printf("hcrypto hx509: null message %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
+static bool hx509_test_pss_sign(void)
+{
+    uint8_t n[128];
+    uint8_t d[128];
+    uint8_t tbs[512];
+    size_t tbs_length=strlen(hx509_test_sign_tbs)/2;
+    bool ok=hx509_test_hex(hx509_test_sign_n,n,sizeof(n))
+            && hx509_test_hex(hx509_test_sign_d,d,sizeof(d))
+            && hx509_test_hex(hx509_test_sign_tbs,tbs,tbs_length);
+    if(!ok)
+    {
+        return false;
+    }
+    hx509_private_key_t key;
+    memset(&key,0,sizeof(key));
+    key.rsa_n=n;
+    key.rsa_n_length=sizeof(n);
+    key.rsa_d=d;
+    key.rsa_d_length=sizeof(d);
+    uint8_t signature[512];
+    size_t signature_length=sizeof(signature);
+    ok = hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_PSS,tbs,tbs_length,&key,signature,&signature_length)
+         && (signature_length==sizeof(n));
+    hpss_key_t pss_key;
+    memset(&pss_key,0,sizeof(pss_key));
+    memcpy(pss_key.n,n,sizeof(n));
+    pss_key.n_length=sizeof(n);
+    pss_key.e[0]=0x01;
+    pss_key.e[1]=0x00;
+    pss_key.e[2]=0x01;
+    pss_key.e_length=3;
+    hpss_context_t pss_context;
+    ok = ok && (hpss_context_init(&pss_context,sizeof(pss_context))!=NULL)
+         && hpss_verify(&pss_context,HPSS_HASH_SHA256,tbs,tbs_length,&pss_key,signature,signature_length);
+    hpss_context_deinit(&pss_context);
+
+    signature_length=sizeof(n)-1;
+    ok = ok && (!hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_PSS,tbs,tbs_length,&key,signature,&signature_length))
+         && (signature_length==0);
+
+    uint8_t large_field[513];
+    memset(large_field,0,sizeof(large_field));
+    large_field[1]=0x80;
+    hx509_private_key_t oversized;
+    memset(&oversized,0,sizeof(oversized));
+    oversized.rsa_n=large_field;
+    oversized.rsa_n_length=sizeof(large_field);
+    oversized.rsa_d=large_field;
+    oversized.rsa_d_length=sizeof(large_field);
+    signature_length=sizeof(signature);
+    ok = ok && (!hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_PSS,tbs,tbs_length,&oversized,signature,&signature_length))
+         && (signature_length==0);
+
+    signature_length=sizeof(signature);
+    ok = ok && (!hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_SHA256,tbs,tbs_length,&oversized,signature,&signature_length));
+
+    hx509_private_key_t crt_oversized;
+    memset(&crt_oversized,0,sizeof(crt_oversized));
+    crt_oversized.rsa_n=n;
+    crt_oversized.rsa_n_length=sizeof(n);
+    crt_oversized.rsa_d=d;
+    crt_oversized.rsa_d_length=sizeof(d);
+    crt_oversized.rsa_p=large_field;
+    crt_oversized.rsa_p_length=sizeof(large_field);
+    crt_oversized.rsa_q=large_field;
+    crt_oversized.rsa_q_length=sizeof(large_field);
+    crt_oversized.rsa_dp=large_field;
+    crt_oversized.rsa_dp_length=sizeof(large_field);
+    crt_oversized.rsa_dq=large_field;
+    crt_oversized.rsa_dq_length=sizeof(large_field);
+    crt_oversized.rsa_qinv=large_field;
+    crt_oversized.rsa_qinv_length=sizeof(large_field);
+    signature_length=sizeof(signature);
+    ok = ok && (!hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_PSS,tbs,tbs_length,&crt_oversized,signature,&signature_length))
+         && (signature_length==0);
+
+    printf("hcrypto hx509: pss sign/capacity %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int hx509_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -726,6 +1054,9 @@ int hx509_test(int argc,const char *argv[])
     ok = hx509_test_pss_salt_length() && ok;
     ok = hx509_test_ber_indefinite_reject() && ok;
     ok = hx509_test_crl_revoked_structure() && ok;
+    ok = hx509_test_algorithm_consistency() && ok;
+    ok = hx509_test_null_message() && ok;
+    ok = hx509_test_pss_sign() && ok;
     ok = hx509_test_certificate("rsa",hx509_test_rsa,(hx509_signature_algorithm_t)4,(hx509_digest_algorithm_t)4) && ok;
     ok = hx509_test_certificate("ec",hx509_test_ec,(hx509_signature_algorithm_t)16,(hx509_digest_algorithm_t)4) && ok;
     ok = hx509_test_certificate("ed25519",hx509_test_ed25519,(hx509_signature_algorithm_t)23,(hx509_digest_algorithm_t)0) && ok;

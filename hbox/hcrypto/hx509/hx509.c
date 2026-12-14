@@ -1605,10 +1605,21 @@ static bool hx509_certificate_verify_internal(const uint8_t *cert_der,size_t cer
     {
         return false;
     }
+    const hasn1_file_pem_slice_t *tbs_algorithm=&certificate.data.certificate.tbs_signature_algorithm;
+    const hasn1_file_pem_slice_t *signature_algorithm=&certificate.data.certificate.signature_algorithm;
+    if((tbs_algorithm->data==NULL) || (tbs_algorithm->length==0)
+            || (tbs_algorithm->length!=signature_algorithm->length)
+            || (memcmp(tbs_algorithm->data,signature_algorithm->data,tbs_algorithm->length)!=0))
+    {
+        /*
+         * TBS Certificate与Certificate的signature AlgorithmIdentifier必须一致。
+         */
+        return false;
+    }
     const uint8_t *message=certificate.data.certificate.tbs_certificate.data;
     size_t message_length=certificate.data.certificate.tbs_certificate.length;
     const hasn1_file_pem_slice_t *signature=&certificate.data.certificate.signature;
-    return hx509_verify_signature_core(&key,algorithm,&certificate.data.certificate.signature_algorithm,signature,message,message_length);
+    return hx509_verify_signature_core(&key,algorithm,signature_algorithm,signature,message,message_length);
 }
 
 static bool hx509_verify_raw_signature(const hasn1_file_pem_slice_t *signature_algorithm,const hasn1_file_pem_slice_t *signature,const uint8_t *message,size_t message_length,const uint8_t *issuer_spki,size_t issuer_spki_length)
@@ -1648,6 +1659,14 @@ bool hx509_public_key_verify(const uint8_t *spki,size_t spki_length,const uint8_
     if((spki==NULL) || (signature_algorithm==NULL) || (signature==NULL))
     {
         return false;
+    }
+    if(message==NULL)
+    {
+        if(message_length!=0)
+        {
+            return false;
+        }
+        message=(const uint8_t *)"";
     }
     /*
      * SLH-DSA最大签名为49856字节,此处上限取65536字节。

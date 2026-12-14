@@ -455,8 +455,48 @@ static size_t hx509_der_write_length(uint8_t *output,size_t length)
     return 1+bytes;
 }
 
+static bool hx509_crl_algorithm_consistent(const hasn1_x509_crl_t *crl)
+{
+    if((crl==NULL) || (crl->tbs_cert_list.data==NULL) || (crl->signature_algorithm.data==NULL))
+    {
+        return false;
+    }
+    hx509_cursor_t cursor={crl->tbs_cert_list.data,crl->tbs_cert_list.length};
+    hx509_tlv_t sequence;
+    if(!hx509_cursor_next(&cursor,&sequence) || !hx509_tlv_is_sequence(&sequence))
+    {
+        return false;
+    }
+    hx509_cursor_t fields={sequence.value,sequence.value_length};
+    hx509_tlv_t field;
+    if(!hx509_cursor_next(&fields,&field))
+    {
+        return false;
+    }
+    if(hx509_tlv_is_integer(&field))
+    {
+        if(!hx509_cursor_next(&fields,&field))
+        {
+            return false;
+        }
+    }
+    if(!hx509_tlv_is_sequence(&field))
+    {
+        return false;
+    }
+    /*
+     * TBSCertList与CertificateList的signature AlgorithmIdentifier必须一致。
+     */
+    return (field.length==crl->signature_algorithm.length)
+           && (memcmp(field.raw,crl->signature_algorithm.data,field.length)==0);
+}
+
 static bool hx509_crl_verify_signature(const hasn1_x509_crl_t *crl,const uint8_t *issuer_spki,size_t issuer_spki_length)
 {
+    if(!hx509_crl_algorithm_consistent(crl))
+    {
+        return false;
+    }
     size_t content_length=1+crl->signature.length;
     size_t total_length=1+hx509_der_length_bytes(content_length)+content_length;
     uint8_t *bit_string=(uint8_t *)hmalloc(total_length);
