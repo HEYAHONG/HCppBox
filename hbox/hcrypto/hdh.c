@@ -361,6 +361,7 @@ typedef struct \
     huint##bits##_t one; \
     huint##bits##_t pm1; \
     huint##bits##_t q; \
+    huint##bits##_t rem; \
     huint##bits##_t result; \
 }   hdh_bn_ctx_##bits##_t; \
 static bool hdh_public_##bits(const hdh_params_t *params,const uint8_t *x,size_t x_length,uint8_t *y,size_t y_length) \
@@ -408,12 +409,30 @@ static bool hdh_shared_##bits(const hdh_params_t *params,const uint8_t *x,size_t
     } \
     if(check_subgroup) \
     { \
-        if((params->q_length>0) && (params->q_length<=HDH_MAX_KEY_BYTES)) \
+        if(params->q_length>0) \
         { \
+            if(params->q_length>HDH_MAX_KEY_BYTES) \
+            { \
+                goto done; \
+            } \
             huint##bits##_load_be(&ctx.q,params->q,params->q_length); \
+            if(huint##bits##_t_is_zero(&ctx.q) || (huint##bits##_compare(&ctx.q,&ctx.pm1)>=0)) \
+            { \
+                goto done; \
+            } \
+            huint##bits##_div_with_external_state(&ctx.state,&ctx.rem,&ctx.result,&ctx.pm1,&ctx.q); \
+            if(!huint##bits##_t_is_zero(&ctx.rem)) \
+            { \
+                goto done; \
+            } \
         } \
         else \
         { \
+            /* 回退到安全素数假设:仅当p为奇素数(p-1为偶数)时(p-1)/2才有意义。 */ \
+            if((params->p[params->p_length-1]&1u)==0) \
+            { \
+                goto done; \
+            } \
             huint##bits##_right_shift(&ctx.q,&ctx.pm1,1); \
         } \
         huint##bits##_power_mod_with_external_state(&ctx.state,&ctx.result,&ctx.peer,&ctx.q,&ctx.p); \
@@ -593,5 +612,11 @@ bool hdh_shared_secret_ex(const hdh_params_t *params,const hdh_key_t *key,const 
 
 bool hdh_shared_secret(const hdh_params_t *params,const hdh_key_t *key,const uint8_t *peer_public_key,size_t peer_public_key_length,uint8_t *secret,size_t *secret_length)
 {
-    return hdh_shared_secret_ex(params,key,peer_public_key,peer_public_key_length,secret,secret_length,hdh_params_is_ffdhe(params));
+    /*
+     * 已知FFDHE组始终检查子群;自定义参数仅在提供q时检查,
+     * 未提供q时无法推断子群阶,保持不检查。
+     */
+    bool check_subgroup=hdh_params_is_ffdhe(params)
+                        || ((params!=NULL) && (params->q_length>0));
+    return hdh_shared_secret_ex(params,key,peer_public_key,peer_public_key_length,secret,secret_length,check_subgroup);
 }

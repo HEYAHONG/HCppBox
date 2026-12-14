@@ -127,6 +127,9 @@ bool hdh_compute_public_key(const hdh_params_t *params,const uint8_t *private_ke
 /** \brief 计算DH共享密钥
  *
  * 校验对端公钥满足1 < y < p-1。
+ * 子群检查策略:已知RFC 7919 FFDHE组始终检查;自定义参数在提供q
+ * (q_length>0)时检查q阶子群。自定义参数未提供q时无法推断子群阶,
+ * 不执行子群检查,此时调用方必须自行确认参数可信。
  *
  * \param params const hdh_params_t* 参数
  * \param key const hdh_key_t* 本地密钥(需要x)
@@ -141,8 +144,10 @@ bool hdh_shared_secret(const hdh_params_t *params,const hdh_key_t *key,const uin
 
 /** \brief 计算DH共享密钥(可选子群检查)
  *
- * check_subgroup为true时要求对端公钥满足子群检查:params提供q(q_length>0)时检查
- * y^q mod p = 1,否则按安全素数群检查y^((p-1)/2) mod p = 1。
+ * check_subgroup为true时要求对端公钥满足子群检查:params提供q(q_length>0)时
+ * 校验q非零、q < p-1且q | (p-1),然后检查y^q mod p = 1;上述q校验任一失败即
+ * 返回失败,不会静默跳过子群检查。params未提供q时按安全素数群回退检查
+ * y^((p-1)/2) mod p = 1,该回退假设p为奇素数(p-1为偶数),若p为偶数则直接失败。
  *
  * \param check_subgroup bool 是否检查子群
  * \return bool 是否成功

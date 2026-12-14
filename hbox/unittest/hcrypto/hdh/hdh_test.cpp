@@ -561,6 +561,78 @@ int hdh_test(int argc,const char *argv[])
     }
 
     /*
+     * q校验与默认子群检查策略。
+     */
+    {
+        static const char toy_p[]="dc13ea9916a0ee2efa8fcbb9ce411128b29c8d981557b5e5";
+        static const char toy_q[]="d70f70c1786da4bba99a164cddf400eb5945dd6f";
+        static const char toy_g[]="34fd4a0315103cf4a784ea4dcb3e31fd0401cd55747e773b";
+        hdh_params_t params;
+        hdh_key_t key;
+        uint8_t peer[24];
+        uint8_t secret[24];
+        size_t secret_length=sizeof(secret);
+        bool group_ok=true;
+        memset(&params,0,sizeof(params));
+        memset(&key,0,sizeof(key));
+        memset(peer,0,sizeof(peer));
+        group_ok=group_ok && hdh_test_hex(toy_p,params.p,24);
+        group_ok=group_ok && hdh_test_hex(toy_q,params.q,20);
+        group_ok=group_ok && hdh_test_hex(toy_g,params.g,24);
+        params.p_length=24;
+        params.g_length=24;
+        params.q_length=20;
+        key.x[0]=2;
+        key.x_length=1;
+        /*
+         * 合法q: g在q阶子群中,peer=g应成功。
+         */
+        secret_length=sizeof(secret);
+        group_ok=group_ok && hdh_shared_secret_ex(&params,&key,params.g,24,secret,&secret_length,true);
+        /*
+         * 合法q: peer=2不在q阶子群中(2^q mod p != 1),应失败。
+         */
+        peer[23]=2;
+        secret_length=sizeof(secret);
+        group_ok=group_ok && !hdh_shared_secret_ex(&params,&key,peer,24,secret,&secret_length,true);
+        /*
+         * 默认策略:自定义参数提供q时检查子群。
+         */
+        secret_length=sizeof(secret);
+        group_ok=group_ok && !hdh_shared_secret(&params,&key,peer,24,secret,&secret_length);
+        /*
+         * 默认策略:自定义参数无q时不检查子群。
+         */
+        params.q_length=0;
+        secret_length=sizeof(secret);
+        group_ok=group_ok && hdh_shared_secret(&params,&key,peer,24,secret,&secret_length);
+        params.q_length=20;
+        /*
+         * q全0时不得静默回退,必须失败。
+         */
+        memset(params.q,0,20);
+        secret_length=sizeof(secret);
+        group_ok=group_ok && !hdh_shared_secret_ex(&params,&key,params.g,24,secret,&secret_length,true);
+        /*
+         * q=p(q不小于p-1)必须失败。
+         */
+        memcpy(params.q,params.p,24);
+        params.q_length=24;
+        secret_length=sizeof(secret);
+        group_ok=group_ok && !hdh_shared_secret_ex(&params,&key,params.g,24,secret,&secret_length,true);
+        /*
+         * q不整除p-1必须失败(q末位翻转后为偶数)。
+         */
+        group_ok=group_ok && hdh_test_hex(toy_q,params.q,20);
+        params.q[19]^=0x01;
+        params.q_length=20;
+        secret_length=sizeof(secret);
+        group_ok=group_ok && !hdh_shared_secret_ex(&params,&key,params.g,24,secret,&secret_length,true);
+        printf("hcrypto dh: q validation/default subgroup policy: %s\r\n",group_ok?"ok":"failed");
+        ok=group_ok && ok;
+    }
+
+    /*
      * RFC 7919 ffdhe6144/ffdhe8192 密钥生成、双方交换与非法公钥。
      * 8192位模幂较慢,每组的模幂次数保持最少。
      */
