@@ -112,7 +112,12 @@ static int haes_cbc_hmac_set_key_internal(haes_cbc_hmac_context_t *ctx,const uin
     }
     ctx->bits=bits;
     ctx->hash=hash;
-    ctx->encrypt_then_mac=(hash==HAES_CBC_HMAC_SHA512);
+    /*
+     * 仅提供Encrypt-then-MAC模式。
+     * MAC-then-Encrypt的MAC长度与读取位置依赖填充长度,存在Lucky13类时序泄漏,
+     * 因此不再提供,见haes_cbc_hmac_set_encrypt_then_mac。
+     */
+    ctx->encrypt_then_mac=true;
     return 0;
 }
 
@@ -131,15 +136,23 @@ int haes_cbc_hmac_sha512_set_key(haes_cbc_hmac_context_t *ctx,const uint8_t *key
     return haes_cbc_hmac_set_key_internal(ctx,key,bits,mac_key,mac_key_length,HAES_CBC_HMAC_SHA512);
 }
 
-void haes_cbc_hmac_set_encrypt_then_mac(haes_cbc_hmac_context_t *ctx,const bool enable)
+int haes_cbc_hmac_set_encrypt_then_mac(haes_cbc_hmac_context_t *ctx,const bool enable)
 {
-    if(ctx!=NULL)
+    if(ctx==NULL)
     {
-        /*
-         * SHA512变体仅提供EtM模式。
-         */
-        ctx->encrypt_then_mac=enable || (ctx->hash==HAES_CBC_HMAC_SHA512);
+        return -1;
     }
+    /*
+     * 仅支持Encrypt-then-MAC。MAC-then-Encrypt已因Lucky13类时序泄漏移除,
+     * 请求关闭EtM时失败并保持EtM模式。
+     */
+    if(!enable)
+    {
+        ctx->encrypt_then_mac=true;
+        return -1;
+    }
+    ctx->encrypt_then_mac=true;
+    return 0;
 }
 
 bool haes_cbc_hmac_encrypt(const haes_cbc_hmac_context_t *ctx,const uint8_t iv[HAES_BLOCK_SIZE],const uint64_t seq,const uint8_t header[HAES_CBC_HMAC_TLS_HEADER_SIZE],const uint8_t *in,const size_t length,uint8_t *out,size_t *out_length,const size_t out_size)
@@ -152,41 +165,13 @@ bool haes_cbc_hmac_encrypt(const haes_cbc_hmac_context_t *ctx,const uint8_t iv[H
     {
         return false;
     }
-    if((ctx->hash==HAES_CBC_HMAC_SHA512) && !ctx->encrypt_then_mac)
-    {
-        return false;
-    }
-
+    /*
+     * MAC-then-Encrypt不再提供(见haes_cbc_hmac_set_encrypt_then_mac),
+     * 直接拒绝以防御手工构造的上下文。
+     */
     if(!ctx->encrypt_then_mac)
     {
-        uint8_t mac[HAES_CBC_HMAC_MAX_MAC_KEY_SIZE];
-        if(!haes_cbc_hmac_compute(ctx,seq,header,in,length,mac))
-        {
-            hsecure_zero(mac,sizeof(mac));
-            return false;
-        }
-        const size_t padding=15-((length+ctx->mac_size)%HAES_BLOCK_SIZE);
-        const size_t payload_length=length+ctx->mac_size+padding+1;
-        if(out_size<(HAES_BLOCK_SIZE+payload_length))
-        {
-            hsecure_zero(mac,sizeof(mac));
-            return false;
-        }
-        memcpy(out,iv,HAES_BLOCK_SIZE);
-        uint8_t *payload=out+HAES_BLOCK_SIZE;
-        if(length>0)
-        {
-            memcpy(payload,in,length);
-        }
-        memcpy(payload+length,mac,ctx->mac_size);
-        memset(payload+length+ctx->mac_size,padding,padding+1);
-        uint8_t chain[HAES_BLOCK_SIZE];
-        memcpy(chain,iv,HAES_BLOCK_SIZE);
-        haes_cbc_encrypt(payload,payload,payload_length,&ctx->enc_key,chain,true);
-        hsecure_zero(chain,sizeof(chain));
-        hsecure_zero(mac,sizeof(mac));
-        *out_length=HAES_BLOCK_SIZE+payload_length;
-        return true;
+        return false;
     }
 
     const size_t padding=15-(length%HAES_BLOCK_SIZE);
@@ -220,35 +205,8 @@ bool haes_cbc_hmac_encrypt(const haes_cbc_hmac_context_t *ctx,const uint8_t iv[H
 }
 
 /*
- * 常量时间检查MAC-then-Encrypt的TLS CBC填充。
- * 对全部256种候选填充长度统一扫描，不因填充是否有效提前返回；
- * 无效填充时content_length为0，调用方仍需计算MAC并统一返回。
+ * 解密显式IV||密文||MAC,先验证MAC再解密并检查填充。
  */
-static bool haes_cbc_hmac_mte_unpad(const uint8_t *payload,const size_t total_length,const size_t mac_size,size_t *content_length)
-{
-    if((payload==NULL) || (content_length==NULL) || (total_length==0))
-    {
-        return false;
-    }
-    const uint32_t padding=payload[total_length-1];
-    uint32_t mismatch=0;
-    for(size_t i=0; i<256; i++)
-    {
-        /* i<total_length为公开信息,避免越界读取 */
-        uint32_t in_range=(uint32_t)(i<total_length);
-        uint8_t byte=in_range?payload[total_length-1-i]:0;
-        /* i<=padding时use为1,否则为0(不使用分支) */
-        uint32_t use=((uint32_t)i-(uint32_t)padding-1)>>31;
-        use&=in_range;
-        uint8_t mask=(uint8_t)(0u-(uint8_t)use);
-        mismatch|=(uint8_t)((byte^(uint8_t)padding)&mask);
-    }
-    uint32_t length_ok=(uint32_t)(((size_t)padding+1+mac_size)<=total_length);
-    uint32_t ok=length_ok & (uint32_t)(mismatch==0);
-    *content_length=(total_length-mac_size-((size_t)padding+1)) & (size_t)(0u-(size_t)ok);
-    return ok!=0;
-}
-
 bool haes_cbc_hmac_decrypt(const haes_cbc_hmac_context_t *ctx,const uint8_t *in,const size_t length,const uint64_t seq,const uint8_t header[HAES_CBC_HMAC_TLS_HEADER_SIZE],uint8_t *out,size_t *out_length,const size_t out_size)
 {
     if((ctx==NULL) || (header==NULL) || (out==NULL) || (out_length==NULL) || (in==NULL))
@@ -259,52 +217,13 @@ bool haes_cbc_hmac_decrypt(const haes_cbc_hmac_context_t *ctx,const uint8_t *in,
     {
         return false;
     }
-    if((ctx->hash==HAES_CBC_HMAC_SHA512) && !ctx->encrypt_then_mac)
-    {
-        return false;
-    }
-
+    /*
+     * MAC-then-Encrypt不再提供(见haes_cbc_hmac_set_encrypt_then_mac),
+     * 直接拒绝以防御手工构造的上下文。
+     */
     if(!ctx->encrypt_then_mac)
     {
-        if((length<(HAES_BLOCK_SIZE+HAES_BLOCK_SIZE)) || (((length-HAES_BLOCK_SIZE)%HAES_BLOCK_SIZE)!=0))
-        {
-            return false;
-        }
-        const size_t total_length=length-HAES_BLOCK_SIZE;
-        if(out_size<total_length)
-        {
-            return false;
-        }
-        uint8_t chain[HAES_BLOCK_SIZE];
-        memcpy(chain,in,HAES_BLOCK_SIZE);
-        haes_cbc_encrypt(in+HAES_BLOCK_SIZE,out,total_length,&ctx->dec_key,chain,false);
-        hsecure_zero(chain,sizeof(chain));
-
-        size_t content_length=0;
-        bool padding_ok=haes_cbc_hmac_mte_unpad(out,total_length,ctx->mac_size,&content_length);
-        uint8_t mac[HAES_CBC_HMAC_MAX_MAC_KEY_SIZE];
-        memset(mac,0,sizeof(mac));
-        bool mac_ok=haes_cbc_hmac_compute(ctx,seq,header,out,content_length,mac);
-        uint8_t received_mac[HAES_CBC_HMAC_MAX_MAC_KEY_SIZE];
-        if(ctx->mac_size<=total_length)
-        {
-            memcpy(received_mac,out+content_length,ctx->mac_size);
-        }
-        else
-        {
-            memset(received_mac,0,sizeof(received_mac));
-        }
-        bool ok=(padding_ok & mac_ok & (hconstant_time_memcmp(mac,received_mac,ctx->mac_size)==0));
-        hsecure_zero(received_mac,sizeof(received_mac));
-        if(!ok)
-        {
-            hsecure_zero(out,total_length);
-            hsecure_zero(mac,sizeof(mac));
-            return false;
-        }
-        hsecure_zero(mac,sizeof(mac));
-        *out_length=content_length;
-        return true;
+        return false;
     }
 
     if((length<(HAES_BLOCK_SIZE+HAES_BLOCK_SIZE+ctx->mac_size)))

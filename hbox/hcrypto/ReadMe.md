@@ -68,8 +68,9 @@ GF(2^m)多项式基有限域运算，支持加/减、乘法、平方、求逆、
 
 支持AES-CBC、AES-GCM与AES-CCM/CCM8。
 
-haes_cbc_hmac提供TLS CBC记录接口，支持HMAC-SHA1/SHA256的MtE与EtM模式，
-以及HMAC-SHA512的EtM模式(AES-128/192/256-CBC-HMAC-SHA512-ETM)。
+haes_cbc_hmac提供TLS CBC记录接口，仅支持Encrypt-then-MAC(EtM，RFC 7366)，
+可用于HMAC-SHA1/SHA256/SHA512(AES-128/192/256-CBC)。MAC-then-Encrypt(MtE)
+因Lucky13类时序泄漏不再提供，请求关闭EtM将失败。
 
 AES-EAX基于CTR与OMAC(0/1/2)，支持AES-128/192/256、任意长度nonce/AAD与16字节标签。
 

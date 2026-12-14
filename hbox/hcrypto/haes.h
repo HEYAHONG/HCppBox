@@ -615,7 +615,7 @@ typedef enum haes_cbc_hmac_hash
 {
     HAES_CBC_HMAC_SHA1=1,                   /**< HMAC-SHA1 */
     HAES_CBC_HMAC_SHA256=2,                 /**< HMAC-SHA256 */
-    HAES_CBC_HMAC_SHA512=3                  /**< HMAC-SHA512(仅EtM) */
+    HAES_CBC_HMAC_SHA512=3                  /**< HMAC-SHA512 */
 } haes_cbc_hmac_hash_t;
 
 typedef struct haes_cbc_hmac_context haes_cbc_hmac_context_t;
@@ -628,8 +628,14 @@ struct haes_cbc_hmac_context
     size_t mac_size;                        /**< MAC长度 */
     int bits;                               /**< AES密钥长度 */
     haes_cbc_hmac_hash_t hash;              /**< MAC算法 */
-    bool encrypt_then_mac;                  /**< 是否使用EtM模式 */
+    bool encrypt_then_mac;                  /**< 是否使用EtM模式(恒为true) */
 };
+
+/*
+ * 本接口仅提供Encrypt-then-MAC(RFC 7366)。
+ * MAC-then-Encrypt的MAC计算长度与MAC读取位置依赖填充长度,存在Lucky13类
+ * 时序泄漏,因此不再支持;调用方不得再依赖MtE。
+ */
 
 /** \brief AES-CBC-HMAC-SHA1初始化密钥
  *
@@ -655,9 +661,9 @@ int haes_cbc_hmac_sha1_set_key(haes_cbc_hmac_context_t *ctx,const uint8_t *key,c
  */
 int haes_cbc_hmac_sha256_set_key(haes_cbc_hmac_context_t *ctx,const uint8_t *key,const int bits,const uint8_t *mac_key,const size_t mac_key_length);
 
-/** \brief AES-CBC-HMAC-SHA512初始化密钥(仅EtM)
+/** \brief AES-CBC-HMAC-SHA512初始化密钥
  *
- * MAC密钥与MAC长度均为64字节,自动启用Encrypt-then-MAC模式。
+ * MAC密钥与MAC长度均为64字节。
  *
  * \param ctx haes_cbc_hmac_context_t* 上下文
  * \param key const uint8_t* AES密钥
@@ -671,16 +677,21 @@ int haes_cbc_hmac_sha512_set_key(haes_cbc_hmac_context_t *ctx,const uint8_t *key
 
 /** \brief 设置是否为Encrypt-then-MAC模式
  *
+ * 本接口仅支持Encrypt-then-MAC。MAC-then-Encrypt因Lucky13类时序泄漏
+ * 已不再提供,请求关闭EtM将失败并保持EtM模式。
+ *
  * \param ctx haes_cbc_hmac_context_t* 上下文
- * \param enable bool 是否启用EtM（默认MAC-then-Encrypt）
+ * \param enable bool 是否启用EtM（必须为true）
+ * \return int 0表示成功,-1表示参数无效或请求关闭EtM
  *
  */
-void haes_cbc_hmac_set_encrypt_then_mac(haes_cbc_hmac_context_t *ctx,const bool enable);
+int haes_cbc_hmac_set_encrypt_then_mac(haes_cbc_hmac_context_t *ctx,const bool enable);
 
 /** \brief AES-CBC-HMAC TLS记录加密
  *
- * 输入为TLS明文片段，输出为显式IV||密文[||MAC]。
- * 使用MtE时header的长度字段应为明文长度；使用EtM时应为密文片段长度。
+ * 输入为TLS明文片段，输出为显式IV||密文||MAC(Encrypt-then-MAC)。
+ * header的长度字段应为密文片段长度(不含显式IV与MAC)。
+ * 仅支持EtM,MtE不再提供。
  *
  * \param ctx const haes_cbc_hmac_context_t* 上下文
  * \param iv const uint8_t[16] 显式IV
@@ -698,7 +709,8 @@ bool haes_cbc_hmac_encrypt(const haes_cbc_hmac_context_t *ctx,const uint8_t iv[H
 
 /** \brief AES-CBC-HMAC TLS记录解密
  *
- * 输入为显式IV||密文[||MAC]，输出为TLS明文片段。
+ * 输入为显式IV||密文||MAC(Encrypt-then-MAC)，输出为TLS明文片段。
+ * 仅支持EtM,MtE记录将直接失败。
  *
  * \param ctx const haes_cbc_hmac_context_t* 上下文
  * \param in const uint8_t* 输入缓冲区
