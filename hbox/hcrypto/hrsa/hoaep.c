@@ -240,7 +240,9 @@ static bool hoaep_rsa_private(hrsa_oaep_context_t *ctx,size_t bits,const hrsa_ke
         }
         hrsa1024_private_key_load_n(&rsa_key,n,n_length);
         hrsa1024_private_key_load_d(&rsa_key,d,d_length);
-        return hrsa1024_encipher(&ctx->rsa.rsa1024,output,input,&rsa_key);
+        bool ok=hrsa1024_encipher(&ctx->rsa.rsa1024,output,input,&rsa_key);
+        hsecure_zero(&rsa_key,sizeof(rsa_key));
+        return ok;
     }
     case 2048:
     {
@@ -255,7 +257,9 @@ static bool hoaep_rsa_private(hrsa_oaep_context_t *ctx,size_t bits,const hrsa_ke
         }
         hrsa2048_private_key_load_n(&rsa_key,n,n_length);
         hrsa2048_private_key_load_d(&rsa_key,d,d_length);
-        return hrsa2048_encipher(&ctx->rsa.rsa2048,output,input,&rsa_key);
+        bool ok=hrsa2048_encipher(&ctx->rsa.rsa2048,output,input,&rsa_key);
+        hsecure_zero(&rsa_key,sizeof(rsa_key));
+        return ok;
     }
     case 3072:
     {
@@ -270,7 +274,9 @@ static bool hoaep_rsa_private(hrsa_oaep_context_t *ctx,size_t bits,const hrsa_ke
         }
         hrsa3072_private_key_load_n(&rsa_key,n,n_length);
         hrsa3072_private_key_load_d(&rsa_key,d,d_length);
-        return hrsa3072_encipher(&ctx->rsa.rsa3072,output,input,&rsa_key);
+        bool ok=hrsa3072_encipher(&ctx->rsa.rsa3072,output,input,&rsa_key);
+        hsecure_zero(&rsa_key,sizeof(rsa_key));
+        return ok;
     }
     case 4096:
     {
@@ -285,7 +291,9 @@ static bool hoaep_rsa_private(hrsa_oaep_context_t *ctx,size_t bits,const hrsa_ke
         }
         hrsa4096_private_key_load_n(&rsa_key,n,n_length);
         hrsa4096_private_key_load_d(&rsa_key,d,d_length);
-        return hrsa4096_encipher(&ctx->rsa.rsa4096,output,input,&rsa_key);
+        bool ok=hrsa4096_encipher(&ctx->rsa.rsa4096,output,input,&rsa_key);
+        hsecure_zero(&rsa_key,sizeof(rsa_key));
+        return ok;
     }
     default:
         break;
