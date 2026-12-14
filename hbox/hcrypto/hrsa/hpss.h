@@ -26,6 +26,45 @@ extern "C"
 #define HPSS_MAX_HASH_BYTES     (64)
 #define HPSS_MAX_SALT_BYTES     (HPSS_MAX_KEY_BYTES)
 
+/*
+ * RSA公钥/私钥策略边界。可在编译时覆盖：
+ * - 模数真实位长必须在[HRSA_RSA_MIN_MODULUS_BITS, HRSA_RSA_MAX_MODULUS_BITS]内；
+ * - 公钥指数规范化后必须非零、>=3且为奇数,且位长不超过HRSA_RSA_MAX_EXPONENT_BITS。
+ * 默认边界兼容现有512~8192位测试向量并阻止超大模数/指数放大模幂计算。
+ */
+#ifndef HRSA_RSA_MIN_MODULUS_BITS
+#define HRSA_RSA_MIN_MODULUS_BITS       (512)
+#endif
+#ifndef HRSA_RSA_MAX_MODULUS_BITS
+#define HRSA_RSA_MAX_MODULUS_BITS       (16384)
+#endif
+#ifndef HRSA_RSA_MAX_EXPONENT_BITS
+#define HRSA_RSA_MAX_EXPONENT_BITS      (256)
+#endif
+
+/** \brief 获取RSA模数策略最小位长 */
+size_t hpss_rsa_min_modulus_bits(void);
+
+/** \brief 获取RSA模数策略最大位长 */
+size_t hpss_rsa_max_modulus_bits(void);
+
+/** \brief 获取RSA公钥指数策略最大位长 */
+size_t hpss_rsa_max_exponent_bits(void);
+
+/** \brief 校验RSA模数策略
+ *
+ * 忽略前导0x00后计算真实位长,要求非空、非全零且位长在策略范围内。
+ * 成功时输出规范化字节长度与真实模数位长(均可选)。
+ */
+bool hpss_rsa_modulus_policy_check(const uint8_t *n,size_t n_length,size_t *normalized_length,size_t *modulus_bits);
+
+/** \brief 校验RSA公钥指数策略
+ *
+ * 忽略前导0x00后要求有效长度非零且不超过模数字节数;数值必须>=3且为奇数,
+ * 位长不超过策略上限。
+ */
+bool hpss_rsa_public_exponent_policy_check(const uint8_t *e,size_t e_length,size_t modulus_bytes);
+
 typedef union
 {
     hrsa1024_context_t  rsa1024;
@@ -176,8 +215,9 @@ bool hpss_verify_with_salt_length_ex(hpss_context_t *ctx,hpss_hash_algorithm_t h
  * 动态RSA-PSS接口。
  *
  * 与固定容量的hpss_*接口不同,动态接口不做512字节密钥限制,上下文按
- * 模数字节数(key_bytes=ceil(modBits/8))在调用方缓冲区中初始化,支持任意
- * 长度模数与签名。模数按大端传入,其前导0在计算位数时被忽略:
+ * 模数字节数(key_bytes=ceil(modBits/8))在调用方缓冲区中初始化,支持
+ * 策略范围内的任意长度模数与签名(受HRSA_RSA_MAX_MODULUS_BITS边界约束)。
+ * 模数按大端传入,其前导0在计算位数时被忽略:
  * - hpss_dynamic_key_bits返回规范化后的字节长度*8;
  * - hpss_dynamic_modulus_bits返回模数真实位长modBits;
  * RSA-PSS按RFC 8017使用emBits=modBits-1、emLen=ceil(emBits/8),当

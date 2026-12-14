@@ -831,6 +831,80 @@ static bool hx509_dyn_sign_tests()
     return ok;
 }
 
+static bool hx509_dyn_policy_tests()
+{
+    bool ok=true;
+    hx509_dyn_rsa_key key1024;
+    ok=ok && key1024.load(1024);
+    if(!ok) return false;
+    const std::vector<uint8_t> message={'p','o','l','i','c','y','-','x','5','0','9'};
+    auto normal_spki=hx509_dyn_build_spki(key1024.n,key1024.e);
+    std::vector<uint8_t> signature(128,0);
+    {
+        hx509_private_key_t key;
+        key1024.bind(key,true,true,true);
+        size_t signature_length=signature.size();
+        ok=ok && hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_SHA256,message.data(),message.size(),&key,signature.data(),&signature_length)
+           && (signature_length==128);
+        ok=ok && hx509_public_key_verify(normal_spki.data(),normal_spki.size(),
+                                         hx509_dyn_alg_rsa_sha256,sizeof(hx509_dyn_alg_rsa_sha256),
+                                         signature.data(),signature_length,message.data(),message.size());
+    }
+    std::vector<uint8_t> e_even={0x01,0x00,0x00};
+    std::vector<uint8_t> e_one={0x01};
+    std::vector<uint8_t> e_zero={0x00};
+    std::vector<uint8_t> e2048(256,0);
+    e2048[0]=0x80; e2048[255]=0x01;
+    std::vector<uint8_t> e4096(512,0);
+    e4096[0]=0x80; e4096[511]=0x01;
+    std::vector<uint8_t> mod16385(2049,0);
+    mod16385[0]=0x01; mod16385[2048]=0x01;
+    std::vector<uint8_t> mod32768(4096,0);
+    mod32768[0]=0x80; mod32768[4095]=0x01;
+    const std::vector<uint8_t> *bad_exponents[5]={&e_even,&e_one,&e_zero,&e2048,&e4096};
+    for(size_t i=0; i<5; i++)
+    {
+        auto spki=hx509_dyn_build_spki(key1024.n,*bad_exponents[i]);
+        ok=ok && !hx509_public_key_verify(spki.data(),spki.size(),
+                                          hx509_dyn_alg_rsa_sha256,sizeof(hx509_dyn_alg_rsa_sha256),
+                                          signature.data(),signature.size(),message.data(),message.size());
+    }
+    {
+        auto huge_spki=hx509_dyn_build_spki(mod32768,e4096);
+        auto huge_spki_pss=hx509_dyn_build_spki(mod16385,e4096);
+        auto start=std::chrono::steady_clock::now();
+        bool rejected=!hx509_public_key_verify(huge_spki.data(),huge_spki.size(),
+                                               hx509_dyn_alg_rsa_sha256,sizeof(hx509_dyn_alg_rsa_sha256),
+                                               signature.data(),signature.size(),message.data(),message.size());
+        rejected=rejected && !hx509_public_key_verify(huge_spki_pss.data(),huge_spki_pss.size(),
+                                                      hx509_dyn_alg_pss_sha256,sizeof(hx509_dyn_alg_pss_sha256),
+                                                      signature.data(),signature.size(),message.data(),message.size());
+        auto end=std::chrono::steady_clock::now();
+        double elapsed_ms=std::chrono::duration<double,std::milli>(end-start).count();
+        ok=ok && rejected && (elapsed_ms<200.0);
+    }
+    {
+        hx509_private_key_t key;
+        key1024.bind(key,true,true,true);
+        key.pss_hash=HPSS_HASH_SHA256;
+        key.pss_mgf1_hash=HPSS_HASH_SHA256;
+        key.pss_salt_length=32;
+        std::vector<uint8_t> pss_signature(128,0);
+        size_t pss_length=pss_signature.size();
+        ok=ok && hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_PSS,message.data(),message.size(),&key,pss_signature.data(),&pss_length)
+           && (pss_length==128);
+        ok=ok && hx509_public_key_verify(normal_spki.data(),normal_spki.size(),
+                                         hx509_dyn_alg_pss_sha256,sizeof(hx509_dyn_alg_pss_sha256),
+                                         pss_signature.data(),pss_length,message.data(),message.size());
+        auto huge_pss_spki=hx509_dyn_build_spki(mod32768,e_even);
+        ok=ok && !hx509_public_key_verify(huge_pss_spki.data(),huge_pss_spki.size(),
+                                          hx509_dyn_alg_pss_sha256,sizeof(hx509_dyn_alg_pss_sha256),
+                                          pss_signature.data(),pss_length,message.data(),message.size());
+    }
+    printf("hcrypto x509 dynamic: policy bounds %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int x509_dynamic_rsa_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -866,6 +940,7 @@ int x509_dynamic_rsa_test(int argc,const char *argv[])
     ok=ok && hx509_dyn_sign_tests();
     ok=ok && hx509_dyn_modbits_sign_tests();
     ok=ok && hx509_dyn_crl6144_test();
+    ok=ok && hx509_dyn_policy_tests();
     printf("hcrypto x509 dynamic rsa: %s\r\n",ok?"ok":"failed");
     return ok?0:1;
 }

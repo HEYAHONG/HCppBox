@@ -546,6 +546,11 @@ static bool hx509_rsa_verify(hx509_digest_algorithm_t digest,const uint8_t *hash
     {
         return false;
     }
+    if(!hpss_rsa_modulus_policy_check(&modulus[modulus_offset],normalized_modulus_length,NULL,NULL)
+            || !hpss_rsa_public_exponent_policy_check(&exponent[exponent_offset],normalized_exponent_length,normalized_modulus_length))
+    {
+        return false;
+    }
     size_t bits=normalized_modulus_length*8;
     size_t key_bytes=hrsa_key_bytes(bits);
     if((key_bytes==0) || (key_bytes!=normalized_modulus_length))
@@ -1696,6 +1701,11 @@ static bool hx509_rsa_pss_verify(const hasn1_file_pem_slice_t *signature_algorit
         return false;
     }
     if((modulus_length>(SIZE_MAX/8)) || (exponent_length>modulus_length))
+    {
+        return false;
+    }
+    if(!hpss_rsa_modulus_policy_check(modulus,modulus_length,NULL,NULL)
+            || !hpss_rsa_public_exponent_policy_check(exponent,exponent_length,modulus_length))
     {
         return false;
     }

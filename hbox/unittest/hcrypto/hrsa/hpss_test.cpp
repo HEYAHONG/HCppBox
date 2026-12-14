@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <vector>
+#include <chrono>
 #include "hbox.h"
 #include "../hx509/hx509_pss_modbits_vectors.h"
 
@@ -447,6 +448,174 @@ static bool hpss_test_field_bounds(void)
     return ok;
 }
 
+
+static bool hpss_test_policy_bounds(void)
+{
+    bool ok=true;
+    ok=ok && (hpss_rsa_min_modulus_bits()==512) && (hpss_rsa_max_modulus_bits()==16384) && (hpss_rsa_max_exponent_bits()==256);
+    std::vector<uint8_t> mod512(64,0);
+    mod512[0]=0x80;
+    std::vector<uint8_t> mod511(64,0);
+    mod511[0]=0x40;
+    std::vector<uint8_t> mod16384(2048,0);
+    mod16384[0]=0x80;
+    std::vector<uint8_t> mod16385(2049,0);
+    mod16385[0]=0x01;
+    mod16385[2048]=0x01;
+    std::vector<uint8_t> mod32768(4096,0);
+    mod32768[0]=0x80;
+    mod32768[4095]=0x01;
+    std::vector<uint8_t> mod_zero(128,0);
+    size_t normalized_length=0;
+    size_t modulus_bits=0;
+    ok=ok && hpss_rsa_modulus_policy_check(mod512.data(),mod512.size(),&normalized_length,&modulus_bits)
+       && (normalized_length==64) && (modulus_bits==512);
+    ok=ok && hpss_rsa_modulus_policy_check(mod16384.data(),mod16384.size(),&normalized_length,&modulus_bits)
+       && (normalized_length==2048) && (modulus_bits==16384);
+    ok=ok && !hpss_rsa_modulus_policy_check(mod511.data(),mod511.size(),NULL,NULL);
+    ok=ok && !hpss_rsa_modulus_policy_check(mod16385.data(),mod16385.size(),NULL,NULL);
+    ok=ok && !hpss_rsa_modulus_policy_check(mod32768.data(),mod32768.size(),NULL,NULL);
+    ok=ok && !hpss_rsa_modulus_policy_check(mod_zero.data(),mod_zero.size(),NULL,NULL);
+    ok=ok && !hpss_rsa_modulus_policy_check(NULL,0,NULL,NULL);
+    std::vector<uint8_t> e65537={0x01,0x00,0x01};
+    std::vector<uint8_t> e3={0x03};
+    std::vector<uint8_t> e2={0x02};
+    std::vector<uint8_t> e1={0x01};
+    std::vector<uint8_t> e0={0x00};
+    std::vector<uint8_t> e_even={0x01,0x00,0x00};
+    std::vector<uint8_t> e256(32,0);
+    e256[0]=0x80; e256[31]=0x01;
+    std::vector<uint8_t> e257(33,0);
+    e257[0]=0x01; e257[32]=0x01;
+    std::vector<uint8_t> e2048(256,0);
+    e2048[0]=0x80; e2048[255]=0x01;
+    std::vector<uint8_t> e4096(512,0);
+    e4096[0]=0x80; e4096[511]=0x01;
+    ok=ok && hpss_rsa_public_exponent_policy_check(e65537.data(),e65537.size(),128);
+    ok=ok && hpss_rsa_public_exponent_policy_check(e3.data(),e3.size(),128);
+    ok=ok && hpss_rsa_public_exponent_policy_check(e256.data(),e256.size(),128);
+    ok=ok && !hpss_rsa_public_exponent_policy_check(e257.data(),e257.size(),128);
+    ok=ok && !hpss_rsa_public_exponent_policy_check(e2048.data(),e2048.size(),128);
+    ok=ok && !hpss_rsa_public_exponent_policy_check(e4096.data(),e4096.size(),128);
+    ok=ok && !hpss_rsa_public_exponent_policy_check(e_even.data(),e_even.size(),128);
+    ok=ok && !hpss_rsa_public_exponent_policy_check(e2.data(),e2.size(),128);
+    ok=ok && !hpss_rsa_public_exponent_policy_check(e1.data(),e1.size(),128);
+    ok=ok && !hpss_rsa_public_exponent_policy_check(e0.data(),e0.size(),128);
+    ok=ok && !hpss_rsa_public_exponent_policy_check(NULL,0,128);
+    ok=ok && (hpss_dynamic_context_create(2049)==NULL);
+    ok=ok && (hpss_dynamic_context_create(4096)==NULL);
+    ok=ok && (hpss_dynamic_context_create(63)==NULL);
+
+    hpss_key_t key;
+    bool load_ok=hpss_test_load_fixed_key(&hpss_test_vectors[0],&key,false);
+    ok=ok && load_ok;
+    if(!load_ok) return false;
+    uint8_t signature[HPSS_MAX_KEY_BYTES];
+    auto start=std::chrono::steady_clock::now();
+    hpss_context_t *timing_ctx=hpss_context_create();
+    ok=ok && (timing_ctx!=NULL);
+    if(timing_ctx!=NULL)
+    {
+        hpss_key_t bad=key;
+        memcpy(bad.e,e4096.data(),e4096.size()); bad.e_length=e4096.size();
+        bool rejected=!hpss_verify(timing_ctx,HPSS_HASH_SHA256,(const uint8_t *)"abc",3,&bad,signature,hpss_test_vectors[0].key_bytes);
+        hpss_key_t even=key;
+        memcpy(even.e,e_even.data(),e_even.size()); even.e_length=e_even.size();
+        size_t signature_length=sizeof(signature);
+        rejected=rejected && !hpss_sign_with_salt(timing_ctx,HPSS_HASH_SHA256,(const uint8_t *)"abc",3,&even,e65537.data(),3,signature,&signature_length) && (signature_length==0);
+        auto end=std::chrono::steady_clock::now();
+        double elapsed_ms=std::chrono::duration<double,std::milli>(end-start).count();
+        ok=ok && rejected && (elapsed_ms<200.0);
+        hpss_context_destroy(timing_ctx);
+    }
+
+    {
+        hpss_context_t *ctx=hpss_context_create();
+        ok=ok && (ctx!=NULL);
+        if(ctx!=NULL)
+        {
+            hpss_key_t fixed;
+            memset(&fixed,0,sizeof(fixed));
+            memcpy(fixed.n,key.n,key.n_length); fixed.n_length=key.n_length;
+            memcpy(fixed.d,key.d,key.d_length); fixed.d_length=key.d_length;
+            memcpy(fixed.p,key.p,key.p_length); fixed.p_length=key.p_length;
+            memcpy(fixed.q,key.q,key.q_length); fixed.q_length=key.q_length;
+            memcpy(fixed.dp,key.dp,key.dp_length); fixed.dp_length=key.dp_length;
+            memcpy(fixed.dq,key.dq,key.dq_length); fixed.dq_length=key.dq_length;
+            memcpy(fixed.qinv,key.qinv,key.qinv_length); fixed.qinv_length=key.qinv_length;
+            std::vector<uint8_t> sig(key.n_length,0);
+            auto t0=std::chrono::steady_clock::now();
+            int variant=0;
+            for(; variant<6; variant++)
+            {
+                hpss_key_t test=key;
+                switch(variant)
+                {
+                case 0:
+                    memcpy(test.e,e4096.data(),e4096.size()); test.e_length=e4096.size();
+                    break;
+                case 1:
+                    memcpy(test.e,e2048.data(),e2048.size()); test.e_length=e2048.size();
+                    break;
+                case 2:
+                    memcpy(test.e,e_even.data(),e_even.size()); test.e_length=e_even.size();
+                    break;
+                case 3:
+                    memcpy(test.e,e1.data(),e1.size()); test.e_length=e1.size();
+                    break;
+                case 4:
+                    memcpy(test.e,e0.data(),e0.size()); test.e_length=e0.size();
+                    break;
+                default:
+                    memcpy(test.e,e256.data(),e256.size()); test.e_length=e256.size();
+                    break;
+                }
+                if(variant==5)
+                {
+                    /* 256位奇数指数满足策略,验签因签名不匹配失败但应进入模幂。 */
+                    bool result=hpss_verify(ctx,HPSS_HASH_SHA256,(const uint8_t *)"abc",3,&test,sig.data(),sig.size());
+                    ok=ok && !result;
+                }
+                else
+                {
+                    ok=ok && !hpss_verify(ctx,HPSS_HASH_SHA256,(const uint8_t *)"abc",3,&test,sig.data(),sig.size());
+                    size_t slen=sizeof(signature);
+                    ok=ok && !hpss_sign_with_salt(ctx,HPSS_HASH_SHA256,(const uint8_t *)"abc",3,&test,e65537.data(),3,signature,&slen)
+                       && (slen==0);
+                }
+            }
+            auto t1=std::chrono::steady_clock::now();
+            double ms=std::chrono::duration<double,std::milli>(t1-t0).count();
+            ok=ok && (ms<200.0);
+            hpss_context_destroy(ctx);
+        }
+    }
+    {
+        hpss_dynamic_context_t *ctx=hpss_dynamic_context_create(hpss_test_vectors[0].key_bytes);
+        ok=ok && (ctx!=NULL);
+        if(ctx!=NULL)
+        {
+            hpss_dynamic_key_t pub;
+            hpss_dynamic_key_t priv;
+            hpss_test_bind_dynamic(&key,&pub);
+            hpss_test_bind_dynamic(&key,&priv);
+            std::vector<uint8_t> sig(hpss_test_vectors[0].key_bytes,0);
+            pub.e=e4096.data(); pub.e_length=e4096.size();
+            size_t slen=sizeof(signature);
+            priv.e=e4096.data(); priv.e_length=e4096.size();
+            auto t0=std::chrono::steady_clock::now();
+            bool rejected=!hpss_dynamic_verify_ex(ctx,HPSS_HASH_SHA256,HPSS_HASH_SHA256,(const uint8_t *)"abc",3,&pub,sig.data(),sig.size());
+            rejected=rejected && !hpss_dynamic_sign_with_salt_ex(ctx,HPSS_HASH_SHA256,HPSS_HASH_SHA256,(const uint8_t *)"abc",3,&priv,e65537.data(),3,signature,&slen) && (slen==0);
+            auto t1=std::chrono::steady_clock::now();
+            double ms=std::chrono::duration<double,std::milli>(t1-t0).count();
+            ok=ok && rejected && (ms<200.0);
+            hpss_dynamic_context_destroy(ctx);
+        }
+    }
+    printf("hcrypto pss policy bounds %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int hpss_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -578,6 +747,7 @@ int hpss_test(int argc,const char *argv[])
     }
     ok = hpss_test_non_byte_aligned_vectors() && ok;
     ok = hpss_test_field_bounds() && ok;
+    ok = hpss_test_policy_bounds() && ok;
     return ok?0:1;
 }
 

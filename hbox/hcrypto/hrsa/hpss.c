@@ -350,6 +350,104 @@ static size_t hpss_modulus_bits(const uint8_t *n,size_t n_length)
     return (bits==0)?0:bits;
 }
 
+size_t hpss_rsa_min_modulus_bits(void)
+{
+    return (size_t)(HRSA_RSA_MIN_MODULUS_BITS);
+}
+
+size_t hpss_rsa_max_modulus_bits(void)
+{
+    return (size_t)(HRSA_RSA_MAX_MODULUS_BITS);
+}
+
+size_t hpss_rsa_max_exponent_bits(void)
+{
+    return (size_t)(HRSA_RSA_MAX_EXPONENT_BITS);
+}
+
+bool hpss_rsa_modulus_policy_check(const uint8_t *n,size_t n_length,size_t *normalized_length,size_t *modulus_bits)
+{
+    if(normalized_length!=NULL)
+    {
+        *normalized_length=0;
+    }
+    if(modulus_bits!=NULL)
+    {
+        *modulus_bits=0;
+    }
+    const uint8_t *normalized=NULL;
+    size_t length=0;
+    if(!hpss_rsa_field_normalize(n,n_length,SIZE_MAX,&normalized,&length) || (length==0))
+    {
+        return false;
+    }
+    if(length>(SIZE_MAX/8))
+    {
+        return false;
+    }
+    size_t bits=hpss_modulus_bits(normalized,length);
+    if(bits==0)
+    {
+        return false;
+    }
+    if((bits<hpss_rsa_min_modulus_bits()) || (bits>hpss_rsa_max_modulus_bits()))
+    {
+        return false;
+    }
+    if(normalized_length!=NULL)
+    {
+        *normalized_length=length;
+    }
+    if(modulus_bits!=NULL)
+    {
+        *modulus_bits=bits;
+    }
+    return true;
+}
+
+bool hpss_rsa_public_exponent_policy_check(const uint8_t *e,size_t e_length,size_t modulus_bytes)
+{
+    const uint8_t *normalized=NULL;
+    size_t length=0;
+    if(modulus_bytes==0)
+    {
+        return false;
+    }
+    if(!hpss_rsa_field_normalize(e,e_length,SIZE_MAX,&normalized,&length) || (length==0))
+    {
+        return false;
+    }
+    if((length>modulus_bytes) || (length>(SIZE_MAX/8)))
+    {
+        return false;
+    }
+    if((normalized[length-1]&1U)==0)
+    {
+        return false;
+    }
+    if((length==1) && (normalized[0]<3))
+    {
+        return false;
+    }
+    size_t top_bits=0;
+    uint8_t top=normalized[0];
+    while(top!=0)
+    {
+        top>>=1;
+        top_bits++;
+    }
+    if(top_bits==0)
+    {
+        return false;
+    }
+    size_t bits=(length-1)*8+top_bits;
+    if(bits>hpss_rsa_max_exponent_bits())
+    {
+        return false;
+    }
+    return true;
+}
+
 typedef struct
 {
     const uint8_t *n;
@@ -382,6 +480,10 @@ static bool hpss_fixed_key_view_build(const hpss_key_t *key,hpss_fixed_key_view_
     {
         return false;
     }
+    if(!hpss_rsa_modulus_policy_check(view->n,view->n_length,NULL,NULL))
+    {
+        return false;
+    }
     if((view->n_length!=128) && (view->n_length!=256) && (view->n_length!=384) && (view->n_length!=512))
     {
         return false;
@@ -401,6 +503,10 @@ static bool hpss_fixed_key_view_build(const hpss_key_t *key,hpss_fixed_key_view_
             || (view->p_length>key_bytes) || (view->q_length>key_bytes)
             || (view->dp_length>key_bytes) || (view->dq_length>key_bytes)
             || (view->qinv_length>key_bytes))
+    {
+        return false;
+    }
+    if((view->e_length>0) && !hpss_rsa_public_exponent_policy_check(view->e,view->e_length,key_bytes))
     {
         return false;
     }
@@ -542,6 +648,11 @@ static bool hpss_rsa_public(hpss_context_t *ctx,size_t bits,const hpss_fixed_key
     size_t n_length=key->n_length;
     const uint8_t *e=key->e;
     size_t e_length=key->e_length;
+    if(!hpss_rsa_modulus_policy_check(n,n_length,NULL,NULL)
+            || !hpss_rsa_public_exponent_policy_check(e,e_length,n_length))
+    {
+        return false;
+    }
     switch(bits)
     {
     case 1024:
@@ -1001,6 +1112,16 @@ static size_t hpss_dynamic_rsa_scratch_size(size_t key_bytes)
 
 size_t hpss_dynamic_context_size(size_t key_bytes)
 {
+    if((hpss_rsa_max_modulus_bits()>0) && ((hpss_rsa_max_modulus_bits()>(SIZE_MAX-7))))
+    {
+        return 0;
+    }
+    size_t min_bytes=(hpss_rsa_min_modulus_bits()+7)/8;
+    size_t max_bytes=(hpss_rsa_max_modulus_bits()+7)/8;
+    if((key_bytes==0) || (key_bytes<min_bytes) || (key_bytes>max_bytes))
+    {
+        return 0;
+    }
     size_t header_offset=hpss_dynamic_context_header_offset();
     size_t align=hpss_dynamic_context_alignment_internal();
     if((header_offset==0) || (align==0))
@@ -1419,6 +1540,10 @@ static bool hpss_dynamic_private_view_build(const hpss_dynamic_key_t *key,size_t
     {
         return false;
     }
+    if((view->e_length>0) && !hpss_rsa_public_exponent_policy_check(view->e,view->e_length,key_bytes))
+    {
+        return false;
+    }
     view->use_crt=(view->p_length>0) && (view->q_length>0) && (view->dp_length>0)
                   && (view->dq_length>0) && (view->qinv_length>0);
     if(!view->use_crt && (view->d_length==0))
@@ -1438,10 +1563,15 @@ static bool hpss_dynamic_rsa_public(hpss_dynamic_context_t *ctx,size_t key_bytes
     {
         return false;
     }
+    if(!hpss_rsa_modulus_policy_check(n,n_length,NULL,NULL))
+    {
+        return false;
+    }
     const uint8_t *normalized_e=NULL;
     size_t normalized_e_length=0;
     if(!hpss_dynamic_field_normalize(e,e_length,key_bytes,&normalized_e,&normalized_e_length)
-            || (normalized_e_length==0))
+            || (normalized_e_length==0)
+            || !hpss_rsa_public_exponent_policy_check(normalized_e,normalized_e_length,key_bytes))
     {
         return false;
     }
@@ -1598,6 +1728,10 @@ static bool hpss_dynamic_sign_with_salt_core(hpss_dynamic_context_t *ctx,hpss_ha
     {
         return false;
     }
+    if(!hpss_rsa_modulus_policy_check(n,n_length,NULL,NULL))
+    {
+        return false;
+    }
     if(capacity<key_bytes)
     {
         return false;
@@ -1720,10 +1854,16 @@ static bool hpss_dynamic_verify_core_ex(hpss_dynamic_context_t *ctx,hpss_hash_al
     {
         return false;
     }
+    if(!hpss_rsa_modulus_policy_check(n,n_length,NULL,NULL))
+    {
+        return false;
+    }
     const uint8_t *e=NULL;
     size_t e_length=0;
     if(!hpss_dynamic_field_normalize(key->e,key->e_length,key_bytes,&e,&e_length)
-            || (e_length==0) || (signature_length!=key_bytes))
+            || (e_length==0)
+            || !hpss_rsa_public_exponent_policy_check(e,e_length,key_bytes)
+            || (signature_length!=key_bytes))
     {
         return false;
     }
