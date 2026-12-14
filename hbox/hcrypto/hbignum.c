@@ -87,4 +87,5 @@
 #endif // HUINT16384
 
 #include "hbignum/huint.c"
+#include "hbignum/huintdynamic.c"
 

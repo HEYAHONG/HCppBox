@@ -15,5 +15,6 @@
 
 
 #include "hbignum/huint.h"
+#include "hbignum/huintdynamic.h"
 
 #endif // __HBIGNUM_H__

@@ -15,3 +15,13 @@
 
 - 由于采用定长设计，计算时需要注意溢出问题，当数据溢出时结果将不可信。
 
+
+#  huintdynamic动态大数
+
+`huintdynamic`提供运行期确定宽度的无符号大数，接口与`huint128`对应（无`_with_stack`接口，不使用堆分配，临时空间由调用方提供）。
+
+- 布局：结构体含`append_count`字段及尾部固定4个`uint32_t`，附加字紧随其后连续存放；容量由`append_count`计算，不能使用`sizeof(huintdynamic_t)`作为大数宽度。
+- 容量：请求位数<=128时为128位；>128时至少分配“请求位数+32位”并按32位向上对齐。
+- 初始化：使用`huintdynamic_size/init`在用户缓冲区中初始化；临时状态使用`huintdynamic_state_size/init`初始化8个连续同宽块。
+- 约束：计算前需统一位数并保证临时变量/state容量不小于参与运算大数位宽；`huintdynamic_copy`支持不同位宽赋值（目标较宽高位补0、较窄截断）。
+- 详细说明见`huintdynamic.h`及工作区上下文文档。
