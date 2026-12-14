@@ -43,7 +43,10 @@ extern "C"
 typedef enum hpkcs12_kdf_hash
 {
     HPKCS12_KDF_HASH_SHA1   =   1,  /**< SHA-1 */
-    HPKCS12_KDF_HASH_SHA256 =   2   /**< SHA-256 */
+    HPKCS12_KDF_HASH_SHA256 =   2,  /**< SHA-256 */
+    HPKCS12_KDF_HASH_SHA224 =   3,  /**< SHA-224 */
+    HPKCS12_KDF_HASH_SHA384 =   4,  /**< SHA-384 */
+    HPKCS12_KDF_HASH_SHA512 =   5   /**< SHA-512 */
 } hpkcs12_kdf_hash_t;
 
 typedef struct

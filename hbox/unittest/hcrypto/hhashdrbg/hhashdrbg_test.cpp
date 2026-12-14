@@ -182,9 +182,16 @@ int hhashdrbg_test(int argc,const char *argv[])
         match=match&&(hhash_drbg_generate(&ctx,output,0,NULL,0)!=0);
         match=match&&(hhash_drbg_generate(&ctx,output,sizeof(output),NULL,1)!=0);
         match=match&&(hhash_drbg_set_reseed_interval(&ctx,0)!=0);
+        match=match&&(hhash_drbg_set_reseed_interval(&ctx,HHASH_DRBG_RESEED_INTERVAL)==0);
+        match=match&&(hhash_drbg_set_reseed_interval(&ctx,HHASH_DRBG_RESEED_INTERVAL+1)!=0);
         match=match&&(hhash_drbg_reseed(&ctx,NULL,sizeof(entropy),NULL,0)!=0);
         match=match&&(hhash_drbg_reseed(&ctx,entropy,0,NULL,0)!=0);
+        match=match&&(hhash_drbg_reseed(&ctx,entropy,15,NULL,0)!=0);
         match=match&&(hhash_drbg_reseed(&ctx,entropy,sizeof(entropy),NULL,1)!=0);
+        /* 熵输入不得低于安全强度(hash_length/2)。 */
+        match=match&&(hhash_drbg_instantiate(&ctx,HHKDF_HASH_SHA256,entropy,15,nonce,sizeof(nonce),NULL,0)!=0);
+        match=match&&(hhash_drbg_instantiate(&ctx,HHKDF_HASH_SHA512,entropy,31,nonce,sizeof(nonce),NULL,0)!=0);
+        match=match&&(hhash_drbg_instantiate(&ctx,HHKDF_HASH_SHA512,entropy,32,nonce,sizeof(nonce),NULL,0)==0);
         std::vector<uint8_t> too_long(HHASH_DRBG_MAX_OUTPUT_LENGTH+1);
         saved=ctx;
         match=match&&(hhash_drbg_generate(&ctx,too_long.data(),too_long.size(),NULL,0)!=0);

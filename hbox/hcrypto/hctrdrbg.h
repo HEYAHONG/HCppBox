@@ -52,7 +52,7 @@ typedef struct hctr_drbg_context
  * \param key_bits int AES密钥长度,支持128/192/256
  * \param use_df bool 是否使用派生函数
  * \param entropy const uint8_t* 熵输入,不能为NULL
- * \param entropy_length size_t 熵输入长度,必须大于0
+ * \param entropy_length size_t 熵输入长度,必须大于0且不低于安全强度(key_bits/8字节)
  * \param nonce const uint8_t* 随机数,可为NULL
  * \param nonce_length size_t 随机数长度
  * \param personalization const uint8_t* 个性化字符串,可为NULL
@@ -65,7 +65,7 @@ int hctr_drbg_instantiate(hctr_drbg_context_t *ctx,int key_bits,bool use_df,cons
  *
  * \param ctx hctr_drbg_context_t* 上下文
  * \param entropy const uint8_t* 熵输入,不能为NULL
- * \param entropy_length size_t 熵输入长度,必须大于0
+ * \param entropy_length size_t 熵输入长度,必须大于0且不低于安全强度(key_bits/8字节)
  * \param additional const uint8_t* 附加输入,可为NULL
  * \param additional_length size_t 附加输入长度
  * \return int 0=成功,-1=参数错误
@@ -86,7 +86,7 @@ int hctr_drbg_generate(hctr_drbg_context_t *ctx,uint8_t *output,size_t output_le
 /** \brief 设置CTR-DRBG重播种间隔
  *
  * \param ctx hctr_drbg_context_t* 上下文
- * \param interval uint64_t 重播种间隔,必须大于0
+ * \param interval uint64_t 重播种间隔,范围1~HCTR_DRBG_RESEED_INTERVAL
  * \return int 0=成功,-1=参数错误
  */
 int hctr_drbg_set_reseed_interval(hctr_drbg_context_t *ctx,uint64_t interval);

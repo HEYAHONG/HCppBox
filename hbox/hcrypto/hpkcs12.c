@@ -858,6 +858,15 @@ int hpkcs12_kdf(const uint8_t *password,size_t password_length,const uint8_t *sa
     case HPKCS12_KDF_HASH_SHA256:
         hash_code=1;
         break;
+    case HPKCS12_KDF_HASH_SHA224:
+        hash_code=4;
+        break;
+    case HPKCS12_KDF_HASH_SHA384:
+        hash_code=2;
+        break;
+    case HPKCS12_KDF_HASH_SHA512:
+        hash_code=3;
+        break;
     default:
         return -1;
     }

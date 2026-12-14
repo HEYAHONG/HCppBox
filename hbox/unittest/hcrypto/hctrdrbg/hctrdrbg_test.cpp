@@ -189,6 +189,7 @@ int hctrdrbg_test(int argc,const char *argv[])
         hctr_drbg_context_t ctx;
         hctr_drbg_context_t saved;
         uint8_t entropy[16]= {0};
+        uint8_t entropy_long[32]= {0};
         uint8_t nonce[8]= {0};
         uint8_t output[16];
         bool match=true;
@@ -208,9 +209,17 @@ int hctrdrbg_test(int argc,const char *argv[])
         match=match&&(hctr_drbg_generate(&ctx,output,0,NULL,0)!=0);
         match=match&&(hctr_drbg_generate(&ctx,output,sizeof(output),NULL,1)!=0);
         match=match&&(hctr_drbg_set_reseed_interval(&ctx,0)!=0);
+        match=match&&(hctr_drbg_set_reseed_interval(&ctx,HCTR_DRBG_RESEED_INTERVAL)==0);
+        match=match&&(hctr_drbg_set_reseed_interval(&ctx,HCTR_DRBG_RESEED_INTERVAL+1)!=0);
         match=match&&(hctr_drbg_reseed(&ctx,NULL,sizeof(entropy),NULL,0)!=0);
         match=match&&(hctr_drbg_reseed(&ctx,entropy,0,NULL,0)!=0);
+        match=match&&(hctr_drbg_reseed(&ctx,entropy,sizeof(entropy)-1,NULL,0)!=0);
         match=match&&(hctr_drbg_reseed(&ctx,entropy,sizeof(entropy),NULL,1)!=0);
+        /* 熵输入不得低于安全强度(key_bits/8)。 */
+        match=match&&(hctr_drbg_instantiate(&ctx,128,true,entropy,15,nonce,sizeof(nonce),NULL,0)!=0);
+        match=match&&(hctr_drbg_instantiate(&ctx,192,true,entropy_long,23,nonce,sizeof(nonce),NULL,0)!=0);
+        match=match&&(hctr_drbg_instantiate(&ctx,256,true,entropy_long,31,nonce,sizeof(nonce),NULL,0)!=0);
+        match=match&&(hctr_drbg_instantiate(&ctx,128,true,entropy,16,nonce,sizeof(nonce),NULL,0)==0);
         std::vector<uint8_t> too_long(HCTR_DRBG_MAX_OUTPUT_LENGTH+1);
         saved=ctx;
         match=match&&(hctr_drbg_generate(&ctx,too_long.data(),too_long.size(),NULL,0)!=0);

@@ -89,6 +89,11 @@ int hhmac_drbg_instantiate(hhmac_drbg_context_t *ctx,hhkdf_hash_t hash,const uin
     {
         return -1;
     }
+    if(entropy_length<(hash_length/2))
+    {
+        //熵输入长度不得低于安全强度(hash_length/2)
+        return -1;
+    }
     if(hhmac_drbg_check_input(nonce,nonce_length)!=0 || hhmac_drbg_check_input(personalization,personalization_length)!=0)
     {
         return -1;
@@ -113,6 +118,11 @@ int hhmac_drbg_reseed(hhmac_drbg_context_t *ctx,const uint8_t *entropy,size_t en
 {
     if(ctx==NULL || !ctx->initialized || entropy==NULL || entropy_length==0)
     {
+        return -1;
+    }
+    if(entropy_length<(ctx->hash_length/2))
+    {
+        //熵输入长度不得低于安全强度(hash_length/2)
         return -1;
     }
     if(hhmac_drbg_check_input(additional,additional_length)!=0)
@@ -177,7 +187,7 @@ int hhmac_drbg_generate(hhmac_drbg_context_t *ctx,uint8_t *output,size_t output_
 
 int hhmac_drbg_set_reseed_interval(hhmac_drbg_context_t *ctx,uint64_t interval)
 {
-    if(ctx==NULL || interval==0)
+    if(ctx==NULL || interval==0 || interval>HHMAC_DRBG_RESEED_INTERVAL)
     {
         return -1;
     }
