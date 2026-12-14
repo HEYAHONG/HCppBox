@@ -794,8 +794,8 @@ static bool hx509_lms_test_negative_public_keys(const uint8_t *hss_public_key,co
     ok = ok && (short_spki_length>0)
          && !hx509_public_key_verify(short_spki,short_spki_length,algorithm,algorithm_length,signature,signature_length,message,message_length);
     uint8_t long_public_key[HX509_LMS_TEST_HSS_PUBLIC_KEY_SIZE+1];
-    memcpy(long_public_key,hss_public_key,sizeof(hss_public_key));
-    long_public_key[sizeof(hss_public_key)]=0;
+    memcpy(long_public_key,hss_public_key,HX509_LMS_TEST_HSS_PUBLIC_KEY_SIZE);
+    long_public_key[HX509_LMS_TEST_HSS_PUBLIC_KEY_SIZE]=0;
     uint8_t long_spki[512];
     size_t long_spki_length=hx509_lms_test_der_spki(long_spki,sizeof(long_spki),oid,oid_length,long_public_key,sizeof(long_public_key));
     ok = ok && (long_spki_length>0)
