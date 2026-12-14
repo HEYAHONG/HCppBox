@@ -80,16 +80,16 @@ static bool hrsa_test_load_private_crt(const uint8_t *pem,size_t pem_length,hrsa
     }
     const hasn1_file_pem_rsa_private_key_t *key=&object.data.rsa_private_key;
     hasn1_file_pem_slice_t value;
-#define LOAD_FIELD(dst,field) do { if(!hasn1_file_pem_slice_value(&key->field,&value)) return false; huint2048_load_be(dst,value.data,value.length); } while(0)
-    LOAD_FIELD(&private_key_crt->n,modulus);
-    LOAD_FIELD(&private_key_crt->e,public_exponent);
-    LOAD_FIELD(&private_key_crt->d,private_exponent);
-    LOAD_FIELD(&private_key_crt->p,prime1);
-    LOAD_FIELD(&private_key_crt->q,prime2);
-    LOAD_FIELD(&private_key_crt->dp,exponent1);
-    LOAD_FIELD(&private_key_crt->dq,exponent2);
-    LOAD_FIELD(&private_key_crt->qinv,coefficient);
-#undef LOAD_FIELD
+#define HRSA_TEST_LOAD_FIELD(dst,field) do { if(!hasn1_file_pem_slice_value(&key->field,&value)) return false; huint2048_load_be(dst,value.data,value.length); } while(0)
+    HRSA_TEST_LOAD_FIELD(&private_key_crt->n,modulus);
+    HRSA_TEST_LOAD_FIELD(&private_key_crt->e,public_exponent);
+    HRSA_TEST_LOAD_FIELD(&private_key_crt->d,private_exponent);
+    HRSA_TEST_LOAD_FIELD(&private_key_crt->p,prime1);
+    HRSA_TEST_LOAD_FIELD(&private_key_crt->q,prime2);
+    HRSA_TEST_LOAD_FIELD(&private_key_crt->dp,exponent1);
+    HRSA_TEST_LOAD_FIELD(&private_key_crt->dq,exponent2);
+    HRSA_TEST_LOAD_FIELD(&private_key_crt->qinv,coefficient);
+#undef HRSA_TEST_LOAD_FIELD
     if(!hasn1_file_pem_slice_value(&key->modulus,&value)) return false;
     huint2048_load_be(&public_key->n,value.data,value.length);
     huint2048_load_be(&private_key->n,value.data,value.length);
@@ -97,6 +97,104 @@ static bool hrsa_test_load_private_crt(const uint8_t *pem,size_t pem_length,hrsa
     huint2048_load_be(&public_key->e,value.data,value.length);
     if(!hasn1_file_pem_slice_value(&key->private_exponent,&value)) return false;
     huint2048_load_be(&private_key->d,value.data,value.length);
+    return true;
+}
+
+static bool hrsa_test_load_private_crt_1024(const uint8_t *pem,size_t pem_length,hrsa1024_public_key_t *public_key,hrsa1024_private_key_t *private_key,hrsa1024_private_key_crt_t *private_key_crt)
+{
+    hasn1_file_pem_decode_context_t decoder;
+    hrsa_test_pem_block_t block;
+    memset(&block,0,sizeof(block));
+    hasn1_file_pem_decode_init(&decoder,HASN1_FILE_PEM_MODE_PEM,hrsa_test_pem_callback,&block);
+    if(!hasn1_file_pem_decode_update(&decoder,pem,pem_length) || !hasn1_file_pem_decode_finish(&decoder))
+    {
+        return false;
+    }
+    hasn1_file_pem_object_t object;
+    if(!hasn1_file_pem_parse_object(block.der,block.length,block.label,&object,NULL,NULL))
+    {
+        return false;
+    }
+    if(object.type!=HASN1_FILE_PEM_OBJECT_TYPE_PRIVATE_KEY || object.data.pkey.algorithm_type!=HASN1_FILE_PEM_PKEY_ALGORITHM_RSA)
+    {
+        return false;
+    }
+    const hasn1_file_pem_rsa_private_key_t *key=&object.data.rsa_private_key;
+    hasn1_file_pem_slice_t value;
+#define HRSA_TEST_LOAD_FIELD_1024(dst,field) do { if(!hasn1_file_pem_slice_value(&key->field,&value)) return false; huint1024_load_be(dst,value.data,value.length); } while(0)
+    HRSA_TEST_LOAD_FIELD_1024(&private_key_crt->n,modulus);
+    HRSA_TEST_LOAD_FIELD_1024(&private_key_crt->e,public_exponent);
+    HRSA_TEST_LOAD_FIELD_1024(&private_key_crt->d,private_exponent);
+    HRSA_TEST_LOAD_FIELD_1024(&private_key_crt->p,prime1);
+    HRSA_TEST_LOAD_FIELD_1024(&private_key_crt->q,prime2);
+    HRSA_TEST_LOAD_FIELD_1024(&private_key_crt->dp,exponent1);
+    HRSA_TEST_LOAD_FIELD_1024(&private_key_crt->dq,exponent2);
+    HRSA_TEST_LOAD_FIELD_1024(&private_key_crt->qinv,coefficient);
+#undef HRSA_TEST_LOAD_FIELD_1024
+    if(!hasn1_file_pem_slice_value(&key->modulus,&value)) return false;
+    huint1024_load_be(&public_key->n,value.data,value.length);
+    huint1024_load_be(&private_key->n,value.data,value.length);
+    if(!hasn1_file_pem_slice_value(&key->public_exponent,&value)) return false;
+    huint1024_load_be(&public_key->e,value.data,value.length);
+    if(!hasn1_file_pem_slice_value(&key->private_exponent,&value)) return false;
+    huint1024_load_be(&private_key->d,value.data,value.length);
+    return true;
+}
+
+typedef struct
+{
+    std::vector<uint8_t> buffer;
+    hrsa_crt_context_t *ctx;
+    size_t size;
+    size_t offset;
+} hrsa_test_crt_storage_t;
+
+static bool hrsa_test_crt_storage_init(hrsa_test_crt_storage_t *storage,size_t bits,bool use_default)
+{
+    if(storage==NULL)
+    {
+        return false;
+    }
+    storage->buffer.clear();
+    storage->ctx=NULL;
+    storage->size=use_default?hrsa_crt_context_size():hrsa_crt_context_size_for_bits(bits);
+    size_t align=hrsa_crt_context_alignment();
+    if((storage->size==0) || (align==0))
+    {
+        return false;
+    }
+    storage->buffer.assign(storage->size+align+1,0);
+    uintptr_t base=(uintptr_t)storage->buffer.data();
+    size_t mis=base%align;
+    size_t pad=(mis==0)?0:(align-mis);
+    storage->offset=pad;
+    void *buffer=&storage->buffer[pad];
+    if(use_default)
+    {
+        storage->ctx=hrsa_crt_context_init(buffer,storage->size);
+    }
+    else
+    {
+        storage->ctx=hrsa_crt_context_init_for_bits(buffer,storage->size,bits);
+    }
+    return storage->ctx!=NULL;
+}
+
+static bool hrsa_test_crt_storage_deinit(hrsa_test_crt_storage_t *storage)
+{
+    if((storage==NULL) || (storage->ctx==NULL))
+    {
+        return false;
+    }
+    hrsa_crt_context_deinit(storage->ctx);
+    storage->ctx=NULL;
+    for(size_t i=0; i<storage->size; i++)
+    {
+        if(storage->buffer[storage->offset+i]!=0)
+        {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -310,8 +408,12 @@ static bool hrsa_test_crt(void)
     memset(&private_key_crt,0,sizeof(private_key_crt));
     bool load_ok=hrsa_test_load_private_crt(pem,pem_length,&public_key,&private_key,&private_key_crt);
     bool crt_ok=load_ok && hrsa2048_private_key_crt_is_ok(&private_key_crt);
+
+    hrsa_test_crt_storage_t storage;
+    bool init_ok=crt_ok && hrsa_test_crt_storage_init(&storage,2048,false);
     bool same=false;
-    if(crt_ok)
+    bool zero_ok=true;
+    if(init_ok)
     {
         uint8_t message[32];
         for(size_t i=0; i<sizeof(message); i++)
@@ -321,19 +423,45 @@ static bool hrsa_test_crt(void)
         hrsa2048_data_block_t data_block= {0};
         hpkcs1_padding(data_block,sizeof(data_block),message,sizeof(message),HPKCS1_BT_TYPE_2);
         hrsa2048_context_t context;
-        hrsa_crt_context_t crt_context;
         hrsa2048_cipher_message_t cipher= {0};
         hrsa2048_cipher_message_t cipher_crt= {0};
         hrsa2048_cipher_message_t cipher_crt_legacy= {0};
+        hrsa2048_cipher_message_t cipher_general= {0};
         bool normal_ok=hrsa2048_encipher(&context,cipher,data_block,&private_key);
-        bool crt_op_ok=hrsa2048_encipher_crt(&crt_context,cipher_crt,data_block,&private_key_crt);
+        bool crt_op_ok=hrsa2048_encipher_crt(storage.ctx,cipher_crt,data_block,&private_key_crt);
         bool crt_legacy_ok=hrsa2048_encipher_crt_legacy(&context,cipher_crt_legacy,data_block,&private_key_crt);
+        uint8_t p_bytes[sizeof(private_key_crt.p)];
+        uint8_t q_bytes[sizeof(private_key_crt.q)];
+        uint8_t dp_bytes[sizeof(private_key_crt.dp)];
+        uint8_t dq_bytes[sizeof(private_key_crt.dq)];
+        uint8_t qinv_bytes[sizeof(private_key_crt.qinv)];
+        huint2048_store_be((huint2048_t *)&private_key_crt.p,p_bytes,sizeof(p_bytes));
+        huint2048_store_be((huint2048_t *)&private_key_crt.q,q_bytes,sizeof(q_bytes));
+        huint2048_store_be((huint2048_t *)&private_key_crt.dp,dp_bytes,sizeof(dp_bytes));
+        huint2048_store_be((huint2048_t *)&private_key_crt.dq,dq_bytes,sizeof(dq_bytes));
+        huint2048_store_be((huint2048_t *)&private_key_crt.qinv,qinv_bytes,sizeof(qinv_bytes));
+        uint8_t input_bytes[sizeof(data_block)];
+        memcpy(input_bytes,data_block,sizeof(input_bytes));
+        bool general_ok=hrsa_crt_encipher(storage.ctx,
+            p_bytes,sizeof(p_bytes),
+            q_bytes,sizeof(q_bytes),
+            dp_bytes,sizeof(dp_bytes),
+            dq_bytes,sizeof(dq_bytes),
+            qinv_bytes,sizeof(qinv_bytes),
+            input_bytes,sizeof(input_bytes),
+            cipher_general,sizeof(cipher_general));
         hrsa2048_data_block_t decrypted= {0};
         bool verify_ok=hrsa2048_decipher(&context,decrypted,cipher_crt,&public_key);
-        same=normal_ok && crt_op_ok && crt_legacy_ok && verify_ok && (memcmp(cipher,cipher_crt,sizeof(cipher))==0) && (memcmp(cipher,cipher_crt_legacy,sizeof(cipher))==0) && (memcmp(data_block,decrypted,sizeof(data_block))==0);
+        same=normal_ok && crt_op_ok && crt_legacy_ok && general_ok && verify_ok
+             && (memcmp(cipher,cipher_crt,sizeof(cipher))==0)
+             && (memcmp(cipher,cipher_crt_legacy,sizeof(cipher))==0)
+             && (memcmp(cipher,cipher_general,sizeof(cipher))==0)
+             && (memcmp(data_block,decrypted,sizeof(data_block))==0);
+        zero_ok=hrsa_test_crt_storage_deinit(&storage);
     }
-    printf("hcrypto rsa crt test: %s\r\n",same?"ok":"failed");
-    return same;
+    bool ok=same && zero_ok;
+    printf("hcrypto rsa crt test: %s\r\n",ok?"ok":"failed");
+    return ok;
 }
 
 static bool hrsa_test_keygen(void)
@@ -348,8 +476,12 @@ static bool hrsa_test_keygen(void)
     memset(&keygen_context,0,sizeof(keygen_context));
     bool keygen_ok=hrsa1024_keygen(&keygen_context,&public_key,&private_key,&private_key_crt);
     bool crt_ok=keygen_ok && hrsa1024_private_key_crt_is_ok(&private_key_crt);
+
+    hrsa_test_crt_storage_t storage;
+    bool init_ok=crt_ok && hrsa_test_crt_storage_init(&storage,1024,false);
     bool same=false;
-    if(crt_ok)
+    bool zero_ok=true;
+    if(init_ok)
     {
         uint8_t message[16];
         for(size_t i=0; i<sizeof(message); i++)
@@ -359,20 +491,270 @@ static bool hrsa_test_keygen(void)
         hrsa1024_data_block_t data_block= {0};
         hpkcs1_padding(data_block,sizeof(data_block),message,sizeof(message),HPKCS1_BT_TYPE_2);
         hrsa1024_context_t context;
-        hrsa_crt_context_t crt_context;
         hrsa1024_cipher_message_t cipher= {0};
         hrsa1024_cipher_message_t cipher_crt= {0};
         hrsa1024_cipher_message_t cipher_crt_legacy= {0};
         bool normal_ok=hrsa1024_encipher(&context,cipher,data_block,&private_key);
-        bool crt_op_ok=hrsa1024_encipher_crt(&crt_context,cipher_crt,data_block,&private_key_crt);
+        bool crt_op_ok=hrsa1024_encipher_crt(storage.ctx,cipher_crt,data_block,&private_key_crt);
         bool crt_legacy_ok=hrsa1024_encipher_crt_legacy(&context,cipher_crt_legacy,data_block,&private_key_crt);
         hrsa1024_data_block_t decrypted= {0};
         bool verify_ok=hrsa1024_decipher(&context,decrypted,cipher_crt,&public_key);
-        same=normal_ok && crt_op_ok && crt_legacy_ok && verify_ok && (memcmp(cipher,cipher_crt,sizeof(cipher))==0) && (memcmp(cipher,cipher_crt_legacy,sizeof(cipher))==0) && (memcmp(data_block,decrypted,sizeof(data_block))==0);
+        same=normal_ok && crt_op_ok && crt_legacy_ok && verify_ok
+             && (memcmp(cipher,cipher_crt,sizeof(cipher))==0)
+             && (memcmp(cipher,cipher_crt_legacy,sizeof(cipher))==0)
+             && (memcmp(data_block,decrypted,sizeof(data_block))==0);
+        zero_ok=hrsa_test_crt_storage_deinit(&storage);
     }
-    printf("hcrypto rsa keygen test: %s\r\n",same?"ok":"failed");
+    bool ok=same && zero_ok;
+    printf("hcrypto rsa keygen test: %s\r\n",ok?"ok":"failed");
     bool padding_ok=crt_ok && hrsa_test_tls_premaster_padding(&public_key,&private_key);
-    return same && padding_ok;
+    return ok && padding_ok;
+}
+
+static bool hrsa_test_crt_dynamic(void)
+{
+    bool ok=true;
+    size_t align=hrsa_crt_context_alignment();
+    ok=ok && (align>0);
+    size_t default_size=hrsa_crt_context_size();
+    ok=ok && (default_size>0) && (default_size==hrsa_crt_context_size_for_bits(4096));
+    if(align>0)
+    {
+        ok=ok && ((default_size%align)==0);
+    }
+
+    static const size_t bits_list[]= {1024,2048,4096,6144,8192};
+    size_t previous_size=0;
+    for(size_t i=0; i<sizeof(bits_list)/sizeof(bits_list[0]); i++)
+    {
+        size_t bits=bits_list[i];
+        size_t size=hrsa_crt_context_size_for_bits(bits);
+        ok=ok && (size>0) && (size>previous_size);
+        if(align>0)
+        {
+            ok=ok && ((size%align)==0);
+        }
+        previous_size=size;
+        if((size==0) || (align==0))
+        {
+            continue;
+        }
+        std::vector<uint8_t> buffer(size+align+1,0);
+        uintptr_t base=(uintptr_t)buffer.data();
+        size_t mis=base%align;
+        size_t pad=(mis==0)?0:(align-mis);
+        void *context_buffer=&buffer[pad];
+        hrsa_crt_context_t *ctx=hrsa_crt_context_init_for_bits(context_buffer,size,bits);
+        ok=ok && (ctx!=NULL);
+        if(ctx!=NULL)
+        {
+            hrsa_crt_context_deinit(ctx);
+        }
+        ok=ok && (hrsa_crt_context_init_for_bits(context_buffer,size-1,bits)==NULL);
+        if(align>1)
+        {
+            ok=ok && (hrsa_crt_context_init_for_bits((void *)((uint8_t *)context_buffer+1),size,bits)==NULL);
+        }
+    }
+    ok=ok && (hrsa_crt_context_size_for_bits(0)==0);
+    ok=ok && (hrsa_crt_context_size_for_bits(SIZE_MAX)==0);
+    ok=ok && (hrsa_crt_context_size_for_bits(SIZE_MAX-16)==0);
+
+    {
+        hrsa_test_crt_storage_t storage;
+        bool init_ok=hrsa_test_crt_storage_init(&storage,4096,true);
+        ok=ok && init_ok;
+        if(init_ok)
+        {
+            ok=ok && hrsa_test_crt_storage_deinit(&storage);
+        }
+    }
+    {
+        size_t size=hrsa_crt_context_size_for_bits(1024);
+        std::vector<uint8_t> buffer(size+align+1,0);
+        uintptr_t base=(uintptr_t)buffer.data();
+        size_t mis=(align>0)?(base%align):0;
+        size_t pad=(mis==0)?0:(align-mis);
+        void *context_buffer=&buffer[pad];
+        ok=ok && (hrsa_crt_context_init(NULL,default_size)==NULL);
+        ok=ok && (hrsa_crt_context_init_for_bits(NULL,size,1024)==NULL);
+        ok=ok && (hrsa_crt_context_init_for_bits(context_buffer,size,0)==NULL);
+        ok=ok && (hrsa_crt_context_init_for_bits(context_buffer,size,SIZE_MAX)==NULL);
+        ok=ok && (hrsa_crt_context_init(context_buffer,default_size-1)==NULL);
+        if(align>1)
+        {
+            ok=ok && (hrsa_crt_context_init_for_bits((void *)((uint8_t *)context_buffer+1),size,1024)==NULL);
+        }
+        hrsa_crt_context_deinit(NULL);
+        hrsa_crt_context_destroy(NULL);
+    }
+    {
+        hrsa_crt_context_t *heap_ctx=hrsa_crt_context_create();
+        ok=ok && (heap_ctx!=NULL);
+        if(heap_ctx!=NULL)
+        {
+            hrsa_crt_context_destroy(heap_ctx);
+        }
+        heap_ctx=hrsa_crt_context_create_for_bits(1024);
+        ok=ok && (heap_ctx!=NULL);
+        if(heap_ctx!=NULL)
+        {
+            hrsa_crt_context_destroy(heap_ctx);
+        }
+        ok=ok && (hrsa_crt_context_create_for_bits(0)==NULL);
+        ok=ok && (hrsa_crt_context_create_for_bits(SIZE_MAX)==NULL);
+    }
+
+    const uint8_t *pem=hbox_unittest_resource_get("pem/rsa1024-private.pem");
+    size_t pem_length=hbox_unittest_resource_size("pem/rsa1024-private.pem");
+    if((pem==NULL) || (pem_length==0))
+    {
+        printf("hcrypto rsa crt dynamic test: skipped fixed 1024(no resource)\r\n");
+    }
+    else
+    {
+        hrsa1024_public_key_t public_key;
+        hrsa1024_private_key_t private_key;
+        hrsa1024_private_key_crt_t private_key_crt;
+        memset(&public_key,0,sizeof(public_key));
+        memset(&private_key,0,sizeof(private_key));
+        memset(&private_key_crt,0,sizeof(private_key_crt));
+        bool load_ok=hrsa_test_load_private_crt_1024(pem,pem_length,&public_key,&private_key,&private_key_crt);
+        bool crt_ok=load_ok && hrsa1024_private_key_crt_is_ok(&private_key_crt);
+        ok=ok && crt_ok;
+        if(crt_ok)
+        {
+            uint8_t message[32];
+            for(size_t i=0; i<sizeof(message); i++)
+            {
+                message[i]=(uint8_t)(i*19+11);
+            }
+            hrsa1024_data_block_t data_block= {0};
+            hpkcs1_padding(data_block,sizeof(data_block),message,sizeof(message),HPKCS1_BT_TYPE_2);
+            hrsa1024_context_t context;
+            hrsa1024_cipher_message_t cipher= {0};
+            hrsa1024_cipher_message_t cipher_crt= {0};
+            hrsa1024_cipher_message_t cipher_crt_legacy= {0};
+            hrsa1024_cipher_message_t cipher_general= {0};
+            bool normal_ok=hrsa1024_encipher(&context,cipher,data_block,&private_key);
+
+            uint8_t p_bytes[sizeof(private_key_crt.p)];
+            uint8_t q_bytes[sizeof(private_key_crt.q)];
+            uint8_t dp_bytes[sizeof(private_key_crt.dp)];
+            uint8_t dq_bytes[sizeof(private_key_crt.dq)];
+            uint8_t qinv_bytes[sizeof(private_key_crt.qinv)];
+            huint1024_store_be((huint1024_t *)&private_key_crt.p,p_bytes,sizeof(p_bytes));
+            huint1024_store_be((huint1024_t *)&private_key_crt.q,q_bytes,sizeof(q_bytes));
+            huint1024_store_be((huint1024_t *)&private_key_crt.dp,dp_bytes,sizeof(dp_bytes));
+            huint1024_store_be((huint1024_t *)&private_key_crt.dq,dq_bytes,sizeof(dq_bytes));
+            huint1024_store_be((huint1024_t *)&private_key_crt.qinv,qinv_bytes,sizeof(qinv_bytes));
+            uint8_t input_bytes[sizeof(data_block)];
+            memcpy(input_bytes,data_block,sizeof(input_bytes));
+
+            hrsa_test_crt_storage_t storage;
+            bool init_ok=hrsa_test_crt_storage_init(&storage,1024,false);
+            ok=ok && init_ok;
+            if(init_ok)
+            {
+                bool crt_op_ok=hrsa1024_encipher_crt(storage.ctx,cipher_crt,data_block,&private_key_crt);
+                bool crt_legacy_ok=hrsa1024_encipher_crt_legacy(&context,cipher_crt_legacy,data_block,&private_key_crt);
+                bool general_ok=hrsa_crt_encipher(storage.ctx,
+                    p_bytes,sizeof(p_bytes),
+                    q_bytes,sizeof(q_bytes),
+                    dp_bytes,sizeof(dp_bytes),
+                    dq_bytes,sizeof(dq_bytes),
+                    qinv_bytes,sizeof(qinv_bytes),
+                    input_bytes,sizeof(input_bytes),
+                    cipher_general,sizeof(cipher_general));
+                hrsa1024_data_block_t decrypted= {0};
+                bool verify_ok=hrsa1024_decipher(&context,decrypted,cipher_crt,&public_key);
+                ok=ok && normal_ok && crt_op_ok && crt_legacy_ok && general_ok && verify_ok
+                     && (memcmp(cipher,cipher_crt,sizeof(cipher))==0)
+                     && (memcmp(cipher,cipher_crt_legacy,sizeof(cipher))==0)
+                     && (memcmp(cipher,cipher_general,sizeof(cipher))==0)
+                     && (memcmp(data_block,decrypted,sizeof(data_block))==0);
+
+                bool reject_ok=true;
+                reject_ok=reject_ok && !hrsa_crt_encipher(NULL,
+                    p_bytes,sizeof(p_bytes),q_bytes,sizeof(q_bytes),dp_bytes,sizeof(dp_bytes),
+                    dq_bytes,sizeof(dq_bytes),qinv_bytes,sizeof(qinv_bytes),
+                    input_bytes,sizeof(input_bytes),cipher_general,sizeof(cipher_general));
+                reject_ok=reject_ok && !hrsa_crt_encipher(storage.ctx,
+                    NULL,sizeof(p_bytes),q_bytes,sizeof(q_bytes),dp_bytes,sizeof(dp_bytes),
+                    dq_bytes,sizeof(dq_bytes),qinv_bytes,sizeof(qinv_bytes),
+                    input_bytes,sizeof(input_bytes),cipher_general,sizeof(cipher_general));
+                reject_ok=reject_ok && !hrsa_crt_encipher(storage.ctx,
+                    p_bytes,sizeof(p_bytes),NULL,sizeof(q_bytes),dp_bytes,sizeof(dp_bytes),
+                    dq_bytes,sizeof(dq_bytes),qinv_bytes,sizeof(qinv_bytes),
+                    input_bytes,sizeof(input_bytes),cipher_general,sizeof(cipher_general));
+                reject_ok=reject_ok && !hrsa_crt_encipher(storage.ctx,
+                    p_bytes,sizeof(p_bytes),q_bytes,sizeof(q_bytes),NULL,sizeof(dp_bytes),
+                    dq_bytes,sizeof(dq_bytes),qinv_bytes,sizeof(qinv_bytes),
+                    input_bytes,sizeof(input_bytes),cipher_general,sizeof(cipher_general));
+                reject_ok=reject_ok && !hrsa_crt_encipher(storage.ctx,
+                    p_bytes,sizeof(p_bytes),q_bytes,sizeof(q_bytes),dp_bytes,sizeof(dp_bytes),
+                    NULL,sizeof(dq_bytes),qinv_bytes,sizeof(qinv_bytes),
+                    input_bytes,sizeof(input_bytes),cipher_general,sizeof(cipher_general));
+                reject_ok=reject_ok && !hrsa_crt_encipher(storage.ctx,
+                    p_bytes,sizeof(p_bytes),q_bytes,sizeof(q_bytes),dp_bytes,sizeof(dp_bytes),
+                    dq_bytes,sizeof(dq_bytes),NULL,sizeof(qinv_bytes),
+                    input_bytes,sizeof(input_bytes),cipher_general,sizeof(cipher_general));
+                reject_ok=reject_ok && !hrsa_crt_encipher(storage.ctx,
+                    p_bytes,sizeof(p_bytes),q_bytes,sizeof(q_bytes),dp_bytes,sizeof(dp_bytes),
+                    dq_bytes,sizeof(dq_bytes),qinv_bytes,sizeof(qinv_bytes),
+                    NULL,sizeof(input_bytes),cipher_general,sizeof(cipher_general));
+                reject_ok=reject_ok && !hrsa_crt_encipher(storage.ctx,
+                    p_bytes,sizeof(p_bytes),q_bytes,sizeof(q_bytes),dp_bytes,sizeof(dp_bytes),
+                    dq_bytes,sizeof(dq_bytes),qinv_bytes,sizeof(qinv_bytes),
+                    input_bytes,sizeof(input_bytes),NULL,sizeof(cipher_general));
+                reject_ok=reject_ok && !hrsa_crt_encipher(storage.ctx,
+                    p_bytes,0,q_bytes,sizeof(q_bytes),dp_bytes,sizeof(dp_bytes),
+                    dq_bytes,sizeof(dq_bytes),qinv_bytes,sizeof(qinv_bytes),
+                    input_bytes,sizeof(input_bytes),cipher_general,sizeof(cipher_general));
+                reject_ok=reject_ok && !hrsa_crt_encipher(storage.ctx,
+                    p_bytes,sizeof(p_bytes)+1,q_bytes,sizeof(q_bytes),dp_bytes,sizeof(dp_bytes),
+                    dq_bytes,sizeof(dq_bytes),qinv_bytes,sizeof(qinv_bytes),
+                    input_bytes,sizeof(input_bytes),cipher_general,sizeof(cipher_general));
+                reject_ok=reject_ok && !hrsa_crt_encipher(storage.ctx,
+                    p_bytes,sizeof(p_bytes),q_bytes,sizeof(q_bytes),dp_bytes,sizeof(dp_bytes),
+                    dq_bytes,sizeof(dq_bytes),qinv_bytes,sizeof(qinv_bytes),
+                    input_bytes,sizeof(input_bytes)+1,cipher_general,sizeof(cipher_general));
+                reject_ok=reject_ok && !hrsa_crt_encipher(storage.ctx,
+                    p_bytes,sizeof(p_bytes),q_bytes,sizeof(q_bytes),dp_bytes,sizeof(dp_bytes),
+                    dq_bytes,sizeof(dq_bytes),qinv_bytes,sizeof(qinv_bytes),
+                    input_bytes,sizeof(input_bytes),cipher_general,sizeof(cipher_general)+1);
+                ok=ok && reject_ok;
+                ok=ok && hrsa_test_crt_storage_deinit(&storage);
+
+                hrsa_test_crt_storage_t default_storage;
+                bool default_init_ok=hrsa_test_crt_storage_init(&default_storage,1024,true);
+                ok=ok && default_init_ok;
+                if(default_init_ok)
+                {
+                    hrsa1024_cipher_message_t cipher_default= {0};
+                    bool default_op_ok=hrsa1024_encipher_crt(default_storage.ctx,cipher_default,data_block,&private_key_crt);
+                    ok=ok && default_op_ok && (memcmp(cipher_default,cipher,sizeof(cipher))==0);
+                    ok=ok && hrsa_test_crt_storage_deinit(&default_storage);
+                }
+
+                hrsa_test_crt_storage_t small_storage;
+                bool small_init_ok=hrsa_test_crt_storage_init(&small_storage,512,false);
+                ok=ok && small_init_ok;
+                if(small_init_ok)
+                {
+                    hrsa1024_cipher_message_t cipher_small= {0};
+                    ok=ok && !hrsa1024_encipher_crt(small_storage.ctx,cipher_small,data_block,&private_key_crt);
+                    ok=ok && !hrsa_crt_encipher(small_storage.ctx,
+                        p_bytes,sizeof(p_bytes),q_bytes,sizeof(q_bytes),dp_bytes,sizeof(dp_bytes),
+                        dq_bytes,sizeof(dq_bytes),qinv_bytes,sizeof(qinv_bytes),
+                        input_bytes,sizeof(input_bytes),cipher_small,sizeof(cipher_small));
+                    ok=ok && hrsa_test_crt_storage_deinit(&small_storage);
+                }
+            }
+        }
+    }
+    printf("hcrypto rsa crt dynamic test: %s\r\n",ok?"ok":"failed");
+    return ok;
 }
 
 static bool hrsa_test_hex(const char *hex,uint8_t *value,size_t value_length)
@@ -465,6 +847,7 @@ int hrsa_test(int argc,const char *argv[])
     ok=(ok && hrsa_test_pkcs1_padding());
     ok=(ok && hrsa_test_crt());
     ok=(ok && hrsa_test_keygen());
+    ok=(ok && hrsa_test_crt_dynamic());
     ok=(ok && hrsa_test_signature_bounds());
     return ok?0:1;
 }

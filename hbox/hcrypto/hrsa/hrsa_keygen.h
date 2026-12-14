@@ -61,13 +61,12 @@ typedef struct
     size_t qinv_length;
 }   hrsa_crt_key_t;
 
+/*
+ * RSA CRT运算上下文,按RSA模数位数动态分配临时大数容量。
+ * 实际布局由hrsa_keygen.c定义,调用方应使用hrsa_crt_context_size(_for_bits)
+ * 与hrsa_crt_context_init(_for_bits)在用户缓冲区中初始化。
+ */
 typedef struct hrsa_crt_context hrsa_crt_context_t;
-struct hrsa_crt_context
-{
-    hrsa_crt_key_t key;
-    huint4128_t state[4];
-    huint4128_t scratch[16];
-};
 
 typedef struct hrsa1024_keygen_context hrsa1024_keygen_context_t;
 struct hrsa1024_keygen_context
@@ -126,23 +125,80 @@ struct hrsa4096_keygen_context
 };
 
 
-/** \brief 获取RSA CRT上下文所需缓冲区大小 */
+/** \brief 获取默认（4096位RSA）CRT上下文所需缓冲区大小 */
 size_t hrsa_crt_context_size(void);
 
 /** \brief 获取RSA CRT上下文所需缓冲区对齐 */
 size_t hrsa_crt_context_alignment(void);
 
-/** \brief 在用户缓冲区中初始化RSA CRT上下文 */
+/** \brief 在用户缓冲区中初始化默认（4096位RSA）CRT上下文 */
 hrsa_crt_context_t *hrsa_crt_context_init(void *buffer,size_t buffer_size);
 
-/** \brief 反初始化RSA CRT上下文 */
+/** \brief 反初始化RSA CRT上下文并清零敏感数据 */
 void hrsa_crt_context_deinit(hrsa_crt_context_t *ctx);
 
-/** \brief 创建RSA CRT上下文 */
+/** \brief 创建默认（4096位RSA）CRT上下文 */
 hrsa_crt_context_t *hrsa_crt_context_create(void);
 
 /** \brief 释放RSA CRT上下文 */
 void hrsa_crt_context_destroy(hrsa_crt_context_t *ctx);
+
+/** \brief 获取指定模数位数RSA CRT上下文所需缓冲区大小
+ *
+ * bits为RSA模数位数,上下文内大数按huintdynamic_size(bits)容量规则分配。
+ * 位数非法或大小计算溢出时返回0。
+ *
+ * \param bits size_t RSA模数位数
+ * \return size_t 所需字节数,失败返回0
+ */
+size_t hrsa_crt_context_size_for_bits(size_t bits);
+
+/** \brief 在用户缓冲区中初始化指定模数位数RSA CRT上下文
+ *
+ * 校验buffer非NULL、按要求对齐、buffer_size不小于
+ * hrsa_crt_context_size_for_bits(bits)且bits合法。
+ *
+ * \param buffer void* 用户缓冲区
+ * \param buffer_size size_t 缓冲区字节数
+ * \param bits size_t RSA模数位数
+ * \return hrsa_crt_context_t* 成功返回上下文指针,失败返回NULL
+ */
+hrsa_crt_context_t *hrsa_crt_context_init_for_bits(void *buffer,size_t buffer_size,size_t bits);
+
+/** \brief 创建指定模数位数RSA CRT上下文（内部堆分配） */
+hrsa_crt_context_t *hrsa_crt_context_create_for_bits(size_t bits);
+
+/** \brief 通用RSA CRT私钥运算
+ *
+ * 使用上下文中的动态大数完成message mod p/q、power_mod、差值、
+ * 乘法取模及合并,结果按大端保存到output（语义与huintdynamic_store_be一致）。
+ * 参数为空、长度非法/超过上下文密钥字节容量、上下文位数不足或上下文无效时返回false。
+ *
+ * \param ctx hrsa_crt_context_t* CRT上下文
+ * \param p const uint8_t* 素数p（大端）
+ * \param p_length size_t p长度
+ * \param q const uint8_t* 素数q（大端）
+ * \param q_length size_t q长度
+ * \param dp const uint8_t* d mod (p-1)（大端）
+ * \param dp_length size_t dp长度
+ * \param dq const uint8_t* d mod (q-1)（大端）
+ * \param dq_length size_t dq长度
+ * \param qinv const uint8_t* q在模p下的逆元（大端）
+ * \param qinv_length size_t qinv长度
+ * \param input const uint8_t* 输入数据块（大端）
+ * \param input_length size_t 输入长度
+ * \param output uint8_t* 输出密文（大端）
+ * \param output_length size_t 输出长度
+ * \return bool 是否成功
+ */
+bool hrsa_crt_encipher(hrsa_crt_context_t *ctx,
+    const uint8_t *p,size_t p_length,
+    const uint8_t *q,size_t q_length,
+    const uint8_t *dp,size_t dp_length,
+    const uint8_t *dq,size_t dq_length,
+    const uint8_t *qinv,size_t qinv_length,
+    const uint8_t *input,size_t input_length,
+    uint8_t *output,size_t output_length);
 
 #ifdef __cplusplus
 }

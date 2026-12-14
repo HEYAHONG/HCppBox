@@ -9,6 +9,7 @@
 #include "../hrsa.h"
 #include "../hsecurezero.h"
 #include "hdefaults.h"
+#include "stddef.h"
 
 #ifndef HRSA_KEYGEN_MAX_ATTEMPTS
 #define HRSA_KEYGEN_MAX_ATTEMPTS 100000
@@ -37,122 +38,344 @@ static bool hrsa_keygen_bytes_mod_small(const uint8_t *bytes,size_t bytes_length
     return true;
 }
 
-static bool hrsa_crt_encipher_internal(const uint8_t *input,size_t input_length,const hrsa_crt_key_t *key,uint8_t *output,size_t output_length,huint4128_t *scratch,huint4128_t *state)
+#define HRSA_CRT_CONTEXT_MAGIC ((size_t)0x48524352U)
+#define HRSA_CRT_CONTEXT_DEFAULT_BITS ((size_t)4096)
+#define HRSA_CRT_CONTEXT_SCRATCH_COUNT ((size_t)16)
+#define HRSA_CRT_CONTEXT_STATE_COUNT ((size_t)4)
+#define HRSA_CRT_CONTEXT_BLOCK_COUNT (HRSA_CRT_CONTEXT_SCRATCH_COUNT+HRSA_CRT_CONTEXT_STATE_COUNT)
+
+struct hrsa_crt_context
 {
-#define crt_p (scratch[0])
-#define crt_q (scratch[1])
-#define crt_dp (scratch[2])
-#define crt_dq (scratch[3])
-#define crt_qinv (scratch[4])
-#define crt_message (scratch[5])
-#define crt_message_p (scratch[6])
-#define crt_message_q (scratch[7])
-#define crt_m1 (scratch[8])
-#define crt_m2 (scratch[9])
-#define crt_m2_mod_p (scratch[6])
-#define crt_diff (scratch[10])
-#define crt_temp (scratch[11])
-#define crt_product (scratch[11])
-#define crt_remainder (scratch[12])
-#define crt_quotient (scratch[13])
-#define crt_h (scratch[12])
-#define crt_hq (scratch[10])
-#define crt_result (scratch[8])
-#define crt_div_state1 (scratch[14])
-#define crt_div_state2 (scratch[15])
+    size_t magic;
+    size_t modulus_bits;
+    size_t key_bytes;
+    size_t block_size;
+    size_t size;
+};
 
+struct hrsa_crt_context_align_probe
+{
+    char c;
+    struct hrsa_crt_context ctx;
+};
 
-    if((input == NULL) || (key == NULL) || (output == NULL) || (output_length > HRSA_KEYGEN_MAX_BYTES))
+struct hrsa_crt_dynamic_align_probe
+{
+    char c;
+    huintdynamic_t num;
+};
+
+static size_t hrsa_crt_context_alignment_internal(void)
+{
+    size_t ctx_align=offsetof(struct hrsa_crt_context_align_probe,ctx);
+    size_t block_align=offsetof(struct hrsa_crt_dynamic_align_probe,num);
+    if(ctx_align==0)
+    {
+        ctx_align=1;
+    }
+    if(block_align==0)
+    {
+        block_align=1;
+    }
+    return (ctx_align>block_align)?ctx_align:block_align;
+}
+
+static bool hrsa_crt_context_align_up(size_t value,size_t align,size_t *result)
+{
+    if((result==NULL) || (align==0) || (value>(SIZE_MAX-(align-1))))
     {
         return false;
     }
-    huint4128_load_be(&crt_p,key->p,key->p_length);
-    huint4128_load_be(&crt_q,key->q,key->q_length);
-    huint4128_load_be(&crt_dp,key->dp,key->dp_length);
-    huint4128_load_be(&crt_dq,key->dq,key->dq_length);
-    huint4128_load_be(&crt_qinv,key->qinv,key->qinv_length);
-    huint4128_load_be(&crt_message,input,input_length);
-
-    huint4128_div(&crt_message_p,&crt_div_state1,&crt_div_state2,&crt_quotient,&crt_message,&crt_p);
-    huint4128_div(&crt_message_q,&crt_div_state1,&crt_div_state2,&crt_quotient,&crt_message,&crt_q);
-    if(state!=NULL)
-    {
-        huint4128_power_mod(&state[0],&state[1],&state[2],&state[3],&crt_m1,&crt_message_p,&crt_dp,&crt_p);
-    }
-    else
-    {
-        huint4128_power_mod_with_stack(&crt_m1,&crt_message_p,&crt_dp,&crt_p);
-    }
-    if(state!=NULL)
-    {
-        huint4128_power_mod(&state[0],&state[1],&state[2],&state[3],&crt_m2,&crt_message_q,&crt_dq,&crt_q);
-    }
-    else
-    {
-        huint4128_power_mod_with_stack(&crt_m2,&crt_message_q,&crt_dq,&crt_q);
-    }
-
-    huint4128_div(&crt_m2_mod_p,&crt_div_state1,&crt_div_state2,&crt_quotient,&crt_m2,&crt_p);
-    if(huint4128_compare(&crt_m1,&crt_m2_mod_p) >= 0)
-    {
-        huint4128_sub(&crt_diff,&crt_m1,&crt_m2_mod_p);
-    }
-    else
-    {
-        huint4128_sub(&crt_temp,&crt_p,&crt_m2_mod_p);
-        huint4128_add(&crt_diff,&crt_m1,&crt_temp);
-    }
-    huint4128_mul(&crt_div_state1,&crt_product,&crt_diff,&crt_qinv);
-    huint4128_div(&crt_remainder,&crt_div_state1,&crt_div_state2,&crt_quotient,&crt_product,&crt_p);
-    huint4128_copy(&crt_h,&crt_remainder);
-    huint4128_mul(&crt_div_state1,&crt_hq,&crt_h,&crt_q);
-    huint4128_add(&crt_result,&crt_m2,&crt_hq);
-    huint4128_store_be(&crt_result,output,output_length);
+    size_t aligned=value+align-1;
+    aligned-=aligned%align;
+    *result=aligned;
     return true;
 }
 
-#undef crt_p
-#undef crt_q
-#undef crt_dp
-#undef crt_dq
-#undef crt_qinv
-#undef crt_message
-#undef crt_message_p
-#undef crt_message_q
-#undef crt_m1
-#undef crt_m2
-#undef crt_m2_mod_p
-#undef crt_diff
-#undef crt_temp
-#undef crt_product
-#undef crt_remainder
-#undef crt_quotient
-#undef crt_h
-#undef crt_hq
-#undef crt_result
-#undef crt_div_state1
-#undef crt_div_state2
-#undef crt_p
-#undef crt_q
-#undef crt_dp
-#undef crt_dq
-#undef crt_qinv
-#undef crt_message
-#undef crt_message_p
-#undef crt_message_q
-#undef crt_m1
-#undef crt_m2
-#undef crt_m2_mod_p
-#undef crt_diff
-#undef crt_temp
-#undef crt_product
-#undef crt_remainder
-#undef crt_quotient
-#undef crt_h
-#undef crt_hq
-#undef crt_result
-#undef crt_div_state1
-#undef crt_div_state2
+static size_t hrsa_crt_context_blocks_offset(void)
+{
+    size_t offset=0;
+    size_t align=hrsa_crt_context_alignment_internal();
+    if(!hrsa_crt_context_align_up(sizeof(struct hrsa_crt_context),align,&offset))
+    {
+        return 0;
+    }
+    return offset;
+}
+
+static bool hrsa_crt_context_is_valid(const hrsa_crt_context_t *ctx)
+{
+    if(ctx==NULL)
+    {
+        return false;
+    }
+    size_t align=hrsa_crt_context_alignment_internal();
+    if((align==0) || (((uintptr_t)ctx)%align)!=0)
+    {
+        return false;
+    }
+    if(ctx->magic!=HRSA_CRT_CONTEXT_MAGIC)
+    {
+        return false;
+    }
+    if((ctx->modulus_bits==0) || (ctx->modulus_bits>(SIZE_MAX-7)))
+    {
+        return false;
+    }
+    size_t block_size=huintdynamic_size(ctx->modulus_bits);
+    if((block_size==0) || (ctx->block_size!=block_size))
+    {
+        return false;
+    }
+    if(ctx->key_bytes!=((ctx->modulus_bits+7)/8))
+    {
+        return false;
+    }
+    size_t total_size=hrsa_crt_context_size_for_bits(ctx->modulus_bits);
+    if((total_size==0) || (ctx->size!=total_size))
+    {
+        return false;
+    }
+    return true;
+}
+
+static huintdynamic_t *hrsa_crt_context_block(hrsa_crt_context_t *ctx,size_t index)
+{
+    if((ctx==NULL) || (index>=HRSA_CRT_CONTEXT_BLOCK_COUNT))
+    {
+        return NULL;
+    }
+    size_t offset=hrsa_crt_context_blocks_offset();
+    if(offset==0)
+    {
+        return NULL;
+    }
+    uint8_t *base=(uint8_t *)(void *)ctx;
+    return (huintdynamic_t *)(void *)(base+offset+index*ctx->block_size);
+}
+
+size_t hrsa_crt_context_alignment(void)
+{
+    return hrsa_crt_context_alignment_internal();
+}
+
+size_t hrsa_crt_context_size_for_bits(size_t bits)
+{
+    if((bits==0) || (bits>(SIZE_MAX-7)))
+    {
+        return 0;
+    }
+    size_t block_size=huintdynamic_size(bits);
+    if(block_size==0)
+    {
+        return 0;
+    }
+    size_t align=hrsa_crt_context_alignment_internal();
+    size_t offset=0;
+    if(!hrsa_crt_context_align_up(sizeof(struct hrsa_crt_context),align,&offset))
+    {
+        return 0;
+    }
+    if(block_size>((SIZE_MAX-offset)/HRSA_CRT_CONTEXT_BLOCK_COUNT))
+    {
+        return 0;
+    }
+    return offset+block_size*HRSA_CRT_CONTEXT_BLOCK_COUNT;
+}
+
+hrsa_crt_context_t *hrsa_crt_context_init_for_bits(void *buffer,size_t buffer_size,size_t bits)
+{
+    if(buffer==NULL)
+    {
+        return NULL;
+    }
+    size_t needed=hrsa_crt_context_size_for_bits(bits);
+    if((needed==0) || (buffer_size<needed))
+    {
+        return NULL;
+    }
+    size_t align=hrsa_crt_context_alignment_internal();
+    if((align==0) || (((uintptr_t)buffer)%align)!=0)
+    {
+        return NULL;
+    }
+    size_t block_size=huintdynamic_size(bits);
+    size_t offset=hrsa_crt_context_blocks_offset();
+    if((block_size==0) || (offset==0))
+    {
+        return NULL;
+    }
+    hrsa_crt_context_t *ctx=(hrsa_crt_context_t *)buffer;
+    memset(ctx,0,needed);
+    uint8_t *base=(uint8_t *)buffer;
+    for(size_t i=0; i<HRSA_CRT_CONTEXT_BLOCK_COUNT; i++)
+    {
+        huintdynamic_t *block=huintdynamic_init(base+offset+i*block_size,block_size,bits);
+        if(block==NULL)
+        {
+            hsecure_zero(buffer,needed);
+            return NULL;
+        }
+    }
+    ctx->modulus_bits=bits;
+    ctx->key_bytes=(bits+7)/8;
+    ctx->block_size=block_size;
+    ctx->size=needed;
+    ctx->magic=HRSA_CRT_CONTEXT_MAGIC;
+    return ctx;
+}
+
+size_t hrsa_crt_context_size(void)
+{
+    return hrsa_crt_context_size_for_bits(HRSA_CRT_CONTEXT_DEFAULT_BITS);
+}
+
+hrsa_crt_context_t *hrsa_crt_context_init(void *buffer,size_t buffer_size)
+{
+    return hrsa_crt_context_init_for_bits(buffer,buffer_size,HRSA_CRT_CONTEXT_DEFAULT_BITS);
+}
+
+void hrsa_crt_context_deinit(hrsa_crt_context_t *ctx)
+{
+    if(ctx==NULL)
+    {
+        return;
+    }
+    if(hrsa_crt_context_is_valid(ctx))
+    {
+        size_t total_size=ctx->size;
+        hsecure_zero(ctx,total_size);
+    }
+    else
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
+    }
+}
+
+hrsa_crt_context_t *hrsa_crt_context_create_for_bits(size_t bits)
+{
+    size_t size=hrsa_crt_context_size_for_bits(bits);
+    if(size==0)
+    {
+        return NULL;
+    }
+    void *buffer=hmalloc(size);
+    if(buffer==NULL)
+    {
+        return NULL;
+    }
+    hrsa_crt_context_t *ctx=hrsa_crt_context_init_for_bits(buffer,size,bits);
+    if(ctx==NULL)
+    {
+        hfree(buffer);
+    }
+    return ctx;
+}
+
+hrsa_crt_context_t *hrsa_crt_context_create(void)
+{
+    return hrsa_crt_context_create_for_bits(HRSA_CRT_CONTEXT_DEFAULT_BITS);
+}
+
+void hrsa_crt_context_destroy(hrsa_crt_context_t *ctx)
+{
+    if(ctx!=NULL)
+    {
+        hrsa_crt_context_deinit(ctx);
+        hfree(ctx);
+    }
+}
+
+bool hrsa_crt_encipher(hrsa_crt_context_t *ctx,
+    const uint8_t *p,size_t p_length,
+    const uint8_t *q,size_t q_length,
+    const uint8_t *dp,size_t dp_length,
+    const uint8_t *dq,size_t dq_length,
+    const uint8_t *qinv,size_t qinv_length,
+    const uint8_t *input,size_t input_length,
+    uint8_t *output,size_t output_length)
+{
+    if(!hrsa_crt_context_is_valid(ctx))
+    {
+        return false;
+    }
+    if((p==NULL) || (q==NULL) || (dp==NULL) || (dq==NULL) || (qinv==NULL) || (input==NULL) || (output==NULL))
+    {
+        return false;
+    }
+    if((p_length==0) || (q_length==0) || (dp_length==0) || (dq_length==0) || (qinv_length==0)
+            || (input_length==0) || (output_length==0))
+    {
+        return false;
+    }
+    size_t key_bytes=ctx->key_bytes;
+    if((p_length>key_bytes) || (q_length>key_bytes) || (dp_length>key_bytes) || (dq_length>key_bytes)
+            || (qinv_length>key_bytes) || (input_length>key_bytes) || (output_length>key_bytes))
+    {
+        return false;
+    }
+
+    huintdynamic_t *crt_p=hrsa_crt_context_block(ctx,0);
+    huintdynamic_t *crt_q=hrsa_crt_context_block(ctx,1);
+    huintdynamic_t *crt_dp=hrsa_crt_context_block(ctx,2);
+    huintdynamic_t *crt_dq=hrsa_crt_context_block(ctx,3);
+    huintdynamic_t *crt_qinv=hrsa_crt_context_block(ctx,4);
+    huintdynamic_t *crt_message=hrsa_crt_context_block(ctx,5);
+    huintdynamic_t *crt_message_p=hrsa_crt_context_block(ctx,6);
+    huintdynamic_t *crt_message_q=hrsa_crt_context_block(ctx,7);
+    huintdynamic_t *crt_m1=hrsa_crt_context_block(ctx,8);
+    huintdynamic_t *crt_m2=hrsa_crt_context_block(ctx,9);
+    huintdynamic_t *crt_diff=hrsa_crt_context_block(ctx,10);
+    huintdynamic_t *crt_temp=hrsa_crt_context_block(ctx,11);
+    huintdynamic_t *crt_remainder=hrsa_crt_context_block(ctx,12);
+    huintdynamic_t *crt_quotient=hrsa_crt_context_block(ctx,13);
+    huintdynamic_t *crt_div_state1=hrsa_crt_context_block(ctx,14);
+    huintdynamic_t *crt_div_state2=hrsa_crt_context_block(ctx,15);
+    huintdynamic_t *crt_state0=hrsa_crt_context_block(ctx,16);
+    huintdynamic_t *crt_state1=hrsa_crt_context_block(ctx,17);
+    huintdynamic_t *crt_state2=hrsa_crt_context_block(ctx,18);
+    huintdynamic_t *crt_state3=hrsa_crt_context_block(ctx,19);
+    if((crt_p==NULL) || (crt_q==NULL) || (crt_dp==NULL) || (crt_dq==NULL) || (crt_qinv==NULL)
+            || (crt_message==NULL) || (crt_message_p==NULL) || (crt_message_q==NULL)
+            || (crt_m1==NULL) || (crt_m2==NULL) || (crt_diff==NULL) || (crt_temp==NULL)
+            || (crt_remainder==NULL) || (crt_quotient==NULL)
+            || (crt_div_state1==NULL) || (crt_div_state2==NULL)
+            || (crt_state0==NULL) || (crt_state1==NULL) || (crt_state2==NULL) || (crt_state3==NULL))
+    {
+        return false;
+    }
+
+    huintdynamic_load_be(crt_p,p,p_length);
+    huintdynamic_load_be(crt_q,q,q_length);
+    huintdynamic_load_be(crt_dp,dp,dp_length);
+    huintdynamic_load_be(crt_dq,dq,dq_length);
+    huintdynamic_load_be(crt_qinv,qinv,qinv_length);
+    huintdynamic_load_be(crt_message,input,input_length);
+
+    huintdynamic_div(crt_message_p,crt_div_state1,crt_div_state2,crt_quotient,crt_message,crt_p);
+    huintdynamic_div(crt_message_q,crt_div_state1,crt_div_state2,crt_quotient,crt_message,crt_q);
+    huintdynamic_power_mod(crt_state0,crt_state1,crt_state2,crt_state3,crt_m1,crt_message_p,crt_dp,crt_p);
+    huintdynamic_power_mod(crt_state0,crt_state1,crt_state2,crt_state3,crt_m2,crt_message_q,crt_dq,crt_q);
+
+    /* 复用crt_message_p作为m2 mod p */
+    huintdynamic_div(crt_message_p,crt_div_state1,crt_div_state2,crt_quotient,crt_m2,crt_p);
+    if(huintdynamic_compare(crt_m1,crt_message_p)>=0)
+    {
+        huintdynamic_sub(crt_diff,crt_m1,crt_message_p);
+    }
+    else
+    {
+        huintdynamic_sub(crt_temp,crt_p,crt_message_p);
+        huintdynamic_add(crt_diff,crt_m1,crt_temp);
+    }
+    /* 复用crt_temp作为乘积、crt_diff作为h*q */
+    huintdynamic_mul(crt_div_state1,crt_temp,crt_diff,crt_qinv);
+    huintdynamic_div(crt_remainder,crt_div_state1,crt_div_state2,crt_quotient,crt_temp,crt_p);
+    huintdynamic_mul(crt_div_state1,crt_diff,crt_remainder,crt_q);
+    huintdynamic_add(crt_m1,crt_m2,crt_diff);
+    huintdynamic_store_be(crt_m1,output,output_length);
+    return true;
+}
 
 static uint32_t hrsa_keygen_small_inverse(uint32_t value,uint32_t modulus)
 {
@@ -414,19 +637,34 @@ bool hrsa##bits##_encipher_crt(hrsa_crt_context_t *ctx,hrsa##bits##_cipher_messa
     { \
         return false; \
     } \
-    hrsa_crt_key_t *crt=&ctx->key; \
-    memset(crt,0,sizeof(*crt)); \
-    huint##bits##_store_be((huint##bits##_t *)&key->p,crt->p,sizeof(key->p)); \
-    crt->p_length = sizeof(key->p); \
-    huint##bits##_store_be((huint##bits##_t *)&key->q,crt->q,sizeof(key->q)); \
-    crt->q_length = sizeof(key->q); \
-    huint##bits##_store_be((huint##bits##_t *)&key->dp,crt->dp,sizeof(key->dp)); \
-    crt->dp_length = sizeof(key->dp); \
-    huint##bits##_store_be((huint##bits##_t *)&key->dq,crt->dq,sizeof(key->dq)); \
-    crt->dq_length = sizeof(key->dq); \
-    huint##bits##_store_be((huint##bits##_t *)&key->qinv,crt->qinv,sizeof(key->qinv)); \
-    crt->qinv_length = sizeof(key->qinv); \
-    return hrsa_crt_encipher_internal(data_block,sizeof(hrsa##bits##_data_block_t),crt,cipher_message,sizeof(hrsa##bits##_cipher_message_t),ctx->scratch,ctx->state); \
+    if(!hrsa_crt_context_is_valid(ctx) || (ctx->modulus_bits < bits)) \
+    { \
+        return false; \
+    } \
+    uint8_t p_bytes[sizeof(key->p)]; \
+    uint8_t q_bytes[sizeof(key->q)]; \
+    uint8_t dp_bytes[sizeof(key->dp)]; \
+    uint8_t dq_bytes[sizeof(key->dq)]; \
+    uint8_t qinv_bytes[sizeof(key->qinv)]; \
+    huint##bits##_store_be((huint##bits##_t *)&key->p,p_bytes,sizeof(key->p)); \
+    huint##bits##_store_be((huint##bits##_t *)&key->q,q_bytes,sizeof(key->q)); \
+    huint##bits##_store_be((huint##bits##_t *)&key->dp,dp_bytes,sizeof(key->dp)); \
+    huint##bits##_store_be((huint##bits##_t *)&key->dq,dq_bytes,sizeof(key->dq)); \
+    huint##bits##_store_be((huint##bits##_t *)&key->qinv,qinv_bytes,sizeof(key->qinv)); \
+    bool ret=hrsa_crt_encipher(ctx, \
+        p_bytes,sizeof(p_bytes), \
+        q_bytes,sizeof(q_bytes), \
+        dp_bytes,sizeof(dp_bytes), \
+        dq_bytes,sizeof(dq_bytes), \
+        qinv_bytes,sizeof(qinv_bytes), \
+        data_block,sizeof(hrsa##bits##_data_block_t), \
+        cipher_message,sizeof(hrsa##bits##_cipher_message_t)); \
+    hsecure_zero(p_bytes,sizeof(p_bytes)); \
+    hsecure_zero(q_bytes,sizeof(q_bytes)); \
+    hsecure_zero(dp_bytes,sizeof(dp_bytes)); \
+    hsecure_zero(dq_bytes,sizeof(dq_bytes)); \
+    hsecure_zero(qinv_bytes,sizeof(qinv_bytes)); \
+    return ret; \
 } \
 bool hrsa##bits##_encipher_crt_legacy(hrsa##bits##_context_t *ctx,hrsa##bits##_cipher_message_t cipher_message,const hrsa##bits##_data_block_t data_block,const hrsa##bits##_private_key_crt_t *key) \
 { \
@@ -435,20 +673,14 @@ bool hrsa##bits##_encipher_crt_legacy(hrsa##bits##_context_t *ctx,hrsa##bits##_c
     { \
         return false; \
     } \
-    hrsa_crt_key_t crt; \
-    memset(&crt,0,sizeof(crt)); \
-    huint##bits##_store_be((huint##bits##_t *)&key->p,crt.p,sizeof(key->p)); \
-    crt.p_length = sizeof(key->p); \
-    huint##bits##_store_be((huint##bits##_t *)&key->q,crt.q,sizeof(key->q)); \
-    crt.q_length = sizeof(key->q); \
-    huint##bits##_store_be((huint##bits##_t *)&key->dp,crt.dp,sizeof(key->dp)); \
-    crt.dp_length = sizeof(key->dp); \
-    huint##bits##_store_be((huint##bits##_t *)&key->dq,crt.dq,sizeof(key->dq)); \
-    crt.dq_length = sizeof(key->dq); \
-    huint##bits##_store_be((huint##bits##_t *)&key->qinv,crt.qinv,sizeof(key->qinv)); \
-    crt.qinv_length = sizeof(key->qinv); \
-    huint4128_t scratch[16]; \
-    return hrsa_crt_encipher_internal(data_block,sizeof(hrsa##bits##_data_block_t),&crt,cipher_message,sizeof(hrsa##bits##_cipher_message_t),scratch,NULL); \
+    hrsa_crt_context_t *crt=hrsa_crt_context_create_for_bits(bits); \
+    if(crt==NULL) \
+    { \
+        return false; \
+    } \
+    bool ret=hrsa##bits##_encipher_crt(crt,cipher_message,data_block,key); \
+    hrsa_crt_context_destroy(crt); \
+    return ret; \
 }
 
 HRSA_KEYGEN_IMPLEMENT(1024,1056)
@@ -457,60 +689,3 @@ HRSA_KEYGEN_IMPLEMENT(3072,3104)
 HRSA_KEYGEN_IMPLEMENT(4096,4128)
 
 #undef HRSA_KEYGEN_IMPLEMENT
-
-size_t hrsa_crt_context_size(void)
-{
-    return sizeof(hrsa_crt_context_t);
-}
-
-size_t hrsa_crt_context_alignment(void)
-{
-    return _Alignof(hrsa_crt_context_t);
-}
-
-hrsa_crt_context_t *hrsa_crt_context_init(void *buffer,size_t buffer_size)
-{
-    if((buffer==NULL) || (buffer_size<sizeof(hrsa_crt_context_t)))
-    {
-        return NULL;
-    }
-    if(((uintptr_t)buffer)%_Alignof(hrsa_crt_context_t)!=0)
-    {
-        return NULL;
-    }
-    hrsa_crt_context_t *ctx=(hrsa_crt_context_t *)buffer;
-    memset(ctx,0,sizeof(*ctx));
-    return ctx;
-}
-
-void hrsa_crt_context_deinit(hrsa_crt_context_t *ctx)
-{
-    if(ctx!=NULL)
-    {
-        memset(ctx,0,sizeof(*ctx));
-    }
-}
-
-hrsa_crt_context_t *hrsa_crt_context_create(void)
-{
-    void *buffer=hmalloc(sizeof(hrsa_crt_context_t));
-    if(buffer==NULL)
-    {
-        return NULL;
-    }
-    hrsa_crt_context_t *ctx=hrsa_crt_context_init(buffer,sizeof(hrsa_crt_context_t));
-    if(ctx==NULL)
-    {
-        hfree(buffer);
-    }
-    return ctx;
-}
-
-void hrsa_crt_context_destroy(hrsa_crt_context_t *ctx)
-{
-    if(ctx!=NULL)
-    {
-        hrsa_crt_context_deinit(ctx);
-        hfree(ctx);
-    }
-}
