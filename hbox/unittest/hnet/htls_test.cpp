@@ -31450,6 +31450,188 @@ static bool htls_test_tls12_ffdhe8192(const htls_test_certificate_t *certificate
            && htls_test_tls12_ffdhe_peer_key_validation(HTLS_FFDHE8192);
 }
 
+static bool htls_test_tls12_dhe_psk_ffdhe(const htls_test_certificate_t *certificate,uint16_t group)
+{
+    static const uint8_t psk[16]={0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,0x18,0x19,0x1a,0x1b,0x1c,0x1d,0x1e,0x1f};
+    static const uint8_t identity[]="htls-psk-client";
+    static const uint16_t suites[1]={HTLS_CIPHER_DHE_PSK_AES128_GCM_SHA256};
+    htls_test_memory_session_t session;
+    bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_NONE,false,suites,1,0,0,
+                                          HTLS_REVOCATION_NONE,NULL,NULL,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,NULL,0,false,
+                                          HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,NULL,NULL,NULL,NULL,
+                                          psk,sizeof(psk),identity,sizeof(identity)-1,NULL,0,NULL,0,NULL,0);
+    if(!ok)
+    {
+        htls_test_memory_session_free(&session);
+        return false;
+    }
+    /*
+     * DHE-PSK的DH共享密钥可达1024字节，客户端只提供目标FFDHE组，
+     * 双方协商组必须与之一致。
+     */
+    htls_internal_test_set_client_ffdhe_groups(session.client,&group,1);
+    ok=htls_test_memory_session_connect(&session);
+    ok=ok && (htls_internal_test_dh_negotiated_group(session.client)==group);
+    ok=ok && (htls_internal_test_dh_negotiated_group(session.server)==group);
+    if(ok)
+    {
+        uint8_t buffer[8];
+        ok=htls_test_write_all(session.client,(const uint8_t *)"dhe-psk",7);
+        ok=ok && htls_test_read_all(session.server,buffer,7) && (memcmp(buffer,"dhe-psk",7)==0);
+        ok=ok && htls_test_write_all(session.server,(const uint8_t *)"reply",5);
+        ok=ok && htls_test_read_all(session.client,buffer,5) && (memcmp(buffer,"reply",5)==0);
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_tls12_dhe_psk_ffdhe6144(const htls_test_certificate_t *certificate)
+{
+    return htls_test_tls12_dhe_psk_ffdhe(certificate,HTLS_FFDHE6144);
+}
+
+static bool htls_test_tls12_dhe_psk_ffdhe8192(const htls_test_certificate_t *certificate)
+{
+    return htls_test_tls12_dhe_psk_ffdhe(certificate,HTLS_FFDHE8192);
+}
+
+static bool htls_test_tls12_suite_cache_large(const htls_test_certificate_t *certificate)
+{
+    /*
+     * 显式配置超过96个套件。前96个为未配置PSK时不可选的套件，
+     * 服务端将选择第97个；客户端必须完整缓存实际下发的列表。
+     */
+    uint16_t suites[97];
+    for(size_t i=0; i<96; i++)
+    {
+        suites[i]=HTLS_CIPHER_PSK_AES128_GCM_SHA256;
+    }
+    suites[96]=HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256;
+    htls_test_memory_session_t session;
+    bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,suites,97,0,0,
+                                          HTLS_REVOCATION_NONE,NULL,NULL,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12);
+    ok=ok && htls_test_memory_session_connect(&session);
+    if(ok)
+    {
+        uint8_t buffer[8];
+        ok=htls_test_write_all(session.client,(const uint8_t *)"large",5);
+        ok=ok && htls_test_read_all(session.server,buffer,5) && (memcmp(buffer,"large",5)==0);
+        ok=ok && htls_test_write_all(session.server,(const uint8_t *)"ok",2);
+        ok=ok && htls_test_read_all(session.client,buffer,2) && (memcmp(buffer,"ok",2)==0);
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_client_hello_supported_groups(const std::vector<uint8_t> &flight,std::vector<uint16_t> *groups)
+{
+    groups->clear();
+    if((flight.size()<9) || (flight[0]!=22))
+    {
+        return false;
+    }
+    size_t record_length=((size_t)flight[3]<<8)|flight[4];
+    if((5+record_length)>flight.size())
+    {
+        return false;
+    }
+    size_t handshake_offset=5;
+    if(flight[handshake_offset]!=1)
+    {
+        return false;
+    }
+    size_t p=handshake_offset+4;
+    if((p+2+32)>flight.size())
+    {
+        return false;
+    }
+    p+=2+32;
+    uint8_t session_id_length=flight[p++];
+    p+=session_id_length;
+    if((p+2)>flight.size()) return false;
+    uint16_t cipher_length=(uint16_t)(((uint16_t)flight[p]<<8)|flight[p+1]);
+    p+=2+cipher_length;
+    if(p>=flight.size()) return false;
+    uint8_t compression_length=flight[p++];
+    p+=compression_length;
+    if((p+2)>flight.size()) return false;
+    uint16_t extensions_length=(uint16_t)(((uint16_t)flight[p]<<8)|flight[p+1]);
+    p+=2;
+    size_t extensions_end=p+extensions_length;
+    if(extensions_end>flight.size()) return false;
+    while((p+4)<=extensions_end)
+    {
+        uint16_t ext_type=(uint16_t)(((uint16_t)flight[p]<<8)|flight[p+1]);
+        uint16_t ext_length=(uint16_t)(((uint16_t)flight[p+2]<<8)|flight[p+3]);
+        size_t ext_data=p+4;
+        if((ext_data+ext_length)>extensions_end) return false;
+        if(ext_type==10)
+        {
+            if((ext_length<2)) return false;
+            uint16_t list_length=(uint16_t)(((uint16_t)flight[ext_data]<<8)|flight[ext_data+1]);
+            if((2+list_length)>ext_length) return false;
+            size_t q=ext_data+2;
+            size_t list_end=q+list_length;
+            while((q+2)<=list_end)
+            {
+                groups->push_back((uint16_t)(((uint16_t)flight[q]<<8)|flight[q+1]));
+                q+=2;
+            }
+            return (q==list_end);
+        }
+        p=ext_data+ext_length;
+    }
+    return false;
+}
+
+static bool htls_test_client_hello_ffdhe_advertisement(const htls_test_certificate_t *certificate,bool tls13,bool expect_ffdhe)
+{
+    htls_test_memory_session_t session;
+    uint16_t max_version=tls13?HTLS_VERSION_TLS13:HTLS_VERSION_TLS12;
+    bool ok=htls_test_memory_simple_tls_init(&session,certificate,HTLS_VERSION_TLS12,max_version,NULL,0,NULL,0,NULL);
+    std::vector<uint8_t> flight;
+    ok=ok && htls_test_memory_capture_client_flight(&session,&flight);
+    std::vector<uint16_t> groups;
+    ok=ok && htls_test_client_hello_supported_groups(flight,&groups);
+    bool has_ffdhe=false;
+    bool has_ec=false;
+    for(size_t i=0; ok && (i<groups.size()); i++)
+    {
+        uint16_t group=groups[i];
+        if((group==HTLS_FFDHE2048) || (group==HTLS_FFDHE3072) || (group==HTLS_FFDHE4096)
+                || (group==HTLS_FFDHE6144) || (group==HTLS_FFDHE8192))
+        {
+            has_ffdhe=true;
+        }
+        if(group==HTLS_NAMED_CURVE_X25519)
+        {
+            has_ec=true;
+        }
+    }
+    ok=ok && (has_ffdhe==expect_ffdhe) && has_ec;
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_legacy_default_suites(const htls_test_certificate_t *certificate,uint16_t version)
+{
+    htls_test_memory_session_t session;
+    bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,NULL,0,0,0,
+                                          HTLS_REVOCATION_NONE,NULL,NULL,version,version,NULL,0,false,version,version);
+    ok=ok && htls_test_memory_session_connect(&session);
+    ok=ok && (htls_get_version(session.client)==version);
+    if(ok)
+    {
+        uint8_t buffer[8];
+        ok=htls_test_write_all(session.client,(const uint8_t *)"legacy",6);
+        ok=ok && htls_test_read_all(session.server,buffer,6) && (memcmp(buffer,"legacy",6)==0);
+        ok=ok && htls_test_write_all(session.server,(const uint8_t *)"ok",2);
+        ok=ok && htls_test_read_all(session.client,buffer,2) && (memcmp(buffer,"ok",2)==0);
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
 static bool htls_test_tls12_reject_modp1024(const htls_test_certificate_t *certificate)
 {
     static const uint16_t suites[1]={HTLS_CIPHER_DHE_RSA_AES128_GCM_SHA256};
@@ -33663,6 +33845,13 @@ int main(int argc,const char *argv[])
     tests.push_back({"tls12 ffdhe group params",[](){ return htls_test_tls12_ffdhe_group_params(); }});
     tests.push_back({"tls12 ffdhe6144 handshake",[&certificate](){ return htls_test_tls12_ffdhe6144(&certificate); }});
     tests.push_back({"tls12 ffdhe8192 handshake",[&certificate](){ return htls_test_tls12_ffdhe8192(&certificate); }});
+    tests.push_back({"tls12 DHE-PSK ffdhe6144 handshake",[&certificate](){ return htls_test_tls12_dhe_psk_ffdhe6144(&certificate); }});
+    tests.push_back({"tls12 DHE-PSK ffdhe8192 handshake",[&certificate](){ return htls_test_tls12_dhe_psk_ffdhe8192(&certificate); }});
+    tests.push_back({"tls12 explicit suite cache beyond 96",[&certificate](){ return htls_test_tls12_suite_cache_large(&certificate); }});
+    tests.push_back({"tls1.0 default suites handshake",[&certificate](){ return htls_test_legacy_default_suites(&certificate,HTLS_VERSION_TLS10); }});
+    tests.push_back({"tls1.1 default suites handshake",[&certificate](){ return htls_test_legacy_default_suites(&certificate,HTLS_VERSION_TLS11); }});
+    tests.push_back({"tls1.3 client hello omits ffdhe groups",[&certificate](){ return htls_test_client_hello_ffdhe_advertisement(&certificate,true,false); }});
+    tests.push_back({"tls1.2 client hello advertises ffdhe groups",[&certificate](){ return htls_test_client_hello_ffdhe_advertisement(&certificate,false,true); }});
     tests.push_back({"tls1.3 psk_ke downgrade rejected",[&certificate](){ return htls_test_tls13_psk_ke_downgrade(&certificate); }});
     tests.push_back({"tls1.3 EE early_data without offer",[&certificate](){ return htls_test_tls13_ee_early_data_without_offer(&certificate); }});
     tests.push_back({"tls1.3 HRR key_share group",[&certificate](){ return htls_test_tls13_hrr_key_share_group(&certificate); }});

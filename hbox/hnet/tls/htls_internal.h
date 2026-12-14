@@ -246,6 +246,10 @@ htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 #ifndef HTLS_MAX_CERTIFICATE_CHAIN
 #define HTLS_MAX_CERTIFICATE_CHAIN 32
 #endif
+/* 可配置加密套件上限：与套件表条目数一致，ClientHello缓存按此分配。 */
+#ifndef HTLS_MAX_CIPHER_SUITES
+#define HTLS_MAX_CIPHER_SUITES 264
+#endif
 
 #define HTLS_CONTENT_CHANGE_CIPHER_SPEC 20
 #define HTLS_CONTENT_ALERT              21
@@ -808,6 +812,22 @@ static const uint16_t htls_default_cipher_suites[]=
     HTLS_CIPHER_ECDHE_ECDSA_AES128_GCM_SHA256,
     HTLS_CIPHER_ECDHE_ECDSA_AES256_GCM_SHA384,
     HTLS_CIPHER_ECDHE_ECDSA_CHACHA20_POLY1305_SHA256
+};
+
+/*
+ * TLS1.0/1.1默认套件：AEAD套件需要TLS1.2，legacy-only握手必须使用CBC-SHA套件。
+ * 仅当协议范围完全落在TLS1.0/1.1且未显式配置套件时使用。
+ */
+static const uint16_t htls_legacy_default_cipher_suites[]=
+{
+    HTLS_CIPHER_ECDHE_RSA_AES128_CBC_SHA,
+    HTLS_CIPHER_ECDHE_RSA_AES256_CBC_SHA,
+    HTLS_CIPHER_DHE_RSA_AES128_SHA,
+    HTLS_CIPHER_DHE_RSA_AES256_SHA,
+    HTLS_CIPHER_ECDHE_ECDSA_AES128_CBC_SHA,
+    HTLS_CIPHER_ECDHE_ECDSA_AES256_CBC_SHA,
+    HTLS_CIPHER_RSA_AES128_SHA,
+    HTLS_CIPHER_RSA_AES256_SHA
 };
 
 static const uint16_t htls_psk_cipher_suites[]=
@@ -1376,7 +1396,11 @@ typedef struct
     size_t public_key_length;
     uint8_t peer_public[1024];
     size_t peer_public_length;
-    uint8_t htls_tls_secret[1024];
+    /*
+     * DHE_PSK premaster为2字节other长度+最大DH共享密钥(8192位=1024字节)
+     * +2字节PSK长度+最大PSK(128字节)。
+     */
+    uint8_t htls_tls_secret[2+1024+2+128];
     size_t secret_length;
     const uint8_t *psk;
     size_t psk_length;
@@ -1687,7 +1711,7 @@ struct htls_context
     uint16_t negotiated_version;
     uint16_t client_hello_version;
     uint16_t cipher_suite;
-    uint16_t offered_cipher_suites[96]; /**< ClientHello实际发出的套件，用于校验ServerHello。 */
+    uint16_t offered_cipher_suites[HTLS_MAX_CIPHER_SUITES]; /**< ClientHello实际发出的套件，用于校验ServerHello。 */
     size_t offered_cipher_suite_count;
     uint16_t single_cipher_suite;
     const htls_cipher_suite_info_t *suite_info;

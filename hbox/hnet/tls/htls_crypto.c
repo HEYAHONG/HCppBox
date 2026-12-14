@@ -1383,6 +1383,13 @@ static bool htls_cipher_suite_allowed(const htls_context_t *context,uint16_t sui
     {
         return false;
     }
+    if((context->negotiated_version!=0) && (context->negotiated_version<=HTLS_VERSION_TLS11)
+            && htls_cipher_suite_in_list(htls_legacy_default_cipher_suites,
+                                         sizeof(htls_legacy_default_cipher_suites)/sizeof(htls_legacy_default_cipher_suites[0]),suite))
+    {
+        /* TLS1.0/1.1协商时默认列表使用CBC-SHA套件。 */
+        return true;
+    }
     if(htls_cipher_suite_in_list(htls_default_cipher_suites,
                                  sizeof(htls_default_cipher_suites)/sizeof(htls_default_cipher_suites[0]),suite))
     {
@@ -2431,7 +2438,7 @@ static bool htls_psk_build_premaster(htls_context_t *context,const uint8_t *othe
         return false;
     }
     size_t other_size=(other_secret!=NULL)?other_length:psk_length;
-    if((other_size>512) || ((4+other_size+psk_length)>768))
+    if((other_size>1024) || ((4+other_size+psk_length)>sizeof(context->dh_state->htls_tls_secret)))
     {
         return false;
     }

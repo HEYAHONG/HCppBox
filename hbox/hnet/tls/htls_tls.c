@@ -395,6 +395,11 @@ bool htls_tls_config_check(const htls_tls_config_t *config)
     {
         return false;
     }
+    if(config->cipher_suite_count>HTLS_MAX_CIPHER_SUITES)
+    {
+        /* ClientHello套件缓存按HTLS_MAX_CIPHER_SUITES分配，配置不得超过该上限。 */
+        return false;
+    }
     for(size_t i=0; i<config->cipher_suite_count; i++)
     {
         if(!htls_cipher_suite_supported(config->cipher_suites[i]))

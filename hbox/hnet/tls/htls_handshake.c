@@ -6025,8 +6025,8 @@ static htls_result_t htls_tls13_send_new_session_ticket(htls_context_t *context)
 
 static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t capacity,size_t *body_length)
 {
-    uint16_t combined_suites[96];
-    uint16_t quic_suites[96];
+    uint16_t combined_suites[HTLS_MAX_CIPHER_SUITES];
+    uint16_t quic_suites[HTLS_MAX_CIPHER_SUITES];
     context->offered_cipher_suite_count=0;
     const uint16_t *suites=context->htls_tls_config.cipher_suites;
     size_t suite_count=context->htls_tls_config.cipher_suite_count;
@@ -6064,6 +6064,26 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
                 if(!duplicate)
                 {
                     combined_suites[suite_count++]=htls_default_cipher_suites[i];
+                }
+            }
+        }
+        if(legacy_offered && !tls12_offered)
+        {
+            /* TLS1.0/1.1-only：默认TLS1.2套件不适用，使用CBC-SHA套件避免空列表。 */
+            for(size_t i=0; (i<(sizeof(htls_legacy_default_cipher_suites)/sizeof(htls_legacy_default_cipher_suites[0]))) && (suite_count<sizeof(combined_suites)/sizeof(combined_suites[0])); i++)
+            {
+                bool duplicate=false;
+                for(size_t j=0; j<suite_count; j++)
+                {
+                    if(combined_suites[j]==htls_legacy_default_cipher_suites[i])
+                    {
+                        duplicate=true;
+                        break;
+                    }
+                }
+                if(!duplicate)
+                {
+                    combined_suites[suite_count++]=htls_legacy_default_cipher_suites[i];
                 }
             }
         }
@@ -6105,6 +6125,11 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
         }
         suites=quic_suites;
         suite_count=filtered_count;
+    }
+    if(suite_count==0)
+    {
+        /* 不得发送空套件列表；无法得到任何套件时直接失败。 */
+        return false;
     }
     {
         size_t cache_count=suite_count;
@@ -6442,8 +6467,12 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
         supported_groups[supported_group_count++]=HTLS_NAMED_CURVE_SECP384R1;
         supported_groups[supported_group_count++]=HTLS_NAMED_CURVE_SECP521R1;
         supported_groups[supported_group_count++]=HTLS_NAMED_CURVE_X448;
-        if(tls12_offered || legacy_offered)
+        if((tls12_offered || legacy_offered) && !offer_tls13)
         {
+            /*
+             * 仅TLS1.2及以下通告FFDHE组。TLS1.3的key_share/HRR路径不支持FFDHE，
+             * 同时提供TLS1.3时若仍通告FFDHE，服务端可能选择FFDHE而握手无法完成。
+             */
             static const uint16_t default_ffdhe_groups[]=
             {
                 HTLS_FFDHE2048,HTLS_FFDHE3072,HTLS_FFDHE4096,HTLS_FFDHE6144,HTLS_FFDHE8192
