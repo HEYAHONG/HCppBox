@@ -1405,6 +1405,396 @@ static void huintdynamic_test_power_mod_correctness(void)
     }
 }
 
+
+static void huintdynamic_test_serialization_and_corruption(void)
+{
+    /* bytes_count==0（bytes非NULL）时清零全部数值字，空串加载为0 */
+    {
+        Dyn v(256);
+        size_t words=huintdynamic_words_count(v.get());
+        uint32_t *values=(uint32_t *)(void *)((uint8_t *)v.get()+offsetof(huintdynamic_t,val));
+        for(size_t i=0;i<words;i++)
+        {
+            values[i]=0x10000000U+(uint32_t)i;
+        }
+        uint8_t dummy=0xA5;
+        huintdynamic_load(v.get(),&dummy,0);
+        bool all_zero=true;
+        for(size_t i=0;i<words;i++)
+        {
+            if(values[i]!=0) all_zero=false;
+        }
+        HUINTDYNAMIC_TEST_CHECK(all_zero);
+        for(size_t i=0;i<words;i++)
+        {
+            values[i]=0x20000000U+(uint32_t)i;
+        }
+        huintdynamic_load_be(v.get(),&dummy,0);
+        all_zero=true;
+        for(size_t i=0;i<words;i++)
+        {
+            if(values[i]!=0) all_zero=false;
+        }
+        HUINTDYNAMIC_TEST_CHECK(all_zero);
+
+        /* bytes为NULL时不修改 */
+        huintdynamic_load_uint32(v.get(),0x12345678U);
+        huintdynamic_load(v.get(),NULL,0);
+        HUINTDYNAMIC_TEST_CHECK(huintdynamic_test_dyn_u64(v.get())==0x12345678U);
+        huintdynamic_load_be(v.get(),NULL,0);
+        HUINTDYNAMIC_TEST_CHECK(huintdynamic_test_dyn_u64(v.get())==0x12345678U);
+    }
+
+    /* 损坏append_count导致words*4溢出：安全返回且不越界读写 */
+    {
+        size_t corrupt_values[]={
+            SIZE_MAX,
+            SIZE_MAX-HUINTDYNAMIC_FIXED_WORDS+1,
+            (SIZE_MAX/sizeof(uint32_t))-HUINTDYNAMIC_FIXED_WORDS+1
+        };
+        for(size_t ci=0;ci<sizeof(corrupt_values)/sizeof(corrupt_values[0]);ci++)
+        {
+            alignas(huintdynamic_t) uint8_t storage[sizeof(huintdynamic_t)+32];
+            memset(storage,0xA5,sizeof(storage));
+            huintdynamic_t *bad=(huintdynamic_t *)(void *)storage;
+            bad->append_count=corrupt_values[ci];
+            std::vector<uint8_t> snapshot(storage,storage+sizeof(storage));
+            HUINTDYNAMIC_TEST_CHECK(huintdynamic_words_count(bad)==0);
+            HUINTDYNAMIC_TEST_CHECK(huintdynamic_bits_count(bad)==0);
+            HUINTDYNAMIC_TEST_CHECK(huintdynamic_clz(bad)==0);
+            HUINTDYNAMIC_TEST_CHECK(huintdynamic_ctz(bad)==0);
+            alignas(uint64_t) uint8_t input[24];
+            memset(input,0x3C,sizeof(input));
+            std::vector<uint8_t> out(32,0xCC);
+            std::vector<uint8_t> out_copy=out;
+            huintdynamic_load(bad,input,sizeof(input));
+            huintdynamic_load_be(bad,input,sizeof(input));
+            huintdynamic_load(bad,input,0);
+            huintdynamic_load_be(bad,input,0);
+            huintdynamic_load_uint32(bad,0x12345678U);
+            huintdynamic_load_uint64(bad,0x123456789ABCDEF0ULL);
+            huintdynamic_store(bad,out.data(),out.size());
+            huintdynamic_store_be(bad,out.data(),out.size());
+            huintdynamic_store_uint32(bad,(uint32_t *)(void *)input);
+            huintdynamic_store_uint64(bad,(uint64_t *)(void *)input);
+            HUINTDYNAMIC_TEST_CHECK(out==out_copy);
+            HUINTDYNAMIC_TEST_CHECK(memcmp(snapshot.data(),storage,sizeof(storage))==0);
+        }
+    }
+
+    /* clz/ctz：NULL返回0契约已有测试覆盖，有效全0返回总位数 */
+    {
+        Dyn v(129);
+        huintdynamic_load_uint32(v.get(),0);
+        size_t bits=huintdynamic_bits_count(v.get());
+        HUINTDYNAMIC_TEST_CHECK(huintdynamic_clz(v.get())==bits);
+        HUINTDYNAMIC_TEST_CHECK(huintdynamic_ctz(v.get())==bits);
+    }
+}
+
+/* 独立参考实现：使用双倍宽度乘法+除法实现模幂，用于验证Montgomery路径 */
+static void huintdynamic_test_ref_power_mod(huintdynamic_t *dst,const Dyn &base,const Dyn &exp,const Dyn &mod)
+{
+    size_t width=huintdynamic_bits_count(base.get());
+    size_t double_bits=width*2+64;
+    Dyn r(double_bits),b(double_bits),m(double_bits),p(double_bits),q(double_bits),rem(double_bits);
+    DynState st(double_bits);
+    huintdynamic_copy(b.get(),base.get());
+    huintdynamic_copy(m.get(),mod.get());
+    huintdynamic_div_with_external_state(st.get(),rem.get(),q.get(),b.get(),m.get());
+    huintdynamic_copy(b.get(),rem.get());
+    huintdynamic_load_uint32(r.get(),1);
+    size_t exp_bits=huintdynamic_bits_count(exp.get());
+    size_t exp_bitlen=exp_bits-huintdynamic_clz(exp.get());
+    for(size_t i=0;i<exp_bitlen;i++)
+    {
+        if(huintdynamic_bit(exp.get(),i))
+        {
+            huintdynamic_mul(&st.get()->state[0],p.get(),r.get(),b.get());
+            huintdynamic_div_with_external_state(st.get(),rem.get(),q.get(),p.get(),m.get());
+            huintdynamic_copy(r.get(),rem.get());
+        }
+        if((i+1)<exp_bitlen)
+        {
+            huintdynamic_mul(&st.get()->state[0],p.get(),b.get(),b.get());
+            huintdynamic_div_with_external_state(st.get(),rem.get(),q.get(),p.get(),m.get());
+            huintdynamic_copy(b.get(),rem.get());
+        }
+    }
+    huintdynamic_copy(dst,r.get());
+}
+
+static void huintdynamic_test_power_mod_fuzz(void)
+{
+    std::mt19937_64 rng(0xD1A4C0DEULL);
+    const size_t req_widths[]={128,160,192,256};
+    for(size_t iter=0;iter<20;iter++)
+    {
+        size_t req=req_widths[iter%4];
+        Dyn base(req),exp(req),mod(req),out(req),ref(req);
+        size_t cap_words=huintdynamic_words_count(mod.get());
+        size_t cap_bytes=cap_words*4;
+        size_t mod_bits=req-((iter%3)*7);
+        if(mod_bits<32) mod_bits=32;
+        std::vector<uint8_t> mb(cap_bytes,0),bb(cap_bytes,0),eb(cap_bytes,0);
+        for(size_t i=0;i<cap_bytes;i++)
+        {
+            mb[i]=(uint8_t)(rng()&0xFF);
+            bb[i]=(uint8_t)(rng()&0xFF);
+        }
+        /* 限制模数有效位宽并强制非零/奇偶交替 */
+        size_t clear_from_bit=mod_bits;
+        size_t clear_from_byte=clear_from_bit/8;
+        size_t clear_from_bit_in_byte=clear_from_bit%8;
+        for(size_t i=clear_from_byte;i<cap_bytes;i++)
+        {
+            mb[i]=0;
+        }
+        if(clear_from_bit_in_byte!=0)
+        {
+            mb[clear_from_byte]&=(uint8_t)((1U<<clear_from_bit_in_byte)-1U);
+        }
+        mb[(mod_bits-1)/8]|=(uint8_t)(1U<<((mod_bits-1)%8));
+        if((iter%2)==0)
+        {
+            mb[0]|=1U;
+        }
+        else
+        {
+            mb[0]&=(uint8_t)~1U;
+        }
+        uint64_t exp_val=rng();
+        if(exp_val==0) exp_val=1;
+        size_t exp_lim_bits=cap_bytes*8;
+        if(exp_lim_bits>80) exp_lim_bits=80;
+        uint64_t mask=(exp_lim_bits>=64)?~0ULL:((1ULL<<exp_lim_bits)-1ULL);
+        exp_val&=mask;
+        if(exp_val==0) exp_val=1;
+        for(size_t i=0;i<8 && i<cap_bytes;i++)
+        {
+            eb[i]=(uint8_t)((exp_val>>(i*8))&0xFF);
+        }
+        huintdynamic_load(base.get(),bb.data(),bb.size());
+        huintdynamic_load(exp.get(),eb.data(),eb.size());
+        huintdynamic_load(mod.get(),mb.data(),mb.size());
+
+        huintdynamic_test_ref_power_mod(ref.get(),base,exp,mod);
+        {
+            DynState st(req);
+            huintdynamic_power_mod_with_external_state(st.get(),out.get(),base.get(),exp.get(),mod.get());
+            HUINTDYNAMIC_TEST_CHECK_HEX(out.get(),huintdynamic_test_dyn_hex(ref.get()).c_str());
+        }
+        /* 宽状态运行同样结果（覆盖模数远小于工作宽度的情况） */
+        {
+            DynState st(huintdynamic_test_requested_bits_for_capacity(cap_words*32+64));
+            huintdynamic_power_mod_with_external_state(st.get(),out.get(),base.get(),exp.get(),mod.get());
+            HUINTDYNAMIC_TEST_CHECK_HEX(out.get(),huintdynamic_test_dyn_hex(ref.get()).c_str());
+        }
+        /* dst别名src1 */
+        {
+            Dyn alias(req);
+            huintdynamic_copy(alias.get(),base.get());
+            DynState st(req);
+            huintdynamic_power_mod_with_external_state(st.get(),alias.get(),alias.get(),exp.get(),mod.get());
+            HUINTDYNAMIC_TEST_CHECK_HEX(alias.get(),huintdynamic_test_dyn_hex(ref.get()).c_str());
+        }
+    }
+}
+
+static void huintdynamic_test_power_mod_vectors(void)
+{
+    /* vec1023: Python pow(base,exp,mod) */
+    {
+        size_t req=1024;
+        Dyn b(req),e(req),m(req),d(req),alias(req);
+        DynState st(req);
+        huintdynamic_test_dyn_load_hex(b.get(),"7d0685dc6bff7099cc66ed8b16d28285e27bb5f35d0fc0ad71b1be0beaaaa366937970c1250ad971ae4bc83163ddb3aa"
+            "7635c995b5780129417e6dec311c554b92efa26af8bc7a40b23124300f4020d586b13776103c7dd04896f6efc197f8b8"
+            "543dbc0f72ca0f4a2610879bfeca2d3390f9e3507b453ac1cb45dd606966a7e1");
+        huintdynamic_test_dyn_load_hex(e.get(),"6b15e4be7d8bc27e163fd35b435d6f13f1d1b9640ed6ca57b2afb984456a18b4f1f6d5e5593afeaeabd7ac2926e079fd"
+            "12e8bf89f947a939b69a869faec7f32b7b76b898a8420cca1ce245687e63d6237e64d2396f783d76140e13675006d4dc"
+            "2ffe2da63cc16f72a4ae0d7138e7e6ea895c350f3c6ff6e3f3662ea28e3e7395");
+        huintdynamic_test_dyn_load_hex(m.get(),"6012947ece32ab899562dafa875aa8aea7aeed9b1bf4362cc42ccef18d2ee062b69936f43fa705ed0b96ce7f48472f86"
+            "89627f6417c9d75042268aa98c84149410ee75afd7bc09363b1f8bedc1d61ff122415029ec10ab7ca28b2fc28871edcf"
+            "545b7677a2d75354864a640683571c83448b88da7c3140561ec9cc4c5b3c4925");
+        const char *expected="5a8624ed6007622c21a3f8169f7699495f526a28ecd683febbb2ebbc65b27b3e60fa2cf9cd516da590f80a44585bda8c"
+            "729a80596e47c54542b2500ce0c3048127c6be11b4522a7b9ee9c385a2aac9440547ffbca499937e9e3aab0db2d4b09f"
+            "7122cf53248d0f46c2137d49fe2b018ab6e6a786f67ee8dec870ca691640840c";
+        huintdynamic_power_mod_with_external_state(st.get(),d.get(),b.get(),e.get(),m.get());
+        HUINTDYNAMIC_TEST_CHECK_HEX(d.get(),expected);
+        {
+            Dyn s0(req),s1(req),s2(req),s3(req);
+            huintdynamic_power_mod(s0.get(),s1.get(),s2.get(),s3.get(),d.get(),b.get(),e.get(),m.get());
+            HUINTDYNAMIC_TEST_CHECK_HEX(d.get(),expected);
+        }
+        /* dst别名src1 */
+        huintdynamic_copy(alias.get(),b.get());
+        huintdynamic_power_mod_with_external_state(st.get(),alias.get(),alias.get(),e.get(),m.get());
+        HUINTDYNAMIC_TEST_CHECK_HEX(alias.get(),expected);
+        /* dst别名src2(指数) */
+        huintdynamic_copy(alias.get(),e.get());
+        huintdynamic_power_mod_with_external_state(st.get(),alias.get(),b.get(),alias.get(),m.get());
+        HUINTDYNAMIC_TEST_CHECK_HEX(alias.get(),expected);
+        /* dst别名src3(模数) */
+        huintdynamic_copy(alias.get(),m.get());
+        huintdynamic_power_mod_with_external_state(st.get(),alias.get(),b.get(),e.get(),alias.get());
+        HUINTDYNAMIC_TEST_CHECK_HEX(alias.get(),expected);
+    }
+    /* vec2048: Python pow(base,exp,mod) */
+    {
+        size_t req=2048;
+        Dyn b(req),e(req),m(req),d(req),alias(req);
+        DynState st(req);
+        huintdynamic_test_dyn_load_hex(b.get(),"ff2b154a5811df4bea3a3d2aaadb86528963dfb8735dffc100314506646bbac121bf344c7a8fe3eac302a29d74c583ea"
+            "d4e15445dd5d0e9844d4ebc50ac5b1ffd7e4d3b80698425a19ff3e4eb31305e82d2238f0a94dbd819b5da6cf86400f77"
+            "1591802a02f51b8d73ad58415ae59fd933702e9a58a20c828567301a7ae733cda4d2f6eeb9bc96a96ac3686ce105a3ee"
+            "cb0194aac39523298cf0c1d962b01f3a9bd7ae4327ee043843a1c2a5405122860616acdf58334ea09752dcddda076906"
+            "266aa696e23e3496627ed7f71565e05ced391a1a195637aae80ca20ab2495570768dae4dd2e64edabd7ae7d5ce24c146"
+            "57d8ee05637c797c29f9f03f9225d010");
+        huintdynamic_test_dyn_load_hex(e.get(),"90e95a162bc33aa32c51e03495170f2cea8776248515bb290c489ee48ca211d1efc947b306f9faf62b855d2dca8dcd36"
+            "523f4f67865f3c58092431f1317388c0d7af1e3abfaa5f059bea23f3d833e670308cb05971cb2969c432f167fef6700f"
+            "1239869881a1ba9fe8b32ddd62b49d2355bafec7dc45e3e3eefcbb884e175a90603e55645ba8efef51845ea0d1625c27"
+            "ba095bced7375794117174549ef5ff834239801c1e1540314b644b582c76ad9aa1603ac390b9204518545bb0a6cf345f"
+            "886641b5f75efd4be613af9512ecad40f05c20705461bba6ecdd7bdc83aae84c39eadbca41d943aeff18e7cacabfdbde"
+            "df5e2a90101d7005d42640f5d860f91b");
+        huintdynamic_test_dyn_load_hex(m.get(),"f8525dc43f2f7af8dfea9776e20630aca8e5e90ab47bdef4ecf5c5a437618f1e34edb8feab81694a0c227ff6a69e518c"
+            "6f66b8acfcc66262fe1f965f019fbbd998cad095656874bc2cf2789cfbd09eb51a646f408828267dbf568f565c88bbab"
+            "6f266afa71cdee4185530907d92ee8e0e172eba8ac74fdfc23cdd18d49ed8525b6d51807a30ae8dae8bd02b30a4ade90"
+            "f8b9a63774a926bbdc0f88079e55c19317de65294eb25f143488c0b05babaf9948433f7f70b669242c9dce5d472e3363"
+            "52c9abf784881356a6e0e98398e1473a686b677ecee698250f2a109fddec208721e8acf469684a46c22ac2fb087ac6b3"
+            "7642b019fec18a79f2209aa84c4e3ef9");
+        const char *expected="19f6986260b990bac8ff989ed3e3a104deb247d681431e84e954aa51e56632e29aa15fce04d15bbdd5d9fd6b368edc4b"
+            "db6f11dc210c75b58f414c998fb984e485a2e47505f246ead8d3f3ba3a7c064c127ea23b12ff056ad37e6c231ebd6d0d"
+            "82159157626975636cddffdc65f43901b2b7b42c2e095dae09341347208bc2f3a197e89f9d3b498a59308771d45154d8"
+            "e40412d0801369ca2d558262060be7dbb508495c77bdecf77d11b700ca23778c114129518fe5898ae769c9006f3c22d7"
+            "a32b8d0bcbc77932166d7ab556b6c039eae737b86bf217c8bb2e46fe16ba0631d0349aaa92ea4cd175407019362320bb"
+            "20ab0922214f9fb395007312cdd6ce1e";
+        huintdynamic_power_mod_with_external_state(st.get(),d.get(),b.get(),e.get(),m.get());
+        HUINTDYNAMIC_TEST_CHECK_HEX(d.get(),expected);
+        {
+            Dyn s0(req),s1(req),s2(req),s3(req);
+            huintdynamic_power_mod(s0.get(),s1.get(),s2.get(),s3.get(),d.get(),b.get(),e.get(),m.get());
+            HUINTDYNAMIC_TEST_CHECK_HEX(d.get(),expected);
+        }
+        /* dst别名src1 */
+        huintdynamic_copy(alias.get(),b.get());
+        huintdynamic_power_mod_with_external_state(st.get(),alias.get(),alias.get(),e.get(),m.get());
+        HUINTDYNAMIC_TEST_CHECK_HEX(alias.get(),expected);
+        /* dst别名src2(指数) */
+        huintdynamic_copy(alias.get(),e.get());
+        huintdynamic_power_mod_with_external_state(st.get(),alias.get(),b.get(),alias.get(),m.get());
+        HUINTDYNAMIC_TEST_CHECK_HEX(alias.get(),expected);
+        /* dst别名src3(模数) */
+        huintdynamic_copy(alias.get(),m.get());
+        huintdynamic_power_mod_with_external_state(st.get(),alias.get(),b.get(),e.get(),alias.get());
+        HUINTDYNAMIC_TEST_CHECK_HEX(alias.get(),expected);
+    }
+    /* vec4096: Python pow(base,exp,mod) */
+    {
+        size_t req=4096;
+        Dyn b(req),e(req),m(req),d(req),alias(req);
+        DynState st(req);
+        huintdynamic_test_dyn_load_hex(b.get(),"fe8bfa23b5e8e6796dc57b6cd70f02ed20c8c21038b00f465a013643ee4de0065f3eb4b463ab77bcaa894806c16a3101"
+            "e2666a323d8021ab9890f550b8b9b4a55bd22bce6765f8ff45e0c61c29c377bfd59f2dfe46249a1ee223867e0b14d809"
+            "609d13af7733d48e21278e23fb922f1474c4cab03b5a1ceff1ea53c104c6585bc755a1c3bb0068bd84fe34720b5d1d07"
+            "f80ca365b5257e13090685da54d9c9f16b3d6e661a886e1a824ff32a22282d140e41e7cff2cdf64e51154fc40550f892"
+            "8a67c8fab09878439a03a338e46248d1f81bb05b5ffa47a69b485b31d453c3af0f0507b2c08b145d2580d4100eaba164"
+            "45182154c326e63d5f4291400801b4e2d504a5c24da972b79ab3c5dd5b7e8b6c489e41aad33cf2f072a4813146d6ddb9"
+            "c35ac5d3ce46839ad2ec406f394ace3a092f320ec414bb61da36bfeee6aeb351fd242b2d469b634ae93ce719d2ce16f1"
+            "377772afc85308a81612f4afd8d1802ef69aea4cd0ff97a37d2a90c5c6f4ca928a9bc66f571bf772f1682a1932f54d19"
+            "d73a9f8ba0039aaa75c156fad216bd5e3180026b35332faf277e73123bcaf0e01d6a6baf5026f94505a03369de6d3c72"
+            "d9c27bb2a55f74882dbab212f90ca608eccf49647415411ede83c7d4aa99e31085264e983d5711fa2e71b9e4caedcf2d"
+            "9514aa6925d135fb45139f21b7228572fa991355a9a2e0d211ccc60dd8001e8c");
+        huintdynamic_test_dyn_load_hex(e.get(),"851c10530fe40f93afb3c7b12a51d90744739fccf9d1382545d0405e9fb482400ba62d67636914d1b18e0440f8cde580"
+            "3c564b17775500fcec2c2451873f6a230b2b2ce9c5841ac39df55490a3955885b7e6c8d35977e7495398f108c24bbd8a"
+            "bf8a5bc5b4040c928c6db8ead3c9b44110c4f7b6f655908900c494eee660381ccd3852c2e57bf9e7f51d0306614cf0f5"
+            "f752b4d8659efc1b202f08c376b4d9798efd1022f633e9530777ee2ac5b08c2a5ac77c70b3863313fa3a478c0f7d1580"
+            "12a9b9e6bd1bc5c95702161628e7623009a52a071852d11b8df429807e4e31e26760ae0361c9db3525b903a3bf406070"
+            "38a5778abc434d3e36e02ece6ae8ae2e8aaa275b60829cf143407dbe7ecdd39424ca81569e69bd200f60fd8f1d77c40d"
+            "a37fc6a1e50c1ab56923001d7208c682ae7d26c609f09b61f8ad61d3132121465a76a86540d966be686c9d0ef288dbc6"
+            "305a2fbe31cb0577e1e606d3189eb802780f33f1b5913541517aca79cf33f116133a2f790d2e5daa3d35e44b4d78f183"
+            "763f7a4d83119b61d0f6cfd1f3115e80d5560786720c87d7f3bedcaecc5ef5facb5e0b331770b62d6ca3156f492a6f14"
+            "80fe4a4ac6cb3d48979bbf631dcd94997a97a66c3faf8c194994e8a59f7bce310e7e815a96e656d3095a7fa09950e99d"
+            "9246fb68f76add7681aa1a7ec8d38a29b9f40c803bf8cd3f948aceb6a94a9e03");
+        huintdynamic_test_dyn_load_hex(m.get(),"907bca9cd9686354794e8f8ef05f0b01d6a1a8db7772fcf8d82354bbc1951ae2e2887dc21d0b53b6cf792cba31938cd0"
+            "3c9e120826ae03ecb630d7000fabe2806d55b45b86eb76dc84c17a59eed22484dfcf2ab3b701e78d8afbeb39a395c86d"
+            "d76c74dac809e2291e16ad7de66bbd088a3be1b193375061125ab8da4798fab4287b7beda3b6263e26979b606e5fd064"
+            "d17da3938b92c116de3c147fc79ac01e19abfc179632936fbe3188469e0e440cdf0fa668b6adba9ef53e618697633472"
+            "95514341f6ee0fd2e49a76f05eec0df212c0d6d0edb1905322ce411560d6d4dafb2345395a79a15cdaa4eccefb577539"
+            "c82aac4473999caa69b7e749baebabd41513725e38f968fd3ceaa6e866436f1c425f73bb4a72f7b22022a46d1974841b"
+            "fb14273972dcbf63a8f605050ad16549d6aab5e627dd81bea2b66d82a357c78caa20e1baaead1c4a21b30fd661b28b1c"
+            "8752d4cc654a8a5b4eea9579968a58156ddac229e7b4f451a8c79ee70a30d1f7f2dccf81390988328d3f7dc475c2c3a7"
+            "7d012425a76ae0acde5da73bf4f22f3203486e625169de6738d91860afdadbc7c6f8aa3e807095565eb29c9d2bdafbfb"
+            "13aa9ba087268f61f8466a911a3603b3c5b9a73a5efd67a87412ea454a2b285cb888bf79a9a7ffedb1ef726ef7e3c365"
+            "bdbd50663cc8066853f8231a7306be1891df513055e556e5207fa3b8150fb7ef");
+        const char *expected="4a08a3df71508c90d5361c31dc306a5db3f881ad125258762dc9309562ca9dff117f49e82fbfb9b0c63827bad3396927"
+            "069a7bdea5c0819d68c14a4d050ad7ddc9fa00f5fbfe546bd9c2fbffe378b3515e7ff1e20ae8deb5fb13c3312e778643"
+            "c0c267ac6f3a2e7fe7fe4a5710da3eb7904216e23213385f7a46b8504971d081a723c68c291dba68d5f40c53cc400cc6"
+            "831606e8830673717d8f2409aef63ac1da2c0b5d71ca540886f1aa7879d3bea01260ea918d6daba0a1b08f8b5a0ac3ab"
+            "8e5112ed84a62c8f6b19c80863a596b91e9de000c83bb3cad8de57ffe6926da0ae2161e149eedba30aaec05d1f68ecae"
+            "dd334817d814d2c14478a49f38fa0925b6cfe3b865985801dca710bb930745479230ee21afa9391836387e00b6ae0ef9"
+            "9af559fc65e7e2cba474a8c60ef73432a375e6763b7a330b10fe95b52eb3f932f5d4d8a8b56626e2c19327fef3be4962"
+            "919bbe86ef658d9cf04d5de077e1ac4dffa6558ab6dcd979d225b2f26744a02db0d40d79e527993739baeced7f698c94"
+            "59ea3273b6621062f3f071461d24279d6e20ea5ed7287faec5f0d00f32eb8346ca8121ba9ee51480f3e0537bd4e893d4"
+            "bed0fdd21e2ca4db6e81b5c40c083b0828be414dd2e4ca07490b0f3f34c68211f4d635b0f97f446df0880a891b822a1c"
+            "c2daaec125c44d4eb79620e8cfc28864d36aaceb504e689f2d7160ed86e5855c";
+        huintdynamic_power_mod_with_external_state(st.get(),d.get(),b.get(),e.get(),m.get());
+        HUINTDYNAMIC_TEST_CHECK_HEX(d.get(),expected);
+        {
+            Dyn s0(req),s1(req),s2(req),s3(req);
+            huintdynamic_power_mod(s0.get(),s1.get(),s2.get(),s3.get(),d.get(),b.get(),e.get(),m.get());
+            HUINTDYNAMIC_TEST_CHECK_HEX(d.get(),expected);
+        }
+        /* dst别名src1 */
+        huintdynamic_copy(alias.get(),b.get());
+        huintdynamic_power_mod_with_external_state(st.get(),alias.get(),alias.get(),e.get(),m.get());
+        HUINTDYNAMIC_TEST_CHECK_HEX(alias.get(),expected);
+        /* dst别名src2(指数) */
+        huintdynamic_copy(alias.get(),e.get());
+        huintdynamic_power_mod_with_external_state(st.get(),alias.get(),b.get(),alias.get(),m.get());
+        HUINTDYNAMIC_TEST_CHECK_HEX(alias.get(),expected);
+        /* dst别名src3(模数) */
+        huintdynamic_copy(alias.get(),m.get());
+        huintdynamic_power_mod_with_external_state(st.get(),alias.get(),b.get(),e.get(),alias.get());
+        HUINTDYNAMIC_TEST_CHECK_HEX(alias.get(),expected);
+    }
+    /* vecCrt512: Python pow(base,exp,mod) */
+    {
+        size_t req=1024;
+        Dyn b(req),e(req),m(req),d(req),alias(req);
+        DynState st(req);
+        huintdynamic_test_dyn_load_hex(b.get(),"e3a707156846a2be6d1f35d825457f91bf49c2c27b5e496503bdeda8e0b99340be7a256e3cf2faab6a318008443461f3"
+            "5978a9dedf994375b33d0befef40e17de744b9e6209439cac0e9d1e808d67fcc0d31675d34fd23a3b0caa76d5362723e"
+            "5fd4a2b3ce4c24ba60b3e7a0c8adbde56c0b7151b911b0c553b533b4ce5bdb3d");
+        huintdynamic_test_dyn_load_hex(e.get(),"4572e8ba9ec4c17c736c4bbb9b1aed808a6edb14bc9bbc3d68f39703d1d84e6c20eb5b5a15ec92e3fff30d469e33ec3c"
+            "2e634c011dc4fb9612670f11e933e4e4");
+        huintdynamic_test_dyn_load_hex(m.get(),"18e0a7e1dcb26b4a79778852da785935670c8001018bbd37ea26de2b3914bc704f3ad50740627b1e2fed78df6402631b"
+            "c8bb062dfc147b4c577f59c7698023f3");
+        const char *expected="116f28190b7dff70a2055f62117ce85a6be9b0dc13f76e26a8946bbd2f8c003bbc4b76da96490dc09391e694e9953b34"
+            "71e57557903513d0e79d8c0205b23ef9";
+        huintdynamic_power_mod_with_external_state(st.get(),d.get(),b.get(),e.get(),m.get());
+        HUINTDYNAMIC_TEST_CHECK_HEX(d.get(),expected);
+        {
+            Dyn s0(req),s1(req),s2(req),s3(req);
+            huintdynamic_power_mod(s0.get(),s1.get(),s2.get(),s3.get(),d.get(),b.get(),e.get(),m.get());
+            HUINTDYNAMIC_TEST_CHECK_HEX(d.get(),expected);
+        }
+        /* dst别名src1 */
+        huintdynamic_copy(alias.get(),b.get());
+        huintdynamic_power_mod_with_external_state(st.get(),alias.get(),alias.get(),e.get(),m.get());
+        HUINTDYNAMIC_TEST_CHECK_HEX(alias.get(),expected);
+        /* dst别名src2(指数) */
+        huintdynamic_copy(alias.get(),e.get());
+        huintdynamic_power_mod_with_external_state(st.get(),alias.get(),b.get(),alias.get(),m.get());
+        HUINTDYNAMIC_TEST_CHECK_HEX(alias.get(),expected);
+        /* dst别名src3(模数) */
+        huintdynamic_copy(alias.get(),m.get());
+        huintdynamic_power_mod_with_external_state(st.get(),alias.get(),b.get(),e.get(),alias.get());
+        HUINTDYNAMIC_TEST_CHECK_HEX(alias.get(),expected);
+    }
+
+}
+
 int huintdynamic_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -1419,6 +1809,9 @@ int huintdynamic_test(int argc,const char *argv[])
     huintdynamic_test_cross_fixed<1024>();
     huintdynamic_test_boundaries_and_aliasing();
     huintdynamic_test_power_mod_correctness();
+    huintdynamic_test_serialization_and_corruption();
+    huintdynamic_test_power_mod_fuzz();
+    huintdynamic_test_power_mod_vectors();
     huintdynamic_test_dec_and_misc();
     if(huintdynamic_test_g_ok)
     {

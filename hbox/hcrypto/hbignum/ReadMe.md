@@ -24,4 +24,7 @@
 - 容量：请求位数<=128时为128位；>128时至少分配“请求位数+32位”并按32位向上对齐。
 - 初始化：使用`huintdynamic_size/init`在用户缓冲区中初始化；临时状态使用`huintdynamic_state_size/init`初始化8个连续同宽块。
 - 约束：计算前需统一位数并保证临时变量/state容量不小于参与运算大数位宽；`huintdynamic_copy`支持不同位宽赋值（目标较宽高位补0、较窄截断）。
+- 序列化：`huintdynamic_load/load_be`在`bytes_count==0`（bytes非NULL）时清零全部数值字加载为0；超长输入按固定宽度语义截断高位，`store_be`超长高位补0，`store`小端只写容量内低位字节。损坏`append_count`导致字数或`words*4`溢出时按非法对象安全返回。
+- `huintdynamic_clz/ctz`：NULL或非法对象返回0（固定宽度huint为NULL时返回满位宽，跨类型替换时需先判空）；有效全0对象返回总位数。
+- 模幂：奇数模数内部采用按模数有效字宽的CIOS Montgomery模乘（仅使用调用方状态空间、无堆分配/VLA/__int128），偶数模数保留逐位模乘回退；4096位模幂从逐位加法模乘提升到与固定宽度同数量级。
 - 详细说明见`huintdynamic.h`及工作区上下文文档。

@@ -40,6 +40,8 @@ typedef struct huintdynamic huintdynamic_t;
  *   最大位宽；容量不足属于不支持用法（实现会安全失败且不破坏输出）。
  * - huintdynamic_copy支持不同位宽大数之间赋值：目标较宽时高位补0，目标较窄时截断，
  *   且不改变源大数；其他运算不要求支持不同位数混算（实现仍保证不越界）。
+ * - append_count损坏（导致总字数或words*4溢出）视为非法对象，依赖字数的接口安全返回且不越界；
+ *   序列化接口对容量与长字节的截断/补零语义见各函数说明。
  */
 struct huintdynamic
 {
@@ -77,7 +79,7 @@ huintdynamic_t *huintdynamic_init(void *buffer,size_t buffer_size,size_t bits_co
 /** \brief 获取大数的总字数
  *
  * \param num const huintdynamic_t* 大数指针
- * \return size_t 总字数（4+append_count），参数为空或溢出返回0
+ * \return size_t 总字数（4+append_count），参数为空或字数/字节数溢出返回0
  */
 size_t huintdynamic_words_count(const huintdynamic_t *num);
 
@@ -92,6 +94,10 @@ size_t huintdynamic_bits_count(const huintdynamic_t *num);
 
 /** \brief 从字节中加载大数
  *
+ * 小端模式。bytes_count==0（bytes非NULL）时清零全部数值字，即加载为0。
+ * 字节长度超过大数容量时忽略超容量的高位字节（只保留低位部分）。
+ * num或bytes为NULL、或对象字数非法（append_count损坏导致字数或字节数溢出）时不修改。
+ *
  * \param num huintdynamic_t* 大数指针
  * \param bytes const uint8_t* 字节（小端模式）
  * \param bytes_count size_t 字节长度
@@ -100,6 +106,10 @@ size_t huintdynamic_bits_count(const huintdynamic_t *num);
 void huintdynamic_load(huintdynamic_t *num,const uint8_t *bytes,size_t bytes_count);
 
 /** \brief 从字节中加载大数
+ *
+ * 大端模式。bytes_count==0（bytes非NULL）时清零全部数值字，即加载为0。
+ * 字节长度超过大数容量时丢弃高位多余字节（保留输入尾部低位部分），高字补0。
+ * num或bytes为NULL、或对象字数非法（append_count损坏导致字数或字节数溢出）时不修改。
  *
  * \param num huintdynamic_t* 大数指针
  * \param bytes const uint8_t* 字节（大端模式）
@@ -126,6 +136,10 @@ void huintdynamic_load_uint64(huintdynamic_t *num,uint64_t uint64_num);
 
 /** \brief 保存大数到字节
  *
+ * 小端模式。最多写入min(bytes_count, 容量字数*4)字节，仅写入低位部分；
+ * bytes_count超过容量时，超出容量的尾部字节不会被本函数写入（保持调用方原值）。
+ * num或bytes为NULL、或对象字数非法（append_count损坏导致字数或字节数溢出）时不写入。
+ *
  * \param num huintdynamic_t* 大数指针
  * \param bytes uint8_t* 字节（小端模式）
  * \param bytes_count size_t 字节长度
@@ -134,6 +148,10 @@ void huintdynamic_load_uint64(huintdynamic_t *num,uint64_t uint64_num);
 void huintdynamic_store(huintdynamic_t *num,uint8_t *bytes,size_t bytes_count);
 
 /** \brief 保存大数到字节
+ *
+ * 大端模式。bytes_count超过容量时，先在输出前部高位补0，再写入容量内的低位字节；
+ * bytes_count小于容量时仅写入低bytes_count字节（位于输出末尾）。不修改超容量范围外的数据。
+ * num或bytes为NULL、或对象字数非法（append_count损坏导致字数或字节数溢出）时不写入。
  *
  * \param num huintdynamic_t* 大数指针
  * \param bytes uint8_t* 字节（大端模式）
@@ -269,6 +287,10 @@ bool huintdynamic_bit(const huintdynamic_t *dst,size_t bits);
 
 /** \brief 前导0的个数
  *
+ * 有效对象全0时返回总位数(words*32)；dst为NULL或对象字数非法时返回0。
+ * 注意：固定宽度huint在NULL时通常返回满位宽，动态宽度对象为空时无法确定位宽，
+ * 为兼容既有测试契约保留返回0；调用方需先判空，不能直接依赖NULL返回值做跨类型替换。
+ *
  * \param dst const huintdynamic_t* 目标大数
  * \return size_t 前导0的个数
  *
@@ -276,6 +298,10 @@ bool huintdynamic_bit(const huintdynamic_t *dst,size_t bits);
 size_t huintdynamic_clz(const huintdynamic_t *dst);
 
 /** \brief 尾部0的个数
+ *
+ * 有效对象全0时返回总位数(words*32)；dst为NULL或对象字数非法时返回0。
+ * 注意：固定宽度huint在NULL时通常返回满位宽，动态宽度对象为空时无法确定位宽，
+ * 为兼容既有测试契约保留返回0；调用方需先判空，不能直接依赖NULL返回值做跨类型替换。
  *
  * \param dst const huintdynamic_t* 目标大数
  * \return size_t 尾部0的个数

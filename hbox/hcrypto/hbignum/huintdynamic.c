@@ -164,7 +164,13 @@ size_t huintdynamic_words_count(const huintdynamic_t *num)
     {
         return 0;
     }
-    return num->append_count+HUINTDYNAMIC_FIXED_WORDS;
+    size_t words=num->append_count+HUINTDYNAMIC_FIXED_WORDS;
+    /* 统一合法字数检查：保证words*sizeof(uint32_t)不会溢出。 */
+    if(words>(SIZE_MAX/HUINTDYNAMIC_WORD_BYTES))
+    {
+        return 0;
+    }
+    return words;
 }
 
 size_t huintdynamic_bits_count(const huintdynamic_t *num)
@@ -488,6 +494,95 @@ static void huintdynamic_raw_mod_mul(uint32_t *out,const uint32_t *a,const uint3
     }
 }
 
+/* 计算-n0^{-1} mod 2^32，用于Montgomery模乘（要求模数为奇数）。 */
+static uint32_t huintdynamic_mont_n0(uint32_t modulus_low)
+{
+    uint32_t inv=1;
+    for(uint32_t i=0; i<5; i++)
+    {
+        inv*=(uint32_t)(2U-modulus_low*inv);
+    }
+    return (uint32_t)(0U-inv);
+}
+
+/*
+ * CIOS Montgomery模乘：out = a * b * R^{-1} mod modulus，R=2^(32*words)。
+ * 要求modulus为奇数且a、b均小于modulus；out不得与a、b、modulus重叠。
+ * 仅使用out的words字作为临时累加器，高位进位用标量保存，无需额外2*words空间。
+ */
+static void huintdynamic_raw_mont_mul(uint32_t *out,const uint32_t *a,const uint32_t *b,
+                                      const uint32_t *modulus,size_t words,uint32_t n0)
+{
+    huintdynamic_raw_zero(out,words);
+    uint32_t t_high=0;
+    for(size_t i=0; i<words; i++)
+    {
+        uint64_t carry=0;
+        uint32_t bi=b[i];
+        for(size_t j=0; j<words; j++)
+        {
+            uint64_t sum=(uint64_t)out[j]+(uint64_t)a[j]*bi+carry;
+            out[j]=(uint32_t)sum;
+            carry=sum>>HUINTDYNAMIC_WORD_BITS;
+        }
+        uint64_t high_sum=(uint64_t)t_high+carry;
+        t_high=(uint32_t)high_sum;
+        uint32_t extra=(uint32_t)(high_sum>>HUINTDYNAMIC_WORD_BITS);
+
+        uint32_t m=(uint32_t)(out[0]*n0);
+        uint64_t reduce=(uint64_t)out[0]+(uint64_t)m*modulus[0];
+        carry=reduce>>HUINTDYNAMIC_WORD_BITS;
+        for(size_t j=1; j<words; j++)
+        {
+            uint64_t sum=(uint64_t)out[j]+(uint64_t)m*modulus[j]+carry;
+            out[j-1]=(uint32_t)sum;
+            carry=sum>>HUINTDYNAMIC_WORD_BITS;
+        }
+        uint64_t top=(uint64_t)t_high+carry;
+        out[words-1]=(uint32_t)top;
+        t_high=extra+(uint32_t)(top>>HUINTDYNAMIC_WORD_BITS);
+    }
+    while(t_high!=0 || huintdynamic_raw_cmp(out,words,modulus,words)>=0)
+    {
+        uint64_t borrow=0;
+        for(size_t j=0; j<words; j++)
+        {
+            uint64_t sub=(uint64_t)modulus[j]+borrow;
+            uint32_t cur=out[j];
+            if((uint64_t)cur<sub)
+            {
+                out[j]=(uint32_t)(((uint64_t)cur+HUINTDYNAMIC_BASE_64)-sub);
+                borrow=1;
+            }
+            else
+            {
+                out[j]=(uint32_t)((uint64_t)cur-sub);
+                borrow=0;
+            }
+        }
+        if(t_high>=borrow)
+        {
+            t_high-=(uint32_t)borrow;
+        }
+        else
+        {
+            break;
+        }
+    }
+}
+
+/* 原地计算x = x * 2^(32*words) mod modulus，将普通表示转换为Montgomery表示。 */
+static void huintdynamic_raw_mont_enter(uint32_t *x,const uint32_t *modulus,size_t words)
+{
+    for(size_t i=0; i<words; i++)
+    {
+        for(size_t bit=0; bit<HUINTDYNAMIC_WORD_BITS; bit++)
+        {
+            huintdynamic_raw_add_mod(x,x,modulus,words);
+        }
+    }
+}
+
 static uint32_t huintdynamic_raw_div_small(uint32_t *data,size_t words,uint32_t divisor)
 {
     uint64_t rem=0;
@@ -713,11 +808,16 @@ void huintdynamic_load(huintdynamic_t *num,const uint8_t *bytes,size_t bytes_cou
         return;
     }
     size_t words=huintdynamic_words_count(num);
-    if(words==0)
+    if(words==0 || words>(SIZE_MAX/HUINTDYNAMIC_WORD_BYTES))
     {
         return;
     }
     uint32_t *values=huintdynamic_val_mut(num);
+    if(bytes_count==0)
+    {
+        huintdynamic_raw_zero(values,words);
+        return;
+    }
     size_t max_index=0;
     for(size_t i=0; i<bytes_count;)
     {
@@ -771,11 +871,16 @@ void huintdynamic_load_be(huintdynamic_t *num,const uint8_t *bytes,size_t bytes_
         return;
     }
     size_t words=huintdynamic_words_count(num);
-    if(words==0)
+    if(words==0 || words>(SIZE_MAX/HUINTDYNAMIC_WORD_BYTES))
     {
         return;
     }
     uint32_t *values=huintdynamic_val_mut(num);
+    if(bytes_count==0)
+    {
+        huintdynamic_raw_zero(values,words);
+        return;
+    }
     size_t capacity_bytes=words*HUINTDYNAMIC_WORD_BYTES;
     if(bytes_count>capacity_bytes)
     {
@@ -875,7 +980,7 @@ void huintdynamic_store(huintdynamic_t *num,uint8_t *bytes,size_t bytes_count)
         return;
     }
     size_t words=huintdynamic_words_count(num);
-    if(words==0)
+    if(words==0 || words>(SIZE_MAX/HUINTDYNAMIC_WORD_BYTES))
     {
         return;
     }
@@ -913,7 +1018,7 @@ void huintdynamic_store_be(huintdynamic_t *num,uint8_t *bytes,size_t bytes_count
         return;
     }
     size_t words=huintdynamic_words_count(num);
-    if(words==0)
+    if(words==0 || words>(SIZE_MAX/HUINTDYNAMIC_WORD_BYTES))
     {
         return;
     }
@@ -1781,7 +1886,8 @@ static void huintdynamic_power_mod_raw(uint32_t *state,uint32_t *state1,uint32_t
     }
 
     huintdynamic_raw_copy_ext(modulus,work_words,huintdynamic_val_const(src3),src3_words);
-    if(huintdynamic_raw_bit_length(modulus,work_words)==1)
+    size_t modulus_bits=huintdynamic_raw_bit_length(modulus,work_words);
+    if(modulus_bits==1)
     {
         huintdynamic_store_raw_padded(dst,result,work_words);
         return;
@@ -1796,7 +1902,50 @@ static void huintdynamic_power_mod_raw(uint32_t *state,uint32_t *state1,uint32_t
     huintdynamic_raw_zero(result,work_words);
     result[0]=1;
 
+    size_t modulus_words=modulus_bits/HUINTDYNAMIC_WORD_BITS;
+    if((modulus_bits%HUINTDYNAMIC_WORD_BITS)!=0)
+    {
+        modulus_words++;
+    }
+    if(modulus_words==0 || modulus_words>work_words)
+    {
+        huintdynamic_store_raw_padded(dst,result,work_words);
+        return;
+    }
+
     size_t bits=huintdynamic_raw_bit_length(huintdynamic_val_const(src2),src2_words);
+    if((modulus[0]&1U)!=0 && modulus_words>0)
+    {
+        /* 奇数模数：使用Montgomery模乘，按模数实际有效字宽计算。 */
+        uint32_t n0=huintdynamic_mont_n0(modulus[0]);
+        huintdynamic_raw_mont_enter(base,modulus,modulus_words);
+        huintdynamic_raw_mont_enter(result,modulus,modulus_words);
+        const uint32_t *exponent=huintdynamic_val_const(src2);
+        for(size_t bit=bits; bit>0; bit--)
+        {
+            huintdynamic_raw_mont_mul(temp,result,result,modulus,modulus_words,n0);
+            for(size_t k=0; k<modulus_words; k++)
+            {
+                result[k]=temp[k];
+            }
+            if(huintdynamic_raw_get_bit(exponent,src2_words,bit-1))
+            {
+                huintdynamic_raw_mont_mul(temp,result,base,modulus,modulus_words,n0);
+                for(size_t k=0; k<modulus_words; k++)
+                {
+                    result[k]=temp[k];
+                }
+            }
+        }
+        /* 退出Montgomery域：result * 1 * R^{-1} mod modulus。 */
+        huintdynamic_raw_zero(base,modulus_words);
+        base[0]=1;
+        huintdynamic_raw_mont_mul(temp,result,base,modulus,modulus_words,n0);
+        huintdynamic_store_raw_padded(dst,temp,modulus_words);
+        return;
+    }
+
+    /* 偶数模数：保留逐位加法模乘回退路径。 */
     for(size_t i=0; i<bits; i++)
     {
         if(huintdynamic_raw_get_bit(huintdynamic_val_const(src2),src2_words,i))
