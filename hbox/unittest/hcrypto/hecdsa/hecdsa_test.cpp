@@ -97,6 +97,58 @@ static bool hecdsa_test_point_validation(void)
     return ok;
 }
 
+static void hecdsa_test_curve_order_bytes(const uint64_t *order,size_t digits,uint8_t *output,size_t output_length)
+{
+    memset(output,0,output_length);
+    for(size_t i=0; (i<digits) && ((i*sizeof(uint64_t))<output_length); i++)
+    {
+        for(size_t j=0; (j<sizeof(uint64_t)) && (((i*sizeof(uint64_t))+j)<output_length); j++)
+        {
+            /*
+             * 曲线参数以64位小端字存储,转换为大端字节串。
+             */
+            output[output_length-1-((i*sizeof(uint64_t))+j)]=(uint8_t)(order[i]>>(8*j));
+        }
+    }
+}
+
+#define HECDSA_TEST_PRIVATE_RANGE(NAME,BYTES,CURVE) \
+do \
+{ \
+    hecdsa##NAME##_private_key_t private_a,private_b,private_zero,private_order,private_over; \
+    hecdsa##NAME##_public_key_t public_a,public_b; \
+    hecdsa##NAME##_shared_key_t shared_a,shared_b; \
+    memset(private_a,0,sizeof(private_a)); \
+    private_a[BYTES-1]=1; \
+    memset(private_b,0,sizeof(private_b)); \
+    private_b[BYTES-1]=2; \
+    memset(private_zero,0,sizeof(private_zero)); \
+    memset(private_over,0xFF,sizeof(private_over)); \
+    hecdsa_test_curve_order_bytes((CURVE)->n,sizeof((CURVE)->n)/sizeof((CURVE)->n[0]),private_order,sizeof(private_order)); \
+    bool base_ok=hecdsa##NAME##_public_key_from_private((CURVE),public_a,private_a) \
+                 && hecdsa##NAME##_public_key_from_private((CURVE),public_b,private_b); \
+    bool ecdh_ok=base_ok \
+                 && hecdsa##NAME##_ecdh256_keygen((CURVE),public_b,private_a,shared_a) \
+                 && hecdsa##NAME##_ecdh256_keygen((CURVE),public_a,private_b,shared_b) \
+                 && (memcmp(shared_a,shared_b,sizeof(shared_a))==0); \
+    bool zero_ok=!hecdsa##NAME##_ecdh256_keygen((CURVE),public_b,private_zero,shared_a); \
+    bool order_ok=!hecdsa##NAME##_ecdh256_keygen((CURVE),public_b,private_order,shared_a); \
+    bool over_ok=!hecdsa##NAME##_ecdh256_keygen((CURVE),public_b,private_over,shared_a); \
+    bool range_ok=base_ok && ecdh_ok && zero_ok && order_ok && over_ok; \
+    printf("hcrypto ecdsa" #NAME " private range " #CURVE ": %s\r\n",range_ok?"ok":"failed"); \
+    ok=(ok && range_ok); \
+} while(0)
+
+static bool hecdsa_test_private_range(void)
+{
+    bool ok=true;
+    HECDSA_TEST_PRIVATE_RANGE(256,32,&hecdsa256_curve_secp256r1);
+    HECDSA_TEST_PRIVATE_RANGE(384,48,&hecdsa384_curve_secp384r1);
+    HECDSA_TEST_PRIVATE_RANGE(512,64,&hecdsa512_curve_brainpoolP512r1);
+    HECDSA_TEST_PRIVATE_RANGE(521,66,&hecdsa521_curve_secp521r1);
+    return ok;
+}
+
 int hecdsa_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -300,6 +352,7 @@ int hecdsa_test(int argc,const char *argv[])
     }
 
     ok=(ok && hecdsa_test_point_validation());
+    ok=(ok && hecdsa_test_private_range());
 
     return ok?0:1;
 }

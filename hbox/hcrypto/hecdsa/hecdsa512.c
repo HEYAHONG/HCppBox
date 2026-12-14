@@ -661,6 +661,10 @@ int hecdsa512_ecdh256_keygen(const hecdsa512_curve_t *curve,const hecdsa512_publ
     uint64_t lprivate[HECDSA512_NUM_DIGITS];
     uint64_t lrandom[HECDSA512_NUM_DIGITS];
 
+    if(curve==NULL)
+    {
+        curve=&hecdsa512_curve_brainpoolP512r1;
+    }
     if(!hecdsa512_get_random_number(lrandom))
     {
         hsecure_zero(lrandom,sizeof(lrandom));
@@ -676,6 +680,13 @@ int hecdsa512_ecdh256_keygen(const hecdsa512_curve_t *curve,const hecdsa512_publ
         return 0;
     }
     hecdsa512_ecc_bytes2native(lprivate, private_key);
+    if(hecdsa512_vli_iszero(lprivate) || (hecdsa512_vli_cmp(curve->n, lprivate) != 1))
+    {
+        hsecure_zero(lrandom,sizeof(lrandom));
+        hsecure_zero(lprivate,sizeof(lprivate));
+        hsecure_zero(shared_key,HECDSA512_SHARED_KEY_SIZE);
+        return 0;
+    }
     hecdsa512_eccpoint_mult(curve,&product, &lpublic, lprivate, lrandom);
     hecdsa512_ecc_native2bytes(shared_key, product.x);
     bool ok=!hecdsa512_eccpoint_iszero(&product);

@@ -657,6 +657,10 @@ int hecdsa384_ecdh256_keygen(const hecdsa384_curve_t *curve,const hecdsa384_publ
     uint64_t lprivate[HECDSA384_NUM_DIGITS];
     uint64_t lrandom[HECDSA384_NUM_DIGITS];
 
+    if(curve==NULL)
+    {
+        curve=&hecdsa384_curve_secp384r1;
+    }
     if(!hecdsa384_get_random_number(lrandom))
     {
         hsecure_zero(lrandom,sizeof(lrandom));
@@ -672,6 +676,13 @@ int hecdsa384_ecdh256_keygen(const hecdsa384_curve_t *curve,const hecdsa384_publ
         return 0;
     }
     hecdsa384_ecc_bytes2native(lprivate, private_key);
+    if(hecdsa384_vli_iszero(lprivate) || (hecdsa384_vli_cmp(curve->n, lprivate) != 1))
+    {
+        hsecure_zero(lrandom,sizeof(lrandom));
+        hsecure_zero(lprivate,sizeof(lprivate));
+        hsecure_zero(shared_key,HECDSA384_SHARED_KEY_SIZE);
+        return 0;
+    }
     hecdsa384_eccpoint_mult(curve,&product, &lpublic, lprivate, lrandom);
     hecdsa384_ecc_native2bytes(shared_key, product.x);
     bool ok=!hecdsa384_eccpoint_iszero(&product);
