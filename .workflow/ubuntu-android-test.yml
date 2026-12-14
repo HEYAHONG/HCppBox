@@ -27,7 +27,8 @@ stages:
         image: docker.m.daocloud.io/library/ubuntu:26.04
         command:
           - set -e
-          - bash .workflow/scripts/apt-install.sh openjdk-17-jdk-headless unzip curl ca-certificates git
+          # hrc 在配置阶段用宿主机 g++ 编译 fsgen，需要 build-essential。
+          - bash .workflow/scripts/apt-install.sh build-essential openjdk-17-jdk-headless unzip curl ca-certificates git
           # 在同一个 bash 进程中完成 SDK 安装和工程构建，保证导出的环境变量有效。
           # build-android-projects.sh 会把全部 APK 打包为 dist/test-android-snapshot.tar.gz。
           - bash -c 'set -euo pipefail; . .workflow/scripts/setup-android-sdk.sh; . .workflow/scripts/build-android-projects.sh'

@@ -195,9 +195,11 @@ android-test:
     ANDROID_CMAKE: "3.31.1"
   before_script:
     - apt-get update
+    # hrc compiles its fsgen helper with the host g++ at configure time, so
+    # build-essential is required even though the app itself uses the NDK.
     - >-
       apt-get install -y -f --no-install-recommends
-      openjdk-17-jdk-headless unzip curl ca-certificates
+      build-essential openjdk-17-jdk-headless unzip curl ca-certificates
   script:
     - bash -c 'set -euo pipefail; . .workflow/scripts/setup-android-sdk.sh; . .workflow/scripts/build-android-projects.sh'
   artifacts:
