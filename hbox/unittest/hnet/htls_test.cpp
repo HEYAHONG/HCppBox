@@ -1390,9 +1390,43 @@ static void htls_test_note_skip(const char *format,...)
 static const std::chrono::seconds htls_test_handshake_timeout(120);
 static const std::chrono::seconds htls_test_data_timeout(30);
 
+/*
+ * 少数使用超大DH组(6144/8192位)的OpenSSL互操作用例在较慢平台(如32位)上
+ * 需要更长的握手预算。用例可在线程内临时覆盖默认值,离开作用域后自动恢复。
+ */
+static thread_local std::chrono::seconds htls_test_handshake_timeout_override(0);
+
+class htls_test_handshake_timeout_guard
+{
+public:
+    explicit htls_test_handshake_timeout_guard(std::chrono::seconds timeout)
+        : previous(htls_test_handshake_timeout_override)
+    {
+        htls_test_handshake_timeout_override=timeout;
+    }
+    ~htls_test_handshake_timeout_guard()
+    {
+        htls_test_handshake_timeout_override=previous;
+    }
+    htls_test_handshake_timeout_guard(const htls_test_handshake_timeout_guard &)=delete;
+    htls_test_handshake_timeout_guard &operator=(const htls_test_handshake_timeout_guard &)=delete;
+private:
+    std::chrono::seconds previous;
+};
+
+static std::chrono::seconds htls_test_current_handshake_timeout()
+{
+    if(htls_test_handshake_timeout_override.count()>0)
+    {
+        return htls_test_handshake_timeout_override;
+    }
+    return htls_test_handshake_timeout;
+}
+
 static bool htls_test_drive_connect(htls_context_t *context)
 {
-    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+htls_test_handshake_timeout;
+    std::chrono::seconds timeout=htls_test_current_handshake_timeout();
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+timeout;
     size_t polls=0;
     while(std::chrono::steady_clock::now()<deadline)
     {
@@ -1411,9 +1445,9 @@ static bool htls_test_drive_connect(htls_context_t *context)
         polls++;
     }
     htls_test_note_failure("connect timeout after %llds (%zu polls)",
-                           (long long)htls_test_handshake_timeout.count(),polls);
+                           (long long)timeout.count(),polls);
     fprintf(stderr,"htls_test_drive_connect: timeout waiting handshake (%llds, %zu polls)\n",
-            (long long)htls_test_handshake_timeout.count(),polls);
+            (long long)timeout.count(),polls);
     return false;
 }
 
@@ -19480,7 +19514,8 @@ static bool htls_test_dtls_resumption(const htls_test_certificate_t *certificate
 
 static bool htls_test_dtls_wait_connected(htls_dtls_context_t *context)
 {
-    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+htls_test_handshake_timeout;
+    std::chrono::seconds timeout=htls_test_current_handshake_timeout();
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+timeout;
     size_t polls=0;
     while(std::chrono::steady_clock::now()<deadline)
     {
@@ -19497,7 +19532,7 @@ static bool htls_test_dtls_wait_connected(htls_dtls_context_t *context)
         polls++;
     }
     fprintf(stderr,"htls_test_dtls_wait_connected: timeout waiting DTLS handshake (%llds, %zu polls)\n",
-            (long long)htls_test_handshake_timeout.count(),polls);
+            (long long)timeout.count(),polls);
     return false;
 }
 
@@ -20945,7 +20980,7 @@ static bool htls_test_quic_profile_pair(const htls_test_certificate_t *certifica
     size_t polls=0;
     htls_result_t client_result=HTLS_OK;
     htls_result_t server_result=HTLS_OK;
-    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+htls_test_handshake_timeout;
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+htls_test_current_handshake_timeout();
     while(ok && !(client_connected && server_connected) && (std::chrono::steady_clock::now()<deadline))
     {
         client_result=htls_quic_connect(client);
@@ -21735,7 +21770,7 @@ static bool htls_test_quic_stream_setup(const htls_test_certificate_t *certifica
      * 本辅助函数只负责建立连接，不验证空闲超时。
      * MIN profile的空闲超时是10s，而开启ASan/UBSan并并发运行16个用例时，
      * 一次握手（RSA签名/验签）可能超过该值，导致连接在握手期间被空闲超时关闭。
-     * 这里关闭空闲超时，握手本身仍由htls_test_handshake_timeout截止时间约束。
+     * 这里关闭空闲超时，握手本身仍由当前握手超时截止时间约束。
      */
     client_config.idle_timeout_ms=0;
     server_config.idle_timeout_ms=0;
@@ -21775,7 +21810,7 @@ static bool htls_test_quic_stream_setup(const htls_test_certificate_t *certifica
     size_t polls=0;
     htls_result_t client_result=HTLS_OK;
     htls_result_t server_result=HTLS_OK;
-    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+htls_test_handshake_timeout;
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+htls_test_current_handshake_timeout();
     while(ok && !(client_connected && server_connected) && (std::chrono::steady_clock::now()<deadline))
     {
         client_result=htls_quic_connect(*client);
@@ -33450,18 +33485,22 @@ int main(int argc,const char *argv[])
     }});
     tests.push_back({"client vs OpenSSL DHE ffdhe6144",[&certificate]()
     {
+        htls_test_handshake_timeout_guard guard(std::chrono::seconds(300));
         return htls_test_client_against_openssl(&certificate,false,"DHE-RSA-AES128-GCM-SHA256:@SECLEVEL=0",false,false,NULL,"ffdhe6144",NULL,false,HTLS_ETM_REQUIRE,HTLS_VERSION_TLS12,0,0,NULL,NULL,HTLS_FFDHE6144);
     }});
     tests.push_back({"server vs OpenSSL DHE ffdhe6144",[&certificate]()
     {
+        htls_test_handshake_timeout_guard guard(std::chrono::seconds(300));
         return htls_test_server_against_openssl(&certificate,false,"DHE-RSA-AES128-GCM-SHA256:@SECLEVEL=0",false,false,"ffdhe6144",NULL,false,HTLS_ETM_REQUIRE,HTLS_VERSION_TLS12,NULL,NULL,false,HTLS_FFDHE6144);
     }});
     tests.push_back({"client vs OpenSSL DHE ffdhe8192",[&certificate]()
     {
+        htls_test_handshake_timeout_guard guard(std::chrono::seconds(300));
         return htls_test_client_against_openssl(&certificate,false,"DHE-RSA-AES128-GCM-SHA256:@SECLEVEL=0",false,false,NULL,"ffdhe8192",NULL,false,HTLS_ETM_REQUIRE,HTLS_VERSION_TLS12,0,0,NULL,NULL,HTLS_FFDHE8192);
     }});
     tests.push_back({"server vs OpenSSL DHE ffdhe8192",[&certificate]()
     {
+        htls_test_handshake_timeout_guard guard(std::chrono::seconds(300));
         return htls_test_server_against_openssl(&certificate,false,"DHE-RSA-AES128-GCM-SHA256:@SECLEVEL=0",false,false,"ffdhe8192",NULL,false,HTLS_ETM_REQUIRE,HTLS_VERSION_TLS12,NULL,NULL,false,HTLS_FFDHE8192);
     }});
     tests.push_back({"TLS1.0 client vs OpenSSL(DHE-RSA-AES128-SHA)",[&certificate]()
