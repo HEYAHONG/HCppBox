@@ -11,9 +11,19 @@ RSA 证书验签、公钥验签、CRL 验签以及 TBS 签名使用 `hrsa_` 动�
 SPKI 中的模数/指数会去除前导 0 后按实际长度解析；签名私钥字段长度按模数实际字节数动态校验，
 CRT 字段 p/q/dp/dq/qinv 完整时走动态 CRT，否则走普通私钥运算。
 
-RSA-PSS 使用动态 PSS 接口（`hpss_dynamic_*`，上下文按 key_bytes 初始化，emBits=key_bits-1），
+RSA-PSS 使用动态 PSS 接口（`hpss_dynamic_*`，上下文按 key_bytes 初始化），
+按模数真实位长 `modBits`（`hpss_dynamic_modulus_bits`）计算 RFC 8017 的
+`emBits=modBits-1` 与 `emLen=ceil(emBits/8)`；当 `emLen<key_bytes`（如 2041 位模数）
+签名时左侧补零到 key_bytes 后做 RSA 运算，验签时先要求 RSA 恢复数据的多余前导字节为 0。
 支持 SHA1/SHA224/SHA256/SHA384/SHA512、独立 MGF1 摘要选择、显式/随机盐长度及带盐长校验的验签。
 `hx509_pss_parameters_parse` 与现有 PSS 参数/默认值/盐长检查行为保持不变。
+
+RSA 私钥字段（n/e/d/p/q/dp/dq/qinv）统一允许前导 0x00（跳过前导零后按有效值长度校验
+不超过 key_bytes，保留真正超长值与全零非空字段拒绝）。RSA-PSS 与 PKCS#1 在 CRT 字段
+（p/q/dp/dq/qinv）完整时允许不提供 d 签名，CRT 字段不完整时仍要求 d；CRT 签名前按
+`hrsa_private_key_crt_is_ok` 规则校验（模数不小于 256 位、p/q 不超过半长、p*q==n）。
+动态 PSS 上下文的内部 RSA/RSA-CRT 临时空间已纳入 `hpss_dynamic_context_size` 布局，
+签名/验签过程不再为临时 RSA 对象分配堆内存。
 
 ## 头文件
 

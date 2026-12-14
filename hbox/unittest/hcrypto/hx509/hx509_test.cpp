@@ -1010,8 +1010,8 @@ static bool hx509_test_pss_sign(void)
     large_field[1]=0x80;
     hx509_private_key_t oversized;
     memset(&oversized,0,sizeof(oversized));
-    oversized.rsa_n=large_field;
-    oversized.rsa_n_length=sizeof(large_field);
+    oversized.rsa_n=n;
+    oversized.rsa_n_length=sizeof(n);
     oversized.rsa_d=large_field;
     oversized.rsa_d_length=sizeof(large_field);
     signature_length=sizeof(signature);

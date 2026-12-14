@@ -2241,6 +2241,7 @@ static const hruntime_symbol_t hruntime_hbox_symbol[]=
     {hdefaults_str(hrsa4096_encipher_crt),(uintptr_t)&hrsa4096_encipher_crt},
     {hdefaults_str(hrsa_crt_context_destroy),(uintptr_t)&hrsa_crt_context_destroy},
     {hdefaults_str(hpss_dynamic_key_bits),(uintptr_t)&hpss_dynamic_key_bits},
+    {hdefaults_str(hpss_dynamic_modulus_bits),(uintptr_t)&hpss_dynamic_modulus_bits},
     {hdefaults_str(hpss_dynamic_context_size),(uintptr_t)&hpss_dynamic_context_size},
     {hdefaults_str(hpss_dynamic_context_alignment),(uintptr_t)&hpss_dynamic_context_alignment},
     {hdefaults_str(hpss_dynamic_context_init),(uintptr_t)&hpss_dynamic_context_init},

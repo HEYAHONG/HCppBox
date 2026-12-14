@@ -60,6 +60,10 @@ typedef enum
  */
 size_t hpss_hash_length(hpss_hash_algorithm_t hash);
 
+/*
+ * 固定容量RSA密钥。各字段长度不得超过HPSS_MAX_KEY_BYTES；字段允许前导0x00,
+ * 按跳过前导零后的有效值字节长度校验不超过模数字节数,全零非空字段拒绝。
+ */
 typedef hrsa_key_t hpss_key_t;
 
 /** \brief 获取密钥模数位数
@@ -172,9 +176,13 @@ bool hpss_verify_with_salt_length_ex(hpss_context_t *ctx,hpss_hash_algorithm_t h
  * 动态RSA-PSS接口。
  *
  * 与固定容量的hpss_*接口不同,动态接口不做512字节密钥限制,上下文按
- * 模数字节数(key_bytes)在调用方缓冲区中初始化,支持任意长度模数与签名。
- * 模数按大端传入,其前导0在计算位数时被忽略,key_bits=key_bytes*8,
- * emBits=key_bits-1。
+ * 模数字节数(key_bytes=ceil(modBits/8))在调用方缓冲区中初始化,支持任意
+ * 长度模数与签名。模数按大端传入,其前导0在计算位数时被忽略:
+ * - hpss_dynamic_key_bits返回规范化后的字节长度*8;
+ * - hpss_dynamic_modulus_bits返回模数真实位长modBits;
+ * RSA-PSS按RFC 8017使用emBits=modBits-1、emLen=ceil(emBits/8),当
+ * emLen<key_bytes时签名左侧补零到key_bytes,验签要求恢复数据的多余
+ * 前导字节均为0。
  */
 typedef struct
 {
@@ -195,22 +203,35 @@ typedef struct
     const uint8_t *qinv;            /**< CRT qinv,大端模式 */
     size_t         qinv_length;
 }   hpss_dynamic_key_t;
+/* 动态密钥各字段允许前导0x00,按有效值字节长度校验不超过key_bytes;全零非空字段拒绝。 */
 
 typedef struct hpss_dynamic_context hpss_dynamic_context_t;
 
-/** \brief 获取动态RSA密钥模数位数
+/** \brief 获取动态RSA密钥模数字节容量对应位数
  *
- * 忽略n的前导0后按实际字节长度计算bits=key_bytes*8。
+ * 忽略n的前导0后按实际字节长度计算bits=key_bytes*8,与
+ * hpss_dynamic_modulus_bits返回的真实模数位长不同。
  *
  * \param key const hpss_dynamic_key_t* 密钥
- * \return size_t 模数位数(0表示无效)
+ * \return size_t 字节长度*8(0表示无效)
  */
 size_t hpss_dynamic_key_bits(const hpss_dynamic_key_t *key);
+
+/** \brief 获取动态RSA密钥模数真实位长
+ *
+ * 忽略n的前导0后按首字节最高有效位计算modBits(如2047位模数返回2047),
+ * 用于RFC 8017 RSA-PSS的emBits=modBits-1与emLen=ceil(emBits/8)。
+ * NULL、空模数、全零模数或长度溢出时返回0。
+ *
+ * \param key const hpss_dynamic_key_t* 密钥
+ * \return size_t 模数真实位长(0表示无效)
+ */
+size_t hpss_dynamic_modulus_bits(const hpss_dynamic_key_t *key);
 
 /** \brief 获取动态hpss上下文所需缓冲区大小
  *
  * \param key_bytes size_t 模数字节数(去除前导0后的模数长度)
- * \return size_t 所需字节数,失败返回0
+ * \return size_t 所需字节数(包含内部RSA/CRT/PSS临时空间,无额外堆分配),失败返回0
  */
 size_t hpss_dynamic_context_size(size_t key_bytes);
 
@@ -238,7 +259,9 @@ void hpss_dynamic_context_destroy(hpss_dynamic_context_t *ctx);
 /** \brief 动态EMSA-PSS编码
  *
  * 语义与hpss_emsa_pss_encode_ex一致,支持ctx容量范围内的任意em长度。
- * em_length必须等于(em_bits+7)/8且不超过ctx的key_bytes。
+ * em_bits为RFC 8017的emBits(通常为modBits-1),em_length必须等于
+ * ceil(em_bits/8)且不超过ctx的key_bytes。RSA签名/验签接口按真实modBits
+ * 自动计算emBits/emLen并处理emLen<key_bytes时的前导零。
  *
  * \param ctx hpss_dynamic_context_t* 动态上下文
  * \param hash hpss_hash_algorithm_t 摘要算法
@@ -269,6 +292,7 @@ bool hpss_dynamic_emsa_pss_verify_with_salt_length(hpss_dynamic_context_t *ctx,h
 /** \brief 动态RSA-PSS签名(指定盐与MGF1摘要)
  *
  * 参数语义与hpss_sign_with_salt_ex一致。key需提供n及d(或完整CRT字段p/q/dp/dq/qinv)。
+ * 各字段允许前导0x00,按跳过前导零后的有效字节长度校验不超过key_bytes;全零字段拒绝。
  * signature_length输入为signature缓冲区容量,至少为模数字节数;容量不足时返回false并置0。
  */
 bool hpss_dynamic_sign_with_salt_ex(hpss_dynamic_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_dynamic_key_t *key,const uint8_t *salt,size_t salt_length,uint8_t *signature,size_t *signature_length);
@@ -282,6 +306,8 @@ bool hpss_dynamic_sign_ex(hpss_dynamic_context_t *ctx,hpss_hash_algorithm_t hash
 /** \brief 动态RSA-PSS验签(指定MGF1摘要)
  *
  * 参数语义与hpss_verify_ex一致,signature_length必须等于模数字节数。
+ * 各公钥字段允许前导0x00(按有效值校验);验签按真实modBits计算emLen并校验
+ * RSA恢复数据左侧多余前导字节必须为0。
  */
 bool hpss_dynamic_verify_ex(hpss_dynamic_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_dynamic_key_t *key,const uint8_t *signature,size_t signature_length);
 

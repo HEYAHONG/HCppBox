@@ -113,6 +113,7 @@ int hcrypto_symbol_test(int argc,const char *argv[])
         {"hrsa_private_key_crt_store_qinv",(uintptr_t)&hrsa_private_key_crt_store_qinv},
         {"hrsa_private_key_crt_is_ok",(uintptr_t)&hrsa_private_key_crt_is_ok},
         {"hpss_dynamic_key_bits",(uintptr_t)&hpss_dynamic_key_bits},
+        {"hpss_dynamic_modulus_bits",(uintptr_t)&hpss_dynamic_modulus_bits},
         {"hpss_dynamic_context_size",(uintptr_t)&hpss_dynamic_context_size},
         {"hpss_dynamic_context_alignment",(uintptr_t)&hpss_dynamic_context_alignment},
         {"hpss_dynamic_context_init",(uintptr_t)&hpss_dynamic_context_init},
