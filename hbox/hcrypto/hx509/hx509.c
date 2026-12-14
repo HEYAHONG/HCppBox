@@ -143,6 +143,7 @@ static const uint8_t hx509_oid_dsa_sha256[] = {0x60,0x86,0x48,0x01,0x65,0x03,0x0
 static const uint8_t hx509_oid_dsa_sha384[] = {0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x03,0x03};
 static const uint8_t hx509_oid_dsa_sha512[] = {0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x03,0x04};
 static const uint8_t hx509_oid_rsa_pss[] = {0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0A};
+static const uint8_t hx509_oid_mgf1[] = {0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x08};
 static const uint8_t hx509_oid_ed25519[] = {0x2B,0x65,0x70};
 static const uint8_t hx509_oid_ed448[] = {0x2B,0x65,0x71};
 static const uint8_t hx509_oid_sm2_sm3[] = {0x2A,0x81,0x1C,0xCF,0x55,0x01,0x83,0x75};
@@ -655,6 +656,26 @@ static bool hx509_bit_string_value(const hasn1_file_pem_slice_t *slice,const uin
     return true;
 }
 
+/*
+ * 校验DER INTEGER为规范编码的非负整数:拒绝负数与非最小编码。
+ */
+static bool hx509_tlv_integer_unsigned(const hx509_tlv_t *tlv)
+{
+    if(!hx509_tlv_is_integer(tlv) || (tlv->value_length==0))
+    {
+        return false;
+    }
+    if((tlv->value[0]&0x80)!=0)
+    {
+        return false;
+    }
+    if((tlv->value_length>1) && (tlv->value[0]==0) && ((tlv->value[1]&0x80)==0))
+    {
+        return false;
+    }
+    return true;
+}
+
 static bool hx509_ecdsa_signature(const hasn1_file_pem_slice_t *signature,uint8_t *r,uint8_t *s,size_t bytes)
 {
     const uint8_t *der=NULL;
@@ -665,16 +686,16 @@ static bool hx509_ecdsa_signature(const hasn1_file_pem_slice_t *signature,uint8_
     }
     hx509_cursor_t cursor={der,der_length};
     hx509_tlv_t sequence,r_tlv,s_tlv;
-    if(!hx509_cursor_next(&cursor,&sequence) || !hx509_tlv_is_sequence(&sequence))
+    if(!hx509_cursor_next(&cursor,&sequence) || !hx509_tlv_is_sequence(&sequence) || (cursor.length!=0))
     {
         return false;
     }
     hx509_cursor_t sequence_cursor={sequence.value,sequence.value_length};
-    if(!hx509_cursor_next(&sequence_cursor,&r_tlv) || !hx509_tlv_is_integer(&r_tlv))
+    if(!hx509_cursor_next(&sequence_cursor,&r_tlv) || !hx509_tlv_integer_unsigned(&r_tlv))
     {
         return false;
     }
-    if(!hx509_cursor_next(&sequence_cursor,&s_tlv) || !hx509_tlv_is_integer(&s_tlv))
+    if(!hx509_cursor_next(&sequence_cursor,&s_tlv) || !hx509_tlv_integer_unsigned(&s_tlv) || (sequence_cursor.length!=0))
     {
         return false;
     }
@@ -693,6 +714,54 @@ static bool hx509_ecdsa_signature(const hasn1_file_pem_slice_t *signature,uint8_
     memcpy(&r[bytes-r_length],r_value,r_length);
     memcpy(&s[bytes-s_length],s_value,s_length);
     return true;
+}
+
+/*
+ * 校验未压缩EC公钥满足曲线方程:解压x得到曲线上的y,并与输入中的y比较。
+ */
+static bool hx509_ec_uncompressed_point_check(hx509_ec_curve_t curve,const uint8_t *point,size_t point_length,size_t bytes)
+{
+    if((point==NULL) || (point_length!=(1+2*bytes)) || (point[0]!=0x04))
+    {
+        return false;
+    }
+    uint8_t compressed[67]= {0};
+    uint8_t decompressed[132]= {0};
+    compressed[0]=(uint8_t)(0x02|(point[point_length-1]&0x01));
+    memcpy(&compressed[1],&point[1],bytes);
+    bool ok=false;
+    switch(curve)
+    {
+    case HX509_EC_CURVE_P224:
+        ok=hecdsa224_public_key_decompress(&hecdsa224_curve_secp224r1,compressed,decompressed)!=0;
+        break;
+    case HX509_EC_CURVE_P256:
+        ok=hecdsa256_public_key_decompress(&hecdsa256_curve_secp256r1,compressed,decompressed)!=0;
+        break;
+    case HX509_EC_CURVE_SECP256K1:
+        ok=hecdsa256_public_key_decompress(&hecdsa256_curve_secp256k1,compressed,decompressed)!=0;
+        break;
+    case HX509_EC_CURVE_BRAINPOOL_P256R1:
+        ok=hecdsa256_public_key_decompress(&hecdsa256_curve_brainpoolP256r1,compressed,decompressed)!=0;
+        break;
+    case HX509_EC_CURVE_P384:
+        ok=hecdsa384_public_key_decompress(&hecdsa384_curve_secp384r1,compressed,decompressed)!=0;
+        break;
+    case HX509_EC_CURVE_BRAINPOOL_P384R1:
+        ok=hecdsa384_public_key_decompress(&hecdsa384_curve_brainpoolP384r1,compressed,decompressed)!=0;
+        break;
+    case HX509_EC_CURVE_P521:
+        ok=hecdsa521_public_key_decompress(&hecdsa521_curve_secp521r1,compressed,decompressed)!=0;
+        break;
+    case HX509_EC_CURVE_BRAINPOOL_P512R1:
+        ok=hecdsa512_public_key_decompress(&hecdsa512_curve_brainpoolP512r1,compressed,decompressed)!=0;
+        break;
+    default:
+        break;
+    }
+    bool check_ok=ok && (memcmp(&decompressed[bytes],&point[1+bytes],bytes)==0);
+    hsecure_zero(decompressed,sizeof(decompressed));
+    return check_ok;
 }
 
 static bool hx509_ecdsa_verify(hx509_signature_algorithm_t algorithm,hx509_digest_algorithm_t digest,const uint8_t *hash,size_t hash_length,const hasn1_file_pem_slice_t *signature,const hasn1_file_pem_object_t *key)
@@ -741,6 +810,10 @@ static bool hx509_ecdsa_verify(hx509_signature_algorithm_t algorithm,hx509_diges
     }
     else if((point_length == 1+2*bytes) && (point[0] == 0x04))
     {
+        if(!hx509_ec_uncompressed_point_check(curve,point,point_length,bytes))
+        {
+            return false;
+        }
         public_key[0]=(uint8_t)(0x02 | (point[point_length-1] & 0x01));
         memcpy(&public_key[1],&point[1],bytes);
     }
@@ -1111,7 +1184,7 @@ static bool hx509_hss_signature_verify(const hasn1_file_pem_slice_t *signature_a
     return false;
 }
 
-static bool hx509_pq_verify(hx509_signature_algorithm_t algorithm,const hasn1_file_pem_slice_t *signature,const hasn1_file_pem_object_t *key,const uint8_t *message,size_t message_length)
+static bool hx509_pq_verify(hx509_signature_algorithm_t algorithm,const hasn1_file_pem_slice_t *signature_algorithm,const hasn1_file_pem_slice_t *signature,const hasn1_file_pem_object_t *key,const uint8_t *message,size_t message_length)
 {
     hx509_pq_algorithm_t params;
     if(!hx509_pq_algorithm_get(algorithm,&params))
@@ -1126,6 +1199,14 @@ static bool hx509_pq_verify(hx509_signature_algorithm_t algorithm,const hasn1_fi
         /*
          * 签名算法与公钥算法不匹配。
          */
+        return false;
+    }
+    /*
+     * ML-DSA/SLH-DSA的AlgorithmIdentifier不允许携带参数。
+     */
+    if(!hx509_algorithm_identifier_parameters_absent(&key->data.pkey.algorithm)
+            || (signature_algorithm!=NULL && !hx509_algorithm_identifier_parameters_absent(signature_algorithm)))
+    {
         return false;
     }
     const uint8_t *public_key=NULL;
@@ -1182,7 +1263,7 @@ static bool hx509_pq_verify(hx509_signature_algorithm_t algorithm,const hasn1_fi
 
 static bool hx509_tlv_integer_bytes(const hx509_tlv_t *tlv,const uint8_t **value,size_t *length)
 {
-    if(!hx509_tlv_is_integer(tlv))
+    if(!hx509_tlv_integer_unsigned(tlv))
     {
         return false;
     }
@@ -1241,7 +1322,7 @@ static bool hx509_dsa_parameters_get(const hasn1_file_pem_slice_t *algorithm,hx5
     {
         return false;
     }
-    return true;
+    return (parameters_cursor.length==0) && (algorithm_cursor.length==0);
 }
 
 static bool hx509_dsa_verify(hx509_digest_algorithm_t digest,const uint8_t *hash,size_t hash_length,const hasn1_file_pem_slice_t *signature,const hasn1_file_pem_object_t *key)
@@ -1274,6 +1355,10 @@ static bool hx509_dsa_verify(hx509_digest_algorithm_t digest,const uint8_t *hash
     hx509_cursor_t public_key_cursor={public_key,public_key_length};
     hx509_tlv_t y_tlv;
     if(!hx509_cursor_next(&public_key_cursor,&y_tlv) || !hx509_tlv_is_integer(&y_tlv))
+    {
+        return false;
+    }
+    if(public_key_cursor.length!=0)
     {
         return false;
     }
@@ -1422,7 +1507,14 @@ static bool hx509_pss_params_parse(const hasn1_file_pem_slice_t *algorithm,hx509
             {
                 return false;
             }
-            if(!hx509_cursor_next(&mgf_algorithm_cursor,&mgf_parameters) || !hx509_tlv_is_sequence(&mgf_parameters))
+            /*
+             * MGF1的AlgorithmIdentifier必须使用id-mgf1。
+             */
+            if(!hx509_tlv_oid_equals(&mgf_oid,hx509_oid_mgf1,sizeof(hx509_oid_mgf1)))
+            {
+                return false;
+            }
+            if(!hx509_cursor_next(&mgf_algorithm_cursor,&mgf_parameters) || !hx509_tlv_is_sequence(&mgf_parameters) || (mgf_algorithm_cursor.length!=0))
             {
                 return false;
             }
@@ -1685,9 +1777,13 @@ bool hx509_public_key_verify(const uint8_t *spki,size_t spki_length,const uint8_
     {
         header_length=3;
     }
-    else
+    else if(content_length <= 0xFFFF)
     {
         header_length=4;
+    }
+    else
+    {
+        header_length=5;
     }
     size_t bit_string_length=header_length+content_length;
     uint8_t *bit_string=(uint8_t *)hmalloc(bit_string_length);
@@ -1706,9 +1802,16 @@ bool hx509_public_key_verify(const uint8_t *spki,size_t spki_length,const uint8_
         bit_string[offset++]=0x81;
         bit_string[offset++]=(uint8_t)content_length;
     }
-    else
+    else if(content_length <= 0xFFFF)
     {
         bit_string[offset++]=0x82;
+        bit_string[offset++]=(uint8_t)(content_length>>8);
+        bit_string[offset++]=(uint8_t)content_length;
+    }
+    else
+    {
+        bit_string[offset++]=0x83;
+        bit_string[offset++]=(uint8_t)(content_length>>16);
         bit_string[offset++]=(uint8_t)(content_length>>8);
         bit_string[offset++]=(uint8_t)content_length;
     }
@@ -1747,7 +1850,7 @@ static bool hx509_verify_signature_core(hasn1_file_pem_object_t *key,hx509_signa
     }
     if(hx509_signature_algorithm_is_pq(algorithm))
     {
-        return hx509_pq_verify(algorithm,signature,key,message,message_length);
+        return hx509_pq_verify(algorithm,signature_algorithm,signature,key,message,message_length);
     }
     hx509_digest_algorithm_t digest=hx509_signature_digest_from_algorithm(algorithm);
     if(algorithm == HX509_SIGNATURE_ALGORITHM_ED25519)

@@ -202,6 +202,61 @@ static size_t hx509_pq_test_build_spki(uint8_t *output,size_t capacity,const uin
     return (offset==total_length)?offset:0;
 }
 
+static size_t hx509_pq_test_build_algorithm_identifier_null(uint8_t *output,size_t capacity,const uint8_t *oid,size_t oid_length)
+{
+    size_t oid_tlv_length=2+oid_length;
+    size_t content_length=oid_tlv_length+2;
+    size_t total_length=1+hx509_pq_test_der_length_size(content_length)+content_length;
+    if(total_length > capacity)
+    {
+        return 0;
+    }
+    size_t offset=0;
+    output[offset++]=0x30;
+    offset+=hx509_pq_test_der_write_length(&output[offset],content_length);
+    output[offset++]=0x06;
+    output[offset++]=(uint8_t)oid_length;
+    memcpy(&output[offset],oid,oid_length);
+    offset+=oid_length;
+    output[offset++]=0x05;
+    output[offset++]=0x00;
+    return (offset==total_length)?offset:0;
+}
+
+static size_t hx509_pq_test_build_spki_null(uint8_t *output,size_t capacity,const uint8_t *oid,size_t oid_length,const uint8_t *public_key,size_t public_key_length)
+{
+    size_t oid_tlv_length=2+oid_length;
+    size_t algorithm_content_length=oid_tlv_length+2;
+    size_t algorithm_length=1+hx509_pq_test_der_length_size(algorithm_content_length)+algorithm_content_length;
+    size_t bit_string_content_length=1+public_key_length;
+    size_t bit_string_length=1+hx509_pq_test_der_length_size(bit_string_content_length)+bit_string_content_length;
+    size_t content_length=algorithm_length+bit_string_length;
+    size_t total_length=1+hx509_pq_test_der_length_size(content_length)+content_length;
+    if(total_length > capacity)
+    {
+        return 0;
+    }
+    size_t offset=0;
+    output[offset++]=0x30;
+    offset+=hx509_pq_test_der_write_length(&output[offset],content_length);
+
+    output[offset++]=0x30;
+    offset+=hx509_pq_test_der_write_length(&output[offset],algorithm_content_length);
+    output[offset++]=0x06;
+    output[offset++]=(uint8_t)oid_length;
+    memcpy(&output[offset],oid,oid_length);
+    offset+=oid_length;
+    output[offset++]=0x05;
+    output[offset++]=0x00;
+
+    output[offset++]=0x03;
+    offset+=hx509_pq_test_der_write_length(&output[offset],bit_string_content_length);
+    output[offset++]=0;
+    memcpy(&output[offset],public_key,public_key_length);
+    offset+=public_key_length;
+    return (offset==total_length)?offset:0;
+}
+
 static bool hx509_pq_test_keypair(const hx509_pq_test_vector_t *vector,uint8_t *public_key,uint8_t *secret_key)
 {
     size_t seed_length=strlen(vector->seed_hex)/2;
@@ -640,6 +695,63 @@ static bool hx509_pq_test_certificate_mismatch(void)
     return ok;
 }
 
+static bool hx509_pq_test_parameters_absent(void)
+{
+    static const uint8_t message[]="hx509 PQ parameters test message";
+    const size_t indices[]={0,5};
+    bool ok=true;
+    for(size_t k=0; k<sizeof(indices)/sizeof(indices[0]); k++)
+    {
+        const hx509_pq_test_vector_t *vector=&hx509_pq_test_vectors[indices[k]];
+        bool vector_ok=true;
+        uint8_t *public_key=(uint8_t *)hmalloc(vector->public_key_length);
+        uint8_t *secret_key=(uint8_t *)hmalloc(vector->secret_key_length);
+        uint8_t *signature=(uint8_t *)hmalloc(vector->signature_length);
+        uint8_t spki[8000];
+        uint8_t spki_null[8000];
+        uint8_t algorithm_identifier[64];
+        uint8_t algorithm_identifier_null[64];
+        bool buffers_ok=(public_key!=NULL) && (secret_key!=NULL) && (signature!=NULL);
+        vector_ok=buffers_ok
+                  && hx509_pq_test_keypair(vector,public_key,secret_key);
+        size_t spki_length=0;
+        size_t spki_null_length=0;
+        size_t algorithm_identifier_length=0;
+        size_t algorithm_identifier_null_length=0;
+        if(vector_ok)
+        {
+            spki_length=hx509_pq_test_build_spki(spki,sizeof(spki),vector->oid,vector->oid_length,public_key,vector->public_key_length);
+            spki_null_length=hx509_pq_test_build_spki_null(spki_null,sizeof(spki_null),vector->oid,vector->oid_length,public_key,vector->public_key_length);
+            algorithm_identifier_length=hx509_pq_test_build_algorithm_identifier(algorithm_identifier,sizeof(algorithm_identifier),vector->oid,vector->oid_length);
+            algorithm_identifier_null_length=hx509_pq_test_build_algorithm_identifier_null(algorithm_identifier_null,sizeof(algorithm_identifier_null),vector->oid,vector->oid_length);
+            vector_ok=(spki_length>0) && (spki_null_length>0)
+                      && (algorithm_identifier_length>0) && (algorithm_identifier_null_length>0);
+        }
+        if(vector_ok)
+        {
+            hx509_private_key_t key;
+            memset(&key,0,sizeof(key));
+            vector_ok=hx509_pq_test_set_private_key(vector,secret_key,&key);
+            size_t signature_length=vector->signature_length;
+            vector_ok=vector_ok && hx509_tbs_sign(vector->algorithm,message,sizeof(message)-1,&key,signature,&signature_length);
+            vector_ok=vector_ok
+                      && hx509_public_key_verify(spki,spki_length,algorithm_identifier,algorithm_identifier_length,signature,signature_length,message,sizeof(message)-1);
+            /*
+             * 公钥或签名AlgorithmIdentifier携带参数时必须拒绝。
+             */
+            vector_ok=vector_ok
+                      && !hx509_public_key_verify(spki_null,spki_null_length,algorithm_identifier,algorithm_identifier_length,signature,signature_length,message,sizeof(message)-1)
+                      && !hx509_public_key_verify(spki,spki_length,algorithm_identifier_null,algorithm_identifier_null_length,signature,signature_length,message,sizeof(message)-1);
+        }
+        if(public_key!=NULL) hfree(public_key);
+        if(secret_key!=NULL) hfree(secret_key);
+        if(signature!=NULL) hfree(signature);
+        printf("hx509 pq parameters absent %s: %s\r\n",vector->name,vector_ok?"ok":"failed");
+        ok=vector_ok && ok;
+    }
+    return ok;
+}
+
 static bool hx509_pq_test(void)
 {
     bool ok=true;
@@ -651,6 +763,7 @@ static bool hx509_pq_test(void)
     }
     ok = hx509_pq_test_certificate_mismatch() && ok;
     ok = hx509_pq_test_crl_vector() && ok;
+    ok = hx509_pq_test_parameters_absent() && ok;
     return ok;
 }
 

@@ -1045,6 +1045,384 @@ static bool hx509_test_pss_sign(void)
     return ok;
 }
 
+static bool hx509_test_bit_string_value(const hasn1_file_pem_slice_t *slice,const uint8_t **value,size_t *value_length)
+{
+    hasn1_file_pem_slice_t raw;
+    if(!hasn1_file_pem_slice_value(slice,&raw) || (raw.length<1) || (raw.data[0]!=0))
+    {
+        return false;
+    }
+    *value=raw.data+1;
+    *value_length=raw.length-1;
+    return true;
+}
+
+/*
+ * 严格DER与EC公钥校验测试:构造/篡改向量必须被拒绝。
+ */
+static bool hx509_test_strict_signatures(void)
+{
+    bool ok=true;
+
+    /*
+     * ECDSA P-256: 未压缩公钥的Y坐标必须在曲线上,签名DER必须无尾随数据、
+     * INTEGER必须为最小编码且非负。
+     */
+    {
+        static const uint8_t algorithm[]={0x30,0x0A,0x06,0x08,0x2A,0x86,0x48,0xCE,0x3D,0x04,0x03,0x02};
+        size_t cert_length=strlen(hx509_test_ec)/2;
+        uint8_t *cert=(uint8_t *)hmalloc(cert_length);
+        bool ec_ok=(cert!=NULL) && hx509_test_hex(hx509_test_ec,cert,cert_length);
+        hasn1_file_pem_object_t object;
+        memset(&object,0,sizeof(object));
+        ec_ok=ec_ok && hasn1_file_pem_parse_object(cert,cert_length,"CERTIFICATE",&object,NULL,NULL);
+        if(ec_ok)
+        {
+            hasn1_file_pem_slice_t spki=object.data.certificate.subject_public_key_info;
+            hasn1_file_pem_slice_t tbs=object.data.certificate.tbs_certificate;
+            const uint8_t *signature=NULL;
+            size_t signature_length=0;
+            ec_ok=hx509_test_bit_string_value(&object.data.certificate.signature,&signature,&signature_length);
+            ec_ok=ec_ok && hx509_public_key_verify(spki.data,spki.length,algorithm,sizeof(algorithm),signature,signature_length,tbs.data,tbs.length);
+
+            /*
+             * 篡改未压缩公钥的Y坐标最高有效位,保持奇偶位不变。
+             */
+            uint8_t *bad_spki=(uint8_t *)hmalloc(spki.length);
+            bool bad_point_ok=(bad_spki!=NULL)
+                              && (spki.length>65)
+                              && (spki.data[spki.length-65]==0x04);
+            if(bad_point_ok)
+            {
+                memcpy(bad_spki,spki.data,spki.length);
+                bad_spki[spki.length-32]^=0x40;
+                bad_point_ok=!hx509_public_key_verify(bad_spki,spki.length,algorithm,sizeof(algorithm),signature,signature_length,tbs.data,tbs.length);
+            }
+            if(bad_spki!=NULL) hfree(bad_spki);
+            ec_ok=ec_ok && bad_point_ok;
+
+            /*
+             * 签名DER:Ecdsa-Sig-Value ::= SEQUENCE { r INTEGER, s INTEGER }。
+             */
+            bool der_ok=(signature_length>5)
+                        && (signature[0]==0x30)
+                        && (signature[2]==0x02)
+                        && (signature[3]==0x21)
+                        && (signature[4]==0x00);
+            if(der_ok)
+            {
+                size_t r_length=0x21;
+
+                uint8_t *trailing=(uint8_t *)hmalloc(signature_length+1);
+                bool trailing_ok=(trailing!=NULL);
+                if(trailing_ok)
+                {
+                    memcpy(trailing,signature,signature_length);
+                    trailing[signature_length]=0x00;
+                    trailing_ok=!hx509_public_key_verify(spki.data,spki.length,algorithm,sizeof(algorithm),trailing,signature_length+1,tbs.data,tbs.length);
+                    hfree(trailing);
+                }
+                ec_ok=ec_ok && trailing_ok;
+
+                /*
+                 * 负整数编码:去掉r必需的0x00前导字节。
+                 */
+                uint8_t *negative=(uint8_t *)hmalloc(signature_length);
+                bool negative_ok=(negative!=NULL);
+                if(negative_ok)
+                {
+                    memcpy(negative,signature,signature_length);
+                    negative[1]=(uint8_t)(signature[1]-1);
+                    negative[3]=(uint8_t)(r_length-1);
+                    memmove(&negative[4],&negative[5],signature_length-5);
+                    negative_ok=!hx509_public_key_verify(spki.data,spki.length,algorithm,sizeof(algorithm),negative,signature_length-1,tbs.data,tbs.length);
+                    hfree(negative);
+                }
+                ec_ok=ec_ok && negative_ok;
+
+                /*
+                 * 非最小编码:为r再添加一个0x00前导字节。
+                 */
+                uint8_t *nonminimal=(uint8_t *)hmalloc(signature_length+1);
+                bool nonminimal_ok=(nonminimal!=NULL);
+                if(nonminimal_ok)
+                {
+                    memcpy(nonminimal,signature,4);
+                    nonminimal[1]=(uint8_t)(signature[1]+1);
+                    nonminimal[3]=(uint8_t)(r_length+1);
+                    nonminimal[4]=0x00;
+                    memcpy(&nonminimal[5],&signature[4],signature_length-4);
+                    nonminimal_ok=!hx509_public_key_verify(spki.data,spki.length,algorithm,sizeof(algorithm),nonminimal,signature_length+1,tbs.data,tbs.length);
+                    hfree(nonminimal);
+                }
+                ec_ok=ec_ok && nonminimal_ok;
+            }
+            ec_ok=ec_ok && der_ok;
+        }
+        printf("hcrypto hx509: strict ecdsa/ec point %s\r\n",ec_ok?"ok":"failed");
+        ok=ec_ok && ok;
+        if(cert!=NULL) hfree(cert);
+    }
+
+    /*
+     * SM2签名同样使用DER编码的Ecdsa-Sig-Value。
+     */
+    {
+        static const uint8_t algorithm[]={0x30,0x0A,0x06,0x08,0x2A,0x81,0x1C,0xCF,0x55,0x01,0x83,0x75};
+        size_t cert_length=strlen(hx509_test_sm2)/2;
+        uint8_t *cert=(uint8_t *)hmalloc(cert_length);
+        bool sm2_ok=(cert!=NULL) && hx509_test_hex(hx509_test_sm2,cert,cert_length);
+        hasn1_file_pem_object_t object;
+        memset(&object,0,sizeof(object));
+        sm2_ok=sm2_ok && hasn1_file_pem_parse_object(cert,cert_length,"CERTIFICATE",&object,NULL,NULL);
+        if(sm2_ok)
+        {
+            hasn1_file_pem_slice_t spki=object.data.certificate.subject_public_key_info;
+            hasn1_file_pem_slice_t tbs=object.data.certificate.tbs_certificate;
+            const uint8_t *signature=NULL;
+            size_t signature_length=0;
+            sm2_ok=hx509_test_bit_string_value(&object.data.certificate.signature,&signature,&signature_length);
+            sm2_ok=sm2_ok && hx509_public_key_verify(spki.data,spki.length,algorithm,sizeof(algorithm),signature,signature_length,tbs.data,tbs.length);
+            uint8_t *trailing=(uint8_t *)hmalloc(signature_length+1);
+            bool trailing_ok=(trailing!=NULL);
+            if(trailing_ok)
+            {
+                memcpy(trailing,signature,signature_length);
+                trailing[signature_length]=0x00;
+                trailing_ok=!hx509_public_key_verify(spki.data,spki.length,algorithm,sizeof(algorithm),trailing,signature_length+1,tbs.data,tbs.length);
+                hfree(trailing);
+            }
+            sm2_ok=sm2_ok && trailing_ok;
+        }
+        printf("hcrypto hx509: strict sm2 der %s\r\n",sm2_ok?"ok":"failed");
+        ok=sm2_ok && ok;
+        if(cert!=NULL) hfree(cert);
+    }
+
+    /*
+     * DSA参数INTEGER必须为DER规范编码的非负整数。
+     */
+    {
+        static const uint8_t algorithm[]={0x30,0x0B,0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x03,0x03};
+        static const uint8_t dsa_oid[]={0x2A,0x86,0x48,0xCE,0x38,0x04,0x01};
+        size_t leaf_length=strlen(hx509_test_dsa384_leaf)/2;
+        size_t root_length=strlen(hx509_test_dsa384_root)/2;
+        uint8_t *leaf=(uint8_t *)hmalloc(leaf_length);
+        uint8_t *root=(uint8_t *)hmalloc(root_length);
+        bool dsa_ok=(leaf!=NULL) && (root!=NULL)
+                    && hx509_test_hex(hx509_test_dsa384_leaf,leaf,leaf_length)
+                    && hx509_test_hex(hx509_test_dsa384_root,root,root_length);
+        hasn1_file_pem_object_t leaf_object,root_object;
+        memset(&leaf_object,0,sizeof(leaf_object));
+        memset(&root_object,0,sizeof(root_object));
+        dsa_ok=dsa_ok && hasn1_file_pem_parse_object(leaf,leaf_length,"CERTIFICATE",&leaf_object,NULL,NULL)
+              && hasn1_file_pem_parse_object(root,root_length,"CERTIFICATE",&root_object,NULL,NULL);
+        if(dsa_ok)
+        {
+            hasn1_file_pem_slice_t tbs=leaf_object.data.certificate.tbs_certificate;
+            hasn1_file_pem_slice_t spki=root_object.data.certificate.subject_public_key_info;
+            const uint8_t *signature=NULL;
+            size_t signature_length=0;
+            dsa_ok=hx509_test_bit_string_value(&leaf_object.data.certificate.signature,&signature,&signature_length);
+            dsa_ok=dsa_ok && hx509_public_key_verify(spki.data,spki.length,algorithm,sizeof(algorithm),signature,signature_length,tbs.data,tbs.length);
+
+            size_t oid_offset=SIZE_MAX;
+            for(size_t i=0; (i+sizeof(dsa_oid))<=spki.length; i++)
+            {
+                if(memcmp(&spki.data[i],dsa_oid,sizeof(dsa_oid))==0)
+                {
+                    oid_offset=i;
+                    break;
+                }
+            }
+            bool layout_ok=(oid_offset!=SIZE_MAX)
+                           && (oid_offset>=2)
+                           && (spki.data[oid_offset-2]==0x06)
+                           && (spki.data[oid_offset-1]==0x07)
+                           && ((oid_offset+sizeof(dsa_oid)+4)<=spki.length)
+                           && (spki.data[oid_offset+sizeof(dsa_oid)]==0x30)
+                           && (spki.data[oid_offset+sizeof(dsa_oid)+1]==0x82);
+            size_t params_offset=oid_offset+sizeof(dsa_oid);
+            size_t params_content=params_offset+4;
+            layout_ok=layout_ok
+                      && ((params_content+4)<=spki.length)
+                      && (spki.data[params_content]==0x02)
+                      && (spki.data[params_content+1]==0x82)
+                      && (spki.data[params_content+4]==0x00)
+                      && (spki.data[params_content+5]&0x80)!=0;
+            size_t p_value_offset=params_content+4;
+
+            if(layout_ok)
+            {
+                /*
+                 * 负数编码:删除p的0x00前导字节。
+                 */
+                uint8_t *negative=(uint8_t *)hmalloc(spki.length);
+                bool negative_ok=(negative!=NULL);
+                if(negative_ok)
+                {
+                    memcpy(negative,spki.data,spki.length);
+                    memmove(&negative[p_value_offset],&negative[p_value_offset+1],spki.length-p_value_offset-1);
+                    negative[p_value_offset-1]--;
+                    negative[params_offset+3]--;
+                    negative[oid_offset-3]--;
+                    negative[3]--;
+                    negative_ok=!hx509_public_key_verify(negative,spki.length-1,algorithm,sizeof(algorithm),signature,signature_length,tbs.data,tbs.length);
+                    hfree(negative);
+                }
+                dsa_ok=dsa_ok && negative_ok;
+
+                /*
+                 * 非最小编码:为p添加额外的0x00前导字节。
+                 */
+                uint8_t *nonminimal=(uint8_t *)hmalloc(spki.length+1);
+                bool nonminimal_ok=(nonminimal!=NULL);
+                if(nonminimal_ok)
+                {
+                    memcpy(nonminimal,spki.data,p_value_offset);
+                    nonminimal[p_value_offset]=0x00;
+                    memcpy(&nonminimal[p_value_offset+1],&spki.data[p_value_offset],spki.length-p_value_offset);
+                    nonminimal[p_value_offset-1]++;
+                    nonminimal[params_offset+3]++;
+                    nonminimal[oid_offset-3]++;
+                    nonminimal[3]++;
+                    nonminimal_ok=!hx509_public_key_verify(nonminimal,spki.length+1,algorithm,sizeof(algorithm),signature,signature_length,tbs.data,tbs.length);
+                    hfree(nonminimal);
+                }
+                dsa_ok=dsa_ok && nonminimal_ok;
+            }
+            dsa_ok=dsa_ok && layout_ok;
+        }
+        printf("hcrypto hx509: strict dsa parameters %s\r\n",dsa_ok?"ok":"failed");
+        ok=dsa_ok && ok;
+        if(leaf!=NULL) hfree(leaf);
+        if(root!=NULL) hfree(root);
+    }
+
+    /*
+     * RSA-PSS: MGF1的AlgorithmIdentifier必须使用id-mgf1。
+     */
+    {
+        static const uint8_t mgf1_oid[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x08};
+        size_t cert_length=strlen(hx509_test_pss_self)/2;
+        uint8_t *cert=(uint8_t *)hmalloc(cert_length);
+        bool pss_ok=(cert!=NULL) && hx509_test_hex(hx509_test_pss_self,cert,cert_length);
+        hasn1_file_pem_object_t object;
+        memset(&object,0,sizeof(object));
+        pss_ok=pss_ok && hasn1_file_pem_parse_object(cert,cert_length,"CERTIFICATE",&object,NULL,NULL);
+        if(pss_ok)
+        {
+            hasn1_file_pem_slice_t spki=object.data.certificate.subject_public_key_info;
+            hasn1_file_pem_slice_t tbs=object.data.certificate.tbs_certificate;
+            hasn1_file_pem_slice_t algorithm_slice=object.data.certificate.signature_algorithm;
+            const uint8_t *signature=NULL;
+            size_t signature_length=0;
+            pss_ok=hx509_test_bit_string_value(&object.data.certificate.signature,&signature,&signature_length);
+            pss_ok=pss_ok && hx509_public_key_verify(spki.data,spki.length,algorithm_slice.data,algorithm_slice.length,signature,signature_length,tbs.data,tbs.length);
+
+            uint8_t *algorithm_bad=(uint8_t *)hmalloc(algorithm_slice.length);
+            bool mgf_ok=(algorithm_bad!=NULL);
+            if(mgf_ok)
+            {
+                memcpy(algorithm_bad,algorithm_slice.data,algorithm_slice.length);
+                size_t mgf_offset=SIZE_MAX;
+                for(size_t i=0; (i+sizeof(mgf1_oid))<=algorithm_slice.length; i++)
+                {
+                    if(memcmp(&algorithm_bad[i],mgf1_oid,sizeof(mgf1_oid))==0)
+                    {
+                        mgf_offset=i;
+                        break;
+                    }
+                }
+                mgf_ok=(mgf_offset!=SIZE_MAX);
+                if(mgf_ok)
+                {
+                    algorithm_bad[mgf_offset+sizeof(mgf1_oid)-1]=0x09;
+                    mgf_ok=!hx509_public_key_verify(spki.data,spki.length,algorithm_bad,algorithm_slice.length,signature,signature_length,tbs.data,tbs.length);
+                }
+                hfree(algorithm_bad);
+            }
+            pss_ok=pss_ok && mgf_ok;
+        }
+        printf("hcrypto hx509: strict pss mgf1 %s\r\n",pss_ok?"ok":"failed");
+        ok=pss_ok && ok;
+        if(cert!=NULL) hfree(cert);
+    }
+
+    /*
+     * 签名BIT STRING长度整除与上限:65536字节签名不应导致长度截断。
+     */
+    {
+        static const uint8_t algorithm[]={0x30,0x0D,0x06,0x09,0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0B,0x05,0x00};
+        size_t cert_length=strlen(hx509_test_rsa)/2;
+        uint8_t *cert=(uint8_t *)hmalloc(cert_length);
+        uint8_t *signature=(uint8_t *)hmalloc(65537);
+        bool limit_ok=(cert!=NULL) && (signature!=NULL) && hx509_test_hex(hx509_test_rsa,cert,cert_length);
+        if(limit_ok)
+        {
+            hasn1_file_pem_object_t object;
+            memset(&object,0,sizeof(object));
+            limit_ok=hasn1_file_pem_parse_object(cert,cert_length,"CERTIFICATE",&object,NULL,NULL);
+            if(limit_ok)
+            {
+                hasn1_file_pem_slice_t spki=object.data.certificate.subject_public_key_info;
+                hasn1_file_pem_slice_t tbs=object.data.certificate.tbs_certificate;
+                memset(signature,0,65537);
+                limit_ok=!hx509_public_key_verify(spki.data,spki.length,algorithm,sizeof(algorithm),signature,65536,tbs.data,tbs.length);
+                limit_ok=limit_ok && !hx509_public_key_verify(spki.data,spki.length,algorithm,sizeof(algorithm),signature,65537,tbs.data,tbs.length);
+            }
+        }
+        printf("hcrypto hx509: signature length limit %s\r\n",limit_ok?"ok":"failed");
+        ok=limit_ok && ok;
+        if(cert!=NULL) hfree(cert);
+        if(signature!=NULL) hfree(signature);
+    }
+
+    /*
+     * CRL签名BIT STRING的unused bits必须为0。
+     */
+    {
+        size_t leaf_length=strlen(hx509_test_nc_leaf)/2;
+        size_t ca_length=strlen(hx509_test_nc_ca)/2;
+        size_t crl_length=strlen(hx509_test_nc_crl)/2;
+        size_t spki_length=strlen(hx509_test_nc_spki)/2;
+        uint8_t *leaf=(uint8_t *)hmalloc(leaf_length);
+        uint8_t *ca=(uint8_t *)hmalloc(ca_length);
+        uint8_t *crl=(uint8_t *)hmalloc(crl_length);
+        uint8_t *spki=(uint8_t *)hmalloc(spki_length);
+        bool crl_ok=(leaf!=NULL) && (ca!=NULL) && (crl!=NULL) && (spki!=NULL)
+                    && hx509_test_hex(hx509_test_nc_leaf,leaf,leaf_length)
+                    && hx509_test_hex(hx509_test_nc_ca,ca,ca_length)
+                    && hx509_test_hex(hx509_test_nc_crl,crl,crl_length)
+                    && hx509_test_hex(hx509_test_nc_spki,spki,spki_length);
+        if(crl_ok)
+        {
+            bool revoked=false;
+            crl_ok=hx509_certificate_check_crl_at(leaf,leaf_length,crl,crl_length,spki,spki_length,(int64_t)1796342400,&revoked);
+            bool layout_ok=(crl_length>261)
+                           && (crl[crl_length-261]==0x03)
+                           && (crl[crl_length-260]==0x82)
+                           && (crl[crl_length-257]==0x00);
+            crl_ok=crl_ok && layout_ok;
+            if(layout_ok)
+            {
+                crl[crl_length-257]=0x01;
+                revoked=true;
+                crl_ok=crl_ok && !hx509_certificate_check_crl_at(leaf,leaf_length,crl,crl_length,spki,spki_length,(int64_t)1796342400,&revoked);
+            }
+        }
+        (void)ca;
+        printf("hcrypto hx509: crl unused bits %s\r\n",crl_ok?"ok":"failed");
+        ok=crl_ok && ok;
+        if(leaf!=NULL) hfree(leaf);
+        if(ca!=NULL) hfree(ca);
+        if(crl!=NULL) hfree(crl);
+        if(spki!=NULL) hfree(spki);
+    }
+
+    return ok;
+}
+
 int hx509_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -1057,6 +1435,7 @@ int hx509_test(int argc,const char *argv[])
     ok = hx509_test_algorithm_consistency() && ok;
     ok = hx509_test_null_message() && ok;
     ok = hx509_test_pss_sign() && ok;
+    ok = hx509_test_strict_signatures() && ok;
     ok = hx509_test_certificate("rsa",hx509_test_rsa,(hx509_signature_algorithm_t)4,(hx509_digest_algorithm_t)4) && ok;
     ok = hx509_test_certificate("ec",hx509_test_ec,(hx509_signature_algorithm_t)16,(hx509_digest_algorithm_t)4) && ok;
     ok = hx509_test_certificate("ed25519",hx509_test_ed25519,(hx509_signature_algorithm_t)23,(hx509_digest_algorithm_t)0) && ok;

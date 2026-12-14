@@ -1361,7 +1361,7 @@ bool hasn1_x509_crl_parse(const uint8_t *der,size_t der_length,hasn1_x509_crl_t 
     {
         return false;
     }
-    if(!hasn1_x509_cursor_next(&fields,&signature) || !hasn1_x509_is_bit_string(&signature) || (signature.value_length<1))
+    if(!hasn1_x509_cursor_next(&fields,&signature) || !hasn1_x509_is_bit_string(&signature) || (signature.value_length<1) || (signature.value[0]!=0))
     {
         return false;
     }
