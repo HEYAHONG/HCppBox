@@ -43,6 +43,13 @@ static bool htls_dyn_hex(const char *hex,std::vector<uint8_t> &out)
     return true;
 }
 
+static std::vector<uint8_t> htls_dyn_prefix_zero(const std::vector<uint8_t> &source,size_t count=1)
+{
+    std::vector<uint8_t> result(count,0);
+    result.insert(result.end(),source.begin(),source.end());
+    return result;
+}
+
 struct htls_dyn_rsa_key
 {
     std::vector<uint8_t> n;
@@ -310,6 +317,7 @@ static bool htls_dyn_rsa_sign_tests()
                                                       use_crt?key1024.dq.data():NULL,use_crt?key1024.dq.size():0,
                                                       use_crt?key1024.qinv.data():NULL,use_crt?key1024.qinv.size():0,
                                                       hash,sizeof(hash),small.data(),&small_length);
+        ok=ok && (small_length==0);
         for(size_t i=0; ok && i<small.size(); i++)
         {
             ok=(small[i]==0xA5);
@@ -317,7 +325,7 @@ static bool htls_dyn_rsa_sign_tests()
         printf("htls dynamic rsa: sign1024-%s %s (%.1f ms)\r\n",use_crt?"crt":"plain",ok?"ok":"failed",elapsed_ms);
     }
     {
-        /* 私钥字段超长与n前导0必须拒绝。 */
+        /* 私钥字段超长必须拒绝且失败后签名长度置0。 */
         std::vector<uint8_t> signature(128,0);
         size_t signature_length=signature.size();
         std::vector<uint8_t> oversized_d=key1024.d;
@@ -327,7 +335,8 @@ static bool htls_dyn_rsa_sign_tests()
                                                       key1024.p.data(),key1024.p.size(),key1024.q.data(),key1024.q.size(),
                                                       key1024.dp.data(),key1024.dp.size(),key1024.dq.data(),key1024.dq.size(),
                                                       key1024.qinv.data(),key1024.qinv.size(),
-                                                      hash,sizeof(hash),signature.data(),&signature_length);
+                                                      hash,sizeof(hash),signature.data(),&signature_length)
+                && (signature_length==0);
         signature_length=signature.size();
         std::vector<uint8_t> oversized_p=key1024.p;
         oversized_p.push_back(0x01);
@@ -336,16 +345,26 @@ static bool htls_dyn_rsa_sign_tests()
                                                       oversized_p.data(),oversized_p.size(),key1024.q.data(),key1024.q.size(),
                                                       key1024.dp.data(),key1024.dp.size(),key1024.dq.data(),key1024.dq.size(),
                                                       key1024.qinv.data(),key1024.qinv.size(),
-                                                      hash,sizeof(hash),signature.data(),&signature_length);
+                                                      hash,sizeof(hash),signature.data(),&signature_length)
+                && (signature_length==0);
+        /* n/d/p/e字段带前导0必须与规范化字段等价。 */
+        std::vector<uint8_t> lz_n=htls_dyn_prefix_zero(key1024.n);
+        std::vector<uint8_t> lz_d=htls_dyn_prefix_zero(key1024.d);
+        std::vector<uint8_t> lz_p=htls_dyn_prefix_zero(key1024.p);
+        std::vector<uint8_t> lz_e=htls_dyn_prefix_zero(key1024.e);
+        signature.assign(128,0);
         signature_length=signature.size();
-        std::vector<uint8_t> leading_zero_n(1,0);
-        leading_zero_n.insert(leading_zero_n.end(),key1024.n.begin(),key1024.n.end());
-        ok=ok && !htls_internal_test_rsa_sign_hash_ex(4,leading_zero_n.data(),leading_zero_n.size(),
-                                                      key1024.d.data(),key1024.d.size(),
-                                                      key1024.p.data(),key1024.p.size(),key1024.q.data(),key1024.q.size(),
+        bool lz_ok=htls_internal_test_rsa_sign_hash_ex(4,lz_n.data(),lz_n.size(),
+                                                      lz_d.data(),lz_d.size(),
+                                                      lz_p.data(),lz_p.size(),key1024.q.data(),key1024.q.size(),
                                                       key1024.dp.data(),key1024.dp.size(),key1024.dq.data(),key1024.dq.size(),
                                                       key1024.qinv.data(),key1024.qinv.size(),
-                                                      hash,sizeof(hash),signature.data(),&signature_length);
+                                                      hash,sizeof(hash),signature.data(),&signature_length)
+                  && (signature_length==128)
+                  && htls_internal_test_rsa_verify_hash(4,lz_n.data(),lz_n.size(),
+                                                        lz_e.data(),lz_e.size(),
+                                                        hash,sizeof(hash),signature.data(),signature_length);
+        ok=ok && lz_ok;
         printf("htls dynamic rsa: sign field negative %s\r\n",ok?"ok":"failed");
     }
     {
@@ -565,14 +584,14 @@ static int htls_dyn_stream_write(htls_net_t *net,const uint8_t *buffer,size_t le
 
 static void htls_dyn_config_set_rsa(htls_tls_config_t *config,const htls_dyn_rsa_key *key)
 {
-    config->rsa_n=key->n.data(); config->rsa_n_length=key->n.size();
-    config->rsa_e=key->e.data(); config->rsa_e_length=key->e.size();
-    config->rsa_d=key->d.data(); config->rsa_d_length=key->d.size();
-    config->rsa_p=key->p.data(); config->rsa_p_length=key->p.size();
-    config->rsa_q=key->q.data(); config->rsa_q_length=key->q.size();
-    config->rsa_dp=key->dp.data(); config->rsa_dp_length=key->dp.size();
-    config->rsa_dq=key->dq.data(); config->rsa_dq_length=key->dq.size();
-    config->rsa_qinv=key->qinv.data(); config->rsa_qinv_length=key->qinv.size();
+    config->rsa_n=key->n.empty()?NULL:key->n.data(); config->rsa_n_length=key->n.size();
+    config->rsa_e=key->e.empty()?NULL:key->e.data(); config->rsa_e_length=key->e.size();
+    config->rsa_d=key->d.empty()?NULL:key->d.data(); config->rsa_d_length=key->d.size();
+    config->rsa_p=key->p.empty()?NULL:key->p.data(); config->rsa_p_length=key->p.size();
+    config->rsa_q=key->q.empty()?NULL:key->q.data(); config->rsa_q_length=key->q.size();
+    config->rsa_dp=key->dp.empty()?NULL:key->dp.data(); config->rsa_dp_length=key->dp.size();
+    config->rsa_dq=key->dq.empty()?NULL:key->dq.data(); config->rsa_dq_length=key->dq.size();
+    config->rsa_qinv=key->qinv.empty()?NULL:key->qinv.data(); config->rsa_qinv_length=key->qinv.size();
 }
 
 static bool htls_dyn_exchange_data(htls_context_t *client,htls_context_t *server,const uint8_t *client_data,size_t client_len,
@@ -698,6 +717,12 @@ static bool htls_dyn_tls_handshake(const char *name,uint16_t min_version,uint16_
         const uint8_t from_client[]="dynamic-rsa-client-data";
         const uint8_t from_server[]="dynamic-rsa-server-data";
         ok=htls_dyn_exchange_data(client,server,from_client,sizeof(from_client),from_server,sizeof(from_server));
+    }
+    if(!ok)
+    {
+        printf("htls dynamic rsa: handshake %s detail client_state=%d server_state=%d client_err=%s server_err=%s\r\n",
+               name,(int)client->htls_tls_state,(int)server->htls_tls_state,
+               htls_error_string(htls_get_error(client)),htls_error_string(htls_get_error(server)));
     }
     printf("htls dynamic rsa: handshake %s %s\r\n",name,ok?"ok":"failed");
     htls_shutdown(client);
@@ -845,6 +870,696 @@ static bool htls_dyn_dtls_handshake()
     return ok;
 }
 
+struct htls_dyn_pair_result
+{
+    bool client_connected=false;
+    bool server_connected=false;
+    bool client_failed=false;
+    bool server_failed=false;
+    htls_error_t client_error=HTLS_ERROR_NONE;
+    htls_error_t server_error=HTLS_ERROR_NONE;
+    bool data_ok=false;
+};
+
+static bool htls_dyn_run_pair(htls_context_t *client,htls_context_t *server,bool expect_data,htls_dyn_pair_result &result)
+{
+    bool completed=false;
+    for(int i=0; i<50000 && !completed; i++)
+    {
+        htls_result_t client_result=htls_connect(client);
+        if(client_result==HTLS_OK)
+        {
+            result.client_connected=true;
+        }
+        else if(client_result==HTLS_ERROR)
+        {
+            result.client_failed=true;
+            result.client_error=htls_get_error(client);
+            completed=true;
+            break;
+        }
+        else if((client_result!=HTLS_WANT_READ) && (client_result!=HTLS_WANT_WRITE))
+        {
+            return false;
+        }
+        htls_result_t server_result=htls_connect(server);
+        if(server_result==HTLS_OK)
+        {
+            result.server_connected=true;
+        }
+        else if(server_result==HTLS_ERROR)
+        {
+            result.server_failed=true;
+            result.server_error=htls_get_error(server);
+            completed=true;
+            break;
+        }
+        else if((server_result!=HTLS_WANT_READ) && (server_result!=HTLS_WANT_WRITE))
+        {
+            return false;
+        }
+        if(result.client_connected && result.server_connected)
+        {
+            completed=true;
+        }
+    }
+    if(!completed)
+    {
+        return false;
+    }
+    if(result.client_failed || result.server_failed)
+    {
+        return (!result.client_connected) && (!result.server_connected);
+    }
+    if(!result.client_connected || !result.server_connected)
+    {
+        return false;
+    }
+    if(expect_data)
+    {
+        static const uint8_t from_client[]="dynamic-rsa-client-data";
+        static const uint8_t from_server[]="dynamic-rsa-server-data";
+        if(!htls_dyn_exchange_data(client,server,from_client,sizeof(from_client),from_server,sizeof(from_server)))
+        {
+            return false;
+        }
+        result.data_ok=true;
+    }
+    return true;
+}
+
+static bool htls_dyn_create_pair(const uint8_t *cert_der,size_t cert_der_length,const htls_dyn_rsa_key *key,
+                                 uint16_t min_version,uint16_t max_version,const uint16_t *suite,
+                                 htls_verify_mode_t verify_mode,
+                                 htls_dyn_stream_link &link,htls_dyn_stream_endpoint &client_endpoint,htls_dyn_stream_endpoint &server_endpoint,
+                                 htls_tls_config_t &client_config,htls_tls_config_t &server_config,
+                                 htls_context_t **client_out,htls_context_t **server_out)
+{
+    *client_out=NULL;
+    *server_out=NULL;
+    client_endpoint.link=&link; client_endpoint.from_a=true;
+    server_endpoint.link=&link; server_endpoint.from_a=false;
+    htls_tls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    htls_tls_config_set_io(&client_config,htls_dyn_stream_read,htls_dyn_stream_write,&client_endpoint);
+    if(verify_mode!=HTLS_VERIFY_NONE)
+    {
+        client_config.trust_anchor=cert_der;
+        client_config.trust_anchor_length=cert_der_length;
+    }
+    client_config.server_name="localhost";
+    client_config.verify_mode=verify_mode;
+    client_config.cipher_suites=suite;
+    client_config.cipher_suite_count=1;
+    client_config.min_version=min_version;
+    client_config.max_version=max_version;
+    htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+    htls_tls_config_set_io(&server_config,htls_dyn_stream_read,htls_dyn_stream_write,&server_endpoint);
+    server_config.certificate=cert_der;
+    server_config.certificate_length=cert_der_length;
+    htls_dyn_config_set_rsa(&server_config,key);
+    server_config.cipher_suites=suite;
+    server_config.cipher_suite_count=1;
+    server_config.min_version=min_version;
+    server_config.max_version=max_version;
+    htls_context_t *client=htls_context_create(&client_config);
+    htls_context_t *server=htls_context_create(&server_config);
+    if((client==NULL) || (server==NULL))
+    {
+        if(client!=NULL) htls_context_free(client);
+        if(server!=NULL) htls_context_free(server);
+        return false;
+    }
+    *client_out=client;
+    *server_out=server;
+    return true;
+}
+
+static std::vector<std::vector<uint8_t> > htls_dyn_credentials_freed_buffers;
+
+static void htls_dyn_credentials_free_capture(const uint8_t *data,size_t length)
+{
+    htls_dyn_credentials_freed_buffers.emplace_back(data,data+length);
+}
+
+static bool htls_dyn_credentials_freed_all_zero(void)
+{
+    for(size_t i=0; i<htls_dyn_credentials_freed_buffers.size(); i++)
+    {
+        const std::vector<uint8_t> &buffer=htls_dyn_credentials_freed_buffers[i];
+        for(size_t j=0; j<buffer.size(); j++)
+        {
+            if(buffer[j]!=0)
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static std::vector<uint8_t> htls_dyn_cv_content;
+static std::vector<uint8_t> htls_dyn_cv_signature;
+static size_t htls_dyn_cv_count=0;
+
+static void htls_dyn_cv_capture(void *usr,const uint8_t *content,size_t content_length,const uint8_t *signature,size_t signature_length)
+{
+    (void)usr;
+    htls_dyn_cv_content.assign(content,content+content_length);
+    htls_dyn_cv_signature.assign(signature,signature+signature_length);
+    htls_dyn_cv_count++;
+}
+
+static bool htls_dyn_leading_zero_tests()
+{
+    htls_dyn_rsa_key key;
+    htls_dyn_cert_material cert;
+    bool ok=key.load(1024) && cert.load(hx509_dyn_cert1024);
+    if(!ok) return false;
+    htls_dyn_rsa_key lzkey=key;
+    lzkey.n=htls_dyn_prefix_zero(key.n);
+    lzkey.d=htls_dyn_prefix_zero(key.d);
+    lzkey.p=htls_dyn_prefix_zero(key.p);
+    lzkey.e=htls_dyn_prefix_zero(key.e);
+    {
+        htls_dyn_stream_link link;
+        htls_dyn_stream_endpoint endpoint={&link,true};
+        htls_tls_config_t config;
+        htls_tls_config_init(&config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+        htls_tls_config_set_io(&config,htls_dyn_stream_read,htls_dyn_stream_write,&endpoint);
+        config.certificate=cert.der.data();
+        config.certificate_length=cert.der.size();
+        htls_dyn_config_set_rsa(&config,&lzkey);
+        ok=ok && htls_tls_config_check(&config);
+        htls_context_t *context=htls_tls_config_check(&config)?htls_context_create(&config):NULL;
+        ok=ok && (context!=NULL);
+        if(context!=NULL) htls_context_free(context);
+    }
+    {
+        const uint16_t suite=HTLS_CIPHER_RSA_AES128_GCM_SHA256;
+        htls_dyn_stream_link link;
+        htls_dyn_stream_endpoint client_endpoint;
+        htls_dyn_stream_endpoint server_endpoint;
+        htls_tls_config_t client_config,server_config;
+        htls_context_t *client=NULL,*server=NULL;
+        bool created=htls_dyn_create_pair(cert.der.data(),cert.der.size(),&lzkey,
+                                          HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,&suite,HTLS_VERIFY_PEER,
+                                          link,client_endpoint,server_endpoint,client_config,server_config,&client,&server);
+        htls_dyn_pair_result result;
+        bool run_ok=created && htls_dyn_run_pair(client,server,true,result);
+        ok=ok && run_ok && result.client_connected && result.server_connected && result.data_ok;
+        if(client!=NULL) htls_context_free(client);
+        if(server!=NULL) htls_context_free(server);
+    }
+    {
+        const uint16_t suite=HTLS_CIPHER_AES_128_GCM_SHA256;
+        htls_dyn_stream_link link;
+        htls_dyn_stream_endpoint client_endpoint;
+        htls_dyn_stream_endpoint server_endpoint;
+        htls_tls_config_t client_config,server_config;
+        htls_context_t *client=NULL,*server=NULL;
+        bool created=htls_dyn_create_pair(cert.der.data(),cert.der.size(),&lzkey,
+                                          HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,&suite,HTLS_VERIFY_PEER,
+                                          link,client_endpoint,server_endpoint,client_config,server_config,&client,&server);
+        htls_dyn_pair_result result;
+        bool run_ok=created && htls_dyn_run_pair(client,server,true,result);
+        ok=ok && run_ok && result.client_connected && result.server_connected && result.data_ok;
+        if(client!=NULL) htls_context_free(client);
+        if(server!=NULL) htls_context_free(server);
+    }
+    printf("htls dynamic rsa: leading-zero fields %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
+static bool htls_dyn_pss_rsa_suite_cleanup_test()
+{
+    htls_dyn_rsa_key key;
+    htls_dyn_cert_material cert;
+    bool ok=key.load(2048) && cert.load(hx509_dyn_certpss_salt32);
+    if(!ok) return false;
+    const uint16_t suite=HTLS_CIPHER_RSA_AES128_GCM_SHA256;
+    htls_dyn_stream_link link;
+    htls_dyn_stream_endpoint endpoint={&link,true};
+    htls_tls_config_t config;
+    htls_tls_config_init(&config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    htls_tls_config_set_io(&config,htls_dyn_stream_read,htls_dyn_stream_write,&endpoint);
+    config.verify_mode=HTLS_VERIFY_NONE;
+    config.cipher_suites=&suite;
+    config.cipher_suite_count=1;
+    config.min_version=HTLS_VERSION_TLS12;
+    config.max_version=HTLS_VERSION_TLS12;
+    htls_context_t *context=htls_context_create(&config);
+    ok=ok && (context!=NULL);
+    if(context!=NULL)
+    {
+        bool parsed=htls_internal_test_parse_server_certificate_suite(context,suite,cert.der.data(),cert.der.size());
+        ok=ok && !parsed && (htls_get_error(context)==HTLS_ERROR_BAD_CERTIFICATE)
+           && (context->peer_key_type==HTLS_CERTIFICATE_KEY_NONE)
+           && (context->peer_key.rsa.n==NULL) && (context->peer_key.rsa.e==NULL);
+        htls_context_free(context);
+    }
+    printf("htls dynamic rsa: pss cert rsa suite cleanup %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
+static bool htls_dyn_credentials_zero_tests()
+{
+    htls_credentials_t *credentials=htls_credentials_create();
+    if(credentials==NULL) return false;
+    bool ok=true;
+    htls_dyn_credentials_freed_buffers.clear();
+    htls_internal_test_set_credentials_free_hook(htls_dyn_credentials_free_capture);
+    ok=ok && htls_credentials_load_rsa_private_key_pem(credentials,(const uint8_t *)htls_dyn_rsa_key1024_valid_pem,strlen(htls_dyn_rsa_key1024_valid_pem));
+    ok=ok && (htls_dyn_credentials_freed_buffers.empty());
+    htls_dyn_credentials_freed_buffers.clear();
+    ok=ok && htls_credentials_load_rsa_private_key_pem(credentials,(const uint8_t *)htls_dyn_rsa_key1024_valid_pem,strlen(htls_dyn_rsa_key1024_valid_pem));
+    ok=ok && (htls_dyn_credentials_freed_buffers.size()>=8) && htls_dyn_credentials_freed_all_zero();
+    htls_dyn_credentials_freed_buffers.clear();
+    ok=ok && !htls_credentials_load_rsa_private_key_pem(credentials,(const uint8_t *)htls_dyn_rsa_key1024_bad_basic_pem,strlen(htls_dyn_rsa_key1024_bad_basic_pem));
+    ok=ok && (htls_dyn_credentials_freed_buffers.size()>=2) && htls_dyn_credentials_freed_all_zero();
+    htls_dyn_credentials_freed_buffers.clear();
+    ok=ok && htls_credentials_load_rsa_private_key_pem(credentials,(const uint8_t *)htls_dyn_rsa_key1024_bad_crt_pem,strlen(htls_dyn_rsa_key1024_bad_crt_pem));
+    ok=ok && (htls_dyn_credentials_freed_buffers.size()>=1) && htls_dyn_credentials_freed_all_zero();
+    htls_dyn_credentials_freed_buffers.clear();
+    ok=ok && !htls_credentials_load_rsa_private_key_pem(credentials,(const uint8_t *)htls_dyn_rsa_key1024_bad_crt_math_pem,strlen(htls_dyn_rsa_key1024_bad_crt_math_pem));
+    ok=ok && (htls_dyn_credentials_freed_buffers.size()>=8) && htls_dyn_credentials_freed_all_zero();
+    htls_dyn_credentials_freed_buffers.clear();
+    htls_credentials_free(credentials);
+    ok=ok && (htls_dyn_credentials_freed_buffers.size()>=3) && htls_dyn_credentials_freed_all_zero();
+    htls_internal_test_set_credentials_free_hook(NULL);
+    printf("htls dynamic rsa: credentials zeroization %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
+static bool htls_dyn_rsa_policy_tests()
+{
+    bool ok=true;
+    ok=ok && (hpss_rsa_min_modulus_bits()==512) && (hpss_rsa_max_modulus_bits()==16384) && (hpss_rsa_max_exponent_bits()==256);
+    std::vector<uint8_t> mod512(64,0);
+    mod512[0]=0x80;
+    std::vector<uint8_t> mod511(64,0);
+    mod511[0]=0x40;
+    std::vector<uint8_t> mod16384(2048,0);
+    mod16384[0]=0x80;
+    std::vector<uint8_t> mod16385(2049,0);
+    mod16385[0]=0x01;
+    mod16385[2048]=0x01;
+    std::vector<uint8_t> mod32768(4096,0);
+    mod32768[0]=0x80;
+    mod32768[4095]=0x01;
+    std::vector<uint8_t> mod_zero(128,0);
+    std::vector<uint8_t> mod512_lz=htls_dyn_prefix_zero(mod512);
+    size_t normalized_length=0;
+    size_t modulus_bits=0;
+    ok=ok && hpss_rsa_modulus_policy_check(mod512.data(),mod512.size(),&normalized_length,&modulus_bits)
+       && (normalized_length==64) && (modulus_bits==512);
+    ok=ok && hpss_rsa_modulus_policy_check(mod512_lz.data(),mod512_lz.size(),&normalized_length,&modulus_bits)
+       && (normalized_length==64) && (modulus_bits==512);
+    ok=ok && hpss_rsa_modulus_policy_check(mod16384.data(),mod16384.size(),&normalized_length,&modulus_bits)
+       && (normalized_length==2048) && (modulus_bits==16384);
+    ok=ok && !hpss_rsa_modulus_policy_check(mod511.data(),mod511.size(),NULL,NULL);
+    ok=ok && !hpss_rsa_modulus_policy_check(mod16385.data(),mod16385.size(),NULL,NULL);
+    ok=ok && !hpss_rsa_modulus_policy_check(mod32768.data(),mod32768.size(),NULL,NULL);
+    ok=ok && !hpss_rsa_modulus_policy_check(mod_zero.data(),mod_zero.size(),NULL,NULL);
+    ok=ok && !hpss_rsa_modulus_policy_check(NULL,0,NULL,NULL);
+    std::vector<uint8_t> e65537={0x01,0x00,0x01};
+    std::vector<uint8_t> e65537_lz=htls_dyn_prefix_zero(e65537);
+    std::vector<uint8_t> e3={0x03};
+    std::vector<uint8_t> e2={0x02};
+    std::vector<uint8_t> e1={0x01};
+    std::vector<uint8_t> e0={0x00};
+    std::vector<uint8_t> e_even={0x01,0x00,0x00};
+    std::vector<uint8_t> e256(32,0);
+    e256[0]=0x80; e256[31]=0x01;
+    std::vector<uint8_t> e257(33,0);
+    e257[0]=0x01; e257[32]=0x01;
+    std::vector<uint8_t> e2048(256,0);
+    e2048[0]=0x80; e2048[255]=0x01;
+    std::vector<uint8_t> e4096(512,0);
+    e4096[0]=0x80; e4096[511]=0x01;
+    ok=ok && hpss_rsa_public_exponent_policy_check(e65537.data(),e65537.size(),128);
+    ok=ok && hpss_rsa_public_exponent_policy_check(e65537_lz.data(),e65537_lz.size(),128);
+    ok=ok && hpss_rsa_public_exponent_policy_check(e3.data(),e3.size(),128);
+    ok=ok && hpss_rsa_public_exponent_policy_check(e256.data(),e256.size(),128);
+    ok=ok && !hpss_rsa_public_exponent_policy_check(e257.data(),e257.size(),128);
+    ok=ok && !hpss_rsa_public_exponent_policy_check(e2048.data(),e2048.size(),128);
+    ok=ok && !hpss_rsa_public_exponent_policy_check(e4096.data(),e4096.size(),128);
+    ok=ok && !hpss_rsa_public_exponent_policy_check(e_even.data(),e_even.size(),128);
+    ok=ok && !hpss_rsa_public_exponent_policy_check(e2.data(),e2.size(),128);
+    ok=ok && !hpss_rsa_public_exponent_policy_check(e1.data(),e1.size(),128);
+    ok=ok && !hpss_rsa_public_exponent_policy_check(e0.data(),e0.size(),128);
+    ok=ok && !hpss_rsa_public_exponent_policy_check(NULL,0,128);
+    ok=ok && !hpss_rsa_public_exponent_policy_check(e65537.data(),e65537.size(),0);
+    std::vector<uint8_t> e_long_short_mod={0x01,0x00,0x00,0x00,0x01};
+    ok=ok && !hpss_rsa_public_exponent_policy_check(e_long_short_mod.data(),e_long_short_mod.size(),4);
+
+    htls_dyn_rsa_key key1024;
+    ok=ok && key1024.load(1024);
+    const uint8_t message[]={'p','o','l','i','c','y','-','t','e','s','t'};
+    uint8_t hash[32];
+    ok=ok && (hsha2_sha256(message,sizeof(message),hash)==0);
+    std::vector<uint8_t> valid_signature(128,0);
+    size_t valid_signature_length=valid_signature.size();
+    bool sign_ok=htls_internal_test_rsa_sign_hash_ex(4,key1024.n.data(),key1024.n.size(),
+                                                    key1024.d.data(),key1024.d.size(),
+                                                    key1024.p.data(),key1024.p.size(),key1024.q.data(),key1024.q.size(),
+                                                    key1024.dp.data(),key1024.dp.size(),key1024.dq.data(),key1024.dq.size(),
+                                                    key1024.qinv.data(),key1024.qinv.size(),
+                                                    hash,sizeof(hash),valid_signature.data(),&valid_signature_length);
+    ok=ok && sign_ok && (valid_signature_length==128);
+    htls_internal_test_rsa_modpow_reset();
+    ok=ok && htls_internal_test_rsa_verify_hash(4,key1024.n.data(),key1024.n.size(),key1024.e.data(),key1024.e.size(),
+                                                hash,sizeof(hash),valid_signature.data(),valid_signature.size());
+    ok=ok && (htls_internal_test_rsa_modpow_count()==1);
+    {
+        std::vector<uint8_t> sig128(128,0);
+        htls_internal_test_rsa_modpow_reset();
+        bool rejected=!htls_internal_test_rsa_verify_hash(4,mod16385.data(),mod16385.size(),e65537.data(),e65537.size(),
+                                                          hash,sizeof(hash),sig128.data(),sig128.size());
+        rejected=rejected && !htls_internal_test_rsa_verify_hash(4,mod32768.data(),mod32768.size(),e65537.data(),e65537.size(),
+                                                                 hash,sizeof(hash),sig128.data(),sig128.size());
+        rejected=rejected && !htls_internal_test_rsa_verify_hash(4,key1024.n.data(),key1024.n.size(),e2048.data(),e2048.size(),
+                                                                 hash,sizeof(hash),sig128.data(),sig128.size());
+        rejected=rejected && !htls_internal_test_rsa_verify_hash(4,key1024.n.data(),key1024.n.size(),e4096.data(),e4096.size(),
+                                                                 hash,sizeof(hash),sig128.data(),sig128.size());
+        rejected=rejected && !htls_internal_test_rsa_verify_hash(4,key1024.n.data(),key1024.n.size(),e_even.data(),e_even.size(),
+                                                                 hash,sizeof(hash),sig128.data(),sig128.size());
+        rejected=rejected && !htls_internal_test_rsa_verify_hash(4,key1024.n.data(),key1024.n.size(),e1.data(),e1.size(),
+                                                                 hash,sizeof(hash),sig128.data(),sig128.size());
+        rejected=rejected && !htls_internal_test_rsa_verify_hash(4,key1024.n.data(),key1024.n.size(),e0.data(),e0.size(),
+                                                                 hash,sizeof(hash),sig128.data(),sig128.size());
+        ok=ok && rejected && (htls_internal_test_rsa_modpow_count()==0);
+    }
+    {
+        std::vector<uint8_t> premaster(48,0x11);
+        std::vector<uint8_t> cipher(128,0);
+        size_t cipher_length=0;
+        htls_internal_test_rsa_modpow_reset();
+        bool rejected=!htls_internal_test_rsa_encrypt_premaster(mod32768.data(),mod32768.size(),e65537.data(),e65537.size(),
+                                                                premaster.data(),cipher.data(),&cipher_length);
+        rejected=rejected && !htls_internal_test_rsa_encrypt_premaster(key1024.n.data(),key1024.n.size(),e4096.data(),e4096.size(),
+                                                                       premaster.data(),cipher.data(),&cipher_length);
+        rejected=rejected && !htls_internal_test_rsa_encrypt_premaster(key1024.n.data(),key1024.n.size(),e_even.data(),e_even.size(),
+                                                                       premaster.data(),cipher.data(),&cipher_length);
+        rejected=rejected && !htls_internal_test_rsa_encrypt_premaster(key1024.n.data(),key1024.n.size(),e1.data(),e1.size(),
+                                                                       premaster.data(),cipher.data(),&cipher_length);
+        rejected=rejected && !htls_internal_test_rsa_encrypt_premaster(key1024.n.data(),key1024.n.size(),e0.data(),e0.size(),
+                                                                       premaster.data(),cipher.data(),&cipher_length);
+        ok=ok && rejected && (htls_internal_test_rsa_modpow_count()==0);
+    }
+    {
+        std::vector<uint8_t> premaster_out(48,0);
+        std::vector<uint8_t> cipher(128,0);
+        std::vector<uint8_t> oversized_d=htls_dyn_prefix_zero(key1024.d);
+        oversized_d[0]=0x01;
+        std::vector<uint8_t> zero_d(key1024.d.size(),0);
+        htls_internal_test_rsa_modpow_reset();
+        bool rejected=!htls_internal_test_rsa_decrypt_premaster_ex(mod32768.data(),mod32768.size(),
+                                                                   key1024.d.data(),key1024.d.size(),
+                                                                   NULL,0,NULL,0,NULL,0,NULL,0,NULL,0,
+                                                                   cipher.data(),cipher.size(),premaster_out.data());
+        rejected=rejected && !htls_internal_test_rsa_decrypt_premaster_ex(key1024.n.data(),key1024.n.size(),
+                                                                          oversized_d.data(),oversized_d.size(),
+                                                                          NULL,0,NULL,0,NULL,0,NULL,0,NULL,0,
+                                                                          cipher.data(),cipher.size(),premaster_out.data());
+        rejected=rejected && !htls_internal_test_rsa_decrypt_premaster_ex(key1024.n.data(),key1024.n.size(),
+                                                                          zero_d.data(),zero_d.size(),
+                                                                          NULL,0,NULL,0,NULL,0,NULL,0,NULL,0,
+                                                                          cipher.data(),cipher.size(),premaster_out.data());
+        std::vector<uint8_t> sig(128,0);
+        size_t sig_len=sig.size();
+        rejected=rejected && !htls_internal_test_rsa_sign_hash_ex(4,mod32768.data(),mod32768.size(),
+                                                                  key1024.d.data(),key1024.d.size(),
+                                                                  NULL,0,NULL,0,NULL,0,NULL,0,NULL,0,
+                                                                  hash,sizeof(hash),sig.data(),&sig_len) && (sig_len==0);
+        sig_len=sig.size();
+        rejected=rejected && !htls_internal_test_rsa_sign_hash_ex(4,key1024.n.data(),key1024.n.size(),
+                                                                  oversized_d.data(),oversized_d.size(),
+                                                                  key1024.p.data(),key1024.p.size(),key1024.q.data(),key1024.q.size(),
+                                                                  key1024.dp.data(),key1024.dp.size(),key1024.dq.data(),key1024.dq.size(),
+                                                                  key1024.qinv.data(),key1024.qinv.size(),
+                                                                  hash,sizeof(hash),sig.data(),&sig_len) && (sig_len==0);
+        ok=ok && rejected && (htls_internal_test_rsa_modpow_count()==0);
+    }
+    {
+        auto start=std::chrono::steady_clock::now();
+        std::vector<uint8_t> sig128(128,0);
+        bool rejected=!htls_internal_test_rsa_pss_verify_message(mod32768.data(),mod32768.size(),e65537.data(),e65537.size(),
+                                                                 HPSS_HASH_SHA256,HPSS_HASH_SHA256,message,sizeof(message),
+                                                                 sig128.data(),sig128.size(),0,false);
+        rejected=rejected && !htls_internal_test_rsa_pss_verify_message(key1024.n.data(),key1024.n.size(),e4096.data(),e4096.size(),
+                                                                        HPSS_HASH_SHA256,HPSS_HASH_SHA256,message,sizeof(message),
+                                                                        sig128.data(),sig128.size(),0,false);
+        rejected=rejected && !htls_internal_test_rsa_pss_verify_message(key1024.n.data(),key1024.n.size(),e_even.data(),e_even.size(),
+                                                                        HPSS_HASH_SHA256,HPSS_HASH_SHA256,message,sizeof(message),
+                                                                        sig128.data(),sig128.size(),0,false);
+        auto end=std::chrono::steady_clock::now();
+        double elapsed_ms=std::chrono::duration<double,std::milli>(end-start).count();
+        ok=ok && rejected && (elapsed_ms<200.0);
+    }
+    {
+        ok=ok && (hpss_dynamic_context_create(2049)==NULL);
+        ok=ok && (hpss_dynamic_context_create(4096)==NULL);
+        ok=ok && (hpss_dynamic_context_create(63)==NULL);
+        hpss_dynamic_context_t *ctx=hpss_dynamic_context_create(2048);
+        ok=ok && (ctx!=NULL);
+        if(ctx!=NULL)
+        {
+            hpss_dynamic_key_t dk;
+            memset(&dk,0,sizeof(dk));
+            dk.n=mod16384.data(); dk.n_length=mod16384.size();
+            dk.e=e4096.data(); dk.e_length=e4096.size();
+            std::vector<uint8_t> sig(2048,0);
+            auto start=std::chrono::steady_clock::now();
+            bool rejected=!hpss_dynamic_verify_ex(ctx,HPSS_HASH_SHA256,HPSS_HASH_SHA256,message,sizeof(message),&dk,sig.data(),sig.size());
+            auto end=std::chrono::steady_clock::now();
+            double elapsed_ms=std::chrono::duration<double,std::milli>(end-start).count();
+            ok=ok && rejected && (elapsed_ms<200.0);
+            hpss_dynamic_context_destroy(ctx);
+        }
+    }
+    {
+        hpss_context_t *ctx=hpss_context_create();
+        ok=ok && (ctx!=NULL);
+        if(ctx!=NULL)
+        {
+            hpss_key_t fixed;
+            memset(&fixed,0,sizeof(fixed));
+            memcpy(fixed.n,key1024.n.data(),key1024.n.size()); fixed.n_length=key1024.n.size();
+            memcpy(fixed.d,key1024.d.data(),key1024.d.size()); fixed.d_length=key1024.d.size();
+            memcpy(fixed.p,key1024.p.data(),key1024.p.size()); fixed.p_length=key1024.p.size();
+            memcpy(fixed.q,key1024.q.data(),key1024.q.size()); fixed.q_length=key1024.q.size();
+            memcpy(fixed.dp,key1024.dp.data(),key1024.dp.size()); fixed.dp_length=key1024.dp.size();
+            memcpy(fixed.dq,key1024.dq.data(),key1024.dq.size()); fixed.dq_length=key1024.dq.size();
+            memcpy(fixed.qinv,key1024.qinv.data(),key1024.qinv.size()); fixed.qinv_length=key1024.qinv.size();
+            std::vector<uint8_t> sig128(128,0);
+            auto start=std::chrono::steady_clock::now();
+            memcpy(fixed.e,e4096.data(),e4096.size()); fixed.e_length=e4096.size();
+            bool rejected=!hpss_verify(ctx,HPSS_HASH_SHA256,message,sizeof(message),&fixed,sig128.data(),sig128.size());
+            uint8_t signature[128];
+            size_t signature_length=sizeof(signature);
+            rejected=rejected && !hpss_sign_with_salt(ctx,HPSS_HASH_SHA256,message,sizeof(message),&fixed,sig128.data(),32,signature,&signature_length)
+                               && (signature_length==0);
+            auto end=std::chrono::steady_clock::now();
+            double elapsed_ms=std::chrono::duration<double,std::milli>(end-start).count();
+            ok=ok && rejected && (elapsed_ms<200.0);
+            hpss_context_destroy(ctx);
+        }
+    }
+    {
+        std::vector<uint8_t> cert_huge_mod,cert_huge_exp,cert_huge_both;
+        ok=ok && htls_dyn_hex(hx509_dyn_cert_huge_mod,cert_huge_mod)
+           && htls_dyn_hex(hx509_dyn_cert_huge_exp,cert_huge_exp)
+           && htls_dyn_hex(hx509_dyn_cert_huge_both,cert_huge_both);
+        auto start=std::chrono::steady_clock::now();
+        bool rejected=!hx509_certificate_verify_self(cert_huge_mod.data(),cert_huge_mod.size());
+        rejected=rejected && !hx509_certificate_verify_self(cert_huge_exp.data(),cert_huge_exp.size());
+        rejected=rejected && !hx509_certificate_verify_self(cert_huge_both.data(),cert_huge_both.size());
+        auto end=std::chrono::steady_clock::now();
+        double elapsed_ms=std::chrono::duration<double,std::milli>(end-start).count();
+        ok=ok && rejected && (elapsed_ms<200.0);
+    }
+    {
+        htls_tls_config_t config;
+        htls_tls_config_init(&config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+        htls_dyn_config_set_rsa(&config,&key1024);
+        const uint8_t data[]={1,2,3,4};
+        uint8_t signature[128];
+        size_t signature_length=sizeof(signature);
+        ok=ok && htls_internal_test_rsa_sign_raw_config(&config,data,sizeof(data),signature,&signature_length)
+           && (signature_length==128);
+        signature_length=127;
+        ok=ok && !htls_internal_test_rsa_sign_raw_config(&config,data,sizeof(data),signature,&signature_length)
+           && (signature_length==0);
+        signature_length=sizeof(signature);
+        ok=ok && !htls_internal_test_rsa_sign_raw_config(NULL,data,sizeof(data),signature,&signature_length)
+           && (signature_length==0);
+        signature_length=sizeof(signature);
+        ok=ok && !htls_internal_test_rsa_sign_raw_config(&config,NULL,0,signature,&signature_length)
+           && (signature_length==0);
+        std::vector<uint8_t> zero_d(key1024.d.size(),0);
+        const uint8_t *saved_d=config.rsa_d;
+        size_t saved_d_length=config.rsa_d_length;
+        config.rsa_d=zero_d.data();
+        config.rsa_d_length=zero_d.size();
+        signature_length=sizeof(signature);
+        ok=ok && !htls_internal_test_rsa_sign_raw_config(&config,data,sizeof(data),signature,&signature_length)
+           && (signature_length==0);
+        config.rsa_d=saved_d;
+        config.rsa_d_length=saved_d_length;
+    }
+    printf("htls dynamic rsa: policy bounds %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
+static bool htls_dyn_pss_tls_case(const char *name,const char *cert_hex,
+                                  uint16_t min_version,uint16_t max_version,const uint16_t *suite,
+                                  bool expect_success,
+                                  bool server_override,uint8_t hash_override,uint8_t mgf_override,
+                                  int32_t salt_override,bool salt_override_set,
+                                  uint16_t force_server_scheme,bool capture_salt_check)
+{
+    htls_dyn_rsa_key key;
+    htls_dyn_cert_material cert;
+    bool ok=key.load(2048) && cert.load(cert_hex);
+    if(!ok) return false;
+    htls_dyn_stream_link link;
+    htls_dyn_stream_endpoint client_endpoint;
+    htls_dyn_stream_endpoint server_endpoint;
+    htls_tls_config_t client_config,server_config;
+    htls_context_t *client=NULL,*server=NULL;
+    bool created=htls_dyn_create_pair(cert.der.data(),cert.der.size(),&key,min_version,max_version,suite,HTLS_VERIFY_PEER,
+                                      link,client_endpoint,server_endpoint,client_config,server_config,&client,&server);
+    if(!created)
+    {
+        printf("htls dynamic rsa: pss tls %s create failed\r\n",name);
+        return false;
+    }
+    if(server_override)
+    {
+        htls_internal_test_force_tls13_pss_parameters(server,hash_override,mgf_override,salt_override,salt_override_set);
+    }
+    if(force_server_scheme!=0)
+    {
+        htls_internal_test_force_signature_algorithm(server,force_server_scheme);
+    }
+    if(capture_salt_check)
+    {
+        htls_dyn_cv_content.clear();
+        htls_dyn_cv_signature.clear();
+        htls_dyn_cv_count=0;
+        htls_internal_test_set_tls13_certificate_verify_capture(NULL,htls_dyn_cv_capture);
+    }
+    htls_dyn_pair_result result;
+    bool run_ok=htls_dyn_run_pair(client,server,expect_success,result);
+    ok=run_ok;
+    if(expect_success)
+    {
+        ok=ok && result.client_connected && result.server_connected && result.data_ok;
+    }
+    else
+    {
+        ok=ok && !result.client_connected && !result.server_connected
+           && (result.client_failed || result.server_failed)
+           && ((result.client_failed && (result.client_error!=HTLS_ERROR_NONE))
+               || (result.server_failed && (result.server_error!=HTLS_ERROR_NONE)));
+    }
+    if(expect_success && capture_salt_check)
+    {
+        ok=ok && (htls_dyn_cv_count>0);
+        if(htls_dyn_cv_count>0)
+        {
+            hpss_dynamic_key_t public_key;
+            memset(&public_key,0,sizeof(public_key));
+            public_key.n=key.n.data(); public_key.n_length=key.n.size();
+            public_key.e=key.e.data(); public_key.e_length=key.e.size();
+            hpss_dynamic_context_t *ctx=hpss_dynamic_context_create(key.n.size());
+            ok=ok && (ctx!=NULL);
+            if(ctx!=NULL)
+            {
+                bool salt32=hpss_dynamic_verify_with_salt_length_ex(ctx,HPSS_HASH_SHA256,HPSS_HASH_SHA256,
+                                                                    htls_dyn_cv_content.data(),htls_dyn_cv_content.size(),
+                                                                    &public_key,htls_dyn_cv_signature.data(),htls_dyn_cv_signature.size(),32);
+                bool salt20=hpss_dynamic_verify_with_salt_length_ex(ctx,HPSS_HASH_SHA256,HPSS_HASH_SHA256,
+                                                                    htls_dyn_cv_content.data(),htls_dyn_cv_content.size(),
+                                                                    &public_key,htls_dyn_cv_signature.data(),htls_dyn_cv_signature.size(),20);
+                ok=ok && salt32 && !salt20;
+                hpss_dynamic_context_destroy(ctx);
+            }
+        }
+        htls_internal_test_set_tls13_certificate_verify_capture(NULL,NULL);
+    }
+    printf("htls dynamic rsa: pss tls %s %s\r\n",name,ok?"ok":"failed");
+    htls_context_free(client);
+    htls_context_free(server);
+    return ok;
+}
+
+static bool htls_dyn_pss_tls_tests()
+{
+    bool ok=true;
+    const uint16_t suite13=HTLS_CIPHER_AES_128_GCM_SHA256;
+    const uint16_t suite12=HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256;
+    ok=ok && htls_dyn_pss_tls_case("tls1.3-salt0",hx509_dyn_certpss_salt0,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,&suite13,
+                                   true,false,0,0,-1,false,0,true);
+    ok=ok && htls_dyn_pss_tls_case("tls1.3-salt20",hx509_dyn_certpss_salt20,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,&suite13,
+                                   true,false,0,0,-1,false,0,true);
+    ok=ok && htls_dyn_pss_tls_case("tls1.3-salt32",hx509_dyn_certpss_salt32,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,&suite13,
+                                   true,false,0,0,-1,false,0,true);
+    ok=ok && htls_dyn_pss_tls_case("tls1.3-salt127",hx509_dyn_certpss_salt127,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,&suite13,
+                                   true,false,0,0,-1,false,0,true);
+    ok=ok && htls_dyn_pss_tls_case("tls1.3-sha384",hx509_dyn_certpss_sha384,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,&suite13,
+                                   true,false,0,0,-1,false,0,false);
+    ok=ok && htls_dyn_pss_tls_case("tls1.2-salt20",hx509_dyn_certpss_salt20,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,&suite12,
+                                   true,false,0,0,-1,false,0,false);
+    ok=ok && htls_dyn_pss_tls_case("tls1.3-bad-salt-verify",hx509_dyn_certpss_salt20,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,&suite13,
+                                   false,true,0,0,20,true,0,false);
+    ok=ok && htls_dyn_pss_tls_case("tls1.3-mgf-mismatch-verify",hx509_dyn_certpss_mgf_mismatch,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,&suite13,
+                                   false,true,0,HPSS_HASH_SHA384,-1,false,0,false);
+    ok=ok && htls_dyn_pss_tls_case("tls1.3-hash-mismatch-build",hx509_dyn_certpss_sha384,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,&suite13,
+                                   false,false,0,0,-1,false,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_PSS_SHA256,false);
+    ok=ok && htls_dyn_pss_tls_case("tls1.3-mgf-mismatch-build",hx509_dyn_certpss_mgf_mismatch,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,&suite13,
+                                   false,false,0,0,-1,false,0,false);
+    return ok;
+}
+
+static bool htls_dyn_huge_cert_handshake_tests()
+{
+    bool ok=true;
+    htls_dyn_rsa_key key;
+    ok=ok && key.load(1024);
+    const uint16_t suite=HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256;
+    const char *certs[2]={hx509_dyn_cert_huge_mod,hx509_dyn_cert_huge_exp};
+    const char *names[2]={"huge-modulus","huge-exponent"};
+    for(size_t index=0; ok && index<2; index++)
+    {
+        std::vector<uint8_t> cert_der;
+        ok=ok && htls_dyn_hex(certs[index],cert_der);
+        if(!ok) break;
+        htls_dyn_stream_link link;
+        htls_dyn_stream_endpoint client_endpoint;
+        htls_dyn_stream_endpoint server_endpoint;
+        htls_tls_config_t client_config,server_config;
+        htls_context_t *client=NULL,*server=NULL;
+        htls_internal_test_rsa_modpow_reset();
+        auto start=std::chrono::steady_clock::now();
+        bool created=htls_dyn_create_pair(cert_der.data(),cert_der.size(),&key,
+                                          HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,&suite,HTLS_VERIFY_NONE,
+                                          link,client_endpoint,server_endpoint,client_config,server_config,&client,&server);
+        htls_dyn_pair_result result;
+        bool run_ok=created && htls_dyn_run_pair(client,server,false,result);
+        auto end=std::chrono::steady_clock::now();
+        double elapsed_ms=std::chrono::duration<double,std::milli>(end-start).count();
+        bool case_ok=run_ok && !result.client_connected && !result.server_connected
+                     && result.client_failed && (result.client_error==HTLS_ERROR_BAD_CERTIFICATE)
+                     && (htls_internal_test_rsa_modpow_count()==0) && (elapsed_ms<200.0);
+        if(client!=NULL) htls_context_free(client);
+        if(server!=NULL) htls_context_free(server);
+        printf("htls dynamic rsa: handshake %s reject %s\r\n",names[index],case_ok?"ok":"failed");
+        ok=ok && case_ok;
+    }
+    return ok;
+}
+
 static bool htls_dyn_config_negative_tests()
 {
     htls_dyn_rsa_key key;
@@ -853,6 +1568,7 @@ static bool htls_dyn_config_negative_tests()
     if(!ok) return false;
     htls_dyn_stream_link link;
     htls_dyn_stream_endpoint endpoint={&link,true};
+    const uint16_t suite=HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256;
     htls_tls_config_t config;
     htls_tls_config_init(&config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
     htls_tls_config_set_io(&config,htls_dyn_stream_read,htls_dyn_stream_write,&endpoint);
@@ -897,7 +1613,6 @@ static bool htls_dyn_config_negative_tests()
         client_config.trust_anchor_length=wrong_cert.der.size();
         client_config.server_name="localhost";
         client_config.verify_mode=HTLS_VERIFY_PEER;
-        const uint16_t suite=HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256;
         client_config.cipher_suites=&suite;
         client_config.cipher_suite_count=1;
         client_config.min_version=HTLS_VERSION_TLS12;
@@ -911,30 +1626,107 @@ static bool htls_dyn_config_negative_tests()
         ok=ok && (client!=NULL) && (server!=NULL);
         if(ok)
         {
-            bool failed=false;
-            for(int i=0; i<200000; i++)
-            {
-                htls_result_t result=htls_connect(client);
-                if(result==HTLS_ERROR)
-                {
-                    failed=true;
-                    break;
-                }
-                if(result==HTLS_OK) break;
-                result=htls_connect(server);
-                if(result==HTLS_ERROR)
-                {
-                    failed=true;
-                    break;
-                }
-                if(result==HTLS_OK) break;
-            }
-            /* 无论哪端先报错,握手必须未成功。 */
-            ok=ok && (failed || (client->htls_tls_state!=HTLS_STATE_CONNECTED))
-               && (client->htls_tls_state!=HTLS_STATE_CONNECTED);
+            htls_dyn_pair_result result;
+            bool run_ok=htls_dyn_run_pair(client,server,false,result);
+            /* 握手必须明确报错(非循环耗尽),且两端均未连接。 */
+            ok=run_ok && !result.client_connected && !result.server_connected
+               && (result.client_failed || result.server_failed)
+               && ((result.client_failed && (result.client_error!=HTLS_ERROR_NONE))
+                   || (result.server_failed && (result.server_error!=HTLS_ERROR_NONE)));
         }
         if(client!=NULL) htls_context_free(client);
         if(server!=NULL) htls_context_free(server);
+    }
+    {
+        /* 前导0配置允许创建上下文。 */
+        htls_dyn_rsa_key lzkey=key;
+        lzkey.n=htls_dyn_prefix_zero(key.n);
+        lzkey.d=htls_dyn_prefix_zero(key.d);
+        lzkey.p=htls_dyn_prefix_zero(key.p);
+        lzkey.e=htls_dyn_prefix_zero(key.e);
+        htls_tls_config_t lzconfig;
+        htls_tls_config_init(&lzconfig,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+        htls_tls_config_set_io(&lzconfig,htls_dyn_stream_read,htls_dyn_stream_write,&endpoint);
+        lzconfig.certificate=cert.der.data();
+        lzconfig.certificate_length=cert.der.size();
+        htls_dyn_config_set_rsa(&lzconfig,&lzkey);
+        ok=ok && htls_tls_config_check(&lzconfig);
+        htls_context_t *lzcontext=htls_tls_config_check(&lzconfig)?htls_context_create(&lzconfig):NULL;
+        ok=ok && (lzcontext!=NULL);
+        if(lzcontext!=NULL) htls_context_free(lzcontext);
+    }
+    {
+        /* 非空全零字段必须拒绝。 */
+        std::vector<uint8_t> zero_d(key.d.size(),0);
+        config.rsa_d=zero_d.data();
+        config.rsa_d_length=zero_d.size();
+        ok=ok && !htls_tls_config_check(&config) && (htls_context_create(&config)==NULL);
+        config.rsa_d=key.d.data();
+        config.rsa_d_length=key.d.size();
+        std::vector<uint8_t> zero_p(key.p.size(),0);
+        config.rsa_p=zero_p.data();
+        config.rsa_p_length=zero_p.size();
+        ok=ok && !htls_tls_config_check(&config) && (htls_context_create(&config)==NULL);
+        config.rsa_p=key.p.data();
+        config.rsa_p_length=key.p.size();
+        std::vector<uint8_t> zero_e(key.e.size(),0);
+        config.rsa_e=zero_e.data();
+        config.rsa_e_length=zero_e.size();
+        ok=ok && !htls_tls_config_check(&config) && (htls_context_create(&config)==NULL);
+        config.rsa_e=key.e.data();
+        config.rsa_e_length=key.e.size();
+    }
+    {
+        /* 模数真实位长最小512位。 */
+        htls_dyn_rsa_key short_key=key;
+        std::vector<uint8_t> n512(64,0);
+        n512[0]=0x80;
+        n512[63]=0x01;
+        std::vector<uint8_t> d512(64,0);
+        d512[63]=0x01;
+        short_key.n=n512;
+        short_key.d=d512;
+        short_key.p.clear(); short_key.q.clear(); short_key.dp.clear(); short_key.dq.clear(); short_key.qinv.clear();
+        htls_tls_config_t minconfig;
+        htls_tls_config_init(&minconfig,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+        htls_tls_config_set_io(&minconfig,htls_dyn_stream_read,htls_dyn_stream_write,&endpoint);
+        minconfig.certificate=cert.der.data();
+        minconfig.certificate_length=cert.der.size();
+        htls_dyn_config_set_rsa(&minconfig,&short_key);
+        ok=ok && htls_tls_config_check(&minconfig);
+        std::vector<uint8_t> n511(64,0);
+        n511[0]=0x40;
+        n511[63]=0x01;
+        short_key.n=n511;
+        htls_dyn_config_set_rsa(&minconfig,&short_key);
+        ok=ok && !htls_tls_config_check(&minconfig) && (htls_context_create(&minconfig)==NULL);
+    }
+    {
+        /* 超大模数/指数配置必须立即拒绝。 */
+        std::vector<uint8_t> huge_n(2049,0);
+        huge_n[0]=0x01;
+        huge_n[2048]=0x01;
+        htls_dyn_rsa_key no_crt=key;
+        no_crt.n=huge_n;
+        no_crt.p.clear(); no_crt.q.clear(); no_crt.dp.clear(); no_crt.dq.clear(); no_crt.qinv.clear();
+        htls_tls_config_t hugeconfig;
+        htls_tls_config_init(&hugeconfig,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+        htls_tls_config_set_io(&hugeconfig,htls_dyn_stream_read,htls_dyn_stream_write,&endpoint);
+        hugeconfig.certificate=cert.der.data();
+        hugeconfig.certificate_length=cert.der.size();
+        htls_dyn_config_set_rsa(&hugeconfig,&no_crt);
+        auto start=std::chrono::steady_clock::now();
+        bool rejected=!htls_tls_config_check(&hugeconfig) && (htls_context_create(&hugeconfig)==NULL);
+        htls_dyn_rsa_key huge_e_key=key;
+        std::vector<uint8_t> huge_e(256,0);
+        huge_e[0]=0x80;
+        huge_e[255]=0x01;
+        huge_e_key.e=huge_e;
+        htls_dyn_config_set_rsa(&hugeconfig,&huge_e_key);
+        rejected=rejected && !htls_tls_config_check(&hugeconfig) && (htls_context_create(&hugeconfig)==NULL);
+        auto end=std::chrono::steady_clock::now();
+        double elapsed_ms=std::chrono::duration<double,std::milli>(end-start).count();
+        ok=ok && rejected && (elapsed_ms<200.0);
     }
     printf("htls dynamic rsa: config/failure cleanup %s\r\n",ok?"ok":"failed");
     return ok;
@@ -982,6 +1774,12 @@ int main(int argc,const char *argv[])
                                     HTLS_CIPHER_AES_128_GCM_SHA256,true,true);
     ok=ok && htls_dyn_dtls_handshake();
     ok=ok && htls_dyn_config_negative_tests();
+    ok=ok && htls_dyn_leading_zero_tests();
+    ok=ok && htls_dyn_pss_rsa_suite_cleanup_test();
+    ok=ok && htls_dyn_credentials_zero_tests();
+    ok=ok && htls_dyn_rsa_policy_tests();
+    ok=ok && htls_dyn_pss_tls_tests();
+    ok=ok && htls_dyn_huge_cert_handshake_tests();
 
     auto total_end=std::chrono::steady_clock::now();
     double total_ms=std::chrono::duration<double,std::milli>(total_end-total_start).count();

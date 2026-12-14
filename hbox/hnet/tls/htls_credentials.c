@@ -86,6 +86,39 @@ static void htls_pem_state_free(htls_pem_state_t *state)
     memset(state,0,sizeof(*state));
 }
 
+#if HTLS_ENABLE_INTERNAL_TEST_API
+static void (*htls_credentials_test_free_hook)(const uint8_t *data,size_t length)=NULL;
+
+void htls_internal_test_set_credentials_free_hook(void (*hook)(const uint8_t *data,size_t length))
+{
+    htls_credentials_test_free_hook=hook;
+}
+#endif
+
+static void htls_credentials_rsa_field_free(uint8_t **field,size_t *length)
+{
+    if((field!=NULL) && (*field!=NULL))
+    {
+        size_t field_length=(length!=NULL)?*length:0;
+        if(field_length>0)
+        {
+            htls_secure_zero(*field,field_length);
+        }
+#if HTLS_ENABLE_INTERNAL_TEST_API
+        if((htls_credentials_test_free_hook!=NULL) && (field_length>0))
+        {
+            htls_credentials_test_free_hook(*field,field_length);
+        }
+#endif
+        hfree(*field);
+        *field=NULL;
+    }
+    if(length!=NULL)
+    {
+        *length=0;
+    }
+}
+
 static bool htls_pem_callback(void *usr,hasn1_file_pem_event_t event,const char *label,const uint8_t *data,size_t length)
 {
     htls_pem_state_t *state=(htls_pem_state_t *)usr;
@@ -313,14 +346,14 @@ void htls_credentials_free(htls_credentials_t *credentials)
     if(credentials->certificate_ders!=NULL) hfree(credentials->certificate_ders);
     if(credentials->certificate_lengths!=NULL) hfree(credentials->certificate_lengths);
     if(credentials->htls_tls_chain!=NULL) hfree(credentials->htls_tls_chain);
-    if(credentials->rsa_n!=NULL) { htls_secure_zero(credentials->rsa_n,credentials->rsa_n_length); hfree(credentials->rsa_n); }
-    if(credentials->rsa_e!=NULL) { htls_secure_zero(credentials->rsa_e,credentials->rsa_e_length); hfree(credentials->rsa_e); }
-    if(credentials->rsa_d!=NULL) { htls_secure_zero(credentials->rsa_d,credentials->rsa_d_length); hfree(credentials->rsa_d); }
-    if(credentials->rsa_p!=NULL) { htls_secure_zero(credentials->rsa_p,credentials->rsa_p_length); hfree(credentials->rsa_p); }
-    if(credentials->rsa_q!=NULL) { htls_secure_zero(credentials->rsa_q,credentials->rsa_q_length); hfree(credentials->rsa_q); }
-    if(credentials->rsa_dp!=NULL) { htls_secure_zero(credentials->rsa_dp,credentials->rsa_dp_length); hfree(credentials->rsa_dp); }
-    if(credentials->rsa_dq!=NULL) { htls_secure_zero(credentials->rsa_dq,credentials->rsa_dq_length); hfree(credentials->rsa_dq); }
-    if(credentials->rsa_qinv!=NULL) { htls_secure_zero(credentials->rsa_qinv,credentials->rsa_qinv_length); hfree(credentials->rsa_qinv); }
+    htls_credentials_rsa_field_free(&credentials->rsa_n,&credentials->rsa_n_length);
+    htls_credentials_rsa_field_free(&credentials->rsa_e,&credentials->rsa_e_length);
+    htls_credentials_rsa_field_free(&credentials->rsa_d,&credentials->rsa_d_length);
+    htls_credentials_rsa_field_free(&credentials->rsa_p,&credentials->rsa_p_length);
+    htls_credentials_rsa_field_free(&credentials->rsa_q,&credentials->rsa_q_length);
+    htls_credentials_rsa_field_free(&credentials->rsa_dp,&credentials->rsa_dp_length);
+    htls_credentials_rsa_field_free(&credentials->rsa_dq,&credentials->rsa_dq_length);
+    htls_credentials_rsa_field_free(&credentials->rsa_qinv,&credentials->rsa_qinv_length);
     if(credentials->ec_private_key!=NULL) { htls_secure_zero(credentials->ec_private_key,credentials->ec_private_key_length); hfree(credentials->ec_private_key); }
     if(credentials->eddsa_private_key!=NULL) { htls_secure_zero(credentials->eddsa_private_key,credentials->eddsa_private_key_length); hfree(credentials->eddsa_private_key); }
     htls_secure_zero(credentials,sizeof(*credentials));
@@ -458,32 +491,50 @@ bool htls_credentials_load_rsa_private_key_pem(htls_credentials_t *credentials,c
                     && htls_credentials_integer(&object.data.rsa_private_key.exponent1,&dp,&dp_length)
                     && htls_credentials_integer(&object.data.rsa_private_key.exponent2,&dq,&dq_length)
                     && htls_credentials_integer(&object.data.rsa_private_key.coefficient,&qinv,&qinv_length);
+        bool key_ok=false;
         if(basic_ok)
         {
-            if(credentials->rsa_n!=NULL) { htls_secure_zero(credentials->rsa_n,credentials->rsa_n_length); hfree(credentials->rsa_n); }
-            if(credentials->rsa_e!=NULL) { htls_secure_zero(credentials->rsa_e,credentials->rsa_e_length); hfree(credentials->rsa_e); }
-            if(credentials->rsa_d!=NULL) { htls_secure_zero(credentials->rsa_d,credentials->rsa_d_length); hfree(credentials->rsa_d); }
-            if(credentials->rsa_p!=NULL) { htls_secure_zero(credentials->rsa_p,credentials->rsa_p_length); hfree(credentials->rsa_p); }
-            if(credentials->rsa_q!=NULL) { htls_secure_zero(credentials->rsa_q,credentials->rsa_q_length); hfree(credentials->rsa_q); }
-            if(credentials->rsa_dp!=NULL) { htls_secure_zero(credentials->rsa_dp,credentials->rsa_dp_length); hfree(credentials->rsa_dp); }
-            if(credentials->rsa_dq!=NULL) { htls_secure_zero(credentials->rsa_dq,credentials->rsa_dq_length); hfree(credentials->rsa_dq); }
-            if(credentials->rsa_qinv!=NULL) { htls_secure_zero(credentials->rsa_qinv,credentials->rsa_qinv_length); hfree(credentials->rsa_qinv); }
+            htls_rsa_private_key_view_t view;
+            const uint8_t *view_p=crt_ok?p:NULL;
+            size_t view_p_length=crt_ok?p_length:0;
+            const uint8_t *view_q=crt_ok?q:NULL;
+            size_t view_q_length=crt_ok?q_length:0;
+            const uint8_t *view_dp=crt_ok?dp:NULL;
+            size_t view_dp_length=crt_ok?dp_length:0;
+            const uint8_t *view_dq=crt_ok?dq:NULL;
+            size_t view_dq_length=crt_ok?dq_length:0;
+            const uint8_t *view_qinv=crt_ok?qinv:NULL;
+            size_t view_qinv_length=crt_ok?qinv_length:0;
+            if(htls_rsa_private_key_view_build(n,n_length,e,e_length,d,d_length,
+                                               view_p,view_p_length,view_q,view_q_length,
+                                               view_dp,view_dp_length,view_dq,view_dq_length,
+                                               view_qinv,view_qinv_length,&view))
+            {
+                if(!view.has_crt || htls_rsa_private_key_crt_validate(&view))
+                {
+                    key_ok=true;
+                }
+            }
+        }
+        if(key_ok)
+        {
+            htls_credentials_rsa_field_free(&credentials->rsa_n,&credentials->rsa_n_length);
+            htls_credentials_rsa_field_free(&credentials->rsa_e,&credentials->rsa_e_length);
+            htls_credentials_rsa_field_free(&credentials->rsa_d,&credentials->rsa_d_length);
+            htls_credentials_rsa_field_free(&credentials->rsa_p,&credentials->rsa_p_length);
+            htls_credentials_rsa_field_free(&credentials->rsa_q,&credentials->rsa_q_length);
+            htls_credentials_rsa_field_free(&credentials->rsa_dp,&credentials->rsa_dp_length);
+            htls_credentials_rsa_field_free(&credentials->rsa_dq,&credentials->rsa_dq_length);
+            htls_credentials_rsa_field_free(&credentials->rsa_qinv,&credentials->rsa_qinv_length);
             credentials->rsa_n=n;
             credentials->rsa_n_length=n_length;
             credentials->rsa_e=e;
             credentials->rsa_e_length=e_length;
             credentials->rsa_d=d;
             credentials->rsa_d_length=d_length;
-            credentials->rsa_p=NULL;
-            credentials->rsa_p_length=0;
-            credentials->rsa_q=NULL;
-            credentials->rsa_q_length=0;
-            credentials->rsa_dp=NULL;
-            credentials->rsa_dp_length=0;
-            credentials->rsa_dq=NULL;
-            credentials->rsa_dq_length=0;
-            credentials->rsa_qinv=NULL;
-            credentials->rsa_qinv_length=0;
+            n=NULL;
+            e=NULL;
+            d=NULL;
             if(crt_ok)
             {
                 credentials->rsa_p=p;
@@ -496,28 +547,22 @@ bool htls_credentials_load_rsa_private_key_pem(htls_credentials_t *credentials,c
                 credentials->rsa_dq_length=dq_length;
                 credentials->rsa_qinv=qinv;
                 credentials->rsa_qinv_length=qinv_length;
-            }
-            else
-            {
-                if(p!=NULL) hfree(p);
-                if(q!=NULL) hfree(q);
-                if(dp!=NULL) hfree(dp);
-                if(dq!=NULL) hfree(dq);
-                if(qinv!=NULL) hfree(qinv);
+                p=NULL;
+                q=NULL;
+                dp=NULL;
+                dq=NULL;
+                qinv=NULL;
             }
             ok=true;
         }
-        else
-        {
-            if(n!=NULL) hfree(n);
-            if(e!=NULL) hfree(e);
-            if(d!=NULL) hfree(d);
-            if(p!=NULL) hfree(p);
-            if(q!=NULL) hfree(q);
-            if(dp!=NULL) hfree(dp);
-            if(dq!=NULL) hfree(dq);
-            if(qinv!=NULL) hfree(qinv);
-        }
+        htls_credentials_rsa_field_free(&n,&n_length);
+        htls_credentials_rsa_field_free(&e,&e_length);
+        htls_credentials_rsa_field_free(&d,&d_length);
+        htls_credentials_rsa_field_free(&p,&p_length);
+        htls_credentials_rsa_field_free(&q,&q_length);
+        htls_credentials_rsa_field_free(&dp,&dp_length);
+        htls_credentials_rsa_field_free(&dq,&dq_length);
+        htls_credentials_rsa_field_free(&qinv,&qinv_length);
     }
     htls_pem_state_free(&state);
     return ok;

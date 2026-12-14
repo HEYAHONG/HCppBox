@@ -1561,48 +1561,106 @@ static void htls_rsa_zero_free(void *pointer,size_t length)
     }
 }
 
+#if HTLS_ENABLE_INTERNAL_TEST_API
+static size_t htls_test_rsa_modpow_counter=0;
+static void htls_test_rsa_modpow_note(void)
+{
+    htls_test_rsa_modpow_counter++;
+}
+#else
+#define htls_test_rsa_modpow_note() ((void)0)
+#endif
+
 static bool htls_rsa_normalize_modulus(const uint8_t *n,size_t n_length,const uint8_t **normalized_n,size_t *key_bytes,size_t *bits)
 {
     if((n==NULL) || (n_length==0))
     {
         return false;
     }
-    size_t offset=0;
-    while((offset<n_length) && (n[offset]==0))
-    {
-        offset++;
-    }
-    size_t length=n_length-offset;
-    if((length==0) || (length>(SIZE_MAX/8)))
+    size_t normalized_length=0;
+    size_t modulus_bits=0;
+    if(!hpss_rsa_modulus_policy_check(n,n_length,&normalized_length,&modulus_bits))
     {
         return false;
     }
-    if(normalized_n!=NULL) *normalized_n=n+offset;
-    if(key_bytes!=NULL) *key_bytes=length;
-    if(bits!=NULL) *bits=length*8;
+    if((normalized_length==0) || (normalized_length>(SIZE_MAX/8)) || (modulus_bits==0))
+    {
+        return false;
+    }
+    if(normalized_n!=NULL) *normalized_n=n+(n_length-normalized_length);
+    if(key_bytes!=NULL) *key_bytes=normalized_length;
+    if(bits!=NULL) *bits=normalized_length*8;
     return true;
 }
 
-static bool htls_rsa_field_valid(const uint8_t *field,size_t length,size_t key_bytes)
+static bool htls_rsa_field_optional_normalize(const uint8_t *field,size_t length,size_t max_length,const uint8_t **normalized,size_t *normalized_length)
 {
-    if(length>key_bytes)
+    if((normalized==NULL) || (normalized_length==NULL))
     {
         return false;
     }
+    *normalized=NULL;
+    *normalized_length=0;
     if((field==NULL) && (length!=0))
     {
         return false;
     }
+    if(length==0)
+    {
+        return true;
+    }
+    if(field==NULL)
+    {
+        return false;
+    }
+    size_t offset=0;
+    while((offset<length) && (field[offset]==0))
+    {
+        offset++;
+    }
+    size_t effective_length=length-offset;
+    if((effective_length==0) || (effective_length>max_length))
+    {
+        return false;
+    }
+    *normalized=&field[offset];
+    *normalized_length=effective_length;
     return true;
 }
 
-static bool htls_rsa_public_operation(const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *input,uint8_t *output,size_t *output_length)
+static bool htls_rsa_public_exponent_normalize(const uint8_t *e,size_t e_length,size_t key_bytes,const uint8_t **normalized_e,size_t *normalized_e_length)
 {
-    const uint8_t *normalized_n=NULL;
-    size_t key_bytes=0;
+    if((normalized_e==NULL) || (normalized_e_length==NULL))
+    {
+        return false;
+    }
+    *normalized_e=NULL;
+    *normalized_e_length=0;
+    if(!hpss_rsa_public_exponent_policy_check(e,e_length,key_bytes))
+    {
+        return false;
+    }
+    size_t offset=0;
+    while((offset<e_length) && (e[offset]==0))
+    {
+        offset++;
+    }
+    if(offset>=e_length)
+    {
+        return false;
+    }
+    *normalized_e=&e[offset];
+    *normalized_e_length=e_length-offset;
+    return true;
+}
+
+static bool htls_rsa_public_key_validate(const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,
+        const uint8_t **normalized_n,size_t *key_bytes,const uint8_t **normalized_e,size_t *normalized_e_length)
+{
+    const uint8_t *nn=NULL;
+    size_t kb=0;
     size_t bits=0;
-    if((input==NULL) || (output==NULL) || (output_length==NULL)
-            || !htls_rsa_normalize_modulus(n,n_length,&normalized_n,&key_bytes,&bits))
+    if(!htls_rsa_normalize_modulus(n,n_length,&nn,&kb,&bits))
     {
         return false;
     }
@@ -1610,13 +1668,266 @@ static bool htls_rsa_public_operation(const uint8_t *n,size_t n_length,const uin
     {
         return false;
     }
-    size_t e_offset=0;
-    while((e_offset<e_length) && (e[e_offset]==0))
+    const uint8_t *ne=NULL;
+    size_t ne_length=0;
+    if(!htls_rsa_public_exponent_normalize(e,e_length,kb,&ne,&ne_length))
     {
-        e_offset++;
+        return false;
     }
-    size_t exponent_length=e_length-e_offset;
-    if((exponent_length==0) || (exponent_length>key_bytes))
+    if(normalized_n!=NULL) *normalized_n=nn;
+    if(key_bytes!=NULL) *key_bytes=kb;
+    if(normalized_e!=NULL) *normalized_e=ne;
+    if(normalized_e_length!=NULL) *normalized_e_length=ne_length;
+    return true;
+}
+
+typedef struct
+{
+    const uint8_t *n;
+    size_t n_length;
+    const uint8_t *e;
+    size_t e_length;
+    const uint8_t *d;
+    size_t d_length;
+    const uint8_t *p;
+    size_t p_length;
+    const uint8_t *q;
+    size_t q_length;
+    const uint8_t *dp;
+    size_t dp_length;
+    const uint8_t *dq;
+    size_t dq_length;
+    const uint8_t *qinv;
+    size_t qinv_length;
+    size_t key_bytes;
+    bool has_crt;
+} htls_rsa_private_key_view_t;
+
+static const uint8_t htls_rsa_one_byte[]={0x01};
+
+static bool htls_rsa_crt_field_normalize(const uint8_t *field,size_t length,size_t max_length,const uint8_t **normalized,size_t *normalized_length)
+{
+    if((field==NULL)!=(length==0))
+    {
+        return false;
+    }
+    if(length==0)
+    {
+        if(normalized!=NULL) *normalized=NULL;
+        if(normalized_length!=NULL) *normalized_length=0;
+        return true;
+    }
+    return htls_rsa_field_optional_normalize(field,length,max_length,normalized,normalized_length);
+}
+
+static bool htls_rsa_private_key_view_build(
+    const uint8_t *n,size_t n_length,
+    const uint8_t *e,size_t e_length,
+    const uint8_t *d,size_t d_length,
+    const uint8_t *p,size_t p_length,
+    const uint8_t *q,size_t q_length,
+    const uint8_t *dp,size_t dp_length,
+    const uint8_t *dq,size_t dq_length,
+    const uint8_t *qinv,size_t qinv_length,
+    htls_rsa_private_key_view_t *view)
+{
+    if(view==NULL)
+    {
+        return false;
+    }
+    memset(view,0,sizeof(*view));
+    const uint8_t *nn=NULL;
+    size_t kb=0;
+    size_t bits=0;
+    if(!htls_rsa_normalize_modulus(n,n_length,&nn,&kb,&bits))
+    {
+        return false;
+    }
+    view->n=nn;
+    view->n_length=kb;
+    view->key_bytes=kb;
+    const uint8_t *nd=NULL;
+    size_t nd_length=0;
+    if(!htls_rsa_field_optional_normalize(d,d_length,kb,&nd,&nd_length) || (nd_length==0))
+    {
+        return false;
+    }
+    view->d=nd;
+    view->d_length=nd_length;
+    if((e==NULL) && (e_length!=0))
+    {
+        return false;
+    }
+    if(e_length>0)
+    {
+        const uint8_t *ne=NULL;
+        size_t ne_length=0;
+        if(!htls_rsa_public_exponent_normalize(e,e_length,kb,&ne,&ne_length))
+        {
+            return false;
+        }
+        view->e=ne;
+        view->e_length=ne_length;
+    }
+    bool any_crt=(p!=NULL)||(p_length!=0)||(q!=NULL)||(q_length!=0)
+                 ||(dp!=NULL)||(dp_length!=0)||(dq!=NULL)||(dq_length!=0)
+                 ||(qinv!=NULL)||(qinv_length!=0);
+    if(any_crt)
+    {
+        if((p==NULL)||(p_length==0)||(q==NULL)||(q_length==0)
+                ||(dp==NULL)||(dp_length==0)||(dq==NULL)||(dq_length==0)
+                ||(qinv==NULL)||(qinv_length==0))
+        {
+            return false;
+        }
+        const uint8_t *np=NULL;
+        size_t np_length=0;
+        const uint8_t *nq=NULL;
+        size_t nq_length=0;
+        const uint8_t *ndp=NULL;
+        size_t ndp_length=0;
+        const uint8_t *ndq=NULL;
+        size_t ndq_length=0;
+        const uint8_t *nqinv=NULL;
+        size_t nqinv_length=0;
+        if(!htls_rsa_crt_field_normalize(p,p_length,kb,&np,&np_length)
+                || !htls_rsa_crt_field_normalize(q,q_length,kb,&nq,&nq_length)
+                || !htls_rsa_crt_field_normalize(dp,dp_length,kb,&ndp,&ndp_length)
+                || !htls_rsa_crt_field_normalize(dq,dq_length,kb,&ndq,&ndq_length)
+                || !htls_rsa_crt_field_normalize(qinv,qinv_length,kb,&nqinv,&nqinv_length))
+        {
+            return false;
+        }
+        if((np_length==0) || (nq_length==0) || (ndp_length==0)
+                || (ndq_length==0) || (nqinv_length==0))
+        {
+            return false;
+        }
+        if((np_length > (kb/2+1)) || (nq_length > (kb/2+1)))
+        {
+            return false;
+        }
+        view->p=np;
+        view->p_length=np_length;
+        view->q=nq;
+        view->q_length=nq_length;
+        view->dp=ndp;
+        view->dp_length=ndp_length;
+        view->dq=ndq;
+        view->dq_length=ndq_length;
+        view->qinv=nqinv;
+        view->qinv_length=nqinv_length;
+        view->has_crt=true;
+    }
+    return true;
+}
+
+static bool htls_rsa_private_key_crt_validate(const htls_rsa_private_key_view_t *view)
+{
+    if((view==NULL) || !view->has_crt || (view->key_bytes==0) || (view->key_bytes>(SIZE_MAX/8)))
+    {
+        return false;
+    }
+    size_t bits=view->key_bytes*8;
+    size_t crt_size=hrsa_private_key_crt_size(bits);
+    if(crt_size==0)
+    {
+        return false;
+    }
+    void *crt_buffer=hmalloc(crt_size);
+    if(crt_buffer==NULL)
+    {
+        return false;
+    }
+    bool crt_ok=false;
+    hrsa_private_key_crt_t *crt_key=hrsa_private_key_crt_init(crt_buffer,crt_size,bits);
+    if(crt_key!=NULL)
+    {
+        hrsa_private_key_crt_load_n(crt_key,view->n,view->n_length);
+        if(view->e_length>0)
+        {
+            hrsa_private_key_crt_load_e(crt_key,view->e,view->e_length);
+        }
+        else
+        {
+            hrsa_private_key_crt_load_e(crt_key,htls_rsa_one_byte,sizeof(htls_rsa_one_byte));
+        }
+        hrsa_private_key_crt_load_d(crt_key,view->d,view->d_length);
+        hrsa_private_key_crt_load_p(crt_key,view->p,view->p_length);
+        hrsa_private_key_crt_load_q(crt_key,view->q,view->q_length);
+        hrsa_private_key_crt_load_dp(crt_key,view->dp,view->dp_length);
+        hrsa_private_key_crt_load_dq(crt_key,view->dq,view->dq_length);
+        hrsa_private_key_crt_load_qinv(crt_key,view->qinv,view->qinv_length);
+        crt_ok=hrsa_private_key_crt_is_ok(crt_key);
+    }
+    htls_rsa_zero_free(crt_buffer,crt_size);
+    return crt_ok;
+}
+
+static bool htls_rsa_private_key_view_digest(const htls_rsa_private_key_view_t *view,uint8_t digest[32])
+{
+    if((view==NULL) || (digest==NULL))
+    {
+        return false;
+    }
+    hsha2_sha256_context_t hash_context;
+    if(hsha2_sha256_starts(&hash_context)!=0)
+    {
+        return false;
+    }
+    const struct
+    {
+        const uint8_t *data;
+        size_t length;
+    } fields[]=
+    {
+        {view->n,view->n_length},
+        {view->e,view->e_length},
+        {view->d,view->d_length},
+        {view->p,view->p_length},
+        {view->q,view->q_length},
+        {view->dp,view->dp_length},
+        {view->dq,view->dq_length},
+        {view->qinv,view->qinv_length},
+    };
+    for(size_t i=0; i<(sizeof(fields)/sizeof(fields[0])); i++)
+    {
+        size_t length=fields[i].length;
+        uint8_t encoded[8];
+        for(size_t j=0; j<sizeof(encoded); j++)
+        {
+            encoded[sizeof(encoded)-1-j]=(uint8_t)(length&0xFF);
+            length>>=8;
+        }
+        if(hsha2_sha256_update(&hash_context,encoded,sizeof(encoded))!=0)
+        {
+            return false;
+        }
+        if(fields[i].length>0)
+        {
+            if(hsha2_sha256_update(&hash_context,fields[i].data,fields[i].length)!=0)
+            {
+                return false;
+            }
+        }
+    }
+    hsha2_sha256_t output;
+    if(hsha2_sha256_finish(&hash_context,output)!=0)
+    {
+        return false;
+    }
+    memcpy(digest,output,32);
+    return true;
+}
+
+static bool htls_rsa_public_operation(const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *input,uint8_t *output,size_t *output_length)
+{
+    const uint8_t *normalized_n=NULL;
+    const uint8_t *normalized_e=NULL;
+    size_t key_bytes=0;
+    size_t exponent_length=0;
+    if((input==NULL) || (output==NULL) || (output_length==NULL)
+            || !htls_rsa_public_key_validate(n,n_length,e,e_length,&normalized_n,&key_bytes,&normalized_e,&exponent_length))
     {
         return false;
     }
@@ -1624,6 +1935,7 @@ static bool htls_rsa_public_operation(const uint8_t *n,size_t n_length,const uin
     {
         return false;
     }
+    size_t bits=key_bytes*8;
     size_t public_size=hrsa_public_key_size(bits);
     size_t context_size=hrsa_context_size(bits);
     if((public_size==0) || (context_size==0))
@@ -1642,7 +1954,8 @@ static bool htls_rsa_public_operation(const uint8_t *n,size_t n_length,const uin
         if((key!=NULL) && (rsa_ctx!=NULL))
         {
             hrsa_public_key_load_n(key,normalized_n,key_bytes);
-            hrsa_public_key_load_e(key,&e[e_offset],exponent_length);
+            hrsa_public_key_load_e(key,normalized_e,exponent_length);
+            htls_test_rsa_modpow_note();
             ok=hrsa_decipher(rsa_ctx,result_block,input,key);
         }
     }
@@ -1681,27 +1994,17 @@ static bool htls_rsa_private_operation_ex(const uint8_t *n,size_t n_length,const
         const uint8_t *qinv,size_t qinv_length,
         const uint8_t *input,size_t input_length,uint8_t *output,size_t *output_length)
 {
-    const uint8_t *normalized_n=NULL;
-    size_t key_bytes=0;
-    size_t bits=0;
-    if((d==NULL) || (d_length==0) || (input==NULL) || (output==NULL) || (output_length==NULL)
-            || !htls_rsa_normalize_modulus(n,n_length,&normalized_n,&key_bytes,&bits))
+    if((input==NULL) || (output==NULL) || (output_length==NULL))
     {
         return false;
     }
-    if(n_length!=key_bytes)
+    htls_rsa_private_key_view_t view;
+    if(!htls_rsa_private_key_view_build(n,n_length,NULL,0,d,d_length,
+                                        p,p_length,q,q_length,dp,dp_length,dq,dq_length,qinv,qinv_length,&view))
     {
         return false;
     }
-    if((d_length>key_bytes)
-            || !htls_rsa_field_valid(p,p_length,key_bytes)
-            || !htls_rsa_field_valid(q,q_length,key_bytes)
-            || !htls_rsa_field_valid(dp,dp_length,key_bytes)
-            || !htls_rsa_field_valid(dq,dq_length,key_bytes)
-            || !htls_rsa_field_valid(qinv,qinv_length,key_bytes))
-    {
-        return false;
-    }
+    size_t key_bytes=view.key_bytes;
     if((*output_length<key_bytes) || (input_length==0) || (input_length>key_bytes))
     {
         return false;
@@ -1715,10 +2018,8 @@ static bool htls_rsa_private_operation_ex(const uint8_t *n,size_t n_length,const
         memset(data_block,0,key_bytes);
         memcpy(data_block+key_bytes-input_length,input,input_length);
         memset(cipher_block,0,key_bytes);
-        bool use_crt=(p!=NULL) && (p_length>0) && (q!=NULL) && (q_length>0)
-                     && (dp!=NULL) && (dp_length>0) && (dq!=NULL) && (dq_length>0)
-                     && (qinv!=NULL) && (qinv_length>0);
-        if(use_crt)
+        size_t bits=key_bytes*8;
+        if(view.has_crt)
         {
             size_t crt_key_size=hrsa_private_key_crt_size(bits);
             if(crt_key_size>0)
@@ -1729,20 +2030,23 @@ static bool htls_rsa_private_operation_ex(const uint8_t *n,size_t n_length,const
                     hrsa_private_key_crt_t *crt_key=hrsa_private_key_crt_init(crt_key_buffer,crt_key_size,bits);
                     if(crt_key!=NULL)
                     {
-                        static const uint8_t h_one[]={0x01};
-                        hrsa_private_key_crt_load_n(crt_key,normalized_n,key_bytes);
-                        hrsa_private_key_crt_load_e(crt_key,h_one,sizeof(h_one));
-                        hrsa_private_key_crt_load_d(crt_key,d,d_length);
-                        hrsa_private_key_crt_load_p(crt_key,p,p_length);
-                        hrsa_private_key_crt_load_q(crt_key,q,q_length);
-                        hrsa_private_key_crt_load_dp(crt_key,dp,dp_length);
-                        hrsa_private_key_crt_load_dq(crt_key,dq,dq_length);
-                        hrsa_private_key_crt_load_qinv(crt_key,qinv,qinv_length);
-                        hrsa_crt_context_t *crt_ctx=hrsa_crt_context_create_for_bits(bits);
-                        if(crt_ctx!=NULL)
+                        hrsa_private_key_crt_load_n(crt_key,view.n,view.n_length);
+                        hrsa_private_key_crt_load_e(crt_key,htls_rsa_one_byte,sizeof(htls_rsa_one_byte));
+                        hrsa_private_key_crt_load_d(crt_key,view.d,view.d_length);
+                        hrsa_private_key_crt_load_p(crt_key,view.p,view.p_length);
+                        hrsa_private_key_crt_load_q(crt_key,view.q,view.q_length);
+                        hrsa_private_key_crt_load_dp(crt_key,view.dp,view.dp_length);
+                        hrsa_private_key_crt_load_dq(crt_key,view.dq,view.dq_length);
+                        hrsa_private_key_crt_load_qinv(crt_key,view.qinv,view.qinv_length);
+                        if(hrsa_private_key_crt_is_ok(crt_key))
                         {
-                            ok=hrsa_encipher_crt(crt_ctx,cipher_block,data_block,crt_key);
-                            hrsa_crt_context_destroy(crt_ctx);
+                            hrsa_crt_context_t *crt_ctx=hrsa_crt_context_create_for_bits(bits);
+                            if(crt_ctx!=NULL)
+                            {
+                                htls_test_rsa_modpow_note();
+                                ok=hrsa_encipher_crt(crt_ctx,cipher_block,data_block,crt_key);
+                                hrsa_crt_context_destroy(crt_ctx);
+                            }
                         }
                     }
                     htls_rsa_zero_free(crt_key_buffer,crt_key_size);
@@ -1763,9 +2067,13 @@ static bool htls_rsa_private_operation_ex(const uint8_t *n,size_t n_length,const
                     hrsa_context_t *rsa_ctx=hrsa_context_init(context_buffer,context_size,bits);
                     if((key!=NULL) && (rsa_ctx!=NULL))
                     {
-                        hrsa_private_key_load_n(key,normalized_n,key_bytes);
-                        hrsa_private_key_load_d(key,d,d_length);
-                        ok=hrsa_encipher(rsa_ctx,cipher_block,data_block,key);
+                        hrsa_private_key_load_n(key,view.n,view.n_length);
+                        hrsa_private_key_load_d(key,view.d,view.d_length);
+                        if(hrsa_private_key_is_ok(key))
+                        {
+                            htls_test_rsa_modpow_note();
+                            ok=hrsa_encipher(rsa_ctx,cipher_block,data_block,key);
+                        }
                     }
                 }
                 if(key_buffer!=NULL) htls_rsa_zero_free(key_buffer,private_size);
@@ -1857,7 +2165,7 @@ static bool htls_rsa_verify_hash(uint8_t hash_algorithm,const uint8_t *n,size_t 
         return false;
     }
     size_t key_bytes=0;
-    if(!htls_rsa_key_size(n,n_length,&key_bytes))
+    if(!htls_rsa_public_key_validate(n,n_length,e,e_length,NULL,&key_bytes,NULL,NULL))
     {
         return false;
     }
@@ -1953,7 +2261,13 @@ static bool htls_rsa_sign_hash_ex(uint8_t hash_algorithm,const uint8_t *n,size_t
 {
     uint8_t digest_info[128];
     size_t digest_info_length=0;
-    if((signature==NULL) || (signature_length==NULL)
+    if(signature_length==NULL)
+    {
+        return false;
+    }
+    size_t capacity=*signature_length;
+    *signature_length=0;
+    if((signature==NULL)
             || !htls_rsa_digest_info(hash_algorithm,hash,hash_length,digest_info,&digest_info_length))
     {
         return false;
@@ -1963,7 +2277,7 @@ static bool htls_rsa_sign_hash_ex(uint8_t hash_algorithm,const uint8_t *n,size_t
     {
         return false;
     }
-    if(*signature_length<key_bytes)
+    if(capacity<key_bytes)
     {
         return false;
     }
@@ -1991,8 +2305,13 @@ static bool htls_rsa_sign_hash_ex(uint8_t hash_algorithm,const uint8_t *n,size_t
 
 static bool htls_rsa_sign_hash_config(const htls_tls_config_t *config,uint8_t hash_algorithm,const uint8_t *hash,size_t hash_length,uint8_t *signature,size_t *signature_length)
 {
+    if(signature_length==NULL)
+    {
+        return false;
+    }
     if(config==NULL)
     {
+        *signature_length=0;
         return false;
     }
     return htls_rsa_sign_hash_ex(hash_algorithm,config->rsa_n,config->rsa_n_length,config->rsa_d,config->rsa_d_length,
@@ -2003,8 +2322,14 @@ static bool htls_rsa_sign_hash_config(const htls_tls_config_t *config,uint8_t ha
 
 static bool htls_rsa_sign_raw_config(const htls_tls_config_t *config,const uint8_t *data,size_t data_length,uint8_t *signature,size_t *signature_length)
 {
+    if(signature_length==NULL)
+    {
+        return false;
+    }
+    size_t capacity=*signature_length;
+    *signature_length=0;
     if((config==NULL) || (config->rsa_n==NULL) || (config->rsa_d==NULL)
-            || (data==NULL) || (signature==NULL) || (signature_length==NULL))
+            || (data==NULL) || (signature==NULL))
     {
         return false;
     }
@@ -2013,7 +2338,7 @@ static bool htls_rsa_sign_raw_config(const htls_tls_config_t *config,const uint8
     {
         return false;
     }
-    if(*signature_length<key_bytes)
+    if(capacity<key_bytes)
     {
         return false;
     }
@@ -2049,7 +2374,7 @@ static bool htls_rsa_verify_raw(const uint8_t *n,size_t n_length,const uint8_t *
         return false;
     }
     size_t key_bytes=0;
-    if(!htls_rsa_key_size(n,n_length,&key_bytes))
+    if(!htls_rsa_public_key_validate(n,n_length,e,e_length,NULL,&key_bytes,NULL,NULL))
     {
         return false;
     }
@@ -2088,7 +2413,7 @@ static bool htls_rsa_encrypt_premaster(const uint8_t *n,size_t n_length,const ui
         return false;
     }
     size_t key_bytes=0;
-    if(!htls_rsa_key_size(n,n_length,&key_bytes))
+    if(!htls_rsa_public_key_validate(n,n_length,e,e_length,NULL,&key_bytes,NULL,NULL))
     {
         return false;
     }
@@ -2182,18 +2507,25 @@ static bool htls_rsa_pss_verify_dynamic(const uint8_t *n,size_t n_length,const u
     {
         return false;
     }
-    hpss_dynamic_key_t key;
-    memset(&key,0,sizeof(key));
-    key.n=n;
-    key.n_length=n_length;
-    key.e=e;
-    key.e_length=e_length;
-    size_t bits=hpss_dynamic_key_bits(&key);
-    if((bits==0) || ((bits%8)!=0))
+    const uint8_t *normalized_n=NULL;
+    const uint8_t *normalized_e=NULL;
+    size_t key_bytes=0;
+    size_t normalized_e_length=0;
+    if(!htls_rsa_public_key_validate(n,n_length,e,e_length,&normalized_n,&key_bytes,&normalized_e,&normalized_e_length))
     {
         return false;
     }
-    size_t key_bytes=bits/8;
+    hpss_dynamic_key_t key;
+    memset(&key,0,sizeof(key));
+    key.n=normalized_n;
+    key.n_length=key_bytes;
+    key.e=normalized_e;
+    key.e_length=normalized_e_length;
+    size_t mod_bits=hpss_dynamic_modulus_bits(&key);
+    if((mod_bits<=1) || (key_bytes!=(hpss_dynamic_key_bits(&key)/8)))
+    {
+        return false;
+    }
     hpss_dynamic_context_t *ctx=hpss_dynamic_context_create(key_bytes);
     if(ctx==NULL)
     {
@@ -2530,6 +2862,18 @@ bool htls_internal_test_rsa_decrypt_premaster_ex(const uint8_t *n,size_t n_lengt
         const uint8_t *cipher,size_t cipher_length,uint8_t *premaster)
 {
     return htls_rsa_decrypt_premaster_ex(n,n_length,d,d_length,p,p_length,q,q_length,dp,dp_length,dq,dq_length,qinv,qinv_length,cipher,cipher_length,premaster);
+}
+bool htls_internal_test_rsa_sign_raw_config(const htls_tls_config_t *config,const uint8_t *data,size_t data_length,uint8_t *signature,size_t *signature_length)
+{
+    return htls_rsa_sign_raw_config(config,data,data_length,signature,signature_length);
+}
+void htls_internal_test_rsa_modpow_reset(void)
+{
+    htls_test_rsa_modpow_counter=0;
+}
+size_t htls_internal_test_rsa_modpow_count(void)
+{
+    return htls_test_rsa_modpow_counter;
 }
 #endif
 

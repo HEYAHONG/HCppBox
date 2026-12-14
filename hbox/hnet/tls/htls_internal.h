@@ -13,9 +13,32 @@
 #include "htls_dtls_config.h"
 #include "htls_dtls.h"
 #include "../../hdefaults.h"
+#if defined(HTLS_RSA_MAX_MODULUS_BITS) && !defined(HRSA_RSA_MAX_MODULUS_BITS)
+#define HRSA_RSA_MAX_MODULUS_BITS HTLS_RSA_MAX_MODULUS_BITS
+#endif
+#if defined(HTLS_RSA_MAX_EXPONENT_BITS) && !defined(HRSA_RSA_MAX_EXPONENT_BITS)
+#define HRSA_RSA_MAX_EXPONENT_BITS HTLS_RSA_MAX_EXPONENT_BITS
+#endif
+#if defined(HTLS_RSA_MIN_MODULUS_BITS) && !defined(HRSA_RSA_MIN_MODULUS_BITS)
+#define HRSA_RSA_MIN_MODULUS_BITS HTLS_RSA_MIN_MODULUS_BITS
+#endif
 #include "../../hcrypto.h"
 #include "htls_dh_groups.h"
 #include "htls_srp.h"
+
+/*
+ * RSA策略边界宏别名。默认与hcrypto共用HRSA_RSA_*宏，可在编译时通过
+ * HTLS_RSA_*或HRSA_RSA_*覆盖；模数默认范围512~16384位，指数默认最多256位。
+ */
+#ifndef HTLS_RSA_MIN_MODULUS_BITS
+#define HTLS_RSA_MIN_MODULUS_BITS HRSA_RSA_MIN_MODULUS_BITS
+#endif
+#ifndef HTLS_RSA_MAX_MODULUS_BITS
+#define HTLS_RSA_MAX_MODULUS_BITS HRSA_RSA_MAX_MODULUS_BITS
+#endif
+#ifndef HTLS_RSA_MAX_EXPONENT_BITS
+#define HTLS_RSA_MAX_EXPONENT_BITS HRSA_RSA_MAX_EXPONENT_BITS
+#endif
 
 #include "string.h"
 
@@ -246,6 +269,13 @@ bool htls_internal_test_rsa_decrypt_premaster_ex(const uint8_t *n,size_t n_lengt
         const uint8_t *dp,size_t dp_length,const uint8_t *dq,size_t dq_length,
         const uint8_t *qinv,size_t qinv_length,
         const uint8_t *cipher,size_t cipher_length,uint8_t *premaster);
+bool htls_internal_test_rsa_sign_raw_config(const htls_tls_config_t *config,const uint8_t *data,size_t data_length,uint8_t *signature,size_t *signature_length);
+void htls_internal_test_rsa_modpow_reset(void);
+size_t htls_internal_test_rsa_modpow_count(void);
+void htls_internal_test_set_credentials_free_hook(void (*hook)(const uint8_t *data,size_t length));
+void htls_internal_test_force_tls13_pss_parameters(htls_context_t *context,uint8_t hash_override,uint8_t mgf_override,int32_t salt_override,bool salt_override_set);
+void htls_internal_test_set_tls13_certificate_verify_capture(void *usr,void (*hook)(void *usr,const uint8_t *content,size_t content_length,const uint8_t *signature,size_t signature_length));
+bool htls_internal_test_parse_server_certificate_suite(htls_context_t *context,uint16_t suite,const uint8_t *certificate,size_t certificate_length);
 
 /* QUIC 测试时钟：线程局部，用于确定性时序用例。 */
 void htls_internal_test_quic_time_snapshot(void);
@@ -1273,6 +1303,13 @@ typedef union
 
 typedef struct
 {
+    uint8_t digest[32];
+    bool digest_set;
+    bool valid;
+}   htls_tls_rsa_key_cache_t;
+
+typedef struct
+{
     uint8_t *n;
     size_t n_length;
     size_t n_capacity;
@@ -1745,6 +1782,7 @@ struct htls_context
     uint8_t certificate_key_type;
     uint16_t certificate_ec_named_curve;
     htls_rsa_pss_info_t certificate_pss;
+    htls_tls_rsa_key_cache_t certificate_rsa_key_cache;
     uint16_t selected_signature_algorithm;
     uint8_t peer_key_type;
     htls_rsa_pss_info_t peer_pss;
@@ -1772,6 +1810,10 @@ struct htls_context
     uint16_t ignored_warning_alerts; /**< 已忽略的warning告警计数 */
 #if HTLS_ENABLE_INTERNAL_TEST_API
     uint16_t forced_signature_algorithm;
+    uint8_t tls13_test_pss_hash_override;
+    uint8_t tls13_test_pss_mgf_override;
+    bool tls13_test_pss_salt_override_set;
+    int32_t tls13_test_pss_salt_override;
     bool forced_server_psk_ke;
     bool forced_dh_group_valid;
     bool test_omit_etm_extension;

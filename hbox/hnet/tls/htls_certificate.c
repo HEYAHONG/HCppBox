@@ -364,6 +364,12 @@ static bool htls_rsa_key_buffers_set_integers(htls_context_t *context,
         htls_rsa_key_buffers_clear(context,n,n_length,n_capacity,n_heap_allocated,e,e_length,e_capacity,e_heap_allocated);
         return false;
     }
+    size_t key_bytes=0;
+    if(!htls_rsa_public_key_validate(*n,*n_length,*e,*e_length,NULL,&key_bytes,NULL,NULL))
+    {
+        htls_rsa_key_buffers_clear(context,n,n_length,n_capacity,n_heap_allocated,e,e_length,e_capacity,e_heap_allocated);
+        return false;
+    }
     return true;
 }
 
@@ -798,6 +804,8 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
             htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
             return false;
         }
+        /* 先设置类型,确保任何失败路径都能由htls_peer_key_clear释放n/e。 */
+        context->peer_key_type=HTLS_CERTIFICATE_KEY_RSA;
         memset(&context->peer_pss,0,sizeof(context->peer_pss));
         if(htls_pss_info_from_algorithm(&key_object.data.pkey.algorithm,&context->peer_pss))
         {
@@ -805,14 +813,11 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
                     && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_RSA)
                         || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_RSA_PSK)))
             {
+                htls_peer_key_clear(context);
                 htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
                 return false;
             }
             context->peer_key_type=HTLS_CERTIFICATE_KEY_RSA_PSS;
-        }
-        else
-        {
-            context->peer_key_type=HTLS_CERTIFICATE_KEY_RSA;
         }
         return true;
     }
@@ -840,6 +845,7 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
     }
     if(!htls_peer_key_set_spki(context,spki->data,spki->length))
     {
+        htls_peer_key_clear(context);
         htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
         return false;
     }
@@ -853,6 +859,7 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
                           :htls_certificate_signature_is_rsa(signature_algorithm);
         if(!signature_ok)
         {
+            htls_peer_key_clear(context);
             htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
             return false;
         }
@@ -864,6 +871,7 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
                 || !htls_ec_public_key_from_object(&key_object,&named_curve,compressed,&compressed_length)
                 || (compressed_length>sizeof(context->ec_public_state.peer_public_key.htls_tls_data)))
         {
+            htls_peer_key_clear(context);
             htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
             return false;
         }
@@ -1092,5 +1100,40 @@ size_t htls_internal_test_certificate_chain_limit(size_t configured)
     memset(&config,0,sizeof(config));
     config.max_certificate_chain=configured;
     return htls_certificate_chain_limit(&config);
+}
+#endif
+
+#if HTLS_ENABLE_INTERNAL_TEST_API
+bool htls_internal_test_parse_server_certificate_suite(htls_context_t *context,uint16_t suite,const uint8_t *certificate,size_t certificate_length)
+{
+    if((context==NULL) || (certificate==NULL) || (certificate_length==0) || (certificate_length>(0xFFFFFFu-3)))
+    {
+        return false;
+    }
+    const htls_cipher_suite_info_t *info=htls_cipher_suite_info_get(suite);
+    if(info==NULL)
+    {
+        return false;
+    }
+    size_t body_length=6+certificate_length;
+    uint8_t *body=(uint8_t *)hmalloc(body_length);
+    if(body==NULL)
+    {
+        return false;
+    }
+    uint32_t list_length=(uint32_t)(3+certificate_length);
+    uint32_t cert_length=(uint32_t)certificate_length;
+    body[0]=(uint8_t)(list_length>>16);
+    body[1]=(uint8_t)(list_length>>8);
+    body[2]=(uint8_t)list_length;
+    body[3]=(uint8_t)(cert_length>>16);
+    body[4]=(uint8_t)(cert_length>>8);
+    body[5]=(uint8_t)cert_length;
+    memcpy(body+6,certificate,certificate_length);
+    context->suite_info=info;
+    context->negotiated_version=HTLS_VERSION_TLS12;
+    bool ok=htls_parse_certificate(context,body,body_length);
+    hfree(body);
+    return ok;
 }
 #endif

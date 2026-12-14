@@ -110,6 +110,10 @@ endforeach()
 if(TARGET htls_dynamic_rsa_test)
     target_compile_definitions(HBox PRIVATE HTLS_ENABLE_INTERNAL_TEST_API=1)
     target_compile_definitions(htls_dynamic_rsa_test PRIVATE HTLS_ENABLE_INTERNAL_TEST_API=1)
+    # 测试使用std::this_thread::sleep_for,显式链接线程库。
+    if(TARGET Threads::Threads)
+        target_link_libraries(htls_dynamic_rsa_test Threads::Threads)
+    endif()
 endif()
 
 # htls测试按协议/模块拆分为多个独立可执行文件。

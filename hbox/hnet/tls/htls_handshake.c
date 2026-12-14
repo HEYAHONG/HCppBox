@@ -18,6 +18,11 @@
 
 #define HTLS_SIGNATURE_BUFFER_NON_RSA_MAX 256
 
+#if HTLS_ENABLE_INTERNAL_TEST_API
+static void (*htls_tls13_test_cv_capture_hook)(void *usr,const uint8_t *content,size_t content_length,const uint8_t *signature,size_t signature_length)=NULL;
+static void *htls_tls13_test_cv_capture_usr=NULL;
+#endif
+
 static bool htls_signature_buffer_capacity(const htls_context_t *context,uint8_t key_type,size_t *capacity)
 {
     if(capacity==NULL)
@@ -272,6 +277,23 @@ void htls_internal_test_force_signature_algorithm(htls_context_t *context,uint16
     {
         context->forced_signature_algorithm=scheme;
     }
+}
+
+void htls_internal_test_force_tls13_pss_parameters(htls_context_t *context,uint8_t hash_override,uint8_t mgf_override,int32_t salt_override,bool salt_override_set)
+{
+    if(context!=NULL)
+    {
+        context->tls13_test_pss_hash_override=hash_override;
+        context->tls13_test_pss_mgf_override=mgf_override;
+        context->tls13_test_pss_salt_override=salt_override;
+        context->tls13_test_pss_salt_override_set=salt_override_set;
+    }
+}
+
+void htls_internal_test_set_tls13_certificate_verify_capture(void *usr,void (*hook)(void *usr,const uint8_t *content,size_t content_length,const uint8_t *signature,size_t signature_length))
+{
+    htls_tls13_test_cv_capture_usr=usr;
+    htls_tls13_test_cv_capture_hook=hook;
 }
 
 void htls_internal_test_omit_etm_extension(htls_context_t *context)
@@ -14017,18 +14039,16 @@ static bool htls_tls13_parse_client_certificate_verify(htls_context_t *context,c
             htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
             return false;
         }
-        if(pss_pss && context->peer_client_pss.flags.has_parameters && (context->peer_client_pss.htls_tls_hash!=pss_hash))
+        /* RFC8446: TLS1.3 RSA-PSS签名盐长固定为摘要输出长度;证书参数hash/MGF1必须与方案匹配。 */
+        if(pss_pss && context->peer_client_pss.flags.has_parameters
+                && ((context->peer_client_pss.htls_tls_hash!=pss_hash)
+                    || (context->peer_client_pss.mgf_hash!=pss_hash)))
         {
             htls_set_error(context,HTLS_ERROR_DECRYPT);
             return false;
         }
         hpss_hash_algorithm_t pss_mgf_hash=pss_hash;
         size_t pss_expected_salt_length=hpss_hash_length(pss_hash);
-        if(pss_pss && context->peer_client_pss.flags.has_parameters)
-        {
-            pss_mgf_hash=(hpss_hash_algorithm_t)context->peer_client_pss.mgf_hash;
-            pss_expected_salt_length=context->peer_client_pss.salt_length;
-        }
         verified=htls_rsa_pss_verify_dynamic(context->peer_client_key.rsa.n,context->peer_client_key.rsa.n_length,
                                              context->peer_client_key.rsa.e,context->peer_client_key.rsa.e_length,
                                              pss_hash,pss_mgf_hash,content,content_length,
@@ -14250,6 +14270,51 @@ static bool htls_tls13_build_certificate_verify_with_buffer(htls_context_t *cont
         {
             return false;
         }
+        uint8_t scheme_hash=htls_pss_hash_from_scheme(scheme);
+        if(scheme_hash==0)
+        {
+            return false;
+        }
+        bool scheme_pss_pss=htls_pss_scheme_is_pss_pss(scheme);
+        if((scheme_pss_pss && (context->certificate_key_type!=HTLS_CERTIFICATE_KEY_RSA_PSS))
+                || ((!scheme_pss_pss) && (context->certificate_key_type!=HTLS_CERTIFICATE_KEY_RSA)))
+        {
+            return false;
+        }
+        hpss_hash_algorithm_t pss_hash=scheme_hash;
+        hpss_hash_algorithm_t pss_mgf1_hash=scheme_hash;
+        size_t pss_salt_length=hpss_hash_length(scheme_hash);
+        if(scheme_pss_pss && context->certificate_pss.flags.has_parameters)
+        {
+            bool mismatch=(context->certificate_pss.htls_tls_hash!=scheme_hash)
+                          ||(context->certificate_pss.mgf_hash!=scheme_hash);
+#if HTLS_ENABLE_INTERNAL_TEST_API
+            bool test_override=(context->tls13_test_pss_hash_override!=0)
+                               ||(context->tls13_test_pss_mgf_override!=0)
+                               ||context->tls13_test_pss_salt_override_set;
+#else
+            bool test_override=false;
+#endif
+            if(mismatch && !test_override)
+            {
+                htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
+                return false;
+            }
+        }
+#if HTLS_ENABLE_INTERNAL_TEST_API
+        if(context->tls13_test_pss_hash_override!=0)
+        {
+            pss_hash=context->tls13_test_pss_hash_override;
+        }
+        if(context->tls13_test_pss_mgf_override!=0)
+        {
+            pss_mgf1_hash=context->tls13_test_pss_mgf_override;
+        }
+        if(context->tls13_test_pss_salt_override_set && (context->tls13_test_pss_salt_override>=0))
+        {
+            pss_salt_length=(size_t)context->tls13_test_pss_salt_override;
+        }
+#endif
         hx509_private_key_t key;
         memset(&key,0,sizeof(key));
         key.rsa_n=context->htls_tls_config.rsa_n;
@@ -14259,19 +14324,21 @@ static bool htls_tls13_build_certificate_verify_with_buffer(htls_context_t *cont
         key.rsa_d=context->htls_tls_config.rsa_d;
         key.rsa_d_length=context->htls_tls_config.rsa_d_length;
         htls_rsa_crt_set_key(&key,&context->htls_tls_config);
-        key.pss_hash=htls_pss_hash_from_scheme(scheme);
-        key.pss_mgf1_hash=(context->certificate_pss.flags.has_parameters)
-                           ?context->certificate_pss.mgf_hash
-                           :key.pss_hash;
-        key.pss_salt_length=(context->certificate_pss.flags.has_parameters)
-                             ?context->certificate_pss.salt_length
-                             :hpss_hash_length(key.pss_hash);
+        key.pss_hash=pss_hash;
+        key.pss_mgf1_hash=pss_mgf1_hash;
+        key.pss_salt_length=pss_salt_length;
         ok=hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_PSS,content,content_length,&key,signature,&signature_length);
     }
     if(!ok)
     {
         return false;
     }
+#if HTLS_ENABLE_INTERNAL_TEST_API
+    if(htls_tls13_test_cv_capture_hook!=NULL)
+    {
+        htls_tls13_test_cv_capture_hook(htls_tls13_test_cv_capture_usr,content,content_length,signature,signature_length);
+    }
+#endif
     htls_writer_t writer;
     htls_writer_init(&writer,body,capacity);
     htls_writer_u16(&writer,scheme);
@@ -14394,18 +14461,16 @@ static bool htls_tls13_parse_certificate_verify(htls_context_t *context,const ui
             htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
             return false;
         }
-        if(pss_pss && context->peer_pss.flags.has_parameters && (context->peer_pss.htls_tls_hash!=pss_hash))
+        /* RFC8446: TLS1.3 RSA-PSS签名盐长固定为摘要输出长度;证书参数hash/MGF1必须与方案匹配。 */
+        if(pss_pss && context->peer_pss.flags.has_parameters
+                && ((context->peer_pss.htls_tls_hash!=pss_hash)
+                    || (context->peer_pss.mgf_hash!=pss_hash)))
         {
             htls_set_error(context,HTLS_ERROR_DECRYPT);
             return false;
         }
         hpss_hash_algorithm_t pss_mgf_hash=pss_hash;
         size_t pss_expected_salt_length=hpss_hash_length(pss_hash);
-        if(pss_pss && context->peer_pss.flags.has_parameters)
-        {
-            pss_mgf_hash=(hpss_hash_algorithm_t)context->peer_pss.mgf_hash;
-            pss_expected_salt_length=context->peer_pss.salt_length;
-        }
         verified=htls_rsa_pss_verify_dynamic(context->peer_key.rsa.n,context->peer_key.rsa.n_length,
                                              context->peer_key.rsa.e,context->peer_key.rsa.e_length,
                                              pss_hash,pss_mgf_hash,content,content_length,

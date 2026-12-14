@@ -24,7 +24,7 @@
 #include "htls_tls_config.c"
 #include "htls_credentials.c"
 
-static bool htls_tls_config_get_certificate_info(const htls_tls_config_t *config,uint8_t *certificate_key_type,uint16_t *certificate_ec_named_curve,htls_rsa_pss_info_t *certificate_pss)
+static bool htls_tls_config_get_certificate_info_ex(const htls_tls_config_t *config,uint8_t *certificate_key_type,uint16_t *certificate_ec_named_curve,htls_rsa_pss_info_t *certificate_pss,htls_tls_rsa_key_cache_t *cache,bool validate_private_key)
 {
     *certificate_key_type=HTLS_CERTIFICATE_KEY_NONE;
     *certificate_ec_named_curve=0;
@@ -72,95 +72,57 @@ static bool htls_tls_config_get_certificate_info(const htls_tls_config_t *config
     hasn1_file_pem_pkey_algorithm_t algorithm_type=key_object.data.pkey.algorithm_type;
     if(algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_RSA)
     {
-        if((config->rsa_n==NULL) || (config->rsa_n_length==0) || (config->rsa_d==NULL) || (config->rsa_d_length==0))
+        if(validate_private_key)
         {
-            return false;
-        }
-        size_t modulus_offset=0;
-        while((modulus_offset<config->rsa_n_length) && (config->rsa_n[modulus_offset]==0))
-        {
-            modulus_offset++;
-        }
-        size_t key_bytes=config->rsa_n_length-modulus_offset;
-        if((key_bytes==0) || (key_bytes>(SIZE_MAX/8)) || (config->rsa_n_length!=key_bytes))
-        {
-            return false;
-        }
-        if((config->rsa_e==NULL) && (config->rsa_e_length!=0))
-        {
-            return false;
-        }
-        if((config->rsa_e_length>key_bytes) || (config->rsa_d_length>key_bytes)
-                || (config->rsa_p_length>key_bytes) || (config->rsa_q_length>key_bytes)
-                || (config->rsa_dp_length>key_bytes) || (config->rsa_dq_length>key_bytes)
-                || (config->rsa_qinv_length>key_bytes))
-        {
-            return false;
-        }
-        if(((config->rsa_p==NULL) && (config->rsa_p_length!=0))
-                || ((config->rsa_q==NULL) && (config->rsa_q_length!=0))
-                || ((config->rsa_dp==NULL) && (config->rsa_dp_length!=0))
-                || ((config->rsa_dq==NULL) && (config->rsa_dq_length!=0))
-                || ((config->rsa_qinv==NULL) && (config->rsa_qinv_length!=0)))
-        {
-            return false;
-        }
-        bool has_crt=(config->rsa_p!=NULL) || (config->rsa_q!=NULL) || (config->rsa_dp!=NULL)
-                     || (config->rsa_dq!=NULL) || (config->rsa_qinv!=NULL);
-        bool full_crt=(config->rsa_p!=NULL) && (config->rsa_p_length>0)
-                      && (config->rsa_q!=NULL) && (config->rsa_q_length>0)
-                      && (config->rsa_dp!=NULL) && (config->rsa_dp_length>0)
-                      && (config->rsa_dq!=NULL) && (config->rsa_dq_length>0)
-                      && (config->rsa_qinv!=NULL) && (config->rsa_qinv_length>0);
-        if(has_crt && !full_crt)
-        {
-            return false;
-        }
-        if(full_crt)
-        {
-            if((config->rsa_p_length > (key_bytes/2+1))
-                    || (config->rsa_q_length > (key_bytes/2+1)))
+            htls_rsa_private_key_view_t view;
+            if(!htls_rsa_private_key_view_build(config->rsa_n,config->rsa_n_length,
+                                                config->rsa_e,config->rsa_e_length,
+                                                config->rsa_d,config->rsa_d_length,
+                                                config->rsa_p,config->rsa_p_length,
+                                                config->rsa_q,config->rsa_q_length,
+                                                config->rsa_dp,config->rsa_dp_length,
+                                                config->rsa_dq,config->rsa_dq_length,
+                                                config->rsa_qinv,config->rsa_qinv_length,
+                                                &view))
             {
                 return false;
             }
-            size_t bits=key_bytes*8;
-            size_t crt_size=hrsa_private_key_crt_size(bits);
-            if(crt_size==0)
+            if(view.has_crt)
             {
-                return false;
-            }
-            void *crt_buffer=hmalloc(crt_size);
-            if(crt_buffer==NULL)
-            {
-                return false;
-            }
-            bool crt_ok=false;
-            hrsa_private_key_crt_t *crt_key=hrsa_private_key_crt_init(crt_buffer,crt_size,bits);
-            if(crt_key!=NULL)
-            {
-                static const uint8_t h_one[]={0x01};
-                hrsa_private_key_crt_load_n(crt_key,&config->rsa_n[modulus_offset],key_bytes);
-                if((config->rsa_e!=NULL) && (config->rsa_e_length>0))
+                bool crt_ok=false;
+                bool crt_checked=false;
+                if(cache!=NULL)
                 {
-                    hrsa_private_key_crt_load_e(crt_key,config->rsa_e,config->rsa_e_length);
+                    uint8_t digest[32];
+                    if(!htls_rsa_private_key_view_digest(&view,digest))
+                    {
+                        return false;
+                    }
+                    if(cache->digest_set && htls_secure_equal(cache->digest,digest,sizeof(digest)))
+                    {
+                        if(!cache->valid)
+                        {
+                            return false;
+                        }
+                        crt_checked=true;
+                    }
+                    else
+                    {
+                        crt_ok=htls_rsa_private_key_crt_validate(&view);
+                        memcpy(cache->digest,digest,sizeof(digest));
+                        cache->digest_set=true;
+                        cache->valid=crt_ok;
+                        if(!crt_ok)
+                        {
+                            return false;
+                        }
+                        crt_checked=true;
+                    }
                 }
-                else
+                if(!crt_checked && !htls_rsa_private_key_crt_validate(&view))
                 {
-                    hrsa_private_key_crt_load_e(crt_key,h_one,sizeof(h_one));
+                    return false;
                 }
-                hrsa_private_key_crt_load_d(crt_key,config->rsa_d,config->rsa_d_length);
-                hrsa_private_key_crt_load_p(crt_key,config->rsa_p,config->rsa_p_length);
-                hrsa_private_key_crt_load_q(crt_key,config->rsa_q,config->rsa_q_length);
-                hrsa_private_key_crt_load_dp(crt_key,config->rsa_dp,config->rsa_dp_length);
-                hrsa_private_key_crt_load_dq(crt_key,config->rsa_dq,config->rsa_dq_length);
-                hrsa_private_key_crt_load_qinv(crt_key,config->rsa_qinv,config->rsa_qinv_length);
-                crt_ok=hrsa_private_key_crt_is_ok(crt_key);
-            }
-            htls_secure_zero(crt_buffer,crt_size);
-            hfree(crt_buffer);
-            if(!crt_ok)
-            {
-                return false;
             }
         }
         if(htls_pss_info_from_algorithm(&key_object.data.pkey.algorithm,certificate_pss))
@@ -235,6 +197,11 @@ static bool htls_tls_config_get_certificate_info(const htls_tls_config_t *config
         return true;
     }
     return false;
+}
+
+static bool htls_tls_config_get_certificate_info(const htls_tls_config_t *config,uint8_t *certificate_key_type,uint16_t *certificate_ec_named_curve,htls_rsa_pss_info_t *certificate_pss)
+{
+    return htls_tls_config_get_certificate_info_ex(config,certificate_key_type,certificate_ec_named_curve,certificate_pss,NULL,true);
 }
 
 static void htls_tls_config_apply_server_certificate(htls_tls_config_t *config,const htls_server_certificate_t *certificate)
@@ -327,7 +294,7 @@ static bool htls_context_apply_server_certificate(htls_context_t *context,const 
     uint16_t certificate_ec_named_curve=0;
     htls_rsa_pss_info_t certificate_pss;
     memset(&certificate_pss,0,sizeof(certificate_pss));
-    if(!htls_tls_config_get_certificate_info(&context->htls_tls_config,&certificate_key_type,&certificate_ec_named_curve,&certificate_pss))
+    if(!htls_tls_config_get_certificate_info_ex(&context->htls_tls_config,&certificate_key_type,&certificate_ec_named_curve,&certificate_pss,&context->certificate_rsa_key_cache,true))
     {
         htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
         return false;
@@ -816,7 +783,7 @@ static bool htls_context_layout(const htls_tls_config_t *config,size_t *rx_capac
     uint8_t certificate_key_type=HTLS_CERTIFICATE_KEY_NONE;
     uint16_t certificate_ec_named_curve=0;
     htls_rsa_pss_info_t certificate_pss;
-    (void)htls_tls_config_get_certificate_info(config,&certificate_key_type,&certificate_ec_named_curve,&certificate_pss);
+    (void)htls_tls_config_get_certificate_info_ex(config,&certificate_key_type,&certificate_ec_named_curve,&certificate_pss,NULL,false);
     bool need_transcript=(config->role==HTLS_ROLE_CLIENT)
                          && ((certificate_key_type==HTLS_CERTIFICATE_KEY_ED25519)
                              || (certificate_key_type==HTLS_CERTIFICATE_KEY_ED448)
