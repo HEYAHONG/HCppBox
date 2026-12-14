@@ -16571,6 +16571,7 @@ typedef struct
     size_t server_write_calls;
     size_t client_zero_writes;
     size_t server_zero_writes;
+    htls_context_t *client_tls;
 }   htls_test_dtls_link_t;
 
 typedef struct
@@ -16712,8 +16713,15 @@ static int htls_test_dtls_write(htls_net_t *net,const uint8_t *buffer,size_t len
             link->drop_client_packets--;
             return (int)length;
         }
-        if((link->drop_client_finished>0) && (length>=13)
-                && (buffer[0]==22) && (buffer[3]==0) && (buffer[4]==1))
+        bool dtls13_finished=(link->drop_client_finished>0) && (length>=5)
+                             && ((buffer[0]&0xE0)==0x20)
+                             && (link->client_tls!=NULL)
+                             && link->client_tls->flags.dtls13
+                             && (link->client_tls->dtls_state!=NULL)
+                             && link->client_tls->dtls_state->flags.dtls13_last_write_handshake;
+        if((link->drop_client_finished>0)
+                && (((length>=13) && (buffer[0]==22) && (buffer[3]==0) && (buffer[4]==1))
+                    || dtls13_finished))
         {
             link->drop_client_finished--;
             return (int)length;
@@ -17012,6 +17020,7 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
     htls_dtls_context_t *client=htls_dtls_context_create(&client_config);
     htls_dtls_context_t *server=htls_dtls_context_create(&server_config);
     bool ok=(client!=NULL) && (server!=NULL);
+    link.client_tls=(client!=NULL)?htls_dtls_get_tls_context(client):NULL;
     if(ok && options.nonblocking)
     {
         htls_dtls_set_nonblocking(client,true);
@@ -17084,6 +17093,16 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
             server_connected=true;
         }
         else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        {
+            ok=false;
+        }
+        if(ok && client_connected && !server_connected
+                && (htls_dtls_check_timers(client)==HTLS_ERROR))
+        {
+            ok=false;
+        }
+        if(ok && server_connected && !client_connected
+                && (htls_dtls_check_timers(server)==HTLS_ERROR))
         {
             ok=false;
         }
@@ -18664,7 +18683,14 @@ static bool htls_test_dtls_flight_resequence(const htls_test_certificate_t *cert
     htls_test_dtls_pair_options_t options;
     memset(&options,0,sizeof(options));
     options.dtls13=dtls13;
-    options.drop_client_finished=true;
+    if(dtls13)
+    {
+        options.drop_server_record_number=1;
+    }
+    else
+    {
+        options.drop_client_finished=true;
+    }
     options.retransmit_timeout_ms=100;
     std::vector<std::vector<uint8_t> > sent;
     options.server_sent_out=&sent;
@@ -19189,7 +19215,7 @@ static bool htls_test_dtls13_flight_ack_capacity(const htls_test_certificate_t *
     options.server_mtu=256;
     options.use_server_chain=true;
     options.retransmit_timeout_ms=20;
-    options.drop_server_record_number=18;
+    options.drop_server_record_number=16;
     bool dropped=false;
     options.drop_server_record_done_out=&dropped;
     bool ok=htls_test_dtls_memory_pair_ex(certificate,HTLS_CIPHER_AES_128_GCM_SHA256,options);
