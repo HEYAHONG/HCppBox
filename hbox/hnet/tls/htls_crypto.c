@@ -3130,6 +3130,107 @@ static bool htls_ec_public_uncompress(uint16_t named_curve,const uint8_t *compre
     return true;
 }
 
+/*
+ * 校验EC公钥点：解压成功即证明该点满足曲线方程，且x坐标在域内。
+ * 对未压缩点还要求解压结果与输入完全一致，避免接受y坐标错误的点。
+ */
+static bool htls_ec_public_validate(uint16_t named_curve,const uint8_t *point,size_t point_length)
+{
+    size_t field_bytes=htls_ec_field_bytes(named_curve);
+    if((field_bytes==0) || (point==NULL))
+    {
+        return false;
+    }
+    if((named_curve==HTLS_NAMED_CURVE_X25519) || (named_curve==HTLS_NAMED_CURVE_X448))
+    {
+        return point_length==field_bytes;
+    }
+    uint8_t compressed[67];
+    size_t compressed_length=0;
+    if(!htls_ec_public_compress(named_curve,point,point_length,compressed,&compressed_length))
+    {
+        return false;
+    }
+    uint8_t uncompressed[133];
+    size_t uncompressed_length=0;
+    if(!htls_ec_public_uncompress(named_curve,compressed,compressed_length,uncompressed,&uncompressed_length))
+    {
+        return false;
+    }
+    if(point_length==(1+2*field_bytes))
+    {
+        return (uncompressed_length==point_length) && htls_ct_equal(uncompressed,point,point_length);
+    }
+    return true;
+}
+
+#if HTLS_ENABLE_INTERNAL_TEST_API
+bool htls_internal_test_ec_public_key_valid(uint16_t named_curve,const uint8_t *point,size_t point_length)
+{
+    return htls_ec_public_validate(named_curve,point,point_length);
+}
+#endif
+
+/* 由定长大端私钥导出压缩公钥（静态ECDH用于校验配置私钥与证书匹配）。 */
+static bool htls_ec_public_from_private(uint16_t named_curve,const uint8_t *private_key,size_t private_key_length,uint8_t *compressed_public,size_t *compressed_length)
+{
+    size_t field_bytes=htls_ec_field_bytes(named_curve);
+    if((field_bytes==0) || (private_key==NULL) || (private_key_length!=field_bytes))
+    {
+        return false;
+    }
+    uint8_t public_key[67];
+    int result=0;
+    switch(named_curve)
+    {
+    case HTLS_NAMED_CURVE_SECP224R1:
+        result=hecdsa224_public_key_from_private(&hecdsa224_curve_secp224r1,public_key,private_key);
+        break;
+    case HTLS_NAMED_CURVE_SECP256R1:
+        result=hecdsa256_public_key_from_private(&hecdsa256_curve_secp256r1,public_key,private_key);
+        break;
+    case HTLS_NAMED_CURVE_SECP384R1:
+        result=hecdsa384_public_key_from_private(&hecdsa384_curve_secp384r1,public_key,private_key);
+        break;
+    case HTLS_NAMED_CURVE_SECP521R1:
+        result=hecdsa521_public_key_from_private(&hecdsa521_curve_secp521r1,public_key,private_key);
+        break;
+    case HTLS_NAMED_CURVE_SECP256K1:
+        result=hecdsa256_public_key_from_private(&hecdsa256_curve_secp256k1,public_key,private_key);
+        break;
+    case HTLS_NAMED_CURVE_BRAINPOOLP256R1:
+    case HTLS_NAMED_CURVE_BRAINPOOLP256R1_TLS13:
+        result=hecdsa256_public_key_from_private(&hecdsa256_curve_brainpoolP256r1,public_key,private_key);
+        break;
+    case HTLS_NAMED_CURVE_BRAINPOOLP384R1:
+    case HTLS_NAMED_CURVE_BRAINPOOLP384R1_TLS13:
+        result=hecdsa384_public_key_from_private(&hecdsa384_curve_brainpoolP384r1,public_key,private_key);
+        break;
+    case HTLS_NAMED_CURVE_BRAINPOOLP512R1:
+    case HTLS_NAMED_CURVE_BRAINPOOLP512R1_TLS13:
+        result=hecdsa512_public_key_from_private(&hecdsa512_curve_brainpoolP512r1,public_key,private_key);
+        break;
+    default:
+        break;
+    }
+    if(!result)
+    {
+        htls_secure_zero(public_key,sizeof(public_key));
+        return false;
+    }
+    /* hecdsa*_public_key_from_private输出已压缩点：前缀(0x02/0x03)||x。 */
+    size_t public_key_length=field_bytes+1;
+    if(public_key_length>sizeof(public_key))
+    {
+        htls_secure_zero(public_key,sizeof(public_key));
+        return false;
+    }
+    memcpy(compressed_public,public_key,public_key_length);
+    *compressed_length=public_key_length;
+    htls_secure_zero(public_key,sizeof(public_key));
+    return true;
+}
+
 static bool htls_ec_keygen(uint16_t named_curve,uint8_t *compressed_public,uint8_t *private_key)
 {
     if(named_curve==HTLS_NAMED_CURVE_X25519)
@@ -3545,7 +3646,7 @@ static bool htls_pss_info_from_algorithm(const hasn1_file_pem_slice_t *algorithm
     {
         return false;
     }
-    info->salt_length=(uint8_t)params.salt_length;
+    info->salt_length=(uint16_t)params.salt_length;
     return true;
 }
 

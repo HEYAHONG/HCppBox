@@ -365,6 +365,62 @@ static void htls_prepare_validation_params(htls_context_t *context,const hx509_c
     params->ocsp_response_count=revocation_data->ocsp_response_count;
 }
 
+/*
+ * 从SPKI公钥对象中提取并校验EC公钥（静态ECDH使用）。
+ * 输出为压缩点，便于后续与htls_ec_shared_secret/ec_public_from_private比较。
+ */
+static bool htls_ec_public_key_from_object(const hasn1_file_pem_object_t *key_object,uint16_t *named_curve,
+        uint8_t *compressed,size_t *compressed_length)
+{
+    if((key_object==NULL) || (named_curve==NULL) || (compressed==NULL) || (compressed_length==NULL)
+            || (key_object->type!=HASN1_FILE_PEM_OBJECT_TYPE_PUBLIC_KEY)
+            || (key_object->data.pkey.algorithm_type!=HASN1_FILE_PEM_PKEY_ALGORITHM_EC))
+    {
+        return false;
+    }
+    uint16_t curve=htls_ec_curve_from_algorithm(&key_object->data.pkey.algorithm);
+    if((curve==0) || (htls_ec_field_bytes(curve)==0))
+    {
+        return false;
+    }
+    const uint8_t *point=NULL;
+    size_t point_length=0;
+    if(!htls_bit_string_value(&key_object->data.pkey.public_key,&point,&point_length)
+            || (point==NULL) || !htls_ec_public_validate(curve,point,point_length))
+    {
+        return false;
+    }
+    if(!htls_ec_public_compress(curve,point,point_length,compressed,compressed_length))
+    {
+        return false;
+    }
+    *named_curve=curve;
+    return true;
+}
+
+/* 从DER证书提取并校验静态ECDH的EC公钥。 */
+static bool htls_certificate_ec_public_key(const uint8_t *certificate,size_t certificate_length,
+        uint16_t *named_curve,uint8_t *compressed,size_t *compressed_length)
+{
+    if((certificate==NULL) || (certificate_length==0))
+    {
+        return false;
+    }
+    hasn1_file_pem_object_t certificate_object;
+    if(!hasn1_file_pem_parse_object(certificate,certificate_length,"CERTIFICATE",&certificate_object,NULL,NULL)
+            || (certificate_object.type!=HASN1_FILE_PEM_OBJECT_TYPE_CERTIFICATE))
+    {
+        return false;
+    }
+    const hasn1_file_pem_slice_t *spki=&certificate_object.data.certificate.subject_public_key_info;
+    hasn1_file_pem_object_t key_object;
+    if(!hasn1_file_pem_parse_object(spki->data,spki->length,"PUBLIC KEY",&key_object,NULL,NULL))
+    {
+        return false;
+    }
+    return htls_ec_public_key_from_object(&key_object,named_curve,compressed,compressed_length);
+}
+
 static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,size_t body_length)
 {
     htls_reader_t reader;
@@ -610,6 +666,23 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
     {
         htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
         return false;
+    }
+    if((context->suite_info!=NULL) && htls_key_exchange_is_static_ecdh(context->suite_info->key_exchange))
+    {
+        /* 静态ECDH：服务端证书的EC公钥即ECDH公钥，必须为合法曲线点。 */
+        uint16_t named_curve=0;
+        uint8_t compressed[67];
+        size_t compressed_length=0;
+        if((context->peer_key_type!=HTLS_CERTIFICATE_KEY_EC)
+                || !htls_ec_public_key_from_object(&key_object,&named_curve,compressed,&compressed_length)
+                || (compressed_length>sizeof(context->ec_public_state.peer_public_key.htls_tls_data)))
+        {
+            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            return false;
+        }
+        context->ec_named_curve=named_curve;
+        memcpy(context->ec_public_state.peer_public_key.htls_tls_data,compressed,compressed_length);
+        context->ec_public_state.peer_public_key.htls_tls_length=compressed_length;
     }
     return true;
 }

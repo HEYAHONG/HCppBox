@@ -1409,6 +1409,61 @@ static bool htls_parse_status_request_extensions(htls_context_t *context,const u
     return true;
 }
 
+/*
+ * 静态ECDH服务端准备：证书必须是EC证书，配置的EC私钥必须与证书公钥匹配。
+ * 返回证书曲线，并记录证书中的静态ECDH公钥。
+ */
+static bool htls_server_static_ecdh_ready(htls_context_t *context,uint16_t *named_curve)
+{
+    if((context==NULL) || (named_curve==NULL)
+            || (context->certificate_key_type!=HTLS_CERTIFICATE_KEY_EC)
+            || (context->htls_tls_config.ec_private_key==NULL)
+            || (context->htls_tls_config.ec_private_key_length==0))
+    {
+        return false;
+    }
+    const uint8_t *leaf=context->htls_tls_config.certificate;
+    size_t leaf_length=context->htls_tls_config.certificate_length;
+    if((context->htls_tls_config.certificate_chain!=NULL) && (context->htls_tls_config.certificate_chain_count>0))
+    {
+        leaf=context->htls_tls_config.certificate_chain[0].der;
+        leaf_length=context->htls_tls_config.certificate_chain[0].length;
+    }
+    uint16_t cert_curve=0;
+    uint8_t cert_public[67];
+    size_t cert_public_length=0;
+    if(!htls_certificate_ec_public_key(leaf,leaf_length,&cert_curve,cert_public,&cert_public_length)
+            || (cert_curve==0)
+            || ((context->certificate_ec_named_curve!=0) && (context->certificate_ec_named_curve!=cert_curve)))
+    {
+        htls_secure_zero(cert_public,sizeof(cert_public));
+        return false;
+    }
+    uint8_t derived_public[67];
+    size_t derived_public_length=0;
+    if(!htls_ec_public_from_private(cert_curve,context->htls_tls_config.ec_private_key,
+                                    context->htls_tls_config.ec_private_key_length,
+                                    derived_public,&derived_public_length))
+    {
+        htls_secure_zero(cert_public,sizeof(cert_public));
+        htls_secure_zero(derived_public,sizeof(derived_public));
+        return false;
+    }
+    bool matches=(derived_public_length==cert_public_length)
+                 && htls_ct_equal(derived_public,cert_public,derived_public_length);
+    htls_secure_zero(derived_public,sizeof(derived_public));
+    if(!matches || (cert_public_length>sizeof(context->ec_public_state.public_key.htls_tls_data)))
+    {
+        htls_secure_zero(cert_public,sizeof(cert_public));
+        return false;
+    }
+    memcpy(context->ec_public_state.public_key.htls_tls_data,cert_public,cert_public_length);
+    context->ec_public_state.public_key.htls_tls_length=cert_public_length;
+    htls_secure_zero(cert_public,sizeof(cert_public));
+    *named_curve=cert_curve;
+    return true;
+}
+
 static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,size_t body_length)
 {
     htls_reader_t reader;
@@ -1978,6 +2033,7 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
 
     uint8_t cipher_key_types=0;
     bool static_rsa_offered=false;
+    bool static_ecdh_offered=false;
     for(size_t i=0; (i+1)<cipher_list_length; i+=2)
     {
         uint16_t suite=(uint16_t)(((uint16_t)cipher_list[i]<<8)|cipher_list[i+1]);
@@ -1995,6 +2051,12 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
             cipher_key_types|=HTLS_CERTIFICATE_KEY_MASK_EC
                               |HTLS_CERTIFICATE_KEY_MASK_ED25519
                               |HTLS_CERTIFICATE_KEY_MASK_ED448;
+        }
+        else if(htls_key_exchange_is_static_ecdh(info->key_exchange))
+        {
+            /* 静态ECDH使用EC证书中的静态公钥，证书签名算法不受握手签名约束。 */
+            cipher_key_types|=HTLS_CERTIFICATE_KEY_MASK_EC;
+            static_ecdh_offered=true;
         }
         else if((info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_RSA)
                 || (info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA))
@@ -2028,6 +2090,11 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
         {
             /* 静态RSA密钥交换不使用签名算法扩展约束证书公钥类型。 */
             peer_certificate_key_types|=HTLS_CERTIFICATE_KEY_MASK_RSA;
+        }
+        if(static_ecdh_offered)
+        {
+            /* 静态ECDH只要求EC证书，证书签名算法不参与握手签名协商。 */
+            peer_certificate_key_types|=HTLS_CERTIFICATE_KEY_MASK_EC;
         }
         if((peer_certificate_key_types==0) && (cipher_key_types!=0))
         {
@@ -2356,6 +2423,35 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
                 }
                 context->selected_signature_algorithm=HTLS_SIGNATURE_ALGORITHM_DSA_SHA256;
             }
+            selected=suite;
+            break;
+        }
+        if(htls_key_exchange_is_static_ecdh(info->key_exchange))
+        {
+            /* 静态ECDH：曲线由服务端证书决定，客户端必须在supported_groups中声明该曲线。 */
+            if((offered_curve_count==0) || (has_ec_point_formats && !supports_uncompressed))
+            {
+                continue;
+            }
+            uint16_t static_curve=0;
+            if(!htls_server_static_ecdh_ready(context,&static_curve))
+            {
+                continue;
+            }
+            bool curve_offered=false;
+            for(size_t j=0; j<offered_curve_count; j++)
+            {
+                if(offered_curves[j]==static_curve)
+                {
+                    curve_offered=true;
+                    break;
+                }
+            }
+            if(!curve_offered)
+            {
+                continue;
+            }
+            selected_curve=static_curve;
             selected=suite;
             break;
         }
@@ -7125,7 +7221,7 @@ static bool htls_build_client_key_exchange(htls_context_t *context,uint8_t *body
         *body_length=writer.htls_tls_length;
         return true;
     }
-    if(((context->suite_info!=NULL) && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_ECDSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDH_ANON))))
+    if(((context->suite_info!=NULL) && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_RSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_ECDSA) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDH_ANON) || htls_key_exchange_is_static_ecdh(context->suite_info->key_exchange))))
     {
         size_t field_bytes=htls_ec_field_bytes(context->ec_named_curve);
         if(field_bytes==0)
@@ -7356,6 +7452,48 @@ static bool htls_parse_client_key_exchange(htls_context_t *context,const uint8_t
             htls_set_error(context,HTLS_ERROR_INTERNAL);
             return false;
         }
+        return true;
+    }
+    if((context->suite_info!=NULL) && htls_key_exchange_is_static_ecdh(context->suite_info->key_exchange))
+    {
+        /* 静态ECDH：客户端发送临时EC公钥，服务端用证书私钥计算共享密钥。 */
+        uint8_t point_length=htls_reader_u8(&reader);
+        const uint8_t *point=htls_reader_bytes(&reader,point_length);
+        if(!reader.flags.ok || (point==NULL) || (point_length==0)
+                || (reader.htls_tls_offset!=reader.htls_tls_length))
+        {
+            htls_set_error(context,HTLS_ERROR_DECODE);
+            return false;
+        }
+        size_t field_bytes=htls_ec_field_bytes(context->ec_named_curve);
+        const uint8_t *private_key=context->htls_tls_config.ec_private_key;
+        size_t private_key_length=context->htls_tls_config.ec_private_key_length;
+        if((field_bytes==0) || (private_key==NULL) || (private_key_length!=field_bytes)
+                || !htls_ec_public_validate(context->ec_named_curve,point,point_length))
+        {
+            htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+            return false;
+        }
+        uint8_t compressed[67];
+        size_t compressed_length=0;
+        if(!htls_ec_public_compress(context->ec_named_curve,point,point_length,compressed,&compressed_length))
+        {
+            htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+            return false;
+        }
+        uint8_t shared[66];
+        size_t shared_length=0;
+        bool ok=htls_ec_shared_secret(context->ec_named_curve,compressed,private_key,shared,&shared_length);
+        htls_secure_zero(compressed,sizeof(compressed));
+        if(!ok || (shared_length==0) || (shared_length>sizeof(context->premaster_secret)))
+        {
+            htls_secure_zero(shared,sizeof(shared));
+            htls_set_error(context,HTLS_ERROR_DECRYPT);
+            return false;
+        }
+        memcpy(context->premaster_secret,shared,shared_length);
+        context->premaster_length=shared_length;
+        htls_secure_zero(shared,sizeof(shared));
         return true;
     }
     if((context->suite_info!=NULL)

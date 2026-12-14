@@ -412,7 +412,7 @@ typedef struct
     EVP_PKEY *pss_sha384_private_key_obj;
     X509 *pss_sha384_x509;
 
-    htls_test_ec_certificate_t extra_ec[6];
+    htls_test_ec_certificate_t extra_ec[7];
 }   htls_test_certificate_t;
 
 #define HTLS_TEST_SET_RSA_CRT(cfg,cert) \
@@ -29716,6 +29716,7 @@ typedef struct
 {
     int certificates;
     int certificate_requests;
+    int server_key_exchanges;
 }   htls_test_anon_capture_t;
 
 static void htls_test_anon_msg_callback(void *usr,bool write,uint8_t content_type,const uint8_t *data,size_t length)
@@ -29742,6 +29743,10 @@ static void htls_test_anon_msg_callback(void *usr,bool write,uint8_t content_typ
         else if(type==HTLS_HANDSHAKE_CERTIFICATE_REQUEST)
         {
             capture->certificate_requests++;
+        }
+        else if(type==HTLS_HANDSHAKE_SERVER_KEY_EXCHANGE)
+        {
+            capture->server_key_exchanges++;
         }
         offset+=4+message_length;
     }
@@ -29844,6 +29849,388 @@ static bool htls_test_tls12_anon_special(const htls_test_certificate_t *certific
         }
     }
     return htls_test_tls12_anon_dh_public_validation();
+}
+
+/*
+ * 静态ECDH测试材料：服务端使用EC证书中的静态公钥，客户端在
+ * supported_groups中声明P-256/P-384；客户端证书验证使用同一张EC证书作为信任锚。
+ */
+static bool htls_test_static_ecdh_session_init(htls_test_memory_session_t *session,
+        const uint8_t *server_certificate,size_t server_certificate_length,
+        htls_ec_curve_t curve,const uint8_t *server_private_key,size_t server_private_key_length,
+        const uint8_t *trust_anchor,size_t trust_anchor_length,
+        const uint16_t *cipher_suites,size_t cipher_suite_count,bool verify_peer,
+        htls_msg_callback_t msg_callback=NULL,void *msg_usr=NULL)
+{
+    *session=htls_test_memory_session_t();
+    session->client_endpoint.link=&session->link;
+    session->client_endpoint.from_a=true;
+    session->server_endpoint.link=&session->link;
+    session->server_endpoint.from_a=false;
+
+    htls_tls_config_t client_config;
+    memset(&client_config,0,sizeof(client_config));
+    client_config.net.flags.stream=true;
+    client_config.role=HTLS_ROLE_CLIENT;
+    client_config.min_version=HTLS_VERSION_TLS12;
+    client_config.max_version=HTLS_VERSION_TLS12;
+    client_config.cipher_suites=cipher_suites;
+    client_config.cipher_suite_count=cipher_suite_count;
+    client_config.server_name="localhost";
+    if(verify_peer)
+    {
+        client_config.verify_mode=HTLS_VERIFY_PEER;
+        client_config.flags.require_hostname=true;
+        client_config.trust_anchor=trust_anchor;
+        client_config.trust_anchor_length=trust_anchor_length;
+    }
+    else
+    {
+        client_config.verify_mode=HTLS_VERIFY_NONE;
+    }
+    client_config.msg_callback=msg_callback;
+    client_config.msg_usr=msg_usr;
+    client_config.net.read_callback=htls_test_memory_read;
+    client_config.net.write_callback=htls_test_memory_write;
+    client_config.net.user=&session->client_endpoint;
+
+    htls_tls_config_t server_config;
+    memset(&server_config,0,sizeof(server_config));
+    server_config.net.flags.stream=true;
+    server_config.role=HTLS_ROLE_SERVER;
+    server_config.min_version=HTLS_VERSION_TLS12;
+    server_config.max_version=HTLS_VERSION_TLS12;
+    server_config.certificate=server_certificate;
+    server_config.certificate_length=server_certificate_length;
+    server_config.ec_curve=curve;
+    server_config.ec_private_key=server_private_key;
+    server_config.ec_private_key_length=server_private_key_length;
+    server_config.cipher_suites=cipher_suites;
+    server_config.cipher_suite_count=cipher_suite_count;
+    server_config.msg_callback=msg_callback;
+    server_config.msg_usr=msg_usr;
+    server_config.net.read_callback=htls_test_memory_read;
+    server_config.net.write_callback=htls_test_memory_write;
+    server_config.net.user=&session->server_endpoint;
+
+    session->client=htls_context_create(&client_config);
+    session->server=htls_context_create(&server_config);
+    return (session->client!=NULL) && (session->server!=NULL);
+}
+
+typedef struct
+{
+    uint16_t suite;
+    uint16_t expected_id;
+    uint8_t key_exchange;
+    uint8_t protection;
+    uint8_t mac_hash;
+    uint8_t prf_hash;
+    uint8_t mac_key_length;
+    uint8_t enc_key_length;
+    uint8_t fixed_iv_length;
+    uint8_t tag_length;
+}   htls_test_static_ecdh_suite_t;
+
+static const htls_test_static_ecdh_suite_t htls_test_static_ecdh_suite_table[]=
+{
+    {HTLS_CIPHER_ECDH_ECDSA_NULL_SHA,0xC001,HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC,HTLS_PROTECTION_NULL,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,0,0,0},
+    {HTLS_CIPHER_ECDH_ECDSA_RC4_128_SHA,0xC002,HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC,HTLS_PROTECTION_RC4,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,16,0,0},
+    {HTLS_CIPHER_ECDH_ECDSA_3DES_EDE_CBC_SHA,0xC003,HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC,HTLS_PROTECTION_CBC,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,24,8,0},
+    {HTLS_CIPHER_ECDH_ECDSA_AES128_CBC_SHA,0xC004,HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC,HTLS_PROTECTION_CBC,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,16,0,0},
+    {HTLS_CIPHER_ECDH_ECDSA_AES256_CBC_SHA,0xC005,HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC,HTLS_PROTECTION_CBC,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,32,0,0},
+    {HTLS_CIPHER_ECDH_RSA_NULL_SHA,0xC00B,HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC,HTLS_PROTECTION_NULL,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,0,0,0},
+    {HTLS_CIPHER_ECDH_RSA_RC4_128_SHA,0xC00C,HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC,HTLS_PROTECTION_RC4,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,16,0,0},
+    {HTLS_CIPHER_ECDH_RSA_3DES_EDE_CBC_SHA,0xC00D,HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC,HTLS_PROTECTION_CBC,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,24,8,0},
+    {HTLS_CIPHER_ECDH_RSA_AES128_CBC_SHA,0xC00E,HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC,HTLS_PROTECTION_CBC,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,16,0,0},
+    {HTLS_CIPHER_ECDH_RSA_AES256_CBC_SHA,0xC00F,HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC,HTLS_PROTECTION_CBC,HTLS_MAC_SHA1,HTLS_PRF_SHA256,20,32,0,0},
+    {HTLS_CIPHER_ECDH_ECDSA_AES128_CBC_SHA256,0xC025,HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC,HTLS_PROTECTION_CBC,HTLS_MAC_SHA256,HTLS_PRF_SHA256,32,16,0,0},
+    {HTLS_CIPHER_ECDH_ECDSA_AES256_CBC_SHA384,0xC026,HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC,HTLS_PROTECTION_CBC,HTLS_MAC_SHA384,HTLS_PRF_SHA384,48,32,0,0},
+    {HTLS_CIPHER_ECDH_RSA_AES128_CBC_SHA256,0xC029,HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC,HTLS_PROTECTION_CBC,HTLS_MAC_SHA256,HTLS_PRF_SHA256,32,16,0,0},
+    {HTLS_CIPHER_ECDH_RSA_AES256_CBC_SHA384,0xC02A,HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC,HTLS_PROTECTION_CBC,HTLS_MAC_SHA384,HTLS_PRF_SHA384,48,32,0,0},
+    {HTLS_CIPHER_ECDH_ECDSA_AES128_GCM_SHA256,0xC02D,HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC,HTLS_PROTECTION_GCM,HTLS_MAC_NONE,HTLS_PRF_SHA256,0,16,4,16},
+    {HTLS_CIPHER_ECDH_ECDSA_AES256_GCM_SHA384,0xC02E,HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC,HTLS_PROTECTION_GCM,HTLS_MAC_NONE,HTLS_PRF_SHA384,0,32,4,16},
+    {HTLS_CIPHER_ECDH_RSA_AES128_GCM_SHA256,0xC031,HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC,HTLS_PROTECTION_GCM,HTLS_MAC_NONE,HTLS_PRF_SHA256,0,16,4,16},
+    {HTLS_CIPHER_ECDH_RSA_AES256_GCM_SHA384,0xC032,HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC,HTLS_PROTECTION_GCM,HTLS_MAC_NONE,HTLS_PRF_SHA384,0,32,4,16}
+};
+
+static bool htls_test_tls12_static_ecdh_mapping(void)
+{
+    const size_t count=sizeof(htls_test_static_ecdh_suite_table)/sizeof(htls_test_static_ecdh_suite_table[0]);
+    if(count!=18)
+    {
+        return false;
+    }
+    for(size_t i=0; i<count; i++)
+    {
+        const htls_test_static_ecdh_suite_t *item=&htls_test_static_ecdh_suite_table[i];
+        uint8_t prf_hash=0;
+        uint8_t mac_hash=0;
+        uint8_t mac_key_length=0;
+        uint8_t enc_key_length=0;
+        uint8_t fixed_iv_length=0;
+        uint8_t tag_length=0;
+        uint8_t protection=0;
+        if((item->suite!=item->expected_id)
+                || !htls_internal_test_cipher_suite_parameters(item->suite,&prf_hash,&mac_hash,
+                        &mac_key_length,&enc_key_length,&fixed_iv_length,&tag_length,&protection)
+                || (prf_hash!=item->prf_hash) || (mac_hash!=item->mac_hash)
+                || (mac_key_length!=item->mac_key_length) || (enc_key_length!=item->enc_key_length)
+                || (fixed_iv_length!=item->fixed_iv_length) || (tag_length!=item->tag_length)
+                || (protection!=item->protection)
+                || (htls_internal_test_cipher_suite_key_exchange(item->suite)!=item->key_exchange)
+                || htls_internal_test_tls13_cipher_suite(item->suite)
+                || htls_internal_test_tls12_default_cipher_suite(item->suite)
+                || htls_internal_test_tls12_psk_cipher_suite(item->suite))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool htls_test_tls12_static_ecdh_record_case(const uint8_t *server_certificate,size_t server_certificate_length,
+        htls_ec_curve_t curve,const uint8_t *server_private_key,size_t server_private_key_length,
+        uint16_t suite,uint16_t expected_curve,size_t expected_secret_length)
+{
+    uint16_t suites[1]={suite};
+    htls_test_anon_capture_t capture= {};
+    htls_test_memory_session_t session;
+    const char *stage="init";
+    bool ok=htls_test_static_ecdh_session_init(&session,server_certificate,server_certificate_length,
+            curve,server_private_key,server_private_key_length,
+            server_certificate,server_certificate_length,suites,1,true,
+            htls_test_anon_msg_callback,&capture);
+    stage="connect";
+    ok=ok && htls_test_memory_session_connect(&session);
+    stage="version";
+    ok=ok && (htls_get_version(session.client)==HTLS_VERSION_TLS12);
+    if(ok)
+    {
+        stage="negotiated";
+        /* 静态ECDH：服务端发送证书但不发送ServerKeyExchange。 */
+        ok=(capture.certificates>0) && (capture.server_key_exchanges==0);
+        ok=ok && (session.client->ec_named_curve==expected_curve)
+           && (session.server->ec_named_curve==expected_curve)
+           && (session.client->premaster_length==expected_secret_length)
+           && (session.server->premaster_length==expected_secret_length)
+           && (memcmp(session.client->premaster_secret,session.server->premaster_secret,expected_secret_length)==0);
+    }
+    if(ok)
+    {
+        stage="data";
+        uint8_t buffer[16];
+        ok=htls_test_write_all(session.client,(const uint8_t *)"static-c2s",10);
+        ok=ok && htls_test_read_all(session.server,buffer,10) && (memcmp(buffer,"static-c2s",10)==0);
+        ok=ok && htls_test_write_all(session.server,(const uint8_t *)"static-s2c",10);
+        ok=ok && htls_test_read_all(session.client,buffer,10) && (memcmp(buffer,"static-s2c",10)==0);
+        if(ok)
+        {
+            stage="tamper";
+            session.link.corrupt_client_record=true;
+            ok=htls_test_write_all(session.client,(const uint8_t *)"tamper",6);
+            uint8_t tampered[8];
+            size_t read_length=0;
+            htls_result_t result=htls_read(session.server,tampered,sizeof(tampered),&read_length);
+            ok=ok && (result==HTLS_ERROR) && (htls_get_error(session.server)==HTLS_ERROR_DECRYPT);
+        }
+    }
+    if(!ok)
+    {
+        fprintf(stderr,"static-ecdh suite=0x%04x stage=%s client_err=%d server_err=%d certs=%d ske=%d curves=%u/%u premaster=%zu/%zu\n",
+                (unsigned)suite,stage,(int)htls_get_error(session.client),(int)htls_get_error(session.server),
+                capture.certificates,capture.server_key_exchanges,
+                (unsigned)(session.client!=NULL?session.client->ec_named_curve:0),
+                (unsigned)(session.server!=NULL?session.server->ec_named_curve:0),
+                (size_t)(session.client!=NULL?session.client->premaster_length:0),
+                (size_t)(session.server!=NULL?session.server->premaster_length:0));
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_tls12_static_ecdh_suites(const htls_test_certificate_t *certificate,bool p384_available)
+{
+    const size_t count=sizeof(htls_test_static_ecdh_suite_table)/sizeof(htls_test_static_ecdh_suite_table[0]);
+    for(size_t i=0; i<count; i++)
+    {
+        if(!htls_test_tls12_static_ecdh_record_case(certificate->ec_certificate.data(),certificate->ec_certificate.size(),
+                HTLS_EC_CURVE_P256,certificate->ec_private_key.data(),certificate->ec_private_key.size(),
+                htls_test_static_ecdh_suite_table[i].suite,HTLS_NAMED_CURVE_SECP256R1,32))
+        {
+            return false;
+        }
+    }
+    if(p384_available)
+    {
+        const htls_test_ec_certificate_t *p384=&certificate->extra_ec[6];
+        static const uint16_t p384_suites[]=
+        {
+            HTLS_CIPHER_ECDH_ECDSA_AES128_CBC_SHA,
+            HTLS_CIPHER_ECDH_RSA_AES128_CBC_SHA,
+            HTLS_CIPHER_ECDH_ECDSA_AES128_CBC_SHA256,
+            HTLS_CIPHER_ECDH_ECDSA_AES128_GCM_SHA256,
+            HTLS_CIPHER_ECDH_ECDSA_AES256_GCM_SHA384,
+            HTLS_CIPHER_ECDH_RSA_AES256_GCM_SHA384
+        };
+        for(size_t i=0; i<sizeof(p384_suites)/sizeof(p384_suites[0]); i++)
+        {
+            if(!htls_test_tls12_static_ecdh_record_case(p384->certificate.data(),p384->certificate.size(),
+                    HTLS_EC_CURVE_P384,p384->private_key.data(),p384->private_key.size(),
+                    p384_suites[i],HTLS_NAMED_CURVE_SECP384R1,48))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static bool htls_test_tls12_static_ecdh_negative(const htls_test_certificate_t *certificate,bool p384_available)
+{
+    static const uint16_t suite_c004[]={HTLS_CIPHER_ECDH_ECDSA_AES128_CBC_SHA};
+    static const uint16_t suite_c02d[]={HTLS_CIPHER_ECDH_ECDSA_AES128_GCM_SHA256};
+
+    /* 错误证书类型：静态ECDH套件不能使用RSA证书。 */
+    {
+        htls_test_memory_session_t session=htls_test_memory_session_t();
+        session.client_endpoint.link=&session.link;
+        session.client_endpoint.from_a=true;
+        session.server_endpoint.link=&session.link;
+        session.server_endpoint.from_a=false;
+        htls_tls_config_t client_config;
+        memset(&client_config,0,sizeof(client_config));
+        client_config.net.flags.stream=true;
+        client_config.role=HTLS_ROLE_CLIENT;
+        client_config.min_version=HTLS_VERSION_TLS12;
+        client_config.max_version=HTLS_VERSION_TLS12;
+        client_config.verify_mode=HTLS_VERIFY_NONE;
+        client_config.cipher_suites=suite_c004;
+        client_config.cipher_suite_count=1;
+        client_config.net.read_callback=htls_test_memory_read;
+        client_config.net.write_callback=htls_test_memory_write;
+        client_config.net.user=&session.client_endpoint;
+        htls_tls_config_t server_config;
+        memset(&server_config,0,sizeof(server_config));
+        server_config.net.flags.stream=true;
+        server_config.role=HTLS_ROLE_SERVER;
+        server_config.min_version=HTLS_VERSION_TLS12;
+        server_config.max_version=HTLS_VERSION_TLS12;
+        server_config.certificate=certificate->certificate.data();
+        server_config.certificate_length=certificate->certificate.size();
+        server_config.rsa_n=certificate->rsa_n.data();
+        server_config.rsa_n_length=certificate->rsa_n.size();
+        server_config.rsa_e=certificate->rsa_e.data();
+        server_config.rsa_e_length=certificate->rsa_e.size();
+        server_config.rsa_d=certificate->rsa_d.data();
+        server_config.rsa_d_length=certificate->rsa_d.size();
+        HTLS_TEST_SET_RSA_CRT(server_config,*certificate);
+        server_config.cipher_suites=suite_c004;
+        server_config.cipher_suite_count=1;
+        server_config.net.read_callback=htls_test_memory_read;
+        server_config.net.write_callback=htls_test_memory_write;
+        server_config.net.user=&session.server_endpoint;
+        session.client=htls_context_create(&client_config);
+        session.server=htls_context_create(&server_config);
+        bool connected=(session.client!=NULL) && (session.server!=NULL)
+                       && htls_test_memory_session_connect(&session);
+        htls_test_memory_session_free(&session);
+        if(connected)
+        {
+            return false;
+        }
+    }
+
+    /* 错误曲线：P-256证书配置P-384私钥，服务端必须拒绝该静态ECDH套件。 */
+    if(p384_available)
+    {
+        htls_test_memory_session_t session;
+        const htls_test_ec_certificate_t *p384=&certificate->extra_ec[6];
+        bool ok=htls_test_static_ecdh_session_init(&session,certificate->ec_certificate.data(),certificate->ec_certificate.size(),
+                HTLS_EC_CURVE_P256,p384->private_key.data(),p384->private_key.size(),
+                certificate->ec_certificate.data(),certificate->ec_certificate.size(),suite_c004,1,true);
+        bool connected=ok && htls_test_memory_session_connect(&session);
+        htls_test_memory_session_free(&session);
+        if(connected)
+        {
+            return false;
+        }
+    }
+
+    /* 无证书：服务端无法为静态ECDH提供EC公钥。 */
+    {
+        htls_test_memory_session_t session;
+        bool ok=htls_test_static_ecdh_session_init(&session,NULL,0,
+                HTLS_EC_CURVE_P256,certificate->ec_private_key.data(),certificate->ec_private_key.size(),
+                NULL,0,suite_c004,1,false);
+        bool connected=ok && htls_test_memory_session_connect(&session);
+        htls_test_memory_session_free(&session);
+        if(connected)
+        {
+            return false;
+        }
+    }
+
+    /* CKE篡改/清零：客户端临时EC公钥必须为合法曲线点。 */
+    {
+        static const int modes[2]= {0,1};
+        static const uint16_t *suites[2]= {suite_c004,suite_c02d};
+        for(size_t i=0; i<2; i++)
+        {
+            htls_test_memory_session_t session;
+            bool ok=htls_test_static_ecdh_session_init(&session,certificate->ec_certificate.data(),certificate->ec_certificate.size(),
+                    HTLS_EC_CURVE_P256,certificate->ec_private_key.data(),certificate->ec_private_key.size(),
+                    certificate->ec_certificate.data(),certificate->ec_certificate.size(),suites[i],1,true);
+            if(ok)
+            {
+                if(modes[i]==0)
+                {
+                    session.link.corrupt_client_cke=true;
+                }
+                else
+                {
+                    session.link.zero_client_cke_public=true;
+                }
+            }
+            bool connected=ok && htls_test_memory_session_connect(&session);
+            htls_test_memory_session_free(&session);
+            if(connected)
+            {
+                return false;
+            }
+        }
+    }
+
+    /* 非法EC公钥：非曲线点、错误前缀与越界x坐标必须被拒绝。 */
+    {
+        static const uint8_t p256_generator[65]=
+        {
+            0x04,
+            0x6b,0x17,0xd1,0xf2,0xe1,0x2c,0x42,0x47,0xf8,0xbc,0xe6,0xe5,0x63,0xa4,0x40,0xf2,
+            0x77,0x03,0x7d,0x81,0x2d,0xeb,0x33,0xa0,0xf4,0xa1,0x39,0x45,0xd8,0x98,0xc2,0x96,
+            0x4f,0xe3,0x42,0xe2,0xfe,0x1a,0x7f,0x9b,0x8e,0xe7,0xeb,0x4a,0x7c,0x0f,0x9e,0x16,
+            0x2b,0xce,0x33,0x57,0x6b,0x31,0x5e,0xce,0xcb,0xb6,0x40,0x68,0x37,0xbf,0x51,0xf5
+        };
+        uint8_t off_curve[sizeof(p256_generator)];
+        memcpy(off_curve,p256_generator,sizeof(off_curve));
+        off_curve[sizeof(off_curve)-1]^=0x01;
+        uint8_t bad_prefix[65];
+        memcpy(bad_prefix,p256_generator,sizeof(bad_prefix));
+        bad_prefix[0]=0x05;
+        uint8_t out_of_range[33];
+        out_of_range[0]=0x02;
+        memset(out_of_range+1,0xFF,sizeof(out_of_range)-1);
+        if(!htls_internal_test_ec_public_key_valid(HTLS_NAMED_CURVE_SECP256R1,p256_generator,sizeof(p256_generator))
+                || htls_internal_test_ec_public_key_valid(HTLS_NAMED_CURVE_SECP256R1,off_curve,sizeof(off_curve))
+                || htls_internal_test_ec_public_key_valid(HTLS_NAMED_CURVE_SECP256R1,bad_prefix,sizeof(bad_prefix))
+                || htls_internal_test_ec_public_key_valid(HTLS_NAMED_CURVE_SECP256R1,out_of_range,sizeof(out_of_range))
+                || htls_internal_test_ec_public_key_valid(HTLS_NAMED_CURVE_SECP256R1,p256_generator,sizeof(p256_generator)-1)
+                || htls_internal_test_ec_public_key_valid(HTLS_NAMED_CURVE_SECP256R1,NULL,0))
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 
@@ -31509,6 +31896,7 @@ typedef struct
     bool p256_extra;
     bool brainpool_p384;
     bool brainpool_p512;
+    bool p384;
     bool integrity_only;
 }   htls_test_capabilities_t;
 
@@ -31844,6 +32232,11 @@ int main(int argc,const char *argv[])
     if(!capabilities.brainpool_p512)
     {
         printf("htls: skipped: OpenSSL %s lacks brainpoolP512r1 certificate capability\r\n",openssl_version);
+    }
+    capabilities.p384=htls_test_extra_ec_certificate_generate(&certificate.extra_ec[6],NID_secp384r1,HTLS_EC_CURVE_P384,13,48,"localhost");
+    if(!capabilities.p384)
+    {
+        printf("htls: skipped: OpenSSL %s lacks P-384 certificate capability\r\n",openssl_version);
     }
     htls_test_dsa_material_t dhe_dss_material;
     bool dhe_dss_material_ok=htls_test_make_dsa_material(dhe_dss_material);
@@ -33357,6 +33750,25 @@ int main(int argc,const char *argv[])
     tests.push_back({"tls1.0/1.1 anon suites",[&certificate](){ return htls_test_tls12_anon_legacy(&certificate); }});
     tests.push_back({"tls12 NULL record protection",[&certificate](){ return htls_test_tls12_null_record(&certificate); }});
     tests.push_back({"tls12 anon handshake",[&certificate](){ return htls_test_tls12_anon_special(&certificate); }});
+    tests.push_back({"tls1.2 static ECDH cipher suite mapping",[](){ return htls_test_tls12_static_ecdh_mapping(); }});
+    tests.push_back({"tls1.2 static ECDH memory suites",[&]()
+    {
+        if(!capabilities.ec)
+        {
+            htls_test_note_skip("OpenSSL lacks EC certificate generation");
+            return true;
+        }
+        return htls_test_tls12_static_ecdh_suites(&certificate,capabilities.p384);
+    }});
+    tests.push_back({"tls1.2 static ECDH negative cases",[&]()
+    {
+        if(!capabilities.ec)
+        {
+            htls_test_note_skip("OpenSSL lacks EC certificate generation");
+            return true;
+        }
+        return htls_test_tls12_static_ecdh_negative(&certificate,capabilities.p384);
+    }});
     tests.push_back({"profile version capabilities",[](){ return htls_test_profile_version_capabilities(); }});
     tests.push_back({"tls1.2 session binding",[&certificate](){ return htls_test_tls12_session_binding(&certificate); }});
     tests.push_back({"tls1.3 HRR suite consistency",[&certificate](){ return htls_test_tls13_hrr_suite_consistency(&certificate,false); }});
