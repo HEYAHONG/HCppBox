@@ -19,6 +19,10 @@ void haria_cfb128_encrypt(const uint8_t *in,uint8_t *out,size_t length,const har
 int haria_cfb128_encrypt_ex(const uint8_t *in,uint8_t *out,size_t length,const haria_context_t *ctx,uint8_t *ivec,size_t *num,bool enc);
 void haria_ofb_encrypt(const uint8_t *in,uint8_t *out,size_t length,const haria_context_t *ctx,uint8_t *ivec,size_t *num);
 int haria_ofb_encrypt_ex(const uint8_t *in,uint8_t *out,size_t length,const haria_context_t *ctx,uint8_t *ivec,size_t *num);
+/* iv仅作为输入使用，函数不会回写iv。length必须是16的整数倍，否则不处理任何数据。 */
+void haria_cbc_encrypt(const haria_context_t *ctx,const uint8_t *iv,const uint8_t *in,uint8_t *out,size_t length,bool enc);
+/* 与haria_cbc_encrypt相同，但参数非法（含length非块大小整数倍）时返回-1。 */
+int haria_cbc_encrypt_ex(const haria_context_t *ctx,const uint8_t *iv,const uint8_t *in,uint8_t *out,size_t length,bool enc);
 
 typedef struct haria_gcm_context haria_gcm_context_t;
 struct haria_gcm_context

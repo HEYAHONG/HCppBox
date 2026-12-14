@@ -2,6 +2,7 @@
 #include "haria.h"
 #include "haead.h"
 #include "hblockmode.h"
+#include "hsecurezero.h"
 #include "string.h"
 #define LTC_INLINE inline
 #define XMEMCPY memcpy
@@ -226,6 +227,58 @@ bool haria_encrypt_block(const haria_context_t *ctx,const uint8_t in[16],uint8_t
 bool haria_decrypt_block(const haria_context_t *ctx,const uint8_t in[16],uint8_t out[16])
 {
     return (ctx!=NULL) && (in!=NULL) && (out!=NULL) && s_haria_decrypt(in,out,ctx)==CRYPT_OK;
+}
+
+void haria_cbc_encrypt(const haria_context_t *ctx,const uint8_t *iv,const uint8_t *in,uint8_t *out,size_t length,bool enc)
+{
+    (void)haria_cbc_encrypt_ex(ctx,iv,in,out,length,enc);
+}
+
+int haria_cbc_encrypt_ex(const haria_context_t *ctx,const uint8_t *iv,const uint8_t *in,uint8_t *out,size_t length,bool enc)
+{
+    if((ctx==NULL) || (iv==NULL) || ((length%16)!=0) || ((length>0) && ((in==NULL) || (out==NULL))))
+    {
+        return -1;
+    }
+    uint8_t chain[16];
+    memcpy(chain,iv,sizeof(chain));
+    for(size_t off=0; off<length; off+=16)
+    {
+        uint8_t block[16];
+        if(enc)
+        {
+            memcpy(block,in+off,sizeof(block));
+            for(size_t i=0; i<sizeof(block); i++)
+            {
+                block[i]^=chain[i];
+            }
+            if(!haria_encrypt_block(ctx,block,out+off))
+            {
+                hsecure_zero(chain,sizeof(chain));
+                hsecure_zero(block,sizeof(block));
+                return -1;
+            }
+            memcpy(chain,out+off,sizeof(chain));
+        }
+        else
+        {
+            if(!haria_decrypt_block(ctx,in+off,block))
+            {
+                hsecure_zero(chain,sizeof(chain));
+                hsecure_zero(block,sizeof(block));
+                return -1;
+            }
+            for(size_t i=0; i<sizeof(block); i++)
+            {
+                block[i]^=chain[i];
+            }
+            memcpy(out+off,block,sizeof(block));
+            memcpy(chain,in+off,sizeof(chain));
+        }
+        hsecure_zero(block,sizeof(block));
+    }
+    hsecure_zero(chain,sizeof(chain));
+    return 0;
 }
 
 static bool haria_blockmode_encrypt_block(const void *ctx,const uint8_t *in,uint8_t *out)

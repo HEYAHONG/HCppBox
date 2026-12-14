@@ -1,6 +1,8 @@
 /* Camellia block cipher (RFC 3713). Core adapted from LibTomCrypt (Unlicense). */
 #include "hcamellia.h"
+#include "haead.h"
 #include "hblockmode.h"
+#include "hsecurezero.h"
 #include "string.h"
 #define LTC_INLINE inline
 #define XMEMCPY memcpy
@@ -627,6 +629,58 @@ bool hcamellia_decrypt_block(const hcamellia_context_t *ctx,const uint8_t in[16]
     return (ctx!=NULL) && (in!=NULL) && (out!=NULL) && s_hcamellia_decrypt(in,out,ctx)==CRYPT_OK;
 }
 
+void hcamellia_cbc_encrypt(const hcamellia_context_t *ctx,const uint8_t *iv,const uint8_t *in,uint8_t *out,size_t length,bool enc)
+{
+    (void)hcamellia_cbc_encrypt_ex(ctx,iv,in,out,length,enc);
+}
+
+int hcamellia_cbc_encrypt_ex(const hcamellia_context_t *ctx,const uint8_t *iv,const uint8_t *in,uint8_t *out,size_t length,bool enc)
+{
+    if((ctx==NULL) || (iv==NULL) || ((length%16)!=0) || ((length>0) && ((in==NULL) || (out==NULL))))
+    {
+        return -1;
+    }
+    uint8_t chain[16];
+    memcpy(chain,iv,sizeof(chain));
+    for(size_t off=0; off<length; off+=16)
+    {
+        uint8_t block[16];
+        if(enc)
+        {
+            memcpy(block,in+off,sizeof(block));
+            for(size_t i=0; i<sizeof(block); i++)
+            {
+                block[i]^=chain[i];
+            }
+            if(!hcamellia_encrypt_block(ctx,block,out+off))
+            {
+                hsecure_zero(chain,sizeof(chain));
+                hsecure_zero(block,sizeof(block));
+                return -1;
+            }
+            memcpy(chain,out+off,sizeof(chain));
+        }
+        else
+        {
+            if(!hcamellia_decrypt_block(ctx,in+off,block))
+            {
+                hsecure_zero(chain,sizeof(chain));
+                hsecure_zero(block,sizeof(block));
+                return -1;
+            }
+            for(size_t i=0; i<sizeof(block); i++)
+            {
+                block[i]^=chain[i];
+            }
+            memcpy(out+off,block,sizeof(block));
+            memcpy(chain,in+off,sizeof(chain));
+        }
+        hsecure_zero(block,sizeof(block));
+    }
+    hsecure_zero(chain,sizeof(chain));
+    return 0;
+}
+
 static bool hcamellia_blockmode_encrypt_block(const void *ctx,const uint8_t *in,uint8_t *out)
 {
     return hcamellia_encrypt_block((const hcamellia_context_t *)ctx,in,out);
@@ -672,4 +726,50 @@ int hcamellia_ofb_encrypt_ex(const uint8_t *in,uint8_t *out,size_t length,const 
         return -1;
     }
     return hblockmode_ofb(ctx,hcamellia_blockmode_encrypt_block,16,ivec,num,in,out,length)?0:-1;
+}
+
+/*
+ * Camellia-GCM
+ */
+
+static bool hcamellia_aead_encrypt_block(const void *ctx,const uint8_t in[16],uint8_t out[16])
+{
+    return hcamellia_encrypt_block((const hcamellia_context_t *)ctx,in,out);
+}
+
+int hcamellia_gcm_set_key(hcamellia_gcm_context_t *ctx,const uint8_t *userKey,const size_t key_length)
+{
+    if((ctx==NULL) || (userKey==NULL))
+    {
+        return -1;
+    }
+    if(!hcamellia_set_key(&ctx->key,userKey,key_length))
+    {
+        return -1;
+    }
+    uint8_t zero[HAEAD_BLOCK_SIZE]= {0};
+    if(!hcamellia_encrypt_block(&ctx->key,zero,ctx->h))
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
+        return -1;
+    }
+    return 0;
+}
+
+bool hcamellia_gcm_encrypt(const hcamellia_gcm_context_t *ctx,const uint8_t *iv,size_t iv_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t tag[16])
+{
+    if(ctx==NULL)
+    {
+        return false;
+    }
+    return haead_gcm_encrypt(hcamellia_aead_encrypt_block,&ctx->key,ctx->h,iv,iv_length,aad,aad_length,in,length,out,tag);
+}
+
+bool hcamellia_gcm_decrypt(const hcamellia_gcm_context_t *ctx,const uint8_t *iv,size_t iv_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t tag[16],uint8_t *out)
+{
+    if(ctx==NULL)
+    {
+        return false;
+    }
+    return haead_gcm_decrypt(hcamellia_aead_encrypt_block,&ctx->key,ctx->h,iv,iv_length,aad,aad_length,in,length,tag,out);
 }

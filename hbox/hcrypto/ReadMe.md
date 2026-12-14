@@ -141,10 +141,14 @@ hdes3_wrap提供RFC 3217 3DES密钥封装，使用DES-EDE3-CBC、随机IV与SHA-
 
 ### ARIA
 
+支持128/192/256位密钥的ECB/CBC/CTR/CFB/OFB，以及GCM/CCM。
+
 - [haria.h](haria.h)
 - [haria.c](haria.c)
 
 ### Camellia
+
+支持128/192/256位密钥的ECB/CBC/CTR/CFB/OFB，以及GCM。
 
 - [hcamellia.h](hcamellia.h)
 - [hcamellia.c](hcamellia.c)
