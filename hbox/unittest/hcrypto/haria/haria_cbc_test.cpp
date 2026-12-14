@@ -102,6 +102,67 @@ static bool haria_cbc_kat(void)
     return ok;
 }
 
+static bool haria_cbc_inplace(void)
+{
+    static const uint8_t key[16]=
+    {
+        0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,
+        0x08,0x09,0x0a,0x0b,0x0c,0x0d,0x0e,0x0f
+    };
+    uint8_t iv[16];
+    uint8_t plain[64];
+    uint8_t cipher[64]= {0};
+    uint8_t cipher_ip[64]= {0};
+    uint8_t roundtrip[64]= {0};
+    uint8_t roundtrip_ip[64]= {0};
+    uint8_t iv_ref[16];
+    uint8_t iv_ip[16];
+    haria_context_t ctx;
+    bool ok=haria_set_key(&ctx,key,sizeof(key));
+    for(size_t i=0; i<sizeof(iv); i++)
+    {
+        iv[i]=(uint8_t)(0x30+i);
+    }
+    for(size_t i=0; i<sizeof(plain); i++)
+    {
+        plain[i]=(uint8_t)(i*0x1d+0x51);
+    }
+    memcpy(iv_ref,iv,sizeof(iv));
+    memcpy(iv_ip,iv,sizeof(iv));
+    /* 4块非原地加密作为参考。 */
+    ok=ok && (haria_cbc_encrypt_ex(&ctx,iv_ref,plain,cipher,sizeof(plain),true)==0);
+    /* 原地加密：out==in，结果必须与非原地逐字节一致。 */
+    memcpy(cipher_ip,plain,sizeof(plain));
+    ok=ok && (haria_cbc_encrypt_ex(&ctx,iv_ip,cipher_ip,cipher_ip,sizeof(plain),true)==0);
+    ok=ok && (memcmp(cipher,cipher_ip,sizeof(cipher))==0);
+    ok=ok && (memcmp(iv_ref,iv,sizeof(iv))==0) && (memcmp(iv_ip,iv,sizeof(iv))==0);
+    memcpy(iv_ref,iv,sizeof(iv));
+    memcpy(iv_ip,iv,sizeof(iv));
+    ok=ok && (haria_cbc_encrypt_ex(&ctx,iv_ref,cipher,roundtrip,sizeof(cipher),false)==0);
+    /* 原地解密：out==in，第2块起仍须使用正确的密文链接值。 */
+    memcpy(roundtrip_ip,cipher,sizeof(cipher));
+    ok=ok && (haria_cbc_encrypt_ex(&ctx,iv_ip,roundtrip_ip,roundtrip_ip,sizeof(cipher),false)==0);
+    ok=ok && (memcmp(roundtrip_ip,roundtrip,sizeof(roundtrip))==0);
+    ok=ok && (memcmp(roundtrip,plain,sizeof(plain))==0);
+    ok=ok && (memcmp(roundtrip_ip,plain,sizeof(plain))==0);
+    ok=ok && (memcmp(iv_ip,iv,sizeof(iv))==0);
+    /* 原地传入非法长度时不得改动缓冲区。 */
+    uint8_t guard[16];
+    memset(guard,0xa5,sizeof(guard));
+    ok=ok && (haria_cbc_encrypt_ex(&ctx,iv,guard,guard,15,false)==-1);
+    ok=ok && (haria_cbc_encrypt_ex(&ctx,iv,guard,guard,17,true)==-1);
+    for(size_t i=0; i<sizeof(guard); i++)
+    {
+        if(guard[i]!=0xa5)
+        {
+            ok=false;
+            break;
+        }
+    }
+    printf("hcrypto aria CBC in-place: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 static bool haria_cbc_invalid(void)
 {
     uint8_t key[16]= {0};
@@ -135,6 +196,7 @@ int haria_cbc_test(int argc,const char *argv[])
     (void)argc;
     (void)argv;
     bool ok=haria_cbc_kat();
+    ok=ok && haria_cbc_inplace();
     ok=ok && haria_cbc_invalid();
     return ok?0:1;
 }

@@ -165,8 +165,8 @@ int hdes_cbc_encrypt_ex(const hdes_key_t *ctx,const uint8_t *iv,const uint8_t *i
             uint8_t block[8];
             hdes_decrypt_block(ctx,in+off,block);
             hdes_xor_block(block,chain);
-            memcpy(out+off,block,8);
             memcpy(chain,in+off,8);
+            memcpy(out+off,block,8);
         }
     }
     return 0;
@@ -223,8 +223,8 @@ int hdes3_cbc_encrypt_ex(const hdes3_key_t *ctx,const uint8_t *iv,const uint8_t 
             uint8_t block[8];
             hdes3_decrypt_block(ctx,in+off,block);
             hdes_xor_block(block,chain);
-            memcpy(out+off,block,8);
             memcpy(chain,in+off,8);
+            memcpy(out+off,block,8);
         }
     }
     return 0;

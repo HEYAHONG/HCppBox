@@ -212,11 +212,70 @@ static bool hsm4_test_modes(void)
     return ok;
 }
 
+static bool hsm4_test_cbc_inplace(void)
+{
+    static const size_t lengths[]= {64,40};
+    uint8_t key[16];
+    uint8_t iv[16];
+    uint8_t plain[64];
+    uint8_t cipher[64];
+    uint8_t cipher_ip[64];
+    uint8_t decrypted[64];
+    uint8_t decrypted_ip[64];
+    uint8_t iv_ref[16];
+    uint8_t iv_ip[16];
+    hsm4_key_t encrypt_key;
+    hsm4_key_t decrypt_key;
+    bool ok=true;
+    for(size_t i=0; i<sizeof(key); i++)
+    {
+        key[i]=(uint8_t)(0x70+i);
+    }
+    for(size_t i=0; i<sizeof(iv); i++)
+    {
+        iv[i]=(uint8_t)(0x30+i);
+    }
+    for(size_t i=0; i<sizeof(plain); i++)
+    {
+        plain[i]=(uint8_t)(i*0x1d+0x51);
+    }
+    ok=ok && (hsm4_set_encrypt_key(key,&encrypt_key)==0)
+       && (hsm4_set_decrypt_key(key,&decrypt_key)==0);
+    for(size_t v=0; v<(sizeof(lengths)/sizeof(lengths[0])); v++)
+    {
+        size_t length=lengths[v];
+        size_t aligned_length=((length+HSM4_BLOCK_SIZE-1)/HSM4_BLOCK_SIZE)*HSM4_BLOCK_SIZE;
+        memset(cipher,0,sizeof(cipher));
+        memset(cipher_ip,0,sizeof(cipher_ip));
+        memset(decrypted,0,sizeof(decrypted));
+        memset(decrypted_ip,0,sizeof(decrypted_ip));
+        memcpy(iv_ref,iv,sizeof(iv));
+        memcpy(iv_ip,iv,sizeof(iv));
+        hsm4_cbc_encrypt(plain,cipher,length,&encrypt_key,iv_ref,true);
+        memcpy(cipher_ip,plain,aligned_length);
+        hsm4_cbc_encrypt(cipher_ip,cipher_ip,length,&encrypt_key,iv_ip,true);
+        ok=ok && (memcmp(cipher,cipher_ip,sizeof(cipher))==0)
+           && (memcmp(iv_ref,iv_ip,sizeof(iv))==0);
+        memcpy(iv_ref,iv,sizeof(iv));
+        memcpy(iv_ip,iv,sizeof(iv));
+        hsm4_cbc_encrypt(cipher,decrypted,length,&decrypt_key,iv_ref,false);
+        memcpy(decrypted_ip,cipher,aligned_length);
+        hsm4_cbc_encrypt(decrypted_ip,decrypted_ip,length,&decrypt_key,iv_ip,false);
+        ok=ok && (memcmp(decrypted,decrypted_ip,length)==0)
+           && (memcmp(decrypted,plain,length)==0)
+           && (memcmp(decrypted_ip,plain,length)==0)
+           && (memcmp(iv_ref,iv_ip,sizeof(iv))==0);
+    }
+    printf("hcrypto sm4 cbc in-place: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int hsm4_test(int argc,const char *argv[])
 {
     (void)argc;
     (void)argv;
     bool ok=hsm4_test_modes();
+    ok=(ok && hsm4_test_cbc_inplace());
     {
         uint8_t key[16];
         {

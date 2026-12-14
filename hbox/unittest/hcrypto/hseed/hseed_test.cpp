@@ -107,6 +107,67 @@ static bool hseed_test_cbc_kat(void)
     return match;
 }
 
+static bool hseed_test_cbc_inplace(void)
+{
+    static const uint8_t key[16]=
+    {
+        0x00,0x11,0x22,0x33,0x44,0x55,0x66,0x77,
+        0x88,0x99,0xaa,0xbb,0xcc,0xdd,0xee,0xff
+    };
+    uint8_t iv[16];
+    uint8_t plain[64];
+    uint8_t cipher[64]= {0};
+    uint8_t cipher_ip[64]= {0};
+    uint8_t roundtrip[64]= {0};
+    uint8_t roundtrip_ip[64]= {0};
+    uint8_t iv_ref[16];
+    uint8_t iv_ip[16];
+    hseed_key_t ctx;
+    bool ok=(hseed_set_key(key,&ctx)==0);
+    for(size_t i=0; i<sizeof(iv); i++)
+    {
+        iv[i]=(uint8_t)(0x30+i);
+    }
+    for(size_t i=0; i<sizeof(plain); i++)
+    {
+        plain[i]=(uint8_t)(i*0x1d+0x51);
+    }
+    memcpy(iv_ref,iv,sizeof(iv));
+    memcpy(iv_ip,iv,sizeof(iv));
+    ok=ok && (hseed_cbc_encrypt_ex(&ctx,iv_ref,plain,cipher,sizeof(plain),true)==0);
+    memcpy(cipher_ip,plain,sizeof(plain));
+    ok=ok && (hseed_cbc_encrypt_ex(&ctx,iv_ip,cipher_ip,cipher_ip,sizeof(plain),true)==0);
+    ok=ok && (memcmp(cipher,cipher_ip,sizeof(cipher))==0);
+    memcpy(iv_ref,iv,sizeof(iv));
+    memcpy(iv_ip,iv,sizeof(iv));
+    ok=ok && (hseed_cbc_encrypt_ex(&ctx,iv_ref,cipher,roundtrip,sizeof(cipher),false)==0);
+    memcpy(roundtrip_ip,cipher,sizeof(cipher));
+    ok=ok && (hseed_cbc_encrypt_ex(&ctx,iv_ip,roundtrip_ip,roundtrip_ip,sizeof(cipher),false)==0);
+    ok=ok && (memcmp(roundtrip_ip,roundtrip,sizeof(roundtrip))==0)
+       && (memcmp(roundtrip,plain,sizeof(plain))==0)
+       && (memcmp(roundtrip_ip,plain,sizeof(plain))==0)
+       && (memcmp(iv_ip,iv,sizeof(iv))==0);
+    /* 非法长度与NULL参数仍须拒绝，且原地缓冲区不被改写。 */
+    uint8_t guard[16];
+    memset(guard,0xa5,sizeof(guard));
+    ok=ok && (hseed_cbc_encrypt_ex(&ctx,iv,guard,guard,15,false)==-1);
+    ok=ok && (hseed_cbc_encrypt_ex(&ctx,iv,guard,guard,17,true)==-1);
+    ok=ok && (hseed_cbc_encrypt_ex(NULL,iv,guard,guard,16,false)==-1);
+    ok=ok && (hseed_cbc_encrypt_ex(&ctx,NULL,guard,guard,16,false)==-1);
+    ok=ok && (hseed_cbc_encrypt_ex(&ctx,iv,NULL,guard,16,false)==-1);
+    ok=ok && (hseed_cbc_encrypt_ex(&ctx,iv,guard,NULL,16,false)==-1);
+    for(size_t i=0; i<sizeof(guard); i++)
+    {
+        if(guard[i]!=0xa5)
+        {
+            ok=false;
+            break;
+        }
+    }
+    printf("hcrypto seed cbc in-place: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 static bool hseed_test_parameters(void)
 {
     bool ok=true;
@@ -156,6 +217,7 @@ int hseed_test(int argc,const char *argv[])
     bool ok=true;
     ok=(ok && hseed_test_ecb_kat());
     ok=(ok && hseed_test_cbc_kat());
+    ok=(ok && hseed_test_cbc_inplace());
     ok=(ok && hseed_test_parameters());
     return ok?0:1;
 }

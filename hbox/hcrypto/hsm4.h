@@ -83,6 +83,7 @@ void hsm4_decrypt(const uint8_t *in, uint8_t *out,const hsm4_key_t *key);
  * \param ivec uint8_t* 初始向量（长度为16字节），必须可读写
  * \param enc bool 是否为加密
  *
+ * \note in与out可以相同（支持原地加解密）。
  */
 void hsm4_cbc_encrypt(const uint8_t *in, uint8_t *out,const size_t length, const hsm4_key_t *key, uint8_t *ivec, bool enc);
 

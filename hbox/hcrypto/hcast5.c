@@ -523,8 +523,8 @@ int hcast5_cbc_encrypt_ex(const hcast5_key_t *ctx,const uint8_t *iv,const uint8_
             {
                 block[i]^=chain[i];
             }
-            memcpy(out+off,block,sizeof(block));
             memcpy(chain,in+off,sizeof(chain));
+            memcpy(out+off,block,sizeof(block));
         }
         hsecure_zero(block,sizeof(block));
     }

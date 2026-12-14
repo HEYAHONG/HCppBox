@@ -672,8 +672,9 @@ int hcamellia_cbc_encrypt_ex(const hcamellia_context_t *ctx,const uint8_t *iv,co
             {
                 block[i]^=chain[i];
             }
-            memcpy(out+off,block,sizeof(block));
+            /* 先保存密文链值，再写输出，保证in==out（原地解密）时链值仍然正确。 */
             memcpy(chain,in+off,sizeof(chain));
+            memcpy(out+off,block,sizeof(block));
         }
         hsecure_zero(block,sizeof(block));
     }

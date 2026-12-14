@@ -11,7 +11,7 @@ typedef struct { uint64_t kw[4]; uint64_t k[24]; uint64_t kl[6]; int R; } hcamel
 bool hcamellia_set_key(hcamellia_context_t *ctx,const uint8_t *key,size_t key_length);
 bool hcamellia_encrypt_block(const hcamellia_context_t *ctx,const uint8_t in[16],uint8_t out[16]);
 bool hcamellia_decrypt_block(const hcamellia_context_t *ctx,const uint8_t in[16],uint8_t out[16]);
-/* iv仅作为输入使用，函数不会回写iv。length必须是16的整数倍，否则不处理任何数据。 */
+/* iv仅作为输入使用，函数不会回写iv。length必须是16的整数倍，否则不处理任何数据。in与out可以相同（支持原地加解密）。 */
 void hcamellia_cbc_encrypt(const hcamellia_context_t *ctx,const uint8_t *iv,const uint8_t *in,uint8_t *out,size_t length,bool enc);
 /* 与hcamellia_cbc_encrypt相同，但参数非法（含length非块大小整数倍）时返回-1。 */
 int hcamellia_cbc_encrypt_ex(const hcamellia_context_t *ctx,const uint8_t *iv,const uint8_t *in,uint8_t *out,size_t length,bool enc);

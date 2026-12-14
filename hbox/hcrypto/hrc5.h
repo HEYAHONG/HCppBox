@@ -31,7 +31,7 @@ typedef struct
 int hrc5_set_key(const uint8_t *key,size_t key_length,hrc5_key_t *ctx);
 void hrc5_encrypt_block(const hrc5_key_t *ctx,const uint8_t in[HRC5_BLOCK_SIZE],uint8_t out[HRC5_BLOCK_SIZE]);
 void hrc5_decrypt_block(const hrc5_key_t *ctx,const uint8_t in[HRC5_BLOCK_SIZE],uint8_t out[HRC5_BLOCK_SIZE]);
-/* iv仅作为输入使用，函数不会回写iv。length必须是HRC5_BLOCK_SIZE的整数倍，否则不处理任何数据。 */
+/* iv仅作为输入使用，函数不会回写iv。length必须是HRC5_BLOCK_SIZE的整数倍，否则不处理任何数据。in与out可以相同（支持原地加解密）。 */
 void hrc5_cbc_encrypt(const hrc5_key_t *ctx,const uint8_t *iv,const uint8_t *in,uint8_t *out,size_t length,bool enc);
 /* 与hrc5_cbc_encrypt相同，但参数非法（含length非块大小整数倍）时返回-1。 */
 int hrc5_cbc_encrypt_ex(const hrc5_key_t *ctx,const uint8_t *iv,const uint8_t *in,uint8_t *out,size_t length,bool enc);

@@ -315,8 +315,8 @@ int hblowfish_cbc_encrypt_ex(const hblowfish_key_t *ctx,const uint8_t *iv,const 
             {
                 block[i]^=chain[i];
             }
-            memcpy(out+off,block,sizeof(block));
             memcpy(chain,in+off,sizeof(chain));
+            memcpy(out+off,block,sizeof(block));
         }
         hsecure_zero(block,sizeof(block));
     }

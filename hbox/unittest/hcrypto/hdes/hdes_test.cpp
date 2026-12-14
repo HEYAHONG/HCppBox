@@ -148,6 +148,73 @@ static bool hdes_test_cbc_kat(void)
     return ok;
 }
 
+static bool hdes_test_cbc_inplace(void)
+{
+    bool ok=true;
+    uint8_t key[8];
+    uint8_t key3[24];
+    uint8_t iv[8];
+    uint8_t plain[32];
+    uint8_t cipher[32]= {0};
+    uint8_t cipher_ip[32]= {0};
+    uint8_t roundtrip[32]= {0};
+    uint8_t roundtrip_ip[32]= {0};
+    uint8_t iv_ref[8];
+    uint8_t iv_ip[8];
+    hdes_key_t ctx;
+    hdes3_key_t ctx3;
+    ok=hdes_test_hex("0123456789abcdef",key,sizeof(key))
+       && hdes_test_hex("0123456789abcdeff1e0d3c2b5a49786fedcba9876543210",key3,sizeof(key3))
+       && (hdes_set_key(key,&ctx)==0)
+       && (hdes3_set_key_ede(key3,&ctx3)==0);
+    for(size_t i=0; i<sizeof(iv); i++)
+    {
+        iv[i]=(uint8_t)(0x40+i);
+    }
+    for(size_t i=0; i<sizeof(plain); i++)
+    {
+        plain[i]=(uint8_t)(i*0x1d+0x51);
+    }
+    /* DES-CBC：4块原地加解密与非原地结果逐字节一致。 */
+    memcpy(iv_ref,iv,sizeof(iv));
+    memcpy(iv_ip,iv,sizeof(iv));
+    ok=ok && (hdes_cbc_encrypt_ex(&ctx,iv_ref,plain,cipher,sizeof(plain),true)==0);
+    memcpy(cipher_ip,plain,sizeof(plain));
+    ok=ok && (hdes_cbc_encrypt_ex(&ctx,iv_ip,cipher_ip,cipher_ip,sizeof(plain),true)==0);
+    ok=ok && (memcmp(cipher,cipher_ip,sizeof(cipher))==0);
+    memcpy(iv_ref,iv,sizeof(iv));
+    memcpy(iv_ip,iv,sizeof(iv));
+    ok=ok && (hdes_cbc_encrypt_ex(&ctx,iv_ref,cipher,roundtrip,sizeof(cipher),false)==0);
+    memcpy(roundtrip_ip,cipher,sizeof(cipher));
+    ok=ok && (hdes_cbc_encrypt_ex(&ctx,iv_ip,roundtrip_ip,roundtrip_ip,sizeof(cipher),false)==0);
+    ok=ok && (memcmp(roundtrip_ip,roundtrip,sizeof(roundtrip))==0)
+       && (memcmp(roundtrip,plain,sizeof(plain))==0)
+       && (memcmp(roundtrip_ip,plain,sizeof(plain))==0)
+       && (memcmp(iv_ip,iv,sizeof(iv))==0);
+    /* 3DES-CBC：4块原地加解密与非原地结果逐字节一致。 */
+    memset(cipher,0,sizeof(cipher));
+    memset(cipher_ip,0,sizeof(cipher_ip));
+    memset(roundtrip,0,sizeof(roundtrip));
+    memset(roundtrip_ip,0,sizeof(roundtrip_ip));
+    memcpy(iv_ref,iv,sizeof(iv));
+    memcpy(iv_ip,iv,sizeof(iv));
+    ok=ok && (hdes3_cbc_encrypt_ex(&ctx3,iv_ref,plain,cipher,sizeof(plain),true)==0);
+    memcpy(cipher_ip,plain,sizeof(plain));
+    ok=ok && (hdes3_cbc_encrypt_ex(&ctx3,iv_ip,cipher_ip,cipher_ip,sizeof(plain),true)==0);
+    ok=ok && (memcmp(cipher,cipher_ip,sizeof(cipher))==0);
+    memcpy(iv_ref,iv,sizeof(iv));
+    memcpy(iv_ip,iv,sizeof(iv));
+    ok=ok && (hdes3_cbc_encrypt_ex(&ctx3,iv_ref,cipher,roundtrip,sizeof(cipher),false)==0);
+    memcpy(roundtrip_ip,cipher,sizeof(cipher));
+    ok=ok && (hdes3_cbc_encrypt_ex(&ctx3,iv_ip,roundtrip_ip,roundtrip_ip,sizeof(cipher),false)==0);
+    ok=ok && (memcmp(roundtrip_ip,roundtrip,sizeof(roundtrip))==0)
+       && (memcmp(roundtrip,plain,sizeof(plain))==0)
+       && (memcmp(roundtrip_ip,plain,sizeof(plain))==0)
+       && (memcmp(iv_ip,iv,sizeof(iv))==0);
+    printf("hcrypto des/3des cbc in-place: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 static bool hdes_test_invalid_length(void)
 {
     bool ok=true;
@@ -210,6 +277,7 @@ int hdes_test(int argc,const char *argv[])
     bool ok=true;
     ok=(ok && hdes_test_ecb_kat());
     ok=(ok && hdes_test_cbc_kat());
+    ok=(ok && hdes_test_cbc_inplace());
     ok=(ok && hdes_test_invalid_length());
     return ok?0:1;
 }

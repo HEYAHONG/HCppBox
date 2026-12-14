@@ -105,8 +105,8 @@ int hdesx_cbc_encrypt_ex(const hdesx_key_t *ctx,const uint8_t *iv,const uint8_t 
             {
                 block[i]^=chain[i]^ctx->inw[i];
             }
-            memcpy(out+off,block,sizeof(block));
             memcpy(chain,in+off,sizeof(chain));
+            memcpy(out+off,block,sizeof(block));
         }
         hsecure_zero(block,sizeof(block));
     }

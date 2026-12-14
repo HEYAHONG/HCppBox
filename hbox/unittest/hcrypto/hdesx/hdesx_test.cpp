@@ -85,6 +85,67 @@ static bool hdesx_test_cbc_kat(void)
     return match;
 }
 
+static bool hdesx_test_cbc_inplace(void)
+{
+    uint8_t key[24];
+    uint8_t iv[8];
+    uint8_t plain[32];
+    uint8_t cipher[32]= {0};
+    uint8_t cipher_ip[32]= {0};
+    uint8_t roundtrip[32]= {0};
+    uint8_t roundtrip_ip[32]= {0};
+    uint8_t iv_ref[8];
+    uint8_t iv_ip[8];
+    hdesx_key_t ctx;
+    bool ok=true;
+    for(size_t i=0; i<sizeof(key); i++)
+    {
+        key[i]=(uint8_t)(0x70+i);
+    }
+    for(size_t i=0; i<sizeof(iv); i++)
+    {
+        iv[i]=(uint8_t)(0x30+i);
+    }
+    for(size_t i=0; i<sizeof(plain); i++)
+    {
+        plain[i]=(uint8_t)(i*0x1d+0x51);
+    }
+    ok=ok && (hdesx_set_key(key,&ctx)==0);
+    memcpy(iv_ref,iv,sizeof(iv));
+    memcpy(iv_ip,iv,sizeof(iv));
+    ok=ok && (hdesx_cbc_encrypt_ex(&ctx,iv_ref,plain,cipher,sizeof(plain),true)==0);
+    memcpy(cipher_ip,plain,sizeof(plain));
+    ok=ok && (hdesx_cbc_encrypt_ex(&ctx,iv_ip,cipher_ip,cipher_ip,sizeof(plain),true)==0);
+    ok=ok && (memcmp(cipher,cipher_ip,sizeof(cipher))==0);
+    memcpy(iv_ref,iv,sizeof(iv));
+    memcpy(iv_ip,iv,sizeof(iv));
+    ok=ok && (hdesx_cbc_encrypt_ex(&ctx,iv_ref,cipher,roundtrip,sizeof(cipher),false)==0);
+    memcpy(roundtrip_ip,cipher,sizeof(cipher));
+    ok=ok && (hdesx_cbc_encrypt_ex(&ctx,iv_ip,roundtrip_ip,roundtrip_ip,sizeof(cipher),false)==0);
+    ok=ok && (memcmp(roundtrip_ip,roundtrip,sizeof(roundtrip))==0)
+       && (memcmp(roundtrip,plain,sizeof(plain))==0)
+       && (memcmp(roundtrip_ip,plain,sizeof(plain))==0)
+       && (memcmp(iv_ip,iv,sizeof(iv))==0);
+    uint8_t guard[16];
+    memset(guard,0xa5,sizeof(guard));
+    ok=ok && (hdesx_cbc_encrypt_ex(&ctx,iv,guard,guard,15,false)==-1);
+    ok=ok && (hdesx_cbc_encrypt_ex(&ctx,iv,guard,guard,17,true)==-1);
+    ok=ok && (hdesx_cbc_encrypt_ex(NULL,iv,guard,guard,8,false)==-1);
+    ok=ok && (hdesx_cbc_encrypt_ex(&ctx,NULL,guard,guard,8,false)==-1);
+    ok=ok && (hdesx_cbc_encrypt_ex(&ctx,iv,NULL,guard,8,false)==-1);
+    ok=ok && (hdesx_cbc_encrypt_ex(&ctx,iv,guard,NULL,8,false)==-1);
+    for(size_t i=0; i<sizeof(guard); i++)
+    {
+        if(guard[i]!=0xa5)
+        {
+            ok=false;
+            break;
+        }
+    }
+    printf("hcrypto desx cbc in-place: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 static bool hdesx_test_parameters(void)
 {
     bool ok=true;
@@ -134,6 +195,7 @@ int hdesx_test(int argc,const char *argv[])
     bool ok=true;
     ok=(ok && hdesx_test_ecb_kat());
     ok=(ok && hdesx_test_cbc_kat());
+    ok=(ok && hdesx_test_cbc_inplace());
     ok=(ok && hdesx_test_parameters());
     return ok?0:1;
 }
