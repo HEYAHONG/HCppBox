@@ -29,6 +29,18 @@ static bool hsm2_test_hex(const char *hex,uint8_t *value,size_t value_length)
     return true;
 }
 
+static bool hsm2_test_is_zero(const uint8_t *value,size_t value_length)
+{
+    for(size_t i=0; i<value_length; i++)
+    {
+        if(value[i]!=0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 int hsm2_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -144,6 +156,28 @@ int hsm2_test(int argc,const char *argv[])
         bool curve_reject=(!hsm2_verify(&hsm2_curve_sm2,off_curve,NULL,0,message,sizeof(message)-1,signature));
         printf("hcrypto sm2 point validation off-curve: %s\r\n",curve_reject?"ok":"failed");
         ok=(ok && curve_reject);
+    }
+
+    {
+        /*
+         * 签名失败路径必须清零输出签名。
+         */
+        hsm2_private_key_t zero_private;
+        hsm2_digest_t digest;
+        hsm2_private_key_t random;
+        hsm2_signature_t signature;
+        const uint8_t message[]="SM2 failure cleanup test";
+        memset(zero_private,0,sizeof(zero_private));
+        memset(digest,0x5A,sizeof(digest));
+        memset(random,0x11,sizeof(random));
+        memset(signature,0xAA,sizeof(signature));
+        bool digest_failed=!hsm2_sign_digest(&hsm2_curve_sm2,zero_private,digest,random,signature);
+        bool digest_clean=hsm2_test_is_zero(signature,sizeof(signature));
+        memset(signature,0xAA,sizeof(signature));
+        bool sign_failed=!hsm2_sign(&hsm2_curve_sm2,zero_private,NULL,0,message,sizeof(message)-1,signature);
+        bool sign_clean=hsm2_test_is_zero(signature,sizeof(signature));
+        printf("hcrypto sm2 sign failure cleanup: %s\r\n",(digest_failed && digest_clean && sign_failed && sign_clean)?"ok":"failed");
+        ok=(ok && digest_failed && digest_clean && sign_failed && sign_clean);
     }
 
     return ok?0:1;

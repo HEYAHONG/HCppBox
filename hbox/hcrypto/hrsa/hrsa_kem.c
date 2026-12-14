@@ -352,6 +352,19 @@ bool hrsa_kem_encapsulate(hrsa_kem_context_t *ctx,const hrsa_key_t *key,uint8_t 
         ret=hrsa_kem_encapsulate_with_secret(ctx,key,z,key_bytes,ciphertext,ciphertext_length,shared_secret,shared_secret_length);
         break;
     }
+    if(!ret)
+    {
+        *ciphertext_length=0;
+        *shared_secret_length=0;
+        if(ciphertext_capacity>0)
+        {
+            hsecure_zero(ciphertext,ciphertext_capacity);
+        }
+        if(secret_capacity>0)
+        {
+            hsecure_zero(shared_secret,secret_capacity);
+        }
+    }
     hsecure_zero(z,sizeof(z));
     hsecure_zero(limit,sizeof(limit));
     return ret;

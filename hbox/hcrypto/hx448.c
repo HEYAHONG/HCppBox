@@ -176,6 +176,8 @@ void hx448_scalarmult(uint8_t output[HX448_BYTES],const uint8_t scalar[HX448_BYT
     hsecure_zero(&a24,sizeof(a24));
     hsecure_zero(&inv,sizeof(inv));
     hsecure_zero(&exponent,sizeof(exponent));
+    hsecure_zero(&quotient,sizeof(quotient));
+    hsecure_zero(&remainder,sizeof(remainder));
 }
 
 bool hx448_keygen(uint8_t public_key[HX448_BYTES],uint8_t private_key[HX448_BYTES])

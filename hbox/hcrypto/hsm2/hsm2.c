@@ -922,6 +922,10 @@ int hsm2_sign_digest(const hsm2_curve_t *curve,const hsm2_private_key_t private_
     hsm2_ecc_native2bytes(signature + HSM2_BYTES,s);
     result=1;
 cleanup:
+    if(!result)
+    {
+        hsecure_zero(signature,HSM2_SIGNATURE_SIZE);
+    }
     hsecure_zero(k,sizeof(k));
     hsecure_zero(d,sizeof(d));
     hsecure_zero(e,sizeof(e));
@@ -1147,13 +1151,28 @@ int hsm2_sign(const hsm2_curve_t *curve,const hsm2_private_key_t private_key,con
     }
     if(!hsm2_public_key_from_private(curve,public_key,private_key))
     {
+        if(signature!=NULL)
+        {
+            hsecure_zero(signature,HSM2_SIGNATURE_SIZE);
+        }
         return 0;
     }
     if(!hsm2_digest(curve,public_key,id,id_length,message,message_length,digest))
     {
+        if(signature!=NULL)
+        {
+            hsecure_zero(signature,HSM2_SIGNATURE_SIZE);
+        }
         return 0;
     }
-    return hsm2_sign_hash(curve,private_key,digest,signature);
+    {
+        int ok=hsm2_sign_hash(curve,private_key,digest,signature);
+        if(!ok && (signature!=NULL))
+        {
+            hsecure_zero(signature,HSM2_SIGNATURE_SIZE);
+        }
+        return ok;
+    }
 }
 
 int hsm2_verify(const hsm2_curve_t *curve,const hsm2_public_key_t public_key,const uint8_t *id,size_t id_length,const uint8_t *message,size_t message_length,const hsm2_signature_t signature)
