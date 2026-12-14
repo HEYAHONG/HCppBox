@@ -52,6 +52,8 @@ bool hpkcs1_padding(uint8_t *data_block,size_t data_block_length,const uint8_t *
 
 /** \brief PKCS检查填充
  *
+ * 当数据块类型为HPKCS1_BT_TYPE_2时采用常量时间检查,可用于解密路径。
+ *
  * \param data_block const uint8_t* 数据块(通常是RSA数据块)
  * \param data_block_length size_t 数据块长度
  * \param data_ptr const uint8_t** 数据指针
@@ -62,6 +64,9 @@ bool hpkcs1_padding(uint8_t *data_block,size_t data_block_length,const uint8_t *
 bool hpkcs1_check_padding(const uint8_t *data_block,size_t data_block_length,const uint8_t **data_ptr,size_t *length_ptr);
 
 /** \brief PKCS检查填充(指定块类型)
+ *
+ * expected_bt为HPKCS1_BT_TYPE_2时采用常量时间检查,用于TLS RSA密钥交换等解密路径,
+ * 避免填充检查本身泄漏与明文填充结构相关的时序信息。
  *
  * \param data_block const uint8_t* 数据块(通常是RSA数据块)
  * \param data_block_length size_t 数据块长度

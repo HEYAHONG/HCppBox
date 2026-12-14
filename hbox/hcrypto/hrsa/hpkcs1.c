@@ -94,12 +94,123 @@ bool hpkcs1_padding(uint8_t *data_block,size_t data_block_length,const uint8_t *
     return ret;
 }
 
+/*
+ * 常量时间辅助函数:条件/掩码均为0或1,不使用依赖数据内容的分支。
+ */
+static inline uint32_t hpkcs1_ct_u8_is_zero(uint8_t value)
+{
+    uint32_t difference=(uint32_t)value;
+    uint32_t nonzero=(difference | (0u-difference)) >> 31;
+    return nonzero ^ 1u;
+}
+
+static inline uint32_t hpkcs1_ct_size_eq(size_t left,size_t right)
+{
+    size_t difference=left^right;
+    size_t nonzero=(difference | ((size_t)0-difference)) >> (sizeof(size_t)*8-1);
+    return (uint32_t)(nonzero ^ 1u);
+}
+
+static inline uint32_t hpkcs1_ct_size_le(size_t left,size_t right)
+{
+    /*
+     * left/right 均来自数据块长度与索引,差值远小于2^(位宽-1),
+     * 因此无符号减法的最高位可表示是否产生借位(left<right)。
+     */
+    size_t difference=left-right;
+    uint32_t less=(uint32_t)(difference >> (sizeof(size_t)*8-1));
+    return less | hpkcs1_ct_size_eq(left,right);
+}
+
+static inline size_t hpkcs1_ct_select_size(uint32_t condition,size_t if_true,size_t if_false)
+{
+    size_t mask=(size_t)0-(size_t)(condition & 1u);
+    return if_false ^ ((if_true^if_false)&mask);
+}
+
+/*
+ * BT=2用于解密路径,填充内容来自解密结果,必须常量时间检查。
+ *
+ * 固定扫描data_block[2..data_block_length-1],不因内容提前退出;
+ * 用掩码选择首个0x00的位置(分隔符),并在扫描结束后一次性判定
+ * 前缀、分隔符位置与PS最小长度。仅当判定合法时写入输出,
+ * 非法时不修改调用者提供的data_ptr/length_ptr。
+ *
+ * 调用者保证data_block非NULL且data_block_length>3+HPKCS1_PS_MIN_LENGTH,
+ * 故data_block_length-2不会下溢。data_block[1]可能不是BT=2,
+ * 其判定已纳入合法性掩码,调用者无需在分派处检查。
+ */
+static bool hpkcs1_check_padding_type2_constant_time(const uint8_t *data_block,size_t data_block_length,const uint8_t **data_ptr,size_t *length_ptr,bool require_min_ps)
+{
+    uint32_t found=0;
+    size_t separator=0;
+    for(size_t i=2; i<data_block_length; i++)
+    {
+        uint32_t is_zero=hpkcs1_ct_u8_is_zero(data_block[i]);
+        /*
+         * 仅第一次出现的0x00生效,后续0x00不会覆盖分隔符位置。
+         */
+        uint32_t select=is_zero & (found^1u);
+        separator=hpkcs1_ct_select_size(select,i,separator);
+        found|=is_zero;
+    }
+
+    /*
+     * 合法条件:首字节为0、BT=2、存在0x00分隔符、
+     * 分隔符不位于最后一个字节(至少1字节数据)。
+     */
+    uint32_t valid=hpkcs1_ct_u8_is_zero(data_block[0])
+                   & hpkcs1_ct_size_eq((size_t)data_block[1],(size_t)HPKCS1_BT_TYPE_2)
+                   & found
+                   & hpkcs1_ct_size_le(separator,data_block_length-2);
+    if(require_min_ps)
+    {
+        /*
+         * 仅在要求时检查PS长度下限(分隔符位置>=2+HPKCS1_PS_MIN_LENGTH)。
+         */
+        valid&=hpkcs1_ct_size_le((size_t)(2+HPKCS1_PS_MIN_LENGTH),separator);
+    }
+
+    if(valid==0)
+    {
+        return false;
+    }
+
+    if(data_ptr!=NULL)
+    {
+        (*data_ptr)=&data_block[separator+1];
+    }
+    if(length_ptr!=NULL)
+    {
+        (*length_ptr)=data_block_length-(separator+1);
+    }
+    return true;
+}
+
 static bool hpkcs1_check_padding_internal(const uint8_t *data_block,size_t data_block_length,const uint8_t **data_ptr,size_t *length_ptr,uint8_t expected_bt,bool require_min_ps,bool any_bt)
 {
     bool ret=false;
     if(data_block==NULL || hpkcs1_data_block_max_data_length(data_block_length)==0 )
     {
         return ret;
+    }
+
+    /*
+     * 指定expected_bt为BT=2时无条件走常量时间路径,分派不读取解密后的data_block[1];
+     * 若实际BT不是2,由常量时间函数内部将其纳入合法性掩码,避免通过分支泄漏BT值。
+     * any_bt模式(多类型公开数据校验)保持原语义:实际为BT=2时走常量时间路径,
+     * 否则走旧路径。BT=0/BT=1用于签名/验签,数据公开,逻辑与结果不变。
+     */
+    if(!any_bt)
+    {
+        if(expected_bt==HPKCS1_BT_TYPE_2)
+        {
+            return hpkcs1_check_padding_type2_constant_time(data_block,data_block_length,data_ptr,length_ptr,require_min_ps);
+        }
+    }
+    else if(data_block[1]==HPKCS1_BT_TYPE_2)
+    {
+        return hpkcs1_check_padding_type2_constant_time(data_block,data_block_length,data_ptr,length_ptr,require_min_ps);
     }
 
     if(data_block[0]!=0)
