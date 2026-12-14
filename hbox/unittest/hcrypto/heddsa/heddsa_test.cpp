@@ -237,14 +237,17 @@ static bool heddsa_test_ctx_ph_roundtrip(void)
     if(match)
     {
         /*
-         * 空上下文的Ed25519ctx等同于纯Ed25519。
+         * 空上下文的Ed25519ctx仍使用dom2，因此与纯Ed25519签名不同，
+         * 且两者不能互相验证。
          */
         uint8_t plain_signature[64];
         uint8_t ctx_signature[64];
         message[0]^=0x01;
         hed25519_edsign_sign(plain_signature,NULL,public_key,secret,message,sizeof(message));
         match=hed25519_edsign_sign_ctx(ctx_signature,NULL,public_key,secret,message,sizeof(message),NULL,0)
-              && (memcmp(plain_signature,ctx_signature,sizeof(plain_signature))==0);
+              && (memcmp(plain_signature,ctx_signature,sizeof(plain_signature))!=0)
+              && hed25519_edsign_verify_ctx(NULL,ctx_signature,public_key,message,sizeof(message),NULL,0)
+              && !hed25519_edsign_verify_ctx(NULL,plain_signature,public_key,message,sizeof(message),NULL,0);
     }
     if(match)
     {
@@ -268,6 +271,53 @@ static bool heddsa_test_ctx_ph_roundtrip(void)
               && hed25519_edsign_verify_ctx(NULL,signature,public_key,message,sizeof(message),max_context,sizeof(max_context));
     }
     printf("hcrypto ed25519ctx/ph roundtrip: %s\r\n",match?"ok":"failed");
+    return match;
+}
+
+static bool heddsa_test_ctx_empty_context(void)
+{
+    /*
+     * Ed25519ctx空context固定向量：密钥与消息取自RFC 8032 §7.2测试向量，
+     * context为空。签名由RFC 8032附录A参考实现独立生成：
+     * dom2 = "SigEd25519 no Ed25519 collisions" || 0x00 || 0x00。
+     * 该值与同密钥、同消息的纯Ed25519签名不同。
+     */
+    uint8_t secret[32];
+    uint8_t public_key[32];
+    uint8_t expected_public_key[32];
+    uint8_t message[16];
+    uint8_t expected_signature[64];
+    uint8_t plain_signature[64];
+    uint8_t ctx_signature[64];
+    bool match=heddsa_test_hex("0305334e381af78f141cb666f6199f57bc3495335a256a95bd2a55bf546663f6",secret,sizeof(secret))
+               && heddsa_test_hex("dfc9425e4f968f7f0c29f0259cf5f9aed6851c2bb4ad8bfb860cfee0ab248292",expected_public_key,sizeof(expected_public_key))
+               && heddsa_test_hex("f726936d19c800494e3fdaff20b276a8",message,sizeof(message))
+               && heddsa_test_hex("cc5e63a27e94afd3418338d2486fa92af9917c2d989e06e50277721c343818b42196bc292e68f34d859bbead179f54542d4b04dcfbfa4a684e3950fb1ccd8d0d",expected_signature,sizeof(expected_signature));
+    if(match)
+    {
+        hed25519_edsign_sec_to_pub(NULL,public_key,secret);
+        match=(memcmp(public_key,expected_public_key,sizeof(public_key))==0);
+
+        /* 空context(含NULL,0)仍使用dom2，签名与固定向量一致 */
+        match=match && hed25519_edsign_sign_ctx(ctx_signature,NULL,public_key,secret,message,sizeof(message),NULL,0)
+              && (memcmp(ctx_signature,expected_signature,sizeof(expected_signature))==0);
+        match=match && hed25519_edsign_verify_ctx(NULL,expected_signature,public_key,message,sizeof(message),NULL,0);
+
+        /* 纯Ed25519签名与之不同，且verify_ctx(NULL,0)必须拒绝纯Ed25519签名 */
+        hed25519_edsign_sign(plain_signature,NULL,public_key,secret,message,sizeof(message));
+        match=match && (memcmp(plain_signature,expected_signature,sizeof(expected_signature))!=0);
+        match=match && !hed25519_edsign_verify_ctx(NULL,plain_signature,public_key,message,sizeof(message),NULL,0);
+
+        /* 纯Ed25519验签必须拒绝空context的Ed25519ctx签名 */
+        hed25519_edsign_verify_state_t verify= {0};
+        hed25519_edsign_verify_init(&verify,NULL,expected_signature,public_key);
+        hed25519_edsign_verify_add(&verify,message,sizeof(message));
+        match=match && !hed25519_edsign_verify(&verify,expected_signature,public_key);
+
+        /* Ed25519ph使用phflag=1，必须拒绝Ed25519ctx签名 */
+        match=match && !hed25519_edsign_verify_ph(NULL,expected_signature,public_key,message,sizeof(message),NULL,0);
+    }
+    printf("hcrypto ed25519ctx empty context: %s\r\n",match?"ok":"failed");
     return match;
 }
 
@@ -304,6 +354,13 @@ int heddsa_test(int argc,const char *argv[])
     ok=(ok && heddsa_test_ctx_kat("0305334e381af78f141cb666f6199f57bc3495335a256a95bd2a55bf546663f6","dfc9425e4f968f7f0c29f0259cf5f9aed6851c2bb4ad8bfb860cfee0ab248292","f726936d19c800494e3fdaff20b276a8","626172","fc60d5872fc46b3aa69f8b5b4351d5808f92bcc044606db097abab6dbcb1aee3216c48e8b3b66431b5b186d1d28f8ee15a5ca2df6668346291c2043d4eb3e90d"));
     ok=(ok && heddsa_test_ctx_kat("0305334e381af78f141cb666f6199f57bc3495335a256a95bd2a55bf546663f6","dfc9425e4f968f7f0c29f0259cf5f9aed6851c2bb4ad8bfb860cfee0ab248292","508e9e6882b979fea900f62adceaca35","666f6f","8b70c1cc8310e1de20ac53ce28ae6e7207f33c3295e03bb5c0732a1d20dc64908922a8b052cf99b7c4fe107a5abb5b2c4085ae75890d02df26269d8945f84b0b"));
     ok=(ok && heddsa_test_ctx_kat("ab9c2853ce297ddab85c993b3ae14bcad39b2c682beabc27d6d4eb20711d6560","0f1d1274943b91415889152e893d80e93275a1fc0b65fd71b4b0dda10ad7d772","f726936d19c800494e3fdaff20b276a8","666f6f","21655b5f1aa965996b3f97b3c849eafba922a0a62992f73b3d1b73106a84ad85e9b86a7b6005ea868337ff2d20a7f5fbd4cd10b0be49a68da2b2e0dc0ad8960f"));
+    /*
+     * Ed25519ctx空context固定向量（RFC 8032附录A参考实现生成）：
+     * 空context仍使用dom2，签名与纯Ed25519不同。
+     */
+    ok=(ok && heddsa_test_ctx_kat("0305334e381af78f141cb666f6199f57bc3495335a256a95bd2a55bf546663f6","dfc9425e4f968f7f0c29f0259cf5f9aed6851c2bb4ad8bfb860cfee0ab248292","f726936d19c800494e3fdaff20b276a8","","cc5e63a27e94afd3418338d2486fa92af9917c2d989e06e50277721c343818b42196bc292e68f34d859bbead179f54542d4b04dcfbfa4a684e3950fb1ccd8d0d"));
+    ok=(ok && heddsa_test_ctx_kat("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60","d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a","","","d210e902eaab7f4d503cba60ba9fd5a21ae7e9d4c569eb4d73ebceee7cd757e3d77985bb05b09a3e517f486e2a0116e1da875acc8de38719fd09061a81a1df02"));
+    ok=(ok && heddsa_test_ctx_empty_context());
     ok=(ok && heddsa_test_ph_kat());
     ok=(ok && heddsa_test_ctx_ph_roundtrip());
     ok=(ok && heddsa_test_ctx_ph_parameters());

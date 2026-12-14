@@ -162,10 +162,23 @@ static size_t hed25519_dom2(uint8_t *dom2,uint8_t phflag,const uint8_t *context,
 }
 
 /*
- * Ed25519ctx/Ed25519ph签名核心。
- * phflag为1时对消息做SHA-512预哈希；dom2仅在phflag为1或context非空时使用。
+ * EdDSA变体。dom2的使用由变体决定（RFC 8032 §5.1）：
+ * 纯Ed25519不使用dom2；Ed25519ctx与Ed25519ph始终使用dom2，
+ * 与context是否为空无关。
  */
-static bool hed25519_edsign_sign_ex(hed25519_edsign_signature_t signature,hed25519_sha512_config_t  *cfg,const hed25519_edsign_public_key_t pub,const hed25519_edsign_secret_key_t secret,const void *message,size_t len,uint8_t phflag,const uint8_t *context,size_t context_len)
+typedef enum hed25519_edsign_variant
+{
+    HED25519_EDSIGN_VARIANT_PURE = 0,   /* 纯Ed25519，无dom2 */
+    HED25519_EDSIGN_VARIANT_CTX,        /* Ed25519ctx，dom2(0, context) */
+    HED25519_EDSIGN_VARIANT_PH          /* Ed25519ph，dom2(1, context)并对消息预哈希 */
+} hed25519_edsign_variant_t;
+
+/*
+ * Ed25519ctx/Ed25519ph签名核心。
+ * variant决定dom2是否使用：Ed25519ctx/Ed25519ph始终使用dom2，纯Ed25519不使用；
+ * Ed25519ph另外对消息做SHA-512预哈希。
+ */
+static bool hed25519_edsign_sign_ex(hed25519_edsign_signature_t signature,hed25519_sha512_config_t  *cfg,const hed25519_edsign_public_key_t pub,const hed25519_edsign_secret_key_t secret,const void *message,size_t len,hed25519_edsign_variant_t variant,const uint8_t *context,size_t context_len)
 {
     uint8_t expanded[HED25519_EXPANDED_SIZE];
     uint8_t e[HED25519_FPRIME_SIZE];
@@ -177,6 +190,8 @@ static bool hed25519_edsign_sign_ex(hed25519_edsign_signature_t signature,hed255
     const uint8_t *m=(const uint8_t *)message;
     size_t mlen=len;
     size_t dom2_len=0;
+    uint8_t phflag=(variant==HED25519_EDSIGN_VARIANT_PH)?1:0;
+    bool use_dom2=(variant!=HED25519_EDSIGN_VARIANT_PURE);
 
     if((signature==NULL) || (pub==NULL) || (secret==NULL))
     {
@@ -194,7 +209,7 @@ static bool hed25519_edsign_sign_ex(hed25519_edsign_signature_t signature,hed255
     {
         return false;
     }
-    if((phflag!=0) || (context_len>0))
+    if(use_dom2)
     {
         dom2_len=hed25519_dom2(dom2,phflag,context,context_len);
     }
@@ -241,17 +256,17 @@ static bool hed25519_edsign_sign_ex(hed25519_edsign_signature_t signature,hed255
 
 void hed25519_edsign_sign(hed25519_edsign_signature_t signature,hed25519_sha512_config_t  *cfg,const hed25519_edsign_public_key_t pub,const hed25519_edsign_secret_key_t secret,const void *message, size_t len)
 {
-    (void)hed25519_edsign_sign_ex(signature,cfg,pub,secret,message,len,0,NULL,0);
+    (void)hed25519_edsign_sign_ex(signature,cfg,pub,secret,message,len,HED25519_EDSIGN_VARIANT_PURE,NULL,0);
 }
 
 bool hed25519_edsign_sign_ctx(hed25519_edsign_signature_t signature,hed25519_sha512_config_t  *cfg,const hed25519_edsign_public_key_t pub,const hed25519_edsign_secret_key_t secret,const void *message,size_t len,const uint8_t *context,size_t context_len)
 {
-    return hed25519_edsign_sign_ex(signature,cfg,pub,secret,message,len,0,context,context_len);
+    return hed25519_edsign_sign_ex(signature,cfg,pub,secret,message,len,HED25519_EDSIGN_VARIANT_CTX,context,context_len);
 }
 
 bool hed25519_edsign_sign_ph(hed25519_edsign_signature_t signature,hed25519_sha512_config_t  *cfg,const hed25519_edsign_public_key_t pub,const hed25519_edsign_secret_key_t secret,const void *message,size_t len,const uint8_t *context,size_t context_len)
 {
-    return hed25519_edsign_sign_ex(signature,cfg,pub,secret,message,len,1,context,context_len);
+    return hed25519_edsign_sign_ex(signature,cfg,pub,secret,message,len,HED25519_EDSIGN_VARIANT_PH,context,context_len);
 }
 
 
@@ -407,9 +422,10 @@ bool hed25519_edsign_verify(hed25519_edsign_verify_state_t *st, const hed25519_e
 
 /*
  * Ed25519ctx/Ed25519ph验签核心。
- * phflag为1时对消息做SHA-512预哈希；dom2仅在phflag为1或context非空时使用。
+ * variant决定dom2是否使用：Ed25519ctx/Ed25519ph始终使用dom2，纯Ed25519不使用；
+ * Ed25519ph另外先对消息做SHA-512预哈希。
  */
-static bool hed25519_edsign_verify_ex(hed25519_sha512_config_t  *cfg,const hed25519_edsign_signature_t sig,const hed25519_edsign_public_key_t pub,const void *message,size_t len,uint8_t phflag,const uint8_t *context,size_t context_len)
+static bool hed25519_edsign_verify_ex(hed25519_sha512_config_t  *cfg,const hed25519_edsign_signature_t sig,const hed25519_edsign_public_key_t pub,const void *message,size_t len,hed25519_edsign_variant_t variant,const uint8_t *context,size_t context_len)
 {
     hed25519_edsign_verify_state_t st;
     uint8_t dom2[34+HED25519_EDSIGN_CONTEXT_MAX_SIZE];
@@ -417,6 +433,8 @@ static bool hed25519_edsign_verify_ex(hed25519_sha512_config_t  *cfg,const hed25
     const uint8_t *m=(const uint8_t *)message;
     size_t mlen=len;
     size_t dom2_len=0;
+    uint8_t phflag=(variant==HED25519_EDSIGN_VARIANT_PH)?1:0;
+    bool use_dom2=(variant!=HED25519_EDSIGN_VARIANT_PURE);
     bool ok=false;
 
     if((sig==NULL) || (pub==NULL))
@@ -435,7 +453,7 @@ static bool hed25519_edsign_verify_ex(hed25519_sha512_config_t  *cfg,const hed25
     {
         return false;
     }
-    if((phflag!=0) || (context_len>0))
+    if(use_dom2)
     {
         dom2_len=hed25519_dom2(dom2,phflag,context,context_len);
     }
@@ -474,12 +492,12 @@ static bool hed25519_edsign_verify_ex(hed25519_sha512_config_t  *cfg,const hed25
 
 bool hed25519_edsign_verify_ctx(hed25519_sha512_config_t  *cfg,const hed25519_edsign_signature_t sig,const hed25519_edsign_public_key_t pub,const void *message,size_t len,const uint8_t *context,size_t context_len)
 {
-    return hed25519_edsign_verify_ex(cfg,sig,pub,message,len,0,context,context_len);
+    return hed25519_edsign_verify_ex(cfg,sig,pub,message,len,HED25519_EDSIGN_VARIANT_CTX,context,context_len);
 }
 
 bool hed25519_edsign_verify_ph(hed25519_sha512_config_t  *cfg,const hed25519_edsign_signature_t sig,const hed25519_edsign_public_key_t pub,const void *message,size_t len,const uint8_t *context,size_t context_len)
 {
-    return hed25519_edsign_verify_ex(cfg,sig,pub,message,len,1,context,context_len);
+    return hed25519_edsign_verify_ex(cfg,sig,pub,message,len,HED25519_EDSIGN_VARIANT_PH,context,context_len);
 }
 
 

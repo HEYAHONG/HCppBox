@@ -53,8 +53,10 @@ void hed25519_edsign_sign2(hed25519_edsign_signature_t signature,hed25519_sha512
 
 /*
  * Ed25519ctx/Ed25519ph（RFC 8032 §5.1.6、§5.1.7）。
- * context最长为255字节。Ed25519ctx在context为空时等同于纯Ed25519；
- * Ed25519ph始终使用dom2(1, context)并将消息以SHA-512预哈希。
+ * context最长为255字节。dom2的使用由变体决定，与context是否为空无关：
+ * 纯Ed25519不使用dom2；Ed25519ctx始终使用dom2(0, context)，context为空
+ * 亦然（因此空context的Ed25519ctx签名与纯Ed25519不同）；Ed25519ph始终
+ * 使用dom2(1, context)并将消息以SHA-512预哈希。
  */
 #define HED25519_EDSIGN_CONTEXT_MAX_SIZE    (255)
 
