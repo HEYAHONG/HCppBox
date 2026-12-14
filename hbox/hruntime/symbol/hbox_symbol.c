@@ -2247,6 +2247,7 @@ static const hruntime_symbol_t hruntime_hbox_symbol[]=
     {hdefaults_str(hx509_certificate_policy_qualifiers_get),(uintptr_t)&hx509_certificate_policy_qualifiers_get},
     {hdefaults_str(hx509_certificate_match_hostname),(uintptr_t)&hx509_certificate_match_hostname},
     {hdefaults_str(hx509_tbs_sign),(uintptr_t)&hx509_tbs_sign},
+    {hdefaults_str(hx509_tbs_sign_stateful),(uintptr_t)&hx509_tbs_sign_stateful},
     {hdefaults_str(hx509_certificate_check_ocsp_at),(uintptr_t)&hx509_certificate_check_ocsp_at},
     {hdefaults_str(hx509_certificate_check_ocsp),(uintptr_t)&hx509_certificate_check_ocsp},
     {hdefaults_str(hx509_path_validate),(uintptr_t)&hx509_path_validate},

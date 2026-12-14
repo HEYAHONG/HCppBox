@@ -54,6 +54,53 @@ static void hx509_lms_test_store_u32(uint8_t *output,uint32_t value)
     output[3]=(uint8_t)value;
 }
 
+static uint32_t hx509_lms_test_load_u32(const uint8_t *input)
+{
+    return ((uint32_t)input[0]<<24)|((uint32_t)input[1]<<16)|((uint32_t)input[2]<<8)|(uint32_t)input[3];
+}
+
+/*
+ * 解析HSS私钥内部编码,返回底层(叶)签名的叶序号q。
+ */
+static bool hx509_lms_test_hss_leaf(const uint8_t *private_key,size_t private_key_length,uint32_t *leaf)
+{
+    if((private_key==NULL) || (leaf==NULL) || (private_key_length<4))
+    {
+        return false;
+    }
+    size_t levels=hx509_lms_test_load_u32(private_key);
+    if((levels==0) || (levels>HLMS_MAX_LEVELS))
+    {
+        return false;
+    }
+    size_t offset=4;
+    for(size_t i=0; i<levels; i++)
+    {
+        if((offset+8)>private_key_length)
+        {
+            return false;
+        }
+        hlms_params_t params;
+        if(!hlms_params_init(&params,hx509_lms_test_load_u32(&private_key[offset]),hx509_lms_test_load_u32(&private_key[offset+4])))
+        {
+            return false;
+        }
+        size_t public_key_size=hlms_public_key_size(&params);
+        if(public_key_size<24)
+        {
+            return false;
+        }
+        size_t record_length=8+(public_key_size-24)+16+4;
+        if((offset+record_length)>private_key_length)
+        {
+            return false;
+        }
+        offset+=record_length;
+    }
+    *leaf=hx509_lms_test_load_u32(&private_key[offset-4]);
+    return true;
+}
+
 static bool hx509_lms_test_make_keys(uint8_t *hss_public_key,size_t hss_public_key_length,uint8_t *hss_private_key,size_t hss_private_key_length,uint8_t *lms_private_key,size_t lms_private_key_length)
 {
     hlms_params_t params;
@@ -359,13 +406,13 @@ static size_t hx509_lms_test_der_crl_tbs(uint8_t *output,size_t capacity,const u
     return total_length;
 }
 
-static bool hx509_lms_test_sign_hss(const uint8_t *tbs,size_t tbs_length,const uint8_t *hss_private_key,uint8_t *signature,size_t *signature_length)
+static bool hx509_lms_test_sign_hss(const uint8_t *tbs,size_t tbs_length,uint8_t *hss_private_key,uint8_t *signature,size_t *signature_length)
 {
     hx509_private_key_t key;
     memset(&key,0,sizeof(key));
     key.hss_private_key=hss_private_key;
     key.hss_private_key_length=HX509_LMS_TEST_HSS_PRIVATE_KEY_SIZE;
-    return hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_HSS_LMS,tbs,tbs_length,&key,signature,signature_length);
+    return hx509_tbs_sign_stateful(HX509_SIGNATURE_ALGORITHM_HSS_LMS,tbs,tbs_length,&key,signature,signature_length);
 }
 
 static bool hx509_lms_test_sign_lms(const uint8_t *tbs,size_t tbs_length,uint8_t *lms_private_key,uint8_t *signature,size_t *signature_length)
@@ -498,7 +545,7 @@ static bool hx509_lms_test_public_key_verify(const uint8_t *spki,size_t spki_len
     return ok;
 }
 
-static bool hx509_lms_test_hss_certificate(const uint8_t *hss_public_key,const uint8_t *hss_private_key,const uint8_t *message,size_t message_length)
+static bool hx509_lms_test_hss_certificate(const uint8_t *hss_public_key,uint8_t *hss_private_key,const uint8_t *message,size_t message_length)
 {
     bool ok=true;
     const uint8_t *oid=hx509_lms_test_oid_hss_lms;
@@ -568,24 +615,34 @@ static bool hx509_lms_test_hss_certificate(const uint8_t *hss_public_key,const u
 
     /*
      * 负样本:私钥长度错误、签名字节不足、算法与密钥不匹配。
+     * 旧接口对HSS/LMS必须失败,且任何失败的签名都不能推进叶序号。
      */
     hx509_private_key_t key;
     memset(&key,0,sizeof(key));
     key.hss_private_key=hss_private_key;
     key.hss_private_key_length=HX509_LMS_TEST_HSS_PRIVATE_KEY_SIZE;
+    uint32_t leaf_before=0;
+    uint32_t leaf_after=0;
+    ok = ok && hx509_lms_test_hss_leaf(hss_private_key,HX509_LMS_TEST_HSS_PRIVATE_KEY_SIZE,&leaf_before);
     uint8_t small_signature[4096];
     size_t small_signature_length=16;
-    ok = ok && !hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_HSS_LMS,tbs,tbs_length,&key,small_signature,&small_signature_length);
+    ok = ok && !hx509_tbs_sign_stateful(HX509_SIGNATURE_ALGORITHM_HSS_LMS,tbs,tbs_length,&key,small_signature,&small_signature_length);
+    ok = ok && hx509_lms_test_hss_leaf(hss_private_key,HX509_LMS_TEST_HSS_PRIVATE_KEY_SIZE,&leaf_after) && (leaf_after==leaf_before);
+    size_t legacy_signature_length=sizeof(signature);
+    ok = ok && !hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_HSS_LMS,tbs,tbs_length,&key,signature,&legacy_signature_length);
+    ok = ok && hx509_lms_test_hss_leaf(hss_private_key,HX509_LMS_TEST_HSS_PRIVATE_KEY_SIZE,&leaf_after) && (leaf_after==leaf_before);
     hx509_private_key_t wrong_key=key;
     wrong_key.hss_private_key_length--;
     size_t wrong_key_signature_length=sizeof(signature);
-    ok = ok && !hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_HSS_LMS,tbs,tbs_length,&wrong_key,signature,&wrong_key_signature_length);
+    ok = ok && !hx509_tbs_sign_stateful(HX509_SIGNATURE_ALGORITHM_HSS_LMS,tbs,tbs_length,&wrong_key,signature,&wrong_key_signature_length);
+    ok = ok && hx509_lms_test_hss_leaf(hss_private_key,HX509_LMS_TEST_HSS_PRIVATE_KEY_SIZE,&leaf_after) && (leaf_after==leaf_before);
     size_t mismatch_signature_length=sizeof(signature);
-    ok = ok && !hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_SHA256,tbs,tbs_length,&key,signature,&mismatch_signature_length);
+    ok = ok && !hx509_tbs_sign_stateful(HX509_SIGNATURE_ALGORITHM_RSA_SHA256,tbs,tbs_length,&key,signature,&mismatch_signature_length);
     hx509_private_key_t empty_key;
     memset(&empty_key,0,sizeof(empty_key));
     size_t empty_signature_length=sizeof(signature);
-    ok = ok && !hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_HSS_LMS,tbs,tbs_length,&empty_key,signature,&empty_signature_length);
+    ok = ok && !hx509_tbs_sign_stateful(HX509_SIGNATURE_ALGORITHM_HSS_LMS,tbs,tbs_length,&empty_key,signature,&empty_signature_length);
+    ok = ok && hx509_lms_test_hss_leaf(hss_private_key,HX509_LMS_TEST_HSS_PRIVATE_KEY_SIZE,&leaf_after) && (leaf_after==leaf_before);
     ok = hx509_lms_test_oid_mapping(certificate,certificate_length,spki,spki_length) && ok;
 
     printf("hx509 lms hss certificate: %s\r\n",ok?"ok":"failed");
@@ -636,7 +693,7 @@ static bool hx509_lms_test_openssl_certificate(const uint8_t *hss_public_key,uin
     return ok;
 }
 
-static bool hx509_lms_test_crl(const uint8_t *hss_public_key,const uint8_t *hss_private_key)
+static bool hx509_lms_test_crl(const uint8_t *hss_public_key,uint8_t *hss_private_key)
 {
     bool ok=true;
     const uint8_t *oid=hx509_lms_test_oid_hss_lms;
@@ -756,6 +813,48 @@ static bool hx509_lms_test_negative_public_keys(const uint8_t *hss_public_key,co
     return ok;
 }
 
+static bool hx509_lms_test_hss_stateful(void)
+{
+    bool ok=true;
+    uint8_t hss_public_key[HX509_LMS_TEST_HSS_PUBLIC_KEY_SIZE];
+    uint8_t hss_private_key[HX509_LMS_TEST_HSS_PRIVATE_KEY_SIZE];
+    uint8_t lms_private_key[HX509_LMS_TEST_LMS_PRIVATE_KEY_SIZE];
+    static const uint8_t message1[]="hx509 HSS stateful signature message 1";
+    static const uint8_t message2[]="hx509 HSS stateful signature message 2";
+    uint8_t signature1[4096];
+    uint8_t signature2[4096];
+    size_t signature1_length=sizeof(signature1);
+    size_t signature2_length=sizeof(signature2);
+    uint32_t leaf=0;
+    uint32_t leaf_after=0;
+
+    ok = ok && hx509_lms_test_make_keys(hss_public_key,sizeof(hss_public_key),hss_private_key,sizeof(hss_private_key),lms_private_key,sizeof(lms_private_key));
+    ok = ok && hx509_lms_test_hss_leaf(hss_private_key,sizeof(hss_private_key),&leaf) && (leaf==0);
+
+    hx509_private_key_t key;
+    memset(&key,0,sizeof(key));
+    key.hss_private_key=hss_private_key;
+    key.hss_private_key_length=sizeof(hss_private_key);
+    ok = ok && hx509_tbs_sign_stateful(HX509_SIGNATURE_ALGORITHM_HSS_LMS,message1,sizeof(message1)-1,&key,signature1,&signature1_length);
+    ok = ok && hx509_lms_test_hss_leaf(hss_private_key,sizeof(hss_private_key),&leaf_after) && (leaf_after==1);
+    ok = ok && hx509_tbs_sign_stateful(HX509_SIGNATURE_ALGORITHM_HSS_LMS,message2,sizeof(message2)-1,&key,signature2,&signature2_length);
+    ok = ok && hx509_lms_test_hss_leaf(hss_private_key,sizeof(hss_private_key),&leaf_after) && (leaf_after==2);
+    ok = ok && (signature1_length==signature2_length)
+         && (memcmp(signature1,signature2,signature1_length)!=0);
+    ok = ok && hhss_verify(signature1,signature1_length,message1,sizeof(message1)-1,hss_public_key,sizeof(hss_public_key));
+    ok = ok && hhss_verify(signature2,signature2_length,message2,sizeof(message2)-1,hss_public_key,sizeof(hss_public_key));
+
+    /*
+     * 旧接口对HSS/LMS必须失败,且失败时不得推进叶序号。
+     */
+    size_t legacy_signature_length=sizeof(signature1);
+    ok = ok && !hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_HSS_LMS,message1,sizeof(message1)-1,&key,signature1,&legacy_signature_length);
+    ok = ok && hx509_lms_test_hss_leaf(hss_private_key,sizeof(hss_private_key),&leaf_after) && (leaf_after==2);
+
+    printf("hx509 lms hss stateful: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 static bool hx509_lms_test_hss_multilevel(void)
 {
     bool ok=true;
@@ -772,7 +871,8 @@ static bool hx509_lms_test_hss_multilevel(void)
     uint8_t *public_key=(uint8_t *)hmalloc(public_key_length);
     uint8_t *private_key=(uint8_t *)hmalloc(private_key_length);
     uint8_t *signature=(uint8_t *)hmalloc(signature_capacity);
-    bool buffers_ok=(public_key!=NULL) && (private_key!=NULL) && (signature!=NULL);
+    uint8_t *signature2=(uint8_t *)hmalloc(signature_capacity);
+    bool buffers_ok=(public_key!=NULL) && (private_key!=NULL) && (signature!=NULL) && (signature2!=NULL);
     ok = ok && buffers_ok && (public_key_length>0) && (private_key_length>0) && (signature_capacity>0);
     if(buffers_ok)
     {
@@ -787,16 +887,34 @@ static bool hx509_lms_test_hss_multilevel(void)
         memset(&key,0,sizeof(key));
         key.hss_private_key=private_key;
         key.hss_private_key_length=private_key_length;
+        uint32_t leaf=0;
+        uint32_t leaf_after=0;
         size_t signature_length=signature_capacity;
+        size_t signature2_length=signature_capacity;
         ok = ok && (spki_length>0) && (tbs_length>0) && (algorithm_length>0);
-        ok = ok && hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_HSS_LMS,tbs,tbs_length,&key,signature,&signature_length);
+        ok = ok && hx509_lms_test_hss_leaf(private_key,private_key_length,&leaf) && (leaf==0);
+        ok = ok && hx509_tbs_sign_stateful(HX509_SIGNATURE_ALGORITHM_HSS_LMS,tbs,tbs_length,&key,signature,&signature_length);
         ok = ok && (signature_length==signature_capacity);
+        ok = ok && hx509_lms_test_hss_leaf(private_key,private_key_length,&leaf_after) && (leaf_after==1);
+        ok = ok && hx509_tbs_sign_stateful(HX509_SIGNATURE_ALGORITHM_HSS_LMS,tbs,tbs_length,&key,signature2,&signature2_length);
+        ok = ok && (signature2_length==signature_capacity);
+        ok = ok && hx509_lms_test_hss_leaf(private_key,private_key_length,&leaf_after) && (leaf_after==2);
+        ok = ok && (memcmp(signature,signature2,signature_capacity)!=0);
         ok = ok && hx509_public_key_verify(spki,spki_length,algorithm,algorithm_length,signature,signature_length,tbs,tbs_length);
+        ok = ok && hx509_public_key_verify(spki,spki_length,algorithm,algorithm_length,signature2,signature2_length,tbs,tbs_length);
         ok = ok && hhss_verify(signature,signature_length,tbs,tbs_length,public_key,public_key_length);
+        ok = ok && hhss_verify(signature2,signature2_length,tbs,tbs_length,public_key,public_key_length);
+        /*
+         * 旧接口对HSS必须失败,且不能推进叶序号。
+         */
+        size_t legacy_signature_length=signature_capacity;
+        ok = ok && !hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_HSS_LMS,tbs,tbs_length,&key,signature,&legacy_signature_length);
+        ok = ok && hx509_lms_test_hss_leaf(private_key,private_key_length,&leaf_after) && (leaf_after==2);
     }
     if(public_key!=NULL) hfree(public_key);
     if(private_key!=NULL) hfree(private_key);
     if(signature!=NULL) hfree(signature);
+    if(signature2!=NULL) hfree(signature2);
     printf("hx509 lms hss multilevel: %s\r\n",ok?"ok":"failed");
     return ok;
 }
@@ -817,6 +935,7 @@ static bool hx509_lms_test(void)
     ok = hx509_lms_test_hss_certificate(hss_public_key,hss_private_key,message,sizeof(message)-1) && ok;
     ok = hx509_lms_test_openssl_certificate(hss_public_key,lms_private_key,message,sizeof(message)-1) && ok;
     ok = hx509_lms_test_crl(hss_public_key,hss_private_key) && ok;
+    ok = hx509_lms_test_hss_stateful() && ok;
     ok = hx509_lms_test_hss_multilevel() && ok;
 
     /*

@@ -91,6 +91,7 @@ int hcrypto_symbol_test(int argc,const char *argv[])
         {"hx509_certificate_name_constraints_check",(uintptr_t)&hx509_certificate_name_constraints_check},
         {"hx509_certificate_check_crl",(uintptr_t)&hx509_certificate_check_crl},
         {"hx509_certificate_check_crl_at",(uintptr_t)&hx509_certificate_check_crl_at},
+        {"hx509_tbs_sign_stateful",(uintptr_t)&hx509_tbs_sign_stateful},
         {"hmlkem512_keypair",(uintptr_t)&hmlkem512_keypair},
         {"hmlkem512_keypair_derand",(uintptr_t)&hmlkem512_keypair_derand},
         {"hmlkem512_check_encapsulation_key",(uintptr_t)&hmlkem512_check_encapsulation_key},

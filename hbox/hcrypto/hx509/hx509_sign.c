@@ -745,14 +745,14 @@ static bool hx509_hss_private_signature_size(const uint8_t *private_key,size_t p
     return true;
 }
 
-static bool hx509_tbs_sign_hss(const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,uint8_t *signature,size_t *signature_length)
+static bool hx509_tbs_sign_hss(const uint8_t *tbs,size_t tbs_length,uint8_t *hss_private_key,size_t hss_private_key_length,uint8_t *signature,size_t *signature_length)
 {
-    if((key->hss_private_key==NULL) || (key->hss_private_key_length==0) || (signature_length==NULL))
+    if((hss_private_key==NULL) || (hss_private_key_length==0) || (signature_length==NULL))
     {
         return false;
     }
     size_t expected_signature_length=0;
-    if(!hx509_hss_private_signature_size(key->hss_private_key,key->hss_private_key_length,&expected_signature_length))
+    if(!hx509_hss_private_signature_size(hss_private_key,hss_private_key_length,&expected_signature_length))
     {
         return false;
     }
@@ -761,17 +761,9 @@ static bool hx509_tbs_sign_hss(const uint8_t *tbs,size_t tbs_length,const hx509_
         return false;
     }
     /*
-     * 签名会更新私钥中的叶节点状态,这里使用副本避免修改调用者的只读私钥。
+     * HSS/LMS为有状态签名算法:直接使用调用方的私钥,由hhss_sign写回底层叶序号。
      */
-    uint8_t *private_key=(uint8_t *)hmalloc(key->hss_private_key_length);
-    if(private_key==NULL)
-    {
-        return false;
-    }
-    memcpy(private_key,key->hss_private_key,key->hss_private_key_length);
-    bool ok=hhss_sign(signature,expected_signature_length,tbs,tbs_length,private_key,key->hss_private_key_length);
-    hsecure_zero(private_key,key->hss_private_key_length);
-    hfree(private_key);
+    bool ok=hhss_sign(signature,expected_signature_length,tbs,tbs_length,hss_private_key,hss_private_key_length);
     if(ok)
     {
         *signature_length=expected_signature_length;
@@ -826,7 +818,11 @@ bool hx509_tbs_sign(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,siz
     case HX509_SIGNATURE_ALGORITHM_DSA_SHA512:
         return hx509_tbs_sign_dsa(digest,tbs,tbs_length,key,signature,signature_length);
     case HX509_SIGNATURE_ALGORITHM_HSS_LMS:
-        return hx509_tbs_sign_hss(tbs,tbs_length,key,signature,signature_length);
+        /*
+         * HSS/LMS签名会更新私钥中的叶序号,本接口接收只读私钥,无法安全地
+         * 持久化状态。为避免叶节点重用,必须使用hx509_tbs_sign_stateful。
+         */
+        return false;
     case HX509_SIGNATURE_ALGORITHM_ML_DSA_44:
     case HX509_SIGNATURE_ALGORITHM_ML_DSA_65:
     case HX509_SIGNATURE_ALGORITHM_ML_DSA_87:
@@ -847,4 +843,21 @@ bool hx509_tbs_sign(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,siz
         break;
     }
     return false;
+}
+
+bool hx509_tbs_sign_stateful(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,size_t tbs_length,hx509_private_key_t *key,uint8_t *signature,size_t *signature_length)
+{
+    if((tbs==NULL) || (key==NULL) || (signature==NULL) || (signature_length==NULL))
+    {
+        return false;
+    }
+    if(algorithm==HX509_SIGNATURE_ALGORITHM_HSS_LMS)
+    {
+        /*
+         * 直接使用调用方的私钥,hhss_sign成功后写回底层叶序号。
+         * 调用方必须保证key->hss_private_key指向可写缓冲区。
+         */
+        return hx509_tbs_sign_hss(tbs,tbs_length,(uint8_t *)key->hss_private_key,key->hss_private_key_length,signature,signature_length);
+    }
+    return hx509_tbs_sign(algorithm,tbs,tbs_length,key,signature,signature_length);
 }

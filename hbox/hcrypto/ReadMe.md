@@ -502,6 +502,11 @@ SipHash-2-4与SipHash-1-3，128位密钥与64位标签。
 - [hx509.c](hx509.c)
 - [hx509](hx509)
 
+`hx509_tbs_sign` 用于 RSA/ECDSA/EdDSA/SM2/DSA/PQ 等无状态签名算法。HSS/LMS 为有状态
+签名算法，必须使用 `hx509_tbs_sign_stateful`：该接口直接使用调用方可写的 HSS 私钥，
+签名成功后由 `hhss_sign` 推进并写回底层叶序号（q）；旧接口对 HSS/LMS 返回失败，
+避免静默复用叶节点。
+
 ## ECDSA
 
 注意：本组件只实现了某些常用位数的版本(如256位)，本组件需要哈希运算的结果作为输入值，不包含哈希过程。
@@ -599,7 +604,8 @@ PFX 存在 MAC 时进行校验；MAC 使用 id-PBMAC1 时通过 `hpkcs12_parse_e
 M32/M24、H5/H10/H15/H20/H25，LM-OTS 支持 W1/W2/W4/W8。
 
 LMS/HSS 为有状态签名算法，同一私钥叶节点只能使用一次；签名成功后私钥中的叶序号会递增，
-叶节点耗尽后签名返回失败。
+叶节点耗尽后签名返回失败。通过 hx509 签名时必须使用 `hx509_tbs_sign_stateful` 并持久化
+更新后的私钥；`hx509_tbs_sign` 对 HSS/LMS 返回失败。
 
 - [hlms.h](hlms.h)
 - [hlms.c](hlms.c)

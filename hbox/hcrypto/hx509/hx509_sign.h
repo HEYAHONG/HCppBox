@@ -58,6 +58,11 @@ typedef struct
 
 /** \brief 对证书TBS签名
  *
+ * 本接口建议用于无状态签名算法。HSS/LMS为有状态签名算法,签名成功后
+ * 必须更新私钥中的叶序号;本接口接收只读私钥,无法写回状态,因此对
+ * HX509_SIGNATURE_ALGORITHM_HSS_LMS一律返回false,调用方必须使用
+ * hx509_tbs_sign_stateful,否则会导致叶节点(OTS密钥)重用。
+ *
  * \param algorithm hx509_signature_algorithm_t 签名算法
  * \param tbs const uint8_t* TBS DER
  * \param tbs_length size_t TBS长度
@@ -67,6 +72,25 @@ typedef struct
  * \return bool 是否成功
  */
 bool hx509_tbs_sign(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,uint8_t *signature,size_t *signature_length);
+
+/** \brief 对证书TBS签名(支持有状态签名算法)
+ *
+ * 与hx509_tbs_sign相同,但对HSS/LMS直接使用调用方的私钥进行签名,并由
+ * hhss_sign写回底层叶序号(q递增)。调用方必须保证key->hss_private_key
+ * 指向可写缓冲区,且在签名成功后持久化更新后的私钥。同一私钥连续签名时
+ * 叶序号会依次推进,不得回滚到旧状态。
+ *
+ * 其他签名算法委托hx509_tbs_sign,行为保持不变。
+ *
+ * \param algorithm hx509_signature_algorithm_t 签名算法
+ * \param tbs const uint8_t* TBS DER
+ * \param tbs_length size_t TBS长度
+ * \param key hx509_private_key_t* 私钥(HSS/LMS私钥缓冲区必须可写)
+ * \param signature uint8_t* 签名输出
+ * \param signature_length size_t* 签名长度
+ * \return bool 是否成功
+ */
+bool hx509_tbs_sign_stateful(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,size_t tbs_length,hx509_private_key_t *key,uint8_t *signature,size_t *signature_length);
 
 #ifdef __cplusplus
 }
