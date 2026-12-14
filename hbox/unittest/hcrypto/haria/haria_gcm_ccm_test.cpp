@@ -25,6 +25,19 @@ static bool hcrypto_hex2bin(const char *hex,uint8_t *out,size_t out_size)
     return true;
 }
 
+static bool haria_buffer_is_zero(const void *buffer,size_t length)
+{
+    const uint8_t *data=(const uint8_t *)buffer;
+    for(size_t i=0; i<length; i++)
+    {
+        if(data[i]!=0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 static const char *haria_long_plaintext=
     "f57af5fd4ae19562976ec57a5a7ad55a5af5c5e5c5fdf5c55ad57a4a7272d572"
     "62e9729566ed66e97ac54a4a5a7ad5e15ae5fdd5fd5ac5d56ae56ad5c572d54a"
@@ -255,7 +268,13 @@ static bool haria_negative(void)
     memcpy(bad_aad,aad,sizeof(bad_aad));
     bad_aad[0]^=0x01;
     ok=ok && !haria_gcm_decrypt(&gcm,iv,sizeof(iv),bad_aad,sizeof(bad_aad),ciphertext,sizeof(ciphertext),tag,output);
+    /* 非法密钥长度后上下文被清零。 */
+    memset(&gcm,0xAA,sizeof(gcm));
     ok=ok && (haria_gcm_set_key(&gcm,key,15)!=0);
+    ok=ok && haria_buffer_is_zero(&gcm,sizeof(gcm));
+    memset(&gcm,0xAA,sizeof(gcm));
+    ok=ok && (haria_gcm_set_key(&gcm,NULL,sizeof(key))!=0);
+    ok=ok && haria_buffer_is_zero(&gcm,sizeof(gcm));
 
     haria_ccm_context_t ccm;
     ok=ok && (haria_ccm_set_key(&ccm,key,sizeof(key),16)==0);
@@ -264,7 +283,15 @@ static bool haria_negative(void)
     bad[0]^=0x01;
     ok=ok && !haria_ccm_decrypt(&ccm,iv,sizeof(iv),aad,sizeof(aad),ciphertext,sizeof(ciphertext),bad,output);
     ok=ok && (haria_ccm_set_key(&ccm,key,sizeof(key),3)!=0);
+    ok=ok && haria_buffer_is_zero(&ccm,sizeof(ccm));
     ok=ok && (haria_ccm_set_key(&ccm,key,sizeof(key),18)!=0);
+    ok=ok && haria_buffer_is_zero(&ccm,sizeof(ccm));
+    memset(&ccm,0xAA,sizeof(ccm));
+    ok=ok && (haria_ccm_set_key(&ccm,key,15,16)!=0);
+    ok=ok && haria_buffer_is_zero(&ccm,sizeof(ccm));
+    memset(&ccm,0xAA,sizeof(ccm));
+    ok=ok && (haria_ccm_set_key(&ccm,NULL,sizeof(key),16)!=0);
+    ok=ok && haria_buffer_is_zero(&ccm,sizeof(ccm));
     ok=ok && !haria_ccm_encrypt(&ccm,iv,6,aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag);
 
     /* 任意长度回原文 */

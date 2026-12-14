@@ -8,6 +8,7 @@
  **************************************************************/
 #include "hccm.h"
 #include "haead.h"
+#include "hsecurezero.h"
 
 static bool hccm_encrypt_block(const void *ctx,const uint8_t in[HAES_BLOCK_SIZE],uint8_t out[HAES_BLOCK_SIZE])
 {
@@ -17,20 +18,28 @@ static bool hccm_encrypt_block(const void *ctx,const uint8_t in[HAES_BLOCK_SIZE]
 
 int hccm_set_key(hccm_context_t *ctx,const uint8_t *userKey,const int bits,const size_t tag_length)
 {
-    if((ctx==NULL) || (userKey==NULL))
+    if(ctx==NULL)
     {
+        return -1;
+    }
+    if(userKey==NULL)
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     if((tag_length < HCCM_TAG_SIZE_MIN) || (tag_length > HCCM_TAG_SIZE_MAX) || ((tag_length%2)!=0))
     {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     if((bits!=128) && (bits!=192) && (bits!=256))
     {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     if(haes_set_encrypt_key(userKey,bits,&ctx->key)!=0)
     {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     ctx->tag_length=tag_length;

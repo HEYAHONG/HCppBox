@@ -740,12 +740,18 @@ static bool hcamellia_aead_encrypt_block(const void *ctx,const uint8_t in[16],ui
 
 int hcamellia_gcm_set_key(hcamellia_gcm_context_t *ctx,const uint8_t *userKey,const size_t key_length)
 {
-    if((ctx==NULL) || (userKey==NULL))
+    if(ctx==NULL)
     {
+        return -1;
+    }
+    if(userKey==NULL)
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     if(!hcamellia_set_key(&ctx->key,userKey,key_length))
     {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     uint8_t zero[HAEAD_BLOCK_SIZE]= {0};

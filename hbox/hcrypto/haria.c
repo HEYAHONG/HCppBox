@@ -340,17 +340,24 @@ static bool haria_aead_encrypt_block(const void *ctx,const uint8_t in[16],uint8_
 
 int haria_gcm_set_key(haria_gcm_context_t *ctx,const uint8_t *userKey,const size_t key_length)
 {
-    if((ctx==NULL) || (userKey==NULL))
+    if(ctx==NULL)
     {
+        return -1;
+    }
+    if(userKey==NULL)
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     if(!haria_set_key(&ctx->key,userKey,key_length))
     {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     uint8_t zero[16]= {0};
     if(!haria_encrypt_block(&ctx->key,zero,ctx->h))
     {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     return 0;
@@ -376,16 +383,23 @@ bool haria_gcm_decrypt(const haria_gcm_context_t *ctx,const uint8_t *iv,size_t i
 
 int haria_ccm_set_key(haria_ccm_context_t *ctx,const uint8_t *userKey,const size_t key_length,const size_t tag_length)
 {
-    if((ctx==NULL) || (userKey==NULL))
+    if(ctx==NULL)
     {
+        return -1;
+    }
+    if(userKey==NULL)
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     if((tag_length<4) || (tag_length>16) || ((tag_length%2)!=0))
     {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     if(!haria_set_key(&ctx->key,userKey,key_length))
     {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     ctx->tag_length=tag_length;

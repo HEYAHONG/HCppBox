@@ -28,6 +28,19 @@ static bool hccm_test_hex(const char *hex,uint8_t *value,size_t value_length)
     return true;
 }
 
+static bool hccm_test_buffer_is_zero(const void *buffer,size_t length)
+{
+    const uint8_t *data=(const uint8_t *)buffer;
+    for(size_t i=0; i<length; i++)
+    {
+        if(data[i]!=0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 /*
  * 固定向量由OpenSSL 3.5 (cryptography 49.0)生成：
  *   key = 404142...4f, plaintext = 2021...3f, aad = 0001020304050607
@@ -195,6 +208,20 @@ static bool hccm_test_limits(void)
     memset(out,0,sizeof(out));
     memset(tag,0,sizeof(tag));
     ok=(ok && (hccm_set_key(&ctx,hccm_test_key,128,16)==0));
+
+    /* 非法密钥参数后上下文被清零。 */
+    {
+        hccm_context_t bad;
+        memset(&bad,0xAA,sizeof(bad));
+        bool bad_bits=(hccm_set_key(&bad,hccm_test_key,100,16)!=0) && hccm_test_buffer_is_zero(&bad,sizeof(bad));
+        memset(&bad,0xAA,sizeof(bad));
+        bool bad_tag=(hccm_set_key(&bad,hccm_test_key,128,3)!=0) && hccm_test_buffer_is_zero(&bad,sizeof(bad));
+        memset(&bad,0xAA,sizeof(bad));
+        bool bad_key=(hccm_set_key(&bad,NULL,128,16)!=0) && hccm_test_buffer_is_zero(&bad,sizeof(bad));
+        bool set_key_ok=bad_bits && bad_tag && bad_key;
+        printf("hcrypto ccm set_key failure clears context: %s\r\n",set_key_ok?"ok":"failed");
+        ok=(ok && set_key_ok);
+    }
 
     std::vector<uint8_t> aad_ok(65535);
     std::vector<uint8_t> aad_4byte(65536);

@@ -60,14 +60,19 @@ static bool haes_eax_check_parameters(const haes_eax_context_t *ctx,const uint8_
 
 int haes_eax_set_key(haes_eax_context_t *ctx,const uint8_t *userKey,const int bits)
 {
-    if((ctx==NULL) || (userKey==NULL) || ((bits!=128) && (bits!=192) && (bits!=256)))
+    if(ctx==NULL)
     {
         return -1;
     }
-    int result=haes_set_encrypt_key(userKey,bits,&ctx->key);
-    if(result!=0)
+    if((userKey==NULL) || ((bits!=128) && (bits!=192) && (bits!=256)))
     {
-        return result;
+        hsecure_zero(ctx,sizeof(*ctx));
+        return -1;
+    }
+    if(haes_set_encrypt_key(userKey,bits,&ctx->key)!=0)
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
+        return -1;
     }
     ctx->bits=bits;
     return 0;

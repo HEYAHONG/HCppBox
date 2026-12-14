@@ -25,6 +25,19 @@ static bool haes_eax_test_hex2bin(const char *hex,uint8_t *out,size_t out_size)
     return true;
 }
 
+static bool haes_eax_buffer_is_zero(const void *buffer,size_t length)
+{
+    const uint8_t *data=(const uint8_t *)buffer;
+    for(size_t i=0; i<length; i++)
+    {
+        if(data[i]!=0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 struct haes_eax_test_vector
 {
     int bits;
@@ -284,8 +297,13 @@ static bool haes_eax_test_invalid(void)
     bool ok=true;
     ok=(ok && (haes_eax_set_key(&context,key,128)==0));
     ok=(ok && (haes_eax_set_key(NULL,key,128)!=0));
+    /* 非法密钥参数后上下文被清零。 */
+    memset(&context,0xAA,sizeof(context));
     ok=(ok && (haes_eax_set_key(&context,NULL,128)!=0));
+    ok=(ok && haes_eax_buffer_is_zero(&context,sizeof(context)));
+    memset(&context,0xAA,sizeof(context));
     ok=(ok && (haes_eax_set_key(&context,key,100)!=0));
+    ok=(ok && haes_eax_buffer_is_zero(&context,sizeof(context)));
     ok=(ok && !haes_eax_encrypt(NULL,nonce,sizeof(nonce),aad,sizeof(aad),input,sizeof(input),output,tag));
     ok=(ok && !haes_eax_encrypt(&context,NULL,sizeof(nonce),aad,sizeof(aad),input,sizeof(input),output,tag));
     ok=(ok && !haes_eax_encrypt(&context,nonce,sizeof(nonce),NULL,sizeof(aad),input,sizeof(input),output,tag));

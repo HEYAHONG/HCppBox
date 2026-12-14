@@ -28,6 +28,19 @@ static bool hcamellia_cbc_gcm_hex2bin(const char *hex,uint8_t *out,size_t out_si
     return true;
 }
 
+static bool hcamellia_buffer_is_zero(const void *buffer,size_t length)
+{
+    const uint8_t *data=(const uint8_t *)buffer;
+    for(size_t i=0; i<length; i++)
+    {
+        if(data[i]!=0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool hcamellia_cbc_kat(void)
 {
     static const struct
@@ -421,8 +434,13 @@ static bool hcamellia_gcm_invalid(void)
     hcamellia_gcm_context_t ctx;
     bool ok=(hcamellia_gcm_set_key(&ctx,key,sizeof(key))==0);
     ok=ok && (hcamellia_gcm_set_key(NULL,key,sizeof(key))==-1);
-    ok=ok && (hcamellia_gcm_set_key(&ctx,NULL,sizeof(key))==-1);
+    /* 非法密钥长度后上下文被清零。 */
+    memset(&ctx,0xAA,sizeof(ctx));
     ok=ok && (hcamellia_gcm_set_key(&ctx,key,15)==-1);
+    ok=ok && hcamellia_buffer_is_zero(&ctx,sizeof(ctx));
+    memset(&ctx,0xAA,sizeof(ctx));
+    ok=ok && (hcamellia_gcm_set_key(&ctx,NULL,sizeof(key))==-1);
+    ok=ok && hcamellia_buffer_is_zero(&ctx,sizeof(ctx));
     ok=ok && !hcamellia_gcm_encrypt(NULL,iv,sizeof(iv),NULL,0,data,sizeof(data),output,tag);
     ok=ok && !hcamellia_gcm_encrypt(&ctx,NULL,sizeof(iv),NULL,0,data,sizeof(data),output,tag);
     ok=ok && !hcamellia_gcm_encrypt(&ctx,iv,0,NULL,0,data,sizeof(data),output,tag);
