@@ -3026,6 +3026,10 @@ static uint8_t htls_alert_from_error(htls_error_t error)
         return 40; /* handshake_failure */
     case HTLS_ERROR_PROTOCOL:
         return 10; /* unexpected_message */
+    case HTLS_ERROR_PROTOCOL_VERSION:
+        return 70; /* protocol_version */
+    case HTLS_ERROR_INSUFFICIENT_SECURITY:
+        return 71; /* insufficient_security */
     case HTLS_ERROR_ECH_REJECTED:
         return 121; /* ech_required */
     case HTLS_ERROR_MISSING_EXTENSION:
@@ -4447,7 +4451,7 @@ static int htls_pump(htls_context_t *context)
             uint16_t version=(uint16_t)(((uint16_t)context->rx_buffer[1]<<8)|context->rx_buffer[2]);
             if(!htls_record_version_valid(context,version))
             {
-                return htls_protocol_fail(context,HTLS_ERROR_PROTOCOL);
+                return htls_protocol_fail(context,HTLS_ERROR_PROTOCOL_VERSION);
             }
             int result=htls_process_record(context,type,version,0,context->rx_buffer+5,record_length);
             size_t consumed=5+record_length;

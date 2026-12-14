@@ -210,6 +210,16 @@ bool htls_quic_config_check(const htls_quic_config_t *config)
     {
         return false;
     }
+    if((config->tls.min_version!=HTLS_VERSION_TLS13) || (config->tls.max_version!=HTLS_VERSION_TLS13))
+    {
+        return false;
+    }
+    if((config->tls.single_cipher_suite!=0)
+            && !htls_quic_cipher_suite_allowed(config->tls.single_cipher_suite))
+    {
+        /* QUIC仅允许AES-GCM与ChaCha20-Poly1305；显式套件列表仍由ClientHello过滤。 */
+        return false;
+    }
     return true;
 }
 

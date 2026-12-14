@@ -179,6 +179,13 @@ bool htls_dtls_config_check(const htls_dtls_config_t *config)
                 return false;
             }
             if((config->dtls_version==HTLS_DTLS_VERSION_1_3) && (info!=NULL)
+                    && ((info->htls_tls_protection==HTLS_PROTECTION_SM4_GCM)
+                        || (info->htls_tls_protection==HTLS_PROTECTION_SM4_CCM)))
+            {
+                /* DTLS1.3不协商SM4-GCM/CCM。 */
+                return false;
+            }
+            if((config->dtls_version==HTLS_DTLS_VERSION_1_3) && (info!=NULL)
                     && (info->htls_tls_protection==HTLS_PROTECTION_INTEGRITY_ONLY))
             {
                 /* 仅完整性套件仅用于TLS1.3记录层。 */
@@ -189,6 +196,13 @@ bool htls_dtls_config_check(const htls_dtls_config_t *config)
     if((config->dtls_version==HTLS_DTLS_VERSION_1_3)
             && (config->tls.single_cipher_suite==HTLS_CIPHER_AES_128_CCM_8_SHA256))
     {
+        return false;
+    }
+    if((config->dtls_version==HTLS_DTLS_VERSION_1_3)
+            && ((config->tls.single_cipher_suite==HTLS_CIPHER_SM4_GCM_SM3)
+                || (config->tls.single_cipher_suite==HTLS_CIPHER_SM4_CCM_SM3)))
+    {
+        /* DTLS1.3不协商SM4-GCM/CCM。 */
         return false;
     }
     if((config->dtls_version==HTLS_DTLS_VERSION_1_3)

@@ -524,8 +524,10 @@ void htls_tls_config_set_hybrid_kem_groups(htls_tls_config_t *config,const uint1
     }
     else
     {
+        /* 全部组非法：关闭混合KEM，避免继续使用旧的flags状态。 */
         config->hybrid_kem_group_count=0;
         memset(config->hybrid_kem_groups,0,sizeof(config->hybrid_kem_groups));
+        config->flags.hybrid_kem=false;
     }
 }
 

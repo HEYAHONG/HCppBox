@@ -669,6 +669,17 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
     }
     if((context->suite_info!=NULL) && htls_key_exchange_is_static_ecdh(context->suite_info->key_exchange))
     {
+        /* ECDH_RSA/ECDH_ECDSA套件要求EC证书分别由RSA/ECDSA签发。 */
+        hx509_signature_algorithm_t signature_algorithm
+            =hx509_signature_algorithm_get(certificates[0].der,certificates[0].length);
+        bool signature_ok=(context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC)
+                          ?htls_certificate_signature_is_ecdsa(signature_algorithm)
+                          :htls_certificate_signature_is_rsa(signature_algorithm);
+        if(!signature_ok)
+        {
+            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            return false;
+        }
         /* 静态ECDH：服务端证书的EC公钥即ECDH公钥，必须为合法曲线点。 */
         uint16_t named_curve=0;
         uint8_t compressed[67];

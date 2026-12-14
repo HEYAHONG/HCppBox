@@ -210,6 +210,11 @@ uint8_t htls_internal_test_record_cipher(const htls_context_t *context);
 void htls_internal_test_set_offered_cipher_suites(htls_context_t *context,const uint16_t *suites,size_t count);
 bool htls_internal_test_parse_server_hello(htls_context_t *context,const uint8_t *body,size_t body_length);
 bool htls_internal_test_parse_tls13_server_hello(htls_context_t *context,const uint8_t *body,size_t body_length);
+bool htls_internal_test_parse_server_key_exchange(htls_context_t *context,const uint8_t *body,size_t body_length);
+bool htls_internal_test_parse_client_key_exchange(htls_context_t *context,const uint8_t *body,size_t body_length);
+void htls_internal_test_set_peer_point_formats(htls_context_t *context,bool formats_set,bool uncompressed,bool compressed);
+void htls_internal_test_set_local_point_formats(htls_context_t *context,bool formats_set,bool uncompressed,bool compressed);
+bool htls_internal_test_hrr_group_allowed(uint16_t group);
 bool htls_internal_test_parse_tls13_client_hello(htls_context_t *context,const uint8_t *body,size_t body_length);
 void htls_internal_test_set_peer_spki_mode(htls_context_t *context,uint8_t mode);
 void htls_internal_test_disable_certificate_compression(htls_context_t *context,bool disable);
@@ -220,6 +225,7 @@ const uint8_t *htls_internal_test_ffdhe2048(size_t *length);
 const uint8_t *htls_internal_test_ffdhe_prime(uint16_t group,size_t *length);
 void htls_internal_test_set_client_ffdhe_groups(htls_context_t *context,const uint16_t *groups,size_t count);
 uint16_t htls_internal_test_dh_negotiated_group(const htls_context_t *context);
+size_t htls_internal_test_dh_private_bits(htls_context_t *context,uint16_t group);
 bool htls_internal_test_dh_peer_public_valid(const uint8_t *peer,size_t peer_length,const uint8_t *prime,size_t prime_length);
 void htls_internal_test_set_srp_private(htls_context_t *context,const uint8_t *private_key,size_t length);
 
@@ -466,6 +472,50 @@ static inline bool htls_key_exchange_is_static_ecdh(uint8_t key_exchange)
            || (key_exchange==HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC);
 }
 
+/* 证书签名算法分类：静态ECDH_RSA要求EC证书由RSA签名，ECDH_ECDSA要求ECDSA签名。 */
+static inline bool htls_certificate_signature_is_rsa(hx509_signature_algorithm_t algorithm)
+{
+    switch(algorithm)
+    {
+    case HX509_SIGNATURE_ALGORITHM_RSA_MD5:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA1:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA224:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA256:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA384:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA512:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA512_224:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA512_256:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA3_224:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA3_256:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA3_384:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SHA3_512:
+    case HX509_SIGNATURE_ALGORITHM_RSA_SM3:
+    case HX509_SIGNATURE_ALGORITHM_RSA_PSS:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static inline bool htls_certificate_signature_is_ecdsa(hx509_signature_algorithm_t algorithm)
+{
+    switch(algorithm)
+    {
+    case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA1:
+    case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA224:
+    case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA256:
+    case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA384:
+    case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA512:
+    case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA3_224:
+    case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA3_256:
+    case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA3_384:
+    case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA3_512:
+        return true;
+    default:
+        return false;
+    }
+}
+
 typedef enum
 {
     HTLS_PRF_SHA256 = 0,
@@ -643,6 +693,14 @@ static const htls_cipher_suite_info_t htls_cipher_suite_infos[]=
     {HTLS_CIPHER_ECDH_ECDSA_ARIA_256_CBC_SHA384,48,32,0,0,HTLS_PRF_SHA384,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC,HTLS_MAC_SHA384,{false}},
     {HTLS_CIPHER_ECDH_RSA_ARIA_128_CBC_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC,HTLS_MAC_SHA256,{false}},
     {HTLS_CIPHER_ECDH_RSA_ARIA_256_CBC_SHA384,48,32,0,0,HTLS_PRF_SHA384,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC,HTLS_MAC_SHA384,{false}},
+    {HTLS_CIPHER_ECDH_ECDSA_ARIA_128_GCM_SHA256,0,16,4,16,HTLS_PRF_SHA256,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC,HTLS_MAC_NONE,{false}},
+    {HTLS_CIPHER_ECDH_ECDSA_ARIA_256_GCM_SHA384,0,32,4,16,HTLS_PRF_SHA384,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC,HTLS_MAC_NONE,{false}},
+    {HTLS_CIPHER_ECDH_RSA_ARIA_128_GCM_SHA256,0,16,4,16,HTLS_PRF_SHA256,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC,HTLS_MAC_NONE,{false}},
+    {HTLS_CIPHER_ECDH_RSA_ARIA_256_GCM_SHA384,0,32,4,16,HTLS_PRF_SHA384,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC,HTLS_MAC_NONE,{false}},
+    {HTLS_CIPHER_ECDH_ECDSA_CAMELLIA_128_CBC_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC,HTLS_MAC_SHA256,{false}},
+    {HTLS_CIPHER_ECDH_ECDSA_CAMELLIA_256_CBC_SHA384,48,32,0,0,HTLS_PRF_SHA384,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC,HTLS_MAC_SHA384,{false}},
+    {HTLS_CIPHER_ECDH_RSA_CAMELLIA_128_CBC_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC,HTLS_MAC_SHA256,{false}},
+    {HTLS_CIPHER_ECDH_RSA_CAMELLIA_256_CBC_SHA384,48,32,0,0,HTLS_PRF_SHA384,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC,HTLS_MAC_SHA384,{false}},
     {HTLS_CIPHER_PSK_ARIA_128_CBC_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_PSK,HTLS_MAC_SHA256,{false}},
     {HTLS_CIPHER_PSK_ARIA_256_CBC_SHA384,48,32,0,0,HTLS_PRF_SHA384,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_PSK,HTLS_MAC_SHA384,{false}},
     {HTLS_CIPHER_DHE_PSK_ARIA_128_CBC_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DHE_PSK,HTLS_MAC_SHA256,{false}},
@@ -1670,6 +1728,12 @@ struct htls_context
     uint8_t session_id[32];
     size_t session_id_length;
     uint64_t offered_known_extensions; /**< ClientHello中已提供的已知扩展位图 */
+    bool peer_point_formats_set;       /**< 对端提供了ec_point_formats */
+    bool peer_supports_uncompressed;   /**< 对端支持uncompressed点 */
+    bool peer_supports_compressed;     /**< 对端支持compressed点 */
+    bool local_point_formats_set;      /**< 本端已确定发送的点格式 */
+    bool local_supports_uncompressed;  /**< 本端支持uncompressed点 */
+    bool local_supports_compressed;    /**< 本端支持compressed点 */
     uint8_t resume_master_secret[48];
     uint16_t resume_cipher_suite;
     uint8_t resume_prf_hash;

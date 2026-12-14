@@ -399,6 +399,19 @@ uint16_t htls_internal_test_dh_negotiated_group(const htls_context_t *context)
     return context->dh_state->htls_tls_group;
 }
 
+size_t htls_internal_test_dh_private_bits(htls_context_t *context,uint16_t group)
+{
+    if(context==NULL)
+    {
+        return 0;
+    }
+    if(!htls_dh_setup(context,group) || !htls_dh_generate_key(context))
+    {
+        return 0;
+    }
+    return context->dh_state->private_key_length*8;
+}
+
 void htls_internal_test_force_server_psk_ke(htls_context_t *context,bool enabled)
 {
     if(context!=NULL)
@@ -641,6 +654,25 @@ static uint16_t htls_tls13_hybrid_client_group(const htls_context_t *context)
     return groups[0];
 }
 
+/* TLS1.3 HRR/key_share可使用的组：经典NIST曲线、X25519/X448、TLS1.3 brainpool与混合KEM。 */
+static bool htls_tls13_hrr_group_allowed(uint16_t group)
+{
+    switch(group)
+    {
+    case HTLS_NAMED_CURVE_SECP256R1:
+    case HTLS_NAMED_CURVE_SECP384R1:
+    case HTLS_NAMED_CURVE_SECP521R1:
+    case HTLS_NAMED_CURVE_X25519:
+    case HTLS_NAMED_CURVE_X448:
+    case HTLS_NAMED_CURVE_BRAINPOOLP256R1_TLS13:
+    case HTLS_NAMED_CURVE_BRAINPOOLP384R1_TLS13:
+    case HTLS_NAMED_CURVE_BRAINPOOLP512R1_TLS13:
+        return true;
+    default:
+        return HTLS_EC_GROUP_IS_HYBRID(group);
+    }
+}
+
 static bool htls_tls13_client_supports_group(const htls_context_t *context,uint16_t group)
 {
     if(context==NULL)
@@ -655,6 +687,22 @@ static bool htls_tls13_client_supports_group(const htls_context_t *context,uint1
         }
     }
     return false;
+}
+
+/* 检查EC点格式是否符合对端/本端通告的ec_point_formats。 */
+static bool htls_ec_point_format_allowed(uint8_t format,bool formats_set,
+        bool supports_uncompressed,bool supports_compressed)
+{
+    switch(format)
+    {
+    case 0x04: /* uncompressed */
+        return !formats_set || supports_uncompressed;
+    case 0x02: /* compressed_prime */
+    case 0x03: /* compressed_char2 */
+        return formats_set && supports_compressed;
+    default:
+        return false;
+    }
 }
 
 /* 服务端配置优先级中，客户端supported_groups里出现的第一个混合组。 */
@@ -688,6 +736,7 @@ static uint16_t htls_tls13_choose_hrr_group(const htls_context_t *context)
     {
         uint16_t candidate=context->tls13_supported_groups[i];
         if(HTLS_EC_GROUP_IS_HYBRID(candidate)
+                && htls_tls13_hrr_group_allowed(candidate)
                 && htls_tls13_hybrid_group_enabled(context,candidate))
         {
             return candidate;
@@ -696,10 +745,7 @@ static uint16_t htls_tls13_choose_hrr_group(const htls_context_t *context)
     for(size_t i=0; i<context->tls13_supported_group_count; i++)
     {
         uint16_t candidate=context->tls13_supported_groups[i];
-        if((htls_ec_field_bytes(candidate)!=0)
-                && (candidate!=HTLS_NAMED_CURVE_BRAINPOOLP256R1)
-                && (candidate!=HTLS_NAMED_CURVE_BRAINPOOLP384R1)
-                && (candidate!=HTLS_NAMED_CURVE_BRAINPOOLP512R1))
+        if(htls_tls13_hrr_group_allowed(candidate) && (htls_ec_field_bytes(candidate)!=0))
         {
             return candidate;
         }
@@ -1429,6 +1475,17 @@ static bool htls_server_static_ecdh_ready(htls_context_t *context,uint16_t *name
         leaf=context->htls_tls_config.certificate_chain[0].der;
         leaf_length=context->htls_tls_config.certificate_chain[0].length;
     }
+    if(context->suite_info!=NULL)
+    {
+        hx509_signature_algorithm_t signature_algorithm=hx509_signature_algorithm_get(leaf,leaf_length);
+        bool signature_ok=(context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC)
+                          ?htls_certificate_signature_is_ecdsa(signature_algorithm)
+                          :htls_certificate_signature_is_rsa(signature_algorithm);
+        if(!signature_ok)
+        {
+            return false;
+        }
+    }
     uint16_t cert_curve=0;
     uint8_t cert_public[67];
     size_t cert_public_length=0;
@@ -1472,6 +1529,7 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
     uint16_t version=htls_handshake_tls_version(context,wire_version);
     if(!reader.flags.ok || (version < context->min_version))
     {
+        htls_set_error(context,HTLS_ERROR_PROTOCOL_VERSION);
         return false;
     }
     {
@@ -1482,6 +1540,7 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
         }
         if(negotiated_version<context->min_version)
         {
+            htls_set_error(context,HTLS_ERROR_PROTOCOL_VERSION);
             return false;
         }
         context->negotiated_version=negotiated_version;
@@ -1931,11 +1990,18 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
                     }
                     while(format_reader.htls_tls_offset < format_reader.htls_tls_length)
                     {
-                        if(htls_reader_u8(&format_reader)==0)
+                        uint8_t format=htls_reader_u8(&format_reader);
+                        if(format==0)
                         {
                             supports_uncompressed=true;
                         }
+                        else if((format==1) || (format==2))
+                        {
+                            context->peer_supports_compressed=true;
+                        }
                     }
+                    context->peer_point_formats_set=true;
+                    context->peer_supports_uncompressed=supports_uncompressed;
                 }
                 else if(ext_type==HTLS_EXTENSION_RENEGOTIATION_INFO)
                 {
@@ -2798,11 +2864,17 @@ static bool htls_parse_server_hello(htls_context_t *context,const uint8_t *body,
     }
     uint16_t suite=htls_reader_u16(&reader);
     uint8_t compression=htls_reader_u8(&reader);
-    if(!reader.flags.ok || (compression!=0) || !htls_cipher_suite_supported(suite)
+    if(!reader.flags.ok)
+    {
+        htls_set_error(context,HTLS_ERROR_DECODE);
+        return false;
+    }
+    if((compression!=0) || !htls_cipher_suite_supported(suite)
             || !htls_cipher_suite_allowed(context,suite)
             || !htls_client_offered_cipher_suite(context,suite))
     {
-        htls_set_error(context,HTLS_ERROR_NO_CIPHER);
+        /* RFC 5246 7.4.1.3：服务端选中的套件必须是客户端提供的。 */
+        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
         return false;
     }
     if(!htls_cipher_suite_setup(context,suite))
@@ -3944,6 +4016,19 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
             htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
             return false;
         }
+        if(!HTLS_EC_GROUP_IS_RAW(named_curve)
+                && !htls_ec_point_format_allowed(point[0],context->local_point_formats_set,
+                                                 context->local_supports_uncompressed,context->local_supports_compressed))
+        {
+            htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+            return false;
+        }
+        if((context->tls13_state!=NULL) && (context->tls13_supported_group_count>0)
+                && !htls_tls13_client_supports_group(context,named_curve))
+        {
+            htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+            return false;
+        }
         context->ec_named_curve=named_curve;
         if(!htls_ec_public_compress(named_curve,point,point_length,context->ec_public_state.peer_public_key.htls_tls_data,&context->ec_public_state.peer_public_key.htls_tls_length))
         {
@@ -3967,6 +4052,19 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
         if(!reader.flags.ok || (point==NULL) || (curve_type!=3) || (htls_ec_field_bytes(named_curve)==0))
         {
             htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
+            return false;
+        }
+        if(!HTLS_EC_GROUP_IS_RAW(named_curve)
+                && !htls_ec_point_format_allowed(point[0],context->local_point_formats_set,
+                                                 context->local_supports_uncompressed,context->local_supports_compressed))
+        {
+            htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+            return false;
+        }
+        if((context->tls13_state!=NULL) && (context->tls13_supported_group_count>0)
+                && !htls_tls13_client_supports_group(context,named_curve))
+        {
+            htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
             return false;
         }
         context->ec_named_curve=named_curve;
@@ -4371,6 +4469,19 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
     if(!reader.flags.ok || (point==NULL) || (curve_type!=3) || (htls_ec_field_bytes(named_curve)==0))
     {
         htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
+        return false;
+    }
+    if(!HTLS_EC_GROUP_IS_RAW(named_curve)
+            && !htls_ec_point_format_allowed(point[0],context->local_point_formats_set,
+                                             context->local_supports_uncompressed,context->local_supports_compressed))
+    {
+        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+        return false;
+    }
+    if((context->tls13_state!=NULL) && (context->tls13_supported_group_count>0)
+            && !htls_tls13_client_supports_group(context,named_curve))
+    {
+        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
         return false;
     }
     context->ec_named_curve=named_curve;
@@ -6126,6 +6237,20 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
         suites=quic_suites;
         suite_count=filtered_count;
     }
+    else if(context->flags.dtls)
+    {
+        /* DTLS不得下发随后会被allowed()拒绝的CBC/RC4/NULL及DTLS1.3不允许的套件。 */
+        size_t filtered_count=0;
+        for(size_t i=0; (i<suite_count) && (filtered_count<sizeof(quic_suites)/sizeof(quic_suites[0])); i++)
+        {
+            if(htls_cipher_suite_allowed(context,suites[i]))
+            {
+                quic_suites[filtered_count++]=suites[i];
+            }
+        }
+        suites=quic_suites;
+        suite_count=filtered_count;
+    }
     if(suite_count==0)
     {
         /* 不得发送空套件列表；无法得到任何套件时直接失败。 */
@@ -6453,7 +6578,9 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
     {
         uint16_t supported_groups[32];
         size_t supported_group_count=0;
+        if(offer_tls13)
         {
+            /* TLS1.2-only客户端不应通告混合KEM组。 */
             const uint16_t *hybrid_groups=NULL;
             size_t hybrid_group_count=htls_tls13_hybrid_config_groups(context,&hybrid_groups);
             for(size_t i=0; (i<hybrid_group_count)
@@ -6513,6 +6640,23 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
         {
             htls_writer_u16(&ext_writer,supported_groups[i]);
         }
+        if(context->tls13_state!=NULL)
+        {
+            /* 保存实际发出的supported_groups，接收HRR时校验服务端请求的组。 */
+            size_t store_count=supported_group_count;
+            if(store_count>sizeof(context->tls13_supported_groups)/sizeof(context->tls13_supported_groups[0]))
+            {
+                store_count=sizeof(context->tls13_supported_groups)/sizeof(context->tls13_supported_groups[0]);
+            }
+            for(size_t i=0; i<store_count; i++)
+            {
+                context->tls13_supported_groups[i]=supported_groups[i];
+            }
+            context->tls13_supported_group_count=store_count;
+        }
+        context->local_point_formats_set=true;
+        context->local_supports_uncompressed=true;
+        context->local_supports_compressed=false;
     }
     if(context->htls_tls_config.max_record_size!=0)
     {
@@ -7359,7 +7503,7 @@ static bool htls_parse_client_key_exchange(htls_context_t *context,const uint8_t
         size_t selected_psk_length=0;
         if(!htls_tls_config_psk_lookup(&context->htls_tls_config,identity,identity_length,&selected_psk,&selected_psk_length))
         {
-            htls_set_error(context,HTLS_ERROR_DECODE);
+            htls_set_error(context,HTLS_ERROR_UNKNOWN_PSK_IDENTITY);
             return false;
         }
         context->dh_state->psk=selected_psk;
@@ -7405,7 +7549,7 @@ static bool htls_parse_client_key_exchange(htls_context_t *context,const uint8_t
         size_t selected_psk_length=0;
         if(!htls_tls_config_psk_lookup(&context->htls_tls_config,identity,identity_length,&selected_psk,&selected_psk_length))
         {
-            htls_set_error(context,HTLS_ERROR_DECODE);
+            htls_set_error(context,HTLS_ERROR_UNKNOWN_PSK_IDENTITY);
             return false;
         }
         context->dh_state->psk=selected_psk;
@@ -7455,9 +7599,16 @@ static bool htls_parse_client_key_exchange(htls_context_t *context,const uint8_t
         }
         uint8_t point_length=htls_reader_u8(&reader);
         const uint8_t *point=htls_reader_bytes(&reader,point_length);
-        if(!reader.flags.ok || (point==NULL))
+        if(!reader.flags.ok || (point==NULL) || (point_length==0))
         {
             htls_set_error(context,HTLS_ERROR_DECODE);
+            return false;
+        }
+        if(!HTLS_EC_GROUP_IS_RAW(context->ec_named_curve)
+                && !htls_ec_point_format_allowed(point[0],context->peer_point_formats_set,
+                                                 context->peer_supports_uncompressed,context->peer_supports_compressed))
+        {
+            htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
             return false;
         }
         uint8_t compressed[67];
@@ -7492,6 +7643,13 @@ static bool htls_parse_client_key_exchange(htls_context_t *context,const uint8_t
                 || (reader.htls_tls_offset!=reader.htls_tls_length))
         {
             htls_set_error(context,HTLS_ERROR_DECODE);
+            return false;
+        }
+        if(!HTLS_EC_GROUP_IS_RAW(context->ec_named_curve)
+                && !htls_ec_point_format_allowed(point[0],context->peer_point_formats_set,
+                                                 context->peer_supports_uncompressed,context->peer_supports_compressed))
+        {
+            htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
             return false;
         }
         size_t field_bytes=htls_ec_field_bytes(context->ec_named_curve);
@@ -7551,9 +7709,16 @@ static bool htls_parse_client_key_exchange(htls_context_t *context,const uint8_t
     {
         uint8_t point_length=htls_reader_u8(&reader);
         const uint8_t *point=htls_reader_bytes(&reader,point_length);
-        if(!reader.flags.ok || (point==NULL))
+        if(!reader.flags.ok || (point==NULL) || (point_length==0))
         {
             htls_set_error(context,HTLS_ERROR_DECODE);
+            return false;
+        }
+        if(!HTLS_EC_GROUP_IS_RAW(context->ec_named_curve)
+                && !htls_ec_point_format_allowed(point[0],context->peer_point_formats_set,
+                                                 context->peer_supports_uncompressed,context->peer_supports_compressed))
+        {
+            htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
             return false;
         }
         uint8_t compressed[67];
@@ -11834,7 +11999,8 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
         uint16_t retry_group=htls_tls13_choose_hrr_group(context);
         if(retry_group==0)
         {
-            htls_set_error(context,HTLS_ERROR_PROTOCOL);
+            /* 没有双方都支持且允许用于TLS1.3的组：安全强度不足。 */
+            htls_set_error(context,HTLS_ERROR_INSUFFICIENT_SECURITY);
             return false;
         }
         context->tls13_hrr_group=retry_group;
@@ -11979,6 +12145,18 @@ static bool htls_tls13_parse_hello_retry_request(htls_context_t *context,const u
             else if((ext_type==HTLS_EXTENSION_KEY_SHARE) && (ext_length==2))
             {
                 context->tls13_hrr_group=(uint16_t)(((uint16_t)ext_data[0]<<8)|ext_data[1]);
+                if(!htls_tls13_hrr_group_allowed(context->tls13_hrr_group))
+                {
+                    htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                    return false;
+                }
+                if((context->tls13_supported_group_count>0)
+                        && !htls_tls13_client_supports_group(context,context->tls13_hrr_group))
+                {
+                    /* RFC 8446 4.1.4：HRR组必须是客户端在supported_groups中提供的。 */
+                    htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                    return false;
+                }
                 has_key_share=true;
             }
             else if(ext_type==HTLS_EXTENSION_COOKIE)
@@ -12027,11 +12205,16 @@ static bool htls_tls13_parse_server_hello(htls_context_t *context,const uint8_t 
     uint16_t suite=htls_reader_u16(&reader);
     uint8_t compression=htls_reader_u8(&reader);
     if(!reader.flags.ok || (random==NULL) || (legacy_version!=htls_handshake_wire_version(context,HTLS_VERSION_TLS12))
-            || (compression!=0) || !htls_ech_session_id_matches(context,session_id,session_id_length)
-            || !htls_tls13_cipher_suite_supported(suite) || !htls_cipher_suite_allowed(context,suite)
-            || !htls_client_offered_cipher_suite(context,suite))
+            || (compression!=0) || !htls_ech_session_id_matches(context,session_id,session_id_length))
     {
         htls_set_error(context,HTLS_ERROR_PROTOCOL);
+        return false;
+    }
+    if(!htls_tls13_cipher_suite_supported(suite) || !htls_cipher_suite_allowed(context,suite)
+            || !htls_client_offered_cipher_suite(context,suite))
+    {
+        /* RFC 8446 4.1.3：服务端选中的套件必须是客户端提供的。 */
+        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
         return false;
     }
     if(context->flags.tls13_hrr_received && (suite!=context->cipher_suite))
@@ -12655,6 +12838,41 @@ bool htls_internal_test_parse_server_hello(htls_context_t *context,const uint8_t
 bool htls_internal_test_parse_tls13_server_hello(htls_context_t *context,const uint8_t *body,size_t body_length)
 {
     return htls_tls13_parse_server_hello(context,body,body_length);
+}
+
+bool htls_internal_test_parse_server_key_exchange(htls_context_t *context,const uint8_t *body,size_t body_length)
+{
+    return htls_parse_server_key_exchange(context,body,body_length);
+}
+
+bool htls_internal_test_parse_client_key_exchange(htls_context_t *context,const uint8_t *body,size_t body_length)
+{
+    return htls_parse_client_key_exchange(context,body,body_length);
+}
+
+void htls_internal_test_set_peer_point_formats(htls_context_t *context,bool formats_set,bool uncompressed,bool compressed)
+{
+    if(context!=NULL)
+    {
+        context->peer_point_formats_set=formats_set;
+        context->peer_supports_uncompressed=uncompressed;
+        context->peer_supports_compressed=compressed;
+    }
+}
+
+void htls_internal_test_set_local_point_formats(htls_context_t *context,bool formats_set,bool uncompressed,bool compressed)
+{
+    if(context!=NULL)
+    {
+        context->local_point_formats_set=formats_set;
+        context->local_supports_uncompressed=uncompressed;
+        context->local_supports_compressed=compressed;
+    }
+}
+
+bool htls_internal_test_hrr_group_allowed(uint16_t group)
+{
+    return htls_tls13_hrr_group_allowed(group);
 }
 
 bool htls_internal_test_dtls13_send_ticket(htls_context_t *context)

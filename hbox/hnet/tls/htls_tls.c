@@ -376,6 +376,70 @@ static bool htls_tls_config_check_custom_extensions(const htls_tls_config_t *con
     return true;
 }
 
+/* 判断套件在配置的版本范围内是否至少存在一个可下发的组合。 */
+static bool htls_tls_config_suite_sendable(const htls_tls_config_t *config,uint16_t suite,
+        uint16_t min_version,uint16_t max_version)
+{
+    const htls_cipher_suite_info_t *info=htls_cipher_suite_info_get(suite);
+    if(info==NULL)
+    {
+        return false;
+    }
+    if(info->flags.tls13)
+    {
+        if((max_version<HTLS_VERSION_TLS13) || (min_version>HTLS_VERSION_TLS13))
+        {
+            return false;
+        }
+        return true;
+    }
+    if((max_version<HTLS_VERSION_TLS10) || (min_version>HTLS_VERSION_TLS12))
+    {
+        return false;
+    }
+    if((info->key_exchange==HTLS_KEY_EXCHANGE_PSK)
+            || (info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_PSK)
+            || (info->key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK)
+            || (info->key_exchange==HTLS_KEY_EXCHANGE_RSA_PSK))
+    {
+        if(!htls_tls_config_has_psk(config))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool htls_tls_config_has_sendable_suite(const htls_tls_config_t *config,
+        uint16_t min_version,uint16_t max_version)
+{
+    if(config->single_cipher_suite!=0)
+    {
+        return htls_tls_config_suite_sendable(config,config->single_cipher_suite,min_version,max_version);
+    }
+    if((config->cipher_suites!=NULL) && (config->cipher_suite_count>0))
+    {
+        for(size_t i=0; i<config->cipher_suite_count; i++)
+        {
+            if(htls_tls_config_suite_sendable(config,config->cipher_suites[i],min_version,max_version))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+    /* 未显式配置时的默认列表：TLS1.3、TLS1.2与TLS1.0/1.1均有非空默认集合。 */
+    if((min_version<=HTLS_VERSION_TLS13) && (max_version>=HTLS_VERSION_TLS13))
+    {
+        return true;
+    }
+    if((max_version>=HTLS_VERSION_TLS10) && (min_version<=HTLS_VERSION_TLS12))
+    {
+        return true;
+    }
+    return false;
+}
+
 bool htls_tls_config_check(const htls_tls_config_t *config)
 {
     if((config==NULL) || (config->net.read_callback==NULL) || (config->net.write_callback==NULL))
@@ -474,6 +538,11 @@ bool htls_tls_config_check(const htls_tls_config_t *config)
     }
     if(min_version>max_version)
     {
+        return false;
+    }
+    if(!htls_tls_config_has_sendable_suite(config,min_version,max_version))
+    {
+        /* 至少需要一个与版本范围匹配且可用于握手的套件。 */
         return false;
     }
     if((config->role==HTLS_ROLE_CLIENT)

@@ -1333,6 +1333,13 @@ static bool htls_cipher_suite_allowed(const htls_context_t *context,uint16_t sui
         return false;
     }
     if((context->flags.dtls13) && (info!=NULL)
+            && ((info->htls_tls_protection==HTLS_PROTECTION_SM4_GCM)
+                || (info->htls_tls_protection==HTLS_PROTECTION_SM4_CCM)))
+    {
+        /* DTLS1.3不协商SM4-GCM/CCM（SM4仅用于TLS1.3记录层）。 */
+        return false;
+    }
+    if((context->flags.dtls13) && (info!=NULL)
             && (info->htls_tls_protection==HTLS_PROTECTION_INTEGRITY_ONLY))
     {
         /* 仅完整性套件目前只实现TLS1.3记录层，不在DTLS1.3中协商。 */
@@ -2112,21 +2119,26 @@ static bool htls_dh_generate_key(htls_context_t *context)
     }
     size_t prime_length=context->dh_state->prime_length;
     /*
-     * RFC7919要求私钥长度不低于安全强度的两倍：ffdhe6144至少352位，
-     * ffdhe8192至少400位。取最小值以控制纯软件模幂耗时。
+     * RFC7919要求私钥指数长度不低于安全强度的两倍：
+     * ffdhe3072至少275位、ffdhe4096至少325位、ffdhe6144至少375位、
+     * ffdhe8192至少400位。取满足要求的最小字节数控制纯软件模幂耗时。
      */
     size_t private_length=32;
     if(prime_length>=1024)
     {
-        private_length=50;
+        private_length=50; /* ffdhe8192：400位 */
     }
     else if(prime_length>=768)
     {
-        private_length=44;
+        private_length=47; /* ffdhe6144：376位 */
     }
     else if(prime_length>=512)
     {
-        private_length=48;
+        private_length=48; /* ffdhe4096：384位 */
+    }
+    else if(prime_length>=384)
+    {
+        private_length=35; /* ffdhe3072：280位 */
     }
     htls_random(context,context->dh_state->private_key,private_length);
     context->dh_state->private_key[0]|=0x80;
