@@ -231,6 +231,21 @@ void htls_internal_test_set_srp_private(htls_context_t *context,const uint8_t *p
 
 size_t htls_internal_test_dh_secret_trim(uint8_t *secret,size_t length);
 bool htls_internal_test_rsa_verify_hash(uint8_t hash_algorithm,const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *hash,size_t hash_length,const uint8_t *signature,size_t signature_length);
+bool htls_internal_test_rsa_verify_message(uint8_t hash_algorithm,const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *message,size_t message_length,const uint8_t *signature,size_t signature_length);
+bool htls_internal_test_rsa_sign_hash_ex(uint8_t hash_algorithm,const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,
+        const uint8_t *p,size_t p_length,const uint8_t *q,size_t q_length,
+        const uint8_t *dp,size_t dp_length,const uint8_t *dq,size_t dq_length,
+        const uint8_t *qinv,size_t qinv_length,
+        const uint8_t *hash,size_t hash_length,uint8_t *signature,size_t *signature_length);
+bool htls_internal_test_rsa_pss_verify_message(const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,
+        uint8_t hash,uint8_t mgf1_hash,const uint8_t *message,size_t message_length,
+        const uint8_t *signature,size_t signature_length,size_t salt_length,bool enforce_salt_length);
+bool htls_internal_test_rsa_encrypt_premaster(const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *premaster,uint8_t *cipher,size_t *cipher_length);
+bool htls_internal_test_rsa_decrypt_premaster_ex(const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,
+        const uint8_t *p,size_t p_length,const uint8_t *q,size_t q_length,
+        const uint8_t *dp,size_t dp_length,const uint8_t *dq,size_t dq_length,
+        const uint8_t *qinv,size_t qinv_length,
+        const uint8_t *cipher,size_t cipher_length,uint8_t *premaster);
 
 /* QUIC 测试时钟：线程局部，用于确定性时序用例。 */
 void htls_internal_test_quic_time_snapshot(void);
@@ -1232,10 +1247,14 @@ typedef struct
 
 typedef struct
 {
-    uint8_t n[512];
+    uint8_t *n;
     size_t n_length;
-    uint8_t e[16];
+    size_t n_capacity;
+    bool n_heap_allocated; /**< 1=hmalloc回退,0=连接heap */
+    uint8_t *e;
     size_t e_length;
+    size_t e_capacity;
+    bool e_heap_allocated; /**< 1=hmalloc回退,0=连接heap */
 }   htls_rsa_peer_key_t;
 
 typedef struct
@@ -1254,10 +1273,14 @@ typedef union
 
 typedef struct
 {
-    uint8_t n[512];
+    uint8_t *n;
     size_t n_length;
-    uint8_t e[16];
+    size_t n_capacity;
+    bool n_heap_allocated; /**< 1=hmalloc回退,0=连接heap */
+    uint8_t *e;
     size_t e_length;
+    size_t e_capacity;
+    bool e_heap_allocated; /**< 1=hmalloc回退,0=连接heap */
 }   htls_rsa_client_key_t;
 
 typedef struct
@@ -1439,8 +1462,10 @@ typedef struct
     uint8_t peer_client_key_type;
     htls_rsa_pss_info_t peer_client_pss;
     htls_client_peer_key_t peer_client_key;
-    uint8_t peer_client_spki[1024];
+    uint8_t *peer_client_spki;
     size_t peer_client_spki_length;
+    size_t peer_client_spki_capacity;
+    bool peer_client_spki_heap_allocated; /**< 1=hmalloc回退,0=连接heap */
 }   htls_client_auth_state_t;
 
 typedef struct

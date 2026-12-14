@@ -17,6 +17,10 @@ ECH+hybrid KEM 返回 `HTLS_ERROR_UNSUPPORTED`）与库内 0-RTT 重放缓存（
 另提供 ARIA/Camellia/RC2、SM4 实验套件、HPKE、ML-KEM-768 与 X25519MLKEM768（默认关闭）、
 BIO 包装、错误历史、动态证书重载、自定义扩展与 PKCS#12 UTF-8 密码。
 
+RSA 证书公钥、签名与 TLS RSA 密钥交换使用 `hrsa_` 动态大数接口及 `hpss_dynamic_*` 动态 PSS，
+上下文与模数/指数/签名缓冲按证书或配置密钥的实际字节长度动态分配，不再受 512 字节缓冲或
+4096 位固定分派限制，支持 6144/8192 位等动态位宽。
+
 ## 文件
 
 - [htls.h](htls.h)：聚合公共头文件（仅包含其他文件）

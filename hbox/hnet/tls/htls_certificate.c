@@ -20,31 +20,140 @@ static size_t htls_certificate_chain_limit(const htls_tls_config_t *config)
     return limit;
 }
 
+static void htls_peer_buffer_free(htls_context_t *context,void *pointer,bool heap_allocated,size_t capacity)
+{
+    if(pointer==NULL)
+    {
+        return;
+    }
+    htls_secure_zero(pointer,capacity);
+    if(heap_allocated)
+    {
+        hfree(pointer);
+    }
+    else if((context!=NULL) && context->heap.initialized)
+    {
+        htls_heap_free(&context->heap,pointer);
+    }
+    else
+    {
+        hfree(pointer);
+    }
+}
+
+static void htls_rsa_key_buffers_clear(htls_context_t *context,
+                                       uint8_t **n,size_t *n_length,size_t *n_capacity,bool *n_heap_allocated,
+                                       uint8_t **e,size_t *e_length,size_t *e_capacity,bool *e_heap_allocated)
+{
+    if(n!=NULL)
+    {
+        htls_peer_buffer_free(context,*n,(n_heap_allocated!=NULL)?*n_heap_allocated:false,(n_capacity!=NULL)?*n_capacity:0);
+        *n=NULL;
+        if(n_heap_allocated!=NULL) *n_heap_allocated=false;
+    }
+    if(n_length!=NULL) *n_length=0;
+    if(n_capacity!=NULL) *n_capacity=0;
+    if(e!=NULL)
+    {
+        htls_peer_buffer_free(context,*e,(e_heap_allocated!=NULL)?*e_heap_allocated:false,(e_capacity!=NULL)?*e_capacity:0);
+        *e=NULL;
+        if(e_heap_allocated!=NULL) *e_heap_allocated=false;
+    }
+    if(e_length!=NULL) *e_length=0;
+    if(e_capacity!=NULL) *e_capacity=0;
+}
+
+static void htls_peer_key_rsa_clear(htls_context_t *context,htls_rsa_peer_key_t *key)
+{
+    if(key==NULL)
+    {
+        return;
+    }
+    htls_rsa_key_buffers_clear(context,
+                               &key->n,&key->n_length,&key->n_capacity,&key->n_heap_allocated,
+                               &key->e,&key->e_length,&key->e_capacity,&key->e_heap_allocated);
+}
+
 static void htls_peer_key_clear(htls_context_t *context)
 {
-    if((context!=NULL) && ((context->peer_key_type==HTLS_CERTIFICATE_KEY_EC)
-                          || (context->peer_key_type==HTLS_CERTIFICATE_KEY_ED25519)
-                          || (context->peer_key_type==HTLS_CERTIFICATE_KEY_ED448)
-                          || (context->peer_key_type==HTLS_CERTIFICATE_KEY_DSA))
-            && (context->peer_key.ec.spki!=NULL))
+    if(context==NULL)
     {
-        if(context->peer_key.ec.spki_heap_allocated)
-        {
-            htls_secure_zero(context->peer_key.ec.spki,context->peer_key.ec.spki_capacity);
-            hfree(context->peer_key.ec.spki);
-        }
-        else
-        {
-            htls_secure_zero(context->peer_key.ec.spki,context->peer_key.ec.spki_capacity);
-        }
+        return;
     }
-    if(context!=NULL)
+    if((context->peer_key_type==HTLS_CERTIFICATE_KEY_RSA)
+            || (context->peer_key_type==HTLS_CERTIFICATE_KEY_RSA_PSS))
     {
-        context->peer_key.ec.spki=NULL;
-        context->peer_key.ec.spki_length=0;
-        context->peer_key.ec.spki_capacity=0;
-        context->peer_key.ec.spki_heap_allocated=false;
+        htls_peer_key_rsa_clear(context,&context->peer_key.rsa);
     }
+    else if((context->peer_key_type==HTLS_CERTIFICATE_KEY_EC)
+            || (context->peer_key_type==HTLS_CERTIFICATE_KEY_ED25519)
+            || (context->peer_key_type==HTLS_CERTIFICATE_KEY_ED448)
+            || (context->peer_key_type==HTLS_CERTIFICATE_KEY_DSA)
+            || (context->peer_key_type==HTLS_CERTIFICATE_KEY_SM2))
+    {
+        htls_peer_buffer_free(context,context->peer_key.ec.spki,context->peer_key.ec.spki_heap_allocated,context->peer_key.ec.spki_capacity);
+    }
+    memset(&context->peer_key,0,sizeof(context->peer_key));
+    context->peer_key_type=HTLS_CERTIFICATE_KEY_NONE;
+}
+
+static void htls_client_peer_key_clear(htls_context_t *context)
+{
+    if((context==NULL) || (context->client_auth_state==NULL))
+    {
+        return;
+    }
+    if((context->peer_client_key_type==HTLS_CERTIFICATE_KEY_RSA)
+            || (context->peer_client_key_type==HTLS_CERTIFICATE_KEY_RSA_PSS))
+    {
+        htls_rsa_key_buffers_clear(context,
+                                   &context->peer_client_key.rsa.n,&context->peer_client_key.rsa.n_length,
+                                   &context->peer_client_key.rsa.n_capacity,&context->peer_client_key.rsa.n_heap_allocated,
+                                   &context->peer_client_key.rsa.e,&context->peer_client_key.rsa.e_length,
+                                   &context->peer_client_key.rsa.e_capacity,&context->peer_client_key.rsa.e_heap_allocated);
+    }
+    htls_peer_buffer_free(context,context->peer_client_spki,
+                          context->client_auth_state->peer_client_spki_heap_allocated,
+                          context->client_auth_state->peer_client_spki_capacity);
+    memset(&context->peer_client_key,0,sizeof(context->peer_client_key));
+    memset(&context->peer_client_pss,0,sizeof(context->peer_client_pss));
+    context->peer_client_key_type=HTLS_CERTIFICATE_KEY_NONE;
+    context->peer_client_spki=NULL;
+    context->peer_client_spki_length=0;
+    context->client_auth_state->peer_client_spki_capacity=0;
+    context->client_auth_state->peer_client_spki_heap_allocated=false;
+}
+
+static bool htls_peer_client_spki_set(htls_context_t *context,const uint8_t *spki,size_t spki_length)
+{
+    if((context==NULL) || (context->client_auth_state==NULL) || (spki==NULL) || (spki_length==0))
+    {
+        return false;
+    }
+    uint8_t *storage=NULL;
+    bool heap_allocated=false;
+    if(context->heap.initialized)
+    {
+        storage=(uint8_t *)htls_heap_alloc(&context->heap,spki_length);
+    }
+    if(storage==NULL)
+    {
+        storage=(uint8_t *)hmalloc(spki_length);
+        heap_allocated=true;
+    }
+    if(storage==NULL)
+    {
+        return false;
+    }
+    memcpy(storage,spki,spki_length);
+    htls_peer_buffer_free(context,context->peer_client_spki,
+                          context->client_auth_state->peer_client_spki_heap_allocated,
+                          context->client_auth_state->peer_client_spki_capacity);
+    context->peer_client_spki=storage;
+    context->peer_client_spki_length=spki_length;
+    context->client_auth_state->peer_client_spki_capacity=spki_length;
+    context->client_auth_state->peer_client_spki_heap_allocated=heap_allocated;
+    return true;
 }
 
 static bool htls_peer_key_set_spki(htls_context_t *context,const uint8_t *spki,size_t spki_length)
@@ -165,40 +274,110 @@ static bool htls_tls13_client_cert_signature_allowed(const htls_context_t *conte
     return htls_tls13_cert_signature_list_allowed(context->tls13_client_cert_sig_algs,context->tls13_client_cert_sig_alg_count,certificate,certificate_length);
 }
 
-static bool htls_copy_integer(const hasn1_file_pem_slice_t *slice,uint8_t *output,size_t capacity,size_t *output_length)
+static bool htls_integer_value(const hasn1_file_pem_slice_t *slice,const uint8_t **value,size_t *length)
 {
-    if((slice==NULL) || (slice->data==NULL) || (slice->length==0))
+    if((slice==NULL) || (slice->data==NULL) || (slice->length==0) || (value==NULL) || (length==NULL))
     {
         return false;
     }
-    const uint8_t *value=slice->data;
-    size_t value_length=slice->length;
-    if(value[0]==0x02)
+    const uint8_t *data=slice->data;
+    size_t data_length=slice->length;
+    if(data[0]==0x02)
     {
         hasn1_ber_type_t type;
-        hasn1_ber_length_t length;
+        hasn1_ber_length_t ber_length;
         size_t type_length=hasn1_ber_type_get(&type,slice->data,slice->length);
-        size_t length_length=hasn1_ber_length_get(&length,slice->data,slice->length);
+        size_t length_length=hasn1_ber_length_get(&ber_length,slice->data,slice->length);
         size_t header_length=type_length+length_length;
-        if((type_length>0) && (length_length>0) && (header_length<=slice->length) && (length.length==(uint64_t)(slice->length-header_length)))
+        if((type_length>0) && (length_length>0) && (header_length<=slice->length) && (ber_length.length==(uint64_t)(slice->length-header_length)))
         {
-            value=slice->data+header_length;
-            value_length=(size_t)length.length;
+            data=slice->data+header_length;
+            data_length=(size_t)ber_length.length;
         }
     }
     size_t offset=0;
-    while((offset<value_length) && (value[offset]==0))
+    while((offset<data_length) && (data[offset]==0))
     {
         offset++;
     }
-    size_t length=value_length-offset;
-    if((length==0) || (length>capacity))
+    size_t normalized_length=data_length-offset;
+    if(normalized_length==0)
     {
         return false;
     }
-    memcpy(output,value+offset,length);
-    *output_length=length;
+    *value=data+offset;
+    *length=normalized_length;
     return true;
+}
+
+static bool htls_copy_integer(htls_context_t *context,const hasn1_file_pem_slice_t *slice,
+                              uint8_t **output,size_t *output_length,size_t *output_capacity,bool *heap_allocated)
+{
+    if((context==NULL) || (output==NULL) || (output_length==NULL) || (output_capacity==NULL) || (heap_allocated==NULL))
+    {
+        return false;
+    }
+    const uint8_t *value=NULL;
+    size_t length=0;
+    if(!htls_integer_value(slice,&value,&length))
+    {
+        return false;
+    }
+    if((*output!=NULL) && (*output_capacity>=length))
+    {
+        memcpy(*output,value,length);
+        *output_length=length;
+        return true;
+    }
+    uint8_t *storage=NULL;
+    bool storage_heap_allocated=false;
+    if(context->heap.initialized)
+    {
+        storage=(uint8_t *)htls_heap_alloc(&context->heap,length);
+    }
+    if(storage==NULL)
+    {
+        storage=(uint8_t *)hmalloc(length);
+        storage_heap_allocated=true;
+    }
+    if(storage==NULL)
+    {
+        return false;
+    }
+    memcpy(storage,value,length);
+    htls_peer_buffer_free(context,*output,*heap_allocated,*output_capacity);
+    *output=storage;
+    *output_length=length;
+    *output_capacity=length;
+    *heap_allocated=storage_heap_allocated;
+    return true;
+}
+
+static bool htls_rsa_key_buffers_set_integers(htls_context_t *context,
+                                              uint8_t **n,size_t *n_length,size_t *n_capacity,bool *n_heap_allocated,
+                                              uint8_t **e,size_t *e_length,size_t *e_capacity,bool *e_heap_allocated,
+                                              const hasn1_file_pem_slice_t *modulus,const hasn1_file_pem_slice_t *exponent)
+{
+    if(!htls_copy_integer(context,modulus,n,n_length,n_capacity,n_heap_allocated)
+            || !htls_copy_integer(context,exponent,e,e_length,e_capacity,e_heap_allocated))
+    {
+        htls_rsa_key_buffers_clear(context,n,n_length,n_capacity,n_heap_allocated,e,e_length,e_capacity,e_heap_allocated);
+        return false;
+    }
+    return true;
+}
+
+static bool htls_peer_key_rsa_set_integers(htls_context_t *context,htls_rsa_peer_key_t *key,
+                                           const hasn1_file_pem_slice_t *modulus,const hasn1_file_pem_slice_t *exponent)
+{
+    if((context==NULL) || (key==NULL))
+    {
+        return false;
+    }
+    return htls_rsa_key_buffers_set_integers(context,
+                                             &key->n,&key->n_length,&key->n_capacity,&key->n_heap_allocated,
+                                             &key->e,&key->e_length,&key->e_capacity,&key->e_heap_allocated,
+                                             modulus,exponent);
 }
 
 #define HTLS_MAX_REVOCATION_ITEMS 16
@@ -612,12 +791,9 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
             htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
             return false;
         }
-        if(!htls_copy_integer(&key_object.data.rsa_public_key.modulus,context->peer_key.rsa.n,sizeof(context->peer_key.rsa.n),&context->peer_key.rsa.n_length))
-        {
-            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
-            return false;
-        }
-        if(!htls_copy_integer(&key_object.data.rsa_public_key.public_exponent,context->peer_key.rsa.e,sizeof(context->peer_key.rsa.e),&context->peer_key.rsa.e_length))
+        if(!htls_peer_key_rsa_set_integers(context,&context->peer_key.rsa,
+                                           &key_object.data.rsa_public_key.modulus,
+                                           &key_object.data.rsa_public_key.public_exponent))
         {
             htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
             return false;
@@ -708,6 +884,7 @@ static bool htls_parse_client_certificate(htls_context_t *context,const uint8_t 
         htls_set_error(context,HTLS_ERROR_DECODE);
         return false;
     }
+    htls_client_peer_key_clear(context);
     context->flags.client_certificate_present=false;
     if(certificate_list_length==0)
     {
@@ -817,12 +994,13 @@ static bool htls_parse_client_certificate(htls_context_t *context,const uint8_t 
     }
     if(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_RSA)
     {
-        if(!htls_copy_integer(&key_object.data.rsa_public_key.modulus,context->peer_client_key.rsa.n,sizeof(context->peer_client_key.rsa.n),&context->peer_client_key.rsa.n_length))
-        {
-            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
-            return false;
-        }
-        if(!htls_copy_integer(&key_object.data.rsa_public_key.public_exponent,context->peer_client_key.rsa.e,sizeof(context->peer_client_key.rsa.e),&context->peer_client_key.rsa.e_length))
+        if(!htls_rsa_key_buffers_set_integers(context,
+                                              &context->peer_client_key.rsa.n,&context->peer_client_key.rsa.n_length,
+                                              &context->peer_client_key.rsa.n_capacity,&context->peer_client_key.rsa.n_heap_allocated,
+                                              &context->peer_client_key.rsa.e,&context->peer_client_key.rsa.e_length,
+                                              &context->peer_client_key.rsa.e_capacity,&context->peer_client_key.rsa.e_heap_allocated,
+                                              &key_object.data.rsa_public_key.modulus,
+                                              &key_object.data.rsa_public_key.public_exponent))
         {
             htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
             return false;
@@ -891,13 +1069,12 @@ static bool htls_parse_client_certificate(htls_context_t *context,const uint8_t 
     }
     if((spki->data!=NULL) && (spki->length>0))
     {
-        if(spki->length>sizeof(context->peer_client_spki))
+        if(!htls_peer_client_spki_set(context,spki->data,spki->length))
         {
+            htls_client_peer_key_clear(context);
             htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
             return false;
         }
-        memcpy(context->peer_client_spki,spki->data,spki->length);
-        context->peer_client_spki_length=spki->length;
     }
     context->flags.client_certificate_present=true;
     return true;

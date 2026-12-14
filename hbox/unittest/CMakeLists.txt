@@ -106,6 +106,12 @@ foreach(HBOX_UNITTEST_SOURCE ${HBOX_UNITTEST_SOURCES})
     list(APPEND HBOX_UNITTEST_TARGETS ${HBOX_UNITTEST_TARGET})
 endforeach()
 
+# htls动态RSA独立测试使用内部测试接口(不依赖OpenSSL库/可执行文件)。
+if(TARGET htls_dynamic_rsa_test)
+    target_compile_definitions(HBox PRIVATE HTLS_ENABLE_INTERNAL_TEST_API=1)
+    target_compile_definitions(htls_dynamic_rsa_test PRIVATE HTLS_ENABLE_INTERNAL_TEST_API=1)
+endif()
+
 # htls测试按协议/模块拆分为多个独立可执行文件。
 if(OPENSSL_FOUND AND Threads_FOUND)
     target_compile_definitions(HBox PRIVATE HTLS_ENABLE_INTERNAL_TEST_API=1)

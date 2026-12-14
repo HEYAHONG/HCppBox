@@ -15,6 +15,68 @@
 #define HTLS_TLS13_CERT_COMPRESSION_DISABLED(context) false
 #endif
 #include "../../h3rdparty/port/zlib/hzlib.h"
+
+#define HTLS_SIGNATURE_BUFFER_NON_RSA_MAX 256
+
+static bool htls_signature_buffer_capacity(const htls_context_t *context,uint8_t key_type,size_t *capacity)
+{
+    if(capacity==NULL)
+    {
+        return false;
+    }
+    *capacity=0;
+    if((key_type==HTLS_CERTIFICATE_KEY_RSA) || (key_type==HTLS_CERTIFICATE_KEY_RSA_PSS))
+    {
+        if((context==NULL) || (context->htls_tls_config.rsa_n==NULL))
+        {
+            return false;
+        }
+        size_t key_bytes=0;
+        if(!htls_rsa_key_size(context->htls_tls_config.rsa_n,context->htls_tls_config.rsa_n_length,&key_bytes)
+                || (key_bytes==0))
+        {
+            return false;
+        }
+        *capacity=key_bytes;
+        return true;
+    }
+    *capacity=HTLS_SIGNATURE_BUFFER_NON_RSA_MAX;
+    return true;
+}
+
+static bool htls_signature_buffer_alloc(const htls_context_t *context,uint8_t key_type,uint8_t **buffer,size_t *capacity)
+{
+    if((buffer==NULL) || (capacity==NULL))
+    {
+        return false;
+    }
+    *buffer=NULL;
+    *capacity=0;
+    size_t required=0;
+    if(!htls_signature_buffer_capacity(context,key_type,&required) || (required==0))
+    {
+        return false;
+    }
+    uint8_t *storage=(uint8_t *)hmalloc(required);
+    if(storage==NULL)
+    {
+        return false;
+    }
+    memset(storage,0,required);
+    *buffer=storage;
+    *capacity=required;
+    return true;
+}
+
+static void htls_signature_buffer_free(uint8_t *buffer,size_t capacity)
+{
+    if(buffer!=NULL)
+    {
+        htls_secure_zero(buffer,capacity);
+        hfree(buffer);
+    }
+}
+
 static bool htls_tls13_parse_encrypted_extensions(htls_context_t *context,const uint8_t *body,size_t body_length);
 
 static bool htls_extensions_finish(htls_context_t *context,const htls_reader_t *extensions,const htls_reader_t *message)
@@ -3239,28 +3301,10 @@ static bool htls_srp_ske_verify(htls_context_t *context,const uint8_t *params,si
         {
             pss_hash=HPSS_HASH_SHA512;
         }
-        hpss_key_t pss_key;
-        memset(&pss_key,0,sizeof(pss_key));
-        if((context->peer_key.rsa.n_length>sizeof(pss_key.n))
-                || (context->peer_key.rsa.e_length>sizeof(pss_key.e)))
-        {
-            return false;
-        }
-        memcpy(pss_key.n,context->peer_key.rsa.n,context->peer_key.rsa.n_length);
-        pss_key.n_length=context->peer_key.rsa.n_length;
-        memcpy(pss_key.e,context->peer_key.rsa.e,context->peer_key.rsa.e_length);
-        pss_key.e_length=context->peer_key.rsa.e_length;
-        hpss_context_t *pss_context=(hpss_context_t *)hmalloc(sizeof(hpss_context_t));
-        if(pss_context==NULL)
-        {
-            return false;
-        }
-        memset(pss_context,0,sizeof(hpss_context_t));
-        bool verified=hpss_verify_ex(pss_context,pss_hash,pss_hash,signature_input,input_length,
-                                     &pss_key,signature,signature_length);
-        hsecure_zero(pss_context,sizeof(hpss_context_t));
-        hfree(pss_context);
-        return verified;
+        return htls_rsa_pss_verify_dynamic(context->peer_key.rsa.n,context->peer_key.rsa.n_length,
+                                           context->peer_key.rsa.e,context->peer_key.rsa.e_length,
+                                           pss_hash,pss_hash,signature_input,input_length,
+                                           signature,signature_length,0,false);
     }
     if(signature_algorithm_value!=1)
     {
@@ -3289,13 +3333,21 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
         htls_writer_bytes(&writer,params,params_length);
         if(context->suite_info->key_exchange!=HTLS_KEY_EXCHANGE_SRP)
         {
-            uint8_t signature[512];
-            size_t signature_length=sizeof(signature);
+            uint8_t *signature=NULL;
+            size_t signature_capacity=0;
+            bool signature_is_rsa=(context->suite_info->key_exchange!=HTLS_KEY_EXCHANGE_SRP_DSS);
+            if(!htls_signature_buffer_alloc(context,signature_is_rsa?HTLS_CERTIFICATE_KEY_RSA:HTLS_CERTIFICATE_KEY_DSA,&signature,&signature_capacity))
+            {
+                hsecure_zero(params,sizeof(params));
+                return false;
+            }
+            size_t signature_length=signature_capacity;
             uint8_t hash_algorithm_value=0;
             uint8_t signature_algorithm_value=0;
             if(!htls_srp_ske_sign(context,params,params_length,signature,&signature_length,
                                   &hash_algorithm_value,&signature_algorithm_value))
             {
+                htls_signature_buffer_free(signature,signature_capacity);
                 hsecure_zero(params,sizeof(params));
                 return false;
             }
@@ -3303,7 +3355,7 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
             htls_writer_u8(&writer,signature_algorithm_value);
             htls_writer_u16(&writer,(uint16_t)signature_length);
             htls_writer_bytes(&writer,signature,signature_length);
-            hsecure_zero(signature,sizeof(signature));
+            htls_signature_buffer_free(signature,signature_capacity);
         }
         hsecure_zero(params,sizeof(params));
         if(!writer.flags.ok)
@@ -3477,18 +3529,25 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
         memcpy(signature_input,context->client_random,32);
         memcpy(signature_input+32,context->server_random,32);
         memcpy(signature_input+64,parameters,parameters_writer.htls_tls_length);
-        uint8_t signature[512];
-        size_t signature_length=sizeof(signature);
+        uint8_t *signature=NULL;
+        size_t signature_capacity=0;
+        bool is_dss=(context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS);
+        if(!htls_signature_buffer_alloc(context,is_dss?HTLS_CERTIFICATE_KEY_DSA:HTLS_CERTIFICATE_KEY_RSA,&signature,&signature_capacity))
+        {
+            return false;
+        }
+        bool sign_ok=false;
+        size_t signature_length=signature_capacity;
         uint8_t hash_algorithm_value=4;
         uint8_t signature_algorithm_value=1;
         if(context->negotiated_version<=HTLS_VERSION_TLS11)
         {
-            if(context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS)
+            if(is_dss)
             {
                 if(!htls_dsa_sign_config(context,signature_input,64+parameters_writer.htls_tls_length,
                                          HX509_SIGNATURE_ALGORITHM_DSA_SHA1,signature,&signature_length))
                 {
-                    return false;
+                    goto dhe_ske_sign_done;
                 }
             }
             else
@@ -3499,19 +3558,19 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
             if((hmd5_md5(signature_input,64+parameters_writer.htls_tls_length,md5_hash)!=0)
                     || (hsha1_sha(signature_input,64+parameters_writer.htls_tls_length,sha1_hash)!=0))
             {
-                return false;
+                goto dhe_ske_sign_done;
             }
             memcpy(md5_sha1,md5_hash,16);
             memcpy(md5_sha1+16,sha1_hash,20);
             if(!htls_rsa_sign_raw_config(&context->htls_tls_config,md5_sha1,sizeof(md5_sha1),signature,&signature_length))
             {
-                return false;
+                goto dhe_ske_sign_done;
             }
             }
         }
         else
         {
-            if(context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS)
+            if(is_dss)
             {
                 uint16_t scheme=context->selected_signature_algorithm;
                 if(scheme==HTLS_SIGNATURE_ALGORITHM_DSA_SHA1)
@@ -3530,7 +3589,7 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
                 if(!htls_dsa_sign_config(context,signature_input,64+parameters_writer.htls_tls_length,
                                          algorithm,signature,&signature_length))
                 {
-                    return false;
+                    goto dhe_ske_sign_done;
                 }
             }
             else
@@ -3553,7 +3612,7 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
                 key.pss_salt_length=hpss_hash_length(scheme_hash);
                 if(!hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_PSS,signature_input,64+parameters_writer.htls_tls_length,&key,signature,&signature_length))
                 {
-                    return false;
+                    goto dhe_ske_sign_done;
                 }
                 hash_algorithm_value=HTLS_SIGNATURE_ALGORITHM_INTRINSIC_HASH;
                 if(htls_pss_scheme_is_pss_pss(scheme))
@@ -3585,11 +3644,12 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
                 }
                 if(!hx509_tbs_sign(algorithm,signature_input,64+parameters_writer.htls_tls_length,&key,signature,&signature_length))
                 {
-                    return false;
+                    goto dhe_ske_sign_done;
                 }
             }
             }
         }
+        {
         htls_writer_t writer;
         htls_writer_init(&writer,body,capacity);
         htls_writer_bytes(&writer,parameters,parameters_writer.htls_tls_length);
@@ -3600,11 +3660,18 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
         }
         htls_writer_u16(&writer,(uint16_t)signature_length);
         htls_writer_bytes(&writer,signature,signature_length);
-        if(!writer.flags.ok)
+        if(writer.flags.ok)
+        {
+            *body_length=writer.htls_tls_length;
+            sign_ok=true;
+        }
+        }
+dhe_ske_sign_done:
+        htls_signature_buffer_free(signature,signature_capacity);
+        if(!sign_ok)
         {
             return false;
         }
-        *body_length=writer.htls_tls_length;
         }
         return true;
     }
@@ -3642,8 +3709,14 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
 
     if(context->negotiated_version<=HTLS_VERSION_TLS11)
     {
-        uint8_t legacy_signature[512];
-        size_t legacy_signature_length=sizeof(legacy_signature);
+        uint8_t *legacy_signature=NULL;
+        size_t legacy_signature_capacity=0;
+        if(!htls_signature_buffer_alloc(context,context->certificate_key_type,&legacy_signature,&legacy_signature_capacity))
+        {
+            return false;
+        }
+        bool legacy_ok=false;
+        size_t legacy_signature_length=legacy_signature_capacity;
         if(context->certificate_key_type==HTLS_CERTIFICATE_KEY_EC)
         {
             hx509_private_key_t legacy_key;
@@ -3680,7 +3753,7 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
             legacy_key.ec_private_key_length=context->htls_tls_config.ec_private_key_length;
             if(!hx509_tbs_sign(algorithm,signature_input,signature_input_length,&legacy_key,legacy_signature,&legacy_signature_length))
             {
-                return false;
+                goto legacy_ske_sign_done;
             }
         }
         else
@@ -3691,26 +3764,30 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
             if((hmd5_md5(signature_input,signature_input_length,md5_hash)!=0)
                     || (hsha1_sha(signature_input,signature_input_length,sha1_hash)!=0))
             {
-                return false;
+                goto legacy_ske_sign_done;
             }
             memcpy(md5_sha1,md5_hash,16);
             memcpy(md5_sha1+16,sha1_hash,20);
             if(!htls_rsa_sign_raw_config(&context->htls_tls_config,md5_sha1,sizeof(md5_sha1),legacy_signature,&legacy_signature_length))
             {
-                return false;
+                goto legacy_ske_sign_done;
             }
         }
+        {
         htls_writer_t legacy_writer;
         htls_writer_init(&legacy_writer,body,capacity);
         htls_writer_bytes(&legacy_writer,parameters,parameters_length);
         htls_writer_u16(&legacy_writer,(uint16_t)legacy_signature_length);
         htls_writer_bytes(&legacy_writer,legacy_signature,legacy_signature_length);
-        if(!legacy_writer.flags.ok)
+        if(legacy_writer.flags.ok)
         {
-            return false;
+            *body_length=legacy_writer.htls_tls_length;
+            legacy_ok=true;
         }
-        *body_length=legacy_writer.htls_tls_length;
-        return true;
+        }
+legacy_ske_sign_done:
+        htls_signature_buffer_free(legacy_signature,legacy_signature_capacity);
+        return legacy_ok;
     }
 
     hx509_private_key_t key;
@@ -3897,8 +3974,13 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
             }
         }
     }
-    uint8_t signature[512];
-    size_t signature_length=sizeof(signature);
+    uint8_t *signature=NULL;
+    size_t signature_capacity=0;
+    if(!htls_signature_buffer_alloc(context,context->certificate_key_type,&signature,&signature_capacity))
+    {
+        return false;
+    }
+    size_t signature_length=signature_capacity;
     if((context->negotiated_version>=HTLS_VERSION_TLS12)
             && (context->certificate_key_type==HTLS_CERTIFICATE_KEY_EC)
             && (context->selected_signature_algorithm==HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA1))
@@ -3906,24 +3988,27 @@ static bool htls_build_server_key_exchange(htls_context_t *context,uint8_t *body
         signature_algorithm=HX509_SIGNATURE_ALGORITHM_ECDSA_SHA1;
         hash_algorithm_value=2;
     }
-    if(!hx509_tbs_sign(signature_algorithm,signature_input,signature_input_length,&key,signature,&signature_length))
+    bool ok=hx509_tbs_sign(signature_algorithm,signature_input,signature_input_length,&key,signature,&signature_length);
+    if(ok)
     {
-        return false;
+        htls_writer_t writer;
+        htls_writer_init(&writer,body,capacity);
+        htls_writer_bytes(&writer,parameters,parameters_length);
+        htls_writer_u8(&writer,hash_algorithm_value);
+        htls_writer_u8(&writer,signature_algorithm_value);
+        htls_writer_u16(&writer,(uint16_t)signature_length);
+        htls_writer_bytes(&writer,signature,signature_length);
+        if(writer.flags.ok)
+        {
+            *body_length=writer.htls_tls_length;
+        }
+        else
+        {
+            ok=false;
+        }
     }
-
-    htls_writer_t writer;
-    htls_writer_init(&writer,body,capacity);
-    htls_writer_bytes(&writer,parameters,parameters_length);
-    htls_writer_u8(&writer,hash_algorithm_value);
-    htls_writer_u8(&writer,signature_algorithm_value);
-    htls_writer_u16(&writer,(uint16_t)signature_length);
-    htls_writer_bytes(&writer,signature,signature_length);
-    if(!writer.flags.ok)
-    {
-        return false;
-    }
-    *body_length=writer.htls_tls_length;
-    return true;
+    htls_signature_buffer_free(signature,signature_capacity);
+    return ok;
 }
 
 static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t *body,size_t body_length)
@@ -4413,24 +4498,10 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
                 {
                     pss_hash=HPSS_HASH_SHA512;
                 }
-                hpss_key_t pss_key;
-                memset(&pss_key,0,sizeof(pss_key));
-                if((context->peer_key.rsa.n_length<=sizeof(pss_key.n))
-                        && (context->peer_key.rsa.e_length<=sizeof(pss_key.e)))
-                {
-                    memcpy(pss_key.n,context->peer_key.rsa.n,context->peer_key.rsa.n_length);
-                    pss_key.n_length=context->peer_key.rsa.n_length;
-                    memcpy(pss_key.e,context->peer_key.rsa.e,context->peer_key.rsa.e_length);
-                    pss_key.e_length=context->peer_key.rsa.e_length;
-                    hpss_context_t *pss_context=(hpss_context_t *)hmalloc(sizeof(hpss_context_t));
-                    if(pss_context!=NULL)
-                    {
-                        memset(pss_context,0,sizeof(hpss_context_t));
-                        verified=hpss_verify_ex(pss_context,pss_hash,pss_hash,signature_input,64+parameters_length,&pss_key,signature,signature_length);
-                        htls_secure_zero(pss_context,sizeof(hpss_context_t));
-                        hfree(pss_context);
-                    }
-                }
+                verified=htls_rsa_pss_verify_dynamic(context->peer_key.rsa.n,context->peer_key.rsa.n_length,
+                                                     context->peer_key.rsa.e,context->peer_key.rsa.e_length,
+                                                     pss_hash,pss_hash,signature_input,64+parameters_length,
+                                                     signature,signature_length,0,false);
             }
             else if(signature_algorithm==1)
             {
@@ -4759,33 +4830,15 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
     }
     else if(use_rsa_pss)
     {
-        hpss_key_t pss_key;
-        memset(&pss_key,0,sizeof(pss_key));
-        if((context->peer_key.rsa.n_length>sizeof(pss_key.n))
-                || (context->peer_key.rsa.e_length>sizeof(pss_key.e)))
-        {
-            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
-            return false;
-        }
-        memcpy(pss_key.n,context->peer_key.rsa.n,context->peer_key.rsa.n_length);
-        pss_key.n_length=context->peer_key.rsa.n_length;
-        memcpy(pss_key.e,context->peer_key.rsa.e,context->peer_key.rsa.e_length);
-        pss_key.e_length=context->peer_key.rsa.e_length;
         hpss_hash_algorithm_t pss_mgf_hash=pss_hash;
         if((context->peer_key_type==HTLS_CERTIFICATE_KEY_RSA_PSS) && context->peer_pss.flags.has_parameters)
         {
             pss_mgf_hash=(hpss_hash_algorithm_t)context->peer_pss.mgf_hash;
         }
-        hpss_context_t *pss_context=(hpss_context_t *)hmalloc(sizeof(hpss_context_t));
-        if(pss_context==NULL)
-        {
-            htls_set_error(context,HTLS_ERROR_INTERNAL);
-            return false;
-        }
-        memset(pss_context,0,sizeof(hpss_context_t));
-        verified=hpss_verify_ex(pss_context,pss_hash,pss_mgf_hash,signature_input,64+parameters_length,&pss_key,signature,signature_length);
-        htls_secure_zero(pss_context,sizeof(hpss_context_t));
-        hfree(pss_context);
+        verified=htls_rsa_pss_verify_dynamic(context->peer_key.rsa.n,context->peer_key.rsa.n_length,
+                                             context->peer_key.rsa.e,context->peer_key.rsa.e_length,
+                                             pss_hash,pss_mgf_hash,signature_input,64+parameters_length,
+                                             signature,signature_length,0,false);
     }
     else
     {
@@ -5306,10 +5359,9 @@ static bool htls_client_certificate_compatible(const htls_context_t *context)
     }
 }
 
-static bool htls_build_certificate_verify(htls_context_t *context,uint8_t *body,size_t capacity,size_t *body_length)
+static bool htls_build_certificate_verify_with_buffer(htls_context_t *context,uint8_t *body,size_t capacity,size_t *body_length,uint8_t *signature,size_t signature_capacity)
 {
-    uint8_t signature[512];
-    size_t signature_length=sizeof(signature);
+    size_t signature_length=signature_capacity;
     uint8_t hash_algorithm=0;
     uint8_t signature_algorithm=0;
     if(context->negotiated_version<=HTLS_VERSION_TLS11)
@@ -5682,6 +5734,23 @@ ec_signature_done:
     return true;
 }
 
+static bool htls_build_certificate_verify(htls_context_t *context,uint8_t *body,size_t capacity,size_t *body_length)
+{
+    if(context==NULL)
+    {
+        return false;
+    }
+    uint8_t *signature=NULL;
+    size_t signature_capacity=0;
+    if(!htls_signature_buffer_alloc(context,context->certificate_key_type,&signature,&signature_capacity))
+    {
+        return false;
+    }
+    bool ok=htls_build_certificate_verify_with_buffer(context,body,capacity,body_length,signature,signature_capacity);
+    htls_signature_buffer_free(signature,signature_capacity);
+    return ok;
+}
+
 static bool htls_parse_certificate_verify(htls_context_t *context,const uint8_t *body,size_t body_length)
 {
     htls_reader_t reader;
@@ -5880,33 +5949,15 @@ static bool htls_parse_certificate_verify(htls_context_t *context,const uint8_t 
             htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
             return false;
         }
-        hpss_key_t pss_key;
-        memset(&pss_key,0,sizeof(pss_key));
-        if((context->peer_client_key.rsa.n_length>sizeof(pss_key.n))
-                || (context->peer_client_key.rsa.e_length>sizeof(pss_key.e)))
-        {
-            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
-            return false;
-        }
-        memcpy(pss_key.n,context->peer_client_key.rsa.n,context->peer_client_key.rsa.n_length);
-        pss_key.n_length=context->peer_client_key.rsa.n_length;
-        memcpy(pss_key.e,context->peer_client_key.rsa.e,context->peer_client_key.rsa.e_length);
-        pss_key.e_length=context->peer_client_key.rsa.e_length;
         hpss_hash_algorithm_t pss_mgf_hash=pss_hash;
         if((context->peer_client_key_type==HTLS_CERTIFICATE_KEY_RSA_PSS) && context->peer_client_pss.flags.has_parameters)
         {
             pss_mgf_hash=(hpss_hash_algorithm_t)context->peer_client_pss.mgf_hash;
         }
-        hpss_context_t *pss_context=(hpss_context_t *)hmalloc(sizeof(hpss_context_t));
-        if(pss_context==NULL)
-        {
-            htls_set_error(context,HTLS_ERROR_INTERNAL);
-            return false;
-        }
-        memset(pss_context,0,sizeof(hpss_context_t));
-        bool verified=hpss_verify_ex(pss_context,pss_hash,pss_mgf_hash,context->transcript_buffer,context->transcript_length,&pss_key,signature,signature_length);
-        htls_secure_zero(pss_context,sizeof(hpss_context_t));
-        hfree(pss_context);
+        bool verified=htls_rsa_pss_verify_dynamic(context->peer_client_key.rsa.n,context->peer_client_key.rsa.n_length,
+                                                  context->peer_client_key.rsa.e,context->peer_client_key.rsa.e_length,
+                                                  pss_hash,pss_mgf_hash,context->transcript_buffer,context->transcript_length,
+                                                  signature,signature_length,0,false);
         if(!verified)
         {
             htls_set_error(context,HTLS_ERROR_DECRYPT);
@@ -7298,43 +7349,51 @@ static bool htls_build_client_key_exchange(htls_context_t *context,uint8_t *body
         context->premaster_secret[1]=(uint8_t)client_version;
         htls_random(context,context->premaster_secret+2,46);
         context->premaster_length=48;
-        uint8_t cipher[512];
+        size_t cipher_capacity=0;
+        if(!htls_rsa_key_size(context->peer_key.rsa.n,context->peer_key.rsa.n_length,&cipher_capacity))
+        {
+            return false;
+        }
+        uint8_t *cipher=(uint8_t *)hmalloc(cipher_capacity);
+        if(cipher==NULL)
+        {
+            return false;
+        }
+        memset(cipher,0,cipher_capacity);
+        bool ok=false;
         size_t cipher_length=0;
-        if(!htls_rsa_encrypt_premaster(context->peer_key.rsa.n,context->peer_key.rsa.n_length,
-                                       context->peer_key.rsa.e,context->peer_key.rsa.e_length,
-                                       context->premaster_secret,cipher,&cipher_length))
+        if(htls_rsa_encrypt_premaster(context->peer_key.rsa.n,context->peer_key.rsa.n_length,
+                                      context->peer_key.rsa.e,context->peer_key.rsa.e_length,
+                                      context->premaster_secret,cipher,&cipher_length)
+                && htls_psk_build_premaster(context,context->premaster_secret,48))
         {
-            return false;
+            const uint8_t *psk_identity=context->htls_tls_config.psk_identity;
+            size_t identity_length=context->htls_tls_config.psk_identity_length;
+            if((context->dh_state!=NULL) && (context->dh_state->htls_tls_identity!=NULL))
+            {
+                psk_identity=context->dh_state->htls_tls_identity;
+                identity_length=context->dh_state->identity_length;
+            }
+            if((identity_length<=0xFFFF) && ((identity_length==0) || (psk_identity!=NULL)))
+            {
+                htls_writer_init(&writer,body,capacity);
+                htls_writer_u16(&writer,(uint16_t)identity_length);
+                if(identity_length>0)
+                {
+                    htls_writer_bytes(&writer,psk_identity,identity_length);
+                }
+                htls_writer_u16(&writer,(uint16_t)cipher_length);
+                htls_writer_bytes(&writer,cipher,cipher_length);
+                if(writer.flags.ok)
+                {
+                    *body_length=writer.htls_tls_length;
+                    ok=true;
+                }
+            }
         }
-        if(!htls_psk_build_premaster(context,context->premaster_secret,48))
-        {
-            return false;
-        }
-        const uint8_t *psk_identity=context->htls_tls_config.psk_identity;
-        size_t identity_length=context->htls_tls_config.psk_identity_length;
-        if((context->dh_state!=NULL) && (context->dh_state->htls_tls_identity!=NULL))
-        {
-            psk_identity=context->dh_state->htls_tls_identity;
-            identity_length=context->dh_state->identity_length;
-        }
-        if((identity_length>0xFFFF) || ((identity_length>0) && (psk_identity==NULL)))
-        {
-            return false;
-        }
-        htls_writer_init(&writer,body,capacity);
-        htls_writer_u16(&writer,(uint16_t)identity_length);
-        if(identity_length>0)
-        {
-            htls_writer_bytes(&writer,psk_identity,identity_length);
-        }
-        htls_writer_u16(&writer,(uint16_t)cipher_length);
-        htls_writer_bytes(&writer,cipher,cipher_length);
-        if(!writer.flags.ok)
-        {
-            return false;
-        }
-        *body_length=writer.htls_tls_length;
-        return true;
+        htls_secure_zero(cipher,cipher_capacity);
+        hfree(cipher);
+        return ok;
     }
     if((context->suite_info!=NULL)
             && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_PSK)
@@ -7448,22 +7507,34 @@ static bool htls_build_client_key_exchange(htls_context_t *context,uint8_t *body
         return true;
     }
 
-    uint8_t cipher[512];
+    size_t cipher_capacity=0;
+    if(!htls_rsa_key_size(context->peer_key.rsa.n,context->peer_key.rsa.n_length,&cipher_capacity))
+    {
+        return false;
+    }
+    uint8_t *cipher=(uint8_t *)hmalloc(cipher_capacity);
+    if(cipher==NULL)
+    {
+        return false;
+    }
+    memset(cipher,0,cipher_capacity);
+    bool ok=false;
     size_t cipher_length=0;
     context->premaster_length=48;
-    if(!htls_rsa_encrypt_premaster(context->peer_key.rsa.n,context->peer_key.rsa.n_length,context->peer_key.rsa.e,context->peer_key.rsa.e_length,context->premaster_secret,cipher,&cipher_length))
+    if(htls_rsa_encrypt_premaster(context->peer_key.rsa.n,context->peer_key.rsa.n_length,context->peer_key.rsa.e,context->peer_key.rsa.e_length,context->premaster_secret,cipher,&cipher_length))
     {
-        return false;
+        htls_writer_init(&writer,body,capacity);
+        htls_writer_u16(&writer,(uint16_t)cipher_length);
+        htls_writer_bytes(&writer,cipher,cipher_length);
+        if(writer.flags.ok)
+        {
+            *body_length=writer.htls_tls_length;
+            ok=true;
+        }
     }
-    htls_writer_init(&writer,body,capacity);
-    htls_writer_u16(&writer,(uint16_t)cipher_length);
-    htls_writer_bytes(&writer,cipher,cipher_length);
-    if(!writer.flags.ok)
-    {
-        return false;
-    }
-    *body_length=writer.htls_tls_length;
-    return true;
+    htls_secure_zero(cipher,cipher_capacity);
+    hfree(cipher);
+    return ok;
 }
 
 static bool htls_parse_client_key_exchange(htls_context_t *context,const uint8_t *body,size_t body_length)
@@ -13374,8 +13445,9 @@ static bool htls_tls13_extract_server_peer_key_spki(htls_context_t *context,cons
     }
     if(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_RSA)
     {
-        if(!htls_copy_integer(&key_object.data.rsa_public_key.modulus,context->peer_key.rsa.n,sizeof(context->peer_key.rsa.n),&context->peer_key.rsa.n_length)
-                || !htls_copy_integer(&key_object.data.rsa_public_key.public_exponent,context->peer_key.rsa.e,sizeof(context->peer_key.rsa.e),&context->peer_key.rsa.e_length))
+        if(!htls_peer_key_rsa_set_integers(context,&context->peer_key.rsa,
+                                           &key_object.data.rsa_public_key.modulus,
+                                           &key_object.data.rsa_public_key.public_exponent))
         {
             htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
             return false;
@@ -13672,6 +13744,7 @@ static bool htls_tls13_parse_certificate(htls_context_t *context,const uint8_t *
 
 static bool htls_tls13_extract_client_peer_key(htls_context_t *context,const uint8_t *certificate,size_t certificate_length)
 {
+    htls_client_peer_key_clear(context);
     hasn1_file_pem_object_t certificate_object;
     if(!hasn1_file_pem_parse_object(certificate,certificate_length,"CERTIFICATE",&certificate_object,NULL,NULL)
             || (certificate_object.type!=HASN1_FILE_PEM_OBJECT_TYPE_CERTIFICATE))
@@ -13689,8 +13762,13 @@ static bool htls_tls13_extract_client_peer_key(htls_context_t *context,const uin
     }
     if(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_RSA)
     {
-        if(!htls_copy_integer(&key_object.data.rsa_public_key.modulus,context->peer_client_key.rsa.n,sizeof(context->peer_client_key.rsa.n),&context->peer_client_key.rsa.n_length)
-                || !htls_copy_integer(&key_object.data.rsa_public_key.public_exponent,context->peer_client_key.rsa.e,sizeof(context->peer_client_key.rsa.e),&context->peer_client_key.rsa.e_length))
+        if(!htls_rsa_key_buffers_set_integers(context,
+                                              &context->peer_client_key.rsa.n,&context->peer_client_key.rsa.n_length,
+                                              &context->peer_client_key.rsa.n_capacity,&context->peer_client_key.rsa.n_heap_allocated,
+                                              &context->peer_client_key.rsa.e,&context->peer_client_key.rsa.e_length,
+                                              &context->peer_client_key.rsa.e_capacity,&context->peer_client_key.rsa.e_heap_allocated,
+                                              &key_object.data.rsa_public_key.modulus,
+                                              &key_object.data.rsa_public_key.public_exponent))
         {
             htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
             return false;
@@ -13750,6 +13828,7 @@ static bool htls_tls13_parse_client_certificate(htls_context_t *context,const ui
         htls_set_error(context,HTLS_ERROR_PROTOCOL);
         return false;
     }
+    htls_client_peer_key_clear(context);
     context->flags.client_certificate_present=false;
     if(list_length==0)
     {
@@ -13943,32 +14022,17 @@ static bool htls_tls13_parse_client_certificate_verify(htls_context_t *context,c
             htls_set_error(context,HTLS_ERROR_DECRYPT);
             return false;
         }
-        hpss_key_t pss_key;
-        memset(&pss_key,0,sizeof(pss_key));
-        if((context->peer_client_key.rsa.n_length>sizeof(pss_key.n)) || (context->peer_client_key.rsa.e_length>sizeof(pss_key.e)))
-        {
-            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
-            return false;
-        }
-        memcpy(pss_key.n,context->peer_client_key.rsa.n,context->peer_client_key.rsa.n_length);
-        pss_key.n_length=context->peer_client_key.rsa.n_length;
-        memcpy(pss_key.e,context->peer_client_key.rsa.e,context->peer_client_key.rsa.e_length);
-        pss_key.e_length=context->peer_client_key.rsa.e_length;
         hpss_hash_algorithm_t pss_mgf_hash=pss_hash;
+        size_t pss_expected_salt_length=hpss_hash_length(pss_hash);
         if(pss_pss && context->peer_client_pss.flags.has_parameters)
         {
             pss_mgf_hash=(hpss_hash_algorithm_t)context->peer_client_pss.mgf_hash;
+            pss_expected_salt_length=context->peer_client_pss.salt_length;
         }
-        hpss_context_t *pss_context=(hpss_context_t *)hmalloc(sizeof(hpss_context_t));
-        if(pss_context==NULL)
-        {
-            htls_set_error(context,HTLS_ERROR_INTERNAL);
-            return false;
-        }
-        memset(pss_context,0,sizeof(hpss_context_t));
-        verified=hpss_verify_ex(pss_context,pss_hash,pss_mgf_hash,content,content_length,&pss_key,signature,signature_length);
-        htls_secure_zero(pss_context,sizeof(hpss_context_t));
-        hfree(pss_context);
+        verified=htls_rsa_pss_verify_dynamic(context->peer_client_key.rsa.n,context->peer_client_key.rsa.n_length,
+                                             context->peer_client_key.rsa.e,context->peer_client_key.rsa.e_length,
+                                             pss_hash,pss_mgf_hash,content,content_length,
+                                             signature,signature_length,pss_expected_salt_length,true);
     }
     if(!verified)
     {
@@ -14115,7 +14179,7 @@ static uint16_t htls_tls13_choose_server_sig_alg(htls_context_t *context)
     return 0;
 }
 
-static bool htls_tls13_build_certificate_verify(htls_context_t *context,const char *label,uint8_t *body,size_t capacity,size_t *body_length)
+static bool htls_tls13_build_certificate_verify_with_buffer(htls_context_t *context,const char *label,uint8_t *body,size_t capacity,size_t *body_length,uint8_t *signature,size_t signature_capacity)
 {
 #if HTLS_ENABLE_INTERNAL_TEST_API
     uint16_t scheme=(context->htls_tls_role==HTLS_ROLE_CLIENT)?context->forced_signature_algorithm:0;
@@ -14137,8 +14201,7 @@ static bool htls_tls13_build_certificate_verify(htls_context_t *context,const ch
     {
         return false;
     }
-    uint8_t signature[512];
-    size_t signature_length=sizeof(signature);
+    size_t signature_length=signature_capacity;
     bool ok=false;
     if((scheme==HTLS_SIGNATURE_ALGORITHM_ED25519) || (scheme==HTLS_SIGNATURE_ALGORITHM_ED448))
     {
@@ -14220,6 +14283,23 @@ static bool htls_tls13_build_certificate_verify(htls_context_t *context,const ch
     }
     *body_length=writer.htls_tls_length;
     return true;
+}
+
+static bool htls_tls13_build_certificate_verify(htls_context_t *context,const char *label,uint8_t *body,size_t capacity,size_t *body_length)
+{
+    if(context==NULL)
+    {
+        return false;
+    }
+    uint8_t *signature=NULL;
+    size_t signature_capacity=0;
+    if(!htls_signature_buffer_alloc(context,context->certificate_key_type,&signature,&signature_capacity))
+    {
+        return false;
+    }
+    bool ok=htls_tls13_build_certificate_verify_with_buffer(context,label,body,capacity,body_length,signature,signature_capacity);
+    htls_signature_buffer_free(signature,signature_capacity);
+    return ok;
 }
 
 static bool htls_tls13_parse_certificate_verify(htls_context_t *context,const uint8_t *body,size_t body_length)
@@ -14319,32 +14399,17 @@ static bool htls_tls13_parse_certificate_verify(htls_context_t *context,const ui
             htls_set_error(context,HTLS_ERROR_DECRYPT);
             return false;
         }
-        hpss_key_t pss_key;
-        memset(&pss_key,0,sizeof(pss_key));
-        if((context->peer_key.rsa.n_length>sizeof(pss_key.n)) || (context->peer_key.rsa.e_length>sizeof(pss_key.e)))
-        {
-            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
-            return false;
-        }
-        memcpy(pss_key.n,context->peer_key.rsa.n,context->peer_key.rsa.n_length);
-        pss_key.n_length=context->peer_key.rsa.n_length;
-        memcpy(pss_key.e,context->peer_key.rsa.e,context->peer_key.rsa.e_length);
-        pss_key.e_length=context->peer_key.rsa.e_length;
         hpss_hash_algorithm_t pss_mgf_hash=pss_hash;
+        size_t pss_expected_salt_length=hpss_hash_length(pss_hash);
         if(pss_pss && context->peer_pss.flags.has_parameters)
         {
             pss_mgf_hash=(hpss_hash_algorithm_t)context->peer_pss.mgf_hash;
+            pss_expected_salt_length=context->peer_pss.salt_length;
         }
-        hpss_context_t *pss_context=(hpss_context_t *)hmalloc(sizeof(hpss_context_t));
-        if(pss_context==NULL)
-        {
-            htls_set_error(context,HTLS_ERROR_INTERNAL);
-            return false;
-        }
-        memset(pss_context,0,sizeof(hpss_context_t));
-        verified=hpss_verify_ex(pss_context,pss_hash,pss_mgf_hash,content,content_length,&pss_key,signature,signature_length);
-        htls_secure_zero(pss_context,sizeof(hpss_context_t));
-        hfree(pss_context);
+        verified=htls_rsa_pss_verify_dynamic(context->peer_key.rsa.n,context->peer_key.rsa.n_length,
+                                             context->peer_key.rsa.e,context->peer_key.rsa.e_length,
+                                             pss_hash,pss_mgf_hash,content,content_length,
+                                             signature,signature_length,pss_expected_salt_length,true);
     }
     if(!verified)
     {

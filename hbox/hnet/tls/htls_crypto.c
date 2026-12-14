@@ -1552,52 +1552,109 @@ static bool htls_cipher_suite_setup(htls_context_t *context,uint16_t suite)
     return true;
 }
 
-static bool htls_rsa_public_operation(const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *input,uint8_t *output,size_t *output_length)
+static void htls_rsa_zero_free(void *pointer,size_t length)
 {
+    if(pointer!=NULL)
+    {
+        htls_secure_zero(pointer,length);
+        hfree(pointer);
+    }
+}
+
+static bool htls_rsa_normalize_modulus(const uint8_t *n,size_t n_length,const uint8_t **normalized_n,size_t *key_bytes,size_t *bits)
+{
+    if((n==NULL) || (n_length==0))
+    {
+        return false;
+    }
     size_t offset=0;
     while((offset<n_length) && (n[offset]==0))
     {
         offset++;
     }
-    size_t modulus_length=n_length-offset;
-    size_t key_bytes=0;
-    if(modulus_length <= 128) key_bytes=128;
-    else if(modulus_length <= 256) key_bytes=256;
-    else if(modulus_length <= 384) key_bytes=384;
-    else if(modulus_length <= 512) key_bytes=512;
-    else return false;
-
-    if(*output_length < key_bytes)
+    size_t length=n_length-offset;
+    if((length==0) || (length>(SIZE_MAX/8)))
     {
         return false;
     }
-
-    uint8_t cipher[512]= {0};
-    uint8_t data_block[512]= {0};
-    memcpy(data_block,input,key_bytes);
-
-    bool ok=false;
-#define HTLS_RSA_PUBLIC(size) \
-    do { \
-        hrsa##size##_public_key_t key; \
-        memset(&key,0,sizeof(key)); \
-        hrsa##size##_public_key_load_n(&key,n,n_length); \
-        hrsa##size##_public_key_load_e(&key,e,e_length); \
-        hrsa##size##_context_t rsa_ctx; \
-        ok=hrsa##size##_decipher(&rsa_ctx,cipher,data_block,&key); \
-    } while(0)
-    if(key_bytes==128) HTLS_RSA_PUBLIC(1024);
-    else if(key_bytes==256) HTLS_RSA_PUBLIC(2048);
-    else if(key_bytes==384) HTLS_RSA_PUBLIC(3072);
-    else HTLS_RSA_PUBLIC(4096);
-#undef HTLS_RSA_PUBLIC
-    if(!ok)
-    {
-        return false;
-    }
-    memcpy(output,cipher,key_bytes);
-    *output_length=key_bytes;
+    if(normalized_n!=NULL) *normalized_n=n+offset;
+    if(key_bytes!=NULL) *key_bytes=length;
+    if(bits!=NULL) *bits=length*8;
     return true;
+}
+
+static bool htls_rsa_field_valid(const uint8_t *field,size_t length,size_t key_bytes)
+{
+    if(length>key_bytes)
+    {
+        return false;
+    }
+    if((field==NULL) && (length!=0))
+    {
+        return false;
+    }
+    return true;
+}
+
+static bool htls_rsa_public_operation(const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *input,uint8_t *output,size_t *output_length)
+{
+    const uint8_t *normalized_n=NULL;
+    size_t key_bytes=0;
+    size_t bits=0;
+    if((input==NULL) || (output==NULL) || (output_length==NULL)
+            || !htls_rsa_normalize_modulus(n,n_length,&normalized_n,&key_bytes,&bits))
+    {
+        return false;
+    }
+    if((e==NULL) || (e_length==0))
+    {
+        return false;
+    }
+    size_t e_offset=0;
+    while((e_offset<e_length) && (e[e_offset]==0))
+    {
+        e_offset++;
+    }
+    size_t exponent_length=e_length-e_offset;
+    if((exponent_length==0) || (exponent_length>key_bytes))
+    {
+        return false;
+    }
+    if(*output_length<key_bytes)
+    {
+        return false;
+    }
+    size_t public_size=hrsa_public_key_size(bits);
+    size_t context_size=hrsa_context_size(bits);
+    if((public_size==0) || (context_size==0))
+    {
+        return false;
+    }
+    void *public_buffer=hmalloc(public_size);
+    void *context_buffer=hmalloc(context_size);
+    uint8_t *result_block=(uint8_t *)hmalloc(key_bytes);
+    bool ok=false;
+    if((public_buffer!=NULL) && (context_buffer!=NULL) && (result_block!=NULL))
+    {
+        memset(result_block,0,key_bytes);
+        hrsa_public_key_t *key=hrsa_public_key_init(public_buffer,public_size,bits);
+        hrsa_context_t *rsa_ctx=hrsa_context_init(context_buffer,context_size,bits);
+        if((key!=NULL) && (rsa_ctx!=NULL))
+        {
+            hrsa_public_key_load_n(key,normalized_n,key_bytes);
+            hrsa_public_key_load_e(key,&e[e_offset],exponent_length);
+            ok=hrsa_decipher(rsa_ctx,result_block,input,key);
+        }
+    }
+    if(ok)
+    {
+        memcpy(output,result_block,key_bytes);
+        *output_length=key_bytes;
+    }
+    if(result_block!=NULL) htls_rsa_zero_free(result_block,key_bytes);
+    if(public_buffer!=NULL) htls_rsa_zero_free(public_buffer,public_size);
+    if(context_buffer!=NULL) htls_rsa_zero_free(context_buffer,context_size);
+    return ok;
 }
 
 static void htls_rsa_crt_set_key(hx509_private_key_t *key,const htls_tls_config_t *config)
@@ -1624,100 +1681,115 @@ static bool htls_rsa_private_operation_ex(const uint8_t *n,size_t n_length,const
         const uint8_t *qinv,size_t qinv_length,
         const uint8_t *input,size_t input_length,uint8_t *output,size_t *output_length)
 {
-    size_t offset=0;
-    while((offset<n_length) && (n[offset]==0))
-    {
-        offset++;
-    }
-    size_t modulus_length=n_length-offset;
+    const uint8_t *normalized_n=NULL;
     size_t key_bytes=0;
-    if(modulus_length <= 128) key_bytes=128;
-    else if(modulus_length <= 256) key_bytes=256;
-    else if(modulus_length <= 384) key_bytes=384;
-    else if(modulus_length <= 512) key_bytes=512;
-    else return false;
-
-    if(*output_length < key_bytes)
+    size_t bits=0;
+    if((d==NULL) || (d_length==0) || (input==NULL) || (output==NULL) || (output_length==NULL)
+            || !htls_rsa_normalize_modulus(n,n_length,&normalized_n,&key_bytes,&bits))
     {
         return false;
     }
-    if((input_length==0) || (input_length>key_bytes))
+    if(n_length!=key_bytes)
+    {
+        return false;
+    }
+    if((d_length>key_bytes)
+            || !htls_rsa_field_valid(p,p_length,key_bytes)
+            || !htls_rsa_field_valid(q,q_length,key_bytes)
+            || !htls_rsa_field_valid(dp,dp_length,key_bytes)
+            || !htls_rsa_field_valid(dq,dq_length,key_bytes)
+            || !htls_rsa_field_valid(qinv,qinv_length,key_bytes))
+    {
+        return false;
+    }
+    if((*output_length<key_bytes) || (input_length==0) || (input_length>key_bytes))
     {
         return false;
     }
 
-    uint8_t cipher[512]= {0};
-    uint8_t data_block[512]= {0};
-    memcpy(data_block+key_bytes-input_length,input,input_length);
-
-    bool use_crt=(p!=NULL) && (p_length>0) && (q!=NULL) && (q_length>0)
-                 && (dp!=NULL) && (dp_length>0) && (dq!=NULL) && (dq_length>0)
-                 && (qinv!=NULL) && (qinv_length>0);
+    uint8_t *data_block=(uint8_t *)hmalloc(key_bytes);
+    uint8_t *cipher_block=(uint8_t *)hmalloc(key_bytes);
     bool ok=false;
-    if(use_crt)
+    if((data_block!=NULL) && (cipher_block!=NULL))
     {
-#define HTLS_RSA_PRIVATE_CRT(size) \
-        do { \
-            hrsa##size##_private_key_crt_t key; \
-            memset(&key,0,sizeof(key)); \
-            huint##size##_load_be(&key.p,p,p_length); \
-            huint##size##_load_be(&key.q,q,q_length); \
-            huint##size##_load_be(&key.dp,dp,dp_length); \
-            huint##size##_load_be(&key.dq,dq,dq_length); \
-            huint##size##_load_be(&key.qinv,qinv,qinv_length); \
-            hrsa_crt_context_t *crt_ctx=hrsa_crt_context_create(); \
-            if(crt_ctx!=NULL) \
-            { \
-                ok=hrsa##size##_encipher_crt(crt_ctx,cipher,data_block,&key); \
-                hrsa_crt_context_destroy(crt_ctx); \
-            } \
-        } while(0)
-        if(key_bytes==128) HTLS_RSA_PRIVATE_CRT(1024);
-        else if(key_bytes==256) HTLS_RSA_PRIVATE_CRT(2048);
-        else if(key_bytes==384) HTLS_RSA_PRIVATE_CRT(3072);
-        else HTLS_RSA_PRIVATE_CRT(4096);
-#undef HTLS_RSA_PRIVATE_CRT
+        memset(data_block,0,key_bytes);
+        memcpy(data_block+key_bytes-input_length,input,input_length);
+        memset(cipher_block,0,key_bytes);
+        bool use_crt=(p!=NULL) && (p_length>0) && (q!=NULL) && (q_length>0)
+                     && (dp!=NULL) && (dp_length>0) && (dq!=NULL) && (dq_length>0)
+                     && (qinv!=NULL) && (qinv_length>0);
+        if(use_crt)
+        {
+            size_t crt_key_size=hrsa_private_key_crt_size(bits);
+            if(crt_key_size>0)
+            {
+                void *crt_key_buffer=hmalloc(crt_key_size);
+                if(crt_key_buffer!=NULL)
+                {
+                    hrsa_private_key_crt_t *crt_key=hrsa_private_key_crt_init(crt_key_buffer,crt_key_size,bits);
+                    if(crt_key!=NULL)
+                    {
+                        static const uint8_t h_one[]={0x01};
+                        hrsa_private_key_crt_load_n(crt_key,normalized_n,key_bytes);
+                        hrsa_private_key_crt_load_e(crt_key,h_one,sizeof(h_one));
+                        hrsa_private_key_crt_load_d(crt_key,d,d_length);
+                        hrsa_private_key_crt_load_p(crt_key,p,p_length);
+                        hrsa_private_key_crt_load_q(crt_key,q,q_length);
+                        hrsa_private_key_crt_load_dp(crt_key,dp,dp_length);
+                        hrsa_private_key_crt_load_dq(crt_key,dq,dq_length);
+                        hrsa_private_key_crt_load_qinv(crt_key,qinv,qinv_length);
+                        hrsa_crt_context_t *crt_ctx=hrsa_crt_context_create_for_bits(bits);
+                        if(crt_ctx!=NULL)
+                        {
+                            ok=hrsa_encipher_crt(crt_ctx,cipher_block,data_block,crt_key);
+                            hrsa_crt_context_destroy(crt_ctx);
+                        }
+                    }
+                    htls_rsa_zero_free(crt_key_buffer,crt_key_size);
+                }
+            }
+        }
+        else
+        {
+            size_t private_size=hrsa_private_key_size(bits);
+            size_t context_size=hrsa_context_size(bits);
+            if((private_size>0) && (context_size>0))
+            {
+                void *key_buffer=hmalloc(private_size);
+                void *context_buffer=hmalloc(context_size);
+                if((key_buffer!=NULL) && (context_buffer!=NULL))
+                {
+                    hrsa_private_key_t *key=hrsa_private_key_init(key_buffer,private_size,bits);
+                    hrsa_context_t *rsa_ctx=hrsa_context_init(context_buffer,context_size,bits);
+                    if((key!=NULL) && (rsa_ctx!=NULL))
+                    {
+                        hrsa_private_key_load_n(key,normalized_n,key_bytes);
+                        hrsa_private_key_load_d(key,d,d_length);
+                        ok=hrsa_encipher(rsa_ctx,cipher_block,data_block,key);
+                    }
+                }
+                if(key_buffer!=NULL) htls_rsa_zero_free(key_buffer,private_size);
+                if(context_buffer!=NULL) htls_rsa_zero_free(context_buffer,context_size);
+            }
+        }
     }
-    else
+    if(ok)
     {
-#define HTLS_RSA_PRIVATE(size) \
-        do { \
-            hrsa##size##_private_key_t key; \
-            memset(&key,0,sizeof(key)); \
-            hrsa##size##_private_key_load_n(&key,n,n_length); \
-            hrsa##size##_private_key_load_d(&key,d,d_length); \
-            hrsa##size##_context_t rsa_ctx; \
-            ok=hrsa##size##_encipher(&rsa_ctx,cipher,data_block,&key); \
-        } while(0)
-        if(key_bytes==128) HTLS_RSA_PRIVATE(1024);
-        else if(key_bytes==256) HTLS_RSA_PRIVATE(2048);
-        else if(key_bytes==384) HTLS_RSA_PRIVATE(3072);
-        else HTLS_RSA_PRIVATE(4096);
-#undef HTLS_RSA_PRIVATE
+        memcpy(output,cipher_block,key_bytes);
+        *output_length=key_bytes;
     }
-    if(!ok)
-    {
-        return false;
-    }
-    memcpy(output,cipher,key_bytes);
-    *output_length=key_bytes;
-    return true;
+    if(data_block!=NULL) htls_rsa_zero_free(data_block,key_bytes);
+    if(cipher_block!=NULL) htls_rsa_zero_free(cipher_block,key_bytes);
+    return ok;
 }
 
 static bool htls_rsa_key_size(const uint8_t *n,size_t n_length,size_t *key_bytes)
 {
-    size_t offset=0;
-    while((offset<n_length) && (n[offset]==0))
+    if(key_bytes==NULL)
     {
-        offset++;
+        return false;
     }
-    size_t modulus_length=n_length-offset;
-    if(modulus_length <= 128) *key_bytes=128;
-    else if(modulus_length <= 256) *key_bytes=256;
-    else if(modulus_length <= 384) *key_bytes=384;
-    else if(modulus_length <= 512) *key_bytes=512;
-    else return false;
-    return true;
+    return htls_rsa_normalize_modulus(n,n_length,NULL,key_bytes,NULL);
 }
 
 static bool htls_rsa_digest_info(uint8_t hash_algorithm,const uint8_t *hash,size_t hash_length,uint8_t *digest_info,size_t *digest_info_length)
@@ -1780,7 +1852,7 @@ static bool htls_rsa_verify_hash(uint8_t hash_algorithm,const uint8_t *n,size_t 
 {
     uint8_t digest_info[128];
     size_t digest_info_length=0;
-    if(!htls_rsa_digest_info(hash_algorithm,hash,hash_length,digest_info,&digest_info_length))
+    if((signature==NULL) || !htls_rsa_digest_info(hash_algorithm,hash,hash_length,digest_info,&digest_info_length))
     {
         return false;
     }
@@ -1789,25 +1861,32 @@ static bool htls_rsa_verify_hash(uint8_t hash_algorithm,const uint8_t *n,size_t 
     {
         return false;
     }
-    if((signature_length==0) || (signature_length>key_bytes))
+    if(signature_length!=key_bytes)
     {
         return false;
     }
-    uint8_t input[512]= {0};
-    memcpy(input+key_bytes-signature_length,signature,signature_length);
-    uint8_t data_block[512]= {0};
-    size_t output_length=sizeof(data_block);
-    if(!htls_rsa_public_operation(n,n_length,e,e_length,input,data_block,&output_length))
+    uint8_t *input=(uint8_t *)hmalloc(key_bytes);
+    uint8_t *data_block=(uint8_t *)hmalloc(key_bytes);
+    bool ok=false;
+    if((input!=NULL) && (data_block!=NULL))
     {
-        return false;
+        memset(input,0,key_bytes);
+        memset(data_block,0,key_bytes);
+        memcpy(input,signature,key_bytes);
+        size_t output_length=key_bytes;
+        if(htls_rsa_public_operation(n,n_length,e,e_length,input,data_block,&output_length))
+        {
+            const uint8_t *value=NULL;
+            size_t value_length=0;
+            if(hpkcs1_check_padding_ex(data_block,key_bytes,&value,&value_length,HPKCS1_BT_TYPE_1,true))
+            {
+                ok=(value_length==digest_info_length) && (htls_secure_equal(value,digest_info,digest_info_length));
+            }
+        }
     }
-    const uint8_t *value=NULL;
-    size_t value_length=0;
-    if(!hpkcs1_check_padding_ex(data_block,key_bytes,&value,&value_length,HPKCS1_BT_TYPE_1,true))
-    {
-        return false;
-    }
-    return (value_length==digest_info_length) && (memcmp(value,digest_info,digest_info_length)==0);
+    if(input!=NULL) htls_rsa_zero_free(input,key_bytes);
+    if(data_block!=NULL) htls_rsa_zero_free(data_block,key_bytes);
+    return ok;
 }
 
 static bool htls_rsa_verify_message(uint8_t hash_algorithm,const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *message,size_t message_length,const uint8_t *signature,size_t signature_length)
@@ -1874,7 +1953,8 @@ static bool htls_rsa_sign_hash_ex(uint8_t hash_algorithm,const uint8_t *n,size_t
 {
     uint8_t digest_info[128];
     size_t digest_info_length=0;
-    if(!htls_rsa_digest_info(hash_algorithm,hash,hash_length,digest_info,&digest_info_length))
+    if((signature==NULL) || (signature_length==NULL)
+            || !htls_rsa_digest_info(hash_algorithm,hash,hash_length,digest_info,&digest_info_length))
     {
         return false;
     }
@@ -1883,24 +1963,30 @@ static bool htls_rsa_sign_hash_ex(uint8_t hash_algorithm,const uint8_t *n,size_t
     {
         return false;
     }
-    if(*signature_length < key_bytes)
+    if(*signature_length<key_bytes)
     {
         return false;
     }
-    uint8_t data_block[512]= {0};
-    if(!hpkcs1_padding(data_block,key_bytes,digest_info,digest_info_length,HPKCS1_BT_TYPE_1))
+    uint8_t *data_block=(uint8_t *)hmalloc(key_bytes);
+    uint8_t *cipher=(uint8_t *)hmalloc(key_bytes);
+    bool ok=false;
+    if((data_block!=NULL) && (cipher!=NULL))
     {
-        return false;
+        memset(data_block,0,key_bytes);
+        memset(cipher,0,key_bytes);
+        size_t output_length=key_bytes;
+        if(hpkcs1_padding(data_block,key_bytes,digest_info,digest_info_length,HPKCS1_BT_TYPE_1)
+                && htls_rsa_private_operation_ex(n,n_length,d,d_length,p,p_length,q,q_length,dp,dp_length,dq,dq_length,qinv,qinv_length,data_block,key_bytes,cipher,&output_length)
+                && (output_length==key_bytes))
+        {
+            memcpy(signature,cipher,key_bytes);
+            *signature_length=key_bytes;
+            ok=true;
+        }
     }
-    uint8_t cipher[512]= {0};
-    size_t output_length=sizeof(cipher);
-    if(!htls_rsa_private_operation_ex(n,n_length,d,d_length,p,p_length,q,q_length,dp,dp_length,dq,dq_length,qinv,qinv_length,data_block,key_bytes,cipher,&output_length))
-    {
-        return false;
-    }
-    memcpy(signature,cipher,key_bytes);
-    *signature_length=key_bytes;
-    return true;
+    if(data_block!=NULL) htls_rsa_zero_free(data_block,key_bytes);
+    if(cipher!=NULL) htls_rsa_zero_free(cipher,key_bytes);
+    return ok;
 }
 
 static bool htls_rsa_sign_hash_config(const htls_tls_config_t *config,uint8_t hash_algorithm,const uint8_t *hash,size_t hash_length,uint8_t *signature,size_t *signature_length)
@@ -1917,7 +2003,8 @@ static bool htls_rsa_sign_hash_config(const htls_tls_config_t *config,uint8_t ha
 
 static bool htls_rsa_sign_raw_config(const htls_tls_config_t *config,const uint8_t *data,size_t data_length,uint8_t *signature,size_t *signature_length)
 {
-    if((config==NULL) || (config->rsa_n==NULL) || (config->rsa_d==NULL))
+    if((config==NULL) || (config->rsa_n==NULL) || (config->rsa_d==NULL)
+            || (data==NULL) || (signature==NULL) || (signature_length==NULL))
     {
         return false;
     }
@@ -1930,74 +2017,105 @@ static bool htls_rsa_sign_raw_config(const htls_tls_config_t *config,const uint8
     {
         return false;
     }
-    uint8_t data_block[512]= {0};
-    if(!hpkcs1_padding(data_block,key_bytes,data,data_length,HPKCS1_BT_TYPE_1))
+    uint8_t *data_block=(uint8_t *)hmalloc(key_bytes);
+    uint8_t *cipher=(uint8_t *)hmalloc(key_bytes);
+    bool ok=false;
+    if((data_block!=NULL) && (cipher!=NULL))
     {
-        return false;
+        memset(data_block,0,key_bytes);
+        memset(cipher,0,key_bytes);
+        size_t output_length=key_bytes;
+        if(hpkcs1_padding(data_block,key_bytes,data,data_length,HPKCS1_BT_TYPE_1)
+                && htls_rsa_private_operation_ex(config->rsa_n,config->rsa_n_length,config->rsa_d,config->rsa_d_length,
+                                                 config->rsa_p,config->rsa_p_length,config->rsa_q,config->rsa_q_length,
+                                                 config->rsa_dp,config->rsa_dp_length,config->rsa_dq,config->rsa_dq_length,
+                                                 config->rsa_qinv,config->rsa_qinv_length,data_block,key_bytes,cipher,&output_length)
+                && (output_length==key_bytes))
+        {
+            memcpy(signature,cipher,key_bytes);
+            *signature_length=key_bytes;
+            ok=true;
+        }
     }
-    uint8_t cipher[512]= {0};
-    size_t output_length=sizeof(cipher);
-    bool ok=htls_rsa_private_operation_ex(config->rsa_n,config->rsa_n_length,config->rsa_d,config->rsa_d_length,
-                                           config->rsa_p,config->rsa_p_length,config->rsa_q,config->rsa_q_length,
-                                           config->rsa_dp,config->rsa_dp_length,config->rsa_dq,config->rsa_dq_length,
-                                           config->rsa_qinv,config->rsa_qinv_length,data_block,key_bytes,cipher,&output_length);
-    if(ok)
-    {
-        memcpy(signature,cipher,key_bytes);
-        *signature_length=key_bytes;
-    }
-    htls_secure_zero(data_block,sizeof(data_block));
-    htls_secure_zero(cipher,sizeof(cipher));
+    if(data_block!=NULL) htls_rsa_zero_free(data_block,key_bytes);
+    if(cipher!=NULL) htls_rsa_zero_free(cipher,key_bytes);
     return ok;
 }
 
 static bool htls_rsa_verify_raw(const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *data,size_t data_length,const uint8_t *signature,size_t signature_length)
 {
+    if((signature==NULL) || ((data==NULL) && (data_length!=0)))
+    {
+        return false;
+    }
     size_t key_bytes=0;
     if(!htls_rsa_key_size(n,n_length,&key_bytes))
     {
         return false;
     }
-    if((signature_length==0) || (signature_length>key_bytes))
+    if(signature_length!=key_bytes)
     {
         return false;
     }
-    uint8_t input[512]= {0};
-    memcpy(input+key_bytes-signature_length,signature,signature_length);
-    uint8_t data_block[512]= {0};
-    size_t output_length=sizeof(data_block);
-    if(!htls_rsa_public_operation(n,n_length,e,e_length,input,data_block,&output_length))
+    uint8_t *input=(uint8_t *)hmalloc(key_bytes);
+    uint8_t *data_block=(uint8_t *)hmalloc(key_bytes);
+    bool ok=false;
+    if((input!=NULL) && (data_block!=NULL))
     {
-        return false;
+        memset(input,0,key_bytes);
+        memset(data_block,0,key_bytes);
+        memcpy(input,signature,key_bytes);
+        size_t output_length=key_bytes;
+        if(htls_rsa_public_operation(n,n_length,e,e_length,input,data_block,&output_length))
+        {
+            const uint8_t *value=NULL;
+            size_t value_length=0;
+            if(hpkcs1_check_padding_ex(data_block,key_bytes,&value,&value_length,HPKCS1_BT_TYPE_1,true))
+            {
+                ok=(value_length==data_length) && (htls_secure_equal(value,data,data_length));
+            }
+        }
     }
-    const uint8_t *value=NULL;
-    size_t value_length=0;
-    if(!hpkcs1_check_padding_ex(data_block,key_bytes,&value,&value_length,HPKCS1_BT_TYPE_1,true))
-    {
-        return false;
-    }
-    return (value_length==data_length) && (htls_secure_equal(value,data,data_length));
+    if(input!=NULL) htls_rsa_zero_free(input,key_bytes);
+    if(data_block!=NULL) htls_rsa_zero_free(data_block,key_bytes);
+    return ok;
 }
 
 static bool htls_rsa_encrypt_premaster(const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *premaster,uint8_t *cipher,size_t *cipher_length)
 {
+    if((premaster==NULL) || (cipher==NULL) || (cipher_length==NULL))
+    {
+        return false;
+    }
     size_t key_bytes=0;
     if(!htls_rsa_key_size(n,n_length,&key_bytes))
     {
         return false;
     }
-    uint8_t data_block[512]= {0};
-    if(!hpkcs1_padding(data_block,key_bytes,premaster,48,HPKCS1_BT_TYPE_2))
+    if(key_bytes<51)
     {
         return false;
     }
-    size_t output_length=sizeof(data_block);
-    if(!htls_rsa_public_operation(n,n_length,e,e_length,data_block,cipher,&output_length))
+    uint8_t *data_block=(uint8_t *)hmalloc(key_bytes);
+    uint8_t *cipher_block=(uint8_t *)hmalloc(key_bytes);
+    bool ok=false;
+    if((data_block!=NULL) && (cipher_block!=NULL))
     {
-        return false;
+        memset(data_block,0,key_bytes);
+        memset(cipher_block,0,key_bytes);
+        size_t output_length=key_bytes;
+        if(hpkcs1_padding(data_block,key_bytes,premaster,48,HPKCS1_BT_TYPE_2)
+                && htls_rsa_public_operation(n,n_length,e,e_length,data_block,cipher_block,&output_length)
+                && (output_length==key_bytes))
+        {
+            memcpy(cipher,cipher_block,key_bytes);
+            *cipher_length=key_bytes;
+            ok=true;
+        }
     }
-    *cipher_length=output_length;
-    return true;
+    if(data_block!=NULL) htls_rsa_zero_free(data_block,key_bytes);
+    if(cipher_block!=NULL) htls_rsa_zero_free(cipher_block,key_bytes);
+    return ok;
 }
 
 static bool htls_rsa_decrypt_premaster_ex(const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,
@@ -2006,31 +2124,39 @@ static bool htls_rsa_decrypt_premaster_ex(const uint8_t *n,size_t n_length,const
         const uint8_t *qinv,size_t qinv_length,
         const uint8_t *cipher,size_t cipher_length,uint8_t *premaster)
 {
+    if((cipher==NULL) || (premaster==NULL))
+    {
+        return false;
+    }
     size_t key_bytes=0;
     if(!htls_rsa_key_size(n,n_length,&key_bytes))
     {
         return false;
     }
-    uint8_t data_block[512]= {0};
-    size_t output_length=sizeof(data_block);
-    if(!htls_rsa_private_operation_ex(n,n_length,d,d_length,p,p_length,q,q_length,dp,dp_length,dq,dq_length,qinv,qinv_length,cipher,cipher_length,data_block,&output_length))
+    if(key_bytes<51)
     {
         return false;
     }
-    const uint8_t *data=NULL;
-    size_t data_length=0;
-    if(!hpkcs1_check_padding_ex(data_block,key_bytes,&data,&data_length,HPKCS1_BT_TYPE_2,true))
+    uint8_t *data_block=(uint8_t *)hmalloc(key_bytes);
+    bool ok=false;
+    if(data_block!=NULL)
     {
-        return false;
+        memset(data_block,0,key_bytes);
+        size_t output_length=key_bytes;
+        if(htls_rsa_private_operation_ex(n,n_length,d,d_length,p,p_length,q,q_length,dp,dp_length,dq,dq_length,qinv,qinv_length,cipher,cipher_length,data_block,&output_length))
+        {
+            const uint8_t *data=NULL;
+            size_t data_length=0;
+            if(hpkcs1_check_padding_ex(data_block,key_bytes,&data,&data_length,HPKCS1_BT_TYPE_2,true)
+                    && (data_length==48))
+            {
+                memcpy(premaster,data,48);
+                ok=true;
+            }
+        }
     }
-    if(data_length != 48)
-    {
-        htls_secure_zero(data_block,sizeof(data_block));
-        return false;
-    }
-    memcpy(premaster,data,48);
-    htls_secure_zero(data_block,sizeof(data_block));
-    return true;
+    if(data_block!=NULL) htls_rsa_zero_free(data_block,key_bytes);
+    return ok;
 }
 
 static bool htls_rsa_decrypt_premaster_config(const htls_tls_config_t *config,const uint8_t *cipher,size_t cipher_length,uint8_t *premaster)
@@ -2043,6 +2169,47 @@ static bool htls_rsa_decrypt_premaster_config(const htls_tls_config_t *config,co
                                          config->rsa_p,config->rsa_p_length,config->rsa_q,config->rsa_q_length,
                                          config->rsa_dp,config->rsa_dp_length,config->rsa_dq,config->rsa_dq_length,
                                          config->rsa_qinv,config->rsa_qinv_length,cipher,cipher_length,premaster);
+}
+
+static bool htls_rsa_pss_verify_dynamic(const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,
+                                        hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,
+                                        const uint8_t *message,size_t message_length,
+                                        const uint8_t *signature,size_t signature_length,
+                                        size_t salt_length,bool enforce_salt_length)
+{
+    if((n==NULL) || (n_length==0) || (e==NULL) || (e_length==0)
+            || (signature==NULL) || ((message==NULL) && (message_length!=0)))
+    {
+        return false;
+    }
+    hpss_dynamic_key_t key;
+    memset(&key,0,sizeof(key));
+    key.n=n;
+    key.n_length=n_length;
+    key.e=e;
+    key.e_length=e_length;
+    size_t bits=hpss_dynamic_key_bits(&key);
+    if((bits==0) || ((bits%8)!=0))
+    {
+        return false;
+    }
+    size_t key_bytes=bits/8;
+    hpss_dynamic_context_t *ctx=hpss_dynamic_context_create(key_bytes);
+    if(ctx==NULL)
+    {
+        return false;
+    }
+    bool ok=false;
+    if(enforce_salt_length)
+    {
+        ok=hpss_dynamic_verify_with_salt_length_ex(ctx,hash,mgf1_hash,message,message_length,&key,signature,signature_length,salt_length);
+    }
+    else
+    {
+        ok=hpss_dynamic_verify_ex(ctx,hash,mgf1_hash,message,message_length,&key,signature,signature_length);
+    }
+    hpss_dynamic_context_destroy(ctx);
+    return ok;
 }
 
 static bool htls_dh_group_prime(uint16_t group,const uint8_t **prime,size_t *prime_length)
@@ -2327,6 +2494,42 @@ const uint8_t *htls_internal_test_ffdhe_prime(uint16_t group,size_t *length)
 bool htls_internal_test_rsa_verify_hash(uint8_t hash_algorithm,const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *hash,size_t hash_length,const uint8_t *signature,size_t signature_length)
 {
     return htls_rsa_verify_hash(hash_algorithm,n,n_length,e,e_length,hash,hash_length,signature,signature_length);
+}
+
+bool htls_internal_test_rsa_verify_message(uint8_t hash_algorithm,const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *message,size_t message_length,const uint8_t *signature,size_t signature_length)
+{
+    return htls_rsa_verify_message(hash_algorithm,n,n_length,e,e_length,message,message_length,signature,signature_length);
+}
+
+bool htls_internal_test_rsa_sign_hash_ex(uint8_t hash_algorithm,const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,
+        const uint8_t *p,size_t p_length,const uint8_t *q,size_t q_length,
+        const uint8_t *dp,size_t dp_length,const uint8_t *dq,size_t dq_length,
+        const uint8_t *qinv,size_t qinv_length,
+        const uint8_t *hash,size_t hash_length,uint8_t *signature,size_t *signature_length)
+{
+    return htls_rsa_sign_hash_ex(hash_algorithm,n,n_length,d,d_length,p,p_length,q,q_length,dp,dp_length,dq,dq_length,qinv,qinv_length,hash,hash_length,signature,signature_length);
+}
+
+bool htls_internal_test_rsa_pss_verify_message(const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,
+        uint8_t hash,uint8_t mgf1_hash,const uint8_t *message,size_t message_length,
+        const uint8_t *signature,size_t signature_length,size_t salt_length,bool enforce_salt_length)
+{
+    return htls_rsa_pss_verify_dynamic(n,n_length,e,e_length,(hpss_hash_algorithm_t)hash,(hpss_hash_algorithm_t)mgf1_hash,
+                                       message,message_length,signature,signature_length,salt_length,enforce_salt_length);
+}
+
+bool htls_internal_test_rsa_encrypt_premaster(const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *premaster,uint8_t *cipher,size_t *cipher_length)
+{
+    return htls_rsa_encrypt_premaster(n,n_length,e,e_length,premaster,cipher,cipher_length);
+}
+
+bool htls_internal_test_rsa_decrypt_premaster_ex(const uint8_t *n,size_t n_length,const uint8_t *d,size_t d_length,
+        const uint8_t *p,size_t p_length,const uint8_t *q,size_t q_length,
+        const uint8_t *dp,size_t dp_length,const uint8_t *dq,size_t dq_length,
+        const uint8_t *qinv,size_t qinv_length,
+        const uint8_t *cipher,size_t cipher_length,uint8_t *premaster)
+{
+    return htls_rsa_decrypt_premaster_ex(n,n_length,d,d_length,p,p_length,q,q_length,dp,dp_length,dq,dq_length,qinv,qinv_length,cipher,cipher_length,premaster);
 }
 #endif
 
@@ -3695,7 +3898,7 @@ static bool htls_pss_info_from_algorithm(const hasn1_file_pem_slice_t *algorithm
     default:
         return false;
     }
-    if(params.salt_length>HPSS_MAX_SALT_BYTES)
+    if(params.salt_length>0xFFFFu)
     {
         return false;
     }

@@ -76,6 +76,35 @@ static bool htls_tls_config_get_certificate_info(const htls_tls_config_t *config
         {
             return false;
         }
+        size_t modulus_offset=0;
+        while((modulus_offset<config->rsa_n_length) && (config->rsa_n[modulus_offset]==0))
+        {
+            modulus_offset++;
+        }
+        size_t key_bytes=config->rsa_n_length-modulus_offset;
+        if((key_bytes==0) || (key_bytes>(SIZE_MAX/8)) || (config->rsa_n_length!=key_bytes))
+        {
+            return false;
+        }
+        if((config->rsa_e==NULL) && (config->rsa_e_length!=0))
+        {
+            return false;
+        }
+        if((config->rsa_e_length>key_bytes) || (config->rsa_d_length>key_bytes)
+                || (config->rsa_p_length>key_bytes) || (config->rsa_q_length>key_bytes)
+                || (config->rsa_dp_length>key_bytes) || (config->rsa_dq_length>key_bytes)
+                || (config->rsa_qinv_length>key_bytes))
+        {
+            return false;
+        }
+        if(((config->rsa_p==NULL) && (config->rsa_p_length!=0))
+                || ((config->rsa_q==NULL) && (config->rsa_q_length!=0))
+                || ((config->rsa_dp==NULL) && (config->rsa_dp_length!=0))
+                || ((config->rsa_dq==NULL) && (config->rsa_dq_length!=0))
+                || ((config->rsa_qinv==NULL) && (config->rsa_qinv_length!=0)))
+        {
+            return false;
+        }
         bool has_crt=(config->rsa_p!=NULL) || (config->rsa_q!=NULL) || (config->rsa_dp!=NULL)
                      || (config->rsa_dq!=NULL) || (config->rsa_qinv!=NULL);
         bool full_crt=(config->rsa_p!=NULL) && (config->rsa_p_length>0)
@@ -89,24 +118,47 @@ static bool htls_tls_config_get_certificate_info(const htls_tls_config_t *config
         }
         if(full_crt)
         {
-            if((config->rsa_p_length>512) || (config->rsa_q_length>512))
+            if((config->rsa_p_length > (key_bytes/2+1))
+                    || (config->rsa_q_length > (key_bytes/2+1)))
             {
                 return false;
             }
-            if((config->rsa_p_length > (config->rsa_n_length/2+1))
-                    || (config->rsa_q_length > (config->rsa_n_length/2+1)))
+            size_t bits=key_bytes*8;
+            size_t crt_size=hrsa_private_key_crt_size(bits);
+            if(crt_size==0)
             {
                 return false;
             }
-            huint4128_t crt_p;
-            huint4128_t crt_q;
-            huint4128_t crt_n;
-            huint4128_t crt_product;
-            huint4128_load_be(&crt_p,config->rsa_p,config->rsa_p_length);
-            huint4128_load_be(&crt_q,config->rsa_q,config->rsa_q_length);
-            huint4128_load_be(&crt_n,config->rsa_n,config->rsa_n_length);
-            huint4128_mul_with_stack(&crt_product,&crt_p,&crt_q);
-            if(huint4128_compare(&crt_product,&crt_n)!=0)
+            void *crt_buffer=hmalloc(crt_size);
+            if(crt_buffer==NULL)
+            {
+                return false;
+            }
+            bool crt_ok=false;
+            hrsa_private_key_crt_t *crt_key=hrsa_private_key_crt_init(crt_buffer,crt_size,bits);
+            if(crt_key!=NULL)
+            {
+                static const uint8_t h_one[]={0x01};
+                hrsa_private_key_crt_load_n(crt_key,&config->rsa_n[modulus_offset],key_bytes);
+                if((config->rsa_e!=NULL) && (config->rsa_e_length>0))
+                {
+                    hrsa_private_key_crt_load_e(crt_key,config->rsa_e,config->rsa_e_length);
+                }
+                else
+                {
+                    hrsa_private_key_crt_load_e(crt_key,h_one,sizeof(h_one));
+                }
+                hrsa_private_key_crt_load_d(crt_key,config->rsa_d,config->rsa_d_length);
+                hrsa_private_key_crt_load_p(crt_key,config->rsa_p,config->rsa_p_length);
+                hrsa_private_key_crt_load_q(crt_key,config->rsa_q,config->rsa_q_length);
+                hrsa_private_key_crt_load_dp(crt_key,config->rsa_dp,config->rsa_dp_length);
+                hrsa_private_key_crt_load_dq(crt_key,config->rsa_dq,config->rsa_dq_length);
+                hrsa_private_key_crt_load_qinv(crt_key,config->rsa_qinv,config->rsa_qinv_length);
+                crt_ok=hrsa_private_key_crt_is_ok(crt_key);
+            }
+            htls_secure_zero(crt_buffer,crt_size);
+            hfree(crt_buffer);
+            if(!crt_ok)
             {
                 return false;
             }
@@ -116,10 +168,6 @@ static bool htls_tls_config_get_certificate_info(const htls_tls_config_t *config
             if(certificate_pss->flags.has_parameters)
             {
                 if((certificate_pss->htls_tls_hash==0) || (htls_pss_pss_scheme(certificate_pss->htls_tls_hash)==0))
-                {
-                    return false;
-                }
-                if(certificate_pss->salt_length>HPSS_MAX_SALT_BYTES)
                 {
                     return false;
                 }
@@ -1192,6 +1240,7 @@ void htls_context_deinit(htls_context_t *context)
             context->write_des3=NULL;
         }
         htls_peer_key_clear(context);
+        htls_client_peer_key_clear(context);
         if(context->custom_extension_state!=NULL)
         {
             htls_secure_zero(context->custom_extension_state,sizeof(htls_custom_extension_state_t));
