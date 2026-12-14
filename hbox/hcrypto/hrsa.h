@@ -11,6 +11,7 @@
 
 
 #include "hrsa/hrsa_keygen.h"
+#include "hrsa/hrsa_dynamic.h"
 #include "hrsa/hrsa_key.h"
 #include "hrsa/hrsa1024.h"
 #include "hrsa/hrsa2048.h"

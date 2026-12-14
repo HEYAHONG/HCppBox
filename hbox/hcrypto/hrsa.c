@@ -18,3 +18,4 @@
 #include "hrsa/hoaep.c"
 #include "hrsa/hrsa_kem.c"
 #include "hrsa/hrsa_keygen.c"
+#include "hrsa/hrsa_dynamic.c"
