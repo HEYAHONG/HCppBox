@@ -13,6 +13,7 @@
 #include "../hsecurezero.h"
 #include "../hmldsa.h"
 #include "../hslhdsa.h"
+#include "../hlms.h"
 
 static bool hx509_sign_rsa_private(size_t bits,const hx509_private_key_t *key,const uint8_t *input,uint8_t *output)
 {
@@ -666,6 +667,118 @@ static bool hx509_tbs_sign_dsa(hx509_digest_algorithm_t digest,const uint8_t *tb
     return true;
 }
 
+static uint32_t hx509_sign_hss_load_u32(const uint8_t *data)
+{
+    return ((uint32_t)data[0]<<24)|((uint32_t)data[1]<<16)|((uint32_t)data[2]<<8)|(uint32_t)data[3];
+}
+
+/*
+ * 从HSS私钥编码推导签名长度。HSS私钥编码为:
+ * u32层数,随后各级为u32 LMS类型||u32 LM-OTS类型||SEED(n)||I(16)||q(4),
+ * 再依次为各级(非根)的LMS公钥,最后为各级(非底层)的LMS签名。
+ */
+static bool hx509_hss_private_signature_size(const uint8_t *private_key,size_t private_key_length,size_t *signature_length)
+{
+    if((private_key==NULL) || (signature_length==NULL) || (private_key_length<4))
+    {
+        return false;
+    }
+    size_t levels=hx509_sign_hss_load_u32(private_key);
+    if((levels==0) || (levels>HLMS_MAX_LEVELS))
+    {
+        return false;
+    }
+    size_t offset=4;
+    size_t total=4;
+    size_t public_key_lengths[HLMS_MAX_LEVELS];
+    size_t signature_lengths[HLMS_MAX_LEVELS];
+    for(size_t i=0; i<levels; i++)
+    {
+        if((offset+8)>private_key_length)
+        {
+            return false;
+        }
+        hlms_params_t params;
+        if(!hlms_params_init(&params,hx509_sign_hss_load_u32(&private_key[offset]),hx509_sign_hss_load_u32(&private_key[offset+4])))
+        {
+            return false;
+        }
+        size_t public_key_length=hlms_public_key_size(&params);
+        size_t lms_signature_length=hlms_signature_size(&params);
+        if((public_key_length<24) || (lms_signature_length==0))
+        {
+            return false;
+        }
+        size_t hash_length=public_key_length-24;
+        size_t level_record_length=8+hash_length+16+4;
+        if((offset+level_record_length)>private_key_length)
+        {
+            return false;
+        }
+        offset+=level_record_length;
+        public_key_lengths[i]=public_key_length;
+        signature_lengths[i]=lms_signature_length;
+        total+=lms_signature_length;
+    }
+    for(size_t i=1; i<levels; i++)
+    {
+        if((offset+public_key_lengths[i])>private_key_length)
+        {
+            return false;
+        }
+        offset+=public_key_lengths[i];
+        total+=public_key_lengths[i];
+    }
+    for(size_t i=0; (i+1)<levels; i++)
+    {
+        if((offset+signature_lengths[i])>private_key_length)
+        {
+            return false;
+        }
+        offset+=signature_lengths[i];
+    }
+    if(offset!=private_key_length)
+    {
+        return false;
+    }
+    *signature_length=total;
+    return true;
+}
+
+static bool hx509_tbs_sign_hss(const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,uint8_t *signature,size_t *signature_length)
+{
+    if((key->hss_private_key==NULL) || (key->hss_private_key_length==0) || (signature_length==NULL))
+    {
+        return false;
+    }
+    size_t expected_signature_length=0;
+    if(!hx509_hss_private_signature_size(key->hss_private_key,key->hss_private_key_length,&expected_signature_length))
+    {
+        return false;
+    }
+    if(*signature_length<expected_signature_length)
+    {
+        return false;
+    }
+    /*
+     * 签名会更新私钥中的叶节点状态,这里使用副本避免修改调用者的只读私钥。
+     */
+    uint8_t *private_key=(uint8_t *)hmalloc(key->hss_private_key_length);
+    if(private_key==NULL)
+    {
+        return false;
+    }
+    memcpy(private_key,key->hss_private_key,key->hss_private_key_length);
+    bool ok=hhss_sign(signature,expected_signature_length,tbs,tbs_length,private_key,key->hss_private_key_length);
+    hsecure_zero(private_key,key->hss_private_key_length);
+    hfree(private_key);
+    if(ok)
+    {
+        *signature_length=expected_signature_length;
+    }
+    return ok;
+}
+
 bool hx509_tbs_sign(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,uint8_t *signature,size_t *signature_length)
 {
     if((tbs==NULL) || (key==NULL) || (signature==NULL) || (signature_length==NULL))
@@ -712,6 +825,8 @@ bool hx509_tbs_sign(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,siz
     case HX509_SIGNATURE_ALGORITHM_DSA_SHA384:
     case HX509_SIGNATURE_ALGORITHM_DSA_SHA512:
         return hx509_tbs_sign_dsa(digest,tbs,tbs_length,key,signature,signature_length);
+    case HX509_SIGNATURE_ALGORITHM_HSS_LMS:
+        return hx509_tbs_sign_hss(tbs,tbs_length,key,signature,signature_length);
     case HX509_SIGNATURE_ALGORITHM_ML_DSA_44:
     case HX509_SIGNATURE_ALGORITHM_ML_DSA_65:
     case HX509_SIGNATURE_ALGORITHM_ML_DSA_87:

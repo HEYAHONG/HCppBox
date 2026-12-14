@@ -21,6 +21,7 @@
 #include "../heddsa.h"
 #include "../hmldsa.h"
 #include "../hslhdsa.h"
+#include "../hlms.h"
 
 typedef struct
 {
@@ -160,6 +161,7 @@ static const uint8_t hx509_oid_slh_dsa_shake_192s[] = {0x60,0x86,0x48,0x01,0x65,
 static const uint8_t hx509_oid_slh_dsa_shake_192f[] = {0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x03,0x1D};
 static const uint8_t hx509_oid_slh_dsa_shake_256s[] = {0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x03,0x1E};
 static const uint8_t hx509_oid_slh_dsa_shake_256f[] = {0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x03,0x1F};
+static const uint8_t hx509_oid_hss_lms[] = {0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x09,0x10,0x03,0x11};
 
 typedef hx509_pss_parameters_t hx509_pss_params_t;
 
@@ -214,6 +216,7 @@ static hx509_signature_algorithm_t hx509_signature_algorithm_from_oid(const uint
     HX509_OID_CHECK(hx509_oid_slh_dsa_shake_192f,HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_192F);
     HX509_OID_CHECK(hx509_oid_slh_dsa_shake_256s,HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256S);
     HX509_OID_CHECK(hx509_oid_slh_dsa_shake_256f,HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256F);
+    HX509_OID_CHECK(hx509_oid_hss_lms,HX509_SIGNATURE_ALGORITHM_HSS_LMS);
 #undef HX509_OID_CHECK
     return HX509_SIGNATURE_ALGORITHM_UNKNOWN;
 }
@@ -940,6 +943,174 @@ static bool hx509_algorithm_identifier_oid_get(const hasn1_file_pem_slice_t *alg
     return true;
 }
 
+static bool hx509_algorithm_identifier_parameters_absent(const hasn1_file_pem_slice_t *algorithm)
+{
+    if((algorithm==NULL) || (algorithm->data==NULL))
+    {
+        return false;
+    }
+    hx509_cursor_t cursor={algorithm->data,algorithm->length};
+    hx509_tlv_t sequence;
+    if(!hx509_cursor_next(&cursor,&sequence) || !hx509_tlv_is_sequence(&sequence))
+    {
+        return false;
+    }
+    hx509_cursor_t algorithm_cursor={sequence.value,sequence.value_length};
+    hx509_tlv_t oid_tlv;
+    if(!hx509_cursor_next(&algorithm_cursor,&oid_tlv) || !hx509_tlv_is_oid(&oid_tlv))
+    {
+        return false;
+    }
+    return (algorithm_cursor.length==0) && (cursor.length==0);
+}
+
+static uint32_t hx509_hss_load_u32(const uint8_t *data)
+{
+    return ((uint32_t)data[0]<<24)|((uint32_t)data[1]<<16)|((uint32_t)data[2]<<8)|(uint32_t)data[3];
+}
+
+static bool hx509_hss_lms_public_key_size(const uint8_t *public_key,size_t public_key_length,size_t *size)
+{
+    if((public_key==NULL) || (size==NULL) || (public_key_length<24))
+    {
+        return false;
+    }
+    hlms_params_t params;
+    if(!hlms_params_init(&params,hx509_hss_load_u32(public_key),hx509_hss_load_u32(public_key+4)))
+    {
+        return false;
+    }
+    size_t length=hlms_public_key_size(&params);
+    if((length<24) || (length!=public_key_length))
+    {
+        return false;
+    }
+    *size=length;
+    return true;
+}
+
+/*
+ * 将RFC 8708/OpenSSL的HSS公钥规范化为hhss_verify所需的编码。
+ * 支持 u32层数||LMS公钥 以及省略层数的LMS公钥(按单层处理)。
+ */
+static bool hx509_hss_public_key_normalize(const uint8_t *public_key,size_t public_key_length,uint8_t *normalized,size_t normalized_capacity,size_t *normalized_length)
+{
+    if((public_key==NULL) || (normalized==NULL) || (normalized_length==NULL))
+    {
+        return false;
+    }
+    size_t lms_length=0;
+    /*
+     * RFC 8708与OpenSSL使用 u32(L)||lms_public_key。
+     */
+    if(public_key_length>4)
+    {
+        uint32_t levels=hx509_hss_load_u32(public_key);
+        if((levels>=1) && (levels<=HLMS_MAX_LEVELS)
+                && hx509_hss_lms_public_key_size(public_key+4,public_key_length-4,&lms_length))
+        {
+            if(public_key_length>normalized_capacity)
+            {
+                return false;
+            }
+            memcpy(normalized,public_key,public_key_length);
+            *normalized_length=public_key_length;
+            return true;
+        }
+    }
+    /*
+     * 兼容仅编码LMS公钥的实现,按单层HSS处理。
+     */
+    if(hx509_hss_lms_public_key_size(public_key,public_key_length,&lms_length))
+    {
+        if((lms_length+4)>normalized_capacity)
+        {
+            return false;
+        }
+        normalized[0]=0;
+        normalized[1]=0;
+        normalized[2]=0;
+        normalized[3]=1;
+        memcpy(normalized+4,public_key,lms_length);
+        *normalized_length=lms_length+4;
+        return true;
+    }
+    return false;
+}
+
+static bool hx509_hss_signature_verify(const hasn1_file_pem_slice_t *signature_algorithm,const hasn1_file_pem_slice_t *signature,const hasn1_file_pem_object_t *key,const uint8_t *message,size_t message_length)
+{
+    if((signature_algorithm==NULL) || (signature==NULL) || (key==NULL))
+    {
+        return false;
+    }
+    /*
+     * 公钥与签名算法必须均为id-alg-hss-lms-hashsig,且参数必须缺省。
+     */
+    const uint8_t *key_oid=NULL;
+    size_t key_oid_length=0;
+    if(!hx509_algorithm_identifier_oid_get(&key->data.pkey.algorithm,&key_oid,&key_oid_length)
+            || !hx509_oid_equals(key_oid,key_oid_length,hx509_oid_hss_lms,sizeof(hx509_oid_hss_lms))
+            || !hx509_algorithm_identifier_parameters_absent(&key->data.pkey.algorithm))
+    {
+        return false;
+    }
+    const uint8_t *signature_oid=NULL;
+    size_t signature_oid_length=0;
+    if(!hx509_algorithm_identifier_oid_get(signature_algorithm,&signature_oid,&signature_oid_length)
+            || !hx509_oid_equals(signature_oid,signature_oid_length,hx509_oid_hss_lms,sizeof(hx509_oid_hss_lms))
+            || !hx509_algorithm_identifier_parameters_absent(signature_algorithm))
+    {
+        return false;
+    }
+    const uint8_t *public_key=NULL;
+    size_t public_key_length=0;
+    if(!hx509_bit_string_value(&key->data.pkey.public_key,&public_key,&public_key_length))
+    {
+        return false;
+    }
+    uint8_t normalized[4+HLMS_MAX_HASH_BYTES+24];
+    size_t normalized_length=0;
+    if(!hx509_hss_public_key_normalize(public_key,public_key_length,normalized,sizeof(normalized),&normalized_length))
+    {
+        return false;
+    }
+    const uint8_t *signature_value=NULL;
+    size_t signature_value_length=0;
+    if(!hx509_bit_string_value(signature,&signature_value,&signature_value_length) || (signature_value_length<4))
+    {
+        return false;
+    }
+    /*
+     * RFC 8708的HSS签名包含u32(Nspk)前缀。
+     */
+    if(hhss_verify(signature_value,signature_value_length,message,message_length,normalized,normalized_length))
+    {
+        return true;
+    }
+    /*
+     * OpenSSL当前实现只支持单层树并使用不含u32(Nspk)前缀的LMS签名,此处兼容该编码。
+     */
+    if((hx509_hss_load_u32(normalized)==1) && (signature_value_length<=65536))
+    {
+        size_t hss_signature_length=4+signature_value_length;
+        uint8_t *hss_signature=(uint8_t *)hmalloc(hss_signature_length);
+        if(hss_signature==NULL)
+        {
+            return false;
+        }
+        hss_signature[0]=0;
+        hss_signature[1]=0;
+        hss_signature[2]=0;
+        hss_signature[3]=0;
+        memcpy(hss_signature+4,signature_value,signature_value_length);
+        bool ok=hhss_verify(hss_signature,hss_signature_length,message,message_length,normalized,normalized_length);
+        hfree(hss_signature);
+        return ok;
+    }
+    return false;
+}
+
 static bool hx509_pq_verify(hx509_signature_algorithm_t algorithm,const hasn1_file_pem_slice_t *signature,const hasn1_file_pem_object_t *key,const uint8_t *message,size_t message_length)
 {
     hx509_pq_algorithm_t params;
@@ -1551,6 +1722,10 @@ bool hx509_pss_parameters_parse(const uint8_t *algorithm,size_t algorithm_length
 
 static bool hx509_verify_signature_core(hasn1_file_pem_object_t *key,hx509_signature_algorithm_t algorithm,const hasn1_file_pem_slice_t *signature_algorithm,const hasn1_file_pem_slice_t *signature,const uint8_t *message,size_t message_length)
 {
+    if(algorithm==HX509_SIGNATURE_ALGORITHM_HSS_LMS)
+    {
+        return hx509_hss_signature_verify(signature_algorithm,signature,key,message,message_length);
+    }
     if(hx509_signature_algorithm_is_pq(algorithm))
     {
         return hx509_pq_verify(algorithm,signature,key,message,message_length);

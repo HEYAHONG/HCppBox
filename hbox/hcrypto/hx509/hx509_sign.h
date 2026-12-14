@@ -52,6 +52,8 @@ typedef struct
     size_t ml_dsa_secret_length;
     const uint8_t *slh_dsa_secret;              /**< SLH-DSA私钥(FIPS 205私钥) */
     size_t slh_dsa_secret_length;
+    const uint8_t *hss_private_key;             /**< HSS/LMS私钥(RFC 8554) */
+    size_t hss_private_key_length;
 }   hx509_private_key_t;
 
 /** \brief 对证书TBS签名
