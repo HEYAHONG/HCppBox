@@ -880,49 +880,276 @@ void huint1664_root_with_external_state(huint1664_state_t * state,huint1664_t *d
     huint1664_root(&state->state[0],&state->state[1],&state->state[2],&state->state[3],&state->state[4],dst,src,index);
 }
 
+#define HUINT1664_WORDS_COUNT (HUINT1664_BITS_COUNT/32)
+
+static uint32_t huint1664_mont_n0(uint32_t modulus_low)
+{
+    uint32_t inv=1;
+    for(uint32_t i=0; i<5; i++)
+    {
+        inv*=(uint32_t)(2U-modulus_low*inv);
+    }
+    return (uint32_t)(0U-inv);
+}
+
+static bool huint1664_words_ge(const huint1664_t *value,const huint1664_t *modulus,size_t words)
+{
+    for(size_t i=words; i>0; i--)
+    {
+        if(value->val[i-1]>modulus->val[i-1])
+        {
+            return true;
+        }
+        if(value->val[i-1]<modulus->val[i-1])
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void huint1664_mod_sub_cond(huint1664_t *value,const huint1664_t *modulus,bool force,size_t words)
+{
+    if(!force && !huint1664_words_ge(value,modulus,words))
+    {
+        return;
+    }
+    uint64_t borrow=0;
+    for(size_t i=0; i<words; i++)
+    {
+        uint64_t sub=(uint64_t)modulus->val[i]+borrow;
+        uint64_t cur=value->val[i];
+        if(cur<sub)
+        {
+            value->val[i]=(uint32_t)(cur+0x100000000ULL-sub);
+            borrow=1;
+        }
+        else
+        {
+            value->val[i]=(uint32_t)(cur-sub);
+            borrow=0;
+        }
+    }
+}
+
+static void huint1664_mod_double(huint1664_t *value,const huint1664_t *modulus,size_t words)
+{
+    uint32_t carry=(uint32_t)(value->val[words-1]>>31);
+    for(size_t i=words-1; i>0; i--)
+    {
+        value->val[i]=(value->val[i]<<1)|(value->val[i-1]>>31);
+    }
+    value->val[0]<<=1;
+    huint1664_mod_sub_cond(value,modulus,carry!=0,words);
+}
+
+static void huint1664_mod_add(huint1664_t *value,const huint1664_t *addend,const huint1664_t *modulus,size_t words)
+{
+    uint64_t carry=0;
+    for(size_t i=0; i<words; i++)
+    {
+        uint64_t sum=(uint64_t)value->val[i]+addend->val[i]+carry;
+        value->val[i]=(uint32_t)sum;
+        carry=sum>>32;
+    }
+    huint1664_mod_sub_cond(value,modulus,carry!=0,words);
+}
+
+static void huint1664_mod_reduce(huint1664_t *out,const huint1664_t *value,const huint1664_t *modulus,size_t words)
+{
+    for(size_t i=0; i<HUINT1664_WORDS_COUNT; i++)
+    {
+        out->val[i]=0;
+    }
+    size_t bits=HUINT1664_BITS_COUNT-huint1664_clz(value);
+    for(size_t k=bits; k>0; k--)
+    {
+        size_t bit_index=k-1;
+        uint32_t bit=(value->val[bit_index/32]>>(bit_index%32))&1U;
+        uint32_t carry=(uint32_t)(out->val[words-1]>>31);
+        for(size_t i=words-1; i>0; i--)
+        {
+            out->val[i]=(out->val[i]<<1)|(out->val[i-1]>>31);
+        }
+        out->val[0]=(out->val[0]<<1)|bit;
+        huint1664_mod_sub_cond(out,modulus,carry!=0,words);
+    }
+}
+
+static void huint1664_mod_mul(huint1664_t *out,const huint1664_t *a,const huint1664_t *b,const huint1664_t *modulus,size_t words)
+{
+    for(size_t i=0; i<HUINT1664_WORDS_COUNT; i++)
+    {
+        out->val[i]=0;
+    }
+    size_t bits=HUINT1664_BITS_COUNT-huint1664_clz(b);
+    for(size_t k=bits; k>0; k--)
+    {
+        huint1664_mod_double(out,modulus,words);
+        if(huint1664_bit(b,k-1))
+        {
+            huint1664_mod_add(out,a,modulus,words);
+        }
+    }
+}
+
+static void huint1664_mont_enter(huint1664_t *value,const huint1664_t *modulus,size_t words)
+{
+    size_t bits=words*32;
+    for(size_t i=0; i<bits; i++)
+    {
+        huint1664_mod_double(value,modulus,words);
+    }
+}
+
+static void huint1664_mont_mul(huint1664_t *out,const huint1664_t *a,const huint1664_t *b,const huint1664_t *modulus,uint32_t n0,size_t words)
+{
+    for(size_t i=0; i<HUINT1664_WORDS_COUNT; i++)
+    {
+        out->val[i]=0;
+    }
+    uint32_t t_high=0;
+    for(size_t i=0; i<words; i++)
+    {
+        uint64_t carry=0;
+        uint32_t bi=b->val[i];
+        for(size_t j=0; j<words; j++)
+        {
+            uint64_t sum=(uint64_t)out->val[j]+(uint64_t)a->val[j]*(uint64_t)bi+carry;
+            out->val[j]=(uint32_t)sum;
+            carry=sum>>32;
+        }
+        uint64_t high_sum=(uint64_t)t_high+carry;
+        t_high=(uint32_t)high_sum;
+        uint32_t extra=(uint32_t)(high_sum>>32);
+
+        uint32_t m=(uint32_t)(out->val[0]*n0);
+        uint64_t reduce=(uint64_t)out->val[0]+(uint64_t)m*(uint64_t)modulus->val[0];
+        carry=reduce>>32;
+        for(size_t j=1; j<words; j++)
+        {
+            uint64_t sum=(uint64_t)out->val[j]+(uint64_t)m*(uint64_t)modulus->val[j]+carry;
+            out->val[j-1]=(uint32_t)sum;
+            carry=sum>>32;
+        }
+        uint64_t top=(uint64_t)t_high+carry;
+        out->val[words-1]=(uint32_t)top;
+        t_high=extra+(uint32_t)(top>>32);
+    }
+    while(t_high!=0 || huint1664_words_ge(out,modulus,words))
+    {
+        uint64_t borrow=0;
+        for(size_t j=0; j<words; j++)
+        {
+            uint64_t sub=(uint64_t)modulus->val[j]+borrow;
+            uint64_t cur=out->val[j];
+            if(cur<sub)
+            {
+                out->val[j]=(uint32_t)(cur+0x100000000ULL-sub);
+                borrow=1;
+            }
+            else
+            {
+                out->val[j]=(uint32_t)(cur-sub);
+                borrow=0;
+            }
+        }
+        if(t_high>=borrow)
+        {
+            t_high-=(uint32_t)borrow;
+        }
+        else
+        {
+            break;
+        }
+    }
+}
+
 void huint1664_power_mod(huint1664_t *state,huint1664_t *state1,huint1664_t *state2,huint1664_t *state3,huint1664_t *dst,const huint1664_t *src1,const huint1664_t *src2,const huint1664_t *src3)
 {
-    if(state == NULL || state1==NULL || state2== NULL || state3 == NULL || dst==NULL || src1==NULL || src2 == NULL)
+    if(state == NULL || state1==NULL || state2== NULL || state3 == NULL || dst==NULL || src1==NULL || src2 == NULL || src3==NULL)
     {
         return;
     }
 
-    huint1664_load_uint32(state,0);
-    huint1664_load_uint32(dst,1);
-    if(huint1664_compare(src1,state)==0 )
+    huint1664_t base;
+    huint1664_t modulus;
+    huint1664_t result;
+    huint1664_t temp;
+    huint1664_copy(&base,src1);
+    huint1664_copy(&modulus,src3);
+
+    if(huint1664_t_is_zero(&base))
     {
         //底数为0
         huint1664_load_uint32(dst,0);
         return;
     }
-    if(huint1664_compare(src2,state)==0 )
+    if(huint1664_t_is_zero(src2))
     {
-        //任意数的0次方=1
+        //任意非零数的0次方=1
+        huint1664_load_uint32(dst,1);
+        return;
+    }
+    if(huint1664_t_is_zero(&modulus) || huint1664_t_is_one(&modulus))
+    {
+        //模数为0或1时，非零数正次方取模结果为0
+        huint1664_load_uint32(dst,0);
+        return;
+    }
+
+    size_t words=HUINT1664_WORDS_COUNT;
+    while(words>1 && modulus.val[words-1]==0)
+    {
+        words--;
+    }
+    if(huint1664_compare(&base,&modulus)>=0)
+    {
+        huint1664_mod_reduce(&temp,&base,&modulus,words);
+        huint1664_copy(&base,&temp);
+    }
+    if(huint1664_t_is_one(&base))
+    {
         huint1664_load_uint32(dst,1);
         return;
     }
 
-    size_t clz2=huint1664_clz(src2);
-    huint1664_copy(state,src1);
-    for(size_t i=0; i<(HUINT1664_BITS_COUNT - clz2); i++)
+    size_t exp_bits=HUINT1664_BITS_COUNT-huint1664_clz(src2);
+    if((modulus.val[0]&1U)!=0)
     {
-        if(huint1664_bit(src2,i))
+        //奇数模数：使用CIOS Montgomery模乘
+        uint32_t n0=huint1664_mont_n0(modulus.val[0]);
+        huint1664_mont_enter(&base,&modulus,words);
+        huint1664_copy(&result,&base);
+        for(size_t k=exp_bits-1; k>0; k--)
         {
-            //,结果应当乘上当前state的值(将幂函数的指数按照2进制进行拆分成乘法表达式)
-            huint1664_mul(state1,state2,dst,state);
-            huint1664_copy(dst,state2);
-
-            //对dst提前取模，防止计算过程溢出(先取模再做乘法=先做乘法再取模)
-            huint1664_div(dst,state1,state2,state3,dst,src3);
+            huint1664_mont_mul(&temp,&result,&result,&modulus,n0,words);
+            huint1664_copy(&result,&temp);
+            if(huint1664_bit(src2,k-1))
+            {
+                huint1664_mont_mul(&temp,&result,&base,&modulus,n0,words);
+                huint1664_copy(&result,&temp);
+            }
         }
-        //计算state的平方（state的平方相当于state的指数乘2，正好对应src2下一个二进制位）
-        huint1664_mul(state1,state2,state,state);
-        huint1664_copy(state,state2);
-
-        //对state提前取模，防止计算过程溢出(先取模再做乘法=先做乘法再取模)
-        huint1664_div(state,state1,state2,state3,state,src3);
+        huint1664_load_uint32(&base,1);
+        huint1664_mont_mul(&temp,&result,&base,&modulus,n0,words);
+        huint1664_copy(dst,&temp);
+        return;
     }
 
+    //偶数模数：逐位模乘回退路径
+    huint1664_copy(&result,&base);
+    for(size_t k=exp_bits-1; k>0; k--)
+    {
+        huint1664_mod_mul(&temp,&result,&result,&modulus,words);
+        huint1664_copy(&result,&temp);
+        if(huint1664_bit(src2,k-1))
+        {
+            huint1664_mod_mul(&temp,&result,&base,&modulus,words);
+            huint1664_copy(&result,&temp);
+        }
+    }
+    huint1664_copy(dst,&result);
 }
 
 void huint1664_power_mod_with_stack(huint1664_t *dst,const huint1664_t *src1,const huint1664_t *src2,const huint1664_t *src3)

@@ -880,49 +880,276 @@ void huint4800_root_with_external_state(huint4800_state_t * state,huint4800_t *d
     huint4800_root(&state->state[0],&state->state[1],&state->state[2],&state->state[3],&state->state[4],dst,src,index);
 }
 
+#define HUINT4800_WORDS_COUNT (HUINT4800_BITS_COUNT/32)
+
+static uint32_t huint4800_mont_n0(uint32_t modulus_low)
+{
+    uint32_t inv=1;
+    for(uint32_t i=0; i<5; i++)
+    {
+        inv*=(uint32_t)(2U-modulus_low*inv);
+    }
+    return (uint32_t)(0U-inv);
+}
+
+static bool huint4800_words_ge(const huint4800_t *value,const huint4800_t *modulus,size_t words)
+{
+    for(size_t i=words; i>0; i--)
+    {
+        if(value->val[i-1]>modulus->val[i-1])
+        {
+            return true;
+        }
+        if(value->val[i-1]<modulus->val[i-1])
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void huint4800_mod_sub_cond(huint4800_t *value,const huint4800_t *modulus,bool force,size_t words)
+{
+    if(!force && !huint4800_words_ge(value,modulus,words))
+    {
+        return;
+    }
+    uint64_t borrow=0;
+    for(size_t i=0; i<words; i++)
+    {
+        uint64_t sub=(uint64_t)modulus->val[i]+borrow;
+        uint64_t cur=value->val[i];
+        if(cur<sub)
+        {
+            value->val[i]=(uint32_t)(cur+0x100000000ULL-sub);
+            borrow=1;
+        }
+        else
+        {
+            value->val[i]=(uint32_t)(cur-sub);
+            borrow=0;
+        }
+    }
+}
+
+static void huint4800_mod_double(huint4800_t *value,const huint4800_t *modulus,size_t words)
+{
+    uint32_t carry=(uint32_t)(value->val[words-1]>>31);
+    for(size_t i=words-1; i>0; i--)
+    {
+        value->val[i]=(value->val[i]<<1)|(value->val[i-1]>>31);
+    }
+    value->val[0]<<=1;
+    huint4800_mod_sub_cond(value,modulus,carry!=0,words);
+}
+
+static void huint4800_mod_add(huint4800_t *value,const huint4800_t *addend,const huint4800_t *modulus,size_t words)
+{
+    uint64_t carry=0;
+    for(size_t i=0; i<words; i++)
+    {
+        uint64_t sum=(uint64_t)value->val[i]+addend->val[i]+carry;
+        value->val[i]=(uint32_t)sum;
+        carry=sum>>32;
+    }
+    huint4800_mod_sub_cond(value,modulus,carry!=0,words);
+}
+
+static void huint4800_mod_reduce(huint4800_t *out,const huint4800_t *value,const huint4800_t *modulus,size_t words)
+{
+    for(size_t i=0; i<HUINT4800_WORDS_COUNT; i++)
+    {
+        out->val[i]=0;
+    }
+    size_t bits=HUINT4800_BITS_COUNT-huint4800_clz(value);
+    for(size_t k=bits; k>0; k--)
+    {
+        size_t bit_index=k-1;
+        uint32_t bit=(value->val[bit_index/32]>>(bit_index%32))&1U;
+        uint32_t carry=(uint32_t)(out->val[words-1]>>31);
+        for(size_t i=words-1; i>0; i--)
+        {
+            out->val[i]=(out->val[i]<<1)|(out->val[i-1]>>31);
+        }
+        out->val[0]=(out->val[0]<<1)|bit;
+        huint4800_mod_sub_cond(out,modulus,carry!=0,words);
+    }
+}
+
+static void huint4800_mod_mul(huint4800_t *out,const huint4800_t *a,const huint4800_t *b,const huint4800_t *modulus,size_t words)
+{
+    for(size_t i=0; i<HUINT4800_WORDS_COUNT; i++)
+    {
+        out->val[i]=0;
+    }
+    size_t bits=HUINT4800_BITS_COUNT-huint4800_clz(b);
+    for(size_t k=bits; k>0; k--)
+    {
+        huint4800_mod_double(out,modulus,words);
+        if(huint4800_bit(b,k-1))
+        {
+            huint4800_mod_add(out,a,modulus,words);
+        }
+    }
+}
+
+static void huint4800_mont_enter(huint4800_t *value,const huint4800_t *modulus,size_t words)
+{
+    size_t bits=words*32;
+    for(size_t i=0; i<bits; i++)
+    {
+        huint4800_mod_double(value,modulus,words);
+    }
+}
+
+static void huint4800_mont_mul(huint4800_t *out,const huint4800_t *a,const huint4800_t *b,const huint4800_t *modulus,uint32_t n0,size_t words)
+{
+    for(size_t i=0; i<HUINT4800_WORDS_COUNT; i++)
+    {
+        out->val[i]=0;
+    }
+    uint32_t t_high=0;
+    for(size_t i=0; i<words; i++)
+    {
+        uint64_t carry=0;
+        uint32_t bi=b->val[i];
+        for(size_t j=0; j<words; j++)
+        {
+            uint64_t sum=(uint64_t)out->val[j]+(uint64_t)a->val[j]*(uint64_t)bi+carry;
+            out->val[j]=(uint32_t)sum;
+            carry=sum>>32;
+        }
+        uint64_t high_sum=(uint64_t)t_high+carry;
+        t_high=(uint32_t)high_sum;
+        uint32_t extra=(uint32_t)(high_sum>>32);
+
+        uint32_t m=(uint32_t)(out->val[0]*n0);
+        uint64_t reduce=(uint64_t)out->val[0]+(uint64_t)m*(uint64_t)modulus->val[0];
+        carry=reduce>>32;
+        for(size_t j=1; j<words; j++)
+        {
+            uint64_t sum=(uint64_t)out->val[j]+(uint64_t)m*(uint64_t)modulus->val[j]+carry;
+            out->val[j-1]=(uint32_t)sum;
+            carry=sum>>32;
+        }
+        uint64_t top=(uint64_t)t_high+carry;
+        out->val[words-1]=(uint32_t)top;
+        t_high=extra+(uint32_t)(top>>32);
+    }
+    while(t_high!=0 || huint4800_words_ge(out,modulus,words))
+    {
+        uint64_t borrow=0;
+        for(size_t j=0; j<words; j++)
+        {
+            uint64_t sub=(uint64_t)modulus->val[j]+borrow;
+            uint64_t cur=out->val[j];
+            if(cur<sub)
+            {
+                out->val[j]=(uint32_t)(cur+0x100000000ULL-sub);
+                borrow=1;
+            }
+            else
+            {
+                out->val[j]=(uint32_t)(cur-sub);
+                borrow=0;
+            }
+        }
+        if(t_high>=borrow)
+        {
+            t_high-=(uint32_t)borrow;
+        }
+        else
+        {
+            break;
+        }
+    }
+}
+
 void huint4800_power_mod(huint4800_t *state,huint4800_t *state1,huint4800_t *state2,huint4800_t *state3,huint4800_t *dst,const huint4800_t *src1,const huint4800_t *src2,const huint4800_t *src3)
 {
-    if(state == NULL || state1==NULL || state2== NULL || state3 == NULL || dst==NULL || src1==NULL || src2 == NULL)
+    if(state == NULL || state1==NULL || state2== NULL || state3 == NULL || dst==NULL || src1==NULL || src2 == NULL || src3==NULL)
     {
         return;
     }
 
-    huint4800_load_uint32(state,0);
-    huint4800_load_uint32(dst,1);
-    if(huint4800_compare(src1,state)==0 )
+    huint4800_t base;
+    huint4800_t modulus;
+    huint4800_t result;
+    huint4800_t temp;
+    huint4800_copy(&base,src1);
+    huint4800_copy(&modulus,src3);
+
+    if(huint4800_t_is_zero(&base))
     {
         //底数为0
         huint4800_load_uint32(dst,0);
         return;
     }
-    if(huint4800_compare(src2,state)==0 )
+    if(huint4800_t_is_zero(src2))
     {
-        //任意数的0次方=1
+        //任意非零数的0次方=1
+        huint4800_load_uint32(dst,1);
+        return;
+    }
+    if(huint4800_t_is_zero(&modulus) || huint4800_t_is_one(&modulus))
+    {
+        //模数为0或1时，非零数正次方取模结果为0
+        huint4800_load_uint32(dst,0);
+        return;
+    }
+
+    size_t words=HUINT4800_WORDS_COUNT;
+    while(words>1 && modulus.val[words-1]==0)
+    {
+        words--;
+    }
+    if(huint4800_compare(&base,&modulus)>=0)
+    {
+        huint4800_mod_reduce(&temp,&base,&modulus,words);
+        huint4800_copy(&base,&temp);
+    }
+    if(huint4800_t_is_one(&base))
+    {
         huint4800_load_uint32(dst,1);
         return;
     }
 
-    size_t clz2=huint4800_clz(src2);
-    huint4800_copy(state,src1);
-    for(size_t i=0; i<(HUINT4800_BITS_COUNT - clz2); i++)
+    size_t exp_bits=HUINT4800_BITS_COUNT-huint4800_clz(src2);
+    if((modulus.val[0]&1U)!=0)
     {
-        if(huint4800_bit(src2,i))
+        //奇数模数：使用CIOS Montgomery模乘
+        uint32_t n0=huint4800_mont_n0(modulus.val[0]);
+        huint4800_mont_enter(&base,&modulus,words);
+        huint4800_copy(&result,&base);
+        for(size_t k=exp_bits-1; k>0; k--)
         {
-            //,结果应当乘上当前state的值(将幂函数的指数按照2进制进行拆分成乘法表达式)
-            huint4800_mul(state1,state2,dst,state);
-            huint4800_copy(dst,state2);
-
-            //对dst提前取模，防止计算过程溢出(先取模再做乘法=先做乘法再取模)
-            huint4800_div(dst,state1,state2,state3,dst,src3);
+            huint4800_mont_mul(&temp,&result,&result,&modulus,n0,words);
+            huint4800_copy(&result,&temp);
+            if(huint4800_bit(src2,k-1))
+            {
+                huint4800_mont_mul(&temp,&result,&base,&modulus,n0,words);
+                huint4800_copy(&result,&temp);
+            }
         }
-        //计算state的平方（state的平方相当于state的指数乘2，正好对应src2下一个二进制位）
-        huint4800_mul(state1,state2,state,state);
-        huint4800_copy(state,state2);
-
-        //对state提前取模，防止计算过程溢出(先取模再做乘法=先做乘法再取模)
-        huint4800_div(state,state1,state2,state3,state,src3);
+        huint4800_load_uint32(&base,1);
+        huint4800_mont_mul(&temp,&result,&base,&modulus,n0,words);
+        huint4800_copy(dst,&temp);
+        return;
     }
 
+    //偶数模数：逐位模乘回退路径
+    huint4800_copy(&result,&base);
+    for(size_t k=exp_bits-1; k>0; k--)
+    {
+        huint4800_mod_mul(&temp,&result,&result,&modulus,words);
+        huint4800_copy(&result,&temp);
+        if(huint4800_bit(src2,k-1))
+        {
+            huint4800_mod_mul(&temp,&result,&base,&modulus,words);
+            huint4800_copy(&result,&temp);
+        }
+    }
+    huint4800_copy(dst,&result);
 }
 
 void huint4800_power_mod_with_stack(huint4800_t *dst,const huint4800_t *src1,const huint4800_t *src2,const huint4800_t *src3)
