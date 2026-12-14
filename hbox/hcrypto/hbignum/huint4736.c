@@ -1065,21 +1065,21 @@ static void huint4736_mont_mul(huint4736_t *out,const huint4736_t *a,const huint
     }
 }
 
-void huint4736_power_mod(huint4736_t *state,huint4736_t *state1,huint4736_t *state2,huint4736_t *state3,huint4736_t *dst,const huint4736_t *src1,const huint4736_t *src2,const huint4736_t *src3)
+static void huint4736_power_mod_core(huint4736_t *state,huint4736_t *state1,huint4736_t *state2,huint4736_t *state3,huint4736_t *dst,const huint4736_t *src1,const huint4736_t *src2,const huint4736_t *src3)
 {
     if(state == NULL || state1==NULL || state2== NULL || state3 == NULL || dst==NULL || src1==NULL || src2 == NULL || src3==NULL)
     {
         return;
     }
 
-    huint4736_t base;
-    huint4736_t modulus;
-    huint4736_t result;
-    huint4736_t temp;
-    huint4736_copy(&base,src1);
-    huint4736_copy(&modulus,src3);
+    huint4736_t *base=state;
+    huint4736_t *modulus=state1;
+    huint4736_t *result=state2;
+    huint4736_t *temp=state3;
+    huint4736_copy(base,src1);
+    huint4736_copy(modulus,src3);
 
-    if(huint4736_t_is_zero(&base))
+    if(huint4736_t_is_zero(base))
     {
         //底数为0
         huint4736_load_uint32(dst,0);
@@ -1091,7 +1091,7 @@ void huint4736_power_mod(huint4736_t *state,huint4736_t *state1,huint4736_t *sta
         huint4736_load_uint32(dst,1);
         return;
     }
-    if(huint4736_t_is_zero(&modulus) || huint4736_t_is_one(&modulus))
+    if(huint4736_t_is_zero(modulus) || huint4736_t_is_one(modulus))
     {
         //模数为0或1时，非零数正次方取模结果为0
         huint4736_load_uint32(dst,0);
@@ -1099,63 +1099,99 @@ void huint4736_power_mod(huint4736_t *state,huint4736_t *state1,huint4736_t *sta
     }
 
     size_t words=HUINT4736_WORDS_COUNT;
-    while(words>1 && modulus.val[words-1]==0)
+    while(words>1 && modulus->val[words-1]==0)
     {
         words--;
     }
-    if(huint4736_compare(&base,&modulus)>=0)
+    if(huint4736_compare(base,modulus)>=0)
     {
-        huint4736_mod_reduce(&temp,&base,&modulus,words);
-        huint4736_copy(&base,&temp);
+        huint4736_mod_reduce(temp,base,modulus,words);
+        huint4736_copy(base,temp);
     }
-    if(huint4736_t_is_one(&base))
+    if(huint4736_t_is_one(base))
     {
         huint4736_load_uint32(dst,1);
         return;
     }
 
     size_t exp_bits=HUINT4736_BITS_COUNT-huint4736_clz(src2);
-    if((modulus.val[0]&1U)!=0)
+    if((modulus->val[0]&1U)!=0)
     {
         //奇数模数：使用CIOS Montgomery模乘
-        uint32_t n0=huint4736_mont_n0(modulus.val[0]);
-        huint4736_mont_enter(&base,&modulus,words);
-        huint4736_copy(&result,&base);
+        uint32_t n0=huint4736_mont_n0(modulus->val[0]);
+        huint4736_mont_enter(base,modulus,words);
+        huint4736_copy(result,base);
         for(size_t k=exp_bits-1; k>0; k--)
         {
-            huint4736_mont_mul(&temp,&result,&result,&modulus,n0,words);
-            huint4736_copy(&result,&temp);
+            huint4736_mont_mul(temp,result,result,modulus,n0,words);
+            huint4736_copy(result,temp);
             if(huint4736_bit(src2,k-1))
             {
-                huint4736_mont_mul(&temp,&result,&base,&modulus,n0,words);
-                huint4736_copy(&result,&temp);
+                huint4736_mont_mul(temp,result,base,modulus,n0,words);
+                huint4736_copy(result,temp);
             }
         }
-        huint4736_load_uint32(&base,1);
-        huint4736_mont_mul(&temp,&result,&base,&modulus,n0,words);
-        huint4736_copy(dst,&temp);
+        huint4736_load_uint32(base,1);
+        huint4736_mont_mul(temp,result,base,modulus,n0,words);
+        huint4736_copy(dst,temp);
         return;
     }
 
     //偶数模数：逐位模乘回退路径
-    huint4736_copy(&result,&base);
+    huint4736_copy(result,base);
     for(size_t k=exp_bits-1; k>0; k--)
     {
-        huint4736_mod_mul(&temp,&result,&result,&modulus,words);
-        huint4736_copy(&result,&temp);
+        huint4736_mod_mul(temp,result,result,modulus,words);
+        huint4736_copy(result,temp);
         if(huint4736_bit(src2,k-1))
         {
-            huint4736_mod_mul(&temp,&result,&base,&modulus,words);
-            huint4736_copy(&result,&temp);
+            huint4736_mod_mul(temp,result,base,modulus,words);
+            huint4736_copy(result,temp);
         }
     }
-    huint4736_copy(dst,&result);
+    huint4736_copy(dst,result);
+}
+
+#if defined(_MSC_VER)
+#define H_HUINT_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+#define H_HUINT_NOINLINE __attribute__((noinline))
+#else
+#define H_HUINT_NOINLINE
+#endif
+static H_HUINT_NOINLINE void huint4736_power_mod_with_local_state(huint4736_t *dst,const huint4736_t *src1,const huint4736_t *src2,const huint4736_t *src3)
+{
+    huint4736_t state[4]= {0};
+    huint4736_power_mod_core(&state[0],&state[1],&state[2],&state[3],dst,src1,src2,src3);
+}
+#undef H_HUINT_NOINLINE
+
+void huint4736_power_mod(huint4736_t *state,huint4736_t *state1,huint4736_t *state2,huint4736_t *state3,huint4736_t *dst,const huint4736_t *src1,const huint4736_t *src2,const huint4736_t *src3)
+{
+    if(state == NULL || state1==NULL || state2== NULL || state3 == NULL || dst==NULL || src1==NULL || src2 == NULL || src3==NULL)
+    {
+        return;
+    }
+
+    if(state==state1 || state==state2 || state==state3 ||
+       state1==state2 || state1==state3 || state2==state3 ||
+       state==src1 || state==src2 || state==src3 ||
+       state1==src1 || state1==src2 || state1==src3 ||
+       state2==src1 || state2==src2 || state2==src3 ||
+       state3==src1 || state3==src2 || state3==src3)
+    {
+        //状态槽相互别名或与输入别名时使用独立状态存储
+        huint4736_power_mod_with_local_state(dst,src1,src2,src3);
+        return;
+    }
+
+    huint4736_power_mod_core(state,state1,state2,state3,dst,src1,src2,src3);
 }
 
 void huint4736_power_mod_with_stack(huint4736_t *dst,const huint4736_t *src1,const huint4736_t *src2,const huint4736_t *src3)
 {
     huint4736_t state[4]= {0};
-    huint4736_power_mod(&state[0],&state[1],&state[2],&state[3],dst,src1,src2,src3);
+    huint4736_power_mod_core(&state[0],&state[1],&state[2],&state[3],dst,src1,src2,src3);
 }
 
 void huint4736_power_mod_with_external_state(huint4736_state_t * state,huint4736_t *dst,const huint4736_t *src1,const huint4736_t *src2,const huint4736_t *src3)

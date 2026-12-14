@@ -1065,21 +1065,21 @@ static void huint352_mont_mul(huint352_t *out,const huint352_t *a,const huint352
     }
 }
 
-void huint352_power_mod(huint352_t *state,huint352_t *state1,huint352_t *state2,huint352_t *state3,huint352_t *dst,const huint352_t *src1,const huint352_t *src2,const huint352_t *src3)
+static void huint352_power_mod_core(huint352_t *state,huint352_t *state1,huint352_t *state2,huint352_t *state3,huint352_t *dst,const huint352_t *src1,const huint352_t *src2,const huint352_t *src3)
 {
     if(state == NULL || state1==NULL || state2== NULL || state3 == NULL || dst==NULL || src1==NULL || src2 == NULL || src3==NULL)
     {
         return;
     }
 
-    huint352_t base;
-    huint352_t modulus;
-    huint352_t result;
-    huint352_t temp;
-    huint352_copy(&base,src1);
-    huint352_copy(&modulus,src3);
+    huint352_t *base=state;
+    huint352_t *modulus=state1;
+    huint352_t *result=state2;
+    huint352_t *temp=state3;
+    huint352_copy(base,src1);
+    huint352_copy(modulus,src3);
 
-    if(huint352_t_is_zero(&base))
+    if(huint352_t_is_zero(base))
     {
         //底数为0
         huint352_load_uint32(dst,0);
@@ -1091,7 +1091,7 @@ void huint352_power_mod(huint352_t *state,huint352_t *state1,huint352_t *state2,
         huint352_load_uint32(dst,1);
         return;
     }
-    if(huint352_t_is_zero(&modulus) || huint352_t_is_one(&modulus))
+    if(huint352_t_is_zero(modulus) || huint352_t_is_one(modulus))
     {
         //模数为0或1时，非零数正次方取模结果为0
         huint352_load_uint32(dst,0);
@@ -1099,63 +1099,99 @@ void huint352_power_mod(huint352_t *state,huint352_t *state1,huint352_t *state2,
     }
 
     size_t words=HUINT352_WORDS_COUNT;
-    while(words>1 && modulus.val[words-1]==0)
+    while(words>1 && modulus->val[words-1]==0)
     {
         words--;
     }
-    if(huint352_compare(&base,&modulus)>=0)
+    if(huint352_compare(base,modulus)>=0)
     {
-        huint352_mod_reduce(&temp,&base,&modulus,words);
-        huint352_copy(&base,&temp);
+        huint352_mod_reduce(temp,base,modulus,words);
+        huint352_copy(base,temp);
     }
-    if(huint352_t_is_one(&base))
+    if(huint352_t_is_one(base))
     {
         huint352_load_uint32(dst,1);
         return;
     }
 
     size_t exp_bits=HUINT352_BITS_COUNT-huint352_clz(src2);
-    if((modulus.val[0]&1U)!=0)
+    if((modulus->val[0]&1U)!=0)
     {
         //奇数模数：使用CIOS Montgomery模乘
-        uint32_t n0=huint352_mont_n0(modulus.val[0]);
-        huint352_mont_enter(&base,&modulus,words);
-        huint352_copy(&result,&base);
+        uint32_t n0=huint352_mont_n0(modulus->val[0]);
+        huint352_mont_enter(base,modulus,words);
+        huint352_copy(result,base);
         for(size_t k=exp_bits-1; k>0; k--)
         {
-            huint352_mont_mul(&temp,&result,&result,&modulus,n0,words);
-            huint352_copy(&result,&temp);
+            huint352_mont_mul(temp,result,result,modulus,n0,words);
+            huint352_copy(result,temp);
             if(huint352_bit(src2,k-1))
             {
-                huint352_mont_mul(&temp,&result,&base,&modulus,n0,words);
-                huint352_copy(&result,&temp);
+                huint352_mont_mul(temp,result,base,modulus,n0,words);
+                huint352_copy(result,temp);
             }
         }
-        huint352_load_uint32(&base,1);
-        huint352_mont_mul(&temp,&result,&base,&modulus,n0,words);
-        huint352_copy(dst,&temp);
+        huint352_load_uint32(base,1);
+        huint352_mont_mul(temp,result,base,modulus,n0,words);
+        huint352_copy(dst,temp);
         return;
     }
 
     //偶数模数：逐位模乘回退路径
-    huint352_copy(&result,&base);
+    huint352_copy(result,base);
     for(size_t k=exp_bits-1; k>0; k--)
     {
-        huint352_mod_mul(&temp,&result,&result,&modulus,words);
-        huint352_copy(&result,&temp);
+        huint352_mod_mul(temp,result,result,modulus,words);
+        huint352_copy(result,temp);
         if(huint352_bit(src2,k-1))
         {
-            huint352_mod_mul(&temp,&result,&base,&modulus,words);
-            huint352_copy(&result,&temp);
+            huint352_mod_mul(temp,result,base,modulus,words);
+            huint352_copy(result,temp);
         }
     }
-    huint352_copy(dst,&result);
+    huint352_copy(dst,result);
+}
+
+#if defined(_MSC_VER)
+#define H_HUINT_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+#define H_HUINT_NOINLINE __attribute__((noinline))
+#else
+#define H_HUINT_NOINLINE
+#endif
+static H_HUINT_NOINLINE void huint352_power_mod_with_local_state(huint352_t *dst,const huint352_t *src1,const huint352_t *src2,const huint352_t *src3)
+{
+    huint352_t state[4]= {0};
+    huint352_power_mod_core(&state[0],&state[1],&state[2],&state[3],dst,src1,src2,src3);
+}
+#undef H_HUINT_NOINLINE
+
+void huint352_power_mod(huint352_t *state,huint352_t *state1,huint352_t *state2,huint352_t *state3,huint352_t *dst,const huint352_t *src1,const huint352_t *src2,const huint352_t *src3)
+{
+    if(state == NULL || state1==NULL || state2== NULL || state3 == NULL || dst==NULL || src1==NULL || src2 == NULL || src3==NULL)
+    {
+        return;
+    }
+
+    if(state==state1 || state==state2 || state==state3 ||
+       state1==state2 || state1==state3 || state2==state3 ||
+       state==src1 || state==src2 || state==src3 ||
+       state1==src1 || state1==src2 || state1==src3 ||
+       state2==src1 || state2==src2 || state2==src3 ||
+       state3==src1 || state3==src2 || state3==src3)
+    {
+        //状态槽相互别名或与输入别名时使用独立状态存储
+        huint352_power_mod_with_local_state(dst,src1,src2,src3);
+        return;
+    }
+
+    huint352_power_mod_core(state,state1,state2,state3,dst,src1,src2,src3);
 }
 
 void huint352_power_mod_with_stack(huint352_t *dst,const huint352_t *src1,const huint352_t *src2,const huint352_t *src3)
 {
     huint352_t state[4]= {0};
-    huint352_power_mod(&state[0],&state[1],&state[2],&state[3],dst,src1,src2,src3);
+    huint352_power_mod_core(&state[0],&state[1],&state[2],&state[3],dst,src1,src2,src3);
 }
 
 void huint352_power_mod_with_external_state(huint352_state_t * state,huint352_t *dst,const huint352_t *src1,const huint352_t *src2,const huint352_t *src3)

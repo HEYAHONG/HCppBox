@@ -119,6 +119,8 @@ HUINT_MONTGOMERY_TEST_DEFINE_FIXED_OPS(256)
 HUINT_MONTGOMERY_TEST_DEFINE_FIXED_OPS(512)
 HUINT_MONTGOMERY_TEST_DEFINE_FIXED_OPS(1024)
 HUINT_MONTGOMERY_TEST_DEFINE_FIXED_OPS(2048)
+HUINT_MONTGOMERY_TEST_DEFINE_FIXED_OPS(8192)
+HUINT_MONTGOMERY_TEST_DEFINE_FIXED_OPS(16384)
 
 template<class Ops>
 static void huint_montgomery_test_load_hex(typename Ops::type *dst,const char *hex)
@@ -534,6 +536,217 @@ static void huint_montgomery_test_edges(void)
     }
 }
 
+template<class Ops>
+static void huint_montgomery_test_state_aliases(void)
+{
+    typename Ops::type base,exp,mod,dst;
+    const char *expected="49eec64ae867617b";
+    const char *base_hex="0x123456789abcdef0";
+    const char *exp_hex="0x123456789";
+    const char *mod_hex="0xfffffffffffffffb";
+    huint_montgomery_test_load_hex<Ops>(&base,base_hex);
+    huint_montgomery_test_load_hex<Ops>(&exp,exp_hex);
+    huint_montgomery_test_load_hex<Ops>(&mod,mod_hex);
+
+    /* 状态槽连续复用 */
+    {
+        typename Ops::type s0,s1,s2,s3;
+        Ops::load_u32(&s0,0xdeadbeef);
+        Ops::load_u32(&s1,0x12345678);
+        Ops::load_u32(&s2,0x9abcdef0);
+        Ops::load_u32(&s3,0x0f0f0f0f);
+        Ops::power_mod_direct(&s0,&s1,&s2,&s3,&dst,&base,&exp,&mod);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&dst)==expected);
+
+        typename Ops::type small_base,small_exp,small_mod;
+        Ops::load_u32(&small_base,12345);
+        Ops::load_u32(&small_exp,3);
+        Ops::load_u32(&small_mod,97);
+        Ops::power_mod_direct(&s0,&s1,&s2,&s3,&dst,&small_base,&small_exp,&small_mod);
+        HUINT_MONTGOMERY_TEST_CHECK(Ops::store_u64(&dst)==19);
+
+        Ops::power_mod_direct(&s0,&s1,&s2,&s3,&dst,&base,&exp,&mod);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&dst)==expected);
+
+        typename Ops::state_type state;
+        Ops::power_mod_ext(&state,&dst,&base,&exp,&mod);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&dst)==expected);
+        Ops::power_mod_ext(&state,&dst,&small_base,&small_exp,&small_mod);
+        HUINT_MONTGOMERY_TEST_CHECK(Ops::store_u64(&dst)==19);
+        Ops::power_mod_ext(&state,&dst,&base,&exp,&mod);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&dst)==expected);
+    }
+
+    /* 状态槽之间部分重叠 */
+    {
+        typename Ops::type s0,s1,s2;
+        Ops::power_mod_direct(&s0,&s0,&s1,&s2,&dst,&base,&exp,&mod);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&dst)==expected);
+        Ops::power_mod_direct(&s0,&s1,&s0,&s2,&dst,&base,&exp,&mod);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&dst)==expected);
+        Ops::power_mod_direct(&s0,&s1,&s2,&s0,&dst,&base,&exp,&mod);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&dst)==expected);
+        Ops::power_mod_direct(&s0,&s0,&s0,&s2,&dst,&base,&exp,&mod);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&dst)==expected);
+        Ops::power_mod_direct(&s0,&s0,&s0,&s0,&dst,&base,&exp,&mod);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&dst)==expected);
+    }
+
+    /* 状态槽与输入别名 */
+    {
+        typename Ops::type s0,s1,s2;
+        Ops::power_mod_direct(&base,&s0,&s1,&s2,&dst,&base,&exp,&mod);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&dst)==expected);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&base)==huint_montgomery_test_normalize_hex(base_hex));
+
+        huint_montgomery_test_load_hex<Ops>(&base,base_hex);
+        Ops::power_mod_direct(&s0,&s1,&exp,&s2,&dst,&base,&exp,&mod);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&dst)==expected);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&exp)==huint_montgomery_test_normalize_hex(exp_hex));
+
+        huint_montgomery_test_load_hex<Ops>(&exp,exp_hex);
+        Ops::power_mod_direct(&s0,&mod,&s1,&s2,&dst,&base,&exp,&mod);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&dst)==expected);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&mod)==huint_montgomery_test_normalize_hex(mod_hex));
+
+        huint_montgomery_test_load_hex<Ops>(&mod,mod_hex);
+        Ops::power_mod_direct(&s0,&s1,&s2,&mod,&dst,&base,&exp,&mod);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&dst)==expected);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&mod)==huint_montgomery_test_normalize_hex(mod_hex));
+    }
+
+    /* 状态槽与输出别名 */
+    {
+        for(int which=0; which<4; which++)
+        {
+            typename Ops::type s0,s1,s2,s3,out;
+            Ops::load_u32(&s0,0x11111111);
+            Ops::load_u32(&s1,0x22222222);
+            Ops::load_u32(&s2,0x33333333);
+            Ops::load_u32(&s3,0x44444444);
+            Ops::load_u32(&out,0x55555555);
+            if(which==0)
+            {
+                Ops::power_mod_direct(&out,&s1,&s2,&s3,&out,&base,&exp,&mod);
+            }
+            else if(which==1)
+            {
+                Ops::power_mod_direct(&s0,&out,&s2,&s3,&out,&base,&exp,&mod);
+            }
+            else if(which==2)
+            {
+                Ops::power_mod_direct(&s0,&s1,&out,&s3,&out,&base,&exp,&mod);
+            }
+            else
+            {
+                Ops::power_mod_direct(&s0,&s1,&s2,&out,&out,&base,&exp,&mod);
+            }
+            HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&out)==expected);
+        }
+    }
+
+    /* 独立状态槽下输出与各输入别名 */
+    {
+        typename Ops::type s0,s1,s2,s3,alias;
+        Ops::copy(&alias,&base);
+        Ops::power_mod_direct(&s0,&s1,&s2,&s3,&alias,&alias,&exp,&mod);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&alias)==expected);
+        Ops::copy(&alias,&exp);
+        Ops::power_mod_direct(&s0,&s1,&s2,&s3,&alias,&base,&alias,&mod);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&alias)==expected);
+        Ops::copy(&alias,&mod);
+        Ops::power_mod_direct(&s0,&s1,&s2,&s3,&alias,&base,&exp,&alias);
+        HUINT_MONTGOMERY_TEST_CHECK(huint_montgomery_test_fixed_hex<Ops>(&alias)==expected);
+    }
+}
+
+template<class Ops>
+static void huint_montgomery_test_large_width(void)
+{
+    const size_t bytes_count=Ops::bits_count/8;
+    std::mt19937_64 rng(0x4C4152474553544BULL+(uint64_t)Ops::bits_count);
+    for(int iter=0; iter<2; iter++)
+    {
+        std::vector<uint8_t> bb(bytes_count),mb(bytes_count),eb(bytes_count,0);
+        for(size_t i=0; i<bytes_count; i++)
+        {
+            bb[i]=(uint8_t)(rng()&0xFF);
+            mb[i]=(uint8_t)(rng()&0xFF);
+        }
+        mb[bytes_count-1]|=0x80;
+        if(iter==0)
+        {
+            mb[0]|=1;
+            bb[bytes_count-1]&=0x7F;
+        }
+        else
+        {
+            mb[0]&=(uint8_t)~1U;
+            mb[1]|=1;
+            bb[bytes_count-1]|=0x80;
+        }
+        eb[0]=3;
+
+        typename Ops::type base,exp,mod,dst;
+        Ops::load(&base,bb.data(),bb.size());
+        Ops::load(&exp,eb.data(),eb.size());
+        Ops::load(&mod,mb.data(),mb.size());
+
+        DynNumBlock db(Ops::bits_count),de(Ops::bits_count),dm(Ops::bits_count),dd(Ops::bits_count);
+        DynStateBlock ds(Ops::bits_count);
+        huintdynamic_load(db.num,bb.data(),bb.size());
+        huintdynamic_load(de.num,eb.data(),eb.size());
+        huintdynamic_load(dm.num,mb.data(),mb.size());
+        huintdynamic_power_mod_with_external_state(ds.state,dd.num,db.num,de.num,dm.num);
+        std::vector<uint8_t> expected(bytes_count,0);
+        huintdynamic_store(dd.num,expected.data(),expected.size());
+
+        std::vector<uint8_t> got(bytes_count,0);
+        Ops::power_mod_with_stack(&dst,&base,&exp,&mod);
+        Ops::store(&dst,got.data(),got.size());
+        HUINT_MONTGOMERY_TEST_CHECK(memcmp(got.data(),expected.data(),bytes_count)==0);
+
+        {
+            typename Ops::state_type state;
+            Ops::power_mod_ext(&state,&dst,&base,&exp,&mod);
+            std::fill(got.begin(),got.end(),0);
+            Ops::store(&dst,got.data(),got.size());
+            HUINT_MONTGOMERY_TEST_CHECK(memcmp(got.data(),expected.data(),bytes_count)==0);
+        }
+        Ops::power_mod(&dst,&base,&exp,&mod);
+        std::fill(got.begin(),got.end(),0);
+        Ops::store(&dst,got.data(),got.size());
+        HUINT_MONTGOMERY_TEST_CHECK(memcmp(got.data(),expected.data(),bytes_count)==0);
+
+        {
+            typename Ops::type s0,s1,s2,s3;
+            Ops::power_mod_direct(&s0,&s1,&s2,&s3,&dst,&base,&exp,&mod);
+            std::fill(got.begin(),got.end(),0);
+            Ops::store(&dst,got.data(),got.size());
+            HUINT_MONTGOMERY_TEST_CHECK(memcmp(got.data(),expected.data(),bytes_count)==0);
+        }
+
+        if(iter==0)
+        {
+            typename Ops::type alias;
+            Ops::copy(&alias,&base);
+            Ops::power_mod_with_stack(&alias,&alias,&exp,&mod);
+            std::fill(got.begin(),got.end(),0);
+            Ops::store(&alias,got.data(),got.size());
+            HUINT_MONTGOMERY_TEST_CHECK(memcmp(got.data(),expected.data(),bytes_count)==0);
+        }
+        else
+        {
+            typename Ops::type alias;
+            Ops::copy(&alias,&mod);
+            Ops::power_mod_with_stack(&alias,&base,&exp,&alias);
+            std::fill(got.begin(),got.end(),0);
+            Ops::store(&alias,got.data(),got.size());
+            HUINT_MONTGOMERY_TEST_CHECK(memcmp(got.data(),expected.data(),bytes_count)==0);
+        }
+    }
+}
+
 static void huint_montgomery_test_even_kat(void)
 {
     /* Python生成的偶数模数向量 */
@@ -585,6 +798,16 @@ int huint_montgomery_test(int argc,const char *argv[])
     huint_montgomery_test_edges<FixedOps512>();
     huint_montgomery_test_edges<FixedOps1024>();
     huint_montgomery_test_edges<FixedOps2048>();
+    huint_montgomery_test_edges<FixedOps8192>();
+    huint_montgomery_test_edges<FixedOps16384>();
+    huint_montgomery_test_state_aliases<FixedOps128>();
+    huint_montgomery_test_state_aliases<FixedOps160>();
+    huint_montgomery_test_state_aliases<FixedOps256>();
+    huint_montgomery_test_state_aliases<FixedOps512>();
+    huint_montgomery_test_state_aliases<FixedOps1024>();
+    huint_montgomery_test_state_aliases<FixedOps2048>();
+    huint_montgomery_test_large_width<FixedOps8192>();
+    huint_montgomery_test_large_width<FixedOps16384>();
     huint_montgomery_test_random_cross<FixedOps128>();
     huint_montgomery_test_random_cross<FixedOps160>();
     huint_montgomery_test_random_cross<FixedOps256>();
