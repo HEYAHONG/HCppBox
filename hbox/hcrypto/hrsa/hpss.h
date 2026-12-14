@@ -168,6 +168,129 @@ bool hpss_verify_ex(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_alg
  */
 bool hpss_verify_with_salt_length_ex(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_key_t *key,const uint8_t *signature,size_t signature_length,size_t salt_length);
 
+/*
+ * 动态RSA-PSS接口。
+ *
+ * 与固定容量的hpss_*接口不同,动态接口不做512字节密钥限制,上下文按
+ * 模数字节数(key_bytes)在调用方缓冲区中初始化,支持任意长度模数与签名。
+ * 模数按大端传入,其前导0在计算位数时被忽略,key_bits=key_bytes*8,
+ * emBits=key_bits-1。
+ */
+typedef struct
+{
+    const uint8_t *n;               /**< 模数,大端模式 */
+    size_t         n_length;
+    const uint8_t *e;               /**< 公钥指数,大端模式 */
+    size_t         e_length;
+    const uint8_t *d;               /**< 私钥指数,大端模式 */
+    size_t         d_length;
+    const uint8_t *p;               /**< CRT p,大端模式 */
+    size_t         p_length;
+    const uint8_t *q;               /**< CRT q,大端模式 */
+    size_t         q_length;
+    const uint8_t *dp;              /**< CRT dp,大端模式 */
+    size_t         dp_length;
+    const uint8_t *dq;              /**< CRT dq,大端模式 */
+    size_t         dq_length;
+    const uint8_t *qinv;            /**< CRT qinv,大端模式 */
+    size_t         qinv_length;
+}   hpss_dynamic_key_t;
+
+typedef struct hpss_dynamic_context hpss_dynamic_context_t;
+
+/** \brief 获取动态RSA密钥模数位数
+ *
+ * 忽略n的前导0后按实际字节长度计算bits=key_bytes*8。
+ *
+ * \param key const hpss_dynamic_key_t* 密钥
+ * \return size_t 模数位数(0表示无效)
+ */
+size_t hpss_dynamic_key_bits(const hpss_dynamic_key_t *key);
+
+/** \brief 获取动态hpss上下文所需缓冲区大小
+ *
+ * \param key_bytes size_t 模数字节数(去除前导0后的模数长度)
+ * \return size_t 所需字节数,失败返回0
+ */
+size_t hpss_dynamic_context_size(size_t key_bytes);
+
+/** \brief 获取动态hpss上下文缓冲区对齐 */
+size_t hpss_dynamic_context_alignment(void);
+
+/** \brief 在用户缓冲区中初始化动态hpss上下文
+ *
+ * \param buffer void* 用户缓冲区,需满足hpss_dynamic_context_alignment()对齐
+ * \param buffer_size size_t 缓冲区大小
+ * \param key_bytes size_t 模数字节数
+ * \return hpss_dynamic_context_t* 成功返回上下文,失败返回NULL
+ */
+hpss_dynamic_context_t *hpss_dynamic_context_init(void *buffer,size_t buffer_size,size_t key_bytes);
+
+/** \brief 反初始化动态hpss上下文并清零敏感数据 */
+void hpss_dynamic_context_deinit(hpss_dynamic_context_t *ctx);
+
+/** \brief 创建动态hpss上下文(内部堆分配) */
+hpss_dynamic_context_t *hpss_dynamic_context_create(size_t key_bytes);
+
+/** \brief 释放动态hpss上下文 */
+void hpss_dynamic_context_destroy(hpss_dynamic_context_t *ctx);
+
+/** \brief 动态EMSA-PSS编码
+ *
+ * 语义与hpss_emsa_pss_encode_ex一致,支持ctx容量范围内的任意em长度。
+ * em_length必须等于(em_bits+7)/8且不超过ctx的key_bytes。
+ *
+ * \param ctx hpss_dynamic_context_t* 动态上下文
+ * \param hash hpss_hash_algorithm_t 摘要算法
+ * \param mgf1_hash hpss_hash_algorithm_t MGF1摘要算法
+ * \param mhash const uint8_t* 消息摘要
+ * \param mhash_length size_t 消息摘要长度
+ * \param em_bits size_t 编码位数
+ * \param salt const uint8_t* 盐
+ * \param salt_length size_t 盐长度
+ * \param em uint8_t* 编码输出
+ * \param em_length size_t 编码输出长度
+ * \return bool 是否成功
+ */
+bool hpss_dynamic_emsa_pss_encode(hpss_dynamic_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *mhash,size_t mhash_length,size_t em_bits,const uint8_t *salt,size_t salt_length,uint8_t *em,size_t em_length);
+
+/** \brief 动态EMSA-PSS验证
+ *
+ * 语义与hpss_emsa_pss_verify_ex一致。
+ */
+bool hpss_dynamic_emsa_pss_verify(hpss_dynamic_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *mhash,size_t mhash_length,size_t em_bits,const uint8_t *em,size_t em_length);
+
+/** \brief 动态EMSA-PSS验证(校验盐长度)
+ *
+ * 除要求编码合法外,还要求编码中的盐长度等于salt_length。
+ */
+bool hpss_dynamic_emsa_pss_verify_with_salt_length(hpss_dynamic_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *mhash,size_t mhash_length,size_t em_bits,const uint8_t *em,size_t em_length,size_t salt_length);
+
+/** \brief 动态RSA-PSS签名(指定盐与MGF1摘要)
+ *
+ * 参数语义与hpss_sign_with_salt_ex一致。key需提供n及d(或完整CRT字段p/q/dp/dq/qinv)。
+ * signature_length输入为signature缓冲区容量,至少为模数字节数;容量不足时返回false并置0。
+ */
+bool hpss_dynamic_sign_with_salt_ex(hpss_dynamic_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_dynamic_key_t *key,const uint8_t *salt,size_t salt_length,uint8_t *signature,size_t *signature_length);
+
+/** \brief 动态RSA-PSS签名(随机盐)
+ *
+ * 随机盐长度等于hash_length,其余语义与hpss_dynamic_sign_with_salt_ex一致。
+ */
+bool hpss_dynamic_sign_ex(hpss_dynamic_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_dynamic_key_t *key,uint8_t *signature,size_t *signature_length);
+
+/** \brief 动态RSA-PSS验签(指定MGF1摘要)
+ *
+ * 参数语义与hpss_verify_ex一致,signature_length必须等于模数字节数。
+ */
+bool hpss_dynamic_verify_ex(hpss_dynamic_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_dynamic_key_t *key,const uint8_t *signature,size_t signature_length);
+
+/** \brief 动态RSA-PSS验签(校验盐长度并指定MGF1摘要)
+ *
+ * 参数语义与hpss_verify_with_salt_length_ex一致,signature_length必须等于模数字节数。
+ */
+bool hpss_dynamic_verify_with_salt_length_ex(hpss_dynamic_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_dynamic_key_t *key,const uint8_t *signature,size_t signature_length,size_t salt_length);
+
 
 /** \brief 获取hpss上下文所需缓冲区大小 */
 size_t hpss_context_size(void);

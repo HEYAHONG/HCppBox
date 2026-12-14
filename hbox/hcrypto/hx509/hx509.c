@@ -13,6 +13,7 @@
 #include "../hmd5.h"
 #include "../hsm3.h"
 #include "../hrsa.h"
+#include "../hsecurezero.h"
 #include "../hecdsa.h"
 #include "../hconstanttime.h"
 #include "../hdsa.h"
@@ -493,10 +494,10 @@ hx509_digest_algorithm_t hx509_signature_digest_get(const uint8_t *cert_der,size
     return hx509_signature_digest_from_algorithm(algorithm);
 }
 
-static bool hx509_integer_value(const hasn1_file_pem_slice_t *slice,uint8_t *value,size_t capacity,size_t *value_length)
+static bool hx509_integer_slice(const hasn1_file_pem_slice_t *slice,const uint8_t **value,size_t *value_length)
 {
     hasn1_file_pem_slice_t raw;
-    if(!hasn1_file_pem_slice_value(slice,&raw))
+    if((slice==NULL) || (value==NULL) || (value_length==NULL) || !hasn1_file_pem_slice_value(slice,&raw))
     {
         return false;
     }
@@ -506,11 +507,11 @@ static bool hx509_integer_value(const hasn1_file_pem_slice_t *slice,uint8_t *val
         offset++;
     }
     size_t length=raw.length-offset;
-    if((length == 0) || (length > capacity))
+    if(length == 0)
     {
         return false;
     }
-    memcpy(value,&raw.data[offset],length);
+    *value=&raw.data[offset];
     *value_length=length;
     return true;
 }
@@ -523,82 +524,130 @@ static bool hx509_rsa_verify(hx509_digest_algorithm_t digest,const uint8_t *hash
     {
         return false;
     }
-    size_t key_bytes=0;
-    if(modulus_length <= 128) key_bytes=128;
-    else if(modulus_length <= 256) key_bytes=256;
-    else if(modulus_length <= 384) key_bytes=384;
-    else if(modulus_length <= 512) key_bytes=512;
-    else return false;
-
-    uint8_t cipher[512]= {0};
-    if(signature_length > key_bytes)
+    if((modulus==NULL) || (modulus_length==0) || (exponent==NULL) || (exponent_length==0) || (signature==NULL))
     {
         return false;
     }
-    memcpy(&cipher[key_bytes-signature_length],signature,signature_length);
-
-    uint8_t data_block[512]= {0};
-    bool op_ok=false;
-#define HX509_RSA_VERIFY(size) \
-    do { \
-        hrsa##size##_public_key_t key; \
-        memset(&key,0,sizeof(key)); \
-        hrsa##size##_public_key_load_n(&key,modulus,modulus_length); \
-        hrsa##size##_public_key_load_e(&key,exponent,exponent_length); \
-        hrsa##size##_context_t ctx; \
-        op_ok=hrsa##size##_decipher(&ctx,data_block,cipher,&key); \
-    } while(0)
-    if(key_bytes==128) HX509_RSA_VERIFY(1024);
-    else if(key_bytes==256) HX509_RSA_VERIFY(2048);
-    else if(key_bytes==384) HX509_RSA_VERIFY(3072);
-    else HX509_RSA_VERIFY(4096);
-#undef HX509_RSA_VERIFY
-    if(!op_ok)
+    size_t modulus_offset=0;
+    while((modulus_offset<modulus_length) && (modulus[modulus_offset]==0))
+    {
+        modulus_offset++;
+    }
+    size_t normalized_modulus_length=modulus_length-modulus_offset;
+    size_t exponent_offset=0;
+    while((exponent_offset<exponent_length) && (exponent[exponent_offset]==0))
+    {
+        exponent_offset++;
+    }
+    size_t normalized_exponent_length=exponent_length-exponent_offset;
+    if((normalized_modulus_length==0) || (normalized_exponent_length==0)
+            || (normalized_modulus_length>(SIZE_MAX/8))
+            || (normalized_exponent_length>normalized_modulus_length))
     {
         return false;
     }
-    const uint8_t *digest_info=NULL;
-    size_t digest_info_length=0;
-    if(!hpkcs1_check_padding_ex(data_block,key_bytes,&digest_info,&digest_info_length,HPKCS1_BT_TYPE_1,true))
+    size_t bits=normalized_modulus_length*8;
+    size_t key_bytes=hrsa_key_bytes(bits);
+    if((key_bytes==0) || (key_bytes!=normalized_modulus_length))
     {
         return false;
     }
-    hx509_cursor_t cursor={digest_info,digest_info_length};
-    hx509_tlv_t sequence,algorithm,algorithm_oid,octet;
-    if(!hx509_cursor_next(&cursor,&sequence) || !hx509_tlv_is_sequence(&sequence))
+    if((signature_length==0) || (signature_length>key_bytes))
     {
         return false;
     }
-    hx509_cursor_t sequence_cursor={sequence.value,sequence.value_length};
-    if(!hx509_cursor_next(&sequence_cursor,&algorithm) || !hx509_tlv_is_sequence(&algorithm))
+    size_t public_size=hrsa_public_key_size(bits);
+    size_t context_size=hrsa_context_size(bits);
+    if((public_size==0) || (context_size==0))
     {
         return false;
     }
-    hx509_cursor_t algorithm_cursor={algorithm.value,algorithm.value_length};
-    if(!hx509_cursor_next(&algorithm_cursor,&algorithm_oid) || !hx509_tlv_oid_equals(&algorithm_oid,digest_oid,digest_oid_length))
+    uint8_t *cipher=(uint8_t *)hmalloc(key_bytes);
+    uint8_t *data_block=(uint8_t *)hmalloc(key_bytes);
+    void *public_buffer=hmalloc(public_size);
+    void *context_buffer=hmalloc(context_size);
+    bool ret=false;
+    if((cipher!=NULL) && (data_block!=NULL) && (public_buffer!=NULL) && (context_buffer!=NULL))
     {
-        return false;
-    }
-    if(algorithm_cursor.length != 0)
-    {
-        hx509_tlv_t parameters;
-        if(!hx509_cursor_next(&algorithm_cursor,&parameters)
-                || !hx509_tlv_is_null(&parameters)
-                || (parameters.value_length != 0)
-                || (algorithm_cursor.length != 0))
+        memset(cipher,0,key_bytes);
+        memcpy(&cipher[key_bytes-signature_length],signature,signature_length);
+        hrsa_public_key_t *key=hrsa_public_key_init(public_buffer,public_size,bits);
+        hrsa_context_t *ctx=hrsa_context_init(context_buffer,context_size,bits);
+        bool op_ok=false;
+        if((key!=NULL) && (ctx!=NULL))
         {
-            return false;
+            hrsa_public_key_load_n(key,&modulus[modulus_offset],normalized_modulus_length);
+            hrsa_public_key_load_e(key,&exponent[exponent_offset],normalized_exponent_length);
+            op_ok=hrsa_decipher(ctx,data_block,cipher,key);
+        }
+        if(op_ok)
+        {
+            const uint8_t *digest_info=NULL;
+            size_t digest_info_length=0;
+            if(!hpkcs1_check_padding_ex(data_block,key_bytes,&digest_info,&digest_info_length,HPKCS1_BT_TYPE_1,true))
+            {
+                goto hx509_rsa_verify_exit;
+            }
+            hx509_cursor_t cursor={digest_info,digest_info_length};
+            hx509_tlv_t sequence,algorithm,algorithm_oid,octet;
+            if(!hx509_cursor_next(&cursor,&sequence) || !hx509_tlv_is_sequence(&sequence))
+            {
+                goto hx509_rsa_verify_exit;
+            }
+            hx509_cursor_t sequence_cursor={sequence.value,sequence.value_length};
+            if(!hx509_cursor_next(&sequence_cursor,&algorithm) || !hx509_tlv_is_sequence(&algorithm))
+            {
+                goto hx509_rsa_verify_exit;
+            }
+            hx509_cursor_t algorithm_cursor={algorithm.value,algorithm.value_length};
+            if(!hx509_cursor_next(&algorithm_cursor,&algorithm_oid) || !hx509_tlv_oid_equals(&algorithm_oid,digest_oid,digest_oid_length))
+            {
+                goto hx509_rsa_verify_exit;
+            }
+            if(algorithm_cursor.length != 0)
+            {
+                hx509_tlv_t parameters;
+                if(!hx509_cursor_next(&algorithm_cursor,&parameters)
+                        || !hx509_tlv_is_null(&parameters)
+                        || (parameters.value_length != 0)
+                        || (algorithm_cursor.length != 0))
+                {
+                    goto hx509_rsa_verify_exit;
+                }
+            }
+            if(!hx509_cursor_next(&sequence_cursor,&octet) || !hx509_tlv_is_octet_string(&octet))
+            {
+                goto hx509_rsa_verify_exit;
+            }
+            if((cursor.length != 0) || (sequence_cursor.length != 0))
+            {
+                goto hx509_rsa_verify_exit;
+            }
+            ret=(octet.value_length == hash_length) && (hconstant_time_memcmp(octet.value,hash,hash_length)==0);
         }
     }
-    if(!hx509_cursor_next(&sequence_cursor,&octet) || !hx509_tlv_is_octet_string(&octet))
+hx509_rsa_verify_exit:
+    if(cipher!=NULL)
     {
-        return false;
+        hsecure_zero(cipher,key_bytes);
+        hfree(cipher);
     }
-    if((cursor.length != 0) || (sequence_cursor.length != 0))
+    if(data_block!=NULL)
     {
-        return false;
+        hsecure_zero(data_block,key_bytes);
+        hfree(data_block);
     }
-    return (octet.value_length == hash_length) && (hconstant_time_memcmp(octet.value,hash,hash_length)==0);
+    if(public_buffer!=NULL)
+    {
+        hsecure_zero(public_buffer,public_size);
+        hfree(public_buffer);
+    }
+    if(context_buffer!=NULL)
+    {
+        hsecure_zero(context_buffer,context_size);
+        hfree(context_buffer);
+    }
+    return ret;
 }
 
 
@@ -1637,12 +1686,25 @@ static bool hx509_rsa_pss_verify(const hasn1_file_pem_slice_t *signature_algorit
     {
         return false;
     }
-    uint8_t modulus[HPSS_MAX_KEY_BYTES];
-    uint8_t exponent[HPSS_MAX_KEY_BYTES];
+    const uint8_t *modulus=NULL;
+    const uint8_t *exponent=NULL;
     size_t modulus_length=0;
     size_t exponent_length=0;
-    if(!hx509_integer_value(&key->data.rsa_public_key.modulus,modulus,sizeof(modulus),&modulus_length)
-            || !hx509_integer_value(&key->data.rsa_public_key.public_exponent,exponent,sizeof(exponent),&exponent_length))
+    if(!hx509_integer_slice(&key->data.rsa_public_key.modulus,&modulus,&modulus_length)
+            || !hx509_integer_slice(&key->data.rsa_public_key.public_exponent,&exponent,&exponent_length))
+    {
+        return false;
+    }
+    if((modulus_length>(SIZE_MAX/8)) || (exponent_length>modulus_length))
+    {
+        return false;
+    }
+    size_t key_bytes=hrsa_key_bytes(modulus_length*8);
+    if((key_bytes==0) || (key_bytes!=modulus_length))
+    {
+        return false;
+    }
+    if(params.salt_length>key_bytes)
     {
         return false;
     }
@@ -1653,20 +1715,20 @@ static bool hx509_rsa_pss_verify(const hasn1_file_pem_slice_t *signature_algorit
         return false;
     }
 
-    hpss_key_t pss_key;
+    hpss_dynamic_key_t pss_key;
     memset(&pss_key,0,sizeof(pss_key));
-    memcpy(pss_key.n,modulus,modulus_length);
+    pss_key.n=modulus;
     pss_key.n_length=modulus_length;
-    memcpy(pss_key.e,exponent,exponent_length);
+    pss_key.e=exponent;
     pss_key.e_length=exponent_length;
 
-    hpss_context_t *ctx=hpss_context_create();
+    hpss_dynamic_context_t *ctx=hpss_dynamic_context_create(key_bytes);
     if(ctx==NULL)
     {
         return false;
     }
-    bool ok=hpss_verify_with_salt_length_ex(ctx,hash,mgf1_hash,message,message_length,&pss_key,signature_value,signature_length,params.salt_length)!=0;
-    hpss_context_destroy(ctx);
+    bool ok=hpss_dynamic_verify_with_salt_length_ex(ctx,hash,mgf1_hash,message,message_length,&pss_key,signature_value,signature_length,params.salt_length);
+    hpss_dynamic_context_destroy(ctx);
     return ok;
 }
 
@@ -1898,11 +1960,11 @@ static bool hx509_verify_signature_core(hasn1_file_pem_object_t *key,hx509_signa
         {
             return false;
         }
-        uint8_t modulus[512]= {0};
-        uint8_t exponent[512]= {0};
+        const uint8_t *modulus=NULL;
+        const uint8_t *exponent=NULL;
         size_t modulus_length=0,exponent_length=0;
-        if(!hx509_integer_value(&key->data.rsa_public_key.modulus,modulus,sizeof(modulus),&modulus_length)
-                || !hx509_integer_value(&key->data.rsa_public_key.public_exponent,exponent,sizeof(exponent),&exponent_length))
+        if(!hx509_integer_slice(&key->data.rsa_public_key.modulus,&modulus,&modulus_length)
+                || !hx509_integer_slice(&key->data.rsa_public_key.public_exponent,&exponent,&exponent_length))
         {
             return false;
         }
