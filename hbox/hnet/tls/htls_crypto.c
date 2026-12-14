@@ -2577,6 +2577,14 @@ static bool htls_derive_keys(htls_context_t *context)
             bool is_idea=(sid==HTLS_CIPHER_RSA_IDEA_CBC_SHA);
             bool is_aria=(sid==HTLS_CIPHER_RSA_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_RSA_ARIA_256_CBC_SHA384)
                          ||(sid==HTLS_CIPHER_DHE_RSA_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DHE_RSA_ARIA_256_CBC_SHA384)
+                         ||(sid==HTLS_CIPHER_DHE_DSS_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DHE_DSS_ARIA_256_CBC_SHA384)
+                         ||(sid==HTLS_CIPHER_DH_ANON_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DH_ANON_ARIA_256_CBC_SHA384)
+                         ||(sid==HTLS_CIPHER_ECDH_ECDSA_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_ECDH_ECDSA_ARIA_256_CBC_SHA384)
+                         ||(sid==HTLS_CIPHER_ECDH_RSA_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_ECDH_RSA_ARIA_256_CBC_SHA384)
+                         ||(sid==HTLS_CIPHER_PSK_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_PSK_ARIA_256_CBC_SHA384)
+                         ||(sid==HTLS_CIPHER_DHE_PSK_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DHE_PSK_ARIA_256_CBC_SHA384)
+                         ||(sid==HTLS_CIPHER_RSA_PSK_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_RSA_PSK_ARIA_256_CBC_SHA384)
+                         ||(sid==HTLS_CIPHER_ECDHE_PSK_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_ECDHE_PSK_ARIA_256_CBC_SHA384)
                          ||(sid==HTLS_CIPHER_ECDHE_RSA_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_ECDHE_RSA_ARIA_256_CBC_SHA384)
                          ||(sid==HTLS_CIPHER_ECDHE_ECDSA_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_ECDHE_ECDSA_ARIA_256_CBC_SHA384);
             bool is_camellia=(sid==HTLS_CIPHER_RSA_CAMELLIA_128_CBC_SHA)||(sid==HTLS_CIPHER_RSA_CAMELLIA_256_CBC_SHA)
@@ -2741,12 +2749,34 @@ static bool htls_derive_keys(htls_context_t *context)
                          ||(sid==HTLS_CIPHER_DHE_PSK_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DHE_PSK_ARIA_256_GCM_SHA384)
                          ||(sid==HTLS_CIPHER_RSA_PSK_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_RSA_PSK_ARIA_256_GCM_SHA384)
                          ||(sid==HTLS_CIPHER_DHE_DSS_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DHE_DSS_ARIA_256_GCM_SHA384);
+            bool is_camellia=(sid==HTLS_CIPHER_RSA_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_RSA_CAMELLIA_256_GCM_SHA384)
+                             ||(sid==HTLS_CIPHER_DHE_RSA_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DHE_RSA_CAMELLIA_256_GCM_SHA384)
+                             ||(sid==HTLS_CIPHER_DHE_DSS_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DHE_DSS_CAMELLIA_256_GCM_SHA384)
+                             ||(sid==HTLS_CIPHER_DH_ANON_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DH_ANON_CAMELLIA_256_GCM_SHA384)
+                             ||(sid==HTLS_CIPHER_ECDHE_ECDSA_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_ECDHE_ECDSA_CAMELLIA_256_GCM_SHA384)
+                             ||(sid==HTLS_CIPHER_ECDH_ECDSA_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_ECDH_ECDSA_CAMELLIA_256_GCM_SHA384)
+                             ||(sid==HTLS_CIPHER_ECDHE_RSA_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_ECDHE_RSA_CAMELLIA_256_GCM_SHA384)
+                             ||(sid==HTLS_CIPHER_ECDH_RSA_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_ECDH_RSA_CAMELLIA_256_GCM_SHA384)
+                             ||(sid==HTLS_CIPHER_PSK_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_PSK_CAMELLIA_256_GCM_SHA384)
+                             ||(sid==HTLS_CIPHER_DHE_PSK_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DHE_PSK_CAMELLIA_256_GCM_SHA384)
+                             ||(sid==HTLS_CIPHER_RSA_PSK_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_RSA_PSK_CAMELLIA_256_GCM_SHA384);
             if(is_aria)
             {
                 context->htls_tls_protection.gcm.read_is_aria=true;
                 context->htls_tls_protection.gcm.write_is_aria=true;
                 if((haria_gcm_set_key(&context->htls_tls_protection.gcm.aria_read,context->read_enc_key,context->enc_key_length)!=0)
                         || (haria_gcm_set_key(&context->htls_tls_protection.gcm.aria_write,context->write_enc_key,context->enc_key_length)!=0))
+                {
+                    htls_secure_zero(key_block,sizeof(key_block));
+                    return false;
+                }
+            }
+            else if(is_camellia)
+            {
+                context->htls_tls_protection.gcm.read_is_camellia=true;
+                context->htls_tls_protection.gcm.write_is_camellia=true;
+                if((hcamellia_gcm_set_key(&context->htls_tls_protection.gcm.camellia_read,context->read_enc_key,context->enc_key_length)!=0)
+                        || (hcamellia_gcm_set_key(&context->htls_tls_protection.gcm.camellia_write,context->write_enc_key,context->enc_key_length)!=0))
                 {
                     htls_secure_zero(key_block,sizeof(key_block));
                     return false;
@@ -2824,6 +2854,10 @@ static void htls_reneg_compose(htls_context_t *context)
             context->htls_tls_protection.gcm.aria_write=write_spec->protection.gcm.aria_write;
             context->htls_tls_protection.gcm.read_is_aria=read_spec->protection.gcm.read_is_aria;
             context->htls_tls_protection.gcm.write_is_aria=write_spec->protection.gcm.write_is_aria;
+            context->htls_tls_protection.gcm.camellia_read=read_spec->protection.gcm.camellia_read;
+            context->htls_tls_protection.gcm.camellia_write=write_spec->protection.gcm.camellia_write;
+            context->htls_tls_protection.gcm.read_is_camellia=read_spec->protection.gcm.read_is_camellia;
+            context->htls_tls_protection.gcm.write_is_camellia=write_spec->protection.gcm.write_is_camellia;
             break;
         case HTLS_PROTECTION_CCM:
             context->htls_tls_protection.ccm.htls_tls_read=read_spec->protection.ccm.htls_tls_read;

@@ -419,6 +419,10 @@ static bool htls_record_gcm_encrypt(htls_context_t *context,const uint8_t *nonce
     {
         return haria_gcm_encrypt(&context->htls_tls_protection.gcm.aria_write,nonce,nonce_length,aad,aad_length,input,length,output,tag);
     }
+    if(context->htls_tls_protection.gcm.write_is_camellia)
+    {
+        return hcamellia_gcm_encrypt(&context->htls_tls_protection.gcm.camellia_write,nonce,nonce_length,aad,aad_length,input,length,output,tag);
+    }
     return haes_gcm_encrypt(&context->htls_tls_protection.gcm.htls_tls_write,nonce,nonce_length,aad,aad_length,input,length,output,tag);
 }
 
@@ -427,6 +431,10 @@ static bool htls_record_gcm_decrypt(htls_context_t *context,const uint8_t *nonce
     if(context->htls_tls_protection.gcm.read_is_aria)
     {
         return haria_gcm_decrypt(&context->htls_tls_protection.gcm.aria_read,nonce,nonce_length,aad,aad_length,input,length,tag,output);
+    }
+    if(context->htls_tls_protection.gcm.read_is_camellia)
+    {
+        return hcamellia_gcm_decrypt(&context->htls_tls_protection.gcm.camellia_read,nonce,nonce_length,aad,aad_length,input,length,tag,output);
     }
     return haes_gcm_decrypt(&context->htls_tls_protection.gcm.htls_tls_read,nonce,nonce_length,aad,aad_length,input,length,tag,output);
 }
@@ -4717,6 +4725,10 @@ uint8_t htls_internal_test_record_cipher(const htls_context_t *context)
         }
         return HTLS_TEST_RECORD_CIPHER_AES;
     case HTLS_PROTECTION_GCM:
+        if(context->htls_tls_protection.gcm.write_is_camellia)
+        {
+            return HTLS_TEST_RECORD_CIPHER_CAMELLIA;
+        }
         return context->htls_tls_protection.gcm.write_is_aria
                ?HTLS_TEST_RECORD_CIPHER_ARIA :HTLS_TEST_RECORD_CIPHER_AES;
     case HTLS_PROTECTION_CCM:
