@@ -86,6 +86,7 @@ typedef struct
     uint64_t state[5];
     uint8_t buffer[HASCON_HASH256_BLOCK_SIZE];
     size_t buffer_length;
+    bool finalized;     /**< 是否已完成,完成后需重新starts才能复用 */
 }   hascon_hash256_context_t;
 
 /** \brief ASCON-HASH256开始
@@ -101,8 +102,10 @@ int hascon_hash256_starts(hascon_hash256_context_t *ctx);
  * \param ctx hascon_hash256_context_t* 上下文
  * \param data const uint8_t* 输入数据，length为0时可为NULL
  * \param length size_t 输入数据长度
- * \return int 0表示成功，-1表示参数非法
+ * \return int 0表示成功，-1表示参数非法或上下文已完成
  *
+ * 调用hascon_hash256_finish后上下文进入已完成状态，需重新调用
+ * hascon_hash256_starts才能复用。
  */
 int hascon_hash256_update(hascon_hash256_context_t *ctx,const uint8_t *data,size_t length);
 
@@ -110,8 +113,9 @@ int hascon_hash256_update(hascon_hash256_context_t *ctx,const uint8_t *data,size
  *
  * \param ctx hascon_hash256_context_t* 上下文
  * \param hash hascon_hash256_t 输出32字节摘要
- * \return int 0表示成功，-1表示参数非法
+ * \return int 0表示成功，-1表示参数非法或上下文已完成
  *
+ * 完成后上下文被清零并标记为已完成，需重新starts才能复用。
  */
 int hascon_hash256_finish(hascon_hash256_context_t *ctx,hascon_hash256_t hash);
 

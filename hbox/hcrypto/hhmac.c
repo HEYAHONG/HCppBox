@@ -74,7 +74,11 @@ int hhmac_md4_update(hhmac_md4_context_t *ctx,const uint8_t *message,size_t mess
     {
         return -1;
     }
-    if(message!=NULL && message_len > 0)
+    if(message==NULL && message_len > 0)
+    {
+        return -1;
+    }
+    if(message_len > 0)
     {
         hmd4_update(&ctx->ctx,message,message_len);
     }
@@ -159,7 +163,11 @@ int hhmac_md5_update(hhmac_md5_context_t *ctx,const uint8_t *message,size_t mess
     {
         return -1;
     }
-    if(message!=NULL && message_len > 0)
+    if(message==NULL && message_len > 0)
+    {
+        return -1;
+    }
+    if(message_len > 0)
     {
         hmd5_update(&ctx->ctx,message,message_len);
     }
@@ -244,7 +252,11 @@ int hhmac_sha1_update(hhmac_sha1_context_t *ctx,const uint8_t *message,size_t me
     {
         return -1;
     }
-    if(message!=NULL && message_len > 0)
+    if(message==NULL && message_len > 0)
+    {
+        return -1;
+    }
+    if(message_len > 0)
     {
         hsha1_update(&ctx->ctx,message,message_len);
     }
@@ -328,7 +340,11 @@ int hhmac_sha2_sha224_update(hhmac_sha2_sha224_context_t *ctx,const uint8_t *mes
     {
         return -1;
     }
-    if(message!=NULL && message_len > 0)
+    if(message==NULL && message_len > 0)
+    {
+        return -1;
+    }
+    if(message_len > 0)
     {
         hsha2_sha224_update(&ctx->ctx,message,message_len);
     }
@@ -412,7 +428,11 @@ int hhmac_sha2_sha256_update(hhmac_sha2_sha256_context_t *ctx,const uint8_t *mes
     {
         return -1;
     }
-    if(message!=NULL && message_len > 0)
+    if(message==NULL && message_len > 0)
+    {
+        return -1;
+    }
+    if(message_len > 0)
     {
         hsha2_sha256_update(&ctx->ctx,message,message_len);
     }
@@ -496,7 +516,11 @@ int hhmac_sha2_sha384_update(hhmac_sha2_sha384_context_t *ctx,const uint8_t *mes
     {
         return -1;
     }
-    if(message!=NULL && message_len > 0)
+    if(message==NULL && message_len > 0)
+    {
+        return -1;
+    }
+    if(message_len > 0)
     {
         hsha2_sha384_update(&ctx->ctx,message,message_len);
     }
@@ -580,7 +604,11 @@ int hhmac_sha2_sha512_update(hhmac_sha2_sha512_context_t *ctx,const uint8_t *mes
     {
         return -1;
     }
-    if(message!=NULL && message_len > 0)
+    if(message==NULL && message_len > 0)
+    {
+        return -1;
+    }
+    if(message_len > 0)
     {
         hsha2_sha512_update(&ctx->ctx,message,message_len);
     }
@@ -664,7 +692,11 @@ int hhmac_sha2_sha512_224_update(hhmac_sha2_sha512_224_context_t *ctx,const uint
     {
         return -1;
     }
-    if(message!=NULL && message_len > 0)
+    if(message==NULL && message_len > 0)
+    {
+        return -1;
+    }
+    if(message_len > 0)
     {
         hsha2_sha512_224_update(&ctx->ctx,message,message_len);
     }
@@ -748,7 +780,11 @@ int hhmac_sha2_sha512_256_update(hhmac_sha2_sha512_256_context_t *ctx,const uint
     {
         return -1;
     }
-    if(message!=NULL && message_len > 0)
+    if(message==NULL && message_len > 0)
+    {
+        return -1;
+    }
+    if(message_len > 0)
     {
         hsha2_sha512_256_update(&ctx->ctx,message,message_len);
     }
@@ -832,7 +868,11 @@ int hhmac_sm3_update(hhmac_sm3_context_t *ctx,const uint8_t *message,size_t mess
     {
         return -1;
     }
-    if(message!=NULL && message_len > 0)
+    if(message==NULL && message_len > 0)
+    {
+        return -1;
+    }
+    if(message_len > 0)
     {
         hsm3_update(&ctx->ctx,message,message_len);
     }
@@ -916,7 +956,11 @@ int hhmac_ripemd160_update(hhmac_ripemd160_context_t *ctx,const uint8_t *message
     {
         return -1;
     }
-    if(message!=NULL && message_len > 0)
+    if(message==NULL && message_len > 0)
+    {
+        return -1;
+    }
+    if(message_len > 0)
     {
         hripemd160_update(&ctx->ctx,message,message_len);
     }
@@ -997,7 +1041,11 @@ int hhmac_sha3_224_update(hhmac_sha3_224_context_t *ctx,const uint8_t *message,s
     {
         return -1;
     }
-    if(message!=NULL && message_len > 0)
+    if(message==NULL && message_len > 0)
+    {
+        return -1;
+    }
+    if(message_len > 0)
     {
         hsha3_sha224_update(&ctx->ctx,message,message_len);
     }
@@ -1078,7 +1126,11 @@ int hhmac_sha3_256_update(hhmac_sha3_256_context_t *ctx,const uint8_t *message,s
     {
         return -1;
     }
-    if(message!=NULL && message_len > 0)
+    if(message==NULL && message_len > 0)
+    {
+        return -1;
+    }
+    if(message_len > 0)
     {
         hsha3_sha256_update(&ctx->ctx,message,message_len);
     }
@@ -1159,7 +1211,11 @@ int hhmac_sha3_384_update(hhmac_sha3_384_context_t *ctx,const uint8_t *message,s
     {
         return -1;
     }
-    if(message!=NULL && message_len > 0)
+    if(message==NULL && message_len > 0)
+    {
+        return -1;
+    }
+    if(message_len > 0)
     {
         hsha3_sha384_update(&ctx->ctx,message,message_len);
     }
@@ -1240,7 +1296,11 @@ int hhmac_sha3_512_update(hhmac_sha3_512_context_t *ctx,const uint8_t *message,s
     {
         return -1;
     }
-    if(message!=NULL && message_len > 0)
+    if(message==NULL && message_len > 0)
+    {
+        return -1;
+    }
+    if(message_len > 0)
     {
         hsha3_sha512_update(&ctx->ctx,message,message_len);
     }

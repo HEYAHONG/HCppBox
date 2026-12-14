@@ -34,6 +34,144 @@ static bool hsha_test_hex(const char *hex,uint8_t *value,size_t value_length)
     return true;
 }
 
+/*
+ * NULL输入校验：ilen==0时允许input为NULL并返回0；
+ * ilen>0且input为NULL时返回-1，且不改变上下文。
+ */
+static bool hsha_test_null_input(void)
+{
+    uint8_t one=1;
+    bool ok=true;
+    {
+        hsha1_context_t ctx= {};
+        hsha1_sha_t out= {0};
+        ok=(ok && (hsha1_starts(&ctx)==0));
+        ok=(ok && (hsha1_update(&ctx,NULL,1)!=0));
+        ok=(ok && (hsha1_update(&ctx,NULL,0)==0));
+        ok=(ok && (hsha1_update(&ctx,&one,1)==0));
+        ok=(ok && (hsha1_finish(&ctx,out)==0));
+    }
+    {
+        hsha2_sha224_context_t ctx= {};
+        hsha2_sha224_t out= {0};
+        ok=(ok && (hsha2_sha224_starts(&ctx)==0));
+        ok=(ok && (hsha2_sha224_update(&ctx,NULL,1)!=0));
+        ok=(ok && (hsha2_sha224_update(&ctx,NULL,0)==0));
+        ok=(ok && (hsha2_sha224_update(&ctx,&one,1)==0));
+        ok=(ok && (hsha2_sha224_finish(&ctx,out)==0));
+    }
+    {
+        hsha2_sha256_context_t ctx= {};
+        hsha2_sha256_t out= {0};
+        ok=(ok && (hsha2_sha256_starts(&ctx)==0));
+        ok=(ok && (hsha2_sha256_update(&ctx,NULL,1)!=0));
+        ok=(ok && (hsha2_sha256_update(&ctx,NULL,0)==0));
+        ok=(ok && (hsha2_sha256_update(&ctx,&one,1)==0));
+        ok=(ok && (hsha2_sha256_finish(&ctx,out)==0));
+    }
+    {
+        hsha2_sha256_192_context_t ctx= {};
+        hsha2_sha256_192_t out= {0};
+        ok=(ok && (hsha2_sha256_192_starts(&ctx)==0));
+        ok=(ok && (hsha2_sha256_192_update(&ctx,NULL,1)!=0));
+        ok=(ok && (hsha2_sha256_192_update(&ctx,NULL,0)==0));
+        ok=(ok && (hsha2_sha256_192_update(&ctx,&one,1)==0));
+        ok=(ok && (hsha2_sha256_192_finish(&ctx,out)==0));
+    }
+    {
+        hsha2_sha384_context_t ctx= {};
+        hsha2_sha384_t out= {0};
+        ok=(ok && (hsha2_sha384_starts(&ctx)==0));
+        ok=(ok && (hsha2_sha384_update(&ctx,NULL,1)!=0));
+        ok=(ok && (hsha2_sha384_update(&ctx,NULL,0)==0));
+        ok=(ok && (hsha2_sha384_update(&ctx,&one,1)==0));
+        ok=(ok && (hsha2_sha384_finish(&ctx,out)==0));
+    }
+    {
+        hsha2_sha512_context_t ctx= {};
+        hsha2_sha512_t out= {0};
+        ok=(ok && (hsha2_sha512_starts(&ctx)==0));
+        ok=(ok && (hsha2_sha512_update(&ctx,NULL,1)!=0));
+        ok=(ok && (hsha2_sha512_update(&ctx,NULL,0)==0));
+        ok=(ok && (hsha2_sha512_update(&ctx,&one,1)==0));
+        ok=(ok && (hsha2_sha512_finish(&ctx,out)==0));
+    }
+    {
+        hsha2_sha512_224_context_t ctx= {};
+        hsha2_sha512_224_t out= {0};
+        ok=(ok && (hsha2_sha512_224_starts(&ctx)==0));
+        ok=(ok && (hsha2_sha512_224_update(&ctx,NULL,1)!=0));
+        ok=(ok && (hsha2_sha512_224_update(&ctx,NULL,0)==0));
+        ok=(ok && (hsha2_sha512_224_update(&ctx,&one,1)==0));
+        ok=(ok && (hsha2_sha512_224_finish(&ctx,out)==0));
+    }
+    {
+        hsha2_sha512_256_context_t ctx= {};
+        hsha2_sha512_256_t out= {0};
+        ok=(ok && (hsha2_sha512_256_starts(&ctx)==0));
+        ok=(ok && (hsha2_sha512_256_update(&ctx,NULL,1)!=0));
+        ok=(ok && (hsha2_sha512_256_update(&ctx,NULL,0)==0));
+        ok=(ok && (hsha2_sha512_256_update(&ctx,&one,1)==0));
+        ok=(ok && (hsha2_sha512_256_finish(&ctx,out)==0));
+    }
+    {
+        hsha3_sha224_context_t ctx= {};
+        hsha3_sha224_t out= {0};
+        ok=(ok && (hsha3_sha224_starts(&ctx)==0));
+        ok=(ok && (hsha3_sha224_update(&ctx,NULL,1)!=0));
+        ok=(ok && (hsha3_sha224_update(&ctx,NULL,0)==0));
+        ok=(ok && (hsha3_sha224_update(&ctx,&one,1)==0));
+        ok=(ok && (hsha3_sha224_finish(&ctx,out)==0));
+    }
+    {
+        hsha3_sha256_context_t ctx= {};
+        hsha3_sha256_t out= {0};
+        ok=(ok && (hsha3_sha256_starts(&ctx)==0));
+        ok=(ok && (hsha3_sha256_update(&ctx,NULL,1)!=0));
+        ok=(ok && (hsha3_sha256_update(&ctx,NULL,0)==0));
+        ok=(ok && (hsha3_sha256_update(&ctx,&one,1)==0));
+        ok=(ok && (hsha3_sha256_finish(&ctx,out)==0));
+    }
+    {
+        hsha3_sha384_context_t ctx= {};
+        hsha3_sha384_t out= {0};
+        ok=(ok && (hsha3_sha384_starts(&ctx)==0));
+        ok=(ok && (hsha3_sha384_update(&ctx,NULL,1)!=0));
+        ok=(ok && (hsha3_sha384_update(&ctx,NULL,0)==0));
+        ok=(ok && (hsha3_sha384_update(&ctx,&one,1)==0));
+        ok=(ok && (hsha3_sha384_finish(&ctx,out)==0));
+    }
+    {
+        hsha3_sha512_context_t ctx= {};
+        hsha3_sha512_t out= {0};
+        ok=(ok && (hsha3_sha512_starts(&ctx)==0));
+        ok=(ok && (hsha3_sha512_update(&ctx,NULL,1)!=0));
+        ok=(ok && (hsha3_sha512_update(&ctx,NULL,0)==0));
+        ok=(ok && (hsha3_sha512_update(&ctx,&one,1)==0));
+        ok=(ok && (hsha3_sha512_finish(&ctx,out)==0));
+    }
+    {
+        hsha3_shake128_context_t ctx= {};
+        hsha3_shake128_t out= {0};
+        ok=(ok && (hsha3_shake128_starts(&ctx)==0));
+        ok=(ok && (hsha3_shake128_update(&ctx,NULL,1)!=0));
+        ok=(ok && (hsha3_shake128_update(&ctx,NULL,0)==0));
+        ok=(ok && (hsha3_shake128_update(&ctx,&one,1)==0));
+        ok=(ok && (hsha3_shake128_finish(&ctx,out,sizeof(out))==0));
+    }
+    {
+        hsha3_shake256_context_t ctx= {};
+        hsha3_shake256_t out= {0};
+        ok=(ok && (hsha3_shake256_starts(&ctx)==0));
+        ok=(ok && (hsha3_shake256_update(&ctx,NULL,1)!=0));
+        ok=(ok && (hsha3_shake256_update(&ctx,NULL,0)==0));
+        ok=(ok && (hsha3_shake256_update(&ctx,&one,1)==0));
+        ok=(ok && (hsha3_shake256_finish(&ctx,out,sizeof(out))==0));
+    }
+    printf("hcrypto sha null input: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int hsha_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -722,6 +860,8 @@ int hsha_test(int argc,const char *argv[])
         printf("hcrypto SHA256-192 abc: %s\r\n",same?"ok":"failed");
         ok=(ok && same);
     }
+
+    ok=(ok && hsha_test_null_input());
 
     return ok?0:1;
 }

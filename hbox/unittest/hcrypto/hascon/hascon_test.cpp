@@ -271,6 +271,31 @@ static bool hascon_test_hash256_parameters(void)
     return ok && reject;
 }
 
+/*
+ * hascon_hash256_finish后上下文进入已完成状态：update/finish均返回-1，
+ * 重新starts后可复用并得到相同摘要。
+ */
+static bool hascon_test_hash256_lifecycle(void)
+{
+    hascon_hash256_context_t ctx;
+    uint8_t first[HASCON_HASH256_SIZE]= {0};
+    uint8_t second[HASCON_HASH256_SIZE]= {0};
+    static const uint8_t data[]="ascon lifecycle";
+    bool ok=(hascon_hash256_starts(&ctx)==0)
+            && (hascon_hash256_update(&ctx,data,sizeof(data)-1)==0)
+            && (hascon_hash256_finish(&ctx,first)==0);
+    bool reject=(hascon_hash256_update(&ctx,data,sizeof(data)-1)!=0)
+                && (hascon_hash256_update(&ctx,NULL,0)!=0)
+                && (hascon_hash256_finish(&ctx,second)!=0);
+    bool reuse=(hascon_hash256_starts(&ctx)==0)
+               && (hascon_hash256_update(&ctx,data,sizeof(data)-1)==0)
+               && (hascon_hash256_finish(&ctx,second)==0)
+               && (memcmp(first,second,sizeof(first))==0);
+    bool result=ok && reject && reuse;
+    printf("hcrypto ascon hash256 lifecycle: %s\r\n",result?"ok":"failed");
+    return result;
+}
+
 int hascon_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -296,6 +321,7 @@ int hascon_test(int argc,const char *argv[])
     ok=(ok && hascon_test_hash256_kat(32,"BD9D3D60A66B53868EAB2A5C74539A518A1F60F01EB176C60E43DEE81680B33E"));
     ok=(ok && hascon_test_hash256_kat(100,"A4BC453C84F824F10092E8E9031799957E984A29BBAE5E84345E82F48DD71192"));
     ok=(ok && hascon_test_hash256_parameters());
+    ok=(ok && hascon_test_hash256_lifecycle());
     return ok?0:1;
 }
 

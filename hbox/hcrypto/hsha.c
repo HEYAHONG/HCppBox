@@ -222,9 +222,13 @@ int hsha1_update(hsha1_context_t *ctx,const uint8_t *input,size_t ilen)
     size_t fill=0;
     uint32_t left=0;
 
-    if (input ==NULL || ilen == 0)
+    if (ilen == 0)
     {
         return 0;
+    }
+    if (input == NULL)
+    {
+        return ret;
     }
 
     left = ctx->total[0] & (sizeof(ctx->buffer)-1);
@@ -582,9 +586,13 @@ int hsha2_sha224_update(hsha2_sha224_context_t *ctx,const uint8_t *input,size_t 
     size_t fill=0;
     uint32_t left=0;
 
-    if (input ==NULL || ilen == 0)
+    if (ilen == 0)
     {
         return 0;
+    }
+    if (input == NULL)
+    {
+        return ret;
     }
 
     left = ctx->total[0] & (sizeof(ctx->buffer)-1);
@@ -797,9 +805,13 @@ int hsha2_sha256_update(hsha2_sha256_context_t *ctx,const uint8_t *input,size_t 
     size_t fill=0;
     uint32_t left=0;
 
-    if (input ==NULL || ilen == 0)
+    if (ilen == 0)
     {
         return 0;
+    }
+    if (input == NULL)
+    {
+        return ret;
     }
 
     left = ctx->total[0] & (sizeof(ctx->buffer)-1);
@@ -1236,9 +1248,13 @@ int hsha2_sha384_update(hsha2_sha384_context_t *ctx,const uint8_t *input,size_t 
     size_t fill=0;
     uint32_t left=0;
 
-    if (input ==NULL || ilen == 0)
+    if (ilen == 0)
     {
         return 0;
+    }
+    if (input == NULL)
+    {
+        return ret;
     }
 
     left = ctx->total[0] & (sizeof(ctx->buffer)-1);
@@ -1477,9 +1493,13 @@ int hsha2_sha512_update(hsha2_sha512_context_t *ctx,const uint8_t *input,size_t 
     size_t fill=0;
     uint32_t left=0;
 
-    if (input ==NULL || ilen == 0)
+    if (ilen == 0)
     {
         return 0;
+    }
+    if (input == NULL)
+    {
+        return ret;
     }
 
     left = ctx->total[0] & (sizeof(ctx->buffer)-1);
@@ -1946,9 +1966,13 @@ int hsha3_sha224_update(hsha3_sha224_context_t *ctx,const uint8_t *input,size_t 
     {
         return -1;
     }
-    if(input==NULL || ilen == 0)
+    if(ilen == 0)
     {
         return 0;
+    }
+    if(input==NULL)
+    {
+        return -1;
     }
     return hsha3_update(ctx,input,ilen);
 }
@@ -2011,9 +2035,13 @@ int hsha3_sha256_update(hsha3_sha256_context_t *ctx,const uint8_t *input,size_t 
     {
         return -1;
     }
-    if(input==NULL || ilen == 0)
+    if(ilen == 0)
     {
         return 0;
+    }
+    if(input==NULL)
+    {
+        return -1;
     }
     return hsha3_update(ctx,input,ilen);
 }
@@ -2076,9 +2104,13 @@ int hsha3_sha384_update(hsha3_sha384_context_t *ctx,const uint8_t *input,size_t 
     {
         return -1;
     }
-    if(input==NULL || ilen == 0)
+    if(ilen == 0)
     {
         return 0;
+    }
+    if(input==NULL)
+    {
+        return -1;
     }
     return hsha3_update(ctx,input,ilen);
 }
@@ -2140,9 +2172,13 @@ int hsha3_sha512_update(hsha3_sha512_context_t *ctx,const uint8_t *input,size_t 
     {
         return -1;
     }
-    if(input==NULL || ilen == 0)
+    if(ilen == 0)
     {
         return 0;
+    }
+    if(input==NULL)
+    {
+        return -1;
     }
     return hsha3_update(ctx,input,ilen);
 }
@@ -2204,9 +2240,13 @@ int hsha3_shake128_update(hsha3_shake128_context_t *ctx,const uint8_t *input,siz
     {
         return -1;
     }
-    if(input==NULL || ilen == 0)
+    if(ilen == 0)
     {
         return 0;
+    }
+    if(input==NULL)
+    {
+        return -1;
     }
     return hsha3_update(ctx,input,ilen);
 }
@@ -2268,9 +2308,13 @@ int hsha3_shake256_update(hsha3_shake256_context_t *ctx,const uint8_t *input,siz
     {
         return -1;
     }
-    if(input==NULL || ilen == 0)
+    if(ilen == 0)
     {
         return 0;
+    }
+    if(input==NULL)
+    {
+        return -1;
     }
     return hsha3_update(ctx,input,ilen);
 }

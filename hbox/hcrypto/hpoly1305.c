@@ -169,9 +169,13 @@ int hpoly1305_update(hpoly1305_context_t *ctx,const uint8_t *message,size_t mess
         return ret;
     }
     ret=0;
-    if(message==NULL || message_len == 0)
+    if(message_len == 0)
     {
         return ret;
+    }
+    if(message==NULL)
+    {
+        return -1;
     }
 
     size_t i;

@@ -306,6 +306,10 @@ int hascon_hash256_update(hascon_hash256_context_t *ctx,const uint8_t *data,size
     {
         return -1;
     }
+    if(ctx->finalized)
+    {
+        return -1;
+    }
     if(length==0)
     {
         return 0;
@@ -338,6 +342,10 @@ int hascon_hash256_finish(hascon_hash256_context_t *ctx,hascon_hash256_t hash)
     {
         return -1;
     }
+    if(ctx->finalized)
+    {
+        return -1;
+    }
     /*
      * 末块填充：在当前写入位置异或0x01，缓冲区其余字节在吸收后已清零。
      */
@@ -349,6 +357,7 @@ int hascon_hash256_finish(hascon_hash256_context_t *ctx,hascon_hash256_t hash)
         hascon_store64_le(&hash[i*HASCON_HASH256_BLOCK_SIZE],ctx->state[0]);
     }
     hsecure_zero(ctx,sizeof(*ctx));
+    ctx->finalized=true;
     return 0;
 }
 

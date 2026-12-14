@@ -34,6 +34,42 @@ static bool hhmac_test_hex(const char *hex,uint8_t *value,size_t value_length)
     return true;
 }
 
+/*
+ * NULL输入校验：message_len==0时允许message为NULL并返回0；
+ * message_len>0且message为NULL时返回-1。
+ */
+static bool hhmac_test_null_input(void)
+{
+    uint8_t key[16]= {0};
+    bool ok=true;
+#define HHMAC_TEST_NULL_INPUT(CTX_TYPE,STARTS,UPDATE,FINISH) \
+    { \
+        CTX_TYPE ctx; \
+        ok=(ok && (STARTS(&ctx,key,sizeof(key))==0)); \
+        ok=(ok && (UPDATE(&ctx,NULL,1)!=0)); \
+        ok=(ok && (UPDATE(&ctx,NULL,0)==0)); \
+        ok=(ok && (FINISH(&ctx)==0)); \
+    }
+    HHMAC_TEST_NULL_INPUT(hhmac_md4_context_t,hhmac_md4_starts,hhmac_md4_update,hhmac_md4_finish);
+    HHMAC_TEST_NULL_INPUT(hhmac_md5_context_t,hhmac_md5_starts,hhmac_md5_update,hhmac_md5_finish);
+    HHMAC_TEST_NULL_INPUT(hhmac_sha1_context_t,hhmac_sha1_starts,hhmac_sha1_update,hhmac_sha1_finish);
+    HHMAC_TEST_NULL_INPUT(hhmac_sha2_sha224_context_t,hhmac_sha2_sha224_starts,hhmac_sha2_sha224_update,hhmac_sha2_sha224_finish);
+    HHMAC_TEST_NULL_INPUT(hhmac_sha2_sha256_context_t,hhmac_sha2_sha256_starts,hhmac_sha2_sha256_update,hhmac_sha2_sha256_finish);
+    HHMAC_TEST_NULL_INPUT(hhmac_sha2_sha384_context_t,hhmac_sha2_sha384_starts,hhmac_sha2_sha384_update,hhmac_sha2_sha384_finish);
+    HHMAC_TEST_NULL_INPUT(hhmac_sha2_sha512_context_t,hhmac_sha2_sha512_starts,hhmac_sha2_sha512_update,hhmac_sha2_sha512_finish);
+    HHMAC_TEST_NULL_INPUT(hhmac_sha2_sha512_224_context_t,hhmac_sha2_sha512_224_starts,hhmac_sha2_sha512_224_update,hhmac_sha2_sha512_224_finish);
+    HHMAC_TEST_NULL_INPUT(hhmac_sha2_sha512_256_context_t,hhmac_sha2_sha512_256_starts,hhmac_sha2_sha512_256_update,hhmac_sha2_sha512_256_finish);
+    HHMAC_TEST_NULL_INPUT(hhmac_sm3_context_t,hhmac_sm3_starts,hhmac_sm3_update,hhmac_sm3_finish);
+    HHMAC_TEST_NULL_INPUT(hhmac_ripemd160_context_t,hhmac_ripemd160_starts,hhmac_ripemd160_update,hhmac_ripemd160_finish);
+    HHMAC_TEST_NULL_INPUT(hhmac_sha3_224_context_t,hhmac_sha3_224_starts,hhmac_sha3_224_update,hhmac_sha3_224_finish);
+    HHMAC_TEST_NULL_INPUT(hhmac_sha3_256_context_t,hhmac_sha3_256_starts,hhmac_sha3_256_update,hhmac_sha3_256_finish);
+    HHMAC_TEST_NULL_INPUT(hhmac_sha3_384_context_t,hhmac_sha3_384_starts,hhmac_sha3_384_update,hhmac_sha3_384_finish);
+    HHMAC_TEST_NULL_INPUT(hhmac_sha3_512_context_t,hhmac_sha3_512_starts,hhmac_sha3_512_update,hhmac_sha3_512_finish);
+#undef HHMAC_TEST_NULL_INPUT
+    printf("hcrypto hmac null input: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int hhmac_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -475,6 +511,8 @@ int hhmac_test(int argc,const char *argv[])
         printf("hcrypto hmac SHA512/224 SHA512/256 invalid parameters: %s\r\n",same?"ok":"failed");
         ok=same && ok;
     }
+
+    ok=(ok && hhmac_test_null_input());
 
     return ok?0:1;
 }

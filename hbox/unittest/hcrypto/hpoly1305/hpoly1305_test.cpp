@@ -16,6 +16,25 @@
 #include <vector>
 #include "hbox.h"
 
+/*
+ * NULL输入校验：message_len==0时允许message为NULL并返回0；
+ * message_len>0且message为NULL时返回-1。
+ */
+static bool hpoly1305_test_null_input(void)
+{
+    hpoly1305_key_t key= {0};
+    hpoly1305_mac_t mac= {0};
+    hpoly1305_context_t ctx;
+    uint8_t one=1;
+    bool ok=(hpoly1305_starts(&ctx,key)==0);
+    ok=(ok && (hpoly1305_update(&ctx,NULL,1)!=0));
+    ok=(ok && (hpoly1305_update(&ctx,NULL,0)==0));
+    ok=(ok && (hpoly1305_update(&ctx,&one,1)==0));
+    ok=(ok && (hpoly1305_finish(&ctx,mac)==0));
+    printf("hcrypto hpoly1305 null input: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int hpoly1305_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -107,6 +126,8 @@ int hpoly1305_test(int argc,const char *argv[])
             }
         }
     }
+
+    ok=(ok && hpoly1305_test_null_input());
 
     return ok?0:1;
 }
