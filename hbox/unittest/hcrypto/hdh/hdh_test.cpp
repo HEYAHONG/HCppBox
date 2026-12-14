@@ -498,22 +498,41 @@ int hdh_test(int argc,const char *argv[])
      * 参数生成输出q，并检查q阶子群。
      */
     {
+        /*
+         * 192位p、160位q(p=k*q+1)与q阶生成元,用于验证q阶子群检查。
+         */
+        static const char toy_p[]="dc13ea9916a0ee2efa8fcbb9ce411128b29c8d981557b5e5";
+        static const char toy_q[]="d70f70c1786da4bba99a164cddf400eb5945dd6f";
+        static const char toy_g[]="34fd4a0315103cf4a784ea4dcb3e31fd0401cd55747e773b";
+        uint8_t valid_g[24];
+        uint8_t valid_q[20];
         hdh_params_t params;
         bool group_ok=true;
         memset(&params,0,sizeof(params));
-        params.p[0]=41;
-        params.p_length=1;
-        params.g[0]=10;
-        params.g_length=1;
-        params.q[0]=5;
-        params.q_length=1;
-        group_ok=group_ok && hdh_params_bits(&params)==6 && hdh_params_is_ok(&params);
-        params.g[0]=2;
+        memset(valid_g,0,sizeof(valid_g));
+        memset(valid_q,0,sizeof(valid_q));
+        group_ok=group_ok && hdh_test_hex(toy_p,params.p,24);
+        group_ok=group_ok && hdh_test_hex(toy_q,params.q,20);
+        group_ok=group_ok && hdh_test_hex(toy_g,valid_g,24);
+        memcpy(valid_q,params.q,20);
+        memcpy(params.g,valid_g,24);
+        params.p_length=24;
+        params.g_length=24;
+        params.q_length=20;
+        group_ok=group_ok && hdh_params_bits(&params)==192 && hdh_params_is_ok(&params);
+        /*
+         * g=p-1的阶为2,不满足g^q mod p=1。
+         */
+        memcpy(params.g,params.p,params.p_length);
+        params.g[params.g_length-1]--;
         group_ok=group_ok && !hdh_params_is_ok(&params);
-        params.g[0]=10;
-        params.q[0]=7;
+        memcpy(params.g,valid_g,24);
+        /*
+         * q改为合数后必须失败。
+         */
+        params.q[params.q_length-1]^=0x01;
         group_ok=group_ok && !hdh_params_is_ok(&params);
-        params.q[0]=5;
+        memcpy(params.q,valid_q,20);
         params.q_length=0;
         group_ok=group_ok && hdh_params_is_ok(&params);
         printf("hcrypto dh: explicit q subgroup check: %s\r\n",group_ok?"ok":"failed");

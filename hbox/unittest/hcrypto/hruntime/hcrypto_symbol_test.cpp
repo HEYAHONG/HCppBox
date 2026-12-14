@@ -324,6 +324,7 @@ int hcrypto_symbol_test(int argc,const char *argv[])
         {"hdh_get_group_params",(uintptr_t)&hdh_get_group_params},
         {"hdh_params_bits",(uintptr_t)&hdh_params_bits},
         {"hdh_params_is_ok",(uintptr_t)&hdh_params_is_ok},
+        {"hdh_params_is_ok_ex",(uintptr_t)&hdh_params_is_ok_ex},
         {"hdh_keygen",(uintptr_t)&hdh_keygen},
         {"hdh_compute_public_key",(uintptr_t)&hdh_compute_public_key},
         {"hdh_shared_secret",(uintptr_t)&hdh_shared_secret},

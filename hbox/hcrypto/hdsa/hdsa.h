@@ -51,7 +51,8 @@ bool hdsa_params_generate(hdsa_key_t *key,uint16_t p_bits,uint16_t q_bits);
 
 /** \brief 检查DSA参数是否有效
  *
- * 检查p/q素数性、1<g<p、q<p、q|p-1与g^q mod p=1。
+ * 检查q最小160位、(p,q)为FIPS 186允许的L/N组合(1024/160、2048/224、
+ * 2048/256、3072/256)、p/q素数性、1<g<p、q<p、q|p-1与g^q mod p=1。
  *
  * \param key const hdsa_key_t* 密钥(需要p,q,g)
  * \return bool 是否有效

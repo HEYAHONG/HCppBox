@@ -21,13 +21,13 @@
 
 #define HFFC_MAX_BYTES              (1024)      /**< 最大素数字节数(8192位) */
 #define HFFC_MONT_MAX_LIMBS         (HFFC_MAX_BYTES/4)
-#define HFFC_Q_ROUNDS               (32)        /**< q的Miller-Rabin轮数 */
+#define HFFC_Q_ROUNDS               (64)        /**< q的Miller-Rabin轮数 */
 #define HFFC_P_ATTEMPTS             (8192)      /**< p候选尝试上限 */
 #define HFFC_Q_ATTEMPTS             (8192)      /**< q候选尝试上限 */
 #define HFFC_G_ATTEMPTS             (128)       /**< 生成元h尝试上限 */
 #define HFFC_MR_FIXED_BASES         (12)        /**< 先使用的固定底数个数 */
-#define HFFC_CHECK_ROUNDS_SMALL     (16)        /**< 参数校验轮数(<=2048位) */
-#define HFFC_CHECK_ROUNDS_LARGE     (24)        /**< 参数校验轮数(>2048位) */
+#define HFFC_CHECK_ROUNDS           (64)        /**< 参数素数校验的Miller-Rabin轮数 */
+#define HFFC_DSA_MIN_Q_BITS         (160)       /**< DSA/DH子群阶q的最小位数 */
 
 /*
  * 小素数表,用于生成参数前的试除加速。
@@ -55,6 +55,41 @@ static const uint32_t hffc_mr_fixed_bases[HFFC_MR_FIXED_BASES]=
 {
     2,3,5,7,11,13,17,19,23,29,31,37
 };
+
+/*
+ * 素数判定结果。内部错误(如随机数源失败)必须与"合数"区分,
+ * 避免把无法判定误判为合数。
+ */
+typedef enum
+{
+    HFFC_PRIMALITY_ERROR        = -1,       /**< 内部错误,无法判定 */
+    HFFC_PRIMALITY_COMPOSITE    = 0,        /**< 合数 */
+    HFFC_PRIMALITY_PRIME        = 1         /**< 素数 */
+}   hffc_primality_t;
+
+/*
+ * 计算大端字节串的实际位长(忽略前导零)。
+ */
+static size_t hffc_bytes_bit_length(const uint8_t *bytes,size_t bytes_length)
+{
+    size_t offset=0;
+    while((offset<bytes_length) && (bytes[offset]==0))
+    {
+        offset++;
+    }
+    if(offset==bytes_length)
+    {
+        return 0;
+    }
+    size_t bits=(bytes_length-offset)*8;
+    uint8_t top=bytes[offset];
+    while((top&0x80u)==0)
+    {
+        bits--;
+        top<<=1;
+    }
+    return bits;
+}
 
 static bool hffc_bytes_mod_small(const uint8_t *bytes,size_t bytes_length,uint32_t mod,uint32_t *remainder)
 {
@@ -406,30 +441,31 @@ static bool hffc_mod_pow(uint8_t *out,const uint8_t *base,size_t base_length,con
 }
 
 /*
- * Miller-Rabin概率素数判定。
+ * Miller-Rabin概率素数判定。随机底数获取失败时返回HFFC_PRIMALITY_ERROR,
+ * 与合数区分,避免把无法判定当成合数。
  */
-static bool hffc_is_prime(const uint8_t *bytes,size_t bytes_length,unsigned int rounds)
+static hffc_primality_t hffc_is_prime(const uint8_t *bytes,size_t bytes_length,unsigned int rounds)
 {
     if((bytes==NULL) || (bytes_length==0) || (bytes_length>HFFC_MAX_BYTES) || (rounds==0))
     {
-        return false;
+        return HFFC_PRIMALITY_COMPOSITE;
     }
     if(bytes_length==1)
     {
         if(bytes[0]<2)
         {
-            return false;
+            return HFFC_PRIMALITY_COMPOSITE;
         }
         if((bytes[0]==2) || (bytes[0]==3))
         {
-            return true;
+            return HFFC_PRIMALITY_PRIME;
         }
     }
     hffc_mont_t ctx;
     if(!hffc_mont_init(&ctx,bytes,bytes_length))
     {
         hsecure_zero(&ctx,sizeof(ctx));
-        return false;
+        return HFFC_PRIMALITY_COMPOSITE;
     }
     size_t limbs=ctx.limbs;
     uint32_t nm1[HFFC_MONT_MAX_LIMBS];
@@ -444,7 +480,7 @@ static bool hffc_is_prime(const uint8_t *bytes,size_t bytes_length,unsigned int 
         hsecure_zero(nm1,sizeof(nm1));
         hsecure_zero(one,sizeof(one));
         hsecure_zero(zero,sizeof(zero));
-        return false;
+        return HFFC_PRIMALITY_COMPOSITE;
     }
     if(hffc_limbs_compare(ctx.modulus,zero,limbs)==0)
     {
@@ -452,7 +488,7 @@ static bool hffc_is_prime(const uint8_t *bytes,size_t bytes_length,unsigned int 
         hsecure_zero(nm1,sizeof(nm1));
         hsecure_zero(one,sizeof(one));
         hsecure_zero(zero,sizeof(zero));
-        return false;
+        return HFFC_PRIMALITY_COMPOSITE;
     }
     /*
      * 奇数已由mont_init保证。这里构造n-1,n-1的2因子分解。
@@ -482,11 +518,11 @@ static bool hffc_is_prime(const uint8_t *bytes,size_t bytes_length,unsigned int 
 
     size_t s=hffc_limbs_ctz(nm1,limbs);
     size_t highest=hffc_limbs_bit_length(nm1,limbs);
-    bool result_value=true;
+    hffc_primality_t result_value=HFFC_PRIMALITY_PRIME;
 
     if(highest<=s)
     {
-        result_value=false;
+        result_value=HFFC_PRIMALITY_COMPOSITE;
         goto cleanup;
     }
     for(unsigned int round=0; round<rounds; round++)
@@ -509,7 +545,7 @@ static bool hffc_is_prime(const uint8_t *bytes,size_t bytes_length,unsigned int 
             if(hgetrandom(random_bytes,bytes_length,0)!=(hgetrandom_ssize_t)bytes_length)
             {
                 hsecure_zero(random_bytes,sizeof(random_bytes));
-                result_value=false;
+                result_value=HFFC_PRIMALITY_ERROR;
                 break;
             }
             /*
@@ -581,7 +617,7 @@ static bool hffc_is_prime(const uint8_t *bytes,size_t bytes_length,unsigned int 
         }
         if(witness)
         {
-            result_value=false;
+            result_value=HFFC_PRIMALITY_COMPOSITE;
             break;
         }
     }
@@ -638,7 +674,12 @@ static bool hffc_generate_prime_mod_q_##tag(uint8_t *p,size_t p_length,const uin
         { \
             continue; \
         } \
-        if(hffc_is_prime(p,p_length,rounds)) \
+        hffc_primality_t primality=hffc_is_prime(p,p_length,rounds); \
+        if(primality==HFFC_PRIMALITY_ERROR) \
+        { \
+            break; \
+        } \
+        if(primality==HFFC_PRIMALITY_PRIME) \
         { \
             result=true; \
             break; \
@@ -655,6 +696,8 @@ HFFC_PGEN_IMPL(2080,2080)
 HFFC_PGEN_IMPL(4128,4128)
 HFFC_PGEN_IMPL(6176,6176)
 HFFC_PGEN_IMPL(8224,8224)
+HFFC_PGEN_IMPL(12288,12288)
+HFFC_PGEN_IMPL(16384,16384)
 
 #undef HFFC_PGEN_IMPL
 
@@ -726,6 +769,9 @@ HFFC_DSA_CHECK_IMPL(544,544)
 HFFC_DSA_CHECK_IMPL(2080,2080)
 HFFC_DSA_CHECK_IMPL(4128,4128)
 HFFC_DSA_CHECK_IMPL(6176,6176)
+HFFC_DSA_CHECK_IMPL(8224,8224)
+HFFC_DSA_CHECK_IMPL(12288,12288)
+HFFC_DSA_CHECK_IMPL(16384,16384)
 
 #undef HFFC_DSA_CHECK_IMPL
 
@@ -834,7 +880,12 @@ static bool hffc_generate_q(uint8_t *q,size_t q_length,unsigned int rounds)
         {
             continue;
         }
-        if(hffc_is_prime(q,q_length,rounds))
+        hffc_primality_t primality=hffc_is_prime(q,q_length,rounds);
+        if(primality==HFFC_PRIMALITY_ERROR)
+        {
+            break;
+        }
+        if(primality==HFFC_PRIMALITY_PRIME)
         {
             result=true;
             break;
@@ -917,7 +968,19 @@ static bool hffc_dsa_check(const uint8_t *p,size_t p_length,const uint8_t *q,siz
     {
         return hffc_dsa_check_4128(p,p_length,q,q_length,g,g_length);
     }
-    return hffc_dsa_check_6176(p,p_length,q,q_length,g,g_length);
+    if(p_length<=384)
+    {
+        return hffc_dsa_check_6176(p,p_length,q,q_length,g,g_length);
+    }
+    if(p_length<=512)
+    {
+        return hffc_dsa_check_8224(p,p_length,q,q_length,g,g_length);
+    }
+    if(p_length<=768)
+    {
+        return hffc_dsa_check_12288(p,p_length,q,q_length,g,g_length);
+    }
+    return hffc_dsa_check_16384(p,p_length,q,q_length,g,g_length);
 }
 
 static bool hffc_dh_check(const uint8_t *p,size_t p_length,const uint8_t *g,size_t g_length)
@@ -953,11 +1016,6 @@ static bool hffc_dh_check(const uint8_t *p,size_t p_length,const uint8_t *g,size
     return hffc_dh_check_16384(p,p_length,g,g_length);
 }
 
-static unsigned int hffc_check_rounds(size_t bits)
-{
-    return (bits>2048)?HFFC_CHECK_ROUNDS_LARGE:HFFC_CHECK_ROUNDS_SMALL;
-}
-
 static bool hffc_generate_p(uint8_t *p,size_t p_length,const uint8_t *q_bytes,size_t q_length,size_t p_bits,unsigned int rounds,uint8_t *k,size_t k_length)
 {
     if(p_bits==1024)
@@ -975,6 +1033,14 @@ static bool hffc_generate_p(uint8_t *p,size_t p_length,const uint8_t *q_bytes,si
     if(p_bits==4096)
     {
         return hffc_generate_prime_mod_q_8224(p,p_length,q_bytes,q_length,rounds,k,k_length);
+    }
+    if(p_bits==6144)
+    {
+        return hffc_generate_prime_mod_q_12288(p,p_length,q_bytes,q_length,rounds,k,k_length);
+    }
+    if(p_bits==8192)
+    {
+        return hffc_generate_prime_mod_q_16384(p,p_length,q_bytes,q_length,rounds,k,k_length);
     }
     return false;
 }
@@ -1044,6 +1110,26 @@ cleanup:
     return result;
 }
 
+/*
+ * DSA参数(p,q)位长组合检查,FIPS 186允许的组合。
+ */
+static bool hffc_dsa_l_n_ok(size_t p_bits,size_t q_bits)
+{
+    if((p_bits==1024) && (q_bits==160))
+    {
+        return true;
+    }
+    if((p_bits==2048) && ((q_bits==224) || (q_bits==256)))
+    {
+        return true;
+    }
+    if((p_bits==3072) && (q_bits==256))
+    {
+        return true;
+    }
+    return false;
+}
+
 bool hdsa_params_is_ok(const hdsa_key_t *key)
 {
     if((key==NULL) || (key->p_length==0) || (key->p_length>HDSA_MAX_P_BYTES)
@@ -1052,13 +1138,20 @@ bool hdsa_params_is_ok(const hdsa_key_t *key)
     {
         return false;
     }
-    size_t p_bits=key->p_length*8;
-    unsigned int rounds=hffc_check_rounds(p_bits);
-    if(!hffc_is_prime(key->p,key->p_length,rounds))
+    size_t p_bits=hffc_bytes_bit_length(key->p,key->p_length);
+    size_t q_bits=hffc_bytes_bit_length(key->q,key->q_length);
+    /*
+     * 先检查q最小位长与L/N组合,避免对明显非法的参数执行素数判定。
+     */
+    if((q_bits<HFFC_DSA_MIN_Q_BITS) || !hffc_dsa_l_n_ok(p_bits,q_bits))
     {
         return false;
     }
-    if(!hffc_is_prime(key->q,key->q_length,HFFC_Q_ROUNDS))
+    if(hffc_is_prime(key->p,key->p_length,HFFC_CHECK_ROUNDS)!=HFFC_PRIMALITY_PRIME)
+    {
+        return false;
+    }
+    if(hffc_is_prime(key->q,key->q_length,HFFC_Q_ROUNDS)!=HFFC_PRIMALITY_PRIME)
     {
         return false;
     }
@@ -1088,6 +1181,14 @@ bool hdh_params_generate(hdh_params_t *params,uint16_t bits)
         p_rounds=64;
         break;
     case 4096:
+        q_bits=256;
+        p_rounds=64;
+        break;
+    case 6144:
+        q_bits=256;
+        p_rounds=64;
+        break;
+    case 8192:
         q_bits=256;
         p_rounds=64;
         break;
@@ -1134,7 +1235,7 @@ cleanup:
     return result;
 }
 
-bool hdh_params_is_ok(const hdh_params_t *params)
+bool hdh_params_is_ok_ex(const hdh_params_t *params,bool check_primality)
 {
     if(!hdh_params_usable(params))
     {
@@ -1149,18 +1250,33 @@ bool hdh_params_is_ok(const hdh_params_t *params)
     {
         return false;
     }
-    if(!hffc_is_prime(params->p,params->p_length,hffc_check_rounds(bits)))
-    {
-        return false;
-    }
     if(params->q_length>0)
     {
+        size_t q_bits=hffc_bytes_bit_length(params->q,params->q_length);
+        /*
+         * 子群阶q必须足够长且小于p,避免q过小(甚至q=2)的参数通过校验。
+         */
         if((params->q_length>HDH_MAX_KEY_BYTES)
-                || !hffc_is_prime(params->q,params->q_length,HFFC_Q_ROUNDS))
+                || (q_bits<HFFC_DSA_MIN_Q_BITS) || (q_bits>=bits))
+        {
+            return false;
+        }
+        if(check_primality
+                && ((hffc_is_prime(params->p,params->p_length,HFFC_CHECK_ROUNDS)!=HFFC_PRIMALITY_PRIME)
+                    || (hffc_is_prime(params->q,params->q_length,HFFC_Q_ROUNDS)!=HFFC_PRIMALITY_PRIME)))
         {
             return false;
         }
         return hffc_dsa_check(params->p,params->p_length,params->q,params->q_length,params->g,params->g_length);
     }
+    if(check_primality && (hffc_is_prime(params->p,params->p_length,HFFC_CHECK_ROUNDS)!=HFFC_PRIMALITY_PRIME))
+    {
+        return false;
+    }
     return hffc_dh_check(params->p,params->p_length,params->g,params->g_length);
+}
+
+bool hdh_params_is_ok(const hdh_params_t *params)
+{
+    return hdh_params_is_ok_ex(params,true);
 }

@@ -2167,6 +2167,7 @@ static const hruntime_symbol_t hruntime_hbox_symbol[]=
     {hdefaults_str(hdh_get_group_params),(uintptr_t)&hdh_get_group_params},
     {hdefaults_str(hdh_params_bits),(uintptr_t)&hdh_params_bits},
     {hdefaults_str(hdh_params_is_ok),(uintptr_t)&hdh_params_is_ok},
+    {hdefaults_str(hdh_params_is_ok_ex),(uintptr_t)&hdh_params_is_ok_ex},
     {hdefaults_str(hdh_keygen),(uintptr_t)&hdh_keygen},
     {hdefaults_str(hdh_compute_public_key),(uintptr_t)&hdh_compute_public_key},
     {hdefaults_str(hdh_shared_secret),(uintptr_t)&hdh_shared_secret},

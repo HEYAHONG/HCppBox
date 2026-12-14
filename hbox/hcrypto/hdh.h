@@ -66,7 +66,8 @@ size_t hdh_params_bits(const hdh_params_t *params);
 /** \brief 检查参数是否有效
  *
  * 检查p素数性、1<g<p以及g在p的二次剩余子群中。
- * 若提供q(q_length>0),则检查q为素数、q|p-1且g^q mod p=1(即g的阶为q)。
+ * 若提供q(q_length>0),则要求q至少160位且小于p,并检查q为素数、
+ * q|p-1且g^q mod p=1(即g的阶为q)。
  * RFC 7919 FFDHE组直接按已知素数返回有效。
  *
  * \param params const hdh_params_t* 参数
@@ -75,10 +76,23 @@ size_t hdh_params_bits(const hdh_params_t *params);
  */
 bool hdh_params_is_ok(const hdh_params_t *params);
 
+/** \brief 检查参数是否有效(可选择跳过素数判定)
+ *
+ * check_primality为true时与hdh_params_is_ok一致。
+ * check_primality为false时只检查结构、子群关系与q位长关系,不执行素数判定,
+ * 适用于素数性已由其它途径确认的参数(如预置组参数)。
+ *
+ * \param params const hdh_params_t* 参数
+ * \param check_primality bool 是否执行素数判定
+ * \return bool 是否有效
+ *
+ */
+bool hdh_params_is_ok_ex(const hdh_params_t *params,bool check_primality);
+
 /** \brief 生成DH参数(p,g)
  *
  * 生成FIPS 186风格参数:p=k*q+1(q为素数),g为q阶子群生成元。
- * 支持1024/2048/3072/4096位素数p。生成时同时填充params->q与q_length。
+ * 支持1024/2048/3072/4096/6144/8192位素数p。生成时同时填充params->q与q_length。
  *
  * \param params hdh_params_t* 参数输出
  * \param bits uint16_t 素数p位数
