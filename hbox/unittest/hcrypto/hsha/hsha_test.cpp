@@ -172,6 +172,68 @@ static bool hsha_test_null_input(void)
     return ok;
 }
 
+/*
+ * 长度计数器进位:直接构造上下文将total设为接近回绕值,再用小缓冲update,
+ * 验证低位回绕时高位正确进位以及64位长度高位保持不变。
+ * 单次传入超过4GiB的长度需要实际读取该长度数据,此处不做伪造。
+ */
+static bool hsha_test_total_carry(void)
+{
+    uint8_t data[32];
+    memset(data,0xA5,sizeof(data));
+    bool ok=true;
+    {
+        hsha1_context_t ctx= {};
+        ok=(ok && (hsha1_starts(&ctx)==0));
+        ctx.total[0]=0xFFFFFFF0u;
+        ctx.total[1]=1;
+        ok=(ok && (hsha1_update(&ctx,data,sizeof(data))==0));
+        ok=(ok && (ctx.total[0]==0x10u) && (ctx.total[1]==2u));
+    }
+    {
+        hsha2_sha224_context_t ctx= {};
+        ok=(ok && (hsha2_sha224_starts(&ctx)==0));
+        ctx.total[0]=0xFFFFFFF0u;
+        ctx.total[1]=1;
+        ok=(ok && (hsha2_sha224_update(&ctx,data,sizeof(data))==0));
+        ok=(ok && (ctx.total[0]==0x10u) && (ctx.total[1]==2u));
+    }
+    {
+        hsha2_sha256_context_t ctx= {};
+        ok=(ok && (hsha2_sha256_starts(&ctx)==0));
+        ctx.total[0]=0xFFFFFFF0u;
+        ctx.total[1]=1;
+        ok=(ok && (hsha2_sha256_update(&ctx,data,sizeof(data))==0));
+        ok=(ok && (ctx.total[0]==0x10u) && (ctx.total[1]==2u));
+    }
+    {
+        hsha2_sha384_context_t ctx= {};
+        ok=(ok && (hsha2_sha384_starts(&ctx)==0));
+        ctx.total[0]=UINT64_MAX-0x0Fu;
+        ctx.total[1]=7;
+        ok=(ok && (hsha2_sha384_update(&ctx,data,sizeof(data))==0));
+        ok=(ok && (ctx.total[0]==0x10ull) && (ctx.total[1]==8ull));
+        ctx.total[0]=0x123456789ABCDEF0ull;
+        ctx.total[1]=0xABCDEFull;
+        ok=(ok && (hsha2_sha384_update(&ctx,data,sizeof(data))==0));
+        ok=(ok && (ctx.total[0]==0x123456789ABCDF10ull) && (ctx.total[1]==0xABCDEFull));
+    }
+    {
+        hsha2_sha512_context_t ctx= {};
+        ok=(ok && (hsha2_sha512_starts(&ctx)==0));
+        ctx.total[0]=UINT64_MAX-0x0Fu;
+        ctx.total[1]=7;
+        ok=(ok && (hsha2_sha512_update(&ctx,data,sizeof(data))==0));
+        ok=(ok && (ctx.total[0]==0x10ull) && (ctx.total[1]==8ull));
+        ctx.total[0]=0x123456789ABCDEF0ull;
+        ctx.total[1]=0xABCDEFull;
+        ok=(ok && (hsha2_sha512_update(&ctx,data,sizeof(data))==0));
+        ok=(ok && (ctx.total[0]==0x123456789ABCDF10ull) && (ctx.total[1]==0xABCDEFull));
+    }
+    printf("hcrypto sha total carry: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int hsha_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -862,6 +924,7 @@ int hsha_test(int argc,const char *argv[])
     }
 
     ok=(ok && hsha_test_null_input());
+    ok=(ok && hsha_test_total_carry());
 
     return ok?0:1;
 }

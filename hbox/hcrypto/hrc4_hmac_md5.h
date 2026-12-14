@@ -29,6 +29,9 @@ extern "C"
  *  - hrc4_hmac_md5_encrypt_update/decrypt_update在成功后推进上下文RC4状态，
  *    用于连续处理同一密钥下的多条记录/多段数据；非TLS模式下连续两次update
  *    等价于对拼接数据的一次加密。
+ *  - decrypt_update在MAC校验失败时不推进RC4状态。由于对端已消耗了该记录的
+ *    密钥流，本地上下文与对端失步；调用方必须终止连接，不得继续使用该上下文
+ *    处理后续记录。
  */
 
 #define HRC4_HMAC_MD5_DIGEST_SIZE       16
@@ -118,7 +121,8 @@ int hrc4_hmac_md5_encrypt_update(hrc4_hmac_md5_context_t *ctx,const uint8_t *in,
 /** \brief RC4-HMAC-MD5解密并校验,成功后推进上下文RC4状态
  *
  * 与hrc4_hmac_md5_decrypt输出一致，但仅在HMAC校验成功后推进上下文RC4状态。
- * 失败时不推进状态，输出区按一次性接口语义清零。
+ * 失败时不推进状态，输出区按一次性接口语义清零。MAC失败后RC4状态不推进，
+ * 继续使用该上下文会与对端失步；调用方必须终止连接。
  *
  * \param ctx hrc4_hmac_md5_context_t* 上下文
  * \param in const uint8_t* 密文（TLS模式下为密文||HMAC）
