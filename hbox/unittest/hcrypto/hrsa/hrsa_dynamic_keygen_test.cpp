@@ -723,12 +723,53 @@ static bool hrsa_dynamic_keygen_test_1024(void)
     return ok;
 }
 
+
+static bool hrsa_dynamic_keygen_test_fixed_exponent_validation(void)
+{
+    bool ok=true;
+    size_t align=alignof(std::max_align_t);
+    hrsa_dynamic_keygen_test_storage_t ctx_storage;
+    hrsa_dynamic_keygen_test_storage_t pub_storage;
+    hrsa_dynamic_keygen_test_storage_t priv_storage;
+    hrsa_dynamic_keygen_test_storage_t crt_storage;
+    ok=ok && ctx_storage.init(sizeof(hrsa1024_keygen_context_t),align)
+         && pub_storage.init(sizeof(hrsa1024_public_key_t),align)
+         && priv_storage.init(sizeof(hrsa1024_private_key_t),align)
+         && crt_storage.init(sizeof(hrsa1024_private_key_crt_t),align);
+    if((ctx_storage.ptr==NULL) || (pub_storage.ptr==NULL) || (priv_storage.ptr==NULL) || (crt_storage.ptr==NULL))
+    {
+        return false;
+    }
+    hrsa1024_keygen_context_t *ctx=(hrsa1024_keygen_context_t *)(void *)ctx_storage.ptr;
+    hrsa1024_public_key_t *pub=(hrsa1024_public_key_t *)(void *)pub_storage.ptr;
+    hrsa1024_private_key_t *priv=(hrsa1024_private_key_t *)(void *)priv_storage.ptr;
+    hrsa1024_private_key_crt_t *crt=(hrsa1024_private_key_crt_t *)(void *)crt_storage.ptr;
+    std::vector<uint8_t> ctx_before=ctx_storage.snapshot();
+    std::vector<uint8_t> pub_before=pub_storage.snapshot();
+    std::vector<uint8_t> priv_before=priv_storage.snapshot();
+    std::vector<uint8_t> crt_before=crt_storage.snapshot();
+    static const uint32_t bad_exponents[]= {0,1,2,4,6,0xFFFFFFFEU};
+    for(size_t i=0; i<sizeof(bad_exponents)/sizeof(bad_exponents[0]); i++)
+    {
+        ok=ok && !hrsa1024_keygen_with_exponent(ctx,pub,priv,crt,bad_exponents[i]);
+        ok=ok && ctx_storage.region_unchanged(ctx_before)
+             && pub_storage.region_unchanged(pub_before)
+             && priv_storage.region_unchanged(priv_before)
+             && crt_storage.region_unchanged(crt_before);
+    }
+    ok=ok && ctx_storage.canary_ok() && pub_storage.canary_ok()
+         && priv_storage.canary_ok() && crt_storage.canary_ok();
+    printf("hcrypto rsa dynamic keygen fixed exponent validation test: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int hrsa_dynamic_keygen_test(int argc,const char *argv[])
 {
     (void)argc;
     (void)argv;
     bool ok=true;
     ok=ok && hrsa_dynamic_keygen_test_sizes_and_init();
+    ok=ok && hrsa_dynamic_keygen_test_fixed_exponent_validation();
     ok=ok && hrsa_dynamic_keygen_test_partial_and_failures();
     ok=ok && hrsa_dynamic_keygen_test_512();
     const char *slow=getenv("HRSA_DYNAMIC_KEYGEN_TEST_SLOW");

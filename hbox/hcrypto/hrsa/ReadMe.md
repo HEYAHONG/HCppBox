@@ -21,13 +21,14 @@
 
 ## RSA CRT 动态上下文
 
-RSA CRT 运算使用 `huintdynamic` 动态大数，上下文由用户缓冲区提供（内部无堆分配），按 RSA 模数位数分配 20 个动态大数块（16 个 scratch 与 4 个 state），默认接口按 4096 位 RSA 容量工作。调用方可使用 `hrsa_crt_context_size_for_bits/init_for_bits/create_for_bits` 按任意模数位数创建上下文；固定 `hrsa1024..4096_encipher_crt` 保持原签名，上下文位数不足时返回 `false`。`hrsa_crt_encipher` 提供通用字节接口，可直接传入 p、q、dp、dq、qinv 与输入数据完成 CRT 私钥运算。上下文反初始化/销毁时会清零敏感中间数据。
+RSA CRT 运算使用 `huintdynamic` 动态大数，上下文由用户缓冲区提供（内部无堆分配），按 RSA 模数位数分配 20 个动态大数块（16 个 scratch 与 4 个 state），默认接口按 4096 位 RSA 容量工作。调用方可使用 `hrsa_crt_context_size_for_bits/init_for_bits/create_for_bits` 按任意模数位数创建上下文；`hrsa_crt_context_bits` 返回上下文模数位数（无效返回 0）；固定 `hrsa1024..4096_encipher_crt` 保持原签名，上下文位数不足时返回 `false`。`hrsa_crt_encipher` 提供通用字节接口，可直接传入 p、q、dp、dq、qinv 与输入数据完成 CRT 私钥运算；`hrsa_crt_encipher_huintdynamic` 提供直接接受动态大数操作数的接口，避免序列化大数到临时字节缓冲区。上下文反初始化/销毁时会清零敏感中间数据。
 
 ## RSA 动态大数接口
 
 `hrsa_dynamic.h` 提供按模数位数动态分配容量的 `hrsa_*` 接口，全部使用用户缓冲区、内部无堆分配：
 
 - 大小与初始化：`hrsa_key_bytes(bits)` 返回密钥字节数；`hrsa_public_key_size/init`、`hrsa_private_key_size/init`、`hrsa_private_key_crt_size/init`、`hrsa_context_size/init` 获取缓冲区大小并在对齐缓冲区中初始化对象。
-- 密钥读写与校验：`hrsa_*_load_*/store_*`（大端，参数顺序与固定接口一致）、`hrsa_*_is_ok`、`hrsa_public_key_load_from_asn1_public_key/private_key`、`hrsa_private_key_load_from_asn1_private_key`。
-- 运算：`hrsa_encipher`（私钥方向）、`hrsa_decipher`（公钥方向，拒绝输入≥n）、`hrsa_encipher_crt`（使用 R-1 动态 CRT 上下文）。上下文与密钥位数须匹配；对象无效、缓冲区不足、未对齐或位数不足时返回失败且不越界写。
-- 密钥生成：`hrsa_keygen_context_size/init` 按 `bits` 在用户缓冲区初始化生成上下文（支持 `bits>=256` 且为 32 的整数倍，无堆分配）；`hrsa_keygen`（默认指数 65537）与 `hrsa_keygen_with_exponent` 生成公钥、私钥与 CRT 私钥（任意输出可为 NULL 但不能全为 NULL）。输出对象须由对应 `hrsa_*_init` 按相同位数初始化。生成素数 `p`、`q` 最高两位均为 1，`n=p*q` 恰为 `bits` 位并可被 `hrsa_key_bytes(bits)` 容纳；`d` 按 `e*d≡1 mod (p-1)(q-1)` 计算，并输出 `dp`、`dq`、`qinv`。随机数取自 `hgetrandom`，随机数或生成失败时有界返回 `false`；调用结束后清零敏感上下文，再次生成需重新初始化。
+- 密钥读写与校验：`hrsa_*_load_*/store_*`（大端，参数顺序与固定接口一致）、`hrsa_*_is_ok`、`hrsa_public_key_load_from_asn1_public_key/private_key`、`hrsa_private_key_load_from_asn1_private_key`。字段有效宽度为 `hrsa_key_bytes(bits)`：`load`/`store` 的 `bytes_len` 不得超宽（`load` 仅在超出前缀全为 0 时按低 `key_bytes` 字节规范化，`store` 超宽不写入）；ASN.1 加载对非前导 0 的超宽整数字段返回 `false` 且不修改密钥。
+- 运算：`hrsa_encipher`（私钥方向）、`hrsa_decipher`（公钥方向，拒绝输入≥n）、`hrsa_encipher_crt`（直接使用密钥动态大数字段与动态 CRT 上下文，无字节临时数组）。上下文与密钥位数须匹配（CRT 要求上下文位数不小于密钥位数）；对象无效、缓冲区不足、未对齐或位数不足时返回失败且不越界写。
+- CRT 私钥校验：`hrsa_private_key_crt_is_ok` 要求位宽不小于 256 位、各字段非 0、`p`/`q` 实际位长不超过 `ceil(bits/2)` 且 `p*q==n`；校验只读取 `const` 密钥，不修改密钥对象（可用于只读/并发场景），不使用堆分配或可变长度数组。
+- 密钥生成：`hrsa_keygen_context_size/init` 按 `bits` 在用户缓冲区初始化生成上下文（支持 `bits>=256` 且为 32 的整数倍，无堆分配）；`hrsa_keygen`（默认指数 65537）与 `hrsa_keygen_with_exponent` 生成公钥、私钥与 CRT 私钥（任意输出可为 NULL 但不能全为 NULL）。输出对象须由对应 `hrsa_*_init` 按相同位数初始化。生成素数 `p`、`q` 最高两位均为 1，`n=p*q` 恰为 `bits` 位并可被 `hrsa_key_bytes(bits)` 容纳；`d` 按 `e*d≡1 mod (p-1)(q-1)` 计算，并输出 `dp`、`dq`、`qinv`。随机数取自 `hgetrandom`，素数候选随机字节复用生成上下文块存储，无栈/堆/VLA 开销；随机数或生成失败时有界返回 `false`；调用结束后清零敏感上下文，再次生成需重新初始化。固定 `hrsa1024..4096_keygen_with_exponent` 同样拒绝小于 3 或偶数的公钥指数。

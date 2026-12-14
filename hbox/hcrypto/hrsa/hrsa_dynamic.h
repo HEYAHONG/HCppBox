@@ -79,7 +79,7 @@ hrsa_private_key_t *hrsa_private_key_init(void *buffer,size_t buffer_size,size_t
 
 /** \brief 获取动态RSA CRT私钥所需缓冲区大小
  *
- * 对象包含对齐头部及n、e、d、p、q、dp、dq、qinv字段块与内部校验scratch块。
+ * 对象包含对齐头部及n、e、d、p、q、dp、dq、qinv字段块与2个保留内部块。
  *
  * \param bits size_t RSA模数位数
  * \return size_t 所需字节数,失败返回0
@@ -88,7 +88,7 @@ size_t hrsa_private_key_crt_size(size_t bits);
 
 /** \brief 在用户缓冲区中初始化动态RSA CRT私钥
  *
- * 校验规则与hrsa_public_key_init一致,成功时初始化n、e、d、p、q、dp、dq、qinv及内部scratch块。
+ * 校验规则与hrsa_public_key_init一致,成功时初始化n、e、d、p、q、dp、dq、qinv及保留内部块。
  *
  * \param buffer void* 用户缓冲区
  * \param buffer_size size_t 缓冲区字节数
@@ -173,6 +173,16 @@ bool hrsa_keygen(hrsa_keygen_context_t *ctx,hrsa_public_key_t *public_key,hrsa_p
  */
 bool hrsa_keygen_with_exponent(hrsa_keygen_context_t *ctx,hrsa_public_key_t *public_key,hrsa_private_key_t *private_key,hrsa_private_key_crt_t *private_key_crt,uint32_t exponent);
 
+/*
+ * 密钥字段load/store长度语义(所有hrsa公钥/私钥/CRT字段load与store接口一致):
+ * - 字段有效宽度为key_bytes=hrsa_key_bytes(bits)。bytes_len为0、bytes为NULL、
+ *   key无效或bytes_len超过key_bytes且超出的前缀字节不全是0时,load不做任何修改；
+ *   bytes_len超过key_bytes但超出部分全为0(如ASN.1正整数符号前缀)时按低key_bytes字节加载。
+ * - store要求bytes非NULL、bytes_len在1..key_bytes之间,否则不做任何写入；
+ *   不会写出动态大数块超出key_bytes的额外容量字。
+ * - ASN.1加载先校验所有整数字段宽度,任一路由字段超宽(非前导0)时返回false且不修改密钥。
+ */
+
 /** \brief 加载公钥n(大端)
  *
  * key无效或参数为空时不做任何修改。
@@ -243,7 +253,8 @@ void hrsa_private_key_crt_store_qinv(uint8_t *bytes,size_t bytes_len,const hrsa_
 
 /** \brief 检查动态RSA CRT私钥是否有效
  *
- * 要求n、e、d、p、q、dp、dq、qinv均非0且p*q==n,使用内部scratch块校验,无堆分配。
+ * 要求密钥位宽不小于256位,n、e、d、p、q、dp、dq、qinv均非0,p、q实际位长不超过
+ * ceil(bits/2)且p*q==n。校验仅读取密钥内容,不修改const对象,不使用堆分配或可变长度数组。
  */
 bool hrsa_private_key_crt_is_ok(const hrsa_private_key_crt_t *key);
 
@@ -277,8 +288,10 @@ bool hrsa_decipher(hrsa_context_t *ctx,uint8_t *data_block,const uint8_t *cipher
 
 /** \brief 动态RSA CRT私钥运算
  *
- * 通过hrsa_crt_encipher完成CRT私钥运算,输入、输出长度均为hrsa_key_bytes(key位数)。
- * ctx须为位数足够的R-1动态CRT上下文。参数为空、密钥无效或上下文无效/位数不足时返回false且不修改输出。
+ * 通过hrsa_crt_encipher_huintdynamic直接使用密钥对象中的动态大数完成CRT私钥运算,
+ * 不构造字节临时缓冲区,输入、输出长度均为hrsa_key_bytes(key位数)。
+ * ctx须为位数足够(hrsa_crt_context_bits(ctx)>=密钥位数)的R-1动态CRT上下文。
+ * 参数为空、密钥无效(含位宽过小、p/q超过半长)或上下文无效/位数不足时返回false且不修改输出。
  *
  * \param ctx hrsa_crt_context_t* R-1动态CRT上下文
  * \param cipher_message uint8_t* 密文输出(大端)

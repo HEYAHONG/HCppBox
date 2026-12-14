@@ -1029,6 +1029,437 @@ static bool hrsa_dynamic_test_asn1_public(void)
     return ok;
 }
 
+
+static void hrsa_dynamic_test_der_append_length(std::vector<uint8_t> &out,size_t length)
+{
+    if(length<0x80U)
+    {
+        out.push_back((uint8_t)length);
+    }
+    else if(length<=0xFFU)
+    {
+        out.push_back(0x81U);
+        out.push_back((uint8_t)length);
+    }
+    else
+    {
+        out.push_back(0x82U);
+        out.push_back((uint8_t)((length>>8)&0xFFU));
+        out.push_back((uint8_t)(length&0xFFU));
+    }
+}
+
+static std::vector<uint8_t> hrsa_dynamic_test_der_integer(const std::vector<uint8_t> &value)
+{
+    std::vector<uint8_t> out;
+    out.push_back(0x02U);
+    hrsa_dynamic_test_der_append_length(out,value.size());
+    out.insert(out.end(),value.begin(),value.end());
+    return out;
+}
+
+static std::vector<uint8_t> hrsa_dynamic_test_der_sequence(const std::vector<std::vector<uint8_t>> &items)
+{
+    std::vector<uint8_t> body;
+    for(size_t i=0; i<items.size(); i++)
+    {
+        body.insert(body.end(),items[i].begin(),items[i].end());
+    }
+    std::vector<uint8_t> out;
+    out.push_back(0x30U);
+    hrsa_dynamic_test_der_append_length(out,body.size());
+    out.insert(out.end(),body.begin(),body.end());
+    return out;
+}
+
+static bool hrsa_dynamic_test_field_bounds(void)
+{
+    bool ok=true;
+    size_t bits=1024;
+    size_t key_bytes=hrsa_key_bytes(bits);
+    size_t align=alignof(std::max_align_t);
+    hrsa_dynamic_test_buffer_t pub_storage;
+    hrsa_dynamic_test_buffer_t crt_storage;
+    ok=ok && pub_storage.init(hrsa_public_key_size(bits),align)
+         && crt_storage.init(hrsa_private_key_crt_size(bits),align);
+    if((pub_storage.ptr==NULL) || (crt_storage.ptr==NULL))
+    {
+        return false;
+    }
+    hrsa_public_key_t *pub=hrsa_public_key_init(pub_storage.ptr,pub_storage.size,bits);
+    hrsa_private_key_crt_t *crt=hrsa_private_key_crt_init(crt_storage.ptr,crt_storage.size,bits);
+    ok=ok && (pub!=NULL) && (crt!=NULL);
+    if((pub==NULL) || (crt==NULL))
+    {
+        return false;
+    }
+
+    std::vector<uint8_t> valid(key_bytes,0);
+    for(size_t i=0; i<key_bytes; i++)
+    {
+        valid[i]=(uint8_t)(i*13U+5U);
+    }
+    valid[0]|=0x80U;
+
+    hrsa_public_key_load_n(pub,valid.data(),valid.size());
+    hrsa_public_key_load_e(pub,valid.data(),valid.size());
+    std::vector<uint8_t> stored(key_bytes+8,0xA5);
+    hrsa_public_key_store_n(stored.data(),key_bytes,pub);
+    ok=ok && (memcmp(stored.data(),valid.data(),key_bytes)==0);
+    bool guard_ok=true;
+    for(size_t i=key_bytes; i<stored.size(); i++)
+    {
+        guard_ok=guard_ok && (stored[i]==0xA5);
+    }
+    ok=ok && guard_ok;
+
+    /* 超宽且前缀非0：load不修改，store不写入 */
+    std::vector<uint8_t> oversized(key_bytes+4,0);
+    oversized[0]=0x01;
+    memcpy(&oversized[4],valid.data(),key_bytes);
+    oversized[4+key_bytes-1]^=0x55U;
+    hrsa_public_key_load_n(pub,oversized.data(),oversized.size());
+    std::vector<uint8_t> after_load(key_bytes,0);
+    hrsa_public_key_store_n(after_load.data(),key_bytes,pub);
+    ok=ok && (memcmp(after_load.data(),valid.data(),key_bytes)==0);
+
+    std::vector<uint8_t> rejected_store(key_bytes+8,0xA5);
+    std::vector<uint8_t> rejected_snapshot=rejected_store;
+    hrsa_public_key_store_n(rejected_store.data(),key_bytes+4,pub);
+    ok=ok && (rejected_store==rejected_snapshot);
+
+    /* 超出key_bytes的前缀全0(如ASN.1符号字节)：规范化为低key_bytes字节 */
+    std::vector<uint8_t> padded(key_bytes+4,0);
+    memcpy(&padded[4],valid.data(),key_bytes);
+    hrsa_public_key_load_n(pub,padded.data(),padded.size());
+    std::fill(stored.begin(),stored.end(),0xA5);
+    hrsa_public_key_store_n(stored.data(),key_bytes,pub);
+    ok=ok && (memcmp(stored.data(),valid.data(),key_bytes)==0);
+
+    /* len=0不做修改 */
+    hrsa_public_key_load_n(pub,valid.data(),0);
+    std::fill(after_load.begin(),after_load.end(),0);
+    hrsa_public_key_store_n(after_load.data(),key_bytes,pub);
+    ok=ok && (after_load==valid);
+
+    /* CRT字段同样限制在key_bytes */
+    uint8_t p3[1]= {3};
+    uint8_t q5[1]= {5};
+    uint8_t n15[1]= {15};
+    uint8_t seven[1]= {7};
+    uint8_t one[1]= {1};
+    uint8_t two[1]= {2};
+    hrsa_private_key_crt_load_n(crt,n15,1);
+    hrsa_private_key_crt_load_e(crt,seven,1);
+    hrsa_private_key_crt_load_d(crt,one,1);
+    hrsa_private_key_crt_load_p(crt,p3,1);
+    hrsa_private_key_crt_load_q(crt,q5,1);
+    hrsa_private_key_crt_load_dp(crt,one,1);
+    hrsa_private_key_crt_load_dq(crt,one,1);
+    hrsa_private_key_crt_load_qinv(crt,two,1);
+    ok=ok && hrsa_private_key_crt_is_ok(crt);
+    uint8_t p_store[8];
+    memset(p_store,0x5A,sizeof(p_store));
+    hrsa_private_key_crt_store_p(p_store,key_bytes+4,crt);
+    bool p_store_unchanged=true;
+    for(size_t i=0; i<sizeof(p_store); i++)
+    {
+        p_store_unchanged=p_store_unchanged && (p_store[i]==0x5A);
+    }
+    ok=ok && p_store_unchanged;
+    std::vector<uint8_t> p_over(key_bytes+4,0);
+    p_over[0]=0x01;
+    p_over[key_bytes+3]=4;
+    hrsa_private_key_crt_load_p(crt,p_over.data(),p_over.size());
+    ok=ok && hrsa_private_key_crt_is_ok(crt);
+    uint8_t p_check[1]= {0};
+    hrsa_private_key_crt_store_p(p_check,1,crt);
+    ok=ok && (p_check[0]==3);
+
+    printf("hcrypto rsa dynamic field bounds test: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
+static bool hrsa_dynamic_test_asn1_bounds(void)
+{
+    bool ok=true;
+    size_t bits=2048;
+    size_t key_bytes=hrsa_key_bytes(bits);
+    size_t align=alignof(std::max_align_t);
+    hrsa_dynamic_test_buffer_t pub_storage;
+    hrsa_dynamic_test_buffer_t priv_storage;
+    ok=ok && pub_storage.init(hrsa_public_key_size(bits),align)
+         && priv_storage.init(hrsa_private_key_size(bits),align);
+    if((pub_storage.ptr==NULL) || (priv_storage.ptr==NULL))
+    {
+        return false;
+    }
+    hrsa_public_key_t *pub=hrsa_public_key_init(pub_storage.ptr,pub_storage.size,bits);
+    hrsa_private_key_t *priv=hrsa_private_key_init(priv_storage.ptr,priv_storage.size,bits);
+    ok=ok && (pub!=NULL) && (priv!=NULL);
+    if((pub==NULL) || (priv==NULL))
+    {
+        return false;
+    }
+    std::vector<uint8_t> modulus(key_bytes,0);
+    for(size_t i=0; i<key_bytes; i++)
+    {
+        modulus[i]=(uint8_t)(i*7U+3U);
+    }
+    modulus[0]|=0x80U;
+    std::vector<uint8_t> e_value= {0x01,0x00,0x01};
+    std::vector<uint8_t> pub_der=hrsa_dynamic_test_der_sequence(
+    {
+        hrsa_dynamic_test_der_integer(modulus),
+        hrsa_dynamic_test_der_integer(e_value)
+    });
+    ok=ok && hrsa_public_key_load_from_asn1_public_key(pub,pub_der.data(),pub_der.size());
+    std::vector<uint8_t> stored(key_bytes,0);
+    hrsa_public_key_store_n(stored.data(),key_bytes,pub);
+    ok=ok && (stored==modulus);
+    hrsa_public_key_store_e(stored.data(),key_bytes,pub);
+    std::vector<uint8_t> e_expected(key_bytes,0);
+    e_expected[key_bytes-3]=0x01;
+    e_expected[key_bytes-2]=0x00;
+    e_expected[key_bytes-1]=0x01;
+    ok=ok && (stored==e_expected);
+
+    /* ASN.1正整数符号前缀0x00(长度key_bytes+1)应接受 */
+    std::vector<uint8_t> signed_modulus(key_bytes+1,0);
+    memcpy(&signed_modulus[1],modulus.data(),key_bytes);
+    std::vector<uint8_t> signed_der=hrsa_dynamic_test_der_sequence(
+    {
+        hrsa_dynamic_test_der_integer(signed_modulus),
+        hrsa_dynamic_test_der_integer(e_value)
+    });
+    hrsa_public_key_t *pub2=hrsa_public_key_init(pub_storage.ptr,pub_storage.size,bits);
+    ok=ok && (pub2!=NULL);
+    ok=ok && (pub2!=NULL) && hrsa_public_key_load_from_asn1_public_key(pub2,signed_der.data(),signed_der.size());
+    hrsa_public_key_store_n(stored.data(),key_bytes,pub2);
+    ok=ok && (stored==modulus);
+
+    /* 超宽ASN.1整数(非零高位)应返回false且不修改对象 */
+    std::vector<uint8_t> oversized_modulus(key_bytes+1,0);
+    oversized_modulus[0]=0x01;
+    memcpy(&oversized_modulus[1],modulus.data(),key_bytes);
+    std::vector<uint8_t> oversized_pub_der=hrsa_dynamic_test_der_sequence(
+    {
+        hrsa_dynamic_test_der_integer(oversized_modulus),
+        hrsa_dynamic_test_der_integer(e_value)
+    });
+    std::vector<uint8_t> pub_snapshot(pub_storage.ptr,pub_storage.ptr+pub_storage.size);
+    ok=ok && !hrsa_public_key_load_from_asn1_public_key(pub,oversized_pub_der.data(),oversized_pub_der.size());
+    ok=ok && (memcmp(pub_storage.ptr,pub_snapshot.data(),pub_snapshot.size())==0);
+
+    std::vector<uint8_t> version= {0x00};
+    std::vector<uint8_t> private_der=hrsa_dynamic_test_der_sequence(
+    {
+        hrsa_dynamic_test_der_integer(version),
+        hrsa_dynamic_test_der_integer(modulus),
+        hrsa_dynamic_test_der_integer(e_value),
+        hrsa_dynamic_test_der_integer(modulus)
+    });
+    std::vector<uint8_t> priv_snapshot(priv_storage.ptr,priv_storage.ptr+priv_storage.size);
+    ok=ok && hrsa_private_key_load_from_asn1_private_key(priv,private_der.data(),private_der.size());
+    std::vector<uint8_t> priv_after(priv_storage.ptr,priv_storage.ptr+priv_storage.size);
+    ok=ok && (priv_after!=priv_snapshot);
+
+    std::vector<uint8_t> oversized_private_der=hrsa_dynamic_test_der_sequence(
+    {
+        hrsa_dynamic_test_der_integer(version),
+        hrsa_dynamic_test_der_integer(oversized_modulus),
+        hrsa_dynamic_test_der_integer(e_value),
+        hrsa_dynamic_test_der_integer(modulus)
+    });
+    priv_snapshot.assign(priv_storage.ptr,priv_storage.ptr+priv_storage.size);
+    ok=ok && !hrsa_private_key_load_from_asn1_private_key(priv,oversized_private_der.data(),oversized_private_der.size());
+    ok=ok && (memcmp(priv_storage.ptr,priv_snapshot.data(),priv_snapshot.size())==0);
+
+    printf("hcrypto rsa dynamic asn1 bounds test: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
+static bool hrsa_dynamic_test_crt_rules(void)
+{
+    bool ok=true;
+    size_t bits=1024;
+    size_t key_bytes=hrsa_key_bytes(bits);
+    size_t align=alignof(std::max_align_t);
+    hrsa_dynamic_test_buffer_t crt_storage;
+    ok=ok && crt_storage.init(hrsa_private_key_crt_size(bits),align);
+    if(crt_storage.ptr==NULL)
+    {
+        return false;
+    }
+    hrsa_private_key_crt_t *crt=hrsa_private_key_crt_init(crt_storage.ptr,crt_storage.size,bits);
+    ok=ok && (crt!=NULL);
+    if(crt==NULL)
+    {
+        return false;
+    }
+    uint8_t p3[1]= {3};
+    uint8_t q5[1]= {5};
+    uint8_t n15[1]= {15};
+    uint8_t seven[1]= {7};
+    uint8_t one[1]= {1};
+    uint8_t two[1]= {2};
+#define HRSA_DYNAMIC_TEST_LOAD_SMALL_CRT() do { \
+        hrsa_private_key_crt_load_n(crt,n15,1); \
+        hrsa_private_key_crt_load_e(crt,seven,1); \
+        hrsa_private_key_crt_load_d(crt,one,1); \
+        hrsa_private_key_crt_load_p(crt,p3,1); \
+        hrsa_private_key_crt_load_q(crt,q5,1); \
+        hrsa_private_key_crt_load_dp(crt,one,1); \
+        hrsa_private_key_crt_load_dq(crt,one,1); \
+        hrsa_private_key_crt_load_qinv(crt,two,1); \
+    } while(0)
+    HRSA_DYNAMIC_TEST_LOAD_SMALL_CRT();
+    std::vector<uint8_t> snapshot(crt_storage.ptr,crt_storage.ptr+crt_storage.size);
+    const hrsa_private_key_crt_t *const_crt=crt;
+    ok=ok && hrsa_private_key_crt_is_ok(const_crt);
+    ok=ok && hrsa_private_key_crt_is_ok(const_crt);
+    ok=ok && (memcmp(crt_storage.ptr,snapshot.data(),snapshot.size())==0);
+
+    /* p超过半长(513位)但p*q==n，仍应拒绝 */
+    std::vector<uint8_t> half_over(key_bytes,0);
+    half_over[key_bytes-65]=0x01;
+    half_over[key_bytes-1]=0x01;
+    uint8_t one_byte[1]= {1};
+    hrsa_private_key_crt_load_n(crt,half_over.data(),half_over.size());
+    hrsa_private_key_crt_load_e(crt,seven,1);
+    hrsa_private_key_crt_load_d(crt,one,1);
+    hrsa_private_key_crt_load_p(crt,half_over.data(),half_over.size());
+    hrsa_private_key_crt_load_q(crt,one_byte,1);
+    hrsa_private_key_crt_load_dp(crt,one,1);
+    hrsa_private_key_crt_load_dq(crt,one,1);
+    hrsa_private_key_crt_load_qinv(crt,one,1);
+    ok=ok && !hrsa_private_key_crt_is_ok(crt);
+
+    /* q超过半长同样拒绝 */
+    hrsa_private_key_crt_load_n(crt,half_over.data(),half_over.size());
+    hrsa_private_key_crt_load_p(crt,one_byte,1);
+    hrsa_private_key_crt_load_q(crt,half_over.data(),half_over.size());
+    ok=ok && !hrsa_private_key_crt_is_ok(crt);
+
+    /* 位宽低于256位拒绝 */
+    size_t small_bits=128;
+    hrsa_dynamic_test_buffer_t small_storage;
+    ok=ok && small_storage.init(hrsa_private_key_crt_size(small_bits),align);
+    hrsa_private_key_crt_t *small_crt=NULL;
+    if(small_storage.ptr!=NULL)
+    {
+        small_crt=hrsa_private_key_crt_init(small_storage.ptr,small_storage.size,small_bits);
+    }
+    ok=ok && (small_crt!=NULL);
+    if(small_crt!=NULL)
+    {
+        hrsa_private_key_crt_load_n(small_crt,n15,1);
+        hrsa_private_key_crt_load_e(small_crt,seven,1);
+        hrsa_private_key_crt_load_d(small_crt,one,1);
+        hrsa_private_key_crt_load_p(small_crt,p3,1);
+        hrsa_private_key_crt_load_q(small_crt,q5,1);
+        hrsa_private_key_crt_load_dp(small_crt,one,1);
+        hrsa_private_key_crt_load_dq(small_crt,one,1);
+        hrsa_private_key_crt_load_qinv(small_crt,two,1);
+        ok=ok && !hrsa_private_key_crt_is_ok(small_crt);
+        hrsa_dynamic_test_buffer_t crtctx_storage;
+        ok=ok && crtctx_storage.init(hrsa_crt_context_size_for_bits(512),hrsa_crt_context_alignment());
+        hrsa_crt_context_t *crtctx=NULL;
+        if(crtctx_storage.ptr!=NULL)
+        {
+            crtctx=hrsa_crt_context_init_for_bits(crtctx_storage.ptr,crtctx_storage.size,512);
+        }
+        if(crtctx!=NULL)
+        {
+            uint8_t out[16];
+            uint8_t in[16]= {0};
+            in[15]=7;
+            memset(out,0x5A,sizeof(out));
+            ok=ok && !hrsa_encipher_crt(crtctx,out,in,small_crt);
+            bool unchanged=true;
+            for(size_t i=0; i<sizeof(out); i++)
+            {
+                unchanged=unchanged && (out[i]==0x5A);
+            }
+            ok=ok && unchanged;
+            hrsa_crt_context_deinit(crtctx);
+        }
+    }
+#undef HRSA_DYNAMIC_TEST_LOAD_SMALL_CRT
+    printf("hcrypto rsa dynamic crt rules test: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
+static bool hrsa_dynamic_test_crt_4096(void)
+{
+    bool ok=true;
+    size_t bits=4096;
+    size_t key_bytes=hrsa_key_bytes(bits);
+    size_t align=alignof(std::max_align_t);
+    hrsa_dynamic_test_buffer_t pub_storage;
+    hrsa_dynamic_test_buffer_t priv_storage;
+    hrsa_dynamic_test_buffer_t crt_storage;
+    hrsa_dynamic_test_buffer_t ctx_storage;
+    hrsa_dynamic_test_buffer_t crtctx_storage;
+    ok=ok && pub_storage.init(hrsa_public_key_size(bits),align)
+         && priv_storage.init(hrsa_private_key_size(bits),align)
+         && crt_storage.init(hrsa_private_key_crt_size(bits),align)
+         && ctx_storage.init(hrsa_context_size(bits),align)
+         && crtctx_storage.init(hrsa_crt_context_size_for_bits(bits),hrsa_crt_context_alignment());
+    if((pub_storage.ptr==NULL) || (priv_storage.ptr==NULL) || (crt_storage.ptr==NULL)
+            || (ctx_storage.ptr==NULL) || (crtctx_storage.ptr==NULL))
+    {
+        return false;
+    }
+    hrsa_public_key_t *pub=hrsa_public_key_init(pub_storage.ptr,pub_storage.size,bits);
+    hrsa_private_key_t *priv=hrsa_private_key_init(priv_storage.ptr,priv_storage.size,bits);
+    hrsa_private_key_crt_t *crt=hrsa_private_key_crt_init(crt_storage.ptr,crt_storage.size,bits);
+    hrsa_context_t *ctx=hrsa_context_init(ctx_storage.ptr,ctx_storage.size,bits);
+    hrsa_crt_context_t *crtctx=hrsa_crt_context_init_for_bits(crtctx_storage.ptr,crtctx_storage.size,bits);
+    ok=ok && (pub!=NULL) && (priv!=NULL) && (crt!=NULL) && (ctx!=NULL) && (crtctx!=NULL);
+    if((pub==NULL) || (priv==NULL) || (crt==NULL) || (ctx==NULL) || (crtctx==NULL))
+    {
+        return false;
+    }
+    ok=ok && (hrsa_crt_context_bits(crtctx)==bits);
+    /* n=15,p=3,q=5,e=3,d=3,dp=1,dq=3,qinv=2：小型模数验证4096位动态路径 */
+    uint8_t n15[1]= {15};
+    uint8_t p3[1]= {3};
+    uint8_t q5[1]= {5};
+    uint8_t e3[1]= {3};
+    uint8_t d3[1]= {3};
+    uint8_t one[1]= {1};
+    uint8_t two[1]= {2};
+    hrsa_public_key_load_n(pub,n15,1);
+    hrsa_public_key_load_e(pub,e3,1);
+    hrsa_private_key_load_n(priv,n15,1);
+    hrsa_private_key_load_d(priv,d3,1);
+    hrsa_private_key_crt_load_n(crt,n15,1);
+    hrsa_private_key_crt_load_e(crt,e3,1);
+    hrsa_private_key_crt_load_d(crt,d3,1);
+    hrsa_private_key_crt_load_p(crt,p3,1);
+    hrsa_private_key_crt_load_q(crt,q5,1);
+    hrsa_private_key_crt_load_dp(crt,one,1);
+    hrsa_private_key_crt_load_dq(crt,d3,1);
+    hrsa_private_key_crt_load_qinv(crt,two,1);
+    std::vector<uint8_t> crt_snapshot(crt_storage.ptr,crt_storage.ptr+crt_storage.size);
+    ok=ok && hrsa_public_key_is_ok(pub) && hrsa_private_key_is_ok(priv) && hrsa_private_key_crt_is_ok(crt);
+    std::vector<uint8_t> data_block(key_bytes,0);
+    data_block[key_bytes-1]=7;
+    std::vector<uint8_t> cipher(key_bytes,0);
+    std::vector<uint8_t> crt_cipher(key_bytes,0);
+    std::vector<uint8_t> recovered(key_bytes,0);
+    ok=ok && hrsa_encipher(ctx,cipher.data(),data_block.data(),priv);
+    ok=ok && hrsa_encipher_crt(crtctx,crt_cipher.data(),data_block.data(),crt);
+    ok=ok && (crt_cipher==cipher);
+    ok=ok && hrsa_decipher(ctx,recovered.data(),cipher.data(),pub);
+    ok=ok && (recovered==data_block);
+    ok=ok && (memcmp(crt_storage.ptr,crt_snapshot.data(),crt_snapshot.size())==0);
+    hrsa_crt_context_deinit(crtctx);
+    printf("hcrypto rsa dynamic crt 4096 test: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int hrsa_dynamic_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -1036,6 +1467,10 @@ int hrsa_dynamic_test(int argc,const char *argv[])
     bool ok=true;
     ok=ok && hrsa_dynamic_test_sizes();
     ok=ok && hrsa_dynamic_test_is_ok();
+    ok=ok && hrsa_dynamic_test_field_bounds();
+    ok=ok && hrsa_dynamic_test_asn1_bounds();
+    ok=ok && hrsa_dynamic_test_crt_rules();
+    ok=ok && hrsa_dynamic_test_crt_4096();
     ok=ok && hrsa_dynamic_test_asn1_public();
     const uint8_t *pem2048=hbox_unittest_resource_get("pem/alt1-key.pem");
     size_t pem2048_length=hbox_unittest_resource_size("pem/alt1-key.pem");

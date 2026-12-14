@@ -154,9 +154,33 @@ static huintdynamic_t *hrsa_crt_context_block(hrsa_crt_context_t *ctx,size_t ind
     return (huintdynamic_t *)(void *)(base+offset+index*ctx->block_size);
 }
 
+static const huintdynamic_t *hrsa_crt_context_block_const(const hrsa_crt_context_t *ctx,size_t index)
+{
+    if((ctx==NULL) || (index>=HRSA_CRT_CONTEXT_BLOCK_COUNT))
+    {
+        return NULL;
+    }
+    size_t offset=hrsa_crt_context_blocks_offset();
+    if(offset==0)
+    {
+        return NULL;
+    }
+    const uint8_t *base=(const uint8_t *)(const void *)ctx;
+    return (const huintdynamic_t *)(const void *)(base+offset+index*ctx->block_size);
+}
+
 size_t hrsa_crt_context_alignment(void)
 {
     return hrsa_crt_context_alignment_internal();
+}
+
+size_t hrsa_crt_context_bits(const hrsa_crt_context_t *ctx)
+{
+    if(!hrsa_crt_context_is_valid(ctx))
+    {
+        return 0;
+    }
+    return ctx->modulus_bits;
 }
 
 size_t hrsa_crt_context_size_for_bits(size_t bits)
@@ -286,6 +310,116 @@ void hrsa_crt_context_destroy(hrsa_crt_context_t *ctx)
     }
 }
 
+static bool hrsa_crt_encipher_compute(hrsa_crt_context_t *ctx,uint8_t *output,size_t output_length)
+{
+    huintdynamic_t *crt_p=hrsa_crt_context_block(ctx,0);
+    huintdynamic_t *crt_q=hrsa_crt_context_block(ctx,1);
+    huintdynamic_t *crt_dp=hrsa_crt_context_block(ctx,2);
+    huintdynamic_t *crt_dq=hrsa_crt_context_block(ctx,3);
+    huintdynamic_t *crt_qinv=hrsa_crt_context_block(ctx,4);
+    huintdynamic_t *crt_message=hrsa_crt_context_block(ctx,5);
+    huintdynamic_t *crt_message_p=hrsa_crt_context_block(ctx,6);
+    huintdynamic_t *crt_message_q=hrsa_crt_context_block(ctx,7);
+    huintdynamic_t *crt_m1=hrsa_crt_context_block(ctx,8);
+    huintdynamic_t *crt_m2=hrsa_crt_context_block(ctx,9);
+    huintdynamic_t *crt_diff=hrsa_crt_context_block(ctx,10);
+    huintdynamic_t *crt_temp=hrsa_crt_context_block(ctx,11);
+    huintdynamic_t *crt_remainder=hrsa_crt_context_block(ctx,12);
+    huintdynamic_t *crt_quotient=hrsa_crt_context_block(ctx,13);
+    huintdynamic_t *crt_div_state1=hrsa_crt_context_block(ctx,14);
+    huintdynamic_t *crt_div_state2=hrsa_crt_context_block(ctx,15);
+    huintdynamic_t *crt_state0=hrsa_crt_context_block(ctx,16);
+    huintdynamic_t *crt_state1=hrsa_crt_context_block(ctx,17);
+    huintdynamic_t *crt_state2=hrsa_crt_context_block(ctx,18);
+    huintdynamic_t *crt_state3=hrsa_crt_context_block(ctx,19);
+    if((crt_p==NULL) || (crt_q==NULL) || (crt_dp==NULL) || (crt_dq==NULL) || (crt_qinv==NULL)
+            || (crt_message==NULL) || (crt_message_p==NULL) || (crt_message_q==NULL)
+            || (crt_m1==NULL) || (crt_m2==NULL) || (crt_diff==NULL) || (crt_temp==NULL)
+            || (crt_remainder==NULL) || (crt_quotient==NULL)
+            || (crt_div_state1==NULL) || (crt_div_state2==NULL)
+            || (crt_state0==NULL) || (crt_state1==NULL) || (crt_state2==NULL) || (crt_state3==NULL))
+    {
+        return false;
+    }
+
+    huintdynamic_div(crt_message_p,crt_div_state1,crt_div_state2,crt_quotient,crt_message,crt_p);
+    huintdynamic_div(crt_message_q,crt_div_state1,crt_div_state2,crt_quotient,crt_message,crt_q);
+    huintdynamic_power_mod(crt_state0,crt_state1,crt_state2,crt_state3,crt_m1,crt_message_p,crt_dp,crt_p);
+    huintdynamic_power_mod(crt_state0,crt_state1,crt_state2,crt_state3,crt_m2,crt_message_q,crt_dq,crt_q);
+
+    /* 复用crt_message_p作为m2 mod p */
+    huintdynamic_div(crt_message_p,crt_div_state1,crt_div_state2,crt_quotient,crt_m2,crt_p);
+    if(huintdynamic_compare(crt_m1,crt_message_p)>=0)
+    {
+        huintdynamic_sub(crt_diff,crt_m1,crt_message_p);
+    }
+    else
+    {
+        huintdynamic_sub(crt_temp,crt_p,crt_message_p);
+        huintdynamic_add(crt_diff,crt_m1,crt_temp);
+    }
+    /* 复用crt_temp作为乘积、crt_diff作为h*q */
+    huintdynamic_mul(crt_div_state1,crt_temp,crt_diff,crt_qinv);
+    huintdynamic_div(crt_remainder,crt_div_state1,crt_div_state2,crt_quotient,crt_temp,crt_p);
+    huintdynamic_mul(crt_div_state1,crt_diff,crt_remainder,crt_q);
+    huintdynamic_add(crt_m1,crt_m2,crt_diff);
+    huintdynamic_store_be(crt_m1,output,output_length);
+    return true;
+}
+
+static bool hrsa_crt_dynamic_bit_length(const huintdynamic_t *value,size_t *bits_out)
+{
+    if((value==NULL) || (bits_out==NULL))
+    {
+        return false;
+    }
+    size_t words=huintdynamic_words_count(value);
+    if((words==0) || (words>(SIZE_MAX/32)))
+    {
+        return false;
+    }
+    size_t leading_zero=huintdynamic_clz(value);
+    if(leading_zero>(words*32))
+    {
+        return false;
+    }
+    *bits_out=words*32-leading_zero;
+    return true;
+}
+
+static bool hrsa_crt_dynamic_operand_is_valid(const hrsa_crt_context_t *ctx,const huintdynamic_t *operand)
+{
+    if((ctx==NULL) || (operand==NULL))
+    {
+        return false;
+    }
+    const huintdynamic_t *ctx_block=hrsa_crt_context_block_const(ctx,0);
+    if(ctx_block==NULL)
+    {
+        return false;
+    }
+    size_t ctx_words=huintdynamic_words_count(ctx_block);
+    size_t operand_words=huintdynamic_words_count(operand);
+    if((ctx_words==0) || (operand_words==0) || (operand_words>ctx_words))
+    {
+        return false;
+    }
+    if(ctx->key_bytes>(SIZE_MAX/8))
+    {
+        return false;
+    }
+    size_t operand_bits=0;
+    if(!hrsa_crt_dynamic_bit_length(operand,&operand_bits))
+    {
+        return false;
+    }
+    if(operand_bits>(ctx->key_bytes*8))
+    {
+        return false;
+    }
+    return true;
+}
+
 bool hrsa_crt_encipher(hrsa_crt_context_t *ctx,
     const uint8_t *p,size_t p_length,
     const uint8_t *q,size_t q_length,
@@ -321,26 +455,7 @@ bool hrsa_crt_encipher(hrsa_crt_context_t *ctx,
     huintdynamic_t *crt_dq=hrsa_crt_context_block(ctx,3);
     huintdynamic_t *crt_qinv=hrsa_crt_context_block(ctx,4);
     huintdynamic_t *crt_message=hrsa_crt_context_block(ctx,5);
-    huintdynamic_t *crt_message_p=hrsa_crt_context_block(ctx,6);
-    huintdynamic_t *crt_message_q=hrsa_crt_context_block(ctx,7);
-    huintdynamic_t *crt_m1=hrsa_crt_context_block(ctx,8);
-    huintdynamic_t *crt_m2=hrsa_crt_context_block(ctx,9);
-    huintdynamic_t *crt_diff=hrsa_crt_context_block(ctx,10);
-    huintdynamic_t *crt_temp=hrsa_crt_context_block(ctx,11);
-    huintdynamic_t *crt_remainder=hrsa_crt_context_block(ctx,12);
-    huintdynamic_t *crt_quotient=hrsa_crt_context_block(ctx,13);
-    huintdynamic_t *crt_div_state1=hrsa_crt_context_block(ctx,14);
-    huintdynamic_t *crt_div_state2=hrsa_crt_context_block(ctx,15);
-    huintdynamic_t *crt_state0=hrsa_crt_context_block(ctx,16);
-    huintdynamic_t *crt_state1=hrsa_crt_context_block(ctx,17);
-    huintdynamic_t *crt_state2=hrsa_crt_context_block(ctx,18);
-    huintdynamic_t *crt_state3=hrsa_crt_context_block(ctx,19);
-    if((crt_p==NULL) || (crt_q==NULL) || (crt_dp==NULL) || (crt_dq==NULL) || (crt_qinv==NULL)
-            || (crt_message==NULL) || (crt_message_p==NULL) || (crt_message_q==NULL)
-            || (crt_m1==NULL) || (crt_m2==NULL) || (crt_diff==NULL) || (crt_temp==NULL)
-            || (crt_remainder==NULL) || (crt_quotient==NULL)
-            || (crt_div_state1==NULL) || (crt_div_state2==NULL)
-            || (crt_state0==NULL) || (crt_state1==NULL) || (crt_state2==NULL) || (crt_state3==NULL))
+    if((crt_p==NULL) || (crt_q==NULL) || (crt_dp==NULL) || (crt_dq==NULL) || (crt_qinv==NULL) || (crt_message==NULL))
     {
         return false;
     }
@@ -352,29 +467,59 @@ bool hrsa_crt_encipher(hrsa_crt_context_t *ctx,
     huintdynamic_load_be(crt_qinv,qinv,qinv_length);
     huintdynamic_load_be(crt_message,input,input_length);
 
-    huintdynamic_div(crt_message_p,crt_div_state1,crt_div_state2,crt_quotient,crt_message,crt_p);
-    huintdynamic_div(crt_message_q,crt_div_state1,crt_div_state2,crt_quotient,crt_message,crt_q);
-    huintdynamic_power_mod(crt_state0,crt_state1,crt_state2,crt_state3,crt_m1,crt_message_p,crt_dp,crt_p);
-    huintdynamic_power_mod(crt_state0,crt_state1,crt_state2,crt_state3,crt_m2,crt_message_q,crt_dq,crt_q);
+    return hrsa_crt_encipher_compute(ctx,output,output_length);
+}
 
-    /* 复用crt_message_p作为m2 mod p */
-    huintdynamic_div(crt_message_p,crt_div_state1,crt_div_state2,crt_quotient,crt_m2,crt_p);
-    if(huintdynamic_compare(crt_m1,crt_message_p)>=0)
+bool hrsa_crt_encipher_huintdynamic(hrsa_crt_context_t *ctx,
+    const huintdynamic_t *p,const huintdynamic_t *q,
+    const huintdynamic_t *dp,const huintdynamic_t *dq,const huintdynamic_t *qinv,
+    const uint8_t *input,size_t input_length,
+    uint8_t *output,size_t output_length)
+{
+    if(!hrsa_crt_context_is_valid(ctx))
     {
-        huintdynamic_sub(crt_diff,crt_m1,crt_message_p);
+        return false;
     }
-    else
+    if((p==NULL) || (q==NULL) || (dp==NULL) || (dq==NULL) || (qinv==NULL) || (input==NULL) || (output==NULL))
     {
-        huintdynamic_sub(crt_temp,crt_p,crt_message_p);
-        huintdynamic_add(crt_diff,crt_m1,crt_temp);
+        return false;
     }
-    /* 复用crt_temp作为乘积、crt_diff作为h*q */
-    huintdynamic_mul(crt_div_state1,crt_temp,crt_diff,crt_qinv);
-    huintdynamic_div(crt_remainder,crt_div_state1,crt_div_state2,crt_quotient,crt_temp,crt_p);
-    huintdynamic_mul(crt_div_state1,crt_diff,crt_remainder,crt_q);
-    huintdynamic_add(crt_m1,crt_m2,crt_diff);
-    huintdynamic_store_be(crt_m1,output,output_length);
-    return true;
+    if((input_length==0) || (output_length==0))
+    {
+        return false;
+    }
+    size_t key_bytes=ctx->key_bytes;
+    if((input_length>key_bytes) || (output_length>key_bytes))
+    {
+        return false;
+    }
+    const huintdynamic_t *operands[5]= {p,q,dp,dq,qinv};
+    for(size_t i=0; i<sizeof(operands)/sizeof(operands[0]); i++)
+    {
+        if(!hrsa_crt_dynamic_operand_is_valid(ctx,operands[i]) || huintdynamic_t_is_zero(operands[i]))
+        {
+            return false;
+        }
+    }
+
+    huintdynamic_t *crt_p=hrsa_crt_context_block(ctx,0);
+    huintdynamic_t *crt_q=hrsa_crt_context_block(ctx,1);
+    huintdynamic_t *crt_dp=hrsa_crt_context_block(ctx,2);
+    huintdynamic_t *crt_dq=hrsa_crt_context_block(ctx,3);
+    huintdynamic_t *crt_qinv=hrsa_crt_context_block(ctx,4);
+    huintdynamic_t *crt_message=hrsa_crt_context_block(ctx,5);
+    if((crt_p==NULL) || (crt_q==NULL) || (crt_dp==NULL) || (crt_dq==NULL) || (crt_qinv==NULL) || (crt_message==NULL))
+    {
+        return false;
+    }
+    huintdynamic_copy(crt_p,p);
+    huintdynamic_copy(crt_q,q);
+    huintdynamic_copy(crt_dp,dp);
+    huintdynamic_copy(crt_dq,dq);
+    huintdynamic_copy(crt_qinv,qinv);
+    huintdynamic_load_be(crt_message,input,input_length);
+
+    return hrsa_crt_encipher_compute(ctx,output,output_length);
 }
 
 static uint32_t hrsa_keygen_small_inverse(uint32_t value,uint32_t modulus)
@@ -547,6 +692,10 @@ bool hrsa##bits##_private_key_crt_is_ok(const hrsa##bits##_private_key_crt_t *ke
 bool hrsa##bits##_keygen_with_exponent(hrsa##bits##_keygen_context_t *ctx,hrsa##bits##_public_key_t *public_key,hrsa##bits##_private_key_t *private_key,hrsa##bits##_private_key_crt_t *private_key_crt,uint32_t exponent) \
 { \
     if((ctx == NULL) || ((public_key == NULL) && (private_key == NULL) && (private_key_crt == NULL))) \
+    { \
+        return false; \
+    } \
+    if((exponent < 3U) || ((exponent & 1U) == 0)) \
     { \
         return false; \
     } \

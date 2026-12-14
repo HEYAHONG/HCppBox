@@ -168,6 +168,15 @@ hrsa_crt_context_t *hrsa_crt_context_init_for_bits(void *buffer,size_t buffer_si
 /** \brief 创建指定模数位数RSA CRT上下文（内部堆分配） */
 hrsa_crt_context_t *hrsa_crt_context_create_for_bits(size_t bits);
 
+/** \brief 获取RSA CRT上下文的最大模数位数
+ *
+ * 上下文有效时返回初始化时指定的模数位数,否则返回0。
+ *
+ * \param ctx const hrsa_crt_context_t* CRT上下文
+ * \return size_t 模数位数,上下文无效返回0
+ */
+size_t hrsa_crt_context_bits(const hrsa_crt_context_t *ctx);
+
 /** \brief 通用RSA CRT私钥运算
  *
  * 使用上下文中的动态大数完成message mod p/q、power_mod、差值、
@@ -197,6 +206,34 @@ bool hrsa_crt_encipher(hrsa_crt_context_t *ctx,
     const uint8_t *dp,size_t dp_length,
     const uint8_t *dq,size_t dq_length,
     const uint8_t *qinv,size_t qinv_length,
+    const uint8_t *input,size_t input_length,
+    uint8_t *output,size_t output_length);
+
+/** \brief 通用RSA CRT私钥运算（动态大数操作数）
+ *
+ * 与hrsa_crt_encipher完成相同的CRT私钥运算,但p、q、dp、dq、qinv直接以
+ * huintdynamic_t提供,无需将操作数序列化到额外字节缓冲区。运算使用上下文中的
+ * 动态大数临时块,不进行堆分配,不修改操作数。
+ * 要求上下文有效；各操作数非NULL、非0、容量不超过上下文大数块容量且实际位长不超过
+ * 上下文密钥位数；input/output非NULL且长度在1..上下文密钥字节数之间。
+ * 结果按大端保存到output（语义与huintdynamic_store_be一致）。参数非法时返回false
+ * 且不修改output。
+ *
+ * \param ctx hrsa_crt_context_t* CRT上下文
+ * \param p const huintdynamic_t* 素数p
+ * \param q const huintdynamic_t* 素数q
+ * \param dp const huintdynamic_t* d mod (p-1)
+ * \param dq const huintdynamic_t* d mod (q-1)
+ * \param qinv const huintdynamic_t* q在模p下的逆元
+ * \param input const uint8_t* 输入数据块（大端）
+ * \param input_length size_t 输入长度
+ * \param output uint8_t* 输出密文（大端）
+ * \param output_length size_t 输出长度
+ * \return bool 是否成功
+ */
+bool hrsa_crt_encipher_huintdynamic(hrsa_crt_context_t *ctx,
+    const huintdynamic_t *p,const huintdynamic_t *q,
+    const huintdynamic_t *dp,const huintdynamic_t *dq,const huintdynamic_t *qinv,
     const uint8_t *input,size_t input_length,
     uint8_t *output,size_t output_length);
 

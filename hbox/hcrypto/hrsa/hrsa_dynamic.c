@@ -29,6 +29,7 @@
 #define HRSA_DYNAMIC_KEYGEN_BITS_MULTIPLE ((size_t)32)
 #define HRSA_DYNAMIC_KEYGEN_ATTEMPTS    ((size_t)64)
 #define HRSA_DYNAMIC_KEYGEN_Q_ATTEMPTS  ((size_t)32)
+#define HRSA_DYNAMIC_CRT_MIN_BITS       ((size_t)256)
 
 #define HRSA_DYNAMIC_KEYGEN_INDEX_P     ((size_t)0)
 #define HRSA_DYNAMIC_KEYGEN_INDEX_Q     ((size_t)1)
@@ -40,6 +41,7 @@
 #define HRSA_DYNAMIC_KEYGEN_INDEX_QINV  ((size_t)7)
 #define HRSA_DYNAMIC_KEYGEN_INDEX_TMP0  ((size_t)8)
 #define HRSA_DYNAMIC_KEYGEN_TMP(index)  (HRSA_DYNAMIC_KEYGEN_INDEX_TMP0+(size_t)(index))
+#define HRSA_DYNAMIC_KEYGEN_INDEX_SCRATCH HRSA_DYNAMIC_KEYGEN_TMP(15)
 
 #ifndef HRSA_KEYGEN_MAX_ATTEMPTS
 #define HRSA_KEYGEN_MAX_ATTEMPTS 100000
@@ -390,18 +392,60 @@ hrsa_context_t *hrsa_context_init(void *buffer,size_t buffer_size,size_t bits)
     return (hrsa_context_t *)hrsa_dynamic_init_common(buffer,buffer_size,bits,HRSA_DYNAMIC_MAGIC_CONTEXT,HRSA_DYNAMIC_CONTEXT_BLOCKS);
 }
 
+static bool hrsa_dynamic_field_bytes_normalize(const uint8_t *bytes,size_t bytes_len,size_t key_bytes,const uint8_t **normalized,size_t *normalized_len)
+{
+    if((bytes==NULL) || (bytes_len==0) || (key_bytes==0) || (normalized==NULL) || (normalized_len==NULL))
+    {
+        return false;
+    }
+    if(bytes_len>key_bytes)
+    {
+        size_t excess=bytes_len-key_bytes;
+        for(size_t i=0; i<excess; i++)
+        {
+            if(bytes[i]!=0)
+            {
+                return false;
+            }
+        }
+        bytes+=excess;
+        bytes_len-=excess;
+    }
+    *normalized=bytes;
+    *normalized_len=bytes_len;
+    return true;
+}
+
+static bool hrsa_dynamic_load_field_checked(void *key,size_t magic,size_t block_count,size_t field_index,const uint8_t *bytes,size_t bytes_len)
+{
+    if((bytes==NULL) || (bytes_len==0) || !hrsa_dynamic_object_is_valid(key,magic,block_count))
+    {
+        return false;
+    }
+    const struct hrsa_dynamic_header *header=(const struct hrsa_dynamic_header *)(const void *)key;
+    const uint8_t *normalized=NULL;
+    size_t normalized_len=0;
+    if(!hrsa_dynamic_field_bytes_normalize(bytes,bytes_len,header->key_bytes,&normalized,&normalized_len))
+    {
+        return false;
+    }
+    huintdynamic_load_be(hrsa_dynamic_block_mut(key,field_index),normalized,normalized_len);
+    return true;
+}
+
 static void hrsa_dynamic_load_field(void *key,size_t magic,size_t block_count,size_t field_index,const uint8_t *bytes,size_t bytes_len)
 {
-    if((bytes==NULL) || !hrsa_dynamic_object_is_valid(key,magic,block_count))
-    {
-        return;
-    }
-    huintdynamic_load_be(hrsa_dynamic_block_mut(key,field_index),bytes,bytes_len);
+    (void)hrsa_dynamic_load_field_checked(key,magic,block_count,field_index,bytes,bytes_len);
 }
 
 static void hrsa_dynamic_store_field(uint8_t *bytes,size_t bytes_len,const void *key,size_t magic,size_t block_count,size_t field_index)
 {
-    if((bytes==NULL) || !hrsa_dynamic_object_is_valid(key,magic,block_count))
+    if((bytes==NULL) || (bytes_len==0) || !hrsa_dynamic_object_is_valid(key,magic,block_count))
+    {
+        return;
+    }
+    const struct hrsa_dynamic_header *header=(const struct hrsa_dynamic_header *)(const void *)key;
+    if(bytes_len>header->key_bytes)
     {
         return;
     }
@@ -440,88 +484,103 @@ bool hrsa_public_key_is_ok(const hrsa_public_key_t *key)
  * modulus INTEGER, -- n
  * publicExponent INTEGER -- e }
  */
-static void hrsa_public_key_load_from_asn1_public_key_hasn1_ber_parse_callback(void *usr,size_t depth,size_t index,const hasn1_ber_type_t *type,const hasn1_ber_value_t *value)
+typedef struct
+{
+    hrsa_public_key_t *key;
+    bool private_format;
+    bool load;
+    bool ok;
+} hrsa_dynamic_asn1_public_state_t;
+
+static void hrsa_public_key_load_from_asn1_hasn1_ber_parse_callback(void *usr,size_t depth,size_t index,const hasn1_ber_type_t *type,const hasn1_ber_value_t *value)
 {
     (void)depth;
-    hrsa_public_key_t *key=(hrsa_public_key_t *)usr;
+    hrsa_dynamic_asn1_public_state_t *state=(hrsa_dynamic_asn1_public_state_t *)usr;
+    if((state==NULL) || !state->ok)
+    {
+        return;
+    }
     if(hasn1_ber_type_p_c_get(type)==HASN1_BER_TYPE_PRIMITIVE && hasn1_ber_type_tag_get(type)==HASN1_BER_TYPE_TAG_INTEGER)
     {
-        switch(index)
+        size_t field_index=(size_t)-1;
+        if(!state->private_format)
         {
-        case 0:
-        {
-            hrsa_public_key_load_n(key,value->value,value->length);
+            if(index==0)
+            {
+                field_index=0;
+            }
+            else if(index==1)
+            {
+                field_index=1;
+            }
         }
-        break;
-        case 1:
+        else
         {
-            hrsa_public_key_load_e(key,value->value,value->length);
+            if(index==1)
+            {
+                field_index=0;
+            }
+            else if(index==2)
+            {
+                field_index=1;
+            }
         }
-        break;
-        default:
+        if(field_index>=2)
         {
+            return;
         }
-        break;
+        const struct hrsa_dynamic_header *header=(const struct hrsa_dynamic_header *)(const void *)state->key;
+        const uint8_t *normalized=NULL;
+        size_t normalized_len=0;
+        if(!hrsa_dynamic_field_bytes_normalize(value->value,value->length,header->key_bytes,&normalized,&normalized_len))
+        {
+            state->ok=false;
+            return;
+        }
+        if(!state->load)
+        {
+            return;
+        }
+        if(field_index==0)
+        {
+            hrsa_public_key_load_n(state->key,normalized,normalized_len);
+        }
+        else
+        {
+            hrsa_public_key_load_e(state->key,normalized,normalized_len);
         }
     }
+}
+
+static bool hrsa_public_key_load_from_asn1_common(hrsa_public_key_t *key,const uint8_t *asn1_bytes,size_t bytes_len,bool private_format)
+{
+    if((asn1_bytes==NULL) || (bytes_len==0)
+            || !hrsa_dynamic_object_is_valid(key,HRSA_DYNAMIC_MAGIC_PUBLIC,HRSA_DYNAMIC_PUBLIC_BLOCKS))
+    {
+        return false;
+    }
+    hrsa_dynamic_asn1_public_state_t state;
+    state.key=key;
+    state.private_format=private_format;
+    state.load=false;
+    state.ok=true;
+    if(!hasn1_ber_parse(hrsa_public_key_load_from_asn1_hasn1_ber_parse_callback,&state,0,asn1_bytes,bytes_len) || !state.ok)
+    {
+        return false;
+    }
+    state.load=true;
+    state.ok=true;
+    return hasn1_ber_parse(hrsa_public_key_load_from_asn1_hasn1_ber_parse_callback,&state,0,asn1_bytes,bytes_len) && state.ok;
 }
 
 bool hrsa_public_key_load_from_asn1_public_key(hrsa_public_key_t *key,const uint8_t *asn1_bytes,size_t bytes_len)
 {
-    if((asn1_bytes==NULL) || (bytes_len==0)
-            || !hrsa_dynamic_object_is_valid(key,HRSA_DYNAMIC_MAGIC_PUBLIC,HRSA_DYNAMIC_PUBLIC_BLOCKS))
-    {
-        return false;
-    }
-    return hasn1_ber_parse(hrsa_public_key_load_from_asn1_public_key_hasn1_ber_parse_callback,key,0,asn1_bytes,bytes_len);
-}
-
-/*
- * RSAPrivateKey ::= SEQUENCE {
- * version Version,
- * modulus INTEGER, -- n
- * publicExponent INTEGER, -- e
- * privateExponent INTEGER, -- d
- * prime1 INTEGER, -- p
- * prime2 INTEGER, -- q
- * exponent1 INTEGER, -- d mod (p-1)
- * exponent2 INTEGER, -- d mod (q-1)
- * coefficient INTEGER -- (inverse of q) mod p }
- */
-static void hrsa_public_key_load_from_asn1_private_key_hasn1_ber_parse_callback(void *usr,size_t depth,size_t index,const hasn1_ber_type_t *type,const hasn1_ber_value_t *value)
-{
-    (void)depth;
-    hrsa_public_key_t *key=(hrsa_public_key_t *)usr;
-    if(hasn1_ber_type_p_c_get(type)==HASN1_BER_TYPE_PRIMITIVE && hasn1_ber_type_tag_get(type)==HASN1_BER_TYPE_TAG_INTEGER)
-    {
-        switch(index)
-        {
-        case 1:
-        {
-            hrsa_public_key_load_n(key,value->value,value->length);
-        }
-        break;
-        case 2:
-        {
-            hrsa_public_key_load_e(key,value->value,value->length);
-        }
-        break;
-        default:
-        {
-        }
-        break;
-        }
-    }
+    return hrsa_public_key_load_from_asn1_common(key,asn1_bytes,bytes_len,false);
 }
 
 bool hrsa_public_key_load_from_asn1_private_key(hrsa_public_key_t *key,const uint8_t *asn1_bytes,size_t bytes_len)
 {
-    if((asn1_bytes==NULL) || (bytes_len==0)
-            || !hrsa_dynamic_object_is_valid(key,HRSA_DYNAMIC_MAGIC_PUBLIC,HRSA_DYNAMIC_PUBLIC_BLOCKS))
-    {
-        return false;
-    }
-    return hasn1_ber_parse(hrsa_public_key_load_from_asn1_private_key_hasn1_ber_parse_callback,key,0,asn1_bytes,bytes_len);
+    return hrsa_public_key_load_from_asn1_common(key,asn1_bytes,bytes_len,true);
 }
 
 void hrsa_private_key_load_n(hrsa_private_key_t *key,const uint8_t *bytes,size_t bytes_len)
@@ -551,28 +610,55 @@ bool hrsa_private_key_is_ok(const hrsa_private_key_t *key)
             && !huintdynamic_t_is_zero(hrsa_dynamic_block_const(key,1)));
 }
 
+typedef struct
+{
+    hrsa_private_key_t *key;
+    bool load;
+    bool ok;
+} hrsa_dynamic_asn1_private_state_t;
+
 static void hrsa_private_key_load_from_asn1_private_key_hasn1_ber_parse_callback(void *usr,size_t depth,size_t index,const hasn1_ber_type_t *type,const hasn1_ber_value_t *value)
 {
     (void)depth;
-    hrsa_private_key_t *key=(hrsa_private_key_t *)usr;
+    hrsa_dynamic_asn1_private_state_t *state=(hrsa_dynamic_asn1_private_state_t *)usr;
+    if((state==NULL) || !state->ok)
+    {
+        return;
+    }
     if(hasn1_ber_type_p_c_get(type)==HASN1_BER_TYPE_PRIMITIVE && hasn1_ber_type_tag_get(type)==HASN1_BER_TYPE_TAG_INTEGER)
     {
-        switch(index)
+        size_t field_index=(size_t)-1;
+        if(index==1)
         {
-        case 1:
-        {
-            hrsa_private_key_load_n(key,value->value,value->length);
+            field_index=0;
         }
-        break;
-        case 3:
+        else if(index==3)
         {
-            hrsa_private_key_load_d(key,value->value,value->length);
+            field_index=1;
         }
-        break;
-        default:
+        if(field_index>=2)
         {
+            return;
         }
-        break;
+        const struct hrsa_dynamic_header *header=(const struct hrsa_dynamic_header *)(const void *)state->key;
+        const uint8_t *normalized=NULL;
+        size_t normalized_len=0;
+        if(!hrsa_dynamic_field_bytes_normalize(value->value,value->length,header->key_bytes,&normalized,&normalized_len))
+        {
+            state->ok=false;
+            return;
+        }
+        if(!state->load)
+        {
+            return;
+        }
+        if(field_index==0)
+        {
+            hrsa_private_key_load_n(state->key,normalized,normalized_len);
+        }
+        else
+        {
+            hrsa_private_key_load_d(state->key,normalized,normalized_len);
         }
     }
 }
@@ -584,7 +670,17 @@ bool hrsa_private_key_load_from_asn1_private_key(hrsa_private_key_t *key,const u
     {
         return false;
     }
-    return hasn1_ber_parse(hrsa_private_key_load_from_asn1_private_key_hasn1_ber_parse_callback,key,0,asn1_bytes,bytes_len);
+    hrsa_dynamic_asn1_private_state_t state;
+    state.key=key;
+    state.load=false;
+    state.ok=true;
+    if(!hasn1_ber_parse(hrsa_private_key_load_from_asn1_private_key_hasn1_ber_parse_callback,&state,0,asn1_bytes,bytes_len) || !state.ok)
+    {
+        return false;
+    }
+    state.load=true;
+    state.ok=true;
+    return hasn1_ber_parse(hrsa_private_key_load_from_asn1_private_key_hasn1_ber_parse_callback,&state,0,asn1_bytes,bytes_len) && state.ok;
 }
 
 static void hrsa_private_key_crt_load_field(hrsa_private_key_crt_t *key,size_t field_index,const uint8_t *bytes,size_t bytes_len)
@@ -662,9 +758,142 @@ void hrsa_private_key_crt_store_qinv(uint8_t *bytes,size_t bytes_len,const hrsa_
     hrsa_private_key_crt_store_field(bytes,bytes_len,key,HRSA_DYNAMIC_CRT_INDEX_QINV);
 }
 
+static bool hrsa_dynamic_number_bit_length(const huintdynamic_t *num,size_t *bits_out)
+{
+    if((num==NULL) || (bits_out==NULL))
+    {
+        return false;
+    }
+    size_t words=huintdynamic_words_count(num);
+    if((words==0) || (words>(SIZE_MAX/32)))
+    {
+        return false;
+    }
+    size_t leading_zero=huintdynamic_clz(num);
+    if(leading_zero>(words*32))
+    {
+        return false;
+    }
+    *bits_out=words*32-leading_zero;
+    return true;
+}
+
+static const uint32_t *hrsa_dynamic_value_words_const(const huintdynamic_t *num)
+{
+    if(num==NULL)
+    {
+        return NULL;
+    }
+    return (const uint32_t *)(const void *)(((const uint8_t *)num)+offsetof(huintdynamic_t,val));
+}
+
+static size_t hrsa_dynamic_limbs_count(const uint32_t *words,size_t word_count)
+{
+    if((words==NULL) || (word_count==0))
+    {
+        return 0;
+    }
+    size_t effective_words=word_count;
+    while((effective_words>0) && (words[effective_words-1]==0))
+    {
+        effective_words--;
+    }
+    if(effective_words==0)
+    {
+        return 0;
+    }
+    uint32_t top=words[effective_words-1];
+    return (effective_words-1)*2+((top>>16)!=0?2:1);
+}
+
+static uint16_t hrsa_dynamic_limb_get(const uint32_t *words,size_t index)
+{
+    uint32_t word=words[index/2];
+    if((index%2)==0)
+    {
+        return (uint16_t)(word&0xFFFFU);
+    }
+    return (uint16_t)(word>>16);
+}
+
+static bool hrsa_dynamic_crt_product_equals_n(const huintdynamic_t *p,const huintdynamic_t *q,const huintdynamic_t *n)
+{
+    size_t p_words=huintdynamic_words_count(p);
+    size_t q_words=huintdynamic_words_count(q);
+    size_t n_words=huintdynamic_words_count(n);
+    if((p_words==0) || (q_words==0) || (n_words==0))
+    {
+        return false;
+    }
+    const uint32_t *p_values=hrsa_dynamic_value_words_const(p);
+    const uint32_t *q_values=hrsa_dynamic_value_words_const(q);
+    const uint32_t *n_values=hrsa_dynamic_value_words_const(n);
+    if((p_values==NULL) || (q_values==NULL) || (n_values==NULL))
+    {
+        return false;
+    }
+    size_t p_limbs=hrsa_dynamic_limbs_count(p_values,p_words);
+    size_t q_limbs=hrsa_dynamic_limbs_count(q_values,q_words);
+    size_t n_limbs=hrsa_dynamic_limbs_count(n_values,n_words);
+    if((p_limbs==0) || (q_limbs==0) || (n_limbs==0))
+    {
+        return false;
+    }
+    if(p_limbs>(SIZE_MAX-q_limbs))
+    {
+        return false;
+    }
+    size_t columns=p_limbs+q_limbs-1;
+    uint64_t carry=0;
+    for(size_t k=0; k<columns; k++)
+    {
+        uint64_t sum=carry;
+        size_t i_begin=(k>=(q_limbs-1))?(k-(q_limbs-1)):0;
+        size_t i_end=(k<(p_limbs-1))?k:(p_limbs-1);
+        for(size_t i=i_begin; i<=i_end; i++)
+        {
+            size_t j=k-i;
+            sum+=(uint64_t)hrsa_dynamic_limb_get(p_values,i)*(uint64_t)hrsa_dynamic_limb_get(q_values,j);
+        }
+        uint16_t digit=(uint16_t)(sum&0xFFFFU);
+        carry=sum>>16;
+        uint16_t n_digit=(k<n_limbs)?hrsa_dynamic_limb_get(n_values,k):0;
+        if(digit!=n_digit)
+        {
+            return false;
+        }
+    }
+    size_t check_index=columns;
+    while(carry!=0)
+    {
+        uint16_t digit=(uint16_t)(carry&0xFFFFU);
+        uint16_t n_digit=(check_index<n_limbs)?hrsa_dynamic_limb_get(n_values,check_index):0;
+        if(digit!=n_digit)
+        {
+            return false;
+        }
+        carry>>=16;
+        check_index++;
+    }
+    while(check_index<n_limbs)
+    {
+        if(hrsa_dynamic_limb_get(n_values,check_index)!=0)
+        {
+            return false;
+        }
+        check_index++;
+    }
+    return true;
+}
+
 bool hrsa_private_key_crt_is_ok(const hrsa_private_key_crt_t *key)
 {
     if(!hrsa_dynamic_object_is_valid(key,HRSA_DYNAMIC_MAGIC_PRIVATE_CRT,HRSA_DYNAMIC_PRIVATE_CRT_BLOCKS))
+    {
+        return false;
+    }
+    const struct hrsa_dynamic_header *header=(const struct hrsa_dynamic_header *)(const void *)key;
+    if(header->bits<HRSA_DYNAMIC_CRT_MIN_BITS)
     {
         return false;
     }
@@ -675,12 +904,22 @@ bool hrsa_private_key_crt_is_ok(const hrsa_private_key_crt_t *key)
             return false;
         }
     }
-    huintdynamic_t *scratch0=hrsa_dynamic_block_mut((void *)(uintptr_t)key,HRSA_DYNAMIC_CRT_INDEX_SCRATCH0);
-    huintdynamic_t *scratch1=hrsa_dynamic_block_mut((void *)(uintptr_t)key,HRSA_DYNAMIC_CRT_INDEX_SCRATCH1);
-    huintdynamic_mul(scratch0,scratch1,
+    size_t p_bits=0;
+    size_t q_bits=0;
+    if(!hrsa_dynamic_number_bit_length(hrsa_dynamic_block_const(key,HRSA_DYNAMIC_CRT_INDEX_P),&p_bits)
+            || !hrsa_dynamic_number_bit_length(hrsa_dynamic_block_const(key,HRSA_DYNAMIC_CRT_INDEX_Q),&q_bits))
+    {
+        return false;
+    }
+    size_t half_bits=(header->bits/2)+(header->bits%2);
+    if((p_bits==0) || (q_bits==0) || (p_bits>half_bits) || (q_bits>half_bits))
+    {
+        return false;
+    }
+    return hrsa_dynamic_crt_product_equals_n(
         hrsa_dynamic_block_const(key,HRSA_DYNAMIC_CRT_INDEX_P),
-        hrsa_dynamic_block_const(key,HRSA_DYNAMIC_CRT_INDEX_Q));
-    return huintdynamic_compare(scratch1,hrsa_dynamic_block_const(key,HRSA_DYNAMIC_CRT_INDEX_N))==0;
+        hrsa_dynamic_block_const(key,HRSA_DYNAMIC_CRT_INDEX_Q),
+        hrsa_dynamic_block_const(key,HRSA_DYNAMIC_CRT_INDEX_N));
 }
 
 bool hrsa_encipher(hrsa_context_t *ctx,uint8_t *cipher_message,const uint8_t *data_block,const hrsa_private_key_t *key)
@@ -773,37 +1012,29 @@ bool hrsa_encipher_crt(hrsa_crt_context_t *ctx,uint8_t *cipher_message,const uin
     {
         return false;
     }
+    const struct hrsa_dynamic_header *key_header=(const struct hrsa_dynamic_header *)(const void *)key;
+    if(key_header->bits<HRSA_DYNAMIC_CRT_MIN_BITS)
+    {
+        return false;
+    }
+    size_t context_bits=hrsa_crt_context_bits(ctx);
+    if((context_bits==0) || (context_bits<key_header->bits))
+    {
+        return false;
+    }
     if(!hrsa_private_key_crt_is_ok(key))
     {
         return false;
     }
-    const struct hrsa_dynamic_header *key_header=(const struct hrsa_dynamic_header *)(const void *)key;
     size_t key_bytes=key_header->key_bytes;
-    if(key_bytes>(SIZE_MAX/5))
-    {
-        return false;
-    }
-    uint8_t field_bytes[5*key_bytes];
-    uint8_t *p_bytes=field_bytes;
-    uint8_t *q_bytes=p_bytes+key_bytes;
-    uint8_t *dp_bytes=q_bytes+key_bytes;
-    uint8_t *dq_bytes=dp_bytes+key_bytes;
-    uint8_t *qinv_bytes=dq_bytes+key_bytes;
-    huintdynamic_store_be((huintdynamic_t *)(void *)hrsa_dynamic_block_const(key,HRSA_DYNAMIC_CRT_INDEX_P),p_bytes,key_bytes);
-    huintdynamic_store_be((huintdynamic_t *)(void *)hrsa_dynamic_block_const(key,HRSA_DYNAMIC_CRT_INDEX_Q),q_bytes,key_bytes);
-    huintdynamic_store_be((huintdynamic_t *)(void *)hrsa_dynamic_block_const(key,HRSA_DYNAMIC_CRT_INDEX_DP),dp_bytes,key_bytes);
-    huintdynamic_store_be((huintdynamic_t *)(void *)hrsa_dynamic_block_const(key,HRSA_DYNAMIC_CRT_INDEX_DQ),dq_bytes,key_bytes);
-    huintdynamic_store_be((huintdynamic_t *)(void *)hrsa_dynamic_block_const(key,HRSA_DYNAMIC_CRT_INDEX_QINV),qinv_bytes,key_bytes);
-    bool ret=hrsa_crt_encipher(ctx,
-        p_bytes,key_bytes,
-        q_bytes,key_bytes,
-        dp_bytes,key_bytes,
-        dq_bytes,key_bytes,
-        qinv_bytes,key_bytes,
+    return hrsa_crt_encipher_huintdynamic(ctx,
+        hrsa_dynamic_block_const(key,HRSA_DYNAMIC_CRT_INDEX_P),
+        hrsa_dynamic_block_const(key,HRSA_DYNAMIC_CRT_INDEX_Q),
+        hrsa_dynamic_block_const(key,HRSA_DYNAMIC_CRT_INDEX_DP),
+        hrsa_dynamic_block_const(key,HRSA_DYNAMIC_CRT_INDEX_DQ),
+        hrsa_dynamic_block_const(key,HRSA_DYNAMIC_CRT_INDEX_QINV),
         data_block,key_bytes,
         cipher_message,key_bytes);
-    hsecure_zero(field_bytes,sizeof(field_bytes));
-    return ret;
 }
 
 static bool hrsa_keygen_dynamic_bytes_mod_small(const uint8_t *bytes,size_t bytes_length,uint32_t mod,uint32_t *remainder)
@@ -965,7 +1196,28 @@ static bool hrsa_keygen_dynamic_generate_prime(hrsa_keygen_context_t *ctx,huintd
     {
         return false;
     }
-    uint8_t bytes[bytes_length];
+    huintdynamic_t *scratch=hrsa_dynamic_block_mut(ctx,HRSA_DYNAMIC_KEYGEN_INDEX_SCRATCH);
+    if(scratch==NULL)
+    {
+        return false;
+    }
+    size_t scratch_words=huintdynamic_words_count(scratch);
+    size_t fixed_val_words=sizeof(scratch->val)/sizeof(scratch->val[0]);
+    if(scratch_words<=fixed_val_words)
+    {
+        return false;
+    }
+    size_t available_words=scratch_words-fixed_val_words;
+    if(available_words>(SIZE_MAX/sizeof(uint32_t)))
+    {
+        return false;
+    }
+    size_t available_bytes=available_words*sizeof(uint32_t);
+    if(bytes_length>available_bytes)
+    {
+        return false;
+    }
+    uint8_t *bytes=(uint8_t *)(void *)scratch+offsetof(huintdynamic_t,val)+sizeof(scratch->val);
     bool generated=false;
     for(size_t attempt=0; attempt<HRSA_KEYGEN_MAX_ATTEMPTS; attempt++)
     {
