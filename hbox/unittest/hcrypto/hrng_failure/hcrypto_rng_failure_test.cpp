@@ -464,7 +464,7 @@ static bool hbox_test_pss_rng_failure(void)
     key.e_length=3;
     key.d_length=d_length;
     uint8_t signature[256];
-    size_t signature_length=0;
+    size_t signature_length=sizeof(signature);
     if(!hpss_sign(&ctx,HPSS_HASH_SHA256,message,sizeof(message),&key,signature,&signature_length)
             || !hpss_verify(&ctx,HPSS_HASH_SHA256,message,sizeof(message),&key,signature,signature_length))
     {
@@ -473,7 +473,7 @@ static bool hbox_test_pss_rng_failure(void)
     }
 
     memset(signature,0xAA,sizeof(signature));
-    signature_length=0;
+    signature_length=sizeof(signature);
     hbox_test_rng_failure_install();
     bool sign_ok=hpss_sign(&ctx,HPSS_HASH_SHA256,message,sizeof(message),&key,signature,&signature_length);
     hbox_test_rng_failure_restore();
@@ -483,6 +483,7 @@ static bool hbox_test_pss_rng_failure(void)
         ok=false;
     }
 
+    signature_length=sizeof(signature);
     if(!hpss_sign(&ctx,HPSS_HASH_SHA256,message,sizeof(message),&key,signature,&signature_length)
             || !hpss_verify(&ctx,HPSS_HASH_SHA256,message,sizeof(message),&key,signature,signature_length))
     {

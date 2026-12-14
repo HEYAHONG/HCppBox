@@ -80,7 +80,7 @@ int hpss_test(int argc,const char *argv[])
         printf("hcrypto pss: sign/verify start!\r\n");
         uint8_t salt[32];
         uint8_t signature[256];
-        size_t signature_length=0;
+        size_t signature_length=sizeof(signature);
         for(size_t i=0; i<sizeof(salt); i++)
         {
             salt[i]=(uint8_t)i;
@@ -112,10 +112,26 @@ int hpss_test(int argc,const char *argv[])
         }
     }
     {
+        printf("hcrypto pss: small capacity start!\r\n");
+        uint8_t salt[32];
+        uint8_t signature[256];
+        size_t signature_length=sizeof(signature)-1;
+        memset(salt,0x5A,sizeof(salt));
+        bool capacity_ok=!hpss_sign_with_salt(&ctx,HPSS_HASH_SHA256,message,sizeof(message),&key,salt,sizeof(salt),signature,&signature_length);
+        capacity_ok=capacity_ok && (signature_length==0);
+        signature_length=sizeof(signature)-1;
+        capacity_ok=capacity_ok && !hpss_sign(&ctx,HPSS_HASH_SHA256,message,sizeof(message),&key,signature,&signature_length);
+        capacity_ok=capacity_ok && (signature_length==0);
+        signature_length=sizeof(signature);
+        capacity_ok=capacity_ok && hpss_sign_with_salt(&ctx,HPSS_HASH_SHA256,message,sizeof(message),&key,salt,sizeof(salt),signature,&signature_length);
+        printf("hcrypto pss: small capacity %s\r\n",capacity_ok?"ok":"failed");
+        ok = capacity_ok && ok;
+    }
+    {
         printf("hcrypto pss: salt length/large salt start!\r\n");
         uint8_t salt[200];
         uint8_t signature[256];
-        size_t signature_length=0;
+        size_t signature_length=sizeof(signature);
         for(size_t i=0; i<sizeof(salt); i++)
         {
             salt[i]=(uint8_t)(i+1);

@@ -114,9 +114,9 @@ bool hpss_emsa_pss_verify_ex(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss
  * \param hash hpss_hash_algorithm_t 摘要算法
  * \param message const uint8_t* 消息
  * \param message_length size_t 消息长度
- * \param key const hpss_key_t* 私钥(需要n与d)
+ * \param key const hpss_key_t* 私钥(需要n与d,n/d长度不超过HPSS_MAX_KEY_BYTES)
  * \param signature uint8_t* 签名输出
- * \param signature_length size_t* 签名长度
+ * \param signature_length size_t* 签名长度(输入为signature缓冲区容量,至少为密钥模数字节数;容量不足时返回false并置0)
  * \return bool 是否成功
  *
  */
@@ -128,17 +128,19 @@ bool hpss_sign(hpss_context_t *ctx,hpss_hash_algorithm_t hash,const uint8_t *mes
  * \param hash hpss_hash_algorithm_t 摘要算法
  * \param message const uint8_t* 消息
  * \param message_length size_t 消息长度
- * \param key const hpss_key_t* 私钥(需要n与d)
+ * \param key const hpss_key_t* 私钥(需要n与d,n/d长度不超过HPSS_MAX_KEY_BYTES)
  * \param salt const uint8_t* 盐
  * \param salt_length size_t 盐长度
  * \param signature uint8_t* 签名输出
- * \param signature_length size_t* 签名长度
+ * \param signature_length size_t* 签名长度(输入为signature缓冲区容量,至少为密钥模数字节数;容量不足时返回false并置0)
  * \return bool 是否成功
  *
  */
 bool hpss_sign_with_salt(hpss_context_t *ctx,hpss_hash_algorithm_t hash,const uint8_t *message,size_t message_length,const hpss_key_t *key,const uint8_t *salt,size_t salt_length,uint8_t *signature,size_t *signature_length);
 
 /** \brief RSA-PSS签名(指定盐与MGF1摘要)
+ *
+ * 参数语义与hpss_sign_with_salt一致,signature_length输入为signature缓冲区容量。
  */
 bool hpss_sign_with_salt_ex(hpss_context_t *ctx,hpss_hash_algorithm_t hash,hpss_hash_algorithm_t mgf1_hash,const uint8_t *message,size_t message_length,const hpss_key_t *key,const uint8_t *salt,size_t salt_length,uint8_t *signature,size_t *signature_length);
 

@@ -313,6 +313,7 @@ static bool hpss_rsa_private(hpss_context_t *ctx,size_t bits,const hpss_key_t *k
             huint1024_load_be(&crt_key.dq,key->dq,key->dq_length);
             huint1024_load_be(&crt_key.qinv,key->qinv,key->qinv_length);
             ok=hrsa1024_encipher_crt(crt_ctx,output,input,&crt_key);
+            hsecure_zero(&crt_key,sizeof(crt_key));
         }
         break;
         case 2048:
@@ -325,6 +326,7 @@ static bool hpss_rsa_private(hpss_context_t *ctx,size_t bits,const hpss_key_t *k
             huint2048_load_be(&crt_key.dq,key->dq,key->dq_length);
             huint2048_load_be(&crt_key.qinv,key->qinv,key->qinv_length);
             ok=hrsa2048_encipher_crt(crt_ctx,output,input,&crt_key);
+            hsecure_zero(&crt_key,sizeof(crt_key));
         }
         break;
         case 3072:
@@ -337,6 +339,7 @@ static bool hpss_rsa_private(hpss_context_t *ctx,size_t bits,const hpss_key_t *k
             huint3072_load_be(&crt_key.dq,key->dq,key->dq_length);
             huint3072_load_be(&crt_key.qinv,key->qinv,key->qinv_length);
             ok=hrsa3072_encipher_crt(crt_ctx,output,input,&crt_key);
+            hsecure_zero(&crt_key,sizeof(crt_key));
         }
         break;
         case 4096:
@@ -349,6 +352,7 @@ static bool hpss_rsa_private(hpss_context_t *ctx,size_t bits,const hpss_key_t *k
             huint4096_load_be(&crt_key.dq,key->dq,key->dq_length);
             huint4096_load_be(&crt_key.qinv,key->qinv,key->qinv_length);
             ok=hrsa4096_encipher_crt(crt_ctx,output,input,&crt_key);
+            hsecure_zero(&crt_key,sizeof(crt_key));
         }
         break;
         default:
@@ -365,7 +369,9 @@ static bool hpss_rsa_private(hpss_context_t *ctx,size_t bits,const hpss_key_t *k
         hrsa1024_context_t *rsa_ctx=&ctx->rsa.rsa1024;
         hrsa1024_private_key_load_n(&rsa_key,key->n,key->n_length);
         hrsa1024_private_key_load_d(&rsa_key,key->d,key->d_length);
-        return hrsa1024_encipher(rsa_ctx,output,input,&rsa_key);
+        bool ok=hrsa1024_encipher(rsa_ctx,output,input,&rsa_key);
+        hsecure_zero(&rsa_key,sizeof(rsa_key));
+        return ok;
     }
     case 2048:
     {
@@ -373,7 +379,9 @@ static bool hpss_rsa_private(hpss_context_t *ctx,size_t bits,const hpss_key_t *k
         hrsa2048_context_t *rsa_ctx=&ctx->rsa.rsa2048;
         hrsa2048_private_key_load_n(&rsa_key,key->n,key->n_length);
         hrsa2048_private_key_load_d(&rsa_key,key->d,key->d_length);
-        return hrsa2048_encipher(rsa_ctx,output,input,&rsa_key);
+        bool ok=hrsa2048_encipher(rsa_ctx,output,input,&rsa_key);
+        hsecure_zero(&rsa_key,sizeof(rsa_key));
+        return ok;
     }
     case 3072:
     {
@@ -381,7 +389,9 @@ static bool hpss_rsa_private(hpss_context_t *ctx,size_t bits,const hpss_key_t *k
         hrsa3072_context_t *rsa_ctx=&ctx->rsa.rsa3072;
         hrsa3072_private_key_load_n(&rsa_key,key->n,key->n_length);
         hrsa3072_private_key_load_d(&rsa_key,key->d,key->d_length);
-        return hrsa3072_encipher(rsa_ctx,output,input,&rsa_key);
+        bool ok=hrsa3072_encipher(rsa_ctx,output,input,&rsa_key);
+        hsecure_zero(&rsa_key,sizeof(rsa_key));
+        return ok;
     }
     case 4096:
     {
@@ -389,7 +399,9 @@ static bool hpss_rsa_private(hpss_context_t *ctx,size_t bits,const hpss_key_t *k
         hrsa4096_context_t *rsa_ctx=&ctx->rsa.rsa4096;
         hrsa4096_private_key_load_n(&rsa_key,key->n,key->n_length);
         hrsa4096_private_key_load_d(&rsa_key,key->d,key->d_length);
-        return hrsa4096_encipher(rsa_ctx,output,input,&rsa_key);
+        bool ok=hrsa4096_encipher(rsa_ctx,output,input,&rsa_key);
+        hsecure_zero(&rsa_key,sizeof(rsa_key));
+        return ok;
     }
     default:
         break;
@@ -444,7 +456,18 @@ static bool hpss_sign_with_salt_core(hpss_context_t *ctx,hpss_hash_algorithm_t h
     size_t hash_length=hpss_hash_length(hash);
     size_t bits=hpss_key_bits(key);
 
-    if((ctx==NULL) || (hash_length==0) || (bits==0) || (key->d_length==0) || (signature==NULL) || (signature_length==NULL))
+    if(signature_length==NULL)
+    {
+        return false;
+    }
+    size_t capacity=*signature_length;
+    *signature_length=0;
+    if((ctx==NULL) || (hash_length==0) || (bits==0) || (key->d_length==0) || (signature==NULL))
+    {
+        return false;
+    }
+    size_t key_bytes=bits/8;
+    if(capacity<key_bytes)
     {
         return false;
     }
@@ -452,7 +475,6 @@ static bool hpss_sign_with_salt_core(hpss_context_t *ctx,hpss_hash_algorithm_t h
     {
         return false;
     }
-    size_t key_bytes=bits/8;
     if(!hpss_emsa_pss_encode_core(ctx,hash,mgf1_hash,ctx->mhash,hash_length,bits-1,salt,salt_length,ctx->em,key_bytes))
     {
         return false;
