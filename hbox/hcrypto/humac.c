@@ -472,7 +472,6 @@ static void humac_l2_finish(humac_l2_state_t *state,uint8_t output[16],const hum
 static void humac_l1_to_l2(const uint8_t *message,size_t message_length,const uint8_t *l1_key,const uint8_t *l2_key,uint8_t output[16])
 {
     size_t chunks=(message_length==0)?1:((message_length+1023)/1024);
-    humac_l2_key_t key=humac_l2_key_parse(l2_key);
     if(chunks==1)
     {
         uint64_t len=(uint64_t)message_length*8;
@@ -481,6 +480,7 @@ static void humac_l1_to_l2(const uint8_t *message,size_t message_length,const ui
         humac_store_be64(word,output+8);
         return;
     }
+    humac_l2_key_t key=humac_l2_key_parse(l2_key);
     humac_l2_state_t state;
     humac_l2_begin(&state,(uint64_t)chunks);
     size_t offset=0;
@@ -495,6 +495,7 @@ static void humac_l1_to_l2(const uint8_t *message,size_t message_length,const ui
     }
     humac_l2_finish(&state,output,&key);
     hsecure_zero(&state,sizeof(state));
+    hsecure_zero(&key,sizeof(key));
 }
 
 static void humac_l3_hash(const uint8_t *k1,const uint8_t *k2,const uint8_t input[16],uint8_t output[4])
