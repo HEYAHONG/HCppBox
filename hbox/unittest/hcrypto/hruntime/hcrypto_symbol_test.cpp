@@ -899,6 +899,16 @@ int hcrypto_symbol_test(int argc,const char *argv[])
         {"hsntrup_encaps",(uintptr_t)&hsntrup_encaps},
         {"hsntrup_encaps_derand",(uintptr_t)&hsntrup_encaps_derand},
         {"hsntrup_decaps",(uintptr_t)&hsntrup_decaps},
+        {"hfalcon_public_key_size",(uintptr_t)&hfalcon_public_key_size},
+        {"hfalcon_secret_key_size",(uintptr_t)&hfalcon_secret_key_size},
+        {"hfalcon_signature_size",(uintptr_t)&hfalcon_signature_size},
+        {"hfalcon_keypair_coins_size",(uintptr_t)&hfalcon_keypair_coins_size},
+        {"hfalcon_sign_coins_size",(uintptr_t)&hfalcon_sign_coins_size},
+        {"hfalcon_keypair",(uintptr_t)&hfalcon_keypair},
+        {"hfalcon_keypair_derand",(uintptr_t)&hfalcon_keypair_derand},
+        {"hfalcon_sign",(uintptr_t)&hfalcon_sign},
+        {"hfalcon_sign_derand",(uintptr_t)&hfalcon_sign_derand},
+        {"hfalcon_verify",(uintptr_t)&hfalcon_verify},
     };
     bool ok=true;
     for(size_t i=0; i<(sizeof(entries)/sizeof(entries[0])); i++)

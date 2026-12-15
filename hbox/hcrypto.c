@@ -71,6 +71,7 @@
 #include "hcrypto/hmlxkem.c"
 #include "hcrypto/hfrodokem.c"
 #include "hcrypto/hsntrup.c"
+#include "hcrypto/hfalcon.c"
 #include "hcrypto/hmldsa.c"
 #include "hcrypto/hlms.c"
 #include "hcrypto/hslhdsa.c"

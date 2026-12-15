@@ -58,6 +58,7 @@
 #include "hcrypto/hmlxkem.h"
 #include "hcrypto/hfrodokem.h"
 #include "hcrypto/hsntrup.h"
+#include "hcrypto/hfalcon.h"
 #include "hcrypto/hmldsa.h"
 #include "hcrypto/hlms.h"
 #include "hcrypto/hslhdsa.h"

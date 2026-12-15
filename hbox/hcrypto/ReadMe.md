@@ -689,6 +689,19 @@ XMSS 为有状态签名算法，同一私钥叶节点只能使用一次；签名
 - [hxmss.h](hxmss.h)
 - [hxmss.c](hxmss.c)
 
+## Falcon
+
+支持 Falcon-512 与 Falcon-1024 参数集（Falcon 标准参考实现，纯软件整数浮点仿真），
+提供随机/确定性密钥生成、随机/确定性签名与验签接口。公钥/私钥采用标准编码，
+签名采用标准压缩格式（头部 `0x30+logn` || 40 字节 nonce || 压缩签名值）。
+确定性接口的随机种子分别为 48 字节 SHAKE256 种子与 `nonce||48字节种子`，
+与标准参考实现/NIST KAT 随机流一致。失败时清零输出，核心接口使用固定栈工作区
+（Falcon-1024 签名峰值栈约 84 KiB，GCC -O2 测量）。
+
+- [hfalcon.h](hfalcon.h)
+- [hfalcon.c](hfalcon.c)
+- [hfalcon](hfalcon)
+
 # 不对称加密
 
 ## RSA

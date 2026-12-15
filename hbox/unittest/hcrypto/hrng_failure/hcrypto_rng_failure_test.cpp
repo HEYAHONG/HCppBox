@@ -831,6 +831,71 @@ static bool hbox_test_hsntrup_rng_failure(void)
     return ok;
 }
 
+static bool hbox_test_hfalcon_rng_failure(void)
+{
+    bool ok=true;
+    const hfalcon_algorithm_t algorithms[]= {HFALCON_512,HFALCON_1024};
+    for(size_t i=0; i<(sizeof(algorithms)/sizeof(algorithms[0])); i++)
+    {
+        hfalcon_algorithm_t algorithm=algorithms[i];
+        uint8_t public_key[HFALCON_1024_PUBLIC_KEY_BYTES];
+        uint8_t secret_key[HFALCON_1024_SECRET_KEY_BYTES];
+        uint8_t signature[HFALCON_1024_SIGNATURE_BYTES];
+        uint8_t message[33];
+        size_t signature_length=0;
+        size_t public_key_length=hfalcon_public_key_size(algorithm);
+        size_t secret_key_length=hfalcon_secret_key_size(algorithm);
+        size_t signature_bytes=hfalcon_signature_size(algorithm);
+        memset(message,0x5A,sizeof(message));
+
+        if(!hfalcon_keypair(algorithm,public_key,secret_key)
+                || !hfalcon_sign(algorithm,signature,&signature_length,message,sizeof(message),secret_key)
+                || !hfalcon_verify(algorithm,signature,signature_length,message,sizeof(message),public_key))
+        {
+            printf("hcrypto rng failure: falcon normal flow failed!\r\n");
+            return false;
+        }
+
+        memset(public_key,0xAA,public_key_length);
+        memset(secret_key,0xAA,secret_key_length);
+        hbox_test_rng_failure_install();
+        bool keypair_ok=hfalcon_keypair(algorithm,public_key,secret_key);
+        hbox_test_rng_failure_restore();
+        if(keypair_ok
+                || !hbox_test_is_zero(public_key,public_key_length)
+                || !hbox_test_is_zero(secret_key,secret_key_length))
+        {
+            printf("hcrypto rng failure: falcon keypair failure not handled!\r\n");
+            ok=false;
+        }
+        if(!hfalcon_keypair(algorithm,public_key,secret_key))
+        {
+            printf("hcrypto rng failure: falcon keypair recovery failed!\r\n");
+            return false;
+        }
+
+        memset(signature,0xAA,signature_bytes);
+        signature_length=123;
+        hbox_test_rng_failure_install();
+        bool sign_ok=hfalcon_sign(algorithm,signature,&signature_length,message,sizeof(message),secret_key);
+        hbox_test_rng_failure_restore();
+        if(sign_ok
+                || signature_length!=0
+                || !hbox_test_is_zero(signature,signature_bytes))
+        {
+            printf("hcrypto rng failure: falcon sign failure not handled!\r\n");
+            ok=false;
+        }
+        if(!hfalcon_sign(algorithm,signature,&signature_length,message,sizeof(message),secret_key)
+                || !hfalcon_verify(algorithm,signature,signature_length,message,sizeof(message),public_key))
+        {
+            printf("hcrypto rng failure: falcon sign recovery flow failed!\r\n");
+            ok=false;
+        }
+    }
+    return ok;
+}
+
 #endif // HBOX_TEST_RNG_INJECTION_SUPPORTED
 
 int hbox_test_rng_failure(void)
@@ -863,6 +928,7 @@ int hbox_test_rng_failure(void)
     ok=(hbox_test_hrsa_kem_rng_failure() && ok);
     ok=(hbox_test_hfrodokem_rng_failure() && ok);
     ok=(hbox_test_hsntrup_rng_failure() && ok);
+    ok=(hbox_test_hfalcon_rng_failure() && ok);
     printf("hcrypto rng failure: %s\r\n",ok?"ok":"failed");
     return ok?0:1;
 #endif
