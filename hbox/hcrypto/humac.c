@@ -242,16 +242,16 @@ static humac_u128_t humac_addmod_p128(humac_u128_t a,humac_u128_t b)
     return humac_reduce_mod_p128(limbs);
 }
 
-static humac_u128_t humac_sub_small_p128(humac_u128_t value,uint64_t small)
+static humac_u128_t humac_sub_small_p128(humac_u128_t value,uint64_t tiny)
 {
-    if(value.lo<small)
+    if(value.lo<tiny)
     {
-        value.lo=value.lo-small;
+        value.lo=value.lo-tiny;
         value.hi--;
     }
     else
     {
-        value.lo-=small;
+        value.lo-=tiny;
     }
     return value;
 }
