@@ -26,6 +26,25 @@ typedef enum
     HTLS_DTLS_PROFILE_FULL    = 2           /**< 全功能：DTLS1.3 + TLS1.3 */
 }   htls_dtls_profile_t;
 
+/** \brief DTLS-SRTP保护配置（RFC5764/RFC7714） */
+typedef enum
+{
+    HTLS_SRTP_PROFILE_AES128_CM_HMAC_SHA1_80 = 0x0001,  /**< SRTP_AES128_CM_HMAC_SHA1_80 */
+    HTLS_SRTP_PROFILE_AES128_CM_HMAC_SHA1_32 = 0x0002,  /**< SRTP_AES128_CM_HMAC_SHA1_32 */
+    HTLS_SRTP_PROFILE_AEAD_AES_128_GCM       = 0x0007,  /**< SRTP_AEAD_AES_128_GCM */
+    HTLS_SRTP_PROFILE_AEAD_AES_256_GCM       = 0x0008   /**< SRTP_AEAD_AES_256_GCM */
+}   htls_srtp_profile_t;
+
+/** \brief 服务端SRTP保护配置选择策略 */
+typedef enum
+{
+    HTLS_SRTP_POLICY_SERVER_PREFERENCE = 0, /**< 按服务端配置顺序优先 */
+    HTLS_SRTP_POLICY_CLIENT_PREFERENCE = 1  /**< 按客户端列表顺序优先 */
+}   htls_srtp_policy_t;
+
+#define HTLS_SRTP_MAX_PROFILES   4
+#define HTLS_SRTP_MAX_MKI_LENGTH 255
+
 typedef struct
 {
     union
@@ -42,6 +61,11 @@ typedef struct
     size_t cookie_secret_length;            /**< cookie密钥长度 */
     const uint8_t *connection_id;           /**< DTLS1.3连接ID */
     size_t connection_id_length;            /**< DTLS1.3连接ID长度 */
+    htls_srtp_policy_t srtp_policy;         /**< 服务端保护配置选择策略 */
+    uint16_t srtp_profiles[HTLS_SRTP_MAX_PROFILES]; /**< SRTP保护配置列表，按优先级排列 */
+    size_t srtp_profile_count;              /**< SRTP保护配置数量，0表示不启用 */
+    uint8_t srtp_mki[HTLS_SRTP_MAX_MKI_LENGTH]; /**< 本端MKI */
+    size_t srtp_mki_length;                 /**< 本端MKI长度 */
 }   htls_dtls_config_t;
 
 /** \brief 初始化DTLS配置
@@ -84,6 +108,23 @@ void htls_dtls_config_set_cookie_secret(htls_dtls_config_t *config,const uint8_t
 
 /** \brief 设置DTLS1.3连接ID */
 void htls_dtls_config_set_connection_id(htls_dtls_config_t *config,const uint8_t *connection_id,size_t length);
+
+/** \brief 设置DTLS-SRTP保护配置列表
+ *
+ * 仅保留受支持的配置并去重，最多HTLS_SRTP_MAX_PROFILES个。
+ * profiles为NULL或count为0（或全部非法）时清除列表并禁用SRTP。
+ */
+void htls_dtls_config_set_srtp_profiles(htls_dtls_config_t *config,const uint16_t *profiles,size_t count);
+
+/** \brief 设置DTLS-SRTP本端MKI
+ *
+ * 长度超过HTLS_SRTP_MAX_MKI_LENGTH或指针非法时不修改配置。
+ * 客户端在use_srtp中携带该值；服务端按该值决定是否回显客户端MKI。
+ */
+void htls_dtls_config_set_srtp_mki(htls_dtls_config_t *config,const uint8_t *mki,size_t length);
+
+/** \brief 设置服务端DTLS-SRTP保护配置选择策略 */
+void htls_dtls_config_set_srtp_policy(htls_dtls_config_t *config,htls_srtp_policy_t policy);
 
 #ifdef __cplusplus
 }

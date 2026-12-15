@@ -2974,6 +2974,61 @@ static bool htls_dh_compute_secret(htls_context_t *context)
     return ok;
 }
 
+#if HTLS_ENABLE_INTERNAL_TEST_API
+bool htls_internal_test_dh_shared_secret_padded(uint16_t group,const uint8_t *private_key,size_t private_length,
+        const uint8_t *peer_public,size_t peer_length,uint8_t *output,size_t output_length)
+{
+    const uint8_t *prime=NULL;
+    size_t prime_length=0;
+    if((private_key==NULL) || (private_length==0) || (private_length>64)
+            || (peer_public==NULL) || (output==NULL) || !htls_dh_group_prime(group,&prime,&prime_length)
+            || (prime_length!=output_length)
+            || !htls_dh_peer_public_valid(peer_public,peer_length,prime,prime_length))
+    {
+        return false;
+    }
+    htls_context_t *context=(htls_context_t *)hmalloc(sizeof(htls_context_t));
+    if(context==NULL)
+    {
+        return false;
+    }
+    memset(context,0,sizeof(*context));
+    bool ok=htls_dh_setup(context,group);
+    if(ok && (context->dh_state!=NULL))
+    {
+        memcpy(context->dh_state->private_key,private_key,private_length);
+        context->dh_state->private_key_length=private_length;
+        memcpy(context->dh_state->peer_public,peer_public,peer_length);
+        context->dh_state->peer_public_length=peer_length;
+        ok=htls_dh_compute_secret(context);
+        if(ok)
+        {
+            size_t secret_length=context->dh_state->secret_length;
+            if(secret_length>prime_length)
+            {
+                ok=false;
+            }
+            else
+            {
+                memset(output,0,output_length);
+                if(secret_length>0)
+                {
+                    memcpy(output+output_length-secret_length,context->dh_state->htls_tls_secret,secret_length);
+                }
+            }
+        }
+    }
+    if(context->dh_state!=NULL)
+    {
+        htls_secure_zero(context->dh_state,sizeof(*context->dh_state));
+        hfree(context->dh_state);
+    }
+    htls_secure_zero(context,sizeof(*context));
+    hfree(context);
+    return ok;
+}
+#endif
+
 static bool htls_psk_build_premaster(htls_context_t *context,const uint8_t *other_secret,size_t other_length)
 {
     if(context->dh_state==NULL)

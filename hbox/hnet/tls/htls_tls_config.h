@@ -86,6 +86,16 @@ typedef enum
 /** \brief 配置内可保存的混合组上限 */
 #define HTLS_MAX_HYBRID_KEM_GROUPS 6
 
+/** \brief RFC7919 FFDHE组 */
+#define HTLS_FFDHE2048 256
+#define HTLS_FFDHE3072 257
+#define HTLS_FFDHE4096 258
+#define HTLS_FFDHE6144 0x0103
+#define HTLS_FFDHE8192 0x0104
+
+/** \brief 配置内可保存的TLS1.3 FFDHE组上限 */
+#define HTLS_MAX_TLS13_FFDHE_GROUPS 5
+
 /** \brief profile应用结果 */
 typedef enum
 {
@@ -126,6 +136,7 @@ typedef struct
         unsigned ech_enabled:1;                 /**< 启用ECH（客户端offer/服务端配置） */
         unsigned ech_fallback:1;                /**< 客户端ECH被拒时接受outer握手（默认abort） */
         unsigned nonblocking:1;                 /**< 非阻塞I/O：回调返回0时立即返回WANT_* */
+        unsigned tls13_ffdhe:1;                 /**< TLS1.3启用配置的FFDHE key_share/HRR，默认关闭 */
     } flags;
 
     uint16_t hybrid_kem_groups[HTLS_MAX_HYBRID_KEM_GROUPS]; /**< 配置的混合KEM组，按优先级排列 */
@@ -282,6 +293,8 @@ typedef struct
     void *keylog_usr;
     htls_msg_callback_t msg_callback;       /**< 握手/记录消息回调，可为空 */
     void *msg_usr;                           /**< 回调用户参数 */
+    uint16_t tls13_ffdhe_groups[HTLS_MAX_TLS13_FFDHE_GROUPS]; /**< TLS1.3 FFDHE组列表，按优先级排列 */
+    size_t tls13_ffdhe_group_count;         /**< TLS1.3 FFDHE组数量，0表示使用默认全组 */
 }   htls_tls_config_t;
 
 /** \brief 初始化配置
@@ -494,6 +507,20 @@ void htls_tls_config_set_hybrid_kem_group(htls_tls_config_t *config,uint16_t gro
  * groups为NULL或count为0时清除列表，保留flags.hybrid_kem原值。
  */
 void htls_tls_config_set_hybrid_kem_groups(htls_tls_config_t *config,const uint16_t *groups,size_t count);
+
+/** \brief 设置TLS1.3 FFDHE组（单个，启用TLS1.3 FFDHE）
+ *
+ * group取HTLS_FFDHE2048/3072/4096/6144/8192。非法组不修改配置。
+ * 仅在显式启用后TLS1.3才会通告/协商FFDHE，不影响TLS1.2默认行为。
+ */
+void htls_tls_config_set_tls13_ffdhe_group(htls_tls_config_t *config,uint16_t group);
+
+/** \brief 设置TLS1.3 FFDHE组列表（按优先级，启用TLS1.3 FFDHE）
+ *
+ * 仅保留受支持的FFDHE组并去重，最多HTLS_MAX_TLS13_FFDHE_GROUPS个。
+ * groups为NULL、count为0或全部非法时清除列表并关闭TLS1.3 FFDHE。
+ */
+void htls_tls_config_set_tls13_ffdhe_groups(htls_tls_config_t *config,const uint16_t *groups,size_t count);
 
 /** \brief 设置非阻塞I/O语义
  *

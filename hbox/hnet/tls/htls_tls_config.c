@@ -531,6 +531,80 @@ void htls_tls_config_set_hybrid_kem_groups(htls_tls_config_t *config,const uint1
     }
 }
 
+static bool htls_tls_config_is_tls13_ffdhe_group(uint16_t group)
+{
+    switch(group)
+    {
+    case HTLS_FFDHE2048:
+    case HTLS_FFDHE3072:
+    case HTLS_FFDHE4096:
+    case HTLS_FFDHE6144:
+    case HTLS_FFDHE8192:
+        return true;
+    default:
+        return false;
+    }
+}
+
+void htls_tls_config_set_tls13_ffdhe_group(htls_tls_config_t *config,uint16_t group)
+{
+    if(config==NULL)
+    {
+        return;
+    }
+    if(!htls_tls_config_is_tls13_ffdhe_group(group))
+    {
+        return;
+    }
+    config->tls13_ffdhe_groups[0]=group;
+    config->tls13_ffdhe_group_count=1;
+    config->flags.tls13_ffdhe=true;
+}
+
+void htls_tls_config_set_tls13_ffdhe_groups(htls_tls_config_t *config,const uint16_t *groups,size_t count)
+{
+    if(config==NULL)
+    {
+        return;
+    }
+    size_t stored=0;
+    if((groups!=NULL) && (count>0))
+    {
+        for(size_t i=0; (i<count) && (stored<HTLS_MAX_TLS13_FFDHE_GROUPS); i++)
+        {
+            uint16_t group=groups[i];
+            if(!htls_tls_config_is_tls13_ffdhe_group(group))
+            {
+                continue;
+            }
+            bool duplicate=false;
+            for(size_t j=0; j<stored; j++)
+            {
+                if(config->tls13_ffdhe_groups[j]==group)
+                {
+                    duplicate=true;
+                    break;
+                }
+            }
+            if(!duplicate)
+            {
+                config->tls13_ffdhe_groups[stored++]=group;
+            }
+        }
+    }
+    if(stored>0)
+    {
+        config->tls13_ffdhe_group_count=stored;
+        config->flags.tls13_ffdhe=true;
+    }
+    else
+    {
+        config->tls13_ffdhe_group_count=0;
+        memset(config->tls13_ffdhe_groups,0,sizeof(config->tls13_ffdhe_groups));
+        config->flags.tls13_ffdhe=false;
+    }
+}
+
 void htls_tls_config_set_nonblocking(htls_tls_config_t *config,bool nonblocking)
 {
     if(config==NULL) return;

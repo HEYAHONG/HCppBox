@@ -221,6 +221,30 @@ bool htls_dtls_config_check(const htls_dtls_config_t *config)
     {
         return false;
     }
+    if((config->srtp_policy!=HTLS_SRTP_POLICY_SERVER_PREFERENCE)
+            && (config->srtp_policy!=HTLS_SRTP_POLICY_CLIENT_PREFERENCE))
+    {
+        return false;
+    }
+    if((config->srtp_profile_count>HTLS_SRTP_MAX_PROFILES)
+            || (config->srtp_mki_length>HTLS_SRTP_MAX_MKI_LENGTH))
+    {
+        return false;
+    }
+    for(size_t i=0; i<config->srtp_profile_count; i++)
+    {
+        if(htls_srtp_profile_key_material_length(config->srtp_profiles[i])==0)
+        {
+            return false;
+        }
+        for(size_t j=0; j<i; j++)
+        {
+            if(config->srtp_profiles[j]==config->srtp_profiles[i])
+            {
+                return false;
+            }
+        }
+    }
     return htls_tls_config_check(&config->tls);
 }
 
@@ -563,6 +587,18 @@ htls_dtls_context_t *htls_dtls_context_init(void *buffer,size_t buffer_size,cons
     context->htls_dtls_tls->dtls_max_retransmit=config->max_retransmit;
     context->htls_dtls_tls->dtls_cookie_secret=config->cookie_secret;
     context->htls_dtls_tls->dtls_cookie_secret_length=config->cookie_secret_length;
+    context->htls_dtls_tls->srtp_policy=config->srtp_policy;
+    context->htls_dtls_tls->srtp_profile_count=config->srtp_profile_count;
+    if(config->srtp_profile_count>0)
+    {
+        memcpy(context->htls_dtls_tls->srtp_profiles,config->srtp_profiles,
+               config->srtp_profile_count*sizeof(config->srtp_profiles[0]));
+    }
+    context->htls_dtls_tls->srtp_mki_length=config->srtp_mki_length;
+    if(config->srtp_mki_length>0)
+    {
+        memcpy(context->htls_dtls_tls->srtp_mki,config->srtp_mki,config->srtp_mki_length);
+    }
     state->rto_ms=config->retransmit_timeout_ms;
     return context;
 }
@@ -732,4 +768,55 @@ bool htls_dtls13_get_peer_connection_id(const htls_dtls_context_t *context,const
     *connection_id=context->htls_dtls_tls->dtls_state->dtls13_peer_cid;
     *connection_id_length=context->htls_dtls_tls->dtls_state->dtls13_peer_cid_length;
     return true;
+}
+
+uint16_t htls_dtls_get_srtp_profile(const htls_dtls_context_t *context)
+{
+    if((context==NULL) || (context->htls_dtls_tls==NULL) || !context->htls_dtls_tls->flags.srtp_negotiated)
+    {
+        return 0;
+    }
+    return context->htls_dtls_tls->srtp_selected_profile;
+}
+
+bool htls_dtls_get_srtp_mki(const htls_dtls_context_t *context,const uint8_t **mki,size_t *mki_length)
+{
+    if((context==NULL) || (context->htls_dtls_tls==NULL) || (mki==NULL) || (mki_length==NULL)
+            || !context->htls_dtls_tls->flags.srtp_negotiated)
+    {
+        return false;
+    }
+    *mki=(context->htls_dtls_tls->srtp_negotiated_mki_length>0)?context->htls_dtls_tls->srtp_negotiated_mki:NULL;
+    *mki_length=context->htls_dtls_tls->srtp_negotiated_mki_length;
+    return true;
+}
+
+size_t htls_dtls_srtp_keying_material_length(uint16_t profile)
+{
+    return htls_srtp_profile_key_material_length(profile);
+}
+
+bool htls_dtls_export_srtp_keying_material(const htls_dtls_context_t *context,uint8_t *output,size_t output_length)
+{
+    if((context==NULL) || (context->htls_dtls_tls==NULL) || (output==NULL)
+            || (context->htls_dtls_tls->htls_tls_state!=HTLS_STATE_CONNECTED)
+            || !context->htls_dtls_tls->flags.srtp_negotiated)
+    {
+        return false;
+    }
+    uint16_t profile=context->htls_dtls_tls->srtp_selected_profile;
+    size_t expected=htls_srtp_profile_key_material_length(profile);
+    if((expected==0) || (output_length!=expected))
+    {
+        return false;
+    }
+    if(context->htls_dtls_tls->flags.tls13)
+    {
+        return htls_export_keying_material(context->htls_dtls_tls,"EXTRACTOR-dtls_srtp",NULL,0,output,output_length);
+    }
+    return htls_prf(context->htls_dtls_tls->prf_hash,context->htls_dtls_tls->master_secret,
+                    sizeof(context->htls_dtls_tls->master_secret),"EXTRACTOR-dtls_srtp",
+                    context->htls_dtls_tls->client_random,sizeof(context->htls_dtls_tls->client_random),
+                    context->htls_dtls_tls->server_random,sizeof(context->htls_dtls_tls->server_random),
+                    output,output_length);
 }

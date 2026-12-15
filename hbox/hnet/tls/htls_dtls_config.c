@@ -100,6 +100,85 @@ void htls_dtls_config_set_connection_id(htls_dtls_config_t *config,const uint8_t
     config->connection_id_length=length;
 }
 
+static bool htls_dtls_srtp_profile_supported(uint16_t profile)
+{
+    switch(profile)
+    {
+    case HTLS_SRTP_PROFILE_AES128_CM_HMAC_SHA1_80:
+    case HTLS_SRTP_PROFILE_AES128_CM_HMAC_SHA1_32:
+    case HTLS_SRTP_PROFILE_AEAD_AES_128_GCM:
+    case HTLS_SRTP_PROFILE_AEAD_AES_256_GCM:
+        return true;
+    default:
+        return false;
+    }
+}
+
+void htls_dtls_config_set_srtp_profiles(htls_dtls_config_t *config,const uint16_t *profiles,size_t count)
+{
+    if(config==NULL)
+    {
+        return;
+    }
+    size_t stored=0;
+    if((profiles!=NULL) && (count>0))
+    {
+        for(size_t i=0; (i<count) && (stored<HTLS_SRTP_MAX_PROFILES); i++)
+        {
+            uint16_t profile=profiles[i];
+            if(!htls_dtls_srtp_profile_supported(profile))
+            {
+                continue;
+            }
+            bool duplicate=false;
+            for(size_t j=0; j<stored; j++)
+            {
+                if(config->srtp_profiles[j]==profile)
+                {
+                    duplicate=true;
+                    break;
+                }
+            }
+            if(!duplicate)
+            {
+                config->srtp_profiles[stored++]=profile;
+            }
+        }
+    }
+    config->srtp_profile_count=stored;
+    if(stored==0)
+    {
+        memset(config->srtp_profiles,0,sizeof(config->srtp_profiles));
+    }
+}
+
+void htls_dtls_config_set_srtp_mki(htls_dtls_config_t *config,const uint8_t *mki,size_t length)
+{
+    if((config==NULL) || (length>HTLS_SRTP_MAX_MKI_LENGTH) || ((mki==NULL) && (length>0)))
+    {
+        return;
+    }
+    memset(config->srtp_mki,0,sizeof(config->srtp_mki));
+    if(length>0)
+    {
+        memcpy(config->srtp_mki,mki,length);
+    }
+    config->srtp_mki_length=length;
+}
+
+void htls_dtls_config_set_srtp_policy(htls_dtls_config_t *config,htls_srtp_policy_t policy)
+{
+    if(config==NULL)
+    {
+        return;
+    }
+    if((policy!=HTLS_SRTP_POLICY_SERVER_PREFERENCE) && (policy!=HTLS_SRTP_POLICY_CLIENT_PREFERENCE))
+    {
+        return;
+    }
+    config->srtp_policy=policy;
+}
+
 static void htls_dtls_config_set_profile_defaults(htls_dtls_config_t *config,htls_role_t role,htls_dtls_profile_t profile)
 {
     if(config==NULL)

@@ -11,6 +11,7 @@
 #include "htls_tls.h"
 #include "htls_ech.h"
 #include "htls_bio.h"
+#include "htls_dtls.h"
 #include "htls_quic.h"
 
 #endif // __HTLS_H__

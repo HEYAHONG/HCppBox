@@ -202,6 +202,32 @@ htls_result_t htls_dtls13_request_connection_id(htls_dtls_context_t *context,uin
 /** \brief 获取当前发送使用的连接ID（DTLS1.3） */
 bool htls_dtls13_get_peer_connection_id(const htls_dtls_context_t *context,const uint8_t **connection_id,size_t *connection_id_length);
 
+/** \brief 获取协商的DTLS-SRTP保护配置
+ *
+ * 未协商SRTP时返回0。
+ */
+uint16_t htls_dtls_get_srtp_profile(const htls_dtls_context_t *context);
+
+/** \brief 获取协商的DTLS-SRTP MKI
+ *
+ * 仅在已协商SRTP时返回true；MKI可能为空（长度0）。
+ * 返回的指针由上下文持有，生命周期至上下文销毁。
+ */
+bool htls_dtls_get_srtp_mki(const htls_dtls_context_t *context,const uint8_t **mki,size_t *mki_length);
+
+/** \brief 查询保护配置所需的SRTP keying material长度
+ *
+ * 返回2*(master_key_length+master_salt_length)，不支持的配置返回0。
+ */
+size_t htls_dtls_srtp_keying_material_length(uint16_t profile);
+
+/** \brief 导出DTLS-SRTP keying material（RFC5764 EXTRACTOR-dtls_srtp）
+ *
+ * 仅在接受SRTP且握手完成后可用。output_length必须等于
+ * 当前协商配置对应的htls_dtls_srtp_keying_material_length返回值。
+ */
+bool htls_dtls_export_srtp_keying_material(const htls_dtls_context_t *context,uint8_t *output,size_t output_length);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

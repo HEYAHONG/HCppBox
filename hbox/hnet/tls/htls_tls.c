@@ -541,6 +541,26 @@ bool htls_tls_config_check(const htls_tls_config_t *config)
     {
         return false;
     }
+    if(config->tls13_ffdhe_group_count>HTLS_MAX_TLS13_FFDHE_GROUPS)
+    {
+        return false;
+    }
+    for(size_t i=0; i<config->tls13_ffdhe_group_count; i++)
+    {
+        uint16_t group=config->tls13_ffdhe_groups[i];
+        if((group!=HTLS_FFDHE2048) && (group!=HTLS_FFDHE3072) && (group!=HTLS_FFDHE4096)
+                && (group!=HTLS_FFDHE6144) && (group!=HTLS_FFDHE8192))
+        {
+            return false;
+        }
+        for(size_t j=0; j<i; j++)
+        {
+            if(config->tls13_ffdhe_groups[j]==group)
+            {
+                return false;
+            }
+        }
+    }
     uint16_t min_version=(config->min_version==0)?HTLS_VERSION_TLS12:config->min_version;
     uint16_t max_version=(config->max_version==0)?min_version:config->max_version;
     if((min_version<HTLS_VERSION_TLS10) || (min_version>HTLS_VERSION_TLS13))

@@ -221,6 +221,10 @@ bool htls_internal_test_send_alert(htls_context_t *context,uint8_t level,uint8_t
 bool htls_internal_test_last_alert(const htls_context_t *context,uint8_t *level,uint8_t *description);
 bool htls_internal_test_send_key_update(htls_context_t *context,const uint8_t *body,size_t body_length);
 bool htls_internal_test_parse_encrypted_extensions(htls_context_t *context,const uint8_t *body,size_t body_length);
+bool htls_internal_test_srtp_build_offer(const htls_context_t *context,uint8_t *output,size_t capacity,size_t *length);
+bool htls_internal_test_srtp_build_response(const htls_context_t *context,uint8_t *output,size_t capacity,size_t *length);
+bool htls_internal_test_srtp_parse_offer(htls_context_t *context,const uint8_t *data,size_t length);
+bool htls_internal_test_srtp_parse_response(htls_context_t *context,const uint8_t *data,size_t length);
 bool htls_internal_test_tls13_default_cipher_suite(uint16_t suite,bool dtls13);
 bool htls_internal_test_tls12_default_cipher_suite(uint16_t suite);
 bool htls_internal_test_tls12_psk_cipher_suite(uint16_t suite);
@@ -250,6 +254,8 @@ void htls_internal_test_set_client_ffdhe_groups(htls_context_t *context,const ui
 uint16_t htls_internal_test_dh_negotiated_group(const htls_context_t *context);
 size_t htls_internal_test_dh_private_bits(htls_context_t *context,uint16_t group);
 bool htls_internal_test_dh_peer_public_valid(const uint8_t *peer,size_t peer_length,const uint8_t *prime,size_t prime_length);
+bool htls_internal_test_dh_shared_secret_padded(uint16_t group,const uint8_t *private_key,size_t private_length,
+        const uint8_t *peer_public,size_t peer_length,uint8_t *output,size_t output_length);
 void htls_internal_test_set_srp_private(htls_context_t *context,const uint8_t *private_key,size_t length);
 
 size_t htls_internal_test_dh_secret_trim(uint8_t *secret,size_t length);
@@ -335,6 +341,7 @@ htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 #define HTLS_EXTENSION_SUPPORTED_GROUPS     0x000A
 #define HTLS_EXTENSION_EC_POINT_FORMATS     0x000B
 #define HTLS_EXTENSION_SIGNATURE_ALGORITHMS 0x000D
+#define HTLS_EXTENSION_USE_SRTP             0x000E
 #define HTLS_EXTENSION_RECORD_SIZE_LIMIT    0x001C
 #define HTLS_EXTENSION_ENCRYPT_THEN_MAC     0x0016
 #define HTLS_EXTENSION_SERVER_CERTIFICATE_TYPE 20
@@ -397,6 +404,7 @@ htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 #define HTLS_HYBRID_MAX_CLIENT_SHARE_BYTES      1665
 #define HTLS_HYBRID_MAX_SERVER_SHARE_BYTES      1665
 #define HTLS_HYBRID_MAX_SHARED_SECRET_BYTES     88
+#define HTLS_TLS13_MAX_SHARED_SECRET_BYTES      1024
 #define HTLS_HYBRID_MAX_SECRET_KEY_BYTES        3224
 #define HTLS_SIGNATURE_ALGORITHM_RSA_SHA1 0x0201
 #define HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA1 0x0203
@@ -1421,7 +1429,7 @@ typedef struct
     uint8_t peer_public_key[133];
     size_t peer_public_key_length;
     uint16_t peer_group;
-    uint8_t shared_secret[HTLS_HYBRID_MAX_SHARED_SECRET_BYTES];
+    uint8_t shared_secret[HTLS_TLS13_MAX_SHARED_SECRET_BYTES];
     size_t shared_secret_length;
     uint8_t private_key[66];
     size_t private_key_length;
@@ -1776,6 +1784,7 @@ struct htls_context
         unsigned reneg_server_supported:1;
         unsigned reneg_read_switched:1;
         unsigned reneg_write_switched:1;
+        unsigned srtp_negotiated:1;
     } flags;
     htls_tls13_state_t *tls13_state;
     htls_ticket_state_t *ticket_state;
@@ -1898,6 +1907,14 @@ struct htls_context
     uint32_t dtls_max_retransmit;
     const uint8_t *dtls_cookie_secret;
     size_t dtls_cookie_secret_length;
+    htls_srtp_policy_t srtp_policy;
+    uint16_t srtp_profiles[HTLS_SRTP_MAX_PROFILES];
+    size_t srtp_profile_count;
+    uint8_t srtp_mki[HTLS_SRTP_MAX_MKI_LENGTH];
+    size_t srtp_mki_length;
+    uint8_t srtp_negotiated_mki[HTLS_SRTP_MAX_MKI_LENGTH];
+    size_t srtp_negotiated_mki_length;
+    uint16_t srtp_selected_profile;
     void *quic_usr;
     bool (*quic_crypto_write)(struct htls_context *context,uint8_t level,const uint8_t *data,size_t length);
     uint8_t quic_peer_transport_parameters[512];
