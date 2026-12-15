@@ -529,6 +529,32 @@ static bool hx509_tbs_sign_ecdsa(hx509_signature_algorithm_t algorithm,hx509_dig
     {
         return false;
     }
+    const hx509_bin_curve_info_t *bin_curve=hx509_bin_curve_get(key->ec_curve);
+    if(bin_curve!=NULL)
+    {
+        const hecdsa_bin_curve_t *curve=bin_curve->bin_curve;
+        size_t bytes=curve->bytes;
+        if((key->ec_private_key==NULL) || (key->ec_private_key_length==0) || (key->ec_private_key_length>bytes))
+        {
+            return false;
+        }
+        uint8_t private_key[66]= {0};
+        uint8_t raw_signature[132]= {0};
+        memcpy(&private_key[bytes-key->ec_private_key_length],key->ec_private_key,key->ec_private_key_length);
+        bool ok=false;
+        if(hecdsa_bin_sign(curve,private_key,hash,hash_length,raw_signature))
+        {
+            size_t der_length=*signature_length;
+            if(hdsa_signature_to_der(raw_signature,bytes*2,signature,&der_length))
+            {
+                *signature_length=der_length;
+                ok=true;
+            }
+        }
+        hsecure_zero(private_key,sizeof(private_key));
+        hsecure_zero(raw_signature,sizeof(raw_signature));
+        return ok;
+    }
     size_t bytes=0;
     switch(key->ec_curve)
     {

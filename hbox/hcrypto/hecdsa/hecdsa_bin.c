@@ -360,7 +360,8 @@ static bool hecdsa_bin_ctx_init(const hecdsa_bin_curve_t *curve,hecdsa_bin_ctx_t
         return false;
     }
     memset(ctx,0,sizeof(*ctx));
-    if(!hgf2m_field_init(&ctx->field,curve->p,curve->bytes))
+    size_t p_length = curve->bytes + (((curve->m & 7u) == 0) ? 1 : 0);
+    if(!hgf2m_field_init(&ctx->field,curve->p,p_length))
     {
         return false;
     }
@@ -609,7 +610,20 @@ static bool hecdsa_bin_random_scalar(const hecdsa_bin_curve_t *curve,const hecds
         }
         if(extra_bits != 0)
         {
-            buffer[0] &= (uint8_t)(0xFFu >> extra_bits);
+            uint32_t full_bytes = extra_bits / 8;
+            uint32_t remaining_bits = extra_bits % 8;
+            if(full_bytes > curve->bytes)
+            {
+                full_bytes = curve->bytes;
+            }
+            if(full_bytes != 0)
+            {
+                memset(buffer,0,full_bytes);
+            }
+            if((remaining_bits != 0) && (full_bytes < curve->bytes))
+            {
+                buffer[full_bytes] &= (uint8_t)(0xFFu >> remaining_bits);
+            }
         }
         hecdsa_bin_uint_from_bytes(&value,buffer,curve->bytes);
         if(!hecdsa_bin_uint_is_zero(&value) && (hecdsa_bin_uint_cmp(&value,&ctx->n) < 0))
@@ -680,8 +694,23 @@ bool hecdsa_bin_curve_check(const hecdsa_bin_curve_t *curve)
     {
         return false;
     }
+    if(curve->cofactor == 0)
+    {
+        return false;
+    }
     memset(small_scalar,0,sizeof(small_scalar));
-    small_scalar[curve->bytes - 1] = (uint8_t)curve->cofactor;
+    {
+        uint32_t cofactor = curve->cofactor;
+        for(uint32_t i = 0; i < curve->bytes; i++)
+        {
+            small_scalar[curve->bytes - 1 - i] = (uint8_t)cofactor;
+            cofactor >>= 8;
+        }
+        if(cofactor != 0)
+        {
+            return false;
+        }
+    }
     hecdsa_bin_point_scalar_mul(&ctx,&cofactor_product,&generator,small_scalar,curve->bytes);
     if(cofactor_product.infinity || !hecdsa_bin_point_is_on_curve(&ctx,&cofactor_product))
     {

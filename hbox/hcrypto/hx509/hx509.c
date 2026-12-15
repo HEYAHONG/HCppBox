@@ -657,6 +657,63 @@ hx509_rsa_verify_exit:
 
 
 
+static const uint8_t hx509_oid_c2pnb163v1[]={0x2A,0x86,0x48,0xCE,0x3D,0x03,0x00,0x01};
+static const uint8_t hx509_oid_c2pnb163v2[]={0x2A,0x86,0x48,0xCE,0x3D,0x03,0x00,0x02};
+static const uint8_t hx509_oid_c2pnb163v3[]={0x2A,0x86,0x48,0xCE,0x3D,0x03,0x00,0x03};
+static const uint8_t hx509_oid_c2pnb176v1[]={0x2A,0x86,0x48,0xCE,0x3D,0x03,0x00,0x04};
+static const uint8_t hx509_oid_c2tnb191v1[]={0x2A,0x86,0x48,0xCE,0x3D,0x03,0x00,0x05};
+static const uint8_t hx509_oid_c2tnb191v2[]={0x2A,0x86,0x48,0xCE,0x3D,0x03,0x00,0x06};
+static const uint8_t hx509_oid_c2tnb191v3[]={0x2A,0x86,0x48,0xCE,0x3D,0x03,0x00,0x07};
+static const uint8_t hx509_oid_c2pnb208w1[]={0x2A,0x86,0x48,0xCE,0x3D,0x03,0x00,0x0A};
+static const uint8_t hx509_oid_c2tnb239v1[]={0x2A,0x86,0x48,0xCE,0x3D,0x03,0x00,0x0B};
+static const uint8_t hx509_oid_c2tnb239v2[]={0x2A,0x86,0x48,0xCE,0x3D,0x03,0x00,0x0C};
+static const uint8_t hx509_oid_c2tnb239v3[]={0x2A,0x86,0x48,0xCE,0x3D,0x03,0x00,0x0D};
+static const uint8_t hx509_oid_c2pnb272w1[]={0x2A,0x86,0x48,0xCE,0x3D,0x03,0x00,0x10};
+static const uint8_t hx509_oid_c2pnb304w1[]={0x2A,0x86,0x48,0xCE,0x3D,0x03,0x00,0x11};
+static const uint8_t hx509_oid_c2tnb359v1[]={0x2A,0x86,0x48,0xCE,0x3D,0x03,0x00,0x12};
+static const uint8_t hx509_oid_c2pnb368w1[]={0x2A,0x86,0x48,0xCE,0x3D,0x03,0x00,0x13};
+static const uint8_t hx509_oid_c2tnb431r1[]={0x2A,0x86,0x48,0xCE,0x3D,0x03,0x00,0x14};
+
+typedef struct
+{
+    hx509_ec_curve_t curve;
+    const uint8_t *oid;
+    size_t oid_length;
+    const hecdsa_bin_curve_t *bin_curve;
+} hx509_bin_curve_info_t;
+
+static const hx509_bin_curve_info_t hx509_bin_curves[]=
+{
+    {HX509_EC_CURVE_C2PNB163V1,hx509_oid_c2pnb163v1,sizeof(hx509_oid_c2pnb163v1),&hecdsa_bin_curve_c2pnb163v1},
+    {HX509_EC_CURVE_C2PNB163V2,hx509_oid_c2pnb163v2,sizeof(hx509_oid_c2pnb163v2),&hecdsa_bin_curve_c2pnb163v2},
+    {HX509_EC_CURVE_C2PNB163V3,hx509_oid_c2pnb163v3,sizeof(hx509_oid_c2pnb163v3),&hecdsa_bin_curve_c2pnb163v3},
+    {HX509_EC_CURVE_C2PNB176V1,hx509_oid_c2pnb176v1,sizeof(hx509_oid_c2pnb176v1),&hecdsa_bin_curve_c2pnb176v1},
+    {HX509_EC_CURVE_C2TNB191V1,hx509_oid_c2tnb191v1,sizeof(hx509_oid_c2tnb191v1),&hecdsa_bin_curve_c2tnb191v1},
+    {HX509_EC_CURVE_C2TNB191V2,hx509_oid_c2tnb191v2,sizeof(hx509_oid_c2tnb191v2),&hecdsa_bin_curve_c2tnb191v2},
+    {HX509_EC_CURVE_C2TNB191V3,hx509_oid_c2tnb191v3,sizeof(hx509_oid_c2tnb191v3),&hecdsa_bin_curve_c2tnb191v3},
+    {HX509_EC_CURVE_C2PNB208W1,hx509_oid_c2pnb208w1,sizeof(hx509_oid_c2pnb208w1),&hecdsa_bin_curve_c2pnb208w1},
+    {HX509_EC_CURVE_C2TNB239V1,hx509_oid_c2tnb239v1,sizeof(hx509_oid_c2tnb239v1),&hecdsa_bin_curve_c2tnb239v1},
+    {HX509_EC_CURVE_C2TNB239V2,hx509_oid_c2tnb239v2,sizeof(hx509_oid_c2tnb239v2),&hecdsa_bin_curve_c2tnb239v2},
+    {HX509_EC_CURVE_C2TNB239V3,hx509_oid_c2tnb239v3,sizeof(hx509_oid_c2tnb239v3),&hecdsa_bin_curve_c2tnb239v3},
+    {HX509_EC_CURVE_C2PNB272W1,hx509_oid_c2pnb272w1,sizeof(hx509_oid_c2pnb272w1),&hecdsa_bin_curve_c2pnb272w1},
+    {HX509_EC_CURVE_C2PNB304W1,hx509_oid_c2pnb304w1,sizeof(hx509_oid_c2pnb304w1),&hecdsa_bin_curve_c2pnb304w1},
+    {HX509_EC_CURVE_C2TNB359V1,hx509_oid_c2tnb359v1,sizeof(hx509_oid_c2tnb359v1),&hecdsa_bin_curve_c2tnb359v1},
+    {HX509_EC_CURVE_C2PNB368W1,hx509_oid_c2pnb368w1,sizeof(hx509_oid_c2pnb368w1),&hecdsa_bin_curve_c2pnb368w1},
+    {HX509_EC_CURVE_C2TNB431R1,hx509_oid_c2tnb431r1,sizeof(hx509_oid_c2tnb431r1),&hecdsa_bin_curve_c2tnb431r1}
+};
+
+static const hx509_bin_curve_info_t *hx509_bin_curve_get(hx509_ec_curve_t curve)
+{
+    for(size_t i=0; i<sizeof(hx509_bin_curves)/sizeof(hx509_bin_curves[0]); i++)
+    {
+        if(hx509_bin_curves[i].curve==curve)
+        {
+            return &hx509_bin_curves[i];
+        }
+    }
+    return NULL;
+}
+
 static hx509_ec_curve_t hx509_ec_curve_get(const hasn1_file_pem_slice_t *algorithm)
 {
     static const uint8_t p224[]={0x2B,0x81,0x04,0x00,0x21};
@@ -695,6 +752,13 @@ static hx509_ec_curve_t hx509_ec_curve_get(const hasn1_file_pem_slice_t *algorit
     if(hx509_tlv_oid_equals(&parameters,bp256,sizeof(bp256))) return HX509_EC_CURVE_BRAINPOOL_P256R1;
     if(hx509_tlv_oid_equals(&parameters,bp384,sizeof(bp384))) return HX509_EC_CURVE_BRAINPOOL_P384R1;
     if(hx509_tlv_oid_equals(&parameters,bp512,sizeof(bp512))) return HX509_EC_CURVE_BRAINPOOL_P512R1;
+    for(size_t i=0; i<sizeof(hx509_bin_curves)/sizeof(hx509_bin_curves[0]); i++)
+    {
+        if(hx509_tlv_oid_equals(&parameters,hx509_bin_curves[i].oid,hx509_bin_curves[i].oid_length))
+        {
+            return hx509_bin_curves[i].curve;
+        }
+    }
     return HX509_EC_CURVE_UNKNOWN;
 }
 
@@ -779,6 +843,26 @@ static bool hx509_ec_uncompressed_point_check(hx509_ec_curve_t curve,const uint8
     {
         return false;
     }
+    const hx509_bin_curve_info_t *bin_curve=hx509_bin_curve_get(curve);
+    if(bin_curve!=NULL)
+    {
+        uint8_t compressed[67]= {0};
+        uint8_t decompressed[132]= {0};
+        bool ok=false;
+        memcpy(&compressed[1],&point[1],bytes);
+        for(uint8_t prefix=0x02; prefix<=0x03; prefix++)
+        {
+            compressed[0]=prefix;
+            if(hecdsa_bin_public_key_decompress(bin_curve->bin_curve,decompressed,compressed)
+                    && (memcmp(&decompressed[bytes],&point[1+bytes],bytes)==0))
+            {
+                ok=true;
+                break;
+            }
+        }
+        hsecure_zero(decompressed,sizeof(decompressed));
+        return ok;
+    }
     uint8_t compressed[67]= {0};
     uint8_t decompressed[132]= {0};
     compressed[0]=(uint8_t)(0x02|(point[point_length-1]&0x01));
@@ -826,6 +910,60 @@ static bool hx509_ecdsa_verify(hx509_signature_algorithm_t algorithm,hx509_diges
     if(curve == HX509_EC_CURVE_UNKNOWN)
     {
         return false;
+    }
+    const hx509_bin_curve_info_t *bin_curve=hx509_bin_curve_get(curve);
+    if(bin_curve!=NULL)
+    {
+        size_t bytes=bin_curve->bin_curve->bytes;
+        const uint8_t *point=NULL;
+        size_t point_length=0;
+        if(!hx509_bit_string_value(&key->data.pkey.public_key,&point,&point_length))
+        {
+            return false;
+        }
+        uint8_t public_key[67]= {0};
+        if((point_length==bytes+1) && ((point[0]==0x02) || (point[0]==0x03)))
+        {
+            memcpy(public_key,point,bytes+1);
+        }
+        else if((point_length==1+2*bytes) && (point[0]==0x04))
+        {
+            if(!hx509_ec_uncompressed_point_check(curve,point,point_length,bytes))
+            {
+                return false;
+            }
+            uint8_t decompressed[132]= {0};
+            bool found=false;
+            for(uint8_t prefix=0x02; prefix<=0x03; prefix++)
+            {
+                public_key[0]=prefix;
+                memcpy(&public_key[1],&point[1],bytes);
+                if(hecdsa_bin_public_key_decompress(bin_curve->bin_curve,decompressed,public_key)
+                        && (memcmp(&decompressed[bytes],&point[1+bytes],bytes)==0))
+                {
+                    found=true;
+                    break;
+                }
+            }
+            hsecure_zero(decompressed,sizeof(decompressed));
+            if(!found)
+            {
+                return false;
+            }
+        }
+        else
+        {
+            return false;
+        }
+        uint8_t r[66]= {0},s[66]= {0};
+        if(!hx509_ecdsa_signature(signature,r,s,bytes))
+        {
+            return false;
+        }
+        uint8_t sig[132]= {0};
+        memcpy(sig,r,bytes);
+        memcpy(&sig[bytes],s,bytes);
+        return hecdsa_bin_verify(bin_curve->bin_curve,public_key,hash,hash_length,sig);
     }
     size_t bytes=0;
     switch(curve)

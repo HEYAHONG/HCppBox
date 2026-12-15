@@ -37,7 +37,7 @@ struct hecdsa_bin_curve
     uint32_t m;                                     /**< 域扩张次数 */
     uint32_t bytes;                                 /**< 坐标字节数,ceil(m/8) */
     uint32_t cofactor;                              /**< 余因子h */
-    const uint8_t *p;                               /**< 约减多项式,大端,bytes字节 */
+    const uint8_t *p;                               /**< 约减多项式,大端,bytes字节(m为8的倍数时为bytes+1字节) */
     const uint8_t *a;                               /**< 曲线系数a,大端,bytes字节 */
     const uint8_t *b;                               /**< 曲线系数b,大端,bytes字节 */
     const uint8_t *gx;                              /**< 基点G的x坐标 */
@@ -59,6 +59,22 @@ extern const hecdsa_bin_curve_t hecdsa_bin_curve_sect409k1;
 extern const hecdsa_bin_curve_t hecdsa_bin_curve_sect409r1;
 extern const hecdsa_bin_curve_t hecdsa_bin_curve_sect571k1;
 extern const hecdsa_bin_curve_t hecdsa_bin_curve_sect571r1;
+extern const hecdsa_bin_curve_t hecdsa_bin_curve_c2pnb163v1;
+extern const hecdsa_bin_curve_t hecdsa_bin_curve_c2pnb163v2;
+extern const hecdsa_bin_curve_t hecdsa_bin_curve_c2pnb163v3;
+extern const hecdsa_bin_curve_t hecdsa_bin_curve_c2pnb176v1;
+extern const hecdsa_bin_curve_t hecdsa_bin_curve_c2tnb191v1;
+extern const hecdsa_bin_curve_t hecdsa_bin_curve_c2tnb191v2;
+extern const hecdsa_bin_curve_t hecdsa_bin_curve_c2tnb191v3;
+extern const hecdsa_bin_curve_t hecdsa_bin_curve_c2pnb208w1;
+extern const hecdsa_bin_curve_t hecdsa_bin_curve_c2tnb239v1;
+extern const hecdsa_bin_curve_t hecdsa_bin_curve_c2tnb239v2;
+extern const hecdsa_bin_curve_t hecdsa_bin_curve_c2tnb239v3;
+extern const hecdsa_bin_curve_t hecdsa_bin_curve_c2pnb272w1;
+extern const hecdsa_bin_curve_t hecdsa_bin_curve_c2pnb304w1;
+extern const hecdsa_bin_curve_t hecdsa_bin_curve_c2tnb359v1;
+extern const hecdsa_bin_curve_t hecdsa_bin_curve_c2pnb368w1;
+extern const hecdsa_bin_curve_t hecdsa_bin_curve_c2tnb431r1;
 
 size_t hecdsa_bin_private_key_size(const hecdsa_bin_curve_t *curve);
 size_t hecdsa_bin_public_key_size(const hecdsa_bin_curve_t *curve);

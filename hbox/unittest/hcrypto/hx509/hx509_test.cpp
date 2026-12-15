@@ -46,6 +46,11 @@ static const char hx509_test_pss_self[]="3082038530820239a00302010202146714ca061
 static const char hx509_test_pss_leaf[]="3082037830820230a003020102020102303d06092a864886f70d01010a3030a00d300b0609608648016503040201a11a301806092a864886f70d010108300b0609608648016503040201a203020120300d310b300906035504030c0243413020170d3137303432343231313934395a180f32313137303432353231313934395a30153113301106035504030c0a5053532d53484132353630820122300d06092a864886f70d01010105000382010f003082010a0282010100a8ff89586185aededb2c0fd573fbe2b7a81b7a75602bd47d3c7376b5aede932f7f24906dc91cf48a38cd9fa2801656cbb42cbb93e5171fff0dc643fe3134f828d875e9a3bb8882efa372e2536205454de03197efaa9d10d2580d9e069e32bb1b08565d650f3f668ec236a011ffc05935fd491cdd1c42330678ae043823e5e77567d394ad5aa9401fac5910f50cc164ad4ac4c63553b3966a821b158bd199abe49e6f94aad296e557fb8c91648a3c2416c6d219be8260133b62b0ed3e1db3caf96bdf31b97a9e4b4768a729c73f4ae22227b4ef9063d7efd072493e5badb91bd42b6f8668ddd57312b843c9dc410fa2a3464f8b6788840f61fe79341f4a891fb70203010001a3793077301d0603551d0e04160414e79be22aad8a6c3acb7651e58e07982297e173a2301f0603551d23041830168014b41133f1d7e25ef7539e2022104f8606bf1fc95e30090603551d130402300030130603551d25040c300a06082b0601050507030130150603551d11040e300c820a5053532d534841323536303d06092a864886f70d01010a3030a00d300b0609608648016503040201a11a301806092a864886f70d010108300b0609608648016503040201a20302012003820101007ca4325e3ec749d510240e7df7e4818da970dddb1ac5883ac202c7d485b71875cf47e734e1cba0aec3c53514d92f6bbfc701df771711dcddafcec76a6be129de2c82e9e822c319a1224c34388fae93f58ef4ff19e366f39e47838ce437634e0822dedae556cc63b02e59d41f9ee5511622450198bbb38f9be902fbfa2c3275911254d44b2be63aae33043ab18aedca1d7112b1af022dee4c64713ecc23f3bb26de5a6b55c3bdd4b3ae27a8fc2a4d5422c29bfcea1e7d4c67b480c634e5bf06488f51610eb149269a4f7397d2eeb40370468457aaa404ca30b5c71047ad488a6e3cdf88156537ac290051b40816fe1e0e0f965af7c85211eb0fe9836113718aec";
 static const char hx509_test_p521[]="308202193082017aa003020102021446473814752963dfd7ffa844719ca6eed64246cd300a06082a8648ce3d040304301e311c301a06035504030c1345432073686135313220736563703532317231301e170d3236313230333133323930365a170d3236313230343133323930365a301e311c301a06035504030c134543207368613531322073656370353231723130819b301006072a8648ce3d020106052b81040023038186000400f95f8cf0a89acd0d3c91861f92802c5410730e2bc1aadc6e598a9cdb3960809a2a1fff6eac33d5e09edb7b70cc7c23764ddc587be66193f57e8de57485f0fc269c000d3c10f74427ec5149140d8b15f909d4e2e9e28081668a560cfcbc73d85af42360f0dde7603f6f8cb9c54eb9c59fb891923a6fb9627d85f2cf384c6be5052f8c3ca3533051301d0603551d0e041604146fb917730ca675fbeb1d3a8cda1c4ed736f9c1c4301f0603551d230418301680146fb917730ca675fbeb1d3a8cda1c4ed736f9c1c4300f0603551d130101ff040530030101ff300a06082a8648ce3d04030403818c00308188024201444eaf1c06a2f3b9bbc9cc49313d73d53fbc739fbaeaedb9c1cd3390266f93eb782a74d7d8effc6d2705a877eba87e9c8ae62c9832c86f480eca7bfffd52426133024201e6f0d31ea2a9bfa0dcd970e456accf84fc441da24b2ee45227a23545c69e0df4f0426cab6dd145b0c00890fdb8ab8881bdc86ee93cd2a9b9ef34de3a4b6320e034";
 
+static const char hx509_test_c2_163[]="3082015830820115a00302010202144ea6395e0213573b5301d56a5f671c40d28a05c4300a06082a8648ce3d04030230173115301306035504030c0c433220504e422031363356313020170d3236313231353136333334315a180f32313236313132313136333334315a30173115301306035504030c0c433220504e422031363356313043301306072a8648ce3d020106082a8648ce3d030001032c000405f98ccabbc8b5f7d3a08edd359f6157ac0f6a884206b4e1aa530c687352ab36fff75ba40fb0eed6dd7da3533051301d0603551d0e04160414af75e952e6782466c70e0e99ffadddd534abad9c301f0603551d23041830168014af75e952e6782466c70e0e99ffadddd534abad9c300f0603551d130101ff040530030101ff300a06082a8648ce3d040302033100302e0215028bafd9414fcf4d1cfba1365f730dc99011feb6dc0215013a429393cac185d39d9ec5a1f0c2ca5801a38d5a";
+static const char hx509_test_c2_176[]="3082015a30820117a0030201020214030e31d02374ac0de2ce8684cc783a7840842476300a06082a8648ce3d04030230173115301306035504030c0c433220504e422031373656313020170d3236313231353136333335315a180f32313236313132313136333335315a30173115301306035504030c0c433220504e422031373656313045301306072a8648ce3d020106082a8648ce3d030004032e00042bdec52ccc3e602f64d84a477039761914ab969099227025ef1a8315b9dd5f04dfb1a770bc88c9731064015da3533051301d0603551d0e04160414ec691131bfd8e78b729d7a3d5a3fb7c44bae9149301f0603551d23041830168014ec691131bfd8e78b729d7a3d5a3fb7c44bae9149300f0603551d130101ff040530030101ff300a06082a8648ce3d040302033100302e021500a7f1ad7429ed9e8dcdee8b532533558dff62bc850215008d341b87ab98723483fc2a127eca66e3a125be31";
+static const char hx509_test_c2_191[]="308201643082011ba0030201020214778f1beb79342f4946c19bf56751301a9aec292a300a06082a8648ce3d04030230173115301306035504030c0c433220544e422031393156313020170d3236313231353136333334315a180f32313236313132313136333334315a30173115301306035504030c0c433220544e422031393156313049301306072a8648ce3d020106082a8648ce3d030005033200043ebf49fe6805350d722a54fcb32d503adeda709ca60977d32db995cbc8d13e51798f81c8f97896f8b7bc655c95f51cb4a3533051301d0603551d0e0416041416a9cb6684f61647483f4d4a1238c5eb9279263a301f0603551d2304183016801416a9cb6684f61647483f4d4a1238c5eb9279263a300f0603551d130101ff040530030101ff300a06082a8648ce3d040302033700303402182130bb6a819e10f62f6e65d79ca073ee82b6de23a49955d102180722a53cc191cc74a80a8300043f5ee2e5d164685d6b4846";
+static const char hx509_test_c2_163_tbs[]="30820115a00302010202144ea6395e0213573b5301d56a5f671c40d28a05c4300a06082a8648ce3d04030230173115301306035504030c0c433220504e422031363356313020170d3236313231353136333334315a180f32313236313132313136333334315a30173115301306035504030c0c433220504e422031363356313043301306072a8648ce3d020106082a8648ce3d030001032c000405f98ccabbc8b5f7d3a08edd359f6157ac0f6a884206b4e1aa530c687352ab36fff75ba40fb0eed6dd7da3533051301d0603551d0e04160414af75e952e6782466c70e0e99ffadddd534abad9c301f0603551d23041830168014af75e952e6782466c70e0e99ffadddd534abad9c300f0603551d130101ff040530030101ff";
+static const char hx509_test_c2_163_priv[]="b152c035955e5fa91adff89f0653786309e90fc8";
 static const char hx509_test_sign_n[]="d9bc1a9e64b825f8d3f55f03328bcc94225971bc3512af38c68f53d3a3c881514083237ad6cbeabbb051e38d9447e9d4fef984a5196388b2d87a0c7788c4bf2954007ef69fed2470851f74fc3cb32028efaac39ee6f6cf3a810e6bdf64cd0722611c5a31b1b109672b4b4579d88c3e9ba8aa7d39317809750d7f8f1354e66655";
 static const char hx509_test_sign_d[]="27ea11bf239b966a6d00b8302fddecdce3071e906ff242e8d78d82c2736dd836faea8f607f6bd6561dd6852e79164dc95c0c85c2764b06ce325cfd58145c6ce6620e33b4e67126bad82343f31bab36b92ddf504701afbb9927953f0412261e2a7e3196e102074a571bfeb160d1381b92d471f18a3c7082e0ccf8c143bcc2fde9";
 static const char hx509_test_sign_tbs[]="30820177a00302010202142bde8f33abb71433cb58be94588a3654f18c153a300d06092a864886f70d01010b050030193117301506035504030c0e4843657274205369676e20525341301e170d3236313230333133343731385a170d3336313133303133343731385a30193117301506035504030c0e4843657274205369676e2052534130819f300d06092a864886f70d010101050003818d0030818902818100d9bc1a9e64b825f8d3f55f03328bcc94225971bc3512af38c68f53d3a3c881514083237ad6cbeabbb051e38d9447e9d4fef984a5196388b2d87a0c7788c4bf2954007ef69fed2470851f74fc3cb32028efaac39ee6f6cf3a810e6bdf64cd0722611c5a31b1b109672b4b4579d88c3e9ba8aa7d39317809750d7f8f1354e666550203010001a3533051301d0603551d0e041604148a4e6c6c850203cd98b1b3cc97d346db3062c91a301f0603551d230418301680148a4e6c6c850203cd98b1b3cc97d346db3062c91a300f0603551d130101ff040530030101ff";
@@ -403,12 +408,8 @@ static bool hx509_test_der_length(uint8_t *out,size_t length,size_t *out_length)
     return false;
 }
 
-static bool hx509_test_build_certificate(uint8_t *cert,size_t capacity,size_t *cert_length,const uint8_t *tbs,size_t tbs_length,const uint8_t *signature,size_t signature_length)
+static bool hx509_test_build_certificate_algorithm(uint8_t *cert,size_t capacity,size_t *cert_length,const uint8_t *tbs,size_t tbs_length,const uint8_t *signature,size_t signature_length,const uint8_t *algorithm,size_t algorithm_length)
 {
-    static const uint8_t algorithm[]=
-    {
-        0x30,0x0D,0x06,0x09,0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0B,0x05,0x00
-    };
     uint8_t bit_string[520];
     size_t bit_string_length=0;
     size_t content_length=1+signature_length;
@@ -437,7 +438,7 @@ static bool hx509_test_build_certificate(uint8_t *cert,size_t capacity,size_t *c
     memcpy(&bit_string[bit_string_length],signature,signature_length);
     bit_string_length+=signature_length;
 
-    size_t body_length=tbs_length+sizeof(algorithm)+bit_string_length;
+    size_t body_length=tbs_length+algorithm_length+bit_string_length;
     uint8_t length_bytes[3];
     size_t length_bytes_length=0;
     if(!hx509_test_der_length(length_bytes,body_length,&length_bytes_length)
@@ -451,12 +452,21 @@ static bool hx509_test_build_certificate(uint8_t *cert,size_t capacity,size_t *c
     offset+=length_bytes_length;
     memcpy(&cert[offset],tbs,tbs_length);
     offset+=tbs_length;
-    memcpy(&cert[offset],algorithm,sizeof(algorithm));
-    offset+=sizeof(algorithm);
+    memcpy(&cert[offset],algorithm,algorithm_length);
+    offset+=algorithm_length;
     memcpy(&cert[offset],bit_string,bit_string_length);
     offset+=bit_string_length;
     *cert_length=offset;
     return true;
+}
+
+static bool hx509_test_build_certificate(uint8_t *cert,size_t capacity,size_t *cert_length,const uint8_t *tbs,size_t tbs_length,const uint8_t *signature,size_t signature_length)
+{
+    static const uint8_t algorithm[]=
+    {
+        0x30,0x0D,0x06,0x09,0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0B,0x05,0x00
+    };
+    return hx509_test_build_certificate_algorithm(cert,capacity,cert_length,tbs,tbs_length,signature,signature_length,algorithm,sizeof(algorithm));
 }
 
 static void hx509_test_pkcs1_block(uint8_t *block,size_t block_length,uint8_t bt_type,size_t ps_length,const uint8_t *data,size_t data_length)
@@ -496,6 +506,63 @@ static bool hx509_test_verify_data_block(const uint8_t *tbs,size_t tbs_length,co
     }
     hasn1_file_pem_slice_t spki=object.data.certificate.subject_public_key_info;
     return hx509_certificate_verify(cert,cert_length,spki.data,spki.length);
+}
+
+static bool hx509_test_c2_curves(void)
+{
+    static const uint8_t ecdsa_sha256_algorithm[]=
+    {
+        0x30,0x0A,0x06,0x08,0x2A,0x86,0x48,0xCE,0x3D,0x04,0x03,0x02
+    };
+    bool ok=true;
+    ok = hx509_test_certificate("c2pnb163v1",hx509_test_c2_163,(hx509_signature_algorithm_t)16,(hx509_digest_algorithm_t)4) && ok;
+    ok = hx509_test_certificate("c2pnb176v1",hx509_test_c2_176,(hx509_signature_algorithm_t)16,(hx509_digest_algorithm_t)4) && ok;
+    ok = hx509_test_certificate("c2tnb191v1",hx509_test_c2_191,(hx509_signature_algorithm_t)16,(hx509_digest_algorithm_t)4) && ok;
+    {
+        size_t cert_length=strlen(hx509_test_c2_163)/2;
+        uint8_t *cert=(uint8_t *)hmalloc(cert_length);
+        bool tamper_ok=(cert!=NULL) && hx509_test_hex(hx509_test_c2_163,cert,cert_length);
+        if(tamper_ok)
+        {
+            cert[cert_length-1]^=0x01;
+            tamper_ok=!hx509_certificate_verify_self(cert,cert_length);
+        }
+        if(cert!=NULL) hfree(cert);
+        printf("hcrypto hx509: c2 tamper %s\r\n",tamper_ok?"ok":"failed");
+        ok=tamper_ok && ok;
+    }
+    {
+        uint8_t tbs[512];
+        uint8_t private_key[32];
+        uint8_t signature[132];
+        size_t signature_length=sizeof(signature);
+        size_t tbs_length=strlen(hx509_test_c2_163_tbs)/2;
+        size_t private_key_length=strlen(hx509_test_c2_163_priv)/2;
+        bool sign_ok=hx509_test_hex(hx509_test_c2_163_tbs,tbs,tbs_length)
+                     && hx509_test_hex(hx509_test_c2_163_priv,private_key,private_key_length);
+        hx509_private_key_t key;
+        memset(&key,0,sizeof(key));
+        key.ec_curve=HX509_EC_CURVE_C2PNB163V1;
+        key.ec_private_key=private_key;
+        key.ec_private_key_length=private_key_length;
+        sign_ok = sign_ok && hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_ECDSA_SHA256,tbs,tbs_length,&key,signature,&signature_length);
+        key.ec_private_key_length=private_key_length+1;
+        sign_ok = sign_ok && !hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_ECDSA_SHA256,tbs,tbs_length,&key,signature,&signature_length);
+        key.ec_private_key_length=private_key_length;
+        key.ec_private_key=NULL;
+        sign_ok = sign_ok && !hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_ECDSA_SHA256,tbs,tbs_length,&key,signature,&signature_length);
+        key.ec_private_key=private_key;
+        if(sign_ok)
+        {
+            uint8_t cert[1024];
+            size_t cert_length=0;
+            sign_ok = hx509_test_build_certificate_algorithm(cert,sizeof(cert),&cert_length,tbs,tbs_length,signature,signature_length,ecdsa_sha256_algorithm,sizeof(ecdsa_sha256_algorithm))
+                      && hx509_certificate_verify_self(cert,cert_length);
+        }
+        printf("hcrypto hx509: c2 sign %s\r\n",sign_ok?"ok":"failed");
+        ok=sign_ok && ok;
+    }
+    return ok;
 }
 
 static bool hx509_test_rsa_pkcs1_strict(void)
@@ -1443,6 +1510,7 @@ int hx509_test(int argc,const char *argv[])
     ok = hx509_test_certificate("sm2",hx509_test_sm2,(hx509_signature_algorithm_t)24,(hx509_digest_algorithm_t)13) && ok;
     ok = hx509_test_certificate("pss-self",hx509_test_pss_self,(hx509_signature_algorithm_t)31,(hx509_digest_algorithm_t)4) && ok;
     ok = hx509_test_certificate("p521",hx509_test_p521,(hx509_signature_algorithm_t)18,(hx509_digest_algorithm_t)6) && ok;
+    ok = hx509_test_c2_curves() && ok;
 
     {
         const char *ca3[]={hx509_test_chain3_ca,hx509_test_chain3_root};

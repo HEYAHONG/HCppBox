@@ -13,7 +13,7 @@
 
 - 公钥为压缩公钥，格式为 `0x02/0x03 || x`；二进制域曲线的压缩位为 `y/x` 的最低位。
 - prime域支持 160、192、224、256、320、384、512、521 位曲线。
-- 二进制域支持 113、131、163、233、283、409、571 位曲线。
+- 二进制域支持 `sect*` 与 `c2pnb*`/`c2tnb*` 曲线，域扩张次数为奇数或偶数。
 
 # 曲线
 
@@ -122,7 +122,7 @@
 
 # 二进制域曲线
 
-支持以下 `sect*` 曲线：
+支持以下曲线：
 
 - `sect113r1`
 - `sect113r2`
@@ -138,6 +138,22 @@
 - `sect409r1`
 - `sect571k1`
 - `sect571r1`
+- `c2pnb163v1`
+- `c2pnb163v2`
+- `c2pnb163v3`
+- `c2pnb176v1`
+- `c2tnb191v1`
+- `c2tnb191v2`
+- `c2tnb191v3`
+- `c2pnb208w1`
+- `c2tnb239v1`
+- `c2tnb239v2`
+- `c2tnb239v3`
+- `c2pnb272w1`
+- `c2pnb304w1`
+- `c2tnb359v1`
+- `c2pnb368w1`
+- `c2tnb431r1`
 
 文件：
 
@@ -145,4 +161,5 @@
 - [hecdsa_bin.c](hecdsa_bin.c)
 - [hecdsa_bin_curve.c](hecdsa_bin_curve.c)
 
-曲线参数取自 OpenSSL `crypto/ec/ec_curve.c`。`c2pnb*`/`c2tnb*` 曲线暂不支持。
+曲线参数取自 OpenSSL `crypto/ec/ec_curve.c`。`m` 为 8 的倍数时，约减多项式 `p` 使用 `bytes+1` 字节表示。
+`hx509` 证书验签与 `hx509_tbs_sign` 支持上述 `c2pnb*`/`c2tnb*` 曲线 OID。

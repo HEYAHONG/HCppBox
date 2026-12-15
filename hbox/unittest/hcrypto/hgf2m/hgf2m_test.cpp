@@ -32,7 +32,8 @@ static bool hgf2m_test_field(const hecdsa_bin_curve_t *curve,const char *name)
     uint8_t bytes_c[HGF2M_MAX_BYTES];
     bool ok = true;
 
-    ok = ok && hgf2m_field_init(&field,curve->p,curve->bytes);
+    size_t p_length = curve->bytes + (((curve->m & 7u) == 0) ? 1 : 0);
+    ok = ok && hgf2m_field_init(&field,curve->p,p_length);
     ok = ok && (field.m == curve->m) && (field.bytes == curve->bytes);
     ok = ok && hgf2m_from_bytes(&a,&field,curve->a);
     ok = ok && hgf2m_from_bytes(&b,&field,curve->b);
@@ -81,7 +82,12 @@ static bool hgf2m_test_edge_cases(void)
 
     {
         static const uint8_t even_polynomial[] = {0x04,0x01};
-        ok = ok && !hgf2m_field_init(&field,even_polynomial,sizeof(even_polynomial));
+        ok = ok && hgf2m_field_init(&field,even_polynomial,sizeof(even_polynomial))
+             && (field.m == 10) && (field.bytes == 2);
+    }
+    {
+        ok = ok && hgf2m_field_init(&field,hecdsa_bin_curve_c2pnb176v1.p,hecdsa_bin_curve_c2pnb176v1.bytes + 1)
+             && (field.m == 176) && (field.bytes == 22);
     }
     {
         static const uint8_t no_constant[] = {0x08,0x02};
@@ -129,12 +135,32 @@ int main(int argc,const char *argv[])
         &hecdsa_bin_curve_sect409r1,
         &hecdsa_bin_curve_sect571k1,
         &hecdsa_bin_curve_sect571r1,
+        &hecdsa_bin_curve_c2pnb163v1,
+        &hecdsa_bin_curve_c2pnb163v2,
+        &hecdsa_bin_curve_c2pnb163v3,
+        &hecdsa_bin_curve_c2pnb176v1,
+        &hecdsa_bin_curve_c2tnb191v1,
+        &hecdsa_bin_curve_c2tnb191v2,
+        &hecdsa_bin_curve_c2tnb191v3,
+        &hecdsa_bin_curve_c2pnb208w1,
+        &hecdsa_bin_curve_c2tnb239v1,
+        &hecdsa_bin_curve_c2tnb239v2,
+        &hecdsa_bin_curve_c2tnb239v3,
+        &hecdsa_bin_curve_c2pnb272w1,
+        &hecdsa_bin_curve_c2pnb304w1,
+        &hecdsa_bin_curve_c2tnb359v1,
+        &hecdsa_bin_curve_c2pnb368w1,
+        &hecdsa_bin_curve_c2tnb431r1,
     };
     static const char *names[] =
     {
         "sect113r1","sect113r2","sect131r1","sect131r2","sect163k1","sect163r1",
         "sect233k1","sect233r1","sect283k1","sect283r1","sect409k1","sect409r1",
         "sect571k1","sect571r1",
+        "c2pnb163v1","c2pnb163v2","c2pnb163v3","c2pnb176v1",
+        "c2tnb191v1","c2tnb191v2","c2tnb191v3","c2pnb208w1",
+        "c2tnb239v1","c2tnb239v2","c2tnb239v3","c2pnb272w1",
+        "c2pnb304w1","c2tnb359v1","c2pnb368w1","c2tnb431r1",
     };
     bool ok = hgf2m_test_edge_cases();
     for(size_t i = 0; i < sizeof(curves) / sizeof(curves[0]); i++)

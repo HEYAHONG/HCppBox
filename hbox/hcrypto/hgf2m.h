@@ -21,7 +21,7 @@ extern "C"
  * 本组件实现多项式基的GF(2^m)运算,元素采用大端、固定ceil(m/8)字节编码。
  *
  * 约减多项式为p(x)=x^m+...+1,由调用方以多项式基字节给出,其最高位为x^m,
- * 常数项必须为1。当前支持奇数m(用于二次方程z^2+z=a的求解)。
+ * 常数项必须为1。m为8的倍数时p需额外包含x^m所在的最高字节。
  */
 
 #define HGF2M_MAX_BYTES         (72)                            /**< 最大字节数,对应576位 */
@@ -116,7 +116,7 @@ bool hgf2m_sqrt(hgf2m_t *result,const hgf2m_field_t *field,const hgf2m_t *value)
 
 /** \brief 求解二次方程z^2+z=value
  *
- * 采用半迹(half-trace)方法,要求m为奇数。
+ * 奇数m采用半迹(half-trace)方法,偶数m采用确定性线性化求解。
  *
  * \param result hgf2m_t* 解
  * \param field const hgf2m_field_t* 域参数

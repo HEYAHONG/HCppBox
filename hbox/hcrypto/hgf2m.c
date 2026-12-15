@@ -52,9 +52,12 @@ bool hgf2m_field_init(hgf2m_field_t *field,const uint8_t *p,size_t p_length)
         top_bits++;
     }
     m = (uint32_t)((p_length - first - 1) * 8) + top_bits - 1;
-    if((m < 2) || ((m & 1u) == 0) || (((m + 7) / 8) != p_length))
     {
-        return false;
+        uint32_t bytes = (m + 7) / 8;
+        if((m < 2) || !((p_length == bytes) || (((m & 7u) == 0) && (p_length == bytes + 1))))
+        {
+            return false;
+        }
     }
     if((p[p_length - 1] & 0x01u) == 0)
     {
@@ -444,14 +447,83 @@ bool hgf2m_sqrt(hgf2m_t *result,const hgf2m_field_t *field,const hgf2m_t *value)
     return true;
 }
 
+/*
+ * 求迹为1的单项式rho=x^k,利用Newton恒等式由约减多项式系数计算Tr(x^k)。
+ */
+static bool hgf2m_trace_one_monomial(const hgf2m_field_t *field,hgf2m_t *rho)
+{
+    uint8_t sums[HGF2M_MAX_BYTES * 8];
+    memset(sums,0,sizeof(sums));
+    memset(rho,0,sizeof(*rho));
+    for(uint32_t k = 1; k < field->m; k++)
+    {
+        uint8_t value = 0;
+        for(uint32_t i = 0; i < field->nterms; i++)
+        {
+            uint32_t term = field->terms[i];
+            if(term == 0)
+            {
+                continue;
+            }
+            uint32_t j = field->m - term;
+            if(j == k)
+            {
+                value ^= (uint8_t)(k & 1u);
+            }
+            else if(j < k)
+            {
+                value ^= sums[k - j];
+            }
+        }
+        sums[k] = value;
+        if(value != 0)
+        {
+            rho->limb[k / 64] |= (uint64_t)1 << (k % 64);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool hgf2m_quadratic_solve(hgf2m_t *result,const hgf2m_field_t *field,const hgf2m_t *value)
 {
     hgf2m_t trace;
     hgf2m_t check;
 
-    if((result == NULL) || (field == NULL) || (value == NULL) || ((field->m & 1u) == 0))
+    if((result == NULL) || (field == NULL) || (value == NULL))
     {
         return false;
+    }
+    if((field->m & 1u) == 0)
+    {
+        hgf2m_t rho;
+        hgf2m_t z;
+        hgf2m_t w;
+        hgf2m_t w2;
+        hgf2m_t temporary;
+
+        if(!hgf2m_trace_one_monomial(field,&rho))
+        {
+            return false;
+        }
+        hgf2m_set_zero(&z);
+        w = rho;
+        for(uint32_t i = 1; i < field->m; i++)
+        {
+            hgf2m_sqr(&z,field,&z);
+            hgf2m_sqr(&w2,field,&w);
+            hgf2m_mul(&temporary,field,&w2,value);
+            hgf2m_add(&z,&z,&temporary);
+            hgf2m_add(&w,&w2,&rho);
+        }
+        hgf2m_sqr(&check,field,&z);
+        hgf2m_add(&check,&check,&z);
+        if(!hgf2m_equal(&check,value))
+        {
+            return false;
+        }
+        *result = z;
+        return true;
     }
     trace = *value;
     *result = *value;

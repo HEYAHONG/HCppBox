@@ -148,7 +148,23 @@ typedef enum
     HX509_EC_CURVE_BRAINPOOL_P256R1     = 5,
     HX509_EC_CURVE_BRAINPOOL_P384R1     = 6,
     HX509_EC_CURVE_BRAINPOOL_P512R1     = 7,
-    HX509_EC_CURVE_UNKNOWN              = 8
+    HX509_EC_CURVE_UNKNOWN              = 8,
+    HX509_EC_CURVE_C2PNB163V1           = 9,
+    HX509_EC_CURVE_C2PNB163V2           = 10,
+    HX509_EC_CURVE_C2PNB163V3           = 11,
+    HX509_EC_CURVE_C2PNB176V1           = 12,
+    HX509_EC_CURVE_C2TNB191V1           = 13,
+    HX509_EC_CURVE_C2TNB191V2           = 14,
+    HX509_EC_CURVE_C2TNB191V3           = 15,
+    HX509_EC_CURVE_C2PNB208W1           = 16,
+    HX509_EC_CURVE_C2TNB239V1           = 17,
+    HX509_EC_CURVE_C2TNB239V2           = 18,
+    HX509_EC_CURVE_C2TNB239V3           = 19,
+    HX509_EC_CURVE_C2PNB272W1           = 20,
+    HX509_EC_CURVE_C2PNB304W1           = 21,
+    HX509_EC_CURVE_C2TNB359V1           = 22,
+    HX509_EC_CURVE_C2PNB368W1           = 23,
+    HX509_EC_CURVE_C2TNB431R1           = 24
 }   hx509_ec_curve_t;
 
 /** \brief OCSP证书状态

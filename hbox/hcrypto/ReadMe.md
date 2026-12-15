@@ -519,7 +519,7 @@ X25519 混合组复用 `hx25519` 与 `hmlkem512/768`，`X25519MLKEM768` 与 `MLK
 
 prime域曲线支持112/128/160/192/224/239/256/320/384/512/521位，包含legacy曲线(brainpoolP160r1/brainpoolP192r1/brainpoolP224r1/brainpoolP320r1与secp192r1/prime192v1等)。
 
-二进制域曲线支持sect113r1/sect113r2/sect131r1/sect131r2/sect163k1/sect163r1/sect233k1/sect233r1/sect283k1/sect283r1/sect409k1/sect409r1/sect571k1/sect571r1，提供密钥生成、公钥压缩/解压、ECDH与ECDSA。
+二进制域曲线支持sect113r1/sect113r2/sect131r1/sect131r2/sect163k1/sect163r1/sect233k1/sect233r1/sect283k1/sect283r1/sect409k1/sect409r1/sect571k1/sect571r1，以及c2pnb163v1/c2pnb163v2/c2pnb163v3/c2pnb176v1/c2tnb191v1/c2tnb191v2/c2tnb191v3/c2pnb208w1/c2tnb239v1/c2tnb239v2/c2tnb239v3/c2pnb272w1/c2pnb304w1/c2tnb359v1/c2pnb368w1/c2tnb431r1，提供密钥生成、公钥压缩/解压、ECDH与ECDSA。
 
 - [hecdsa.h](hecdsa.h)
 - [hecdsa.c](hecdsa.c)

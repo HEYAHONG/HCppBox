@@ -2,7 +2,7 @@
 
 本组件实现 X.509 证书签名验证、证书路径验证、证书策略树、吊销检查、主机名校验、证书 TBS 签名、名称约束、CRL 与 OCSP。
 
-支持 RSA、RSA-PSS、ECDSA、Ed25519、Ed448、DSA、SM2。
+支持 RSA、RSA-PSS、ECDSA（含 `c2pnb*`/`c2tnb*` 二进制域曲线）、Ed25519、Ed448、DSA、SM2。
 
 ## 动态 RSA/PSS
 
