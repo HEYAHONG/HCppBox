@@ -129,8 +129,7 @@ static bool htls_ech_parse_contents(const uint8_t *contents,size_t contents_leng
     config->maximum_name_length=htls_reader_u8(&reader);
     uint8_t public_name_length=htls_reader_u8(&reader);
     const uint8_t *public_name=htls_reader_bytes(&reader,public_name_length);
-    if(!reader.flags.ok || (public_name==NULL) || (public_name_length==0)
-            || (public_name_length>HTLS_ECH_PUBLIC_NAME_MAX))
+    if(!reader.flags.ok || (public_name==NULL) || (public_name_length==0))
     {
         return false;
     }

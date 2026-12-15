@@ -134,7 +134,7 @@ bool htls_dtls_config_check(const htls_dtls_config_t *config)
     {
         return false;
     }
-    if((config->max_datagram_size<256) || (config->max_datagram_size>65535))
+    if(config->max_datagram_size<256)
     {
         return false;
     }

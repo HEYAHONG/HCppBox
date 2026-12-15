@@ -636,13 +636,11 @@ bool htls_tls_config_check(const htls_tls_config_t *config)
     {
         return false;
     }
-    if((config->max_handshake_size!=0)
-            && ((config->max_handshake_size<512) || (config->max_handshake_size>65535)))
+    if((config->max_handshake_size!=0) && (config->max_handshake_size<512))
     {
         return false;
     }
-    if((config->max_transcript_size!=0)
-            && ((config->max_transcript_size<512) || (config->max_transcript_size>65535)))
+    if((config->max_transcript_size!=0) && (config->max_transcript_size<512))
     {
         return false;
     }

@@ -244,10 +244,12 @@ int hscrypt(const uint8_t *password,size_t password_length,const uint8_t *salt,s
     {
         return -1;
     }
+#if SIZE_MAX < UINT64_MAX
     if(total_length>(uint64_t)SIZE_MAX)
     {
         return -1;
     }
+#endif
 
     uint8_t *buffer=(uint8_t *)hmalloc((size_t)total_length);
     if(buffer==NULL)
