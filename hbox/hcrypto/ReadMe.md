@@ -14,6 +14,17 @@
 - [hbignum.c](hbignum.c)
 - [hbignum](hbignum)
 
+## GOST
+
+纯软件实现 GOST R 34.10-2012、GOST R 34.11-2012 Streebog 256/512、GOST R 34.12-2015
+Magma/Kuznyechik、GOST 28147-89（id-tc26-gost-28147-param-Z、CNT/IMIT 与 CryptoPro key meshing）、
+OMAC/CTR-ACPKM/MGM、KDF/KDF_TREE/PRF、TLSTREE、VKO 2012 256/512、椭圆曲线 ECDH 与签名验签
+（GC256A-D、GC512A-C 及测试参数集）。
+
+- [hgost.h](hgost.h)
+- [hgost.c](hgost.c)
+- [hgost_ecc.c](hgost_ecc.c)
+
 ## hgf2m
 
 GF(2^m)多项式基有限域运算，支持加/减、乘法、平方、求逆、平方根与二次方程求解，

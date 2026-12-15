@@ -23,6 +23,7 @@
 #include "../hmldsa.h"
 #include "../hslhdsa.h"
 #include "../hlms.h"
+#include "../hgost.h"
 
 typedef struct
 {
@@ -211,6 +212,10 @@ static const uint8_t hx509_oid_slh_dsa_shake_192f[] = {0x60,0x86,0x48,0x01,0x65,
 static const uint8_t hx509_oid_slh_dsa_shake_256s[] = {0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x03,0x1E};
 static const uint8_t hx509_oid_slh_dsa_shake_256f[] = {0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x03,0x1F};
 static const uint8_t hx509_oid_hss_lms[] = {0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x09,0x10,0x03,0x11};
+static const uint8_t hx509_oid_gost2012_256_sign[] = {0x2A,0x85,0x03,0x07,0x01,0x01,0x03,0x02};
+static const uint8_t hx509_oid_gost2012_512_sign[] = {0x2A,0x85,0x03,0x07,0x01,0x01,0x03,0x03};
+static const uint8_t hx509_oid_gost2012_256_key[] = {0x2A,0x85,0x03,0x07,0x01,0x01,0x01,0x01};
+static const uint8_t hx509_oid_gost2012_512_key[] = {0x2A,0x85,0x03,0x07,0x01,0x01,0x01,0x02};
 
 typedef hx509_pss_parameters_t hx509_pss_params_t;
 
@@ -266,6 +271,8 @@ static hx509_signature_algorithm_t hx509_signature_algorithm_from_oid(const uint
     HX509_OID_CHECK(hx509_oid_slh_dsa_shake_256s,HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256S);
     HX509_OID_CHECK(hx509_oid_slh_dsa_shake_256f,HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256F);
     HX509_OID_CHECK(hx509_oid_hss_lms,HX509_SIGNATURE_ALGORITHM_HSS_LMS);
+    HX509_OID_CHECK(hx509_oid_gost2012_256_sign,HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_256);
+    HX509_OID_CHECK(hx509_oid_gost2012_512_sign,HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_512);
 #undef HX509_OID_CHECK
     return HX509_SIGNATURE_ALGORITHM_UNKNOWN;
 }
@@ -320,6 +327,10 @@ static hx509_digest_algorithm_t hx509_signature_digest_from_algorithm(hx509_sign
     case HX509_SIGNATURE_ALGORITHM_RSA_SM3:
     case HX509_SIGNATURE_ALGORITHM_SM2_SM3:
         return HX509_DIGEST_ALGORITHM_SM3;
+    case HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_256:
+        return HX509_DIGEST_ALGORITHM_STREEBOG_256;
+    case HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_512:
+        return HX509_DIGEST_ALGORITHM_STREEBOG_512;
     default:
         break;
     }
@@ -434,6 +445,22 @@ static bool hx509_digest_compute(hx509_digest_algorithm_t digest,const uint8_t *
         *output_length=sizeof(value);
         return true;
     }
+    case HX509_DIGEST_ALGORITHM_STREEBOG_256:
+    {
+        hstreebog256_hash_t value;
+        if(hstreebog256(data,length,value)!=0) return false;
+        memcpy(output,value,sizeof(value));
+        *output_length=sizeof(value);
+        return true;
+    }
+    case HX509_DIGEST_ALGORITHM_STREEBOG_512:
+    {
+        hstreebog512_hash_t value;
+        if(hstreebog512(data,length,value)!=0) return false;
+        memcpy(output,value,sizeof(value));
+        *output_length=sizeof(value);
+        return true;
+    }
     default:
         break;
     }
@@ -471,6 +498,10 @@ static bool hx509_digest_oid_get(hx509_digest_algorithm_t digest,uint8_t *oid,si
         HX509_DIGEST_OID_SET(0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x0A);
     case HX509_DIGEST_ALGORITHM_SM3:
         HX509_DIGEST_OID_SET(0x2A,0x81,0x1C,0xCF,0x55,0x01,0x83,0x11);
+    case HX509_DIGEST_ALGORITHM_STREEBOG_256:
+        HX509_DIGEST_OID_SET(0x2A,0x85,0x03,0x07,0x01,0x01,0x02,0x02);
+    case HX509_DIGEST_ALGORITHM_STREEBOG_512:
+        HX509_DIGEST_OID_SET(0x2A,0x85,0x03,0x07,0x01,0x01,0x02,0x03);
     default:
         break;
     }
@@ -1540,6 +1571,146 @@ static bool hx509_dsa_parameters_get(const hasn1_file_pem_slice_t *algorithm,hx5
     return (parameters_cursor.length==0) && (algorithm_cursor.length==0);
 }
 
+static bool hx509_gost_public_key_parse(const hasn1_file_pem_object_t *key,bool is512,const hgost_curve_t **curve_out,const uint8_t **public_out)
+{
+    if((key==NULL) || (curve_out==NULL) || (public_out==NULL))
+    {
+        return false;
+    }
+    hasn1_file_pem_pkey_algorithm_t expected=is512?HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_512:HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_256;
+    if(key->data.pkey.algorithm_type!=expected)
+    {
+        return false;
+    }
+    const uint8_t *oid=NULL;
+    size_t oid_length=0;
+    hx509_tlv_t parameters;
+    bool has_parameters=false;
+    if(!hx509_algorithm_identifier_parse(&key->data.pkey.algorithm,&oid,&oid_length,&parameters,&has_parameters))
+    {
+        return false;
+    }
+    const uint8_t *expected_oid=is512?hx509_oid_gost2012_512_key:hx509_oid_gost2012_256_key;
+    size_t expected_oid_length=sizeof(hx509_oid_gost2012_256_key);
+    if(!hx509_oid_equals(oid,oid_length,expected_oid,expected_oid_length) || !has_parameters)
+    {
+        return false;
+    }
+    const uint8_t *curve_oid=NULL;
+    size_t curve_oid_length=0;
+    if(hx509_tlv_is_sequence(&parameters))
+    {
+        hx509_cursor_t cursor={parameters.value,parameters.value_length};
+        hx509_tlv_t curve_tlv;
+        if(!hx509_cursor_next(&cursor,&curve_tlv) || !hx509_tlv_is_oid(&curve_tlv))
+        {
+            return false;
+        }
+        curve_oid=curve_tlv.value;
+        curve_oid_length=curve_tlv.value_length;
+        if(cursor.length!=0)
+        {
+            hx509_tlv_t digest_tlv;
+            if(!hx509_cursor_next(&cursor,&digest_tlv) || !hx509_tlv_is_oid(&digest_tlv) || (cursor.length!=0))
+            {
+                return false;
+            }
+            static const uint8_t streebog256_oid[]={0x2A,0x85,0x03,0x07,0x01,0x01,0x02,0x02};
+            static const uint8_t streebog512_oid[]={0x2A,0x85,0x03,0x07,0x01,0x01,0x02,0x03};
+            const uint8_t *expected_digest=is512?streebog512_oid:streebog256_oid;
+            if(!hx509_oid_equals(digest_tlv.value,digest_tlv.value_length,expected_digest,sizeof(streebog256_oid)))
+            {
+                return false;
+            }
+        }
+    }
+    else if(hx509_tlv_is_oid(&parameters))
+    {
+        curve_oid=parameters.value;
+        curve_oid_length=parameters.value_length;
+    }
+    else
+    {
+        return false;
+    }
+    hgost_curve_id_t curve_id=HGOST_CURVE_UNKNOWN;
+    if(!hgost_curve_id_from_oid(curve_oid,curve_oid_length,&curve_id))
+    {
+        return false;
+    }
+    const hgost_curve_t *curve=hgost_curve_get(curve_id);
+    if((curve==NULL) || (curve->bytes!=(is512?64u:32u)))
+    {
+        return false;
+    }
+    const uint8_t *bits=NULL;
+    size_t bits_length=0;
+    if(!hx509_bit_string_value(&key->data.pkey.public_key,&bits,&bits_length))
+    {
+        return false;
+    }
+    const uint8_t *public_key=bits;
+    size_t public_key_length=bits_length;
+    if((bits_length>0) && (bits[0]==0x04))
+    {
+        hx509_cursor_t cursor={bits,bits_length};
+        hx509_tlv_t point_tlv;
+        if(hx509_cursor_next(&cursor,&point_tlv) && hx509_tlv_is_octet_string(&point_tlv) && (cursor.length==0))
+        {
+            public_key=point_tlv.value;
+            public_key_length=point_tlv.value_length;
+        }
+    }
+    if((public_key_length!=(2*curve->bytes)) || !hgost_public_key_check(curve,public_key))
+    {
+        return false;
+    }
+    *curve_out=curve;
+    *public_out=public_key;
+    return true;
+}
+
+static bool hx509_gost_verify(hx509_signature_algorithm_t algorithm,const hasn1_file_pem_slice_t *signature,const hasn1_file_pem_object_t *key,const uint8_t *message,size_t message_length)
+{
+    bool is512=(algorithm==HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_512);
+    const hgost_curve_t *curve=NULL;
+    const uint8_t *public_key=NULL;
+    if(!hx509_gost_public_key_parse(key,is512,&curve,&public_key))
+    {
+        return false;
+    }
+    const uint8_t *signature_value=NULL;
+    size_t signature_length=0;
+    if(!hx509_bit_string_value(signature,&signature_value,&signature_length))
+    {
+        return false;
+    }
+    size_t bytes=curve->bytes;
+    if(signature_length!=(2*bytes))
+    {
+        return false;
+    }
+    uint8_t rs[128];
+    for(size_t i=0;i<bytes;i++)
+    {
+        rs[i]=signature_value[2*bytes-1-i];
+        rs[bytes+i]=signature_value[bytes-1-i];
+    }
+    uint8_t digest[64];
+    bool ok=false;
+    if(is512)
+    {
+        ok=(hstreebog512(message,message_length,digest)==0) && hgost_verify_digest(curve,public_key,digest,bytes,rs);
+    }
+    else
+    {
+        ok=(hstreebog256(message,message_length,digest)==0) && hgost_verify_digest(curve,public_key,digest,bytes,rs);
+    }
+    hsecure_zero(rs,sizeof(rs));
+    hsecure_zero(digest,sizeof(digest));
+    return ok;
+}
+
 static bool hx509_dsa_verify(hx509_digest_algorithm_t digest,const uint8_t *hash,size_t hash_length,const hasn1_file_pem_slice_t *signature,const hasn1_file_pem_object_t *key)
 {
     (void)digest;
@@ -2188,6 +2359,8 @@ static bool hx509_signature_algorithm_parameters_valid(hx509_signature_algorithm
     case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_192F:
     case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256S:
     case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256F:
+    case HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_256:
+    case HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_512:
         return !has_parameters;
     default:
         break;
@@ -2219,6 +2392,11 @@ static bool hx509_verify_signature_core(hasn1_file_pem_object_t *key,hx509_signa
     {
         return (key->data.pkey.algorithm_type == HASN1_FILE_PEM_PKEY_ALGORITHM_SM2)
                && hx509_sm2_verify(signature,key,message,message_length);
+    }
+    if((algorithm == HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_256)
+            || (algorithm == HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_512))
+    {
+        return hx509_gost_verify(algorithm,signature,key,message,message_length);
     }
     if(algorithm == HX509_SIGNATURE_ALGORITHM_ED448)
     {

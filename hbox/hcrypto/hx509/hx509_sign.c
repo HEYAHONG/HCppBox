@@ -1012,6 +1012,44 @@ static bool hx509_tbs_sign_hss(const uint8_t *tbs,size_t tbs_length,uint8_t *hss
     return ok;
 }
 
+static bool hx509_tbs_sign_gost(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,uint8_t *signature,size_t *signature_length)
+{
+    bool is512=(algorithm==HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_512);
+    const hgost_curve_t *curve=hgost_curve_get(key->gost_curve);
+    if((curve==NULL) || (curve->bytes!=(is512?64u:32u))
+            || (key->gost_private_key==NULL) || (key->gost_private_key_length!=curve->bytes)
+            || (signature==NULL) || (signature_length==NULL) || (*signature_length<(2*curve->bytes)))
+    {
+        return false;
+    }
+    size_t bytes=curve->bytes;
+    uint8_t private_key[64];
+    uint8_t digest[64];
+    uint8_t rs[128];
+    for(size_t i=0;i<bytes;i++)
+    {
+        private_key[i]=key->gost_private_key[bytes-1-i];
+    }
+    bool ok=false;
+    if((is512?hstreebog512(tbs,tbs_length,digest):hstreebog256(tbs,tbs_length,digest))==0)
+    {
+        ok=hgost_sign_digest(curve,private_key,digest,bytes,NULL,rs);
+    }
+    if(ok)
+    {
+        for(size_t i=0;i<bytes;i++)
+        {
+            signature[i]=rs[2*bytes-1-i];
+            signature[bytes+i]=rs[bytes-1-i];
+        }
+        *signature_length=2*bytes;
+    }
+    hsecure_zero(private_key,sizeof(private_key));
+    hsecure_zero(digest,sizeof(digest));
+    hsecure_zero(rs,sizeof(rs));
+    return ok;
+}
+
 bool hx509_tbs_sign(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,uint8_t *signature,size_t *signature_length)
 {
     if((key==NULL) || (signature==NULL) || (signature_length==NULL))
@@ -1060,6 +1098,9 @@ bool hx509_tbs_sign(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,siz
         return hx509_tbs_sign_eddsa(algorithm,tbs,tbs_length,key,signature,signature_length);
     case HX509_SIGNATURE_ALGORITHM_SM2_SM3:
         return hx509_tbs_sign_sm2(tbs,tbs_length,key,signature,signature_length);
+    case HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_256:
+    case HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_512:
+        return hx509_tbs_sign_gost(algorithm,tbs,tbs_length,key,signature,signature_length);
     case HX509_SIGNATURE_ALGORITHM_DSA_SHA1:
     case HX509_SIGNATURE_ALGORITHM_DSA_SHA224:
     case HX509_SIGNATURE_ALGORITHM_DSA_SHA256:

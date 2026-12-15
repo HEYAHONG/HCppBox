@@ -16,6 +16,7 @@
 #include "hmd5.h"
 #include "hsm3.h"
 #include "hripemd160.h"
+#include "hgost.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -583,6 +584,31 @@ int hhmac_sha3_512_update(hhmac_sha3_512_context_t *ctx,const uint8_t *message,s
  *
  */
 int hhmac_sha3_512_finish(hhmac_sha3_512_context_t  *ctx);
+
+
+typedef struct hhmac_gost3411_2012_256_context hhmac_gost3411_2012_256_context_t;
+struct hhmac_gost3411_2012_256_context
+{
+    hstreebog256_context_t          ctx;
+    hstreebog256_hash_t             hash_result;
+    uint8_t                         buffer[64];
+};
+
+int hhmac_gost3411_2012_256_starts(hhmac_gost3411_2012_256_context_t *ctx,const uint8_t *key,size_t key_len);
+int hhmac_gost3411_2012_256_update(hhmac_gost3411_2012_256_context_t *ctx,const uint8_t *message,size_t message_len);
+int hhmac_gost3411_2012_256_finish(hhmac_gost3411_2012_256_context_t *ctx);
+
+typedef struct hhmac_gost3411_2012_512_context hhmac_gost3411_2012_512_context_t;
+struct hhmac_gost3411_2012_512_context
+{
+    hstreebog512_context_t          ctx;
+    hstreebog512_hash_t             hash_result;
+    uint8_t                         buffer[64];
+};
+
+int hhmac_gost3411_2012_512_starts(hhmac_gost3411_2012_512_context_t *ctx,const uint8_t *key,size_t key_len);
+int hhmac_gost3411_2012_512_update(hhmac_gost3411_2012_512_context_t *ctx,const uint8_t *message,size_t message_len);
+int hhmac_gost3411_2012_512_finish(hhmac_gost3411_2012_512_context_t *ctx);
 
 
 #ifdef __cplusplus

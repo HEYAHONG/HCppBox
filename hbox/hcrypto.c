@@ -69,6 +69,7 @@
 #include "hcrypto/hmldsa.c"
 #include "hcrypto/hlms.c"
 #include "hcrypto/hslhdsa.c"
+#include "hcrypto/hgost.c"
 #include "hcrypto/hhmac.c"
 #include "hcrypto/hkdf.c"
 #include "hcrypto/hprf.c"

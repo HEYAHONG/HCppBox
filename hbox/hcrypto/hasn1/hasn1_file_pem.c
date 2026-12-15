@@ -949,6 +949,8 @@ static hasn1_file_pem_pkey_algorithm_t hasn1_file_pem_algorithm_type_get(const h
     static const uint8_t x448_oid[] = {0x2B,0x65,0x6F};
     static const uint8_t sm2_oid[] = {0x2A,0x81,0x1C,0xCF,0x55,0x01,0x82,0x2D};
     static const uint8_t pq_oid_prefix[] = {0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x03};
+    static const uint8_t gost2012_256_oid[] = {0x2A,0x85,0x03,0x07,0x01,0x01,0x01,0x01};
+    static const uint8_t gost2012_512_oid[] = {0x2A,0x85,0x03,0x07,0x01,0x01,0x01,0x02};
 
     if(hasn1_file_pem_oid_is(&oid,rsa_oid,sizeof(rsa_oid)) || hasn1_file_pem_oid_is(&oid,rsa_pss_oid,sizeof(rsa_pss_oid)))
     {
@@ -992,6 +994,14 @@ static hasn1_file_pem_pkey_algorithm_t hasn1_file_pem_algorithm_type_get(const h
     if(hasn1_file_pem_oid_is(&oid,sm2_oid,sizeof(sm2_oid)))
     {
         return HASN1_FILE_PEM_PKEY_ALGORITHM_SM2;
+    }
+    if(hasn1_file_pem_oid_is(&oid,gost2012_256_oid,sizeof(gost2012_256_oid)))
+    {
+        return HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_256;
+    }
+    if(hasn1_file_pem_oid_is(&oid,gost2012_512_oid,sizeof(gost2012_512_oid)))
+    {
+        return HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_512;
     }
     if((oid.value_length == sizeof(pq_oid_prefix)+1)
             && (memcmp(oid.value,pq_oid_prefix,sizeof(pq_oid_prefix)) == 0)

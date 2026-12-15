@@ -56,6 +56,7 @@
 #include "hcrypto/hmldsa.h"
 #include "hcrypto/hlms.h"
 #include "hcrypto/hslhdsa.h"
+#include "hcrypto/hgost.h"
 #include "hcrypto/hhmac.h"
 #include "hcrypto/hkdf.h"
 #include "hcrypto/hprf.h"

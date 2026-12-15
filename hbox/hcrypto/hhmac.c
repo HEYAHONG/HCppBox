@@ -1321,3 +1321,160 @@ int hhmac_sha3_512_finish(hhmac_sha3_512_context_t  *ctx)
     return 0;
 }
 
+
+int hhmac_gost3411_2012_256_starts(hhmac_gost3411_2012_256_context_t *ctx,const uint8_t *key,size_t key_len)
+{
+    if(ctx==NULL || (key == NULL && key_len > 0))
+    {
+        return -1;
+    }
+    memset(ctx,0,sizeof(*ctx));
+    if(key_len > sizeof(ctx->buffer))
+    {
+        hstreebog256_starts(&ctx->ctx);
+        hstreebog256_update(&ctx->ctx,key,key_len);
+        hstreebog256_finish(&ctx->ctx,ctx->hash_result);
+        memset(ctx->buffer,HHMAC_IPAD,sizeof(ctx->buffer));
+        for(size_t i=0;i<sizeof(ctx->hash_result);i++)
+        {
+            ctx->buffer[i]^=ctx->hash_result[i];
+        }
+    }
+    else
+    {
+        memset(ctx->buffer,HHMAC_IPAD,sizeof(ctx->buffer));
+        for(size_t i=0;i<key_len;i++)
+        {
+            ctx->buffer[i]^=key[i];
+        }
+    }
+    hstreebog256_starts(&ctx->ctx);
+    hstreebog256_update(&ctx->ctx,ctx->buffer,sizeof(ctx->buffer));
+    /* 保存opad到buffer */
+    if(key_len > sizeof(ctx->buffer))
+    {
+        memset(ctx->buffer,HHMAC_OPAD,sizeof(ctx->buffer));
+        for(size_t i=0;i<sizeof(ctx->hash_result);i++)
+        {
+            ctx->buffer[i]^=ctx->hash_result[i];
+        }
+    }
+    else
+    {
+        memset(ctx->buffer,HHMAC_OPAD,sizeof(ctx->buffer));
+        for(size_t i=0;i<key_len;i++)
+        {
+            ctx->buffer[i]^=key[i];
+        }
+    }
+    return 0;
+}
+
+int hhmac_gost3411_2012_256_update(hhmac_gost3411_2012_256_context_t *ctx,const uint8_t *message,size_t message_len)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    if(message==NULL && message_len > 0)
+    {
+        return -1;
+    }
+    if(message_len > 0)
+    {
+        hstreebog256_update(&ctx->ctx,message,message_len);
+    }
+    return 0;
+}
+
+int hhmac_gost3411_2012_256_finish(hhmac_gost3411_2012_256_context_t *ctx)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    hstreebog256_finish(&ctx->ctx,ctx->hash_result);
+    hstreebog256_starts(&ctx->ctx);
+    hstreebog256_update(&ctx->ctx,ctx->buffer,sizeof(ctx->buffer));
+    hstreebog256_update(&ctx->ctx,ctx->hash_result,sizeof(ctx->hash_result));
+    hstreebog256_finish(&ctx->ctx,ctx->hash_result);
+    return 0;
+}
+
+int hhmac_gost3411_2012_512_starts(hhmac_gost3411_2012_512_context_t *ctx,const uint8_t *key,size_t key_len)
+{
+    if(ctx==NULL || (key == NULL && key_len > 0))
+    {
+        return -1;
+    }
+    memset(ctx,0,sizeof(*ctx));
+    if(key_len > sizeof(ctx->buffer))
+    {
+        hstreebog512_starts(&ctx->ctx);
+        hstreebog512_update(&ctx->ctx,key,key_len);
+        hstreebog512_finish(&ctx->ctx,ctx->hash_result);
+        memset(ctx->buffer,HHMAC_IPAD,sizeof(ctx->buffer));
+        for(size_t i=0;i<sizeof(ctx->hash_result);i++)
+        {
+            ctx->buffer[i]^=ctx->hash_result[i];
+        }
+    }
+    else
+    {
+        memset(ctx->buffer,HHMAC_IPAD,sizeof(ctx->buffer));
+        for(size_t i=0;i<key_len;i++)
+        {
+            ctx->buffer[i]^=key[i];
+        }
+    }
+    hstreebog512_starts(&ctx->ctx);
+    hstreebog512_update(&ctx->ctx,ctx->buffer,sizeof(ctx->buffer));
+    if(key_len > sizeof(ctx->buffer))
+    {
+        memset(ctx->buffer,HHMAC_OPAD,sizeof(ctx->buffer));
+        for(size_t i=0;i<sizeof(ctx->hash_result);i++)
+        {
+            ctx->buffer[i]^=ctx->hash_result[i];
+        }
+    }
+    else
+    {
+        memset(ctx->buffer,HHMAC_OPAD,sizeof(ctx->buffer));
+        for(size_t i=0;i<key_len;i++)
+        {
+            ctx->buffer[i]^=key[i];
+        }
+    }
+    return 0;
+}
+
+int hhmac_gost3411_2012_512_update(hhmac_gost3411_2012_512_context_t *ctx,const uint8_t *message,size_t message_len)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    if(message==NULL && message_len > 0)
+    {
+        return -1;
+    }
+    if(message_len > 0)
+    {
+        hstreebog512_update(&ctx->ctx,message,message_len);
+    }
+    return 0;
+}
+
+int hhmac_gost3411_2012_512_finish(hhmac_gost3411_2012_512_context_t *ctx)
+{
+    if(ctx==NULL)
+    {
+        return -1;
+    }
+    hstreebog512_finish(&ctx->ctx,ctx->hash_result);
+    hstreebog512_starts(&ctx->ctx);
+    hstreebog512_update(&ctx->ctx,ctx->buffer,sizeof(ctx->buffer));
+    hstreebog512_update(&ctx->ctx,ctx->hash_result,sizeof(ctx->hash_result));
+    hstreebog512_finish(&ctx->ctx,ctx->hash_result);
+    return 0;
+}

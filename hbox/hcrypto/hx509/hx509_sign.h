@@ -11,6 +11,7 @@
 #include "hx509_types.h"
 #include "../hrsa/hpss.h"
 #include "../hdsa/hdsa.h"
+#include "../hgost.h"
 
 #ifdef __cplusplus
 extern "C"
@@ -54,6 +55,9 @@ typedef struct
     size_t slh_dsa_secret_length;
     const uint8_t *hss_private_key;             /**< HSS/LMS私钥(RFC 8554) */
     size_t hss_private_key_length;
+    hgost_curve_id_t gost_curve;                /**< GOST R 34.10-2012曲线 */
+    const uint8_t *gost_private_key;            /**< GOST R 34.10-2012私钥（大端字节串） */
+    size_t gost_private_key_length;
 }   hx509_private_key_t;
 
 /** \brief 对证书TBS签名
