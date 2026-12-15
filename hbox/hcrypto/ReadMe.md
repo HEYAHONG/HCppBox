@@ -467,7 +467,8 @@ SipHash-2-4与SipHash-1-3，128位密钥与64位标签。
 
 ## HPKE
 
-支持 X25519 + HKDF-SHA256，AES-128/256-GCM 与 ChaCha20-Poly1305，base/psk/exporter 模式。
+支持 X25519、X448 与 P-256/P-384/P-521 KEM，HKDF-SHA256/384/512，AES-128/256-GCM、
+ChaCha20-Poly1305 与 Export-Only AEAD，以及 base/psk/auth/auth_psk 模式。
 
 - [hhpke.h](hhpke.h)
 - [hhpke.c](hhpke.c)

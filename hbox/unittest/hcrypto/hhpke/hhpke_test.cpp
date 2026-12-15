@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "hbox.h"
+#include "hhpke_x448_test_vectors.h"
 
 static const uint8_t hhpke_test_info[]={'O','d','e',' ','o','n',' ','a',' ','G','r','e','c','i','a','n',' ','U','r','n'};
 static const uint8_t hhpke_test_pt[]={'B','e','a','u','t','y',' ','i','s',' ','t','r','u','t','h',',',' ','t','r','u','t','h',' ','b','e','a','u','t','y'};
@@ -1016,7 +1017,13 @@ static const hhpke_kem_vector_t hhpke_kem_vectors[]=
     {HHPKE_KEM_P384,HHPKE_MODE_BASE,HHPKE_KDF_SHA384,HHPKE_AEAD_AES128_GCM,p384_base_skE,p384_base_skR,NULL,p384_base_pkR,NULL,p384_base_enc,p384_base_key,16,p384_base_nonce,p384_base_expsecret,48,p384_base_ct,p384_base_exported},
     {HHPKE_KEM_P384,HHPKE_MODE_AUTH,HHPKE_KDF_SHA384,HHPKE_AEAD_AES128_GCM,p384_auth_skE,p384_auth_skR,p384_auth_skS,p384_auth_pkR,p384_auth_pkS,p384_auth_enc,p384_auth_key,16,p384_auth_nonce,p384_auth_expsecret,48,p384_auth_ct,p384_auth_exported},
     {HHPKE_KEM_P521,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_AES256_GCM,p521_base_skE,p521_base_skR,NULL,p521_base_pkR,NULL,p521_base_enc,p521_base_key,32,p521_base_nonce,p521_base_expsecret,64,p521_base_ct,p521_base_exported},
-    {HHPKE_KEM_P521,HHPKE_MODE_AUTH,HHPKE_KDF_SHA512,HHPKE_AEAD_AES256_GCM,p521_auth_skE,p521_auth_skR,p521_auth_skS,p521_auth_pkR,p521_auth_pkS,p521_auth_enc,p521_auth_key,32,p521_auth_nonce,p521_auth_expsecret,64,p521_auth_ct,p521_auth_exported}
+    {HHPKE_KEM_P521,HHPKE_MODE_AUTH,HHPKE_KDF_SHA512,HHPKE_AEAD_AES256_GCM,p521_auth_skE,p521_auth_skR,p521_auth_skS,p521_auth_pkR,p521_auth_pkS,p521_auth_enc,p521_auth_key,32,p521_auth_nonce,p521_auth_expsecret,64,p521_auth_ct,p521_auth_exported},
+    {HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_AES128_GCM,hhpke_x448_skE,hhpke_x448_skR,NULL,hhpke_x448_pkR,NULL,hhpke_x448_base_enc,hhpke_x448_base_key,16,hhpke_x448_base_nonce,hhpke_x448_base_exp,64,hhpke_x448_base_ct,hhpke_x448_base_ex},
+    {HHPKE_KEM_X448,HHPKE_MODE_PSK,HHPKE_KDF_SHA512,HHPKE_AEAD_AES256_GCM,hhpke_x448_skE,hhpke_x448_skR,NULL,hhpke_x448_pkR,NULL,hhpke_x448_psk_enc,hhpke_x448_psk_key,32,hhpke_x448_psk_nonce,hhpke_x448_psk_exp,64,hhpke_x448_psk_ct,hhpke_x448_psk_ex},
+    {HHPKE_KEM_X448,HHPKE_MODE_AUTH,HHPKE_KDF_SHA512,HHPKE_AEAD_AES128_GCM,hhpke_x448_skE,hhpke_x448_skR,hhpke_x448_skS,hhpke_x448_pkR,hhpke_x448_pkS,hhpke_x448_auth_enc,hhpke_x448_auth_key,16,hhpke_x448_auth_nonce,hhpke_x448_auth_exp,64,hhpke_x448_auth_ct,hhpke_x448_auth_ex},
+    {HHPKE_KEM_X448,HHPKE_MODE_AUTH_PSK,HHPKE_KDF_SHA512,HHPKE_AEAD_CHACHA20_POLY1305,hhpke_x448_skE,hhpke_x448_skR,hhpke_x448_skS,hhpke_x448_pkR,hhpke_x448_pkS,hhpke_x448_authpsk_enc,hhpke_x448_authpsk_key,32,hhpke_x448_authpsk_nonce,hhpke_x448_authpsk_exp,64,hhpke_x448_authpsk_ct,hhpke_x448_authpsk_ex},
+    {HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA256,HHPKE_AEAD_AES256_GCM,hhpke_x448_skE,hhpke_x448_skR,NULL,hhpke_x448_pkR,NULL,hhpke_x448_base_sha256_aes256_enc,hhpke_x448_base_sha256_aes256_key,32,hhpke_x448_base_sha256_aes256_nonce,hhpke_x448_base_sha256_aes256_exp,32,hhpke_x448_base_sha256_aes256_ct,hhpke_x448_base_sha256_aes256_ex},
+    {HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA384,HHPKE_AEAD_CHACHA20_POLY1305,hhpke_x448_skE,hhpke_x448_skR,NULL,hhpke_x448_pkR,NULL,hhpke_x448_base_sha384_chacha_enc,hhpke_x448_base_sha384_chacha_key,32,hhpke_x448_base_sha384_chacha_nonce,hhpke_x448_base_sha384_chacha_exp,48,hhpke_x448_base_sha384_chacha_ct,hhpke_x448_base_sha384_chacha_ex}
 };
 
 static bool hhpke_test_kem_vector(const hhpke_kem_vector_t *vector)
@@ -1100,7 +1107,7 @@ static bool hhpke_test_kem_random_setup(void)
 
 static bool hhpke_test_kem_keygen(void)
 {
-    static const uint16_t kem_ids[]={HHPKE_KEM_P256,HHPKE_KEM_P384,HHPKE_KEM_P521,HHPKE_KEM_X25519};
+    static const uint16_t kem_ids[]={HHPKE_KEM_P256,HHPKE_KEM_P384,HHPKE_KEM_P521,HHPKE_KEM_X25519,HHPKE_KEM_X448};
     bool ok=true;
     for(size_t i=0;i<sizeof(kem_ids)/sizeof(kem_ids[0]);i++)
     {
@@ -1191,6 +1198,90 @@ static bool hhpke_test_errors(void)
     return ok;
 }
 
+static bool hhpke_test_x448(void)
+{
+    uint8_t derived[56];
+    uint8_t enc[56];
+    uint8_t ct[sizeof(hhpke_test_pt)+16];
+    uint8_t pt[sizeof(hhpke_test_pt)];
+    uint8_t exported[64];
+    uint8_t exported_receiver[64];
+    uint8_t low_order[56];
+    hhpke_context_ex_t sender,receiver;
+    memset(&sender,0,sizeof(sender));
+    memset(&receiver,0,sizeof(receiver));
+    bool ok=(hhpke_kem_enc_length(HHPKE_KEM_X448)==56)
+            &&(hhpke_kem_private_key_length(HHPKE_KEM_X448)==56)
+            &&(hhpke_kem_shared_secret_length(HHPKE_KEM_X448)==64);
+    ok=ok && hhpke_kem_public_key_from_private(HHPKE_KEM_X448,hhpke_x448_skR,56,derived,56)
+           && (memcmp(derived,hhpke_x448_pkR,56)==0);
+    ok=ok && hhpke_kem_public_key_from_private(HHPKE_KEM_X448,hhpke_x448_skS,56,derived,56)
+           && (memcmp(derived,hhpke_x448_pkS,56)==0);
+    ok=ok && !hhpke_kem_keygen(HHPKE_KEM_X448,derived,55,low_order,56)
+           && !hhpke_kem_keygen(HHPKE_KEM_X448,derived,56,low_order,55)
+           && !hhpke_kem_public_key_from_private(HHPKE_KEM_X448,NULL,56,derived,56)
+           && !hhpke_kem_public_key_from_private(HHPKE_KEM_X448,hhpke_x448_skR,56,NULL,56);
+    /* 全零与低阶公钥产生全零共享密钥,必须拒绝。 */
+    memset(low_order,0,sizeof(low_order));
+    ok=ok && !hhpke_setup_sender_kem_derand_ex(&sender,enc,56,low_order,56,hhpke_x448_skE,56,HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_AES128_GCM,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),NULL,0);
+    ok=ok && !hhpke_setup_receiver_kem_ex(&receiver,low_order,56,hhpke_x448_skR,56,HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_AES128_GCM,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),NULL,0);
+    memset(low_order,0,sizeof(low_order));
+    low_order[0]=1;
+    ok=ok && !hhpke_setup_sender_kem_derand_ex(&sender,enc,56,low_order,56,hhpke_x448_skE,56,HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_AES128_GCM,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),NULL,0);
+    ok=ok && !hhpke_setup_receiver_kem_ex(&receiver,low_order,56,hhpke_x448_skR,56,HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_AES128_GCM,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),NULL,0);
+    memset(low_order,0xff,sizeof(low_order));
+    low_order[0]=0xfe;
+    low_order[28]=0xfe;
+    ok=ok && !hhpke_setup_sender_kem_derand_ex(&sender,enc,56,low_order,56,hhpke_x448_skE,56,HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_AES128_GCM,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),NULL,0);
+    ok=ok && !hhpke_setup_receiver_kem_ex(&receiver,low_order,56,hhpke_x448_skR,56,HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_AES128_GCM,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),NULL,0);
+    ok=ok && !hhpke_setup_sender_kem_derand_ex(&sender,enc,55,hhpke_x448_pkR,56,hhpke_x448_skE,56,HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_AES128_GCM,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),NULL,0);
+    ok=ok && !hhpke_setup_sender_kem_derand_ex(&sender,enc,56,hhpke_x448_pkR,55,hhpke_x448_skE,56,HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_AES128_GCM,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),NULL,0);
+    ok=ok && !hhpke_setup_sender_kem_derand_ex(&sender,enc,56,hhpke_x448_pkR,56,hhpke_x448_skE,55,HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_AES128_GCM,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),NULL,0);
+    ok=ok && !hhpke_setup_sender_kem_derand_ex(&sender,NULL,56,hhpke_x448_pkR,56,hhpke_x448_skE,56,HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_AES128_GCM,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),NULL,0);
+    ok=ok && !hhpke_setup_receiver_kem_ex(&receiver,hhpke_x448_base_enc,55,hhpke_x448_skR,56,HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_AES128_GCM,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),NULL,0);
+    ok=ok && !hhpke_setup_receiver_kem_ex(&receiver,hhpke_x448_base_enc,56,hhpke_x448_skR,55,HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_AES128_GCM,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),NULL,0);
+    ok=ok && !hhpke_setup_receiver_kem_ex(&receiver,hhpke_x448_base_enc,56,NULL,56,HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_AES128_GCM,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),NULL,0);
+    /* 失败时清空上下文。 */
+    memset(&sender,0xa5,sizeof(sender));
+    ok=ok && !hhpke_setup_sender_kem_ex(&sender,enc,55,hhpke_x448_pkR,56,HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_AES128_GCM,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),NULL,0);
+    {
+        const uint8_t *bytes=(const uint8_t *)&sender;
+        uint8_t acc=0;
+        for(size_t i=0;i<sizeof(sender);i++) acc|=bytes[i];
+        ok=ok && (acc==0);
+    }
+    /* 固定向量篡改AAD/密文/标签必须失败。 */
+    ok=ok && hhpke_setup_receiver_kem_ex(&receiver,hhpke_x448_base_enc,56,hhpke_x448_skR,56,HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_AES128_GCM,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),NULL,0);
+    ok=ok && hhpke_open_ex(&receiver,hhpke_test_aad,sizeof(hhpke_test_aad),hhpke_x448_base_ct,sizeof(hhpke_x448_base_ct),pt)
+           && (memcmp(pt,hhpke_test_pt,sizeof(hhpke_test_pt))==0);
+    hhpke_cleanup_ex(&receiver);
+    ok=ok && hhpke_setup_receiver_kem_ex(&receiver,hhpke_x448_base_enc,56,hhpke_x448_skR,56,HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_AES128_GCM,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),NULL,0);
+    memcpy(ct,hhpke_x448_base_ct,sizeof(ct));
+    ct[0]^=0x01;
+    ok=ok && !hhpke_open_ex(&receiver,hhpke_test_aad,sizeof(hhpke_test_aad),ct,sizeof(ct),pt);
+    memcpy(ct,hhpke_x448_base_ct,sizeof(ct));
+    ct[sizeof(ct)-1]^=0x01;
+    ok=ok && !hhpke_open_ex(&receiver,hhpke_test_aad,sizeof(hhpke_test_aad),ct,sizeof(ct),pt);
+    {
+        uint8_t bad_aad[sizeof(hhpke_test_aad)];
+        memcpy(bad_aad,hhpke_test_aad,sizeof(bad_aad));
+        bad_aad[0]^=0x01;
+        ok=ok && !hhpke_open_ex(&receiver,bad_aad,sizeof(bad_aad),hhpke_x448_base_ct,sizeof(hhpke_x448_base_ct),pt);
+    }
+    hhpke_cleanup_ex(&receiver);
+    /* ExportOnly模式 */
+    ok=ok && hhpke_setup_sender_kem_ex(&sender,enc,sizeof(enc),hhpke_x448_pkR,56,HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_EXPORT_ONLY,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),NULL,0);
+    ok=ok && hhpke_setup_receiver_kem_ex(&receiver,enc,56,hhpke_x448_skR,56,HHPKE_KEM_X448,HHPKE_MODE_BASE,HHPKE_KDF_SHA512,HHPKE_AEAD_EXPORT_ONLY,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),NULL,0);
+    ok=ok && hhpke_export_ex(&sender,hhpke_test_info,sizeof(hhpke_test_info),exported,sizeof(exported));
+    ok=ok && hhpke_export_ex(&receiver,hhpke_test_info,sizeof(hhpke_test_info),exported_receiver,sizeof(exported_receiver))
+           && (memcmp(exported,exported_receiver,sizeof(exported))==0);
+    ok=ok && !hhpke_seal_ex(&sender,hhpke_test_aad,sizeof(hhpke_test_aad),hhpke_test_pt,sizeof(hhpke_test_pt),ct);
+    ok=ok && !hhpke_open_ex(&receiver,hhpke_test_aad,sizeof(hhpke_test_aad),ct,sizeof(hhpke_test_pt)+16,pt);
+    hhpke_cleanup_ex(&sender);
+    hhpke_cleanup_ex(&receiver);
+    return ok;
+}
+
 static bool hhpke_test_large_context(void)
 {
     static const uint8_t skR[32]={0x46,0x12,0xc5,0x50,0x26,0x3f,0xc8,0xad,0x58,0x37,0x5d,0xf3,0xf5,0x57,0xaa,0xc5,0x31,0xd2,0x68,0x50,0x90,0x3e,0x55,0xa9,0xf2,0x3f,0x21,0xd8,0x53,0x4e,0x8a,0xc8};
@@ -1240,6 +1331,7 @@ int hhpke_test(int argc,const char *argv[])
     ok = hhpke_test_kem_errors() && ok;
     ok = hhpke_test_kem_random_setup() && ok;
     ok = hhpke_test_kem_keygen() && ok;
+    ok = hhpke_test_x448() && ok;
     ok = hhpke_test_errors() && ok;
     ok = hhpke_test_large_context() && ok;
     printf("hcrypto hhpke: %s\r\n",ok?"ok":"failed");

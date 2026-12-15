@@ -1,5 +1,6 @@
 #include "hhpke.h"
 #include "hx25519.h"
+#include "hx448.h"
 #include "hhmac.h"
 #include "hchacha20.h"
 #include "hecdsa.h"
@@ -12,8 +13,10 @@
 #define HHPKE_EC_MAX_PUBLIC_KEY_LENGTH 133
 #define HHPKE_EC_MAX_COMPRESSED_KEY_LENGTH 67
 #define HHPKE_KEM_MAX_CONTEXT_LENGTH (3*HHPKE_EC_MAX_PUBLIC_KEY_LENGTH)
+#define HHPKE_DH_MAX_BYTES 56
 
 static const uint8_t hhpke_basepoint[32]={9};
+static const uint8_t hhpke_x448_basepoint[HX448_BYTES]={5};
 
 typedef union
 {
@@ -47,6 +50,8 @@ size_t hhpke_kem_enc_length(uint16_t kem_id)
         return 133;
     case HHPKE_KEM_X25519:
         return 32;
+    case HHPKE_KEM_X448:
+        return 56;
     default:
         return 0;
     }
@@ -63,6 +68,8 @@ size_t hhpke_kem_private_key_length(uint16_t kem_id)
         return 48;
     case HHPKE_KEM_P521:
         return 66;
+    case HHPKE_KEM_X448:
+        return 56;
     default:
         return 0;
     }
@@ -78,6 +85,7 @@ size_t hhpke_kem_shared_secret_length(uint16_t kem_id)
     case HHPKE_KEM_P384:
         return 48;
     case HHPKE_KEM_P521:
+    case HHPKE_KEM_X448:
         return 64;
     default:
         return 0;
@@ -91,6 +99,7 @@ static uint16_t hhpke_kem_kdf_id(uint16_t kem_id)
     case HHPKE_KEM_P384:
         return HHPKE_KDF_SHA384;
     case HHPKE_KEM_P521:
+    case HHPKE_KEM_X448:
         return HHPKE_KDF_SHA512;
     case HHPKE_KEM_P256:
     case HHPKE_KEM_X25519:
@@ -307,63 +316,87 @@ static bool hhpke_kem_extract_and_expand(uint16_t kem_id,const uint8_t *dh,size_
     return ok;
 }
 
-static bool hhpke_x25519_kem_sender(const uint8_t skE[32],const uint8_t pkR[32],const uint8_t *skS,uint8_t enc[32],uint8_t *shared)
+typedef void (*hhpke_dh_scalarmult_t)(uint8_t *output,const uint8_t *scalar,const uint8_t *point);
+
+static bool hhpke_dh_kem_sender(uint16_t kem_id,size_t element_length,hhpke_dh_scalarmult_t scalarmult,const uint8_t *basepoint,const uint8_t *skE,const uint8_t *pkR,const uint8_t *skS,uint8_t *enc,uint8_t *shared)
 {
-    uint8_t dh[64];
-    uint8_t kem_context[96];
-    size_t dh_length=32;
-    size_t kem_context_length=64;
-    hx25519_scalarmult(enc,skE,hhpke_basepoint);
-    hx25519_scalarmult(dh,skE,pkR);
-    bool ok=!hhpke_is_zero(dh,32);
+    uint8_t dh[2*HHPKE_DH_MAX_BYTES];
+    uint8_t kem_context[3*HHPKE_DH_MAX_BYTES];
+    size_t dh_length=element_length;
+    size_t kem_context_length=2*element_length;
+    scalarmult(enc,skE,basepoint);
+    scalarmult(dh,skE,pkR);
+    bool ok=!hhpke_is_zero(dh,element_length);
     if(ok&&(skS!=NULL))
     {
-        hx25519_scalarmult(dh+32,skS,pkR);
-        ok=!hhpke_is_zero(dh+32,32);
+        scalarmult(dh+element_length,skS,pkR);
+        ok=!hhpke_is_zero(dh+element_length,element_length);
         if(ok)
         {
-            hx25519_scalarmult(kem_context+64,skS,hhpke_basepoint);
-            dh_length=64;
-            kem_context_length=96;
+            scalarmult(kem_context+2*element_length,skS,basepoint);
+            dh_length=2*element_length;
+            kem_context_length=3*element_length;
         }
     }
     if(ok)
     {
-        memcpy(kem_context,enc,32);
-        memcpy(kem_context+32,pkR,32);
-        ok=hhpke_kem_extract_and_expand(HHPKE_KEM_X25519,dh,dh_length,kem_context,kem_context_length,shared);
+        memcpy(kem_context,enc,element_length);
+        memcpy(kem_context+element_length,pkR,element_length);
+        ok=hhpke_kem_extract_and_expand(kem_id,dh,dh_length,kem_context,kem_context_length,shared);
     }
     hhpke_secure_zero(dh,sizeof(dh));
+    hhpke_secure_zero(kem_context,sizeof(kem_context));
     return ok;
+}
+
+static bool hhpke_dh_kem_receiver(uint16_t kem_id,size_t element_length,hhpke_dh_scalarmult_t scalarmult,const uint8_t *basepoint,const uint8_t *enc,const uint8_t *skR,const uint8_t *pkS,uint8_t *shared)
+{
+    uint8_t dh[2*HHPKE_DH_MAX_BYTES];
+    uint8_t kem_context[3*HHPKE_DH_MAX_BYTES];
+    size_t dh_length=element_length;
+    size_t kem_context_length=2*element_length;
+    scalarmult(dh,skR,enc);
+    bool ok=!hhpke_is_zero(dh,element_length);
+    if(ok&&(pkS!=NULL))
+    {
+        scalarmult(dh+element_length,skR,pkS);
+        ok=!hhpke_is_zero(dh+element_length,element_length);
+        if(ok)
+        {
+            dh_length=2*element_length;
+            kem_context_length=3*element_length;
+        }
+    }
+    if(ok)
+    {
+        memcpy(kem_context,enc,element_length);
+        scalarmult(kem_context+element_length,skR,basepoint);
+        if(pkS!=NULL) memcpy(kem_context+2*element_length,pkS,element_length);
+        ok=hhpke_kem_extract_and_expand(kem_id,dh,dh_length,kem_context,kem_context_length,shared);
+    }
+    hhpke_secure_zero(dh,sizeof(dh));
+    hhpke_secure_zero(kem_context,sizeof(kem_context));
+    return ok;
+}
+
+static bool hhpke_x25519_kem_sender(const uint8_t skE[32],const uint8_t pkR[32],const uint8_t *skS,uint8_t enc[32],uint8_t *shared)
+{
+    return hhpke_dh_kem_sender(HHPKE_KEM_X25519,32,hx25519_scalarmult,hhpke_basepoint,skE,pkR,skS,enc,shared);
 }
 
 static bool hhpke_x25519_kem_receiver(const uint8_t enc[32],const uint8_t skR[32],const uint8_t *pkS,uint8_t *shared)
 {
-    uint8_t dh[64];
-    uint8_t kem_context[96];
-    size_t dh_length=32;
-    size_t kem_context_length=64;
-    hx25519_scalarmult(dh,skR,enc);
-    bool ok=!hhpke_is_zero(dh,32);
-    if(ok&&(pkS!=NULL))
-    {
-        hx25519_scalarmult(dh+32,skR,pkS);
-        ok=!hhpke_is_zero(dh+32,32);
-        if(ok)
-        {
-            dh_length=64;
-            kem_context_length=96;
-        }
-    }
-    if(ok)
-    {
-        memcpy(kem_context,enc,32);
-        hx25519_scalarmult(kem_context+32,skR,hhpke_basepoint);
-        if(pkS!=NULL) memcpy(kem_context+64,pkS,32);
-        ok=hhpke_kem_extract_and_expand(HHPKE_KEM_X25519,dh,dh_length,kem_context,kem_context_length,shared);
-    }
-    hhpke_secure_zero(dh,sizeof(dh));
-    return ok;
+    return hhpke_dh_kem_receiver(HHPKE_KEM_X25519,32,hx25519_scalarmult,hhpke_basepoint,enc,skR,pkS,shared);
+}
+
+static bool hhpke_x448_kem_sender(const uint8_t skE[HX448_BYTES],const uint8_t pkR[HX448_BYTES],const uint8_t *skS,uint8_t enc[HX448_BYTES],uint8_t *shared)
+{
+    return hhpke_dh_kem_sender(HHPKE_KEM_X448,HX448_BYTES,hx448_scalarmult,hhpke_x448_basepoint,skE,pkR,skS,enc,shared);
+}
+
+static bool hhpke_x448_kem_receiver(const uint8_t enc[HX448_BYTES],const uint8_t skR[HX448_BYTES],const uint8_t *pkS,uint8_t *shared)
+{
+    return hhpke_dh_kem_receiver(HHPKE_KEM_X448,HX448_BYTES,hx448_scalarmult,hhpke_x448_basepoint,enc,skR,pkS,shared);
 }
 
 typedef struct
@@ -485,6 +518,7 @@ bool hhpke_kem_keygen(uint16_t kem_id,uint8_t *public_key,size_t public_key_leng
     if((public_key==NULL)||(private_key==NULL)) return false;
     if((enc_length==0)||(public_key_length!=enc_length)||(private_key_length!=key_length)) return false;
     if(kem_id==HHPKE_KEM_X25519) return hx25519_keygen(public_key,private_key);
+    if(kem_id==HHPKE_KEM_X448) return hx448_keygen(public_key,private_key);
     const hhpke_ec_kem_t *kem=hhpke_ec_kem_get(kem_id);
     if(kem==NULL) return false;
     uint8_t compressed[HHPKE_EC_MAX_COMPRESSED_KEY_LENGTH];
@@ -510,6 +544,11 @@ bool hhpke_kem_public_key_from_private(uint16_t kem_id,const uint8_t *private_ke
     if(kem_id==HHPKE_KEM_X25519)
     {
         hx25519_scalarmult(public_key,private_key,hhpke_basepoint);
+        return true;
+    }
+    if(kem_id==HHPKE_KEM_X448)
+    {
+        hx448_scalarmult(public_key,private_key,hhpke_x448_basepoint);
         return true;
     }
     const hhpke_ec_kem_t *kem=hhpke_ec_kem_get(kem_id);
@@ -608,6 +647,7 @@ static bool hhpke_kem_sender(uint16_t kem_id,const uint8_t *skE,size_t skE_lengt
     if((pkR_length!=public_key_length)||(enc_length<public_key_length)) return false;
     if((skS!=NULL)&&(skS_length!=private_key_length)) return false;
     if(kem_id==HHPKE_KEM_X25519) return hhpke_x25519_kem_sender(skE,pkR,skS,enc,shared);
+    if(kem_id==HHPKE_KEM_X448) return hhpke_x448_kem_sender(skE,pkR,skS,enc,shared);
     const hhpke_ec_kem_t *kem=hhpke_ec_kem_get(kem_id);
     if(kem==NULL) return false;
     return hhpke_ecdh_kem_sender(kem,skE,pkR,skS,enc,shared);
@@ -620,6 +660,7 @@ static bool hhpke_kem_receiver(uint16_t kem_id,const uint8_t *enc,size_t enc_len
     if((private_key_length==0)||(skR_length!=private_key_length)||(enc_length!=public_key_length)) return false;
     if((pkS!=NULL)&&(pkS_length!=public_key_length)) return false;
     if(kem_id==HHPKE_KEM_X25519) return hhpke_x25519_kem_receiver(enc,skR,pkS,shared);
+    if(kem_id==HHPKE_KEM_X448) return hhpke_x448_kem_receiver(enc,skR,pkS,shared);
     const hhpke_ec_kem_t *kem=hhpke_ec_kem_get(kem_id);
     if(kem==NULL) return false;
     return hhpke_ecdh_kem_receiver(kem,enc,skR,pkS,shared);
@@ -684,6 +725,7 @@ static bool hhpke_schedule(hhpke_context_ex_t *ctx,uint16_t kem_id,uint8_t mode,
 bool hhpke_setup_sender_kem_derand_ex(hhpke_context_ex_t *ctx,uint8_t *enc,size_t enc_length,const uint8_t *pkR,size_t pkR_length,const uint8_t *skE,size_t skE_length,uint16_t kem_id,uint8_t mode,uint16_t kdf_id,uint16_t aead_id,const uint8_t *psk,size_t psk_length,const uint8_t *psk_id,size_t psk_id_length,const uint8_t *info,size_t info_length,const uint8_t *skS,size_t skS_length)
 {
     if(ctx==NULL||enc==NULL||pkR==NULL||skE==NULL) return false;
+    hhpke_context_clear(ctx);
     if(!hhpke_aead_valid(aead_id)||(hhpke_kdf_hash_length(kdf_id)==0)) return false;
     if(!hhpke_mode_valid(mode,psk,psk_length,psk_id,psk_id_length)) return false;
     if((info==NULL)&&(info_length>0)) return false;
@@ -693,7 +735,6 @@ bool hhpke_setup_sender_kem_derand_ex(hhpke_context_ex_t *ctx,uint8_t *enc,size_
     if(auth!=(skS!=NULL)) return false;
     if(skS!=NULL&&(skS_length!=private_key_length)) return false;
     if(skS==NULL&&(skS_length!=0)) return false;
-    hhpke_context_clear(ctx);
     uint8_t shared[HHPKE_MAX_KEM_SHARED_SECRET_LENGTH];
     bool ok=hhpke_kem_sender(kem_id,skE,skE_length,pkR,pkR_length,skS,skS_length,enc,enc_length,shared);
     if(ok) ok=hhpke_schedule(ctx,kem_id,mode,kdf_id,aead_id,shared,hhpke_kem_shared_secret_length(kem_id),psk,psk_length,psk_id,psk_id_length,info,info_length);
@@ -705,6 +746,7 @@ bool hhpke_setup_sender_kem_ex(hhpke_context_ex_t *ctx,uint8_t *enc,size_t enc_l
 {
     size_t private_key_length=hhpke_kem_private_key_length(kem_id);
     if(ctx==NULL||enc==NULL||pkR==NULL) return false;
+    hhpke_context_clear(ctx);
     if((private_key_length==0)||(private_key_length>HHPKE_MAX_KEM_PRIVATE_KEY_LENGTH)) return false;
     if(enc_length<hhpke_kem_enc_length(kem_id)) return false;
     uint8_t skE[HHPKE_MAX_KEM_PRIVATE_KEY_LENGTH];
@@ -713,6 +755,10 @@ bool hhpke_setup_sender_kem_ex(hhpke_context_ex_t *ctx,uint8_t *enc,size_t enc_l
     if(kem_id==HHPKE_KEM_X25519)
     {
         ok=hx25519_keygen(pkE,skE);
+    }
+    else if(kem_id==HHPKE_KEM_X448)
+    {
+        ok=hx448_keygen(pkE,skE);
     }
     else
     {
@@ -728,6 +774,7 @@ bool hhpke_setup_sender_kem_ex(hhpke_context_ex_t *ctx,uint8_t *enc,size_t enc_l
 bool hhpke_setup_receiver_kem_ex(hhpke_context_ex_t *ctx,const uint8_t *enc,size_t enc_length,const uint8_t *skR,size_t skR_length,uint16_t kem_id,uint8_t mode,uint16_t kdf_id,uint16_t aead_id,const uint8_t *psk,size_t psk_length,const uint8_t *psk_id,size_t psk_id_length,const uint8_t *info,size_t info_length,const uint8_t *pkS,size_t pkS_length)
 {
     if(ctx==NULL||enc==NULL||skR==NULL) return false;
+    hhpke_context_clear(ctx);
     if(!hhpke_aead_valid(aead_id)||(hhpke_kdf_hash_length(kdf_id)==0)) return false;
     if(!hhpke_mode_valid(mode,psk,psk_length,psk_id,psk_id_length)) return false;
     if((info==NULL)&&(info_length>0)) return false;
@@ -737,7 +784,6 @@ bool hhpke_setup_receiver_kem_ex(hhpke_context_ex_t *ctx,const uint8_t *enc,size
     if(auth!=(pkS!=NULL)) return false;
     if(pkS!=NULL&&(pkS_length!=hhpke_kem_enc_length(kem_id))) return false;
     if(pkS==NULL&&(pkS_length!=0)) return false;
-    hhpke_context_clear(ctx);
     uint8_t shared[HHPKE_MAX_KEM_SHARED_SECRET_LENGTH];
     bool ok=hhpke_kem_receiver(kem_id,enc,enc_length,skR,skR_length,pkS,pkS_length,shared);
     if(ok) ok=hhpke_schedule(ctx,kem_id,mode,kdf_id,aead_id,shared,hhpke_kem_shared_secret_length(kem_id),psk,psk_length,psk_id,psk_id_length,info,info_length);

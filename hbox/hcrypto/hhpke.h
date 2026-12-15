@@ -1,4 +1,4 @@
-/* HPKE (RFC 9180): X25519/P-256/P-384/P-521 + HKDF-SHA256/384/512 + AES-GCM/ChaCha20-Poly1305/ExportOnly. */
+/* HPKE (RFC 9180): X25519/X448/P-256/P-384/P-521 + HKDF-SHA256/384/512 + AES-GCM/ChaCha20-Poly1305/ExportOnly. */
 #ifndef __HHPKE_H__
 #define __HHPKE_H__
 #include "stdint.h"
@@ -16,6 +16,7 @@ extern "C" {
 #define HHPKE_KEM_P384   0x0011
 #define HHPKE_KEM_P521   0x0012
 #define HHPKE_KEM_X25519 0x0020
+#define HHPKE_KEM_X448   0x0021
 #define HHPKE_KDF_SHA256 0x0001
 #define HHPKE_KDF_SHA384 0x0002
 #define HHPKE_KDF_SHA512 0x0003
