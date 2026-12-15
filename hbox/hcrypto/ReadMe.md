@@ -170,6 +170,20 @@ hdes3_wrap提供RFC 3217 3DES密钥封装，使用DES-EDE3-CBC、随机IV与SHA-
 - [hrc2.h](hrc2.h)
 - [hrc2.c](hrc2.c)
 
+### Serpent
+
+支持128/192/256位密钥的ECB/CBC/CTR/CFB/OFB。
+
+- [hserpent.h](hserpent.h)
+- [hserpent.c](hserpent.c)
+
+### Twofish
+
+支持128/192/256位密钥的ECB/CBC/CTR/CFB/OFB。
+
+- [htwofish.h](htwofish.h)
+- [htwofish.c](htwofish.c)
+
 ## 流加密
 
 ### RC4
@@ -197,6 +211,13 @@ NULL密码不做任何变换，直接将输入复制到输出。
 
 - [hchacha20.h](hchacha20.h)
 - [hchacha20.c](hchacha20.c)
+
+### Salsa20
+
+支持256位密钥、64位nonce与64位计数器的Salsa20/20流密码。
+
+- [hsalsa20.h](hsalsa20.h)
+- [hsalsa20.c](hsalsa20.c)
 
 # 消息摘要
 
@@ -474,6 +495,13 @@ SipHash-2-4与SipHash-1-3，128位密钥与64位标签。
 - [hsiphash.h](hsiphash.h)
 - [hsiphash.c](hsiphash.c)
 
+## UMAC
+
+RFC 4418 UMAC（默认AES-128），支持UMAC-32/64/96/128。
+
+- [humac.h](humac.h)
+- [humac.c](humac.c)
+
 # 密钥封装 / 后量子
 
 ## HPKE
@@ -629,6 +657,17 @@ LMS/HSS 为有状态签名算法，同一私钥叶节点只能使用一次；签
 
 - [hlms.h](hlms.h)
 - [hlms.c](hlms.c)
+
+## XMSS
+
+支持 RFC 8391 的 12 个标准参数集（SHA2/SHAKE，n=256/512 位，h=10/16/20），
+公钥/私钥包含标准 OID，签名格式为 `idx || r || WOTS+签名 || 认证路径`。
+
+XMSS 为有状态签名算法，同一私钥叶节点只能使用一次；签名成功后私钥中的叶序号会递增，
+叶节点耗尽后签名返回失败。
+
+- [hxmss.h](hxmss.h)
+- [hxmss.c](hxmss.c)
 
 # 不对称加密
 
