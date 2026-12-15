@@ -712,6 +712,59 @@ static bool hbox_test_hrsa_kem_rng_failure(void)
     return ok;
 }
 
+static bool hbox_test_hfrodokem_rng_failure(void)
+{
+    bool ok=true;
+    uint8_t public_key[HFRODOKEM_640_PUBLIC_KEY_BYTES];
+    uint8_t secret_key[HFRODOKEM_640_SECRET_KEY_BYTES];
+    uint8_t ciphertext[HFRODOKEM_640_CIPHERTEXT_BYTES];
+    uint8_t shared_secret[HFRODOKEM_640_SHARED_SECRET_BYTES];
+    uint8_t decaps_secret[HFRODOKEM_640_SHARED_SECRET_BYTES];
+    if(!hfrodokem_keypair(HFRODOKEM_640_AES,public_key,secret_key)
+            || !hfrodokem_encaps(HFRODOKEM_640_AES,ciphertext,shared_secret,public_key)
+            || !hfrodokem_decaps(HFRODOKEM_640_AES,decaps_secret,ciphertext,secret_key)
+            || (memcmp(shared_secret,decaps_secret,sizeof(shared_secret))!=0))
+    {
+        printf("hcrypto rng failure: frodokem normal flow failed!\r\n");
+        return false;
+    }
+
+    memset(public_key,0xAA,sizeof(public_key));
+    memset(secret_key,0xAA,sizeof(secret_key));
+    hbox_test_rng_failure_install();
+    bool keypair_ok=hfrodokem_keypair(HFRODOKEM_640_AES,public_key,secret_key);
+    hbox_test_rng_failure_restore();
+    if(keypair_ok || !hbox_test_is_zero(public_key,sizeof(public_key)) || !hbox_test_is_zero(secret_key,sizeof(secret_key)))
+    {
+        printf("hcrypto rng failure: frodokem keypair failure not handled!\r\n");
+        ok=false;
+    }
+    if(!hfrodokem_keypair(HFRODOKEM_640_AES,public_key,secret_key))
+    {
+        printf("hcrypto rng failure: frodokem keypair recovery failed!\r\n");
+        return false;
+    }
+
+    memset(ciphertext,0xAA,sizeof(ciphertext));
+    memset(shared_secret,0xAA,sizeof(shared_secret));
+    hbox_test_rng_failure_install();
+    bool encaps_ok=hfrodokem_encaps(HFRODOKEM_640_AES,ciphertext,shared_secret,public_key);
+    hbox_test_rng_failure_restore();
+    if(encaps_ok || !hbox_test_is_zero(ciphertext,sizeof(ciphertext)) || !hbox_test_is_zero(shared_secret,sizeof(shared_secret)))
+    {
+        printf("hcrypto rng failure: frodokem encaps failure not handled!\r\n");
+        ok=false;
+    }
+    if(!hfrodokem_encaps(HFRODOKEM_640_AES,ciphertext,shared_secret,public_key)
+            || !hfrodokem_decaps(HFRODOKEM_640_AES,decaps_secret,ciphertext,secret_key)
+            || (memcmp(shared_secret,decaps_secret,sizeof(shared_secret))!=0))
+    {
+        printf("hcrypto rng failure: frodokem recovery flow failed!\r\n");
+        ok=false;
+    }
+    return ok;
+}
+
 #endif // HBOX_TEST_RNG_INJECTION_SUPPORTED
 
 int hbox_test_rng_failure(void)
@@ -742,6 +795,7 @@ int hbox_test_rng_failure(void)
     ok=(hbox_test_rsa_keygen_rng_failure() && ok);
     ok=(hbox_test_pkcs1_rng_failure() && ok);
     ok=(hbox_test_hrsa_kem_rng_failure() && ok);
+    ok=(hbox_test_hfrodokem_rng_failure() && ok);
     printf("hcrypto rng failure: %s\r\n",ok?"ok":"failed");
     return ok?0:1;
 #endif

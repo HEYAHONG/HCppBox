@@ -520,6 +520,16 @@ ChaCha20-Poly1305 与 Export-Only AEAD，以及 base/psk/auth/auth_psk 模式。
 - [hmlkem.c](hmlkem.c)
 - [hmlkem](hmlkem)
 
+## FrodoKEM
+
+支持 FrodoKEM-640/976/1344 的 AES 与 SHAKE 共 6 个标准参数集（Standard FrodoKEM），
+包含标准中的对称盐（salt）与隐式拒绝。提供随机/确定性密钥生成、封装与解封装接口；
+确定性接口的随机种子分别为 `s||seedSE||z` 与 `mu||salt`。
+所有标准长度的公钥/密文编码均合法，篡改密文解封装按标准返回不同共享密钥。
+
+- [hfrodokem.h](hfrodokem.h)
+- [hfrodokem.c](hfrodokem.c)
+
 ## 混合KEM
 
 按 OpenSSL `mlx_kmgmt.c` 的组合方式实现，公钥、私钥、密文与共享密钥均按分量拼接。

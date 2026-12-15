@@ -877,6 +877,17 @@ int hcrypto_symbol_test(int argc,const char *argv[])
         {"hxmss_keypair_derand",(uintptr_t)&hxmss_keypair_derand},
         {"hxmss_sign",(uintptr_t)&hxmss_sign},
         {"hxmss_verify",(uintptr_t)&hxmss_verify},
+        {"hfrodokem_public_key_size",(uintptr_t)&hfrodokem_public_key_size},
+        {"hfrodokem_secret_key_size",(uintptr_t)&hfrodokem_secret_key_size},
+        {"hfrodokem_ciphertext_size",(uintptr_t)&hfrodokem_ciphertext_size},
+        {"hfrodokem_shared_secret_size",(uintptr_t)&hfrodokem_shared_secret_size},
+        {"hfrodokem_keypair_coins_size",(uintptr_t)&hfrodokem_keypair_coins_size},
+        {"hfrodokem_encaps_coins_size",(uintptr_t)&hfrodokem_encaps_coins_size},
+        {"hfrodokem_keypair",(uintptr_t)&hfrodokem_keypair},
+        {"hfrodokem_keypair_derand",(uintptr_t)&hfrodokem_keypair_derand},
+        {"hfrodokem_encaps",(uintptr_t)&hfrodokem_encaps},
+        {"hfrodokem_encaps_derand",(uintptr_t)&hfrodokem_encaps_derand},
+        {"hfrodokem_decaps",(uintptr_t)&hfrodokem_decaps},
     };
     bool ok=true;
     for(size_t i=0; i<(sizeof(entries)/sizeof(entries[0])); i++)
