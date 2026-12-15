@@ -589,6 +589,9 @@ PFX 存在 MAC 时进行校验；MAC 使用 id-PBMAC1 时通过 `hpkcs12_parse_e
 支持 ML-DSA-44/65/87（FIPS 204），支持消息签名、上下文、external-mu 与确定性种子/随机数接口。
 `hmldsa{44,65,87}_mu` 按 `mu = SHAKE256(tr || 0x00 || len(ctx) || ctx || message, 64)`
 计算外部 mu，`_sign_mu`/`_verify_mu` 直接使用该值签名/验签。
+同时提供 HashML-DSA 预哈希接口 `hmldsa{44,65,87}_prehash_sign`/`_prehash_sign_derand`/`_prehash_verify`，
+支持 SHA-224/256/384/512、SHA-512/224、SHA-512/256、SHA3-224/256/384/512 与 SHAKE128/256，
+按 `M' = 0x01 || len(ctx) || ctx || DER(OID) || PH(M)`（FIPS 204 Algorithm 4/5）构造消息代表。
 
 - [hmldsa.h](hmldsa.h)
 - [hmldsa.c](hmldsa.c)

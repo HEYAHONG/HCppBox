@@ -14,6 +14,9 @@ runtime-parameterized implementation.
   `_derand` entry points accept caller-provided seeds/randomizers.
 - External mu: `hmldsa*_mu` computes `mu = SHAKE256(tr || 0x00 || len(ctx) || ctx || M)`
   and `_sign_mu`/`_verify_mu` consume it directly (FIPS 204 external-mu interface).
+- HashML-DSA pre-hash: `hmldsa*_prehash_sign`/`_prehash_sign_derand`/`_prehash_verify`
+  implement FIPS 204 Algorithms 4/5 with `M' = 0x01 || len(ctx) || ctx || DER(OID) || PH(M)`
+  for the approved SHA-2, SHA-3 and SHAKE pre-hash functions.
 - Workspaces holding secret or intermediate values are cleared before being
   released.
 
