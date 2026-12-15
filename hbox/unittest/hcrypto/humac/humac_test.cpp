@@ -71,6 +71,11 @@ int humac_test(int argc,const char *argv[])
         vector_ok=vector_ok && (humac_verify(&ctx,(const uint8_t *)nonce_string,8,msg,message.size(),tag64,8)==0);
         vector_ok=vector_ok && (humac_generate(&ctx,(const uint8_t *)nonce_string,8,msg,message.size(),tag128,16)==0);
         vector_ok=vector_ok && (humac_verify(&ctx,(const uint8_t *)nonce_string,8,msg,message.size(),tag128,16)==0);
+        if(vectors[i].tag128!=NULL)
+        {
+            vector_ok=vector_ok && humac_test_hex(vectors[i].tag128,expected128,sizeof(expected128));
+            vector_ok=vector_ok && (memcmp(tag128,expected128,sizeof(expected128))==0);
+        }
         printf("hcrypto umac vector %u (%u bytes): %s\r\n",(unsigned)i,(unsigned)message.size(),vector_ok?"ok":"failed");
         ok=ok && vector_ok;
     }
