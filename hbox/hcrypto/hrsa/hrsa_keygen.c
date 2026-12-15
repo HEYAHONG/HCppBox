@@ -815,6 +815,7 @@ bool hrsa##bits##_encipher_crt(hrsa_crt_context_t *ctx,hrsa##bits##_cipher_messa
     hsecure_zero(qinv_bytes,sizeof(qinv_bytes)); \
     return ret; \
 } \
+/* 兼容层:旧接口忽略ctx并按位数在堆上创建CRT上下文;无堆调用请使用legacy_with_scratch。 */ \
 bool hrsa##bits##_encipher_crt_legacy(hrsa##bits##_context_t *ctx,hrsa##bits##_cipher_message_t cipher_message,const hrsa##bits##_data_block_t data_block,const hrsa##bits##_private_key_crt_t *key) \
 { \
     (void)ctx; \
@@ -829,6 +830,21 @@ bool hrsa##bits##_encipher_crt_legacy(hrsa##bits##_context_t *ctx,hrsa##bits##_c
     } \
     bool ret=hrsa##bits##_encipher_crt(crt,cipher_message,data_block,key); \
     hrsa_crt_context_destroy(crt); \
+    return ret; \
+} \
+bool hrsa##bits##_encipher_crt_legacy_with_scratch(void *scratch,size_t scratch_size,hrsa##bits##_cipher_message_t cipher_message,const hrsa##bits##_data_block_t data_block,const hrsa##bits##_private_key_crt_t *key) \
+{ \
+    if((scratch == NULL) || (cipher_message == NULL) || (data_block == NULL) || (key == NULL)) \
+    { \
+        return false; \
+    } \
+    hrsa_crt_context_t *crt=hrsa_crt_context_init_for_bits(scratch,scratch_size,bits); \
+    if(crt == NULL) \
+    { \
+        return false; \
+    } \
+    bool ret=hrsa##bits##_encipher_crt(crt,cipher_message,data_block,key); \
+    hrsa_crt_context_deinit(crt); \
     return ret; \
 }
 

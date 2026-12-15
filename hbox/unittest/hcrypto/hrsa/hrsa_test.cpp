@@ -391,6 +391,51 @@ static bool hrsa_test_tls_premaster_padding(const hrsa1024_public_key_t *public_
     return ok;
 }
 
+template <typename KeyT>
+static bool hrsa_test_legacy_noheap(bool (*encipher_fn)(void*,size_t,uint8_t*,const uint8_t*,const KeyT*),size_t bits,const uint8_t *expected_cipher,const uint8_t *data_block,const KeyT *key,size_t cipher_bytes)
+{
+    size_t size=hrsa_crt_context_size_for_bits(bits);
+    size_t align=hrsa_crt_context_alignment();
+    if((size==0) || (align==0) || (expected_cipher==NULL) || (data_block==NULL) || (key==NULL))
+    {
+        return false;
+    }
+    std::vector<uint8_t> buffer(size+align+2,0);
+    uintptr_t base=(uintptr_t)buffer.data();
+    size_t mis=base%align;
+    size_t pad=(mis==0)?0:(align-mis);
+    uint8_t *scratch=&buffer[pad];
+    std::vector<uint8_t> cipher(cipher_bytes,0);
+    bool ok=encipher_fn(scratch,size,cipher.data(),data_block,key)
+            && (memcmp(cipher.data(),expected_cipher,cipher_bytes)==0);
+    for(size_t i=0; ok && i<size; i++)
+    {
+        ok=(scratch[i]==0);
+    }
+    memset(cipher.data(),0x5A,cipher.size());
+    ok=ok && encipher_fn(scratch,size,cipher.data(),data_block,key)
+            && (memcmp(cipher.data(),expected_cipher,cipher_bytes)==0);
+    for(size_t i=0; ok && i<size; i++)
+    {
+        ok=(scratch[i]==0);
+    }
+    memset(cipher.data(),0x5A,cipher.size());
+    bool reject=!encipher_fn(NULL,size,cipher.data(),data_block,key)
+                && !encipher_fn(scratch,(size>0)?(size-1):0,cipher.data(),data_block,key)
+                && !encipher_fn(scratch,size,NULL,data_block,key)
+                && !encipher_fn(scratch,size,cipher.data(),NULL,key)
+                && !encipher_fn(scratch,size,cipher.data(),data_block,NULL);
+    if(align>1)
+    {
+        reject=reject && !encipher_fn(scratch+1,size,cipher.data(),data_block,key);
+    }
+    for(size_t i=0; reject && i<cipher.size(); i++)
+    {
+        reject=(cipher[i]==0x5A);
+    }
+    return ok && reject;
+}
+
 static bool hrsa_test_crt(void)
 {
     const uint8_t *pem=hbox_unittest_resource_get("pem/alt1-key.pem");
@@ -430,6 +475,7 @@ static bool hrsa_test_crt(void)
         bool normal_ok=hrsa2048_encipher(&context,cipher,data_block,&private_key);
         bool crt_op_ok=hrsa2048_encipher_crt(storage.ctx,cipher_crt,data_block,&private_key_crt);
         bool crt_legacy_ok=hrsa2048_encipher_crt_legacy(&context,cipher_crt_legacy,data_block,&private_key_crt);
+        bool crt_scratch_ok=hrsa_test_legacy_noheap<hrsa2048_private_key_crt_t>(hrsa2048_encipher_crt_legacy_with_scratch,2048,cipher_crt_legacy,data_block,&private_key_crt,sizeof(cipher_crt_legacy));
         uint8_t p_bytes[sizeof(private_key_crt.p)];
         uint8_t q_bytes[sizeof(private_key_crt.q)];
         uint8_t dp_bytes[sizeof(private_key_crt.dp)];
@@ -452,7 +498,7 @@ static bool hrsa_test_crt(void)
             cipher_general,sizeof(cipher_general));
         hrsa2048_data_block_t decrypted= {0};
         bool verify_ok=hrsa2048_decipher(&context,decrypted,cipher_crt,&public_key);
-        same=normal_ok && crt_op_ok && crt_legacy_ok && general_ok && verify_ok
+        same=normal_ok && crt_op_ok && crt_legacy_ok && crt_scratch_ok && general_ok && verify_ok
              && (memcmp(cipher,cipher_crt,sizeof(cipher))==0)
              && (memcmp(cipher,cipher_crt_legacy,sizeof(cipher))==0)
              && (memcmp(cipher,cipher_general,sizeof(cipher))==0)
@@ -497,9 +543,10 @@ static bool hrsa_test_keygen(void)
         bool normal_ok=hrsa1024_encipher(&context,cipher,data_block,&private_key);
         bool crt_op_ok=hrsa1024_encipher_crt(storage.ctx,cipher_crt,data_block,&private_key_crt);
         bool crt_legacy_ok=hrsa1024_encipher_crt_legacy(&context,cipher_crt_legacy,data_block,&private_key_crt);
+        bool crt_scratch_ok=hrsa_test_legacy_noheap<hrsa1024_private_key_crt_t>(hrsa1024_encipher_crt_legacy_with_scratch,1024,cipher_crt_legacy,data_block,&private_key_crt,sizeof(cipher_crt_legacy));
         hrsa1024_data_block_t decrypted= {0};
         bool verify_ok=hrsa1024_decipher(&context,decrypted,cipher_crt,&public_key);
-        same=normal_ok && crt_op_ok && crt_legacy_ok && verify_ok
+        same=normal_ok && crt_op_ok && crt_legacy_ok && crt_scratch_ok && verify_ok
              && (memcmp(cipher,cipher_crt,sizeof(cipher))==0)
              && (memcmp(cipher,cipher_crt_legacy,sizeof(cipher))==0)
              && (memcmp(data_block,decrypted,sizeof(data_block))==0);

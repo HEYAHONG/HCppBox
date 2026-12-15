@@ -62,6 +62,10 @@ static bool hasn1_x509_cursor_next(hasn1_x509_cursor_t *cursor,hasn1_x509_tlv_t 
         {
             return false;
         }
+        if((cursor->data[offset]==0) || ((count==1) && (cursor->data[offset]<0x80)))
+        {
+            return false;
+        }
         length=0;
         for(size_t i=0; i<count; i++)
         {
@@ -99,27 +103,27 @@ static bool hasn1_x509_is_sequence(const hasn1_x509_tlv_t *tlv)
 
 static bool hasn1_x509_is_oid(const hasn1_x509_tlv_t *tlv)
 {
-    return hasn1_x509_is_universal(tlv,6);
+    return hasn1_x509_is_universal(tlv,6) && !tlv->constructed;
 }
 
 static bool hasn1_x509_is_integer(const hasn1_x509_tlv_t *tlv)
 {
-    return hasn1_x509_is_universal(tlv,2);
+    return hasn1_x509_is_universal(tlv,2) && !tlv->constructed;
 }
 
 static bool hasn1_x509_is_octet_string(const hasn1_x509_tlv_t *tlv)
 {
-    return hasn1_x509_is_universal(tlv,4);
+    return hasn1_x509_is_universal(tlv,4) && !tlv->constructed;
 }
 
 static bool hasn1_x509_is_bit_string(const hasn1_x509_tlv_t *tlv)
 {
-    return hasn1_x509_is_universal(tlv,3);
+    return hasn1_x509_is_universal(tlv,3) && !tlv->constructed;
 }
 
 static bool hasn1_x509_is_time(const hasn1_x509_tlv_t *tlv)
 {
-    return hasn1_x509_is_universal(tlv,23) || hasn1_x509_is_universal(tlv,24);
+    return (hasn1_x509_is_universal(tlv,23) || hasn1_x509_is_universal(tlv,24)) && !tlv->constructed;
 }
 
 static int hasn1_x509_digit(const uint8_t *data,size_t length,size_t offset)
@@ -181,27 +185,33 @@ bool hasn1_x509_time_parse(const uint8_t *data,size_t length,hasn1_x509_time_t *
            && (time->second>=0) && (time->second<=60);
 }
 
+static bool hasn1_x509_integer_content_bytes(const uint8_t *raw,size_t raw_length,const uint8_t **value,size_t *length)
+{
+    if((raw==NULL) || (value==NULL) || (length==NULL) || (raw_length==0))
+    {
+        return false;
+    }
+    if((raw[0]&0x80)!=0)
+    {
+        return false;
+    }
+    if((raw_length>1) && (raw[0]==0) && ((raw[1]&0x80)==0))
+    {
+        return false;
+    }
+    size_t offset=((raw_length>1) && (raw[0]==0))?1:0;
+    *value=&raw[offset];
+    *length=raw_length-offset;
+    return true;
+}
+
 static bool hasn1_x509_integer_bytes(const hasn1_x509_tlv_t *tlv,const uint8_t **value,size_t *length)
 {
     if(!hasn1_x509_is_integer(tlv))
     {
         return false;
     }
-    const uint8_t *current=tlv->value;
-    size_t current_length=tlv->value_length;
-    while((current_length>0) && (current[0]==0))
-    {
-        current++;
-        current_length--;
-    }
-    if(current_length==0)
-    {
-        current=tlv->value+tlv->value_length-1;
-        current_length=1;
-    }
-    *value=current;
-    *length=current_length;
-    return true;
+    return hasn1_x509_integer_content_bytes(tlv->value,tlv->value_length,value,length);
 }
 
 static uint8_t hasn1_x509_lower(uint8_t c)
@@ -1345,7 +1355,7 @@ bool hasn1_x509_crl_parse(const uint8_t *der,size_t der_length,hasn1_x509_crl_t 
     memset(crl,0,sizeof(*crl));
     hasn1_x509_cursor_t cursor={der,der_length};
     hasn1_x509_tlv_t sequence;
-    if(!hasn1_x509_cursor_next(&cursor,&sequence) || !hasn1_x509_is_sequence(&sequence))
+    if(!hasn1_x509_cursor_next(&cursor,&sequence) || !hasn1_x509_is_sequence(&sequence) || (cursor.length!=0))
     {
         return false;
     }
@@ -1361,7 +1371,7 @@ bool hasn1_x509_crl_parse(const uint8_t *der,size_t der_length,hasn1_x509_crl_t 
     {
         return false;
     }
-    if(!hasn1_x509_cursor_next(&fields,&signature) || !hasn1_x509_is_bit_string(&signature) || (signature.value_length<1) || (signature.value[0]!=0))
+    if(!hasn1_x509_cursor_next(&fields,&signature) || !hasn1_x509_is_bit_string(&signature) || (signature.value_length<1) || (signature.value[0]!=0) || (fields.length!=0))
     {
         return false;
     }
@@ -2018,22 +2028,25 @@ static bool hasn1_x509_skip_certs_value(const hasn1_x509_tlv_t *field,size_t *va
         *value=result;
         return true;
     }
-    if(field->type_class==2)
+    if((field->type_class==2) && (!field->constructed))
     {
         hasn1_x509_cursor_t cursor={field->value,field->value_length};
         hasn1_x509_tlv_t integer;
-        if(hasn1_x509_cursor_next(&cursor,&integer) && hasn1_x509_is_integer(&integer))
+        if(hasn1_x509_cursor_next(&cursor,&integer) && (cursor.length==0) && hasn1_x509_is_integer(&integer))
         {
             return hasn1_x509_skip_certs_value(&integer,value);
         }
-        if(field->value_length>sizeof(size_t))
+        const uint8_t *integer_bytes=NULL;
+        size_t integer_length=0;
+        if(!hasn1_x509_integer_content_bytes(field->value,field->value_length,&integer_bytes,&integer_length)
+                || (integer_length>sizeof(size_t)))
         {
             return false;
         }
         size_t result=0;
-        for(size_t i=0; i<field->value_length; i++)
+        for(size_t i=0; i<integer_length; i++)
         {
-            result=(result<<8)|field->value[i];
+            result=(result<<8)|integer_bytes[i];
         }
         *value=result;
         return true;
@@ -2053,14 +2066,22 @@ bool hasn1_x509_policy_constraints_parse(const uint8_t *der,size_t der_length,bo
     *inhibit_policy_mapping=0;
     hasn1_x509_cursor_t cursor={der,der_length};
     hasn1_x509_tlv_t sequence;
-    if(!hasn1_x509_cursor_next(&cursor,&sequence) || !hasn1_x509_is_sequence(&sequence))
+    if(!hasn1_x509_cursor_next(&cursor,&sequence) || !hasn1_x509_is_sequence(&sequence) || (cursor.length!=0))
     {
         return false;
     }
     hasn1_x509_cursor_t fields={sequence.value,sequence.value_length};
     hasn1_x509_tlv_t field;
+    uint32_t last_tag=0;
+    bool has_last_tag=false;
     while(hasn1_x509_cursor_next(&fields,&field))
     {
+        if((field.type_class!=2) || field.constructed || (field.type_tag>1) || (has_last_tag && (field.type_tag<=last_tag)))
+        {
+            return false;
+        }
+        has_last_tag=true;
+        last_tag=field.type_tag;
         if(hasn1_x509_is_context(&field,0))
         {
             if(!hasn1_x509_skip_certs_value(&field,require_explicit_policy))
@@ -2078,7 +2099,7 @@ bool hasn1_x509_policy_constraints_parse(const uint8_t *der,size_t der_length,bo
             *has_inhibit_policy_mapping=true;
         }
     }
-    return true;
+    return fields.length==0;
 }
 
 bool hasn1_x509_inhibit_any_policy_parse(const uint8_t *der,size_t der_length,size_t *skip_certs)
@@ -2089,7 +2110,7 @@ bool hasn1_x509_inhibit_any_policy_parse(const uint8_t *der,size_t der_length,si
     }
     hasn1_x509_cursor_t cursor={der,der_length};
     hasn1_x509_tlv_t integer;
-    if(!hasn1_x509_cursor_next(&cursor,&integer) || !hasn1_x509_is_integer(&integer))
+    if(!hasn1_x509_cursor_next(&cursor,&integer) || !hasn1_x509_is_integer(&integer) || (cursor.length!=0))
     {
         return false;
     }

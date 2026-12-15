@@ -551,6 +551,63 @@ int hpkcs12_hardening_test(int argc,const char *argv[])
         ok=rejected && ok;
     }
 
+    {
+        std::vector<uint8_t> pfx;
+        bool decode_ok=hp_test_decode(empty_p12_hex,empty_p12_hex_length,pfx);
+        static const uint8_t sha256_oid[]={0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01};
+        static const uint8_t iteration_der[]={0x02,0x02,0x08,0x00};
+        size_t oid_offset=SIZE_MAX;
+        for(size_t i=0; (i+sizeof(sha256_oid)+2)<=pfx.size(); i++)
+        {
+            if(memcmp(&pfx[i],sha256_oid,sizeof(sha256_oid))==0)
+            {
+                oid_offset=i;
+            }
+        }
+        size_t iteration_offset=SIZE_MAX;
+        for(size_t i=0; (i+sizeof(iteration_der))<=pfx.size(); i++)
+        {
+            if(memcmp(&pfx[i],iteration_der,sizeof(iteration_der))==0)
+            {
+                iteration_offset=i;
+            }
+        }
+        bool layout_ok=decode_ok && (oid_offset!=SIZE_MAX) && (iteration_offset!=SIZE_MAX)
+                       && ((oid_offset+sizeof(sha256_oid)+2)<=pfx.size())
+                       && (pfx[oid_offset+sizeof(sha256_oid)]==0x05)
+                       && (pfx[oid_offset+sizeof(sha256_oid)+1]==0x00)
+                       && (iteration_offset>=63)
+                       && (pfx[2]==0x06) && (pfx[3]==0xAF)
+                       && (pfx[iteration_offset-63]==0x30) && (pfx[iteration_offset-62]==0x41);
+        hpkcs12_result_t result;
+        hpkcs12_parse_status_t status=HPKCS12_PARSE_STATUS_ERROR;
+        bool digest_params_reject=false;
+        bool nonminimal_integer_reject=false;
+        if(layout_ok)
+        {
+            std::vector<uint8_t> bad_params=pfx;
+            bad_params[oid_offset+sizeof(sha256_oid)]=0x04;
+            status=HPKCS12_PARSE_STATUS_OK;
+            bool parsed=hpkcs12_parse_ex(bad_params.data(),bad_params.size(),NULL,0,&result,&status);
+            digest_params_reject=(!parsed) && (status==HPKCS12_PARSE_STATUS_ERROR);
+            hpkcs12_result_free(&result);
+
+            std::vector<uint8_t> bad_integer=pfx;
+            bad_integer[2]=0x06;
+            bad_integer[3]=0xB0;
+            bad_integer[iteration_offset-62]=0x42;
+            bad_integer[iteration_offset+1]=0x03;
+            bad_integer.insert(bad_integer.begin()+(iteration_offset+2),0x00);
+            status=HPKCS12_PARSE_STATUS_OK;
+            parsed=hpkcs12_parse_ex(bad_integer.data(),bad_integer.size(),NULL,0,&result,&status);
+            nonminimal_integer_reject=(!parsed) && (status==HPKCS12_PARSE_STATUS_ERROR);
+            hpkcs12_result_free(&result);
+        }
+        printf("hcrypto pkcs12 hardening: digestinfo params reject=%d nonminimal integer reject=%d\r\n",
+               (int)digest_params_reject,(int)nonminimal_integer_reject);
+        ok=layout_ok && digest_params_reject && nonminimal_integer_reject && ok;
+    }
+
     return ok?0:1;
 }
 

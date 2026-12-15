@@ -36,7 +36,11 @@ typedef enum hpbkdf2_hash
     HPBKDF2_HASH_SHA224 =   2,  /**< HMAC-SHA224 */
     HPBKDF2_HASH_SHA256 =   3,  /**< HMAC-SHA256 */
     HPBKDF2_HASH_SHA384 =   4,  /**< HMAC-SHA384 */
-    HPBKDF2_HASH_SHA512 =   5   /**< HMAC-SHA512 */
+    HPBKDF2_HASH_SHA512 =   5,  /**< HMAC-SHA512 */
+    HPBKDF2_HASH_SHA3_224 = 6,  /**< HMAC-SHA3-224 */
+    HPBKDF2_HASH_SHA3_256 = 7,  /**< HMAC-SHA3-256 */
+    HPBKDF2_HASH_SHA3_384 = 8,  /**< HMAC-SHA3-384 */
+    HPBKDF2_HASH_SHA3_512 = 9   /**< HMAC-SHA3-512 */
 } hpbkdf2_hash_t;
 
 /** \brief 获取PBKDF2摘要长度

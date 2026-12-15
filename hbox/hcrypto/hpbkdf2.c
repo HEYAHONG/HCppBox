@@ -18,6 +18,10 @@ typedef union
     hhmac_sha2_sha256_context_t sha256;
     hhmac_sha2_sha384_context_t sha384;
     hhmac_sha2_sha512_context_t sha512;
+    hhmac_sha3_224_context_t sha3_224;
+    hhmac_sha3_256_context_t sha3_256;
+    hhmac_sha3_384_context_t sha3_384;
+    hhmac_sha3_512_context_t sha3_512;
 } hpbkdf2_hmac_context_t;
 
 size_t hpbkdf2_hash_length(hpbkdf2_hash_t hash)
@@ -33,6 +37,14 @@ size_t hpbkdf2_hash_length(hpbkdf2_hash_t hash)
     case HPBKDF2_HASH_SHA384:
         return 48;
     case HPBKDF2_HASH_SHA512:
+        return 64;
+    case HPBKDF2_HASH_SHA3_224:
+        return 28;
+    case HPBKDF2_HASH_SHA3_256:
+        return 32;
+    case HPBKDF2_HASH_SHA3_384:
+        return 48;
+    case HPBKDF2_HASH_SHA3_512:
         return 64;
     default:
         return 0;
@@ -54,6 +66,14 @@ static int hpbkdf2_hmac_starts(hpbkdf2_hmac_context_t *ctx,hpbkdf2_hash_t hash,c
         return hhmac_sha2_sha384_starts(&ctx->sha384,key,key_length);
     case HPBKDF2_HASH_SHA512:
         return hhmac_sha2_sha512_starts(&ctx->sha512,key,key_length);
+    case HPBKDF2_HASH_SHA3_224:
+        return hhmac_sha3_224_starts(&ctx->sha3_224,key,key_length);
+    case HPBKDF2_HASH_SHA3_256:
+        return hhmac_sha3_256_starts(&ctx->sha3_256,key,key_length);
+    case HPBKDF2_HASH_SHA3_384:
+        return hhmac_sha3_384_starts(&ctx->sha3_384,key,key_length);
+    case HPBKDF2_HASH_SHA3_512:
+        return hhmac_sha3_512_starts(&ctx->sha3_512,key,key_length);
     default:
         return -1;
     }
@@ -81,6 +101,14 @@ static int hpbkdf2_hmac_update(hpbkdf2_hmac_context_t *ctx,hpbkdf2_hash_t hash,c
         return hhmac_sha2_sha384_update(&ctx->sha384,input,input_length);
     case HPBKDF2_HASH_SHA512:
         return hhmac_sha2_sha512_update(&ctx->sha512,input,input_length);
+    case HPBKDF2_HASH_SHA3_224:
+        return hhmac_sha3_224_update(&ctx->sha3_224,input,input_length);
+    case HPBKDF2_HASH_SHA3_256:
+        return hhmac_sha3_256_update(&ctx->sha3_256,input,input_length);
+    case HPBKDF2_HASH_SHA3_384:
+        return hhmac_sha3_384_update(&ctx->sha3_384,input,input_length);
+    case HPBKDF2_HASH_SHA3_512:
+        return hhmac_sha3_512_update(&ctx->sha3_512,input,input_length);
     default:
         return -1;
     }
@@ -129,6 +157,34 @@ static int hpbkdf2_hmac_finish(hpbkdf2_hmac_context_t *ctx,hpbkdf2_hash_t hash,u
         if(ret==0)
         {
             memcpy(output,ctx->sha512.hash_result,hash_length);
+        }
+        break;
+    case HPBKDF2_HASH_SHA3_224:
+        ret=hhmac_sha3_224_finish(&ctx->sha3_224);
+        if(ret==0)
+        {
+            memcpy(output,ctx->sha3_224.hash_result,hash_length);
+        }
+        break;
+    case HPBKDF2_HASH_SHA3_256:
+        ret=hhmac_sha3_256_finish(&ctx->sha3_256);
+        if(ret==0)
+        {
+            memcpy(output,ctx->sha3_256.hash_result,hash_length);
+        }
+        break;
+    case HPBKDF2_HASH_SHA3_384:
+        ret=hhmac_sha3_384_finish(&ctx->sha3_384);
+        if(ret==0)
+        {
+            memcpy(output,ctx->sha3_384.hash_result,hash_length);
+        }
+        break;
+    case HPBKDF2_HASH_SHA3_512:
+        ret=hhmac_sha3_512_finish(&ctx->sha3_512);
+        if(ret==0)
+        {
+            memcpy(output,ctx->sha3_512.hash_result,hash_length);
         }
         break;
     default:

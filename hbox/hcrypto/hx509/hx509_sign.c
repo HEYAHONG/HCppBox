@@ -14,7 +14,6 @@
 #include "../hmldsa.h"
 #include "../hslhdsa.h"
 #include "../hlms.h"
-#include "../hsha.h"
 
 static bool hx509_rsa_field_normalize(const uint8_t *field,size_t length,size_t key_bytes,const uint8_t **normalized,size_t *normalized_length)
 {
@@ -346,61 +345,7 @@ static hpss_hash_algorithm_t hx509_pss_hash(hpss_hash_algorithm_t hash)
     return hash;
 }
 
-static bool hx509_pss_digest(hpss_hash_algorithm_t hash,const uint8_t *input,size_t length,uint8_t *output,size_t *output_length)
-{
-    if((output==NULL) || (output_length==NULL) || ((input==NULL) && (length!=0)))
-    {
-        return false;
-    }
-    switch(hash)
-    {
-    case HPSS_HASH_SHA1:
-    {
-        hsha1_sha_t value;
-        if(hsha1_sha(input,length,value)!=0) return false;
-        memcpy(output,value,sizeof(value));
-        *output_length=sizeof(value);
-        return true;
-    }
-    case HPSS_HASH_SHA224:
-    {
-        hsha2_sha224_t value;
-        if(hsha2_sha224(input,length,value)!=0) return false;
-        memcpy(output,value,sizeof(value));
-        *output_length=sizeof(value);
-        return true;
-    }
-    case HPSS_HASH_SHA256:
-    {
-        hsha2_sha256_t value;
-        if(hsha2_sha256(input,length,value)!=0) return false;
-        memcpy(output,value,sizeof(value));
-        *output_length=sizeof(value);
-        return true;
-    }
-    case HPSS_HASH_SHA384:
-    {
-        hsha2_sha384_t value;
-        if(hsha2_sha384(input,length,value)!=0) return false;
-        memcpy(output,value,sizeof(value));
-        *output_length=sizeof(value);
-        return true;
-    }
-    case HPSS_HASH_SHA512:
-    {
-        hsha2_sha512_t value;
-        if(hsha2_sha512(input,length,value)!=0) return false;
-        memcpy(output,value,sizeof(value));
-        *output_length=sizeof(value);
-        return true;
-    }
-    default:
-        break;
-    }
-    return false;
-}
-
-static bool hx509_tbs_sign_rsa_pss(const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,uint8_t *signature,size_t *signature_length)
+static bool hx509_tbs_sign_rsa_pss_core(const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,size_t salt_length,const uint8_t *provided_salt,bool default_salt_length,uint8_t *signature,size_t *signature_length)
 {
     if(signature_length==NULL)
     {
@@ -454,8 +399,7 @@ static bool hx509_tbs_sign_rsa_pss(const uint8_t *tbs,size_t tbs_length,const hx
     {
         return false;
     }
-    size_t salt_length=key->pss_salt_length;
-    if(salt_length==0)
+    if(default_salt_length && (salt_length==0))
     {
         salt_length=hash_length;
     }
@@ -463,62 +407,93 @@ static bool hx509_tbs_sign_rsa_pss(const uint8_t *tbs,size_t tbs_length,const hx
     {
         return false;
     }
-    uint8_t mhash[HPSS_MAX_HASH_BYTES];
-    size_t mhash_length=0;
-    if(!hx509_pss_digest(hash,tbs,tbs_length,mhash,&mhash_length)
-            || (mhash_length!=hash_length))
+    hpss_dynamic_key_t pss_key;
+    memset(&pss_key,0,sizeof(pss_key));
+    const uint8_t *normalized=NULL;
+    size_t normalized_length=0;
+    if(!hx509_rsa_field_normalize(key->rsa_n,key->rsa_n_length,key_bytes,&normalized,&normalized_length)
+            || (normalized_length!=key_bytes)
+            || !hx509_rsa_field_normalize(key->rsa_e,key->rsa_e_length,key_bytes,&pss_key.e,&pss_key.e_length)
+            || !hx509_rsa_field_normalize(key->rsa_d,key->rsa_d_length,key_bytes,&pss_key.d,&pss_key.d_length)
+            || !hx509_rsa_field_normalize(key->rsa_p,key->rsa_p_length,key_bytes,&pss_key.p,&pss_key.p_length)
+            || !hx509_rsa_field_normalize(key->rsa_q,key->rsa_q_length,key_bytes,&pss_key.q,&pss_key.q_length)
+            || !hx509_rsa_field_normalize(key->rsa_dp,key->rsa_dp_length,key_bytes,&pss_key.dp,&pss_key.dp_length)
+            || !hx509_rsa_field_normalize(key->rsa_dq,key->rsa_dq_length,key_bytes,&pss_key.dq,&pss_key.dq_length)
+            || !hx509_rsa_field_normalize(key->rsa_qinv,key->rsa_qinv_length,key_bytes,&pss_key.qinv,&pss_key.qinv_length))
     {
-        hsecure_zero(mhash,sizeof(mhash));
         return false;
     }
+    pss_key.n=normalized;
+    pss_key.n_length=normalized_length;
     hpss_dynamic_context_t *ctx=hpss_dynamic_context_create(key_bytes);
     if(ctx==NULL)
     {
-        hsecure_zero(mhash,sizeof(mhash));
         return false;
     }
-    uint8_t *em=(uint8_t *)hmalloc(key_bytes);
-    uint8_t *salt=NULL;
-    if(salt_length>0)
+    uint8_t *random_salt=NULL;
+    const uint8_t *use_salt=provided_salt;
+    bool salt_ready=true;
+    if((salt_length>0) && (use_salt==NULL))
     {
-        salt=(uint8_t *)hmalloc(salt_length);
+        random_salt=(uint8_t *)hmalloc(salt_length);
+        if(random_salt==NULL)
+        {
+            salt_ready=false;
+        }
+        else if(hgetrandom(random_salt,salt_length,0)!=(hgetrandom_ssize_t)salt_length)
+        {
+            salt_ready=false;
+        }
+        else
+        {
+            use_salt=random_salt;
+        }
     }
     bool ok=false;
-    bool prepared=(em!=NULL) && ((salt_length==0) || (salt!=NULL));
-    if(prepared)
+    if(salt_ready)
     {
-        memset(em,0,key_bytes);
-        if(salt_length>0)
+        size_t result_length=capacity;
+        ok=hpss_dynamic_sign_with_salt_ex(ctx,hash,mgf1_hash,tbs,tbs_length,&pss_key,use_salt,salt_length,signature,&result_length);
+        if(ok)
         {
-            if(hgetrandom(salt,salt_length,0)!=(hgetrandom_ssize_t)salt_length)
-            {
-                prepared=false;
-            }
+            *signature_length=result_length;
         }
     }
-    if(prepared)
+    if(random_salt!=NULL)
     {
-        size_t padding=key_bytes-em_length;
-        if(hpss_dynamic_emsa_pss_encode(ctx,hash,mgf1_hash,mhash,mhash_length,em_bits,salt,salt_length,&em[padding],em_length)
-                && hx509_sign_rsa_private(bits,key,em,signature))
-        {
-            *signature_length=key_bytes;
-            ok=true;
-        }
+        hsecure_zero(random_salt,salt_length);
+        hfree(random_salt);
     }
-    if(em!=NULL)
-    {
-        hsecure_zero(em,key_bytes);
-        hfree(em);
-    }
-    if(salt!=NULL)
-    {
-        hsecure_zero(salt,salt_length);
-        hfree(salt);
-    }
-    hsecure_zero(mhash,sizeof(mhash));
     hpss_dynamic_context_destroy(ctx);
     return ok;
+}
+
+static bool hx509_tbs_sign_rsa_pss(const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,uint8_t *signature,size_t *signature_length)
+{
+    if(signature_length==NULL)
+    {
+        return false;
+    }
+    if((key==NULL) || (signature==NULL))
+    {
+        *signature_length=0;
+        return false;
+    }
+    return hx509_tbs_sign_rsa_pss_core(tbs,tbs_length,key,key->pss_salt_length,NULL,true,signature,signature_length);
+}
+
+bool hx509_tbs_sign_pss_ex(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,const uint8_t *salt,size_t salt_length,uint8_t *signature,size_t *signature_length)
+{
+    if(signature_length==NULL)
+    {
+        return false;
+    }
+    if(algorithm!=HX509_SIGNATURE_ALGORITHM_RSA_PSS)
+    {
+        *signature_length=0;
+        return false;
+    }
+    return hx509_tbs_sign_rsa_pss_core(tbs,tbs_length,key,salt_length,salt,false,signature,signature_length);
 }
 
 static bool hx509_tbs_sign_ecdsa(hx509_signature_algorithm_t algorithm,hx509_digest_algorithm_t digest,const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,uint8_t *signature,size_t *signature_length)

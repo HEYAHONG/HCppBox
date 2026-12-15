@@ -23,6 +23,12 @@
 
 RSA CRT 运算使用 `huintdynamic` 动态大数，上下文由用户缓冲区提供（内部无堆分配），按 RSA 模数位数分配 20 个动态大数块（16 个 scratch 与 4 个 state），默认接口按 4096 位 RSA 容量工作。调用方可使用 `hrsa_crt_context_size_for_bits/init_for_bits/create_for_bits` 按任意模数位数创建上下文；`hrsa_crt_context_bits` 返回上下文模数位数（无效返回 0）；固定 `hrsa1024..4096_encipher_crt` 保持原签名，上下文位数不足时返回 `false`。`hrsa_crt_encipher` 提供通用字节接口，可直接传入 p、q、dp、dq、qinv 与输入数据完成 CRT 私钥运算；`hrsa_crt_encipher_huintdynamic` 提供直接接受动态大数操作数的接口，避免序列化大数到临时字节缓冲区。上下文反初始化/销毁时会清零敏感中间数据。
 
+旧接口 `hrsa1024..4096_encipher_crt_legacy` 保留兼容签名，但内部忽略传入的旧上下文指针并按位数在堆上创建
+CRT 上下文，属于兼容层；需要无堆运算时请改用 `hrsa_crt_context_init_for_bits` + `hrsa1024..4096_encipher_crt`
+或调用方提供缓冲区的 `hrsa1024..4096_encipher_crt_legacy_with_scratch(scratch, scratch_size, ...)`。
+`legacy_with_scratch` 的缓冲区大小/对齐要求与 `hrsa_crt_context_size_for_bits`/`hrsa_crt_context_alignment` 一致，
+调用结束后清零上下文中的敏感数据。
+
 ## RSA 动态大数接口
 
 `hrsa_dynamic.h` 提供按模数位数动态分配容量的 `hrsa_*` 接口，全部使用用户缓冲区、内部无堆分配：

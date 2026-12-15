@@ -249,6 +249,27 @@ static void hx509_dyn_der_integer(std::vector<uint8_t> &out,const std::vector<ui
     hx509_dyn_der_tlv(out,0x02,content);
 }
 
+static std::vector<uint8_t> hx509_dyn_build_spki_raw(const std::vector<uint8_t> &modulus_content,const std::vector<uint8_t> &exponent_content)
+{
+    static const uint8_t rsa_algorithm[]=
+    {
+        0x30,0x0D,0x06,0x09,0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x01,0x05,0x00
+    };
+    std::vector<uint8_t> public_key;
+    hx509_dyn_der_tlv(public_key,0x02,modulus_content);
+    hx509_dyn_der_tlv(public_key,0x02,exponent_content);
+    std::vector<uint8_t> public_key_sequence;
+    hx509_dyn_der_tlv(public_key_sequence,0x30,public_key);
+    std::vector<uint8_t> bit_string;
+    bit_string.push_back(0);
+    bit_string.insert(bit_string.end(),public_key_sequence.begin(),public_key_sequence.end());
+    std::vector<uint8_t> body(rsa_algorithm,rsa_algorithm+sizeof(rsa_algorithm));
+    hx509_dyn_der_tlv(body,0x03,bit_string);
+    std::vector<uint8_t> spki;
+    hx509_dyn_der_tlv(spki,0x30,body);
+    return spki;
+}
+
 static std::vector<uint8_t> hx509_dyn_build_spki(const std::vector<uint8_t> &n,const std::vector<uint8_t> &e)
 {
     static const uint8_t rsa_algorithm[]=
@@ -286,7 +307,7 @@ static const uint8_t hx509_dyn_alg_pss_sha256[]=
 
 static const uint8_t hx509_dyn_alg_pss_sha1[]=
 {
-    0x30,0x0B,0x06,0x09,0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0A
+    0x30,0x0D,0x06,0x09,0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0A,0x30,0x00
 };
 
 static bool hx509_dyn_sign_roundtrip(const hx509_dyn_rsa_key &key_data,hx509_signature_algorithm_t algorithm,hx509_digest_algorithm_t digest,const std::vector<uint8_t> &message,const std::vector<uint8_t> &spki,const uint8_t *algorithm_der,size_t algorithm_der_length,bool use_crt,bool with_e,const char *name)
@@ -849,6 +870,19 @@ static bool hx509_dyn_policy_tests()
         ok=ok && hx509_public_key_verify(normal_spki.data(),normal_spki.size(),
                                          hx509_dyn_alg_rsa_sha256,sizeof(hx509_dyn_alg_rsa_sha256),
                                          signature.data(),signature_length,message.data(),message.size());
+        std::vector<uint8_t> negative_modulus=key1024.n;
+        std::vector<uint8_t> nonminimal_modulus=key1024.n;
+        nonminimal_modulus.insert(nonminimal_modulus.begin(),0);
+        nonminimal_modulus.insert(nonminimal_modulus.begin(),0);
+        std::vector<uint8_t> negative_spki=hx509_dyn_build_spki_raw(negative_modulus,std::vector<uint8_t>{0x01,0x00,0x01});
+        std::vector<uint8_t> nonminimal_spki=hx509_dyn_build_spki_raw(nonminimal_modulus,std::vector<uint8_t>{0x01,0x00,0x01});
+        bool integer_ok=!hx509_public_key_verify(negative_spki.data(),negative_spki.size(),
+                                                 hx509_dyn_alg_rsa_sha256,sizeof(hx509_dyn_alg_rsa_sha256),
+                                                 signature.data(),signature_length,message.data(),message.size())
+                       && !hx509_public_key_verify(nonminimal_spki.data(),nonminimal_spki.size(),
+                                                   hx509_dyn_alg_rsa_sha256,sizeof(hx509_dyn_alg_rsa_sha256),
+                                                   signature.data(),signature_length,message.data(),message.size());
+        ok=ok && integer_ok;
     }
     std::vector<uint8_t> e_even={0x01,0x00,0x00};
     std::vector<uint8_t> e_one={0x01};
@@ -905,6 +939,134 @@ static bool hx509_dyn_policy_tests()
     return ok;
 }
 
+static const uint8_t hx509_dyn_alg_pss_sha256_salt0[]=
+{
+    0x30,0x41,0x06,0x09,0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0A,0x30,0x34,
+    0xA0,0x0F,0x30,0x0D,0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01,0x05,0x00,
+    0xA1,0x1C,0x30,0x1A,0x06,0x09,0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x08,0x30,0x0D,
+    0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01,0x05,0x00,
+    0xA2,0x03,0x02,0x01,0x00
+};
+
+static bool hx509_dyn_pss_dynamic_verify(const hpss_dynamic_context_t *ctx,const hx509_dyn_rsa_key &key_data,const std::vector<uint8_t> &message,const uint8_t *signature,size_t signature_length,size_t salt_length)
+{
+    hpss_dynamic_key_t pub;
+    memset(&pub,0,sizeof(pub));
+    pub.n=key_data.n.data();
+    pub.n_length=key_data.n.size();
+    pub.e=key_data.e.data();
+    pub.e_length=key_data.e.size();
+    return hpss_dynamic_verify_with_salt_length_ex((hpss_dynamic_context_t *)ctx,HPSS_HASH_SHA256,HPSS_HASH_SHA256,message.data(),message.size(),&pub,signature,signature_length,salt_length);
+}
+
+static bool hx509_dyn_pss_explicit_salt_test()
+{
+    bool ok=true;
+    hx509_dyn_rsa_key key_data;
+    ok=ok && key_data.load(1024);
+    if(!ok)
+    {
+        printf("hcrypto x509 dynamic: pss explicit salt key load failed\r\n");
+        return false;
+    }
+    const std::vector<uint8_t> message={'p','s','s','-','s','a','l','t','-','l','e','n','g','t','h','-','z','e','r','o'};
+    static const char fixed_signature_hex[]="52f55342d6d10c9b0a357c374a56a1a16edb6a258c77469732e8d55fd762509939934f9f0bb299442fd543ab9c533d93e3065a20595886e9b3d8c948f2c10d05d2fb3e1657d062628f9e511f3fd9be37110fe7861425be14d677b1d866fcd1f72c8f2bf31bc4dc73f1cfb980ef256e06432bf92feef2d5539caa3801571251bc";
+    std::vector<uint8_t> fixed_signature;
+    ok=ok && hx509_dyn_hex(fixed_signature_hex,fixed_signature) && (fixed_signature.size()==key_data.n.size());
+    auto spki=hx509_dyn_build_spki(key_data.n,key_data.e);
+    hpss_dynamic_context_t *pss_ctx=hpss_dynamic_context_create(key_data.n.size());
+    ok=ok && (pss_ctx!=NULL);
+    if(!ok)
+    {
+        if(pss_ctx!=NULL) hpss_dynamic_context_destroy(pss_ctx);
+        return false;
+    }
+    hx509_private_key_t key;
+    key_data.bind(key,true,true,true);
+    key.pss_hash=HPSS_HASH_SHA256;
+    key.pss_mgf1_hash=HPSS_HASH_SHA256;
+    key.pss_salt_length=0;
+
+    std::vector<uint8_t> legacy_signature(key_data.n.size(),0);
+    size_t legacy_length=legacy_signature.size();
+    bool legacy_ok=hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_PSS,message.data(),message.size(),&key,legacy_signature.data(),&legacy_length)
+                   && (legacy_length==key_data.n.size());
+    legacy_ok=legacy_ok && hx509_dyn_pss_dynamic_verify(pss_ctx,key_data,message,legacy_signature.data(),legacy_length,32);
+    legacy_ok=legacy_ok && !hx509_dyn_pss_dynamic_verify(pss_ctx,key_data,message,legacy_signature.data(),legacy_length,0);
+    legacy_ok=legacy_ok && !hx509_public_key_verify(spki.data(),spki.size(),hx509_dyn_alg_pss_sha256_salt0,sizeof(hx509_dyn_alg_pss_sha256_salt0),legacy_signature.data(),legacy_length,message.data(),message.size());
+    legacy_ok=legacy_ok && hx509_public_key_verify(spki.data(),spki.size(),hx509_dyn_alg_pss_sha256,sizeof(hx509_dyn_alg_pss_sha256),legacy_signature.data(),legacy_length,message.data(),message.size());
+    ok=ok && legacy_ok;
+
+    std::vector<uint8_t> zero_signature(key_data.n.size(),0);
+    size_t zero_length=zero_signature.size();
+    bool zero_ok=hx509_tbs_sign_pss_ex(HX509_SIGNATURE_ALGORITHM_RSA_PSS,message.data(),message.size(),&key,NULL,0,zero_signature.data(),&zero_length)
+                 && (zero_length==key_data.n.size())
+                 && (zero_signature==fixed_signature);
+    zero_ok=zero_ok && hx509_dyn_pss_dynamic_verify(pss_ctx,key_data,message,zero_signature.data(),zero_length,0);
+    zero_ok=zero_ok && !hx509_dyn_pss_dynamic_verify(pss_ctx,key_data,message,zero_signature.data(),zero_length,32);
+    zero_ok=zero_ok && hx509_public_key_verify(spki.data(),spki.size(),hx509_dyn_alg_pss_sha256_salt0,sizeof(hx509_dyn_alg_pss_sha256_salt0),zero_signature.data(),zero_length,message.data(),message.size());
+    zero_ok=zero_ok && !hx509_public_key_verify(spki.data(),spki.size(),hx509_dyn_alg_pss_sha256,sizeof(hx509_dyn_alg_pss_sha256),zero_signature.data(),zero_length,message.data(),message.size());
+    ok=ok && zero_ok;
+    printf("hcrypto x509 dynamic: pss explicit salt0 %s\r\n",zero_ok?"ok":"failed");
+
+    uint8_t salt[16];
+    for(size_t i=0; i<sizeof(salt); i++) salt[i]=(uint8_t)(0x30+i);
+    std::vector<uint8_t> det_a(key_data.n.size(),0);
+    std::vector<uint8_t> det_b(key_data.n.size(),0);
+    size_t det_a_length=det_a.size();
+    size_t det_b_length=det_b.size();
+    std::vector<uint8_t> alg_salt16(hx509_dyn_alg_pss_sha256_salt0,hx509_dyn_alg_pss_sha256_salt0+sizeof(hx509_dyn_alg_pss_sha256_salt0));
+    alg_salt16.back()=16;
+    bool det_ok=hx509_tbs_sign_pss_ex(HX509_SIGNATURE_ALGORITHM_RSA_PSS,message.data(),message.size(),&key,salt,sizeof(salt),det_a.data(),&det_a_length)
+                && hx509_tbs_sign_pss_ex(HX509_SIGNATURE_ALGORITHM_RSA_PSS,message.data(),message.size(),&key,salt,sizeof(salt),det_b.data(),&det_b_length)
+                && (det_a_length==key_data.n.size()) && (det_a==det_b)
+                && hx509_dyn_pss_dynamic_verify(pss_ctx,key_data,message,det_a.data(),det_a_length,sizeof(salt))
+                && !hx509_dyn_pss_dynamic_verify(pss_ctx,key_data,message,det_a.data(),det_a_length,sizeof(salt)-1)
+                && hx509_public_key_verify(spki.data(),spki.size(),alg_salt16.data(),alg_salt16.size(),det_a.data(),det_a_length,message.data(),message.size());
+    ok=ok && det_ok;
+    printf("hcrypto x509 dynamic: pss deterministic salt %s\r\n",det_ok?"ok":"failed");
+
+    std::vector<uint8_t> rand_a(key_data.n.size(),0);
+    std::vector<uint8_t> rand_b(key_data.n.size(),0);
+    size_t rand_a_length=rand_a.size();
+    size_t rand_b_length=rand_b.size();
+    bool rand_ok=hx509_tbs_sign_pss_ex(HX509_SIGNATURE_ALGORITHM_RSA_PSS,message.data(),message.size(),&key,NULL,sizeof(salt),rand_a.data(),&rand_a_length)
+                 && hx509_tbs_sign_pss_ex(HX509_SIGNATURE_ALGORITHM_RSA_PSS,message.data(),message.size(),&key,NULL,sizeof(salt),rand_b.data(),&rand_b_length)
+                 && (rand_a_length==key_data.n.size()) && (rand_b_length==key_data.n.size())
+                 && (rand_a!=rand_b)
+                 && hx509_public_key_verify(spki.data(),spki.size(),alg_salt16.data(),alg_salt16.size(),rand_a.data(),rand_a_length,message.data(),message.size())
+                 && hx509_public_key_verify(spki.data(),spki.size(),alg_salt16.data(),alg_salt16.size(),rand_b.data(),rand_b_length,message.data(),message.size());
+    ok=ok && rand_ok;
+    printf("hcrypto x509 dynamic: pss random salt %s\r\n",rand_ok?"ok":"failed");
+
+    bool negative_ok=true;
+    std::vector<uint8_t> reject_sig(key_data.n.size(),0xA5);
+    size_t reject_length=reject_sig.size()-1;
+    negative_ok=negative_ok && !hx509_tbs_sign_pss_ex(HX509_SIGNATURE_ALGORITHM_RSA_PSS,message.data(),message.size(),&key,NULL,0,reject_sig.data(),&reject_length) && (reject_length==0);
+    reject_length=reject_sig.size();
+    negative_ok=negative_ok && !hx509_tbs_sign_pss_ex(HX509_SIGNATURE_ALGORITHM_RSA_PSS,message.data(),message.size(),NULL,NULL,0,reject_sig.data(),&reject_length) && (reject_length==0);
+    reject_length=reject_sig.size();
+    negative_ok=negative_ok && !hx509_tbs_sign_pss_ex(HX509_SIGNATURE_ALGORITHM_RSA_PSS,message.data(),message.size(),&key,NULL,0,NULL,&reject_length) && (reject_length==0);
+    negative_ok=negative_ok && !hx509_tbs_sign_pss_ex(HX509_SIGNATURE_ALGORITHM_RSA_PSS,message.data(),message.size(),&key,NULL,0,reject_sig.data(),NULL);
+    reject_length=reject_sig.size();
+    negative_ok=negative_ok && !hx509_tbs_sign_pss_ex(HX509_SIGNATURE_ALGORITHM_RSA_PSS,NULL,1,&key,NULL,0,reject_sig.data(),&reject_length) && (reject_length==0);
+    reject_length=reject_sig.size();
+    negative_ok=negative_ok && !hx509_tbs_sign_pss_ex(HX509_SIGNATURE_ALGORITHM_RSA_SHA256,message.data(),message.size(),&key,NULL,0,reject_sig.data(),&reject_length) && (reject_length==0);
+    reject_length=reject_sig.size();
+    negative_ok=negative_ok && !hx509_tbs_sign_pss_ex(HX509_SIGNATURE_ALGORITHM_RSA_PSS,message.data(),message.size(),&key,NULL,95,reject_sig.data(),&reject_length) && (reject_length==0);
+    hx509_private_key_t bad_hash_key=key;
+    bad_hash_key.pss_hash=(hpss_hash_algorithm_t)99;
+    reject_length=reject_sig.size();
+    negative_ok=negative_ok && !hx509_tbs_sign_pss_ex(HX509_SIGNATURE_ALGORITHM_RSA_PSS,message.data(),message.size(),&bad_hash_key,NULL,0,reject_sig.data(),&reject_length) && (reject_length==0);
+    negative_ok=negative_ok && !hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_PSS,message.data(),message.size(),&bad_hash_key,reject_sig.data(),&reject_length) && (reject_length==0);
+    ok=ok && negative_ok;
+    printf("hcrypto x509 dynamic: pss explicit salt negative %s\r\n",negative_ok?"ok":"failed");
+
+    hpss_dynamic_context_destroy(pss_ctx);
+    printf("hcrypto x509 dynamic: pss explicit salt %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int x509_dynamic_rsa_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -941,6 +1103,7 @@ int x509_dynamic_rsa_test(int argc,const char *argv[])
     ok=ok && hx509_dyn_modbits_sign_tests();
     ok=ok && hx509_dyn_crl6144_test();
     ok=ok && hx509_dyn_policy_tests();
+    ok=ok && hx509_dyn_pss_explicit_salt_test();
     printf("hcrypto x509 dynamic rsa: %s\r\n",ok?"ok":"failed");
     return ok?0:1;
 }

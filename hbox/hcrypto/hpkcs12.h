@@ -85,7 +85,7 @@ bool hpkcs8_decrypt(const uint8_t *encrypted_der,size_t encrypted_length,const u
 /** \brief 解析PKCS#12 PFX
  *
  * 支持data/encryptedData认证安全容器、keyBag、pkcs8ShroudedKeyBag、certBag。
- * 存在MAC时校验MAC,包括id-PBMAC1(PBKDF2+HMAC-SHA1/SHA2)。
+ * 存在MAC时校验MAC,包括id-PBMAC1(PBKDF2+HMAC-SHA1/SHA2/SHA3)。
  * 证书数量超过HPKCS12_MAX_CERTIFICATES时返回false并释放result。
  *
  * \param pfx const uint8_t* PFX DER

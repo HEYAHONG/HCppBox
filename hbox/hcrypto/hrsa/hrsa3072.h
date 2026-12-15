@@ -103,7 +103,10 @@ bool hrsa3072_keygen(hrsa3072_keygen_context_t *ctx,hrsa3072_public_key_t *publi
 bool hrsa3072_keygen_with_exponent(hrsa3072_keygen_context_t *ctx,hrsa3072_public_key_t *public_key,hrsa3072_private_key_t *private_key,hrsa3072_private_key_crt_t *private_key_crt,uint32_t exponent);
 
 bool hrsa3072_encipher_crt(hrsa_crt_context_t *ctx,hrsa3072_cipher_message_t cipher_message,const hrsa3072_data_block_t data_block,const hrsa3072_private_key_crt_t *key);
+/* 兼容旧签名:忽略ctx并按3072位在堆上创建CRT上下文;无堆场景请使用legacy_with_scratch或encipher_crt。 */
 bool hrsa3072_encipher_crt_legacy(hrsa3072_context_t *ctx,hrsa3072_cipher_message_t cipher_message,const hrsa3072_data_block_t data_block,const hrsa3072_private_key_crt_t *key);
+/* 使用调用方缓冲区scratch初始化3072位CRT上下文完成运算,无堆分配,结束清零上下文。 */
+bool hrsa3072_encipher_crt_legacy_with_scratch(void *scratch,size_t scratch_size,hrsa3072_cipher_message_t cipher_message,const hrsa3072_data_block_t data_block,const hrsa3072_private_key_crt_t *key);
 
 #ifdef __cplusplus
 }

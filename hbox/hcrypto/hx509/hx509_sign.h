@@ -92,6 +92,26 @@ bool hx509_tbs_sign(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,siz
  */
 bool hx509_tbs_sign_stateful(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,size_t tbs_length,hx509_private_key_t *key,uint8_t *signature,size_t *signature_length);
 
+/** \brief 对证书TBS签名(显式指定RSA-PSS盐长度)
+ *
+ * 仅支持HX509_SIGNATURE_ALGORITHM_RSA_PSS,其他算法返回false。
+ * salt_length为实际盐长度,0表示空盐,不按key->pss_salt_length解释为默认摘要长度。
+ * salt为NULL时使用salt_length字节随机盐(salt_length为0时为空盐);
+ * salt非NULL时使用调用方提供的确定性盐,长度为salt_length。
+ * signature_length输入为signature缓冲区容量,失败时置0。
+ *
+ * \param algorithm hx509_signature_algorithm_t 签名算法
+ * \param tbs const uint8_t* TBS DER
+ * \param tbs_length size_t TBS长度
+ * \param key const hx509_private_key_t* 私钥
+ * \param salt const uint8_t* 确定性盐(可为NULL)
+ * \param salt_length size_t PSS盐长度(0表示空盐)
+ * \param signature uint8_t* 签名输出
+ * \param signature_length size_t* 签名长度
+ * \return bool 是否成功
+ */
+bool hx509_tbs_sign_pss_ex(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,const uint8_t *salt,size_t salt_length,uint8_t *signature,size_t *signature_length);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

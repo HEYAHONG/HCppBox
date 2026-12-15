@@ -262,6 +262,42 @@ int hasn1_test(int argc,const char *argv[])
         printf("hcrypto asn1 encode test:end!\r\n");
     }
 
+    {
+        bool x509_strict=true;
+        size_t skip_certs=99;
+        static const uint8_t inhibit_valid[]={0x02,0x01,0x05};
+        static const uint8_t inhibit_zero[]={0x02,0x01,0x00};
+        static const uint8_t inhibit_negative[]={0x02,0x01,0x80};
+        static const uint8_t inhibit_nonminimal[]={0x02,0x02,0x00,0x01};
+        static const uint8_t inhibit_trailing[]={0x02,0x01,0x05,0x00};
+        x509_strict=x509_strict && hasn1_x509_inhibit_any_policy_parse(inhibit_valid,sizeof(inhibit_valid),&skip_certs) && (skip_certs==5);
+        x509_strict=x509_strict && hasn1_x509_inhibit_any_policy_parse(inhibit_zero,sizeof(inhibit_zero),&skip_certs) && (skip_certs==0);
+        x509_strict=x509_strict && !hasn1_x509_inhibit_any_policy_parse(inhibit_negative,sizeof(inhibit_negative),&skip_certs);
+        x509_strict=x509_strict && !hasn1_x509_inhibit_any_policy_parse(inhibit_nonminimal,sizeof(inhibit_nonminimal),&skip_certs);
+        x509_strict=x509_strict && !hasn1_x509_inhibit_any_policy_parse(inhibit_trailing,sizeof(inhibit_trailing),&skip_certs);
+
+        bool has_require=false,has_inhibit=false;
+        size_t require_value=0,inhibit_value=0;
+        static const uint8_t pc_valid[]={0x30,0x03,0x80,0x01,0x05};
+        static const uint8_t pc_negative[]={0x30,0x03,0x80,0x01,0x80};
+        static const uint8_t pc_nonminimal[]={0x30,0x04,0x80,0x02,0x00,0x01};
+        static const uint8_t pc_constructed[]={0x30,0x05,0xA0,0x03,0x02,0x01,0x05};
+        static const uint8_t pc_trailing[]={0x30,0x03,0x80,0x01,0x05,0x00};
+        static const uint8_t pc_order[]={0x30,0x06,0x81,0x01,0x02,0x80,0x01,0x05};
+        x509_strict=x509_strict && hasn1_x509_policy_constraints_parse(pc_valid,sizeof(pc_valid),&has_require,&require_value,&has_inhibit,&inhibit_value)
+                      && has_require && (require_value==5) && !has_inhibit;
+        x509_strict=x509_strict && !hasn1_x509_policy_constraints_parse(pc_negative,sizeof(pc_negative),&has_require,&require_value,&has_inhibit,&inhibit_value);
+        x509_strict=x509_strict && !hasn1_x509_policy_constraints_parse(pc_nonminimal,sizeof(pc_nonminimal),&has_require,&require_value,&has_inhibit,&inhibit_value);
+        x509_strict=x509_strict && !hasn1_x509_policy_constraints_parse(pc_constructed,sizeof(pc_constructed),&has_require,&require_value,&has_inhibit,&inhibit_value);
+        x509_strict=x509_strict && !hasn1_x509_policy_constraints_parse(pc_trailing,sizeof(pc_trailing),&has_require,&require_value,&has_inhibit,&inhibit_value);
+        x509_strict=x509_strict && !hasn1_x509_policy_constraints_parse(pc_order,sizeof(pc_order),&has_require,&require_value,&has_inhibit,&inhibit_value);
+        printf("hcrypto asn1 x509 strict integer test: %s\r\n",x509_strict?"ok":"failed");
+        if(!x509_strict)
+        {
+            ok=false;
+        }
+    }
+
     return ok?0:1;
 }
 

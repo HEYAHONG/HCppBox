@@ -67,6 +67,8 @@ bool hx509_public_key_verify(const uint8_t *spki,size_t spki_length,const uint8_
  *
  * 可用于解析证书SPKI中的id-RSASSA-PSS参数。
  * 参数缺省时has_parameters为false，并返回SHA1/20的DER默认值。
+ * 参数按DER严格校验：拒绝尾部数据、重复/乱序字段、显式编码默认值、
+ * 负数/非最小编码整数、非NULL摘要参数及非法MGF1参数。
  *
  * \param algorithm const uint8_t* AlgorithmIdentifier DER
  * \param algorithm_length size_t AlgorithmIdentifier长度

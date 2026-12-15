@@ -16,7 +16,11 @@ RSA-PSS 使用动态 PSS 接口（`hpss_dynamic_*`，上下文按 key_bytes 初�
 `emBits=modBits-1` 与 `emLen=ceil(emBits/8)`；当 `emLen<key_bytes`（如 2041 位模数）
 签名时左侧补零到 key_bytes 后做 RSA 运算，验签时先要求 RSA 恢复数据的多余前导字节为 0。
 支持 SHA1/SHA224/SHA256/SHA384/SHA512、独立 MGF1 摘要选择、显式/随机盐长度及带盐长校验的验签。
-`hx509_pss_parameters_parse` 与现有 PSS 参数/默认值/盐长检查行为保持不变。
+`hx509_tbs_sign` 保留 `pss_salt_length==0` 表示默认摘要长度的既有行为；需要显式空盐或指定盐长度时使用
+`hx509_tbs_sign_pss_ex`（`salt_length=0` 表示空盐，`salt==NULL` 时使用随机盐，非 NULL 时使用确定性盐）。
+`hx509_pss_parameters_parse` 按 DER 校验 PSS 参数：拒绝尾部数据、重复或乱序字段、显式编码默认值
+（SHA1 摘要/MGF1、saltLength=20、trailerField=1）、负数/非最小编码整数及非 NULL 的摘要参数；
+签名验证要求 RSA-PSS 参数存在，签名算法参数按算法校验且不允许尾随。证书 SPKI 中缺省 PSS 参数仍解析为默认值。
 
 RSA 私钥字段（n/e/d/p/q/dp/dq/qinv）统一允许前导 0x00（跳过前导零后按有效值长度校验
 不超过 key_bytes，保留真正超长值与全零非空字段拒绝）。RSA-PSS 与 PKCS#1 在 CRT 字段

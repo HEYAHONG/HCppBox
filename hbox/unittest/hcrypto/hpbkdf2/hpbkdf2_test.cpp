@@ -62,7 +62,11 @@ int hpbkdf2_test(int argc,const char *argv[])
         {HPBKDF2_HASH_SHA384,"password","salt",4096,"559726be38db125bc85ed7895f6e3cf574c7a01c080c3447db1e8a76764deb3c307b94853fbe424f6488c5f4f1289626"},
         {HPBKDF2_HASH_SHA1,"passwordPASSWORDpassword","saltSALTsaltSALTsaltSALTsaltSALTsalt",4096,"3d2eec4fe41c849b80c8d83662c0e44a8b291a964cf2f07038b6b89a48612c5a25284e6605e12329"},
         {HPBKDF2_HASH_SHA256,"passwordPASSWORDpassword","saltSALTsaltSALTsaltSALTsaltSALTsalt",4096,"348c89dbcbd32b2f32d814b8116e84cf2b17347ebc1800181c4e2a1fb8dd53e1c635518c7dac47e9"},
-        {HPBKDF2_HASH_SHA512,"passwordPASSWORDpassword","saltSALTsaltSALTsaltSALTsaltSALTsalt",4096,"8c0511f4c6e597c6ac6315d8f0362e225f3c501495ba23b868c005174dc4ee71115b59f9e60cd9532fa33e0f75aefe30225c583a186cd82bd4daea9724a3d3b8"}
+        {HPBKDF2_HASH_SHA512,"passwordPASSWORDpassword","saltSALTsaltSALTsaltSALTsaltSALTsalt",4096,"8c0511f4c6e597c6ac6315d8f0362e225f3c501495ba23b868c005174dc4ee71115b59f9e60cd9532fa33e0f75aefe30225c583a186cd82bd4daea9724a3d3b8"},
+        {HPBKDF2_HASH_SHA3_224,"password","salt",2,"7979d7e05025f5b056e995939694ad55c644f43f1f748895c4ca8811"},
+        {HPBKDF2_HASH_SHA3_256,"password","salt",1,"94613f3ee2ea730e0b06754f3fc816d4f87c9be9cbd8556b5d59b52330e333a8"},
+        {HPBKDF2_HASH_SHA3_384,"password","salt",2,"0a163df94a9e97f05fb5bf609c4b02854299dc46099e115fad31c00656b317b88e1029d68aef38d974c521f933553781"},
+        {HPBKDF2_HASH_SHA3_512,"passwordPASSWORDpassword","saltSALTsaltSALTsaltSALTsaltSALTsalt",4096,"d60791a4ed27195d813f35510351b9d1ff9ad426215394460950a4fe03dd9f54"}
     };
 
     for(size_t i=0; i<sizeof(vectors)/sizeof(vectors[0]); i++)
@@ -87,6 +91,10 @@ int hpbkdf2_test(int argc,const char *argv[])
         match=match&&(hpbkdf2_hash_length(HPBKDF2_HASH_SHA256)==32);
         match=match&&(hpbkdf2_hash_length(HPBKDF2_HASH_SHA384)==48);
         match=match&&(hpbkdf2_hash_length(HPBKDF2_HASH_SHA512)==64);
+        match=match&&(hpbkdf2_hash_length(HPBKDF2_HASH_SHA3_224)==28);
+        match=match&&(hpbkdf2_hash_length(HPBKDF2_HASH_SHA3_256)==32);
+        match=match&&(hpbkdf2_hash_length(HPBKDF2_HASH_SHA3_384)==48);
+        match=match&&(hpbkdf2_hash_length(HPBKDF2_HASH_SHA3_512)==64);
         match=match&&(hpbkdf2_hash_length((hpbkdf2_hash_t)0)==0);
         match=match&&(hpbkdf2((hpbkdf2_hash_t)0,password,sizeof(password),salt,sizeof(salt),1,output,sizeof(output))!=0);
         match=match&&(hpbkdf2(HPBKDF2_HASH_SHA256,NULL,1,salt,sizeof(salt),1,output,sizeof(output))!=0);

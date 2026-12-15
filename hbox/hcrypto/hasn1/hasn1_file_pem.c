@@ -1004,6 +1004,23 @@ static hasn1_file_pem_pkey_algorithm_t hasn1_file_pem_algorithm_type_get(const h
     return HASN1_FILE_PEM_PKEY_ALGORITHM_UNKNOWN;
 }
 
+static bool hasn1_file_pem_tlv_integer_canonical(const hasn1_file_pem_tlv_t *tlv)
+{
+    if((tlv==NULL) || !hasn1_file_pem_tlv_is_universal(tlv,HASN1_BER_TYPE_TAG_INTEGER) || hasn1_file_pem_tlv_is_constructed(tlv))
+    {
+        return false;
+    }
+    if((tlv->value_length==0) || ((tlv->value[0]&0x80)!=0))
+    {
+        return false;
+    }
+    if((tlv->value_length>1) && (tlv->value[0]==0) && ((tlv->value[1]&0x80)==0))
+    {
+        return false;
+    }
+    return true;
+}
+
 static bool hasn1_file_pem_parse_rsa_public_key_value(hasn1_file_pem_parse_context_t *context,const hasn1_file_pem_tlv_t *tlv,hasn1_file_pem_rsa_public_key_t *key)
 {
     hasn1_file_pem_cursor_t cursor;
@@ -1013,11 +1030,11 @@ static bool hasn1_file_pem_parse_rsa_public_key_value(hasn1_file_pem_parse_conte
     {
         return false;
     }
-    if(!hasn1_file_pem_cursor_next(&cursor,&modulus) || !hasn1_file_pem_tlv_is_universal(&modulus,HASN1_BER_TYPE_TAG_INTEGER))
+    if(!hasn1_file_pem_cursor_next(&cursor,&modulus) || !hasn1_file_pem_tlv_integer_canonical(&modulus))
     {
         return false;
     }
-    if(!hasn1_file_pem_cursor_next(&cursor,&public_exponent) || !hasn1_file_pem_tlv_is_universal(&public_exponent,HASN1_BER_TYPE_TAG_INTEGER))
+    if(!hasn1_file_pem_cursor_next(&cursor,&public_exponent) || !hasn1_file_pem_tlv_integer_canonical(&public_exponent))
     {
         return false;
     }
@@ -1125,7 +1142,7 @@ static bool hasn1_file_pem_parse_rsa_private_key_value(hasn1_file_pem_parse_cont
     }
     for(size_t i = 0; i < sizeof(fields)/sizeof(fields[0]); i++)
     {
-        if(!hasn1_file_pem_cursor_next(&cursor,&fields[i]) || !hasn1_file_pem_tlv_is_universal(&fields[i],HASN1_BER_TYPE_TAG_INTEGER))
+        if(!hasn1_file_pem_cursor_next(&cursor,&fields[i]) || !hasn1_file_pem_tlv_integer_canonical(&fields[i]))
         {
             return false;
         }
@@ -2624,11 +2641,15 @@ static bool hasn1_file_pem_slice_integer_value(const hasn1_file_pem_slice_t *sli
     {
         return false;
     }
-    size_t offset = 0;
-    while((offset < raw_value.length) && (raw_value.data[offset] == 0))
+    if((raw_value.length == 0) || ((raw_value.data[0]&0x80)!=0))
     {
-        offset++;
+        return false;
     }
+    if((raw_value.length>1) && (raw_value.data[0]==0) && ((raw_value.data[1]&0x80)==0))
+    {
+        return false;
+    }
+    size_t offset = ((raw_value.length>1) && (raw_value.data[0]==0))?1:0;
     size_t length = raw_value.length-offset;
     if((length == 0) || (length > value_capacity))
     {
