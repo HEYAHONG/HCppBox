@@ -888,6 +888,17 @@ int hcrypto_symbol_test(int argc,const char *argv[])
         {"hfrodokem_encaps",(uintptr_t)&hfrodokem_encaps},
         {"hfrodokem_encaps_derand",(uintptr_t)&hfrodokem_encaps_derand},
         {"hfrodokem_decaps",(uintptr_t)&hfrodokem_decaps},
+        {"hsntrup_public_key_size",(uintptr_t)&hsntrup_public_key_size},
+        {"hsntrup_secret_key_size",(uintptr_t)&hsntrup_secret_key_size},
+        {"hsntrup_ciphertext_size",(uintptr_t)&hsntrup_ciphertext_size},
+        {"hsntrup_shared_secret_size",(uintptr_t)&hsntrup_shared_secret_size},
+        {"hsntrup_keypair_coins_size",(uintptr_t)&hsntrup_keypair_coins_size},
+        {"hsntrup_encaps_coins_size",(uintptr_t)&hsntrup_encaps_coins_size},
+        {"hsntrup_keypair",(uintptr_t)&hsntrup_keypair},
+        {"hsntrup_keypair_derand",(uintptr_t)&hsntrup_keypair_derand},
+        {"hsntrup_encaps",(uintptr_t)&hsntrup_encaps},
+        {"hsntrup_encaps_derand",(uintptr_t)&hsntrup_encaps_derand},
+        {"hsntrup_decaps",(uintptr_t)&hsntrup_decaps},
     };
     bool ok=true;
     for(size_t i=0; i<(sizeof(entries)/sizeof(entries[0])); i++)

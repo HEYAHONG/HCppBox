@@ -765,6 +765,72 @@ static bool hbox_test_hfrodokem_rng_failure(void)
     return ok;
 }
 
+static bool hbox_test_hsntrup_rng_failure(void)
+{
+    bool ok=true;
+    const hsntrup_algorithm_t algorithms[]= {HSNTRUP_761,HSNTRUP_857};
+    for(size_t i=0; i<(sizeof(algorithms)/sizeof(algorithms[0])); i++)
+    {
+        hsntrup_algorithm_t algorithm=algorithms[i];
+        uint8_t public_key[HSNTRUP_857_PUBLIC_KEY_BYTES];
+        uint8_t secret_key[HSNTRUP_857_SECRET_KEY_BYTES];
+        uint8_t ciphertext[HSNTRUP_857_CIPHERTEXT_BYTES];
+        uint8_t shared_secret[HSNTRUP_857_SHARED_SECRET_BYTES];
+        uint8_t decaps_secret[HSNTRUP_857_SHARED_SECRET_BYTES];
+        size_t public_key_length=hsntrup_public_key_size(algorithm);
+        size_t secret_key_length=hsntrup_secret_key_size(algorithm);
+        size_t ciphertext_length=hsntrup_ciphertext_size(algorithm);
+        size_t shared_secret_length=hsntrup_shared_secret_size(algorithm);
+        if(!hsntrup_keypair(algorithm,public_key,secret_key)
+                || !hsntrup_encaps(algorithm,ciphertext,shared_secret,public_key)
+                || !hsntrup_decaps(algorithm,decaps_secret,ciphertext,secret_key)
+                || (memcmp(shared_secret,decaps_secret,shared_secret_length)!=0))
+        {
+            printf("hcrypto rng failure: sntrup normal flow failed!\r\n");
+            return false;
+        }
+
+        memset(public_key,0xAA,sizeof(public_key));
+        memset(secret_key,0xAA,sizeof(secret_key));
+        hbox_test_rng_failure_install();
+        bool keypair_ok=hsntrup_keypair(algorithm,public_key,secret_key);
+        hbox_test_rng_failure_restore();
+        if(keypair_ok
+                || !hbox_test_is_zero(public_key,public_key_length)
+                || !hbox_test_is_zero(secret_key,secret_key_length))
+        {
+            printf("hcrypto rng failure: sntrup keypair failure not handled!\r\n");
+            ok=false;
+        }
+        if(!hsntrup_keypair(algorithm,public_key,secret_key))
+        {
+            printf("hcrypto rng failure: sntrup keypair recovery failed!\r\n");
+            return false;
+        }
+
+        memset(ciphertext,0xAA,sizeof(ciphertext));
+        memset(shared_secret,0xAA,sizeof(shared_secret));
+        hbox_test_rng_failure_install();
+        bool encaps_ok=hsntrup_encaps(algorithm,ciphertext,shared_secret,public_key);
+        hbox_test_rng_failure_restore();
+        if(encaps_ok
+                || !hbox_test_is_zero(ciphertext,ciphertext_length)
+                || !hbox_test_is_zero(shared_secret,shared_secret_length))
+        {
+            printf("hcrypto rng failure: sntrup encaps failure not handled!\r\n");
+            ok=false;
+        }
+        if(!hsntrup_encaps(algorithm,ciphertext,shared_secret,public_key)
+                || !hsntrup_decaps(algorithm,decaps_secret,ciphertext,secret_key)
+                || (memcmp(shared_secret,decaps_secret,shared_secret_length)!=0))
+        {
+            printf("hcrypto rng failure: sntrup recovery flow failed!\r\n");
+            ok=false;
+        }
+    }
+    return ok;
+}
+
 #endif // HBOX_TEST_RNG_INJECTION_SUPPORTED
 
 int hbox_test_rng_failure(void)
@@ -796,6 +862,7 @@ int hbox_test_rng_failure(void)
     ok=(hbox_test_pkcs1_rng_failure() && ok);
     ok=(hbox_test_hrsa_kem_rng_failure() && ok);
     ok=(hbox_test_hfrodokem_rng_failure() && ok);
+    ok=(hbox_test_hsntrup_rng_failure() && ok);
     printf("hcrypto rng failure: %s\r\n",ok?"ok":"failed");
     return ok?0:1;
 #endif

@@ -530,6 +530,16 @@ ChaCha20-Poly1305 与 Export-Only AEAD，以及 base/psk/auth/auth_psk 模式。
 - [hfrodokem.h](hfrodokem.h)
 - [hfrodokem.c](hfrodokem.c)
 
+## Streamlined NTRU Prime
+
+支持 Streamlined NTRU Prime 的 sntrup761 与 sntrup857 两个标准参数集，
+包含标准的多项式编码、哈希确认与隐式拒绝。提供随机/确定性密钥生成、封装与解封装接口；
+确定性接口的随机种子为 48 字节 AES-256 CTR-DRBG 种子（无派生函数），与 NIST KAT 随机流一致。
+篡改密文解封装按标准返回不同共享密钥。
+
+- [hsntrup.h](hsntrup.h)
+- [hsntrup.c](hsntrup.c)
+
 ## 混合KEM
 
 按 OpenSSL `mlx_kmgmt.c` 的组合方式实现，公钥、私钥、密文与共享密钥均按分量拼接。
