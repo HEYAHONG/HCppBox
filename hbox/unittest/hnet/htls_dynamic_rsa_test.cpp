@@ -307,8 +307,8 @@ static bool htls_dyn_rsa_sign_tests()
             ok=(signature[i]==0xA5);
         }
         /* 容量不足。 */
-        std::vector<uint8_t> small(128+8,0xA5);
-        size_t small_length=127;
+        std::vector<uint8_t> tiny(128+8,0xA5);
+        size_t tiny_length=127;
         ok=ok && !htls_internal_test_rsa_sign_hash_ex(4,key1024.n.data(),key1024.n.size(),
                                                       key1024.d.data(),key1024.d.size(),
                                                       use_crt?key1024.p.data():NULL,use_crt?key1024.p.size():0,
@@ -316,11 +316,11 @@ static bool htls_dyn_rsa_sign_tests()
                                                       use_crt?key1024.dp.data():NULL,use_crt?key1024.dp.size():0,
                                                       use_crt?key1024.dq.data():NULL,use_crt?key1024.dq.size():0,
                                                       use_crt?key1024.qinv.data():NULL,use_crt?key1024.qinv.size():0,
-                                                      hash,sizeof(hash),small.data(),&small_length);
-        ok=ok && (small_length==0);
-        for(size_t i=0; ok && i<small.size(); i++)
+                                                      hash,sizeof(hash),tiny.data(),&tiny_length);
+        ok=ok && (tiny_length==0);
+        for(size_t i=0; ok && i<tiny.size(); i++)
         {
-            ok=(small[i]==0xA5);
+            ok=(tiny[i]==0xA5);
         }
         printf("htls dynamic rsa: sign1024-%s %s (%.1f ms)\r\n",use_crt?"crt":"plain",ok?"ok":"failed",elapsed_ms);
     }
@@ -603,7 +603,7 @@ static bool htls_dyn_exchange_data(htls_context_t *client,htls_context_t *server
     for(size_t i=0; ok && (i<1000) && (read_length<client_len); i++)
     {
         size_t current=0;
-        htls_result_t result=htls_read(server,buffer+read_length,std::min(sizeof(buffer)-read_length,client_len-read_length),&current);
+        htls_result_t result=htls_read(server,buffer+read_length,(std::min)(sizeof(buffer)-read_length,client_len-read_length),&current);
         read_length+=current;
         if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE)) ok=false;
         if((result==HTLS_WANT_READ) && (current==0))
@@ -618,7 +618,7 @@ static bool htls_dyn_exchange_data(htls_context_t *client,htls_context_t *server
     for(size_t i=0; ok && (i<1000) && (read_length<server_len); i++)
     {
         size_t current=0;
-        htls_result_t result=htls_read(client,buffer+read_length,std::min(sizeof(buffer)-read_length,server_len-read_length),&current);
+        htls_result_t result=htls_read(client,buffer+read_length,(std::min)(sizeof(buffer)-read_length,server_len-read_length),&current);
         read_length+=current;
         if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE)) ok=false;
         if((result==HTLS_WANT_READ) && (current==0))

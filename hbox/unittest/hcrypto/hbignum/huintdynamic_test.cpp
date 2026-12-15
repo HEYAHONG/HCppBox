@@ -41,6 +41,28 @@ static size_t huintdynamic_test_requested_bits_for_capacity(size_t capacity_bits
     return capacity_bits-32;
 }
 
+static constexpr size_t huintdynamic_test_size_for_bits(size_t bits_count)
+{
+    size_t word_bits=sizeof(uint32_t)*8;
+    size_t words=HUINTDYNAMIC_FIXED_WORDS;
+    if(bits_count>HUINTDYNAMIC_FIXED_WORDS*word_bits)
+    {
+        size_t capacity_bits=bits_count+word_bits;
+        words=capacity_bits/word_bits;
+        if((capacity_bits%word_bits)!=0)
+        {
+            words++;
+        }
+        if(words<HUINTDYNAMIC_FIXED_WORDS)
+        {
+            words=HUINTDYNAMIC_FIXED_WORDS;
+        }
+    }
+    size_t raw_size=offsetof(huintdynamic_t,val)+words*sizeof(uint32_t);
+    size_t align=alignof(huintdynamic_t);
+    return (raw_size+align-1)/align*align;
+}
+
 static void huintdynamic_test_check_impl(bool condition,const char *expr,const char *func,int line)
 {
     if(!condition)
@@ -240,7 +262,8 @@ static void huintdynamic_test_layout_and_capacity(void)
     HUINTDYNAMIC_TEST_CHECK(huintdynamic_test_expected_words_for_bits(6144)==193);/* 6176位 */
     HUINTDYNAMIC_TEST_CHECK(huintdynamic_test_expected_words_for_bits(8192)==257);/* 8224位 */
     {
-        alignas(huintdynamic_t) uint8_t example_buf[huintdynamic_size(256)];
+        alignas(huintdynamic_t) uint8_t example_buf[huintdynamic_test_size_for_bits(256)];
+        HUINTDYNAMIC_TEST_CHECK(sizeof(example_buf)==huintdynamic_size(256));
         huintdynamic_t *example=huintdynamic_init(example_buf,sizeof(example_buf),256);
         HUINTDYNAMIC_TEST_CHECK(example!=NULL);
         if(example!=NULL)
@@ -354,7 +377,8 @@ static void huintdynamic_test_layout_and_capacity(void)
 
     /* 用户缓冲区初始化 */
     {
-        alignas(huintdynamic_t) uint8_t buffer[huintdynamic_size(512)];
+        alignas(huintdynamic_t) uint8_t buffer[huintdynamic_test_size_for_bits(512)];
+        HUINTDYNAMIC_TEST_CHECK(sizeof(buffer)==huintdynamic_size(512));
         memset(buffer,0x5A,sizeof(buffer));
         huintdynamic_t *created=huintdynamic_init(buffer,sizeof(buffer),512);
         HUINTDYNAMIC_TEST_CHECK(created==(huintdynamic_t *)buffer);
@@ -1086,16 +1110,16 @@ static void huintdynamic_test_boundaries_and_aliasing(void)
         HUINTDYNAMIC_TEST_CHECK(huintdynamic_test_dyn_hex(d.get())=="0");
 
         /* copy 不同宽度截断/补零 */
-        Dyn small(128),wide(512);
-        huintdynamic_copy(small.get(),a.get());
+        Dyn tiny(128),wide(512);
+        huintdynamic_copy(tiny.get(),a.get());
         uint64_t small64=0;
-        huintdynamic_store_uint64(small.get(),&small64);
+        huintdynamic_store_uint64(tiny.get(),&small64);
         uint64_t a64=0;
         huintdynamic_store_uint64(a.get(),&a64);
         HUINTDYNAMIC_TEST_CHECK(small64==a64);
         huintdynamic_load_uint32(wide.get(),0x11);
-        huintdynamic_copy(wide.get(),small.get());
-        HUINTDYNAMIC_TEST_CHECK(huintdynamic_test_dyn_hex(wide.get())==huintdynamic_test_dyn_hex(small.get()));
+        huintdynamic_copy(wide.get(),tiny.get());
+        HUINTDYNAMIC_TEST_CHECK(huintdynamic_test_dyn_hex(wide.get())==huintdynamic_test_dyn_hex(tiny.get()));
 
         /* compare 不同宽度 */
         Dyn small2(128),wide2(256);
@@ -1282,35 +1306,35 @@ static void huintdynamic_test_boundaries_and_aliasing(void)
         huintdynamic_load_uint32(mod.get(),0x88);
         huintdynamic_load_uint32(q.get(),0x99);
         huintdynamic_load_uint32(r.get(),0xAA);
-        DynState small(128);
+        DynState tiny(128);
         DynState big(256);
         std::string dst_backup=huintdynamic_test_dyn_hex(dst.get());
         std::string mod_backup=huintdynamic_test_dyn_hex(mod.get());
         std::string q_backup=huintdynamic_test_dyn_hex(q.get());
         std::string r_backup=huintdynamic_test_dyn_hex(r.get());
 
-        huintdynamic_mul(&small.get()->state[0],dst.get(),a.get(),b.get());
+        huintdynamic_mul(&tiny.get()->state[0],dst.get(),a.get(),b.get());
         HUINTDYNAMIC_TEST_CHECK(huintdynamic_test_dyn_hex(dst.get())==dst_backup);
-        huintdynamic_div_with_external_state(small.get(),mod.get(),dst.get(),a.get(),b.get());
+        huintdynamic_div_with_external_state(tiny.get(),mod.get(),dst.get(),a.get(),b.get());
         HUINTDYNAMIC_TEST_CHECK(huintdynamic_test_dyn_hex(dst.get())==dst_backup && huintdynamic_test_dyn_hex(mod.get())==mod_backup);
-        huintdynamic_power_with_external_state(small.get(),dst.get(),a.get(),b.get());
+        huintdynamic_power_with_external_state(tiny.get(),dst.get(),a.get(),b.get());
         HUINTDYNAMIC_TEST_CHECK(huintdynamic_test_dyn_hex(dst.get())==dst_backup);
-        huintdynamic_root_with_external_state(small.get(),dst.get(),a.get(),2);
+        huintdynamic_root_with_external_state(tiny.get(),dst.get(),a.get(),2);
         HUINTDYNAMIC_TEST_CHECK(huintdynamic_test_dyn_hex(dst.get())==dst_backup);
-        huintdynamic_power_mod_with_external_state(small.get(),dst.get(),a.get(),b.get(),b.get());
+        huintdynamic_power_mod_with_external_state(tiny.get(),dst.get(),a.get(),b.get(),b.get());
         HUINTDYNAMIC_TEST_CHECK(huintdynamic_test_dyn_hex(dst.get())==dst_backup);
-        huintdynamic_gcd(small.get(),dst.get(),a.get(),b.get());
+        huintdynamic_gcd(tiny.get(),dst.get(),a.get(),b.get());
         HUINTDYNAMIC_TEST_CHECK(huintdynamic_test_dyn_hex(dst.get())==dst_backup);
-        HUINTDYNAMIC_TEST_CHECK(huintdynamic_dec_number_count(small.get(),a.get())==0);
+        HUINTDYNAMIC_TEST_CHECK(huintdynamic_dec_number_count(tiny.get(),a.get())==0);
 
         /* 直接接口state参数不足 */
-        huintdynamic_div(r.get(),&small.get()->state[0],&small.get()->state[0],dst.get(),a.get(),b.get());
+        huintdynamic_div(r.get(),&tiny.get()->state[0],&tiny.get()->state[0],dst.get(),a.get(),b.get());
         HUINTDYNAMIC_TEST_CHECK(huintdynamic_test_dyn_hex(dst.get())==dst_backup && huintdynamic_test_dyn_hex(r.get())==r_backup);
-        huintdynamic_power(&small.get()->state[0],&small.get()->state[0],&big.get()->state[0],dst.get(),a.get(),b.get());
+        huintdynamic_power(&tiny.get()->state[0],&tiny.get()->state[0],&big.get()->state[0],dst.get(),a.get(),b.get());
         HUINTDYNAMIC_TEST_CHECK(huintdynamic_test_dyn_hex(dst.get())==dst_backup);
-        huintdynamic_root(&small.get()->state[0],&big.get()->state[0],&big.get()->state[0],&big.get()->state[0],&big.get()->state[0],dst.get(),a.get(),2);
+        huintdynamic_root(&tiny.get()->state[0],&big.get()->state[0],&big.get()->state[0],&big.get()->state[0],&big.get()->state[0],dst.get(),a.get(),2);
         HUINTDYNAMIC_TEST_CHECK(huintdynamic_test_dyn_hex(dst.get())==dst_backup);
-        huintdynamic_power_mod(&small.get()->state[0],&big.get()->state[0],&big.get()->state[0],&big.get()->state[0],dst.get(),a.get(),b.get(),b.get());
+        huintdynamic_power_mod(&tiny.get()->state[0],&big.get()->state[0],&big.get()->state[0],&big.get()->state[0],dst.get(),a.get(),b.get(),b.get());
         HUINTDYNAMIC_TEST_CHECK(huintdynamic_test_dyn_hex(dst.get())==dst_backup);
     }
 

@@ -300,17 +300,17 @@ static bool hrsa_dynamic_test_sizes(void)
              && (hrsa_private_key_crt_size(bits)==0)
              && (hrsa_context_size(bits)==0);
     }
-    uint8_t small[64];
-    memset(small,0,sizeof(small));
+    uint8_t tiny[64];
+    memset(tiny,0,sizeof(tiny));
     ok=ok && (hrsa_public_key_size(0)==0);
     ok=ok && (hrsa_public_key_init(NULL,0,1024)==NULL);
     ok=ok && (hrsa_private_key_init(NULL,0,1024)==NULL);
     ok=ok && (hrsa_private_key_crt_init(NULL,0,1024)==NULL);
     ok=ok && (hrsa_context_init(NULL,0,1024)==NULL);
-    ok=ok && (hrsa_public_key_init(small,sizeof(small),0)==NULL);
-    ok=ok && (hrsa_private_key_init(small,sizeof(small),SIZE_MAX)==NULL);
-    ok=ok && (hrsa_private_key_crt_init(small,sizeof(small),SIZE_MAX-16)==NULL);
-    ok=ok && (hrsa_context_init(small,sizeof(small),0)==NULL);
+    ok=ok && (hrsa_public_key_init(tiny,sizeof(tiny),0)==NULL);
+    ok=ok && (hrsa_private_key_init(tiny,sizeof(tiny),SIZE_MAX)==NULL);
+    ok=ok && (hrsa_private_key_crt_init(tiny,sizeof(tiny),SIZE_MAX-16)==NULL);
+    ok=ok && (hrsa_context_init(tiny,sizeof(tiny),0)==NULL);
     printf("hcrypto rsa dynamic sizes test: %s\r\n",ok?"ok":"failed");
     return ok;
 }

@@ -408,8 +408,8 @@ static bool hx509_dyn_dynamic_pss_api(const hx509_dyn_rsa_key &key_data)
         ok=ok && (hpss_dynamic_context_size(0)==0);
         ok=ok && (hpss_dynamic_context_alignment()!=0);
         ok=ok && (hpss_dynamic_context_init(NULL,0,key_bytes)==NULL);
-        std::vector<uint8_t> small(hpss_dynamic_context_size(key_bytes)>16?16:0);
-        ok=ok && (hpss_dynamic_context_init(small.empty()?NULL:small.data(),small.size(),key_bytes)==NULL);
+        std::vector<uint8_t> tiny(hpss_dynamic_context_size(key_bytes)>16?16:0);
+        ok=ok && (hpss_dynamic_context_init(tiny.empty()?NULL:tiny.data(),tiny.size(),key_bytes)==NULL);
         hpss_dynamic_key_t empty_key;
         memset(&empty_key,0,sizeof(empty_key));
         ok=ok && (hpss_dynamic_key_bits(NULL)==0);
