@@ -528,6 +528,7 @@ static bool htls_transcript_hash_sha1(const htls_context_t *context,uint8_t outp
 
 static const htls_cipher_suite_info_t *htls_cipher_suite_info_get(uint16_t suite);
 static bool htls_dh_setup(htls_context_t *context,uint16_t group);
+bool htls_dh_peer_public_valid(const uint8_t *peer,size_t peer_length,const uint8_t *prime,size_t prime_length);
 
 static bool htls_tls13_cipher_suite_supported(uint16_t suite)
 {
@@ -1291,13 +1292,10 @@ static bool htls_cipher_suite_allowed(const htls_context_t *context,uint16_t sui
         /* TLS1.0/1.1不支持SHA256/SHA384 MAC套件。 */
         return false;
     }
-    if((info!=NULL)
-            && ((info->key_exchange==HTLS_KEY_EXCHANGE_SRP)
-                || (info->key_exchange==HTLS_KEY_EXCHANGE_SRP_RSA)
-                || (info->key_exchange==HTLS_KEY_EXCHANGE_SRP_DSS)))
+    if((info!=NULL) && htls_key_exchange_is_srp(info->key_exchange))
     {
-        /* SRP仅支持TLS1.2及以上，不支持DTLS。 */
-        if(context->flags.dtls || context->flags.dtls13 || context->flags.quic)
+        /* SRP支持TLS1.2与DTLS1.2，不支持DTLS1.3/QUIC及TLS1.0/1.1。 */
+        if(context->flags.quic || context->flags.dtls13)
         {
             return false;
         }
@@ -1324,7 +1322,11 @@ static bool htls_cipher_suite_allowed(const htls_context_t *context,uint16_t sui
                 || (info->htls_tls_protection==HTLS_PROTECTION_RC4)
                 || (info->htls_tls_protection==HTLS_PROTECTION_NULL)))
     {
-        return false;
+        /* DTLS1.2仅SRP套件使用CBC记录保护，其余CBC/RC4/NULL套件不协商。 */
+        if(!(context->flags.dtls && !context->flags.dtls13 && htls_key_exchange_is_srp(info->key_exchange)))
+        {
+            return false;
+        }
     }
     if((context->flags.dtls13) && (info!=NULL)
             && (info->htls_tls_identifier==HTLS_CIPHER_AES_128_CCM_8_SHA256))
@@ -2578,6 +2580,81 @@ static bool htls_dh_group_prime(uint16_t group,const uint8_t **prime,size_t *pri
     return false;
 }
 
+static bool htls_dh_mod_pow(const uint8_t *prime,size_t prime_length,
+                           const uint8_t *base,size_t base_length,
+                           const uint8_t *exponent,size_t exponent_length,
+                           uint8_t *output)
+{
+    if((prime==NULL) || (base==NULL) || (exponent==NULL) || (output==NULL)
+            || (prime_length==0) || (prime_length>1024)
+            || (base_length==0) || (base_length>1024)
+            || (exponent_length==0) || (exponent_length>1024))
+    {
+        return false;
+    }
+    if(prime_length<=128)
+    {
+        if((base_length>256) || (exponent_length>256)) return false;
+        huint2048_t p,b,x,r;
+        huint2048_load_be(&p,prime,prime_length);
+        huint2048_load_be(&b,base,base_length);
+        huint2048_load_be(&x,exponent,exponent_length);
+        huint2048_power_mod_with_stack(&r,&b,&x,&p);
+        huint2048_store_be(&r,output,prime_length);
+        return true;
+    }
+    if(prime_length<=256)
+    {
+        if((base_length>512) || (exponent_length>512)) return false;
+        huint4096_t p,b,x,r;
+        huint4096_load_be(&p,prime,prime_length);
+        huint4096_load_be(&b,base,base_length);
+        huint4096_load_be(&x,exponent,exponent_length);
+        huint4096_power_mod_with_stack(&r,&b,&x,&p);
+        huint4096_store_be(&r,output,prime_length);
+        return true;
+    }
+    if(prime_length<=384)
+    {
+        if((base_length>768) || (exponent_length>768)) return false;
+        huint6144_t p,b,x,r;
+        huint6144_load_be(&p,prime,prime_length);
+        huint6144_load_be(&b,base,base_length);
+        huint6144_load_be(&x,exponent,exponent_length);
+        huint6144_power_mod_with_stack(&r,&b,&x,&p);
+        huint6144_store_be(&r,output,prime_length);
+        return true;
+    }
+    if(prime_length<=512)
+    {
+        if((base_length>1024) || (exponent_length>1024)) return false;
+        huint8192_t p,b,x,r;
+        huint8192_load_be(&p,prime,prime_length);
+        huint8192_load_be(&b,base,base_length);
+        huint8192_load_be(&x,exponent,exponent_length);
+        huint8192_power_mod_with_stack(&r,&b,&x,&p);
+        huint8192_store_be(&r,output,prime_length);
+        return true;
+    }
+    if(prime_length<=768)
+    {
+        huint12288_t p,b,x,r;
+        huint12288_load_be(&p,prime,prime_length);
+        huint12288_load_be(&b,base,base_length);
+        huint12288_load_be(&x,exponent,exponent_length);
+        huint12288_power_mod_with_stack(&r,&b,&x,&p);
+        huint12288_store_be(&r,output,prime_length);
+        return true;
+    }
+    huint16384_t p,b,x,r;
+    huint16384_load_be(&p,prime,prime_length);
+    huint16384_load_be(&b,base,base_length);
+    huint16384_load_be(&x,exponent,exponent_length);
+    huint16384_power_mod_with_stack(&r,&b,&x,&p);
+    huint16384_store_be(&r,output,prime_length);
+    return true;
+}
+
 static bool htls_dh_setup(htls_context_t *context,uint16_t group)
 {
     if(context->dh_state==NULL)
@@ -2607,12 +2684,139 @@ static bool htls_dh_setup(htls_context_t *context,uint16_t group)
     context->dh_state->htls_tls_group=group;
     memcpy(context->dh_state->htls_tls_prime,prime,prime_length);
     context->dh_state->prime_length=prime_length;
+    context->dh_state->generator[0]=2;
+    context->dh_state->generator_length=1;
     return true;
+}
+
+static size_t htls_dh_strip_leading_zeros(const uint8_t *data,size_t length)
+{
+    size_t offset=0;
+    while((offset<length) && (data[offset]==0))
+    {
+        offset++;
+    }
+    return offset;
+}
+
+static bool htls_dh_setup_params(htls_context_t *context,const uint8_t *prime,size_t prime_length,
+                                 const uint8_t *generator,size_t generator_length)
+{
+    if((context==NULL) || (prime==NULL) || (generator==NULL)
+            || (prime_length<128) || (prime_length>1024)
+            || (generator_length==0) || (generator_length>prime_length)
+            || (prime[0]==0) || ((prime[prime_length-1]&1)==0))
+    {
+        return false;
+    }
+    if(!htls_dh_peer_public_valid(generator,generator_length,prime,prime_length))
+    {
+        return false;
+    }
+    if(context->dh_state==NULL)
+    {
+        context->dh_state=(htls_dh_state_t *)hmalloc(sizeof(htls_dh_state_t));
+        if(context->dh_state==NULL)
+        {
+            return false;
+        }
+        memset(context->dh_state,0,sizeof(*context->dh_state));
+    }
+    const uint8_t *psk=context->dh_state->psk;
+    size_t psk_length=context->dh_state->psk_length;
+    const uint8_t *identity=context->dh_state->htls_tls_identity;
+    size_t identity_length=context->dh_state->identity_length;
+    memset(context->dh_state,0,sizeof(*context->dh_state));
+    context->dh_state->psk=psk;
+    context->dh_state->psk_length=psk_length;
+    context->dh_state->htls_tls_identity=identity;
+    context->dh_state->identity_length=identity_length;
+    context->dh_state->htls_tls_group=0;
+    memcpy(context->dh_state->htls_tls_prime,prime,prime_length);
+    context->dh_state->prime_length=prime_length;
+    memcpy(context->dh_state->generator,generator,generator_length);
+    context->dh_state->generator_length=generator_length;
+    return true;
+}
+
+static bool htls_dh_setup_public(htls_context_t *context,const uint8_t *prime,size_t prime_length,
+                                 const uint8_t *generator,size_t generator_length,
+                                 const uint8_t *peer_public,size_t peer_public_length)
+{
+    if((peer_public==NULL) || (peer_public_length==0) || (peer_public_length>1024))
+    {
+        return false;
+    }
+    if(!htls_dh_setup_params(context,prime,prime_length,generator,generator_length))
+    {
+        return false;
+    }
+    if(!htls_dh_peer_public_valid(peer_public,peer_public_length,prime,prime_length))
+    {
+        return false;
+    }
+    memcpy(context->dh_state->peer_public,peer_public,peer_public_length);
+    context->dh_state->peer_public_length=peer_public_length;
+    return true;
+}
+
+static bool htls_dh_setup_static_private(htls_context_t *context,const uint8_t *prime,size_t prime_length,
+                                         const uint8_t *generator,size_t generator_length,
+                                         const uint8_t *private_key,size_t private_key_length)
+{
+    if((private_key==NULL) || (private_key_length==0) || (private_key_length>1024))
+    {
+        return false;
+    }
+    size_t offset=htls_dh_strip_leading_zeros(private_key,private_key_length);
+    private_key+=offset;
+    private_key_length-=offset;
+    if((private_key_length==0) || (private_key_length>1024)
+            || !htls_dh_setup_params(context,prime,prime_length,generator,generator_length)
+            || !htls_dh_peer_public_valid(private_key,private_key_length,prime,prime_length))
+    {
+        return false;
+    }
+    memcpy(context->dh_state->private_key,private_key,private_key_length);
+    context->dh_state->private_key_length=private_key_length;
+    return true;
+}
+
+static bool htls_dh_bytes_equal_normalized(const uint8_t *left,size_t left_length,const uint8_t *right,size_t right_length)
+{
+    size_t left_offset=htls_dh_strip_leading_zeros(left,left_length);
+    size_t right_offset=htls_dh_strip_leading_zeros(right,right_length);
+    left+=left_offset;
+    left_length-=left_offset;
+    right+=right_offset;
+    right_length-=right_offset;
+    return (left_length==right_length)
+           && ((left_length==0) || (memcmp(left,right,left_length)==0));
+}
+
+static bool htls_dh_verify_private_public(htls_context_t *context,const uint8_t *public_key,size_t public_key_length)
+{
+    if((context==NULL) || (context->dh_state==NULL) || (public_key==NULL) || (public_key_length==0))
+    {
+        return false;
+    }
+    uint8_t derived[1024];
+    if(!htls_dh_mod_pow(context->dh_state->htls_tls_prime,context->dh_state->prime_length,
+                        context->dh_state->generator,context->dh_state->generator_length,
+                        context->dh_state->private_key,context->dh_state->private_key_length,derived))
+    {
+        htls_secure_zero(derived,sizeof(derived));
+        return false;
+    }
+    bool ok=htls_dh_bytes_equal_normalized(derived,context->dh_state->prime_length,public_key,public_key_length);
+    htls_secure_zero(derived,sizeof(derived));
+    return ok;
 }
 
 static bool htls_dh_generate_key(htls_context_t *context)
 {
-    if((context->dh_state==NULL) || (context->dh_state->prime_length==0))
+    if((context->dh_state==NULL) || (context->dh_state->prime_length==0)
+            || (context->dh_state->generator_length==0))
     {
         return false;
     }
@@ -2642,79 +2846,10 @@ static bool htls_dh_generate_key(htls_context_t *context)
     htls_random(context,context->dh_state->private_key,private_length);
     context->dh_state->private_key[0]|=0x80;
     context->dh_state->private_key_length=private_length;
-    bool ok=false;
-    switch(prime_length)
-    {
-    case 128:
-    {
-        huint2048_t p,g,x,y;
-        huint2048_load_be(&p,context->dh_state->htls_tls_prime,prime_length);
-        huint2048_load_uint32(&g,2);
-        huint2048_load_be(&x,context->dh_state->private_key,private_length);
-        huint2048_power_mod_with_stack(&y,&g,&x,&p);
-        huint2048_store_be(&y,context->dh_state->public_key,prime_length);
-        ok=true;
-    }
-    break;
-    case 256:
-    {
-        huint4096_t p,g,x,y;
-        huint4096_load_be(&p,context->dh_state->htls_tls_prime,prime_length);
-        huint4096_load_uint32(&g,2);
-        huint4096_load_be(&x,context->dh_state->private_key,private_length);
-        huint4096_power_mod_with_stack(&y,&g,&x,&p);
-        huint4096_store_be(&y,context->dh_state->public_key,prime_length);
-        ok=true;
-    }
-    break;
-    case 384:
-    {
-        huint6144_t p,g,x,y;
-        huint6144_load_be(&p,context->dh_state->htls_tls_prime,prime_length);
-        huint6144_load_uint32(&g,2);
-        huint6144_load_be(&x,context->dh_state->private_key,private_length);
-        huint6144_power_mod_with_stack(&y,&g,&x,&p);
-        huint6144_store_be(&y,context->dh_state->public_key,prime_length);
-        ok=true;
-    }
-    break;
-    case 512:
-    {
-        huint8192_t p,g,x,y;
-        huint8192_load_be(&p,context->dh_state->htls_tls_prime,prime_length);
-        huint8192_load_uint32(&g,2);
-        huint8192_load_be(&x,context->dh_state->private_key,private_length);
-        huint8192_power_mod_with_stack(&y,&g,&x,&p);
-        huint8192_store_be(&y,context->dh_state->public_key,prime_length);
-        ok=true;
-    }
-    break;
-    case 768:
-    {
-        /* 模数接近全宽，乘积需要双倍字宽类型保存。 */
-        huint12288_t p,g,x,y;
-        huint12288_load_be(&p,context->dh_state->htls_tls_prime,prime_length);
-        huint12288_load_uint32(&g,2);
-        huint12288_load_be(&x,context->dh_state->private_key,private_length);
-        huint12288_power_mod_with_stack(&y,&g,&x,&p);
-        huint12288_store_be(&y,context->dh_state->public_key,prime_length);
-        ok=true;
-    }
-    break;
-    case 1024:
-    {
-        huint16384_t p,g,x,y;
-        huint16384_load_be(&p,context->dh_state->htls_tls_prime,prime_length);
-        huint16384_load_uint32(&g,2);
-        huint16384_load_be(&x,context->dh_state->private_key,private_length);
-        huint16384_power_mod_with_stack(&y,&g,&x,&p);
-        huint16384_store_be(&y,context->dh_state->public_key,prime_length);
-        ok=true;
-    }
-    break;
-    default:
-        break;
-    }
+    bool ok=htls_dh_mod_pow(context->dh_state->htls_tls_prime,prime_length,
+                            context->dh_state->generator,context->dh_state->generator_length,
+                            context->dh_state->private_key,private_length,
+                            context->dh_state->public_key);
     if(ok)
     {
         context->dh_state->public_key_length=prime_length;
@@ -2891,78 +3026,10 @@ static bool htls_dh_compute_secret(htls_context_t *context)
     {
         return false;
     }
-    bool ok=false;
-    switch(prime_length)
-    {
-    case 128:
-    {
-        huint2048_t p,x,y,z;
-        huint2048_load_be(&p,context->dh_state->htls_tls_prime,prime_length);
-        huint2048_load_be(&x,context->dh_state->peer_public,context->dh_state->peer_public_length);
-        huint2048_load_be(&y,context->dh_state->private_key,context->dh_state->private_key_length);
-        huint2048_power_mod_with_stack(&z,&x,&y,&p);
-        huint2048_store_be(&z,context->dh_state->htls_tls_secret,prime_length);
-        ok=true;
-    }
-    break;
-    case 256:
-    {
-        huint4096_t p,x,y,z;
-        huint4096_load_be(&p,context->dh_state->htls_tls_prime,prime_length);
-        huint4096_load_be(&x,context->dh_state->peer_public,context->dh_state->peer_public_length);
-        huint4096_load_be(&y,context->dh_state->private_key,context->dh_state->private_key_length);
-        huint4096_power_mod_with_stack(&z,&x,&y,&p);
-        huint4096_store_be(&z,context->dh_state->htls_tls_secret,prime_length);
-        ok=true;
-    }
-    break;
-    case 384:
-    {
-        huint6144_t p,x,y,z;
-        huint6144_load_be(&p,context->dh_state->htls_tls_prime,prime_length);
-        huint6144_load_be(&x,context->dh_state->peer_public,context->dh_state->peer_public_length);
-        huint6144_load_be(&y,context->dh_state->private_key,context->dh_state->private_key_length);
-        huint6144_power_mod_with_stack(&z,&x,&y,&p);
-        huint6144_store_be(&z,context->dh_state->htls_tls_secret,prime_length);
-        ok=true;
-    }
-    break;
-    case 512:
-    {
-        huint8192_t p,x,y,z;
-        huint8192_load_be(&p,context->dh_state->htls_tls_prime,prime_length);
-        huint8192_load_be(&x,context->dh_state->peer_public,context->dh_state->peer_public_length);
-        huint8192_load_be(&y,context->dh_state->private_key,context->dh_state->private_key_length);
-        huint8192_power_mod_with_stack(&z,&x,&y,&p);
-        huint8192_store_be(&z,context->dh_state->htls_tls_secret,prime_length);
-        ok=true;
-    }
-    break;
-    case 768:
-    {
-        huint12288_t p,x,y,z;
-        huint12288_load_be(&p,context->dh_state->htls_tls_prime,prime_length);
-        huint12288_load_be(&x,context->dh_state->peer_public,context->dh_state->peer_public_length);
-        huint12288_load_be(&y,context->dh_state->private_key,context->dh_state->private_key_length);
-        huint12288_power_mod_with_stack(&z,&x,&y,&p);
-        huint12288_store_be(&z,context->dh_state->htls_tls_secret,prime_length);
-        ok=true;
-    }
-    break;
-    case 1024:
-    {
-        huint16384_t p,x,y,z;
-        huint16384_load_be(&p,context->dh_state->htls_tls_prime,prime_length);
-        huint16384_load_be(&x,context->dh_state->peer_public,context->dh_state->peer_public_length);
-        huint16384_load_be(&y,context->dh_state->private_key,context->dh_state->private_key_length);
-        huint16384_power_mod_with_stack(&z,&x,&y,&p);
-        huint16384_store_be(&z,context->dh_state->htls_tls_secret,prime_length);
-        ok=true;
-    }
-    break;
-    default:
-        break;
-    }
+    bool ok=htls_dh_mod_pow(context->dh_state->htls_tls_prime,prime_length,
+                            context->dh_state->peer_public,context->dh_state->peer_public_length,
+                            context->dh_state->private_key,context->dh_state->private_key_length,
+                            context->dh_state->htls_tls_secret);
     if(ok)
     {
         /*
@@ -3027,6 +3094,39 @@ bool htls_internal_test_dh_shared_secret_padded(uint16_t group,const uint8_t *pr
     hfree(context);
     return ok;
 }
+bool htls_internal_test_static_dh_shared_secret(const uint8_t *prime,size_t prime_length,
+        const uint8_t *generator,size_t generator_length,
+        const uint8_t *private_key,size_t private_length,
+        const uint8_t *peer_public,size_t peer_public_length,
+        uint8_t *output,size_t output_capacity,size_t *output_length)
+{
+    if((prime==NULL) || (generator==NULL) || (private_key==NULL) || (peer_public==NULL)
+            || (output==NULL) || (output_length==NULL) || (private_length==0) || (private_length>1024)
+            || (peer_public_length==0) || (peer_public_length>1024)
+            || !htls_dh_peer_public_valid(generator,generator_length,prime,prime_length)
+            || !htls_dh_peer_public_valid(peer_public,peer_public_length,prime,prime_length))
+    {
+        return false;
+    }
+    uint8_t secret[1024];
+    if(prime_length>sizeof(secret)
+            || !htls_dh_mod_pow(prime,prime_length,peer_public,peer_public_length,
+                                private_key,private_length,secret))
+    {
+        htls_secure_zero(secret,sizeof(secret));
+        return false;
+    }
+    size_t trimmed=htls_dh_secret_trim(secret,prime_length);
+    if((trimmed==0) || (trimmed>output_capacity))
+    {
+        htls_secure_zero(secret,sizeof(secret));
+        return false;
+    }
+    memcpy(output,secret,trimmed);
+    *output_length=trimmed;
+    htls_secure_zero(secret,sizeof(secret));
+    return true;
+}
 #endif
 
 static bool htls_psk_build_premaster(htls_context_t *context,const uint8_t *other_secret,size_t other_length)
@@ -3088,6 +3188,7 @@ static bool htls_derive_master_secret(htls_context_t *context)
             && ((context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA)
                 || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_DSS)
                 || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DH_ANON)
+                || htls_key_exchange_is_static_dh(context->suite_info->key_exchange)
                 || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_PSK)
                 || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_PSK)
                 || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DHE_PSK)
@@ -3194,7 +3295,8 @@ static bool htls_derive_keys(htls_context_t *context)
             context->htls_tls_protection.cbc.is_idea=false;
             uint16_t sid=context->suite_info->htls_tls_identifier;
             bool is_seed=(sid==HTLS_CIPHER_RSA_SEED_CBC_SHA)||(sid==HTLS_CIPHER_DHE_RSA_SEED_CBC_SHA)
-                         ||(sid==HTLS_CIPHER_DHE_DSS_SEED_CBC_SHA)||(sid==HTLS_CIPHER_DH_ANON_SEED_CBC_SHA);
+                         ||(sid==HTLS_CIPHER_DHE_DSS_SEED_CBC_SHA)||(sid==HTLS_CIPHER_DH_ANON_SEED_CBC_SHA)
+                         ||(sid==HTLS_CIPHER_DH_RSA_SEED_CBC_SHA)||(sid==HTLS_CIPHER_DH_DSS_SEED_CBC_SHA);
             bool is_idea=(sid==HTLS_CIPHER_RSA_IDEA_CBC_SHA);
             bool is_aria=(sid==HTLS_CIPHER_RSA_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_RSA_ARIA_256_CBC_SHA384)
                          ||(sid==HTLS_CIPHER_DHE_RSA_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DHE_RSA_ARIA_256_CBC_SHA384)
@@ -3207,7 +3309,9 @@ static bool htls_derive_keys(htls_context_t *context)
                          ||(sid==HTLS_CIPHER_RSA_PSK_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_RSA_PSK_ARIA_256_CBC_SHA384)
                          ||(sid==HTLS_CIPHER_ECDHE_PSK_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_ECDHE_PSK_ARIA_256_CBC_SHA384)
                          ||(sid==HTLS_CIPHER_ECDHE_RSA_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_ECDHE_RSA_ARIA_256_CBC_SHA384)
-                         ||(sid==HTLS_CIPHER_ECDHE_ECDSA_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_ECDHE_ECDSA_ARIA_256_CBC_SHA384);
+                         ||(sid==HTLS_CIPHER_ECDHE_ECDSA_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_ECDHE_ECDSA_ARIA_256_CBC_SHA384)
+                         ||(sid==HTLS_CIPHER_DH_DSS_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DH_DSS_ARIA_256_CBC_SHA384)
+                         ||(sid==HTLS_CIPHER_DH_RSA_ARIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DH_RSA_ARIA_256_CBC_SHA384);
             bool is_camellia=(sid==HTLS_CIPHER_RSA_CAMELLIA_128_CBC_SHA)||(sid==HTLS_CIPHER_RSA_CAMELLIA_256_CBC_SHA)
                              ||(sid==HTLS_CIPHER_DHE_RSA_CAMELLIA_128_CBC_SHA)||(sid==HTLS_CIPHER_DHE_RSA_CAMELLIA_256_CBC_SHA)
                              ||(sid==HTLS_CIPHER_ECDHE_RSA_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_ECDHE_RSA_CAMELLIA_256_CBC_SHA256)
@@ -3221,7 +3325,11 @@ static bool htls_derive_keys(htls_context_t *context)
                              ||(sid==HTLS_CIPHER_DHE_DSS_CAMELLIA_128_CBC_SHA)||(sid==HTLS_CIPHER_DHE_DSS_CAMELLIA_256_CBC_SHA)
                              ||(sid==HTLS_CIPHER_DH_ANON_CAMELLIA_128_CBC_SHA)||(sid==HTLS_CIPHER_DH_ANON_CAMELLIA_256_CBC_SHA)
                              ||(sid==HTLS_CIPHER_DHE_DSS_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DHE_DSS_CAMELLIA_256_CBC_SHA256)
-                             ||(sid==HTLS_CIPHER_DH_ANON_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DH_ANON_CAMELLIA_256_CBC_SHA256);
+                             ||(sid==HTLS_CIPHER_DH_ANON_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DH_ANON_CAMELLIA_256_CBC_SHA256)
+                             ||(sid==HTLS_CIPHER_DH_RSA_CAMELLIA_128_CBC_SHA)||(sid==HTLS_CIPHER_DH_RSA_CAMELLIA_256_CBC_SHA)
+                             ||(sid==HTLS_CIPHER_DH_DSS_CAMELLIA_128_CBC_SHA)||(sid==HTLS_CIPHER_DH_DSS_CAMELLIA_256_CBC_SHA)
+                             ||(sid==HTLS_CIPHER_DH_RSA_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DH_RSA_CAMELLIA_256_CBC_SHA256)
+                             ||(sid==HTLS_CIPHER_DH_DSS_CAMELLIA_128_CBC_SHA256)||(sid==HTLS_CIPHER_DH_DSS_CAMELLIA_256_CBC_SHA256);
             if(is_aria)
             {
                 context->htls_tls_protection.cbc.block_size=16;
@@ -3369,7 +3477,9 @@ static bool htls_derive_keys(htls_context_t *context)
                          ||(sid==HTLS_CIPHER_PSK_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_PSK_ARIA_256_GCM_SHA384)
                          ||(sid==HTLS_CIPHER_DHE_PSK_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DHE_PSK_ARIA_256_GCM_SHA384)
                          ||(sid==HTLS_CIPHER_RSA_PSK_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_RSA_PSK_ARIA_256_GCM_SHA384)
-                         ||(sid==HTLS_CIPHER_DHE_DSS_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DHE_DSS_ARIA_256_GCM_SHA384);
+                         ||(sid==HTLS_CIPHER_DHE_DSS_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DHE_DSS_ARIA_256_GCM_SHA384)
+                         ||(sid==HTLS_CIPHER_DH_RSA_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DH_RSA_ARIA_256_GCM_SHA384)
+                         ||(sid==HTLS_CIPHER_DH_DSS_ARIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DH_DSS_ARIA_256_GCM_SHA384);
             bool is_camellia=(sid==HTLS_CIPHER_RSA_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_RSA_CAMELLIA_256_GCM_SHA384)
                              ||(sid==HTLS_CIPHER_DHE_RSA_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DHE_RSA_CAMELLIA_256_GCM_SHA384)
                              ||(sid==HTLS_CIPHER_DHE_DSS_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DHE_DSS_CAMELLIA_256_GCM_SHA384)
@@ -3380,7 +3490,9 @@ static bool htls_derive_keys(htls_context_t *context)
                              ||(sid==HTLS_CIPHER_ECDH_RSA_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_ECDH_RSA_CAMELLIA_256_GCM_SHA384)
                              ||(sid==HTLS_CIPHER_PSK_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_PSK_CAMELLIA_256_GCM_SHA384)
                              ||(sid==HTLS_CIPHER_DHE_PSK_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DHE_PSK_CAMELLIA_256_GCM_SHA384)
-                             ||(sid==HTLS_CIPHER_RSA_PSK_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_RSA_PSK_CAMELLIA_256_GCM_SHA384);
+                             ||(sid==HTLS_CIPHER_RSA_PSK_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_RSA_PSK_CAMELLIA_256_GCM_SHA384)
+                             ||(sid==HTLS_CIPHER_DH_RSA_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DH_RSA_CAMELLIA_256_GCM_SHA384)
+                             ||(sid==HTLS_CIPHER_DH_DSS_CAMELLIA_128_GCM_SHA256)||(sid==HTLS_CIPHER_DH_DSS_CAMELLIA_256_GCM_SHA384);
             if(is_aria)
             {
                 context->htls_tls_protection.gcm.read_is_aria=true;

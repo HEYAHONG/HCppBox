@@ -167,6 +167,13 @@ void htls_tls_config_set_sm2_private_key(htls_tls_config_t *config,const uint8_t
     config->sm2_private_key_length=private_key_length;
 }
 
+void htls_tls_config_set_dh_private_key(htls_tls_config_t *config,const uint8_t *private_key,size_t private_key_length)
+{
+    if(config==NULL) return;
+    config->dh_private_key=private_key;
+    config->dh_private_key_length=private_key_length;
+}
+
 void htls_tls_config_set_eddsa_private_key(htls_tls_config_t *config,htls_eddsa_algorithm_t algorithm,const uint8_t *eddsa_private_key,size_t eddsa_private_key_length)
 {
     if(config==NULL) return;

@@ -102,6 +102,10 @@ static uint8_t htls_certificate_key_type_from_config(const htls_server_certifica
     {
         return HTLS_CERTIFICATE_KEY_MASK_ED448;
     }
+    if(algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_DH)
+    {
+        return HTLS_CERTIFICATE_KEY_MASK_DH;
+    }
     htls_pq_signature_algorithm_t pq_algorithm=htls_pq_from_asn1_pkey(algorithm_type);
     if(pq_algorithm!=HTLS_PQ_SIGNATURE_ALGORITHM_NONE)
     {

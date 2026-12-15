@@ -218,6 +218,16 @@ static bool htls_tls_config_get_certificate_info_ex(const htls_tls_config_t *con
         *certificate_key_type=HTLS_CERTIFICATE_KEY_ED448;
         return true;
     }
+    if(algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_DH)
+    {
+        if((config->dh_private_key==NULL) || (config->dh_private_key_length==0)
+                || (config->dh_private_key_length>1024))
+        {
+            return false;
+        }
+        *certificate_key_type=HTLS_CERTIFICATE_KEY_DH;
+        return true;
+    }
     return false;
 }
 
@@ -261,6 +271,8 @@ static void htls_tls_config_apply_server_certificate(htls_tls_config_t *config,c
     config->pq_signature_algorithm=certificate->pq_signature_algorithm;
     config->pq_private_key=certificate->pq_private_key;
     config->pq_private_key_length=certificate->pq_private_key_length;
+    config->dh_private_key=certificate->dh_private_key;
+    config->dh_private_key_length=certificate->dh_private_key_length;
 }
 
 static bool htls_context_apply_server_certificate(htls_context_t *context,const char *server_name,bool tls13)

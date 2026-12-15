@@ -53,6 +53,7 @@ typedef socklen_t htls_test_socklen_t;
 #include <openssl/x509v3.h>
 #include <openssl/pkcs12.h>
 #include <openssl/core_names.h>
+#include <openssl/param_build.h>
 #include <openssl/bn.h>
 #include <openssl/rsa.h>
 #include <openssl/err.h>
@@ -1180,6 +1181,228 @@ static bool htls_test_make_sm2_material(htls_test_sm2_material_t &material)
     EVP_PKEY_free(key);
     EVP_PKEY_CTX_free(ctx);
     return ok;
+}
+
+typedef struct
+{
+    std::vector<uint8_t> prime;
+    std::vector<uint8_t> generator;
+    std::vector<uint8_t> private_key;
+    std::vector<uint8_t> public_key;
+    std::vector<uint8_t> rsa_ca_certificate;
+    std::vector<uint8_t> dsa_ca_certificate;
+    std::vector<uint8_t> rsa_signed_certificate;
+    std::vector<uint8_t> dsa_signed_certificate;
+    EVP_PKEY *rsa_ca_key;
+    EVP_PKEY *dsa_ca_key;
+    X509 *rsa_ca_x509;
+    X509 *dsa_ca_x509;
+}   htls_test_dh_material_t;
+
+static bool htls_test_x509_to_der(X509 *x509,std::vector<uint8_t> &der)
+{
+    if(x509==NULL)
+    {
+        return false;
+    }
+    int length=i2d_X509(x509,NULL);
+    if(length<=0)
+    {
+        return false;
+    }
+    der.resize((size_t)length);
+    unsigned char *pointer=der.data();
+    return i2d_X509(x509,&pointer)==length;
+}
+
+static X509 *htls_test_make_ca_x509(EVP_PKEY *key,const char *cn,long serial)
+{
+    X509 *x509=X509_new();
+    if(x509==NULL)
+    {
+        return NULL;
+    }
+    bool ok=(X509_set_version(x509,2)==1)
+            && (ASN1_INTEGER_set(X509_get_serialNumber(x509),serial)==1)
+            && (X509_gmtime_adj(X509_getm_notBefore(x509),-3600)!=NULL)
+            && (X509_gmtime_adj(X509_getm_notAfter(x509),24*3600)!=NULL)
+            && (X509_set_pubkey(x509,key)==1);
+    X509_NAME *name=X509_get_subject_name(x509);
+    ok=ok && (name!=NULL)
+       && (X509_NAME_add_entry_by_txt(name,"CN",MBSTRING_ASC,(const unsigned char *)cn,-1,-1,0)==1)
+       && (X509_set_issuer_name(x509,name)==1);
+    if(ok)
+    {
+        X509V3_CTX extension_context;
+        X509V3_set_ctx_nodb(&extension_context);
+        X509V3_set_ctx(&extension_context,x509,x509,NULL,NULL,0);
+        X509_EXTENSION *extension=X509V3_EXT_conf_nid(NULL,&extension_context,NID_basic_constraints,"critical,CA:TRUE");
+        if(extension!=NULL)
+        {
+            X509_add_ext(x509,extension,-1);
+            X509_EXTENSION_free(extension);
+        }
+        extension=X509V3_EXT_conf_nid(NULL,&extension_context,NID_key_usage,"critical,keyCertSign,cRLSign");
+        if(extension!=NULL)
+        {
+            X509_add_ext(x509,extension,-1);
+            X509_EXTENSION_free(extension);
+        }
+        ok=(X509_sign(x509,key,EVP_sha256())>0);
+    }
+    if(!ok)
+    {
+        X509_free(x509);
+        return NULL;
+    }
+    return x509;
+}
+
+static bool htls_test_make_dh_leaf_certificate(const std::vector<uint8_t> &prime,
+        const std::vector<uint8_t> &generator,const std::vector<uint8_t> &public_key,
+        EVP_PKEY *issuer_key,X509 *issuer_certificate,long serial,std::vector<uint8_t> &der)
+{
+    BIGNUM *p=BN_bin2bn(prime.data(),(int)prime.size(),NULL);
+    BIGNUM *g=BN_bin2bn(generator.data(),(int)generator.size(),NULL);
+    BIGNUM *y=BN_bin2bn(public_key.data(),(int)public_key.size(),NULL);
+    EVP_PKEY *dh_key=NULL;
+    bool ok=(p!=NULL) && (g!=NULL) && (y!=NULL);
+    if(ok)
+    {
+        OSSL_PARAM_BLD *builder=OSSL_PARAM_BLD_new();
+        OSSL_PARAM *params=NULL;
+        ok=(builder!=NULL)
+           && (OSSL_PARAM_BLD_push_BN(builder,OSSL_PKEY_PARAM_FFC_P,p)==1)
+           && (OSSL_PARAM_BLD_push_BN(builder,OSSL_PKEY_PARAM_FFC_G,g)==1)
+           && (OSSL_PARAM_BLD_push_BN(builder,OSSL_PKEY_PARAM_PUB_KEY,y)==1)
+           && ((params=OSSL_PARAM_BLD_to_param(builder))!=NULL);
+        EVP_PKEY_CTX *context=EVP_PKEY_CTX_new_from_name(NULL,"DH",NULL);
+        ok=ok && (context!=NULL)
+           && (EVP_PKEY_fromdata_init(context)>0)
+           && (EVP_PKEY_fromdata(context,&dh_key,EVP_PKEY_PUBLIC_KEY,params)>0);
+        EVP_PKEY_CTX_free(context);
+        OSSL_PARAM_free(params);
+        OSSL_PARAM_BLD_free(builder);
+    }
+    X509 *x509=NULL;
+    if(ok && (dh_key!=NULL))
+    {
+        x509=X509_new();
+        ok=(x509!=NULL)
+           && (X509_set_version(x509,2)==1)
+           && (ASN1_INTEGER_set(X509_get_serialNumber(x509),serial)==1)
+           && (X509_gmtime_adj(X509_getm_notBefore(x509),-3600)!=NULL)
+           && (X509_gmtime_adj(X509_getm_notAfter(x509),24*3600)!=NULL)
+           && (X509_set_pubkey(x509,dh_key)==1);
+        X509_NAME *name=X509_get_subject_name(x509);
+        ok=ok && (name!=NULL)
+           && (X509_NAME_add_entry_by_txt(name,"CN",MBSTRING_ASC,(const unsigned char *)"localhost",-1,-1,0)==1)
+           && (X509_set_issuer_name(x509,X509_get_subject_name(issuer_certificate))==1);
+        if(ok)
+        {
+            X509V3_CTX extension_context;
+            X509V3_set_ctx_nodb(&extension_context);
+            X509V3_set_ctx(&extension_context,x509,issuer_certificate,NULL,NULL,0);
+            X509_EXTENSION *extension=X509V3_EXT_conf_nid(NULL,&extension_context,NID_subject_alt_name,"DNS:localhost");
+            if(extension!=NULL)
+            {
+                X509_add_ext(x509,extension,-1);
+                X509_EXTENSION_free(extension);
+            }
+            ok=(X509_sign(x509,issuer_key,EVP_sha256())>0);
+        }
+        ok=ok && htls_test_x509_to_der(x509,der);
+    }
+    X509_free(x509);
+    EVP_PKEY_free(dh_key);
+    BN_free(p);
+    BN_free(g);
+    BN_free(y);
+    return ok;
+}
+
+static bool htls_test_dh_material_init(htls_test_dh_material_t &material)
+{
+    material=htls_test_dh_material_t();
+    const uint8_t *ffdhe=NULL;
+    size_t ffdhe_length=0;
+    ffdhe=htls_internal_test_ffdhe_prime(HTLS_FFDHE2048,&ffdhe_length);
+    if((ffdhe==NULL) || (ffdhe_length==0))
+    {
+        return false;
+    }
+    material.prime.assign(ffdhe,ffdhe+ffdhe_length);
+    material.generator.assign(1,2);
+    material.private_key.resize(32);
+    for(size_t i=0; i<material.private_key.size(); i++)
+    {
+        material.private_key[i]=(uint8_t)(i+1);
+    }
+    BIGNUM *p=BN_bin2bn(material.prime.data(),(int)material.prime.size(),NULL);
+    BIGNUM *g=BN_bin2bn(material.generator.data(),(int)material.generator.size(),NULL);
+    BIGNUM *x=BN_bin2bn(material.private_key.data(),(int)material.private_key.size(),NULL);
+    BIGNUM *y=BN_new();
+    BN_CTX *bn_context=BN_CTX_new();
+    bool ok=(p!=NULL) && (g!=NULL) && (x!=NULL) && (y!=NULL) && (bn_context!=NULL)
+            && (BN_mod_exp(y,g,x,p,bn_context)==1);
+    if(ok)
+    {
+        material.public_key=htls_test_bn_bytes(y);
+    }
+    BN_CTX_free(bn_context);
+    BN_free(y);
+    BN_free(x);
+    BN_free(g);
+    BN_free(p);
+    if(!ok)
+    {
+        return false;
+    }
+    {
+        EVP_PKEY_CTX *context=EVP_PKEY_CTX_new_id(EVP_PKEY_RSA,NULL);
+        ok=(context!=NULL) && (EVP_PKEY_keygen_init(context)>0)
+           && (EVP_PKEY_CTX_set_rsa_keygen_bits(context,2048)>0)
+           && (EVP_PKEY_keygen(context,&material.rsa_ca_key)>0);
+        EVP_PKEY_CTX_free(context);
+        ok=ok && ((material.rsa_ca_x509=htls_test_make_ca_x509(material.rsa_ca_key,"DH RSA CA",201))!=NULL)
+           && htls_test_x509_to_der(material.rsa_ca_x509,material.rsa_ca_certificate);
+    }
+    if(ok)
+    {
+        EVP_PKEY_CTX *parameter_context=EVP_PKEY_CTX_new_id(EVP_PKEY_DSA,NULL);
+        EVP_PKEY *parameters=NULL;
+        EVP_PKEY_CTX *key_context=NULL;
+        ok=(parameter_context!=NULL) && (EVP_PKEY_paramgen_init(parameter_context)>0)
+           && (EVP_PKEY_CTX_set_dsa_paramgen_bits(parameter_context,1024)>0)
+           && (EVP_PKEY_paramgen(parameter_context,&parameters)>0);
+        EVP_PKEY_CTX_free(parameter_context);
+        key_context=(ok)?EVP_PKEY_CTX_new(parameters,NULL):NULL;
+        ok=ok && (key_context!=NULL) && (EVP_PKEY_keygen_init(key_context)>0)
+           && (EVP_PKEY_keygen(key_context,&material.dsa_ca_key)>0);
+        EVP_PKEY_CTX_free(key_context);
+        EVP_PKEY_free(parameters);
+        ok=ok && ((material.dsa_ca_x509=htls_test_make_ca_x509(material.dsa_ca_key,"DH DSA CA",202))!=NULL)
+           && htls_test_x509_to_der(material.dsa_ca_x509,material.dsa_ca_certificate);
+    }
+    ok=ok && htls_test_make_dh_leaf_certificate(material.prime,material.generator,material.public_key,
+                                                material.rsa_ca_key,material.rsa_ca_x509,203,
+                                                material.rsa_signed_certificate)
+           && htls_test_make_dh_leaf_certificate(material.prime,material.generator,material.public_key,
+                                                material.dsa_ca_key,material.dsa_ca_x509,204,
+                                                material.dsa_signed_certificate);
+    return ok;
+}
+
+static void htls_test_dh_material_free(htls_test_dh_material_t &material)
+{
+    if(material.rsa_ca_x509!=NULL) X509_free(material.rsa_ca_x509);
+    if(material.dsa_ca_x509!=NULL) X509_free(material.dsa_ca_x509);
+    if(material.rsa_ca_key!=NULL) EVP_PKEY_free(material.rsa_ca_key);
+    if(material.dsa_ca_key!=NULL) EVP_PKEY_free(material.dsa_ca_key);
+    material.rsa_ca_x509=NULL;
+    material.dsa_ca_x509=NULL;
+    material.rsa_ca_key=NULL;
+    material.dsa_ca_key=NULL;
 }
 
 static void htls_test_certificate_free(htls_test_certificate_t *certificate)
@@ -19369,7 +19592,19 @@ static bool htls_test_public_symbols(void)
         "htls_tls_config_set_tls13_ffdhe_group",
         "htls_tls_config_set_tls13_ffdhe_groups",
         "htls_tls_config_set_pq_private_key",
-        "htls_credentials_load_pq_private_key_pem"
+        "htls_credentials_load_pq_private_key_pem",
+        "htls_tls_config_set_dh_private_key",
+        "htls_ech_config_init_kem",
+        "htls_ech_config_suite_supported",
+        "htls_ech_config_extension_register",
+        "htls_ech_config_extension_unregister",
+        "htls_ech_config_extension_is_reserved",
+        "htls_ech_config_extension_add",
+        "htls_ech_config_extension_get",
+        "htls_ech_hpke_seal_ex",
+        "htls_ech_hpke_seal_derand_ex",
+        "htls_ech_hpke_open_ex",
+        "htls_ech_server_config_add_ex"
     };
     for(size_t i=0; i<sizeof(symbols)/sizeof(symbols[0]); i++)
     {
@@ -35498,6 +35733,1080 @@ static const char *htls_test_group_of(const std::string &name)
     return base;
 }
 
+
+static bool htls_test_tls12_large_dsa_client_auth(const htls_test_certificate_t *certificate)
+{
+    htls_test_dsa_material_t dsa;
+    if(!htls_test_make_dsa_material_bits(dsa,3072))
+    {
+        htls_test_note_skip("OpenSSL lacks 3072-bit DSA key generation");
+        return true;
+    }
+    hasn1_file_pem_object_t certificate_object;
+    bool ok=hasn1_file_pem_parse_object(dsa.certificate.data(),dsa.certificate.size(),"CERTIFICATE",&certificate_object,NULL,NULL)
+           && (certificate_object.type==HASN1_FILE_PEM_OBJECT_TYPE_CERTIFICATE)
+           && (certificate_object.data.certificate.subject_public_key_info.length>1024);
+    uint16_t suites[1]={HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256};
+    bool fail_mode[2]={false,true};
+    for(size_t mode=0; ok && (mode<2); mode++)
+    {
+        htls_test_memory_session_t session;
+        session=htls_test_memory_session_t();
+        session.client_endpoint.link=&session.link;
+        session.client_endpoint.from_a=true;
+        session.server_endpoint.link=&session.link;
+        session.server_endpoint.from_a=false;
+
+        htls_certificate_t client_trust_anchor;
+        client_trust_anchor.der=dsa.certificate.data();
+        client_trust_anchor.length=dsa.certificate.size();
+
+        htls_tls_config_t client_config;
+        htls_tls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+        htls_tls_config_set_io(&client_config,htls_test_memory_read,htls_test_memory_write,&session.client_endpoint);
+        htls_tls_config_set_verify(&client_config,HTLS_VERIFY_PEER,certificate->certificate.data(),certificate->certificate.size(),"localhost",true);
+        client_config.certificate=dsa.certificate.data();
+        client_config.certificate_length=dsa.certificate.size();
+        client_config.dsa_p=dsa.p.data();
+        client_config.dsa_p_length=dsa.p.size();
+        client_config.dsa_q=dsa.q.data();
+        client_config.dsa_q_length=dsa.q.size();
+        client_config.dsa_g=dsa.g.data();
+        client_config.dsa_g_length=dsa.g.size();
+        client_config.dsa_x=dsa.x.data();
+        client_config.dsa_x_length=dsa.x.size();
+        client_config.cipher_suites=suites;
+        client_config.cipher_suite_count=1;
+        client_config.min_version=HTLS_VERSION_TLS12;
+        client_config.max_version=HTLS_VERSION_TLS12;
+
+        htls_tls_config_t server_config;
+        htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+        htls_tls_config_set_io(&server_config,htls_test_memory_read,htls_test_memory_write,&session.server_endpoint);
+        htls_tls_config_set_certificate(&server_config,certificate->certificate.data(),certificate->certificate.size(),NULL,0);
+        htls_tls_config_set_rsa_private_key(&server_config,
+                                        certificate->rsa_n.data(),certificate->rsa_n.size(),
+                                        certificate->rsa_e.data(),certificate->rsa_e.size(),
+                                        certificate->rsa_d.data(),certificate->rsa_d.size());
+        HTLS_TEST_SET_RSA_CRT(server_config,*certificate);
+        server_config.flags.request_client_certificate=true;
+        server_config.flags.require_client_certificate=true;
+        server_config.client_trust_anchors=&client_trust_anchor;
+        server_config.client_trust_anchor_count=1;
+        server_config.cipher_suites=suites;
+        server_config.cipher_suite_count=1;
+        server_config.min_version=HTLS_VERSION_TLS12;
+        server_config.max_version=HTLS_VERSION_TLS12;
+
+        session.client=htls_context_create(&client_config);
+        session.server=htls_context_create(&server_config);
+        ok=ok && (session.client!=NULL) && (session.server!=NULL);
+        if(ok && fail_mode[mode])
+        {
+            htls_internal_test_set_peer_client_spki_mode(session.server,1);
+        }
+        bool connected=ok && htls_test_memory_session_connect(&session);
+        if(fail_mode[mode])
+        {
+            ok=ok && !connected && (htls_get_error(session.server)==HTLS_ERROR_BAD_CERTIFICATE);
+        }
+        else
+        {
+            ok=ok && connected;
+            if(ok)
+            {
+                uint8_t buffer[8];
+                ok=htls_test_write_all(session.client,(const uint8_t *)"big",3);
+                ok=ok && htls_test_read_all(session.server,buffer,3) && (memcmp(buffer,"big",3)==0);
+            }
+        }
+        htls_test_memory_session_free(&session);
+    }
+    return ok;
+}
+
+static bool htls_test_dtls12_srp_pair_core(const htls_test_certificate_t *certificate,
+        const htls_test_dsa_material_t *dsa,uint16_t suite,uint16_t bits,
+        const char *client_username,const char *client_password,
+        bool reject_user,bool drop_server_packet,bool drop_client_packet,bool expect_success)
+{
+    htls_test_srp_material_t material;
+    if(!htls_test_srp_material_init(material,"alice","password123",bits))
+    {
+        return false;
+    }
+    material.reject=reject_user;
+
+    htls_test_dtls_link_t link={};
+    link.drop_server_packets=drop_server_packet?1:0;
+    link.drop_client_packets=drop_client_packet?1:0;
+    htls_test_dtls_endpoint_t client_endpoint;
+    htls_test_dtls_endpoint_t server_endpoint;
+    memset(&client_endpoint,0,sizeof(client_endpoint));
+    memset(&server_endpoint,0,sizeof(server_endpoint));
+    client_endpoint.link=&link;
+    client_endpoint.from_a=true;
+    server_endpoint.link=&link;
+    server_endpoint.from_a=false;
+
+    bool rsa_suite=(suite==HTLS_CIPHER_SRP_SHA_RSA_3DES_EDE_CBC_SHA)
+                   || (suite==HTLS_CIPHER_SRP_SHA_RSA_AES128_CBC_SHA)
+                   || (suite==HTLS_CIPHER_SRP_SHA_RSA_AES256_CBC_SHA);
+    bool dss_suite=(suite==HTLS_CIPHER_SRP_SHA_DSS_3DES_EDE_CBC_SHA)
+                   || (suite==HTLS_CIPHER_SRP_SHA_DSS_AES128_CBC_SHA)
+                   || (suite==HTLS_CIPHER_SRP_SHA_DSS_AES256_CBC_SHA);
+    uint16_t client_suite=suite;
+    uint16_t server_suite=suite;
+
+    htls_dtls_config_t client_config;
+    htls_dtls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    client_config.tls.cipher_suites=&client_suite;
+    client_config.tls.cipher_suite_count=1;
+    client_config.tls.min_version=HTLS_VERSION_TLS12;
+    client_config.tls.max_version=HTLS_VERSION_TLS12;
+    client_config.tls.server_name="localhost";
+    if(rsa_suite && (certificate!=NULL))
+    {
+        client_config.tls.trust_anchor=certificate->certificate.data();
+        client_config.tls.trust_anchor_length=certificate->certificate.size();
+    }
+    else if(dss_suite && (dsa!=NULL))
+    {
+        client_config.tls.trust_anchor=dsa->certificate.data();
+        client_config.tls.trust_anchor_length=dsa->certificate.size();
+    }
+    htls_tls_config_set_srp_client(&client_config.tls,client_username,client_password);
+    client_config.tls.net.read_callback=htls_test_dtls_read;
+    client_config.tls.net.write_callback=htls_test_dtls_write;
+    client_config.tls.net.user=&client_endpoint;
+    htls_dtls_config_set_retransmit(&client_config,50,20);
+
+    htls_dtls_config_t server_config;
+    htls_dtls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+    server_config.tls.cipher_suites=&server_suite;
+    server_config.tls.cipher_suite_count=1;
+    server_config.tls.min_version=HTLS_VERSION_TLS12;
+    server_config.tls.max_version=HTLS_VERSION_TLS12;
+    htls_tls_config_set_srp_server(&server_config.tls,htls_test_srp_verifier_callback,&material);
+    htls_tls_config_set_srp_group(&server_config.tls,bits);
+    if(rsa_suite)
+    {
+        if(certificate==NULL)
+        {
+            return false;
+        }
+        server_config.tls.certificate=certificate->certificate.data();
+        server_config.tls.certificate_length=certificate->certificate.size();
+        server_config.tls.rsa_n=certificate->rsa_n.data();
+        server_config.tls.rsa_n_length=certificate->rsa_n.size();
+        server_config.tls.rsa_e=certificate->rsa_e.data();
+        server_config.tls.rsa_e_length=certificate->rsa_e.size();
+        server_config.tls.rsa_d=certificate->rsa_d.data();
+        server_config.tls.rsa_d_length=certificate->rsa_d.size();
+        HTLS_TEST_SET_RSA_CRT(server_config.tls,*certificate);
+    }
+    else if(dss_suite)
+    {
+        if(dsa==NULL)
+        {
+            return false;
+        }
+        server_config.tls.certificate=dsa->certificate.data();
+        server_config.tls.certificate_length=dsa->certificate.size();
+        server_config.tls.dsa_p=dsa->p.data();
+        server_config.tls.dsa_p_length=dsa->p.size();
+        server_config.tls.dsa_q=dsa->q.data();
+        server_config.tls.dsa_q_length=dsa->q.size();
+        server_config.tls.dsa_g=dsa->g.data();
+        server_config.tls.dsa_g_length=dsa->g.size();
+        server_config.tls.dsa_x=dsa->x.data();
+        server_config.tls.dsa_x_length=dsa->x.size();
+    }
+    server_config.tls.net.read_callback=htls_test_dtls_read;
+    server_config.tls.net.write_callback=htls_test_dtls_write;
+    server_config.tls.net.user=&server_endpoint;
+    htls_dtls_config_set_retransmit(&server_config,50,20);
+
+    htls_dtls_context_t *client=htls_dtls_context_create(&client_config);
+    htls_dtls_context_t *server=htls_dtls_context_create(&server_config);
+    bool created=(client!=NULL) && (server!=NULL);
+    bool ok=created;
+    bool client_connected=false;
+    bool server_connected=false;
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()
+            +(expect_success?std::chrono::seconds(30):std::chrono::seconds(3));
+    while(ok && !(client_connected && server_connected)
+            && (std::chrono::steady_clock::now()<deadline))
+    {
+        htls_result_t result=htls_dtls_connect(client);
+        if(result==HTLS_OK) client_connected=true;
+        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE)) ok=false;
+        result=htls_dtls_connect(server);
+        if(result==HTLS_OK) server_connected=true;
+        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE)) ok=false;
+        if(ok && (client_connected!=server_connected))
+        {
+            if(client_connected && !server_connected && (htls_dtls_check_timers(client)==HTLS_ERROR)) ok=false;
+            if(server_connected && !client_connected && (htls_dtls_check_timers(server)==HTLS_ERROR)) ok=false;
+        }
+        if(!(client_connected && server_connected))
+        {
+            htls_test_poll_backoff();
+        }
+    }
+    if(expect_success)
+    {
+        ok=created && ok && client_connected && server_connected;
+        if(ok)
+        {
+            uint8_t buffer[8];
+            size_t written=0;
+            ok=htls_dtls_write(client,(const uint8_t *)"srp",3,&written)==HTLS_OK && (written==3);
+            size_t read_length=0;
+            for(size_t i=0; ok && (i<20000) && (read_length<3); i++)
+            {
+                size_t current=0;
+                htls_result_t result=htls_dtls_read(server,buffer+read_length,sizeof(buffer)-read_length,&current);
+                read_length+=current;
+                if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE)) ok=false;
+                if(read_length<3) htls_test_poll_backoff();
+            }
+            ok=ok && (read_length==3) && (memcmp(buffer,"srp",3)==0);
+        }
+    }
+    else
+    {
+        ok=created && !(client_connected && server_connected);
+    }
+    if(client!=NULL) htls_dtls_context_free(client);
+    if(server!=NULL) htls_dtls_context_free(server);
+    return ok;
+}
+
+static bool htls_test_dtls12_srp_suites(const htls_test_certificate_t *certificate,
+        const htls_test_dsa_material_t *dsa)
+{
+    static const htls_test_srp_suite_t suites[]=
+    {
+        {"SRP_SHA_AES128",HTLS_CIPHER_SRP_SHA_AES128_CBC_SHA,1024,HTLS_TEST_SRP_CERT_NONE},
+        {"SRP_SHA_3DES",HTLS_CIPHER_SRP_SHA_3DES_EDE_CBC_SHA,1024,HTLS_TEST_SRP_CERT_NONE},
+        {"SRP_SHA_AES256",HTLS_CIPHER_SRP_SHA_AES256_CBC_SHA,1024,HTLS_TEST_SRP_CERT_NONE},
+        {"SRP_SHA_RSA_AES128",HTLS_CIPHER_SRP_SHA_RSA_AES128_CBC_SHA,1024,HTLS_TEST_SRP_CERT_RSA},
+        {"SRP_SHA_RSA_AES256",HTLS_CIPHER_SRP_SHA_RSA_AES256_CBC_SHA,1024,HTLS_TEST_SRP_CERT_RSA},
+        {"SRP_SHA_DSS_AES128",HTLS_CIPHER_SRP_SHA_DSS_AES128_CBC_SHA,1024,HTLS_TEST_SRP_CERT_DSS},
+        {"SRP_SHA_DSS_AES256",HTLS_CIPHER_SRP_SHA_DSS_AES256_CBC_SHA,1024,HTLS_TEST_SRP_CERT_DSS}
+    };
+    bool ok=true;
+    for(size_t i=0; (i<sizeof(suites)/sizeof(suites[0])) && ok; i++)
+    {
+        if((suites[i].cert_kind==HTLS_TEST_SRP_CERT_RSA) && (certificate==NULL))
+        {
+            ok=false;
+            break;
+        }
+        if((suites[i].cert_kind==HTLS_TEST_SRP_CERT_DSS) && (dsa==NULL))
+        {
+            ok=false;
+            break;
+        }
+        bool retransmit=(i==0);
+        ok=htls_test_dtls12_srp_pair_core(certificate,dsa,suites[i].suite,suites[i].bits,
+                                          "alice","password123",false,retransmit,false,true);
+    }
+    /* 负样本：错误密码/未知用户/服务端无该用户。 */
+    { bool r=htls_test_dtls12_srp_pair_core(certificate,dsa,HTLS_CIPHER_SRP_SHA_AES128_CBC_SHA,1024,
+                                            "alice","wrong-password",false,false,false,false);
+      ok=ok&&r; }
+    { bool r=htls_test_dtls12_srp_pair_core(certificate,dsa,HTLS_CIPHER_SRP_SHA_AES128_CBC_SHA,1024,
+                                            "bob","password123",false,false,false,false);
+      ok=ok&&r; }
+    { bool r=htls_test_dtls12_srp_pair_core(certificate,dsa,HTLS_CIPHER_SRP_SHA_AES128_CBC_SHA,1024,
+                                            "alice","password123",true,false,false,false);
+      ok=ok&&r; }
+    /* 客户端丢包触发重传。 */
+    { bool r=htls_test_dtls12_srp_pair_core(certificate,dsa,HTLS_CIPHER_SRP_SHA_AES128_CBC_SHA,1024,
+                                            "alice","password123",false,false,true,true);
+      ok=ok&&r; }
+    return ok;
+}
+
+static bool htls_test_dtls12_srp_policy(void)
+{
+    bool ok=true;
+    {
+        htls_dtls_config_t config;
+        uint16_t suites[1]={HTLS_CIPHER_SRP_SHA_AES128_CBC_SHA};
+        htls_dtls_config_init(&config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+        config.tls.cipher_suites=suites;
+        config.tls.cipher_suite_count=1;
+        config.tls.net.read_callback=htls_test_memory_read;
+        config.tls.net.write_callback=htls_test_memory_write;
+        ok=ok && htls_dtls_config_check(&config);
+        htls_dtls_config_set_version(&config,HTLS_DTLS_VERSION_1_3);
+        config.tls.cipher_suites=suites;
+        config.tls.cipher_suite_count=1;
+        ok=ok && !htls_dtls_config_check(&config);
+        htls_dtls_config_set_version(&config,HTLS_DTLS_VERSION_1_2);
+        uint16_t cbc_suite[1]={HTLS_CIPHER_ECDHE_RSA_AES128_CBC_SHA};
+        config.tls.cipher_suites=cbc_suite;
+        config.tls.cipher_suite_count=1;
+        ok=ok && !htls_dtls_config_check(&config);
+        uint16_t srp_default[1]={HTLS_CIPHER_SRP_SHA_AES128_CBC_SHA};
+        ok=ok && !htls_internal_test_tls12_default_cipher_suite(srp_default[0]);
+        /* TLS1.0/1.1显式配置SRP套件仍必须拒绝握手。 */
+        htls_test_srp_material_t material;
+        ok=ok && htls_test_srp_material_init(material,"alice","password123",1024);
+        static const uint16_t legacy_versions[2]={HTLS_VERSION_TLS10,HTLS_VERSION_TLS11};
+        for(size_t vi=0; ok && (vi<2); vi++)
+        {
+            htls_test_memory_session_t session;
+            session=htls_test_memory_session_t();
+            session.client_endpoint.link=&session.link;
+            session.client_endpoint.from_a=true;
+            session.server_endpoint.link=&session.link;
+            session.server_endpoint.from_a=false;
+            uint16_t client_suite=HTLS_CIPHER_SRP_SHA_AES128_CBC_SHA;
+            uint16_t server_suite=client_suite;
+            htls_tls_config_t client_config;
+            htls_tls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+            htls_tls_config_set_io(&client_config,htls_test_memory_read,htls_test_memory_write,&session.client_endpoint);
+            htls_tls_config_set_verify_mode(&client_config,HTLS_VERIFY_NONE);
+            htls_tls_config_set_srp_client(&client_config,"alice","password123");
+            client_config.cipher_suites=&client_suite;
+            client_config.cipher_suite_count=1;
+            client_config.min_version=legacy_versions[vi];
+            client_config.max_version=legacy_versions[vi];
+            htls_tls_config_t server_config;
+            htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+            htls_tls_config_set_io(&server_config,htls_test_memory_read,htls_test_memory_write,&session.server_endpoint);
+            htls_tls_config_set_srp_server(&server_config,htls_test_srp_verifier_callback,&material);
+            htls_tls_config_set_srp_group(&server_config,1024);
+            server_config.cipher_suites=&server_suite;
+            server_config.cipher_suite_count=1;
+            server_config.min_version=legacy_versions[vi];
+            server_config.max_version=legacy_versions[vi];
+            session.client=htls_context_create(&client_config);
+            session.server=htls_context_create(&server_config);
+            bool connected=(session.client!=NULL) && (session.server!=NULL)
+                           && htls_test_memory_session_connect(&session);
+            ok=ok && !connected;
+            htls_test_memory_session_free(&session);
+        }
+    }
+    return ok;
+}
+
+static bool htls_test_tls12_static_dh_pair(const htls_test_dh_material_t &material,uint16_t suite,bool expect_success,
+        const std::vector<uint8_t> *cert_override=NULL,const std::vector<uint8_t> *key_override=NULL,
+        const std::vector<uint8_t> *trust_override=NULL)
+{
+    bool rsa_suite=(htls_internal_test_cipher_suite_key_exchange(suite)==HTLS_KEY_EXCHANGE_DH_RSA_STATIC);
+    const std::vector<uint8_t> &server_cert=(cert_override!=NULL)
+            ?*cert_override
+            :(rsa_suite?material.rsa_signed_certificate:material.dsa_signed_certificate);
+    const std::vector<uint8_t> &server_key=(key_override!=NULL)?*key_override:material.private_key;
+    const std::vector<uint8_t> &trust_anchor=(trust_override!=NULL)
+            ?*trust_override
+            :(rsa_suite?material.rsa_ca_certificate:material.dsa_ca_certificate);
+    htls_test_memory_session_t session;
+    session=htls_test_memory_session_t();
+    session.client_endpoint.link=&session.link;
+    session.client_endpoint.from_a=true;
+    session.server_endpoint.link=&session.link;
+    session.server_endpoint.from_a=false;
+
+    uint16_t client_suite=suite;
+    uint16_t server_suite=suite;
+    htls_tls_config_t client_config;
+    htls_tls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    htls_tls_config_set_io(&client_config,htls_test_memory_read,htls_test_memory_write,&session.client_endpoint);
+    htls_tls_config_set_verify(&client_config,HTLS_VERIFY_PEER,trust_anchor.data(),trust_anchor.size(),"localhost",true);
+    client_config.cipher_suites=&client_suite;
+    client_config.cipher_suite_count=1;
+    client_config.min_version=HTLS_VERSION_TLS12;
+    client_config.max_version=HTLS_VERSION_TLS12;
+
+    htls_tls_config_t server_config;
+    htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+    htls_tls_config_set_io(&server_config,htls_test_memory_read,htls_test_memory_write,&session.server_endpoint);
+    server_config.certificate=server_cert.data();
+    server_config.certificate_length=server_cert.size();
+    htls_tls_config_set_dh_private_key(&server_config,server_key.data(),server_key.size());
+    server_config.cipher_suites=&server_suite;
+    server_config.cipher_suite_count=1;
+    server_config.min_version=HTLS_VERSION_TLS12;
+    server_config.max_version=HTLS_VERSION_TLS12;
+
+    session.client=htls_context_create(&client_config);
+    session.server=htls_context_create(&server_config);
+    bool ok=(session.client!=NULL) && (session.server!=NULL);
+    if(!expect_success)
+    {
+        bool connected=ok && htls_test_memory_session_connect(&session);
+        ok=ok && !connected;
+    }
+    else
+    {
+        ok=ok && htls_test_memory_session_connect(&session);
+        if(ok)
+        {
+            uint8_t buffer[8];
+            ok=htls_test_write_all(session.client,(const uint8_t *)"dh",2);
+            ok=ok && htls_test_read_all(session.server,buffer,2) && (memcmp(buffer,"dh",2)==0);
+            ok=ok && htls_test_write_all(session.server,(const uint8_t *)"hd",2);
+            ok=ok && htls_test_read_all(session.client,buffer,2) && (memcmp(buffer,"hd",2)==0);
+        }
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_tls12_static_dh_suites(const htls_test_dh_material_t &material)
+{
+    static const uint16_t suites[]=
+    {
+        HTLS_CIPHER_DH_DSS_AES128_SHA,HTLS_CIPHER_DH_RSA_AES128_SHA,
+        HTLS_CIPHER_DH_DSS_AES256_SHA,HTLS_CIPHER_DH_RSA_AES256_SHA,
+        HTLS_CIPHER_DH_DSS_AES128_SHA256,HTLS_CIPHER_DH_RSA_AES128_SHA256,
+        HTLS_CIPHER_DH_DSS_AES256_SHA256,HTLS_CIPHER_DH_RSA_AES256_SHA256,
+        HTLS_CIPHER_DH_DSS_CAMELLIA_128_CBC_SHA,HTLS_CIPHER_DH_RSA_CAMELLIA_128_CBC_SHA,
+        HTLS_CIPHER_DH_DSS_CAMELLIA_256_CBC_SHA,HTLS_CIPHER_DH_RSA_CAMELLIA_256_CBC_SHA,
+        HTLS_CIPHER_DH_DSS_SEED_CBC_SHA,HTLS_CIPHER_DH_RSA_SEED_CBC_SHA,
+        HTLS_CIPHER_DH_RSA_AES128_GCM_SHA256,HTLS_CIPHER_DH_RSA_AES256_GCM_SHA384,
+        HTLS_CIPHER_DH_DSS_AES128_GCM_SHA256,HTLS_CIPHER_DH_DSS_AES256_GCM_SHA384,
+        HTLS_CIPHER_DH_DSS_CAMELLIA_128_CBC_SHA256,HTLS_CIPHER_DH_RSA_CAMELLIA_128_CBC_SHA256,
+        HTLS_CIPHER_DH_DSS_CAMELLIA_256_CBC_SHA256,HTLS_CIPHER_DH_RSA_CAMELLIA_256_CBC_SHA256,
+        HTLS_CIPHER_DH_DSS_ARIA_128_CBC_SHA256,HTLS_CIPHER_DH_DSS_ARIA_256_CBC_SHA384,
+        HTLS_CIPHER_DH_RSA_ARIA_128_CBC_SHA256,HTLS_CIPHER_DH_RSA_ARIA_256_CBC_SHA384,
+        HTLS_CIPHER_DH_RSA_ARIA_128_GCM_SHA256,HTLS_CIPHER_DH_RSA_ARIA_256_GCM_SHA384,
+        HTLS_CIPHER_DH_DSS_ARIA_128_GCM_SHA256,HTLS_CIPHER_DH_DSS_ARIA_256_GCM_SHA384,
+        HTLS_CIPHER_DH_RSA_CAMELLIA_128_GCM_SHA256,HTLS_CIPHER_DH_RSA_CAMELLIA_256_GCM_SHA384,
+        HTLS_CIPHER_DH_DSS_CAMELLIA_128_GCM_SHA256,HTLS_CIPHER_DH_DSS_CAMELLIA_256_GCM_SHA384
+    };
+    bool ok=(sizeof(suites)/sizeof(suites[0]))==34;
+    for(size_t i=0; ok && (i<sizeof(suites)/sizeof(suites[0])); i++)
+    {
+        ok=htls_test_tls12_static_dh_pair(material,suites[i],true);
+    }
+    return ok;
+}
+
+static bool htls_test_tls12_static_dh_mapping(void)
+{
+    static const struct
+    {
+        uint16_t suite;
+        uint16_t id;
+        uint8_t prf_hash;
+        uint8_t mac_hash;
+        uint8_t mac_key_length;
+        uint8_t enc_key_length;
+        uint8_t fixed_iv_length;
+        uint8_t tag_length;
+        uint8_t protection;
+        uint8_t key_exchange;
+    } table[]=
+    {
+        {HTLS_CIPHER_DH_DSS_AES128_SHA,0x0030,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC},
+        {HTLS_CIPHER_DH_RSA_AES128_SHA,0x0031,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC},
+        {HTLS_CIPHER_DH_DSS_AES256_SHA,0x0036,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC},
+        {HTLS_CIPHER_DH_RSA_AES256_SHA,0x0037,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC},
+        {HTLS_CIPHER_DH_DSS_AES128_SHA256,0x003E,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC},
+        {HTLS_CIPHER_DH_RSA_AES128_SHA256,0x003F,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC},
+        {HTLS_CIPHER_DH_DSS_CAMELLIA_128_CBC_SHA,0x0042,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC},
+        {HTLS_CIPHER_DH_RSA_CAMELLIA_128_CBC_SHA,0x0043,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC},
+        {HTLS_CIPHER_DH_DSS_AES256_SHA256,0x0068,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC},
+        {HTLS_CIPHER_DH_RSA_AES256_SHA256,0x0069,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC},
+        {HTLS_CIPHER_DH_DSS_CAMELLIA_256_CBC_SHA,0x0085,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC},
+        {HTLS_CIPHER_DH_RSA_CAMELLIA_256_CBC_SHA,0x0086,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC},
+        {HTLS_CIPHER_DH_DSS_SEED_CBC_SHA,0x0097,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC},
+        {HTLS_CIPHER_DH_RSA_SEED_CBC_SHA,0x0098,HTLS_PRF_SHA256,HTLS_MAC_SHA1,20,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC},
+        {HTLS_CIPHER_DH_RSA_AES128_GCM_SHA256,0x00A0,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_RSA_STATIC},
+        {HTLS_CIPHER_DH_RSA_AES256_GCM_SHA384,0x00A1,HTLS_PRF_SHA384,HTLS_MAC_NONE,0,32,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_RSA_STATIC},
+        {HTLS_CIPHER_DH_DSS_AES128_GCM_SHA256,0x00A4,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_DSS_STATIC},
+        {HTLS_CIPHER_DH_DSS_AES256_GCM_SHA384,0x00A5,HTLS_PRF_SHA384,HTLS_MAC_NONE,0,32,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_DSS_STATIC},
+        {HTLS_CIPHER_DH_DSS_CAMELLIA_128_CBC_SHA256,0x00BB,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC},
+        {HTLS_CIPHER_DH_RSA_CAMELLIA_128_CBC_SHA256,0x00BC,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC},
+        {HTLS_CIPHER_DH_DSS_CAMELLIA_256_CBC_SHA256,0x00C1,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC},
+        {HTLS_CIPHER_DH_RSA_CAMELLIA_256_CBC_SHA256,0x00C2,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC},
+        {HTLS_CIPHER_DH_DSS_ARIA_128_CBC_SHA256,0xC03E,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC},
+        {HTLS_CIPHER_DH_DSS_ARIA_256_CBC_SHA384,0xC03F,HTLS_PRF_SHA384,HTLS_MAC_SHA384,48,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC},
+        {HTLS_CIPHER_DH_RSA_ARIA_128_CBC_SHA256,0xC040,HTLS_PRF_SHA256,HTLS_MAC_SHA256,32,16,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC},
+        {HTLS_CIPHER_DH_RSA_ARIA_256_CBC_SHA384,0xC041,HTLS_PRF_SHA384,HTLS_MAC_SHA384,48,32,0,0,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC},
+        {HTLS_CIPHER_DH_RSA_ARIA_128_GCM_SHA256,0xC054,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_RSA_STATIC},
+        {HTLS_CIPHER_DH_RSA_ARIA_256_GCM_SHA384,0xC055,HTLS_PRF_SHA384,HTLS_MAC_NONE,0,32,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_RSA_STATIC},
+        {HTLS_CIPHER_DH_DSS_ARIA_128_GCM_SHA256,0xC058,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_DSS_STATIC},
+        {HTLS_CIPHER_DH_DSS_ARIA_256_GCM_SHA384,0xC059,HTLS_PRF_SHA384,HTLS_MAC_NONE,0,32,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_DSS_STATIC},
+        {HTLS_CIPHER_DH_RSA_CAMELLIA_128_GCM_SHA256,0xC07E,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_RSA_STATIC},
+        {HTLS_CIPHER_DH_RSA_CAMELLIA_256_GCM_SHA384,0xC07F,HTLS_PRF_SHA384,HTLS_MAC_NONE,0,32,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_RSA_STATIC},
+        {HTLS_CIPHER_DH_DSS_CAMELLIA_128_GCM_SHA256,0xC082,HTLS_PRF_SHA256,HTLS_MAC_NONE,0,16,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_DSS_STATIC},
+        {HTLS_CIPHER_DH_DSS_CAMELLIA_256_GCM_SHA384,0xC083,HTLS_PRF_SHA384,HTLS_MAC_NONE,0,32,4,16,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_DSS_STATIC}
+    };
+    if((sizeof(table)/sizeof(table[0]))!=34)
+    {
+        return false;
+    }
+    for(size_t i=0; i<sizeof(table)/sizeof(table[0]); i++)
+    {
+        uint8_t prf=0,mac=0,maclen=0,enclen=0,iv=0,tag=0,protection=0;
+        if((table[i].suite!=table[i].id)
+                || !htls_internal_test_cipher_suite_parameters(table[i].suite,&prf,&mac,&maclen,&enclen,&iv,&tag,&protection)
+                || (prf!=table[i].prf_hash) || (mac!=table[i].mac_hash)
+                || (maclen!=table[i].mac_key_length) || (enclen!=table[i].enc_key_length)
+                || (iv!=table[i].fixed_iv_length) || (tag!=table[i].tag_length)
+                || (protection!=table[i].protection)
+                || (htls_internal_test_cipher_suite_key_exchange(table[i].suite)!=table[i].key_exchange)
+                || htls_internal_test_tls12_default_cipher_suite(table[i].suite))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool htls_test_tls12_static_dh_negative(const htls_test_certificate_t *rsa_certificate,
+        const htls_test_dh_material_t &material)
+{
+    bool ok=true;
+    /* 错误签名类型：DH_DSS套件使用RSA签名DH证书（及反向）。 */
+    ok=ok && htls_test_tls12_static_dh_pair(material,HTLS_CIPHER_DH_DSS_AES128_GCM_SHA256,false,
+                                            &material.rsa_signed_certificate,NULL,&material.rsa_ca_certificate);
+    ok=ok && htls_test_tls12_static_dh_pair(material,HTLS_CIPHER_DH_RSA_AES128_GCM_SHA256,false,
+                                            &material.dsa_signed_certificate,NULL,&material.dsa_ca_certificate);
+    /* 配置私钥与证书公钥不匹配。 */
+    std::vector<uint8_t> wrong_key=material.private_key;
+    wrong_key[wrong_key.size()-1]^=0x01;
+    ok=ok && htls_test_tls12_static_dh_pair(material,HTLS_CIPHER_DH_RSA_AES128_GCM_SHA256,false,
+                                            NULL,&wrong_key,NULL);
+    /* 证书公钥Y非法（Y=1）。 */
+    std::vector<uint8_t> bad_public(1,1);
+    std::vector<uint8_t> bad_cert;
+    ok=ok && htls_test_make_dh_leaf_certificate(material.prime,material.generator,bad_public,
+                                                material.rsa_ca_key,material.rsa_ca_x509,301,bad_cert);
+    std::vector<uint8_t> rsa_ca=material.rsa_ca_certificate;
+    ok=ok && htls_test_tls12_static_dh_pair(material,HTLS_CIPHER_DH_RSA_AES128_GCM_SHA256,false,
+                                            &bad_cert,NULL,&rsa_ca);
+    /* 弱参数：512位素数被拒绝。 */
+    std::vector<uint8_t> weak_prime(64,0xff);
+    weak_prime[0]=0x7f;
+    weak_prime[weak_prime.size()-1]|=1;
+    std::vector<uint8_t> weak_generator(1,2);
+    std::vector<uint8_t> weak_public(1,2);
+    std::vector<uint8_t> weak_cert;
+    bool weak_cert_ok=htls_test_make_dh_leaf_certificate(weak_prime,weak_generator,weak_public,
+                                                         material.rsa_ca_key,material.rsa_ca_x509,302,weak_cert);
+    ok=ok && weak_cert_ok
+       && htls_test_tls12_static_dh_pair(material,HTLS_CIPHER_DH_RSA_AES128_GCM_SHA256,false,
+                                         &weak_cert,NULL,&rsa_ca);
+    /* 非法生成元g=1。 */
+    std::vector<uint8_t> bad_generator(1,1);
+    std::vector<uint8_t> bad_gen_cert;
+    bool bad_gen_cert_ok=htls_test_make_dh_leaf_certificate(material.prime,bad_generator,material.public_key,
+                                                            material.rsa_ca_key,material.rsa_ca_x509,303,bad_gen_cert);
+    ok=ok && bad_gen_cert_ok
+       && htls_test_tls12_static_dh_pair(material,HTLS_CIPHER_DH_RSA_AES128_GCM_SHA256,false,
+                                         &bad_gen_cert,NULL,&rsa_ca);
+    /* 非DH证书用于静态DH套件。 */
+    if(rsa_certificate!=NULL)
+    {
+        htls_test_memory_session_t session;
+        session=htls_test_memory_session_t();
+        session.client_endpoint.link=&session.link;
+        session.client_endpoint.from_a=true;
+        session.server_endpoint.link=&session.link;
+        session.server_endpoint.from_a=false;
+        uint16_t suite=HTLS_CIPHER_DH_RSA_AES128_GCM_SHA256;
+        htls_tls_config_t client_config;
+        htls_tls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+        htls_tls_config_set_io(&client_config,htls_test_memory_read,htls_test_memory_write,&session.client_endpoint);
+        htls_tls_config_set_verify(&client_config,HTLS_VERIFY_PEER,rsa_certificate->certificate.data(),
+                                   rsa_certificate->certificate.size(),"localhost",true);
+        client_config.cipher_suites=&suite;
+        client_config.cipher_suite_count=1;
+        client_config.min_version=HTLS_VERSION_TLS12;
+        client_config.max_version=HTLS_VERSION_TLS12;
+        htls_tls_config_t server_config;
+        htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+        htls_tls_config_set_io(&server_config,htls_test_memory_read,htls_test_memory_write,&session.server_endpoint);
+        server_config.certificate=rsa_certificate->certificate.data();
+        server_config.certificate_length=rsa_certificate->certificate.size();
+        server_config.rsa_n=rsa_certificate->rsa_n.data();
+        server_config.rsa_n_length=rsa_certificate->rsa_n.size();
+        server_config.rsa_e=rsa_certificate->rsa_e.data();
+        server_config.rsa_e_length=rsa_certificate->rsa_e.size();
+        server_config.rsa_d=rsa_certificate->rsa_d.data();
+        server_config.rsa_d_length=rsa_certificate->rsa_d.size();
+        HTLS_TEST_SET_RSA_CRT(server_config,*rsa_certificate);
+        server_config.cipher_suites=&suite;
+        server_config.cipher_suite_count=1;
+        server_config.min_version=HTLS_VERSION_TLS12;
+        server_config.max_version=HTLS_VERSION_TLS12;
+        session.client=htls_context_create(&client_config);
+        session.server=htls_context_create(&server_config);
+        bool connected=(session.client!=NULL) && (session.server!=NULL)
+                       && htls_test_memory_session_connect(&session);
+        ok=ok && !connected;
+        htls_test_memory_session_free(&session);
+    }
+    return ok;
+}
+
+static bool htls_test_tls12_static_dh_vector(void)
+{
+    const uint8_t *prime=NULL;
+    size_t prime_length=0;
+    prime=htls_internal_test_ffdhe_prime(HTLS_FFDHE2048,&prime_length);
+    if((prime==NULL) || (prime_length==0))
+    {
+        return false;
+    }
+    std::vector<uint8_t> x,y,expected;
+    if(!htls_test_hex_decode("0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",x)
+            || !htls_test_hex_decode("0eef0c0eae9c65a3332cdc742b58561d362c0af526f8ad528b19ff39c91434312f83302ed9dc6f2b84b250482dbd80962154f8a6d683741bf8bf4f3fdee22f80541a77553d1ae7a096c521f869987ae5eca1090d93e7bdea0b4349f17fee34f4775bfb380f426dec937b25825680c6e2b8c4c9eede64b91f5cdc02ba78e75908d47cd27fda4b5188c22baf2acd1e861ed0864e9eb9346640d354eada9f7156a601387ba5f1b8609733707803a5ac866fc1bbe54b15a99934727bc5c157f893d867a89abf0ce3dd0cf3d7ce00073db8b3bbae1486faedc462f7edeb3dc44ba30336de3d4dbfb4f14f143c46b0ba93f316f50c3377b9a38a27ae048f5605a4dcbf",y)
+            || !htls_test_hex_decode("60731a6492f96a25fdf276bde80b6993984e802e5c1861968ccc44330e6bace911116d50055be02be8eee2dccac96ec49544285124fa500363deb9e11d402346261310f74f58e966c3c44fa8b3cdbd30e830ed7225c0c9b355fa8c5ed176c3dcac2034edf2c490cb702877031ffdd354880ad289aebb300b9a36968e8dc47936f49cb1af1bf04bea801acfc85f8b6091f3e5e98c1f3d2c6c567d8a04e599ddd9175d51f6f2a57bcf993e299d1fa24fa36c2da58a6f1088405d49ed44d1b8c5a84f5d2a18289036e8c38997c3b79befc408870fa2eacb545a9b08a3f295827e94a6a6353eb6621a6041e8610448eb0ea2f3484095462f0cb497e3d5cead528c99",expected))
+    {
+        return false;
+    }
+    const uint8_t generator[1]={2};
+    uint8_t secret[512];
+    size_t secret_length=0;
+    bool ok=htls_internal_test_static_dh_shared_secret(prime,prime_length,generator,sizeof(generator),
+                                                       x.data(),x.size(),y.data(),y.size(),
+                                                       secret,sizeof(secret),&secret_length);
+    ok=ok && (secret_length==expected.size()) && (memcmp(secret,expected.data(),expected.size())==0);
+    uint8_t zero[1]={0};
+    uint8_t one[1]={1};
+    uint8_t bad_generator_one[1]={1};
+    ok=ok && !htls_internal_test_static_dh_shared_secret(prime,prime_length,generator,sizeof(generator),
+                                                         x.data(),x.size(),zero,sizeof(zero),secret,sizeof(secret),&secret_length)
+            && !htls_internal_test_static_dh_shared_secret(prime,prime_length,generator,sizeof(generator),
+                                                           x.data(),x.size(),one,sizeof(one),secret,sizeof(secret),&secret_length)
+            && !htls_internal_test_static_dh_shared_secret(prime,prime_length,generator,sizeof(generator),
+                                                           x.data(),x.size(),prime,prime_length,secret,sizeof(secret),&secret_length)
+            && !htls_internal_test_static_dh_shared_secret(prime,prime_length,bad_generator_one,sizeof(bad_generator_one),
+                                                           x.data(),x.size(),y.data(),y.size(),secret,sizeof(secret),&secret_length);
+    return ok;
+}
+
+static bool htls_test_ech_extension_validator_42(uint16_t type,const uint8_t *data,size_t length,void *usr)
+{
+    uint8_t expected=(usr!=NULL)?*(const uint8_t *)usr:0x42;
+    return (type==0x8002) && (length==1) && (data!=NULL) && (data[0]==expected);
+}
+
+static bool htls_test_ech_extensions(void)
+{
+    bool ok=true;
+    ok=ok && htls_ech_config_extension_is_reserved(0x0000);
+    ok=ok && htls_ech_config_extension_is_reserved(0x1A1A);
+    ok=ok && htls_ech_config_extension_is_reserved(0xFAFA);
+    ok=ok && !htls_ech_config_extension_is_reserved(0x0001);
+    ok=ok && !htls_ech_config_extension_is_reserved(0x1234);
+    ok=ok && !htls_ech_config_extension_is_reserved(0x1A1B);
+    ok=ok && !htls_ech_config_extension_is_reserved(0x0A0A);
+    uint8_t public_key[32];
+    uint8_t private_key[32];
+    if(!hx25519_keygen(public_key,private_key))
+    {
+        return false;
+    }
+    htls_ech_config_t config;
+    ok=ok && htls_ech_config_init(&config,0x42,public_key,"public.example",64);
+    /* 未知可选扩展：保留并可在编码/解析后取回。 */
+    const uint8_t optional_data[3]={0x11,0x22,0x33};
+    ok=ok && htls_ech_config_extension_add(&config,0x0001,optional_data,sizeof(optional_data));
+    const uint8_t *found_data=NULL;
+    size_t found_length=0;
+    ok=ok && htls_ech_config_extension_get(&config,0x0001,&found_data,&found_length)
+       && (found_length==sizeof(optional_data)) && (memcmp(found_data,optional_data,found_length)==0);
+    ok=ok && !htls_ech_config_extension_add(&config,0x0001,optional_data,sizeof(optional_data));
+    ok=ok && !htls_ech_config_extension_get(&config,0x0002,&found_data,&found_length);
+    /* 未知强制扩展：不允许添加，手工编码后解析必须拒绝。 */
+    const uint8_t mandatory_data[1]={0x42};
+    ok=ok && !htls_ech_config_extension_add(&config,0x8001,mandatory_data,sizeof(mandatory_data));
+    {
+        htls_ech_config_t invalid_config=config;
+        static const uint8_t unknown_mandatory[]={0x80,0x01,0x00,0x01,0x42};
+        memcpy(invalid_config.extensions,unknown_mandatory,sizeof(unknown_mandatory));
+        invalid_config.extensions_length=sizeof(unknown_mandatory);
+        uint8_t encoded[512];
+        size_t encoded_length=0;
+        ok=ok && htls_ech_config_encode(&invalid_config,encoded,sizeof(encoded),&encoded_length);
+        htls_ech_config_t parsed;
+        ok=ok && !htls_ech_config_parse(encoded,encoded_length,&parsed);
+    }
+    /* 注册自定义强制扩展，验证回调与注销后的拒绝。 */
+    uint8_t expected=0x42;
+    ok=ok && !htls_ech_config_extension_register(0x0000,htls_test_ech_extension_validator_42,&expected);
+    ok=ok && !htls_ech_config_extension_register(0x1A1A,htls_test_ech_extension_validator_42,&expected);
+    ok=ok && !htls_ech_config_extension_register(0x8002,NULL,&expected);
+    ok=ok && htls_ech_config_extension_register(0x8002,htls_test_ech_extension_validator_42,&expected);
+    const uint8_t wrong_data[1]={0x41};
+    ok=ok && !htls_ech_config_extension_add(&config,0x8002,wrong_data,sizeof(wrong_data));
+    ok=ok && htls_ech_config_extension_add(&config,0x8002,mandatory_data,sizeof(mandatory_data));
+    uint8_t encoded[512];
+    size_t encoded_length=0;
+    ok=ok && htls_ech_config_encode(&config,encoded,sizeof(encoded),&encoded_length);
+    {
+        htls_ech_config_t parsed;
+        ok=ok && htls_ech_config_parse(encoded,encoded_length,&parsed);
+        ok=ok && (parsed.extensions_length==config.extensions_length)
+           && htls_ech_config_extension_get(&parsed,0x8002,&found_data,&found_length)
+           && (found_length==1) && (found_data[0]==0x42);
+    }
+    htls_ech_config_extension_unregister(0x8002);
+    {
+        htls_ech_config_t parsed;
+        ok=ok && !htls_ech_config_parse(encoded,encoded_length,&parsed);
+    }
+    ok=ok && !htls_ech_config_extension_add(&config,0x8003,mandatory_data,sizeof(mandatory_data));
+    /* 畸形扩展结构：截断/长度越界。 */
+    {
+        static const uint8_t truncated[]={0x00,0x01,0x00};
+        static const uint8_t oversized[]={0x00,0x01,0x00,0x05,0x01};
+        htls_ech_config_t bad_config=config;
+        memcpy(bad_config.extensions,truncated,sizeof(truncated));
+        bad_config.extensions_length=sizeof(truncated);
+        uint8_t bad_encoded[512];
+        size_t bad_length=0;
+        ok=ok && htls_ech_config_encode(&bad_config,bad_encoded,sizeof(bad_encoded),&bad_length);
+        htls_ech_config_t parsed;
+        ok=ok && !htls_ech_config_parse(bad_encoded,bad_length,&parsed);
+        memcpy(bad_config.extensions,oversized,sizeof(oversized));
+        bad_config.extensions_length=sizeof(oversized);
+        ok=ok && htls_ech_config_encode(&bad_config,bad_encoded,sizeof(bad_encoded),&bad_length);
+        ok=ok && !htls_ech_config_parse(bad_encoded,bad_length,&parsed);
+    }
+    return ok;
+}
+
+static bool htls_test_ech_kem_config_and_hpke(void)
+{
+    static const uint16_t kems[]={HTLS_ECH_KEM_X25519,HTLS_ECH_KEM_X448,HTLS_ECH_KEM_P256,HTLS_ECH_KEM_P384,HTLS_ECH_KEM_P521};
+    static const uint16_t kdfs[]={HTLS_ECH_KDF_SHA256,HTLS_ECH_KDF_SHA384,HTLS_ECH_KDF_SHA512};
+    static const uint16_t aeads[]={HTLS_ECH_AEAD_AES128_GCM,HTLS_ECH_AEAD_AES256_GCM,HTLS_ECH_AEAD_CHACHA20_POLY1305};
+    bool ok=true;
+    for(size_t ki=0; ok && (ki<sizeof(kems)/sizeof(kems[0])); ki++)
+    {
+        uint16_t kem=kems[ki];
+        size_t pub_len=hhpke_kem_enc_length(kem);
+        size_t priv_len=hhpke_kem_private_key_length(kem);
+        uint8_t pub[HTLS_ECH_PUBLIC_KEY_MAX];
+        uint8_t priv[HTLS_ECH_PRIVATE_KEY_MAX];
+        ok=ok && (pub_len>0) && (pub_len<=sizeof(pub)) && (priv_len>0) && (priv_len<=sizeof(priv))
+           && hhpke_kem_keygen(kem,pub,pub_len,priv,priv_len);
+        htls_ech_config_t config;
+        ok=ok && htls_ech_config_init_kem(&config,(uint8_t)(0x40+ki),kem,pub,pub_len,"public.example",64);
+        ok=ok && (config.kem_id==kem) && (config.public_key_length==pub_len)
+           && !htls_ech_config_init_kem(&config,0x41,kem,pub,pub_len>1?pub_len-1:pub_len,"public.example",64);
+        for(size_t kfi=0; ok && (kfi<sizeof(kdfs)/sizeof(kdfs[0])); kfi++)
+        {
+            for(size_t ai=0; ok && (ai<sizeof(aeads)/sizeof(aeads[0])); ai++)
+            {
+                /* X25519覆盖完整KDF/AEAD矩阵，其余KEM覆盖代表性组合以控制纯软件ECC耗时。 */
+                if(ki!=0)
+                {
+                    size_t expected_kdf=(ki==1)?2:((ki==2)?1:((ki==3)?1:2));
+                    size_t expected_aead=(ki==1)?1:((ki==2)?1:((ki==3)?2:1));
+                    if((kfi!=expected_kdf) || (ai!=expected_aead))
+                    {
+                        continue;
+                    }
+                }
+                htls_ech_config_t suite_config=config;
+                suite_config.cipher_suite_count=1;
+                suite_config.cipher_suites[0].kdf_id=kdfs[kfi];
+                suite_config.cipher_suites[0].aead_id=aeads[ai];
+                uint8_t encoded[512];
+                size_t encoded_length=0;
+                ok=ok && htls_ech_config_encode(&suite_config,encoded,sizeof(encoded),&encoded_length);
+                htls_ech_config_t parsed;
+                ok=ok && htls_ech_config_parse(encoded,encoded_length,&parsed)
+                   && (parsed.kem_id==kem) && (parsed.public_key_length==pub_len)
+                   && (memcmp(parsed.public_key,pub,pub_len)==0)
+                   && htls_ech_config_suite_supported(&parsed,kdfs[kfi],aeads[ai])
+                   && !htls_ech_config_suite_supported(&parsed,kdfs[kfi],HTLS_ECH_AEAD_EXPORT_ONLY);
+                htls_ech_server_config_t server_config;
+                memset(&server_config,0,sizeof(server_config));
+                ok=ok && htls_ech_server_config_add_ex(&server_config,&parsed,priv,priv_len)
+                   && (server_config.count==1) && (server_config.entries[0].private_key_length==priv_len);
+                uint8_t wrong_priv[HTLS_ECH_PRIVATE_KEY_MAX];
+                memcpy(wrong_priv,priv,priv_len);
+                wrong_priv[priv_len-1]^=0x01;
+                ok=ok && !htls_ech_server_config_add_ex(&server_config,&suite_config,wrong_priv,priv_len);
+                static const uint8_t inner[]={1,2,3,4,5,6,7,8};
+                static const uint8_t aad[]={0xaa,0xbb,0xcc};
+                uint8_t enc[HTLS_ECH_PUBLIC_KEY_MAX];
+                size_t enc_length=0;
+                uint8_t payload[64];
+                size_t payload_length=0;
+                ok=ok && htls_ech_hpke_seal_ex(&parsed,inner,sizeof(inner),aad,sizeof(aad),
+                                               enc,sizeof(enc),&enc_length,payload,sizeof(payload),&payload_length)
+                   && (enc_length==pub_len) && (payload_length==sizeof(inner)+16);
+                uint8_t opened[64];
+                size_t opened_length=0;
+                ok=ok && htls_ech_hpke_open_ex(&parsed,priv,priv_len,enc,enc_length,aad,sizeof(aad),
+                                               payload,payload_length,opened,sizeof(opened),&opened_length)
+                   && (opened_length==sizeof(inner)) && (memcmp(opened,inner,sizeof(inner))==0);
+                payload[payload_length-1]^=0x01;
+                ok=ok && !htls_ech_hpke_open_ex(&parsed,priv,priv_len,enc,enc_length,aad,sizeof(aad),
+                                                payload,payload_length,opened,sizeof(opened),&opened_length);
+            }
+        }
+    }
+    /* 固定P-256向量：配置编码/解析与确定性HPKE（标量1为基点G）。 */
+    {
+        static const uint8_t p256_g[65]=
+        {
+            0x04,
+            0x5e,0xcb,0xe4,0xd1,0xa6,0x33,0x0a,0x44,0xc8,0xf7,0xef,0x95,0x1d,0x4b,0xf1,0x65,
+            0xe6,0xc6,0xb7,0x21,0xef,0xad,0xa9,0x85,0xfb,0x41,0x66,0x1b,0xc6,0xe7,0xfd,0x6c,
+            0x87,0x34,0x64,0x0c,0x49,0x98,0xff,0x7e,0x37,0x4b,0x06,0xce,0x1a,0x64,0xa2,0xec,
+            0xd8,0x2a,0xb0,0x36,0x38,0x4f,0xb8,0x3d,0x9a,0x79,0xb1,0x27,0xa2,0x7d,0x50,0x32
+        };
+        uint8_t scalar_one[32];
+        memset(scalar_one,0,sizeof(scalar_one));
+        scalar_one[31]=1;
+        htls_ech_config_t config;
+        bool vec_ok=htls_ech_config_init_kem(&config,0x55,HTLS_ECH_KEM_P256,p256_g,sizeof(p256_g),"public.example",64);
+        config.cipher_suite_count=1;
+        config.cipher_suites[0].kdf_id=HTLS_ECH_KDF_SHA384;
+        config.cipher_suites[0].aead_id=HTLS_ECH_AEAD_AES256_GCM;
+        uint8_t encoded[512];
+        size_t encoded_length=0;
+        vec_ok=vec_ok && htls_ech_config_encode(&config,encoded,sizeof(encoded),&encoded_length);
+        htls_ech_config_t parsed;
+        vec_ok=vec_ok && htls_ech_config_parse(encoded,encoded_length,&parsed)
+               && (parsed.kem_id==HTLS_ECH_KEM_P256)
+               && (parsed.public_key_length==sizeof(p256_g))
+               && (memcmp(parsed.public_key,p256_g,sizeof(p256_g))==0);
+        static const uint8_t inner[]={0x16,0x03,0x03,0x00,0x01,0x00};
+        uint8_t enc[HTLS_ECH_PUBLIC_KEY_MAX];
+        size_t enc_length=0;
+        uint8_t payload[64];
+        size_t payload_length=0;
+        vec_ok=vec_ok && htls_ech_hpke_seal_derand_ex(&parsed,inner,sizeof(inner),NULL,0,
+                                                       scalar_one,sizeof(scalar_one),enc,sizeof(enc),&enc_length,
+                                                       payload,sizeof(payload),&payload_length);
+        vec_ok=vec_ok && (enc_length==sizeof(p256_g)) && (memcmp(enc,p256_g,sizeof(p256_g))==0)
+               && (payload_length==sizeof(inner)+16);
+        uint8_t opened[32];
+        size_t opened_length=0;
+        vec_ok=vec_ok && htls_ech_hpke_open_ex(&parsed,scalar_one,sizeof(scalar_one),enc,enc_length,NULL,0,
+                                               payload,payload_length,opened,sizeof(opened),&opened_length);
+        vec_ok=vec_ok && (opened_length==sizeof(inner)) && (memcmp(opened,inner,sizeof(inner))==0);
+        ok=ok && vec_ok;
+    }
+    return ok;
+}
+
+static bool htls_test_ech_kem_negative(void)
+{
+    uint8_t public_key[32];
+    uint8_t private_key[32];
+    if(!hx25519_keygen(public_key,private_key))
+    {
+        return false;
+    }
+    bool ok=true;
+    {
+        uint16_t export_only[2]={HTLS_ECH_KDF_SHA256,HTLS_ECH_AEAD_EXPORT_ONLY};
+        uint8_t encoded[256];
+        size_t encoded_length=0;
+        htls_ech_config_t parsed;
+        ok=ok && htls_test_ech_build_config(encoded,sizeof(encoded),&encoded_length,0x42,public_key,
+                                            export_only,1,"public.example",64);
+        ok=ok && !htls_ech_config_parse(encoded,encoded_length,&parsed);
+        uint16_t mixed[4]={HTLS_ECH_KDF_SHA256,HTLS_ECH_AEAD_EXPORT_ONLY,HTLS_ECH_KDF_SHA512,HTLS_ECH_AEAD_AES256_GCM};
+        ok=ok && htls_test_ech_build_config(encoded,sizeof(encoded),&encoded_length,0x42,public_key,
+                                            mixed,2,"public.example",64);
+        ok=ok && htls_ech_config_parse(encoded,encoded_length,&parsed)
+           && (parsed.cipher_suite_count==1)
+           && (parsed.cipher_suites[0].kdf_id==HTLS_ECH_KDF_SHA512)
+           && (parsed.cipher_suites[0].aead_id==HTLS_ECH_AEAD_AES256_GCM)
+           && !htls_ech_config_suite_supported(&parsed,HTLS_ECH_KDF_SHA256,HTLS_ECH_AEAD_EXPORT_ONLY);
+    }
+    {
+        htls_ech_config_t config;
+        ok=ok && htls_ech_config_init(&config,0x42,public_key,"public.example",64);
+        uint8_t encoded[512];
+        size_t encoded_length=0;
+        ok=ok && htls_ech_config_encode(&config,encoded,sizeof(encoded),&encoded_length);
+        /* 不支持的KEM。 */
+        uint8_t bad[512];
+        memcpy(bad,encoded,encoded_length);
+        bad[5]=0x00; bad[6]=0x13;
+        htls_ech_config_t parsed;
+        ok=ok && !htls_ech_config_parse(bad,encoded_length,&parsed);
+        /* P-256但公钥长度仍为32。 */
+        memcpy(bad,encoded,encoded_length);
+        bad[5]=0x00; bad[6]=0x10;
+        ok=ok && !htls_ech_config_parse(bad,encoded_length,&parsed);
+        /* 服务端配置私钥长度/公钥不匹配。 */
+        htls_ech_config_t p256_config;
+        uint8_t p256_pub[65];
+        uint8_t p256_priv[32];
+        memset(p256_pub,0,sizeof(p256_pub));
+        p256_pub[0]=0x04;
+        for(size_t i=1; i<sizeof(p256_pub); i++) p256_pub[i]=(uint8_t)i;
+        memset(p256_priv,0,sizeof(p256_priv));
+        p256_priv[31]=1;
+        ok=ok && htls_ech_config_init_kem(&p256_config,0x43,HTLS_ECH_KEM_P256,p256_pub,sizeof(p256_pub),"public.example",64);
+        htls_ech_server_config_t server_config;
+        memset(&server_config,0,sizeof(server_config));
+        ok=ok && !htls_ech_server_config_add_ex(&server_config,&p256_config,p256_priv,sizeof(p256_priv)-1);
+        ok=ok && !htls_ech_server_config_add_ex(&server_config,&p256_config,p256_priv,sizeof(p256_priv));
+        ok=ok && !htls_ech_config_init_kem(&p256_config,0x43,HTLS_ECH_KEM_P256,p256_pub,sizeof(p256_pub)-1,"public.example",64);
+    }
+    return ok;
+}
+
+static bool htls_test_ech_kem_handshake(const htls_test_certificate_t *certificate,
+        uint16_t kem_id,uint16_t suite_kdf,uint16_t suite_aead,
+        bool hrr,bool reject_all,bool fallback,bool client_second_suite=false)
+{
+    uint16_t config_id=0x61;
+    size_t pub_len=hhpke_kem_enc_length(kem_id);
+    size_t priv_len=hhpke_kem_private_key_length(kem_id);
+    if((pub_len==0) || (pub_len>HTLS_ECH_PUBLIC_KEY_MAX) || (priv_len==0) || (priv_len>HTLS_ECH_PRIVATE_KEY_MAX))
+    {
+        return false;
+    }
+    uint8_t public_key[HTLS_ECH_PUBLIC_KEY_MAX];
+    uint8_t private_key[HTLS_ECH_PRIVATE_KEY_MAX];
+    if(!hhpke_kem_keygen(kem_id,public_key,pub_len,private_key,priv_len))
+    {
+        return false;
+    }
+    htls_ech_config_t config_entry;
+    if(!htls_ech_config_init_kem(&config_entry,config_id,kem_id,public_key,pub_len,"public.example",64))
+    {
+        return false;
+    }
+    if(client_second_suite)
+    {
+        config_entry.cipher_suites[0].kdf_id=HTLS_ECH_KDF_SHA256;
+        config_entry.cipher_suites[0].aead_id=HTLS_ECH_AEAD_AES128_GCM;
+        config_entry.cipher_suites[1].kdf_id=suite_kdf;
+        config_entry.cipher_suites[1].aead_id=suite_aead;
+        config_entry.cipher_suite_count=2;
+    }
+    else
+    {
+        config_entry.cipher_suites[0].kdf_id=suite_kdf;
+        config_entry.cipher_suites[0].aead_id=suite_aead;
+        config_entry.cipher_suite_count=1;
+    }
+    uint8_t config_list[768];
+    size_t config_list_length=0;
+    if(!htls_ech_config_list_encode(&config_entry,1,config_list,sizeof(config_list),&config_list_length))
+    {
+        return false;
+    }
+    htls_ech_client_config_t client_ech;
+    if(!htls_ech_client_config_parse(config_list,config_list_length,&client_ech))
+    {
+        return false;
+    }
+    if(client_second_suite)
+    {
+        htls_ech_cipher_suite_t swap=client_ech.configs[0].cipher_suites[0];
+        client_ech.configs[0].cipher_suites[0]=client_ech.configs[0].cipher_suites[1];
+        client_ech.configs[0].cipher_suites[1]=swap;
+    }
+    htls_ech_server_config_t server_ech;
+    memset(&server_ech,0,sizeof(server_ech));
+    if(!htls_ech_server_config_add_ex(&server_ech,&config_entry,private_key,priv_len))
+    {
+        return false;
+    }
+    server_ech.reject_all=reject_all;
+
+    htls_test_memory_session_t session;
+    session=htls_test_memory_session_t();
+    session.client_endpoint.link=&session.link;
+    session.client_endpoint.from_a=true;
+    session.server_endpoint.link=&session.link;
+    session.server_endpoint.from_a=false;
+
+    htls_tls_config_t client_config;
+    htls_tls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    client_config.min_version=HTLS_VERSION_TLS13;
+    client_config.max_version=HTLS_VERSION_TLS13;
+    client_config.server_name="localhost";
+    htls_tls_config_set_ech_client(&client_config,&client_ech);
+    htls_tls_config_set_ech_fallback(&client_config,fallback);
+    bool expect_accepted=!reject_all;
+    if(!expect_accepted)
+    {
+        htls_tls_config_set_verify(&client_config,HTLS_VERIFY_NONE,NULL,0,NULL,false);
+    }
+    else
+    {
+        client_config.trust_anchor=certificate->certificate.data();
+        client_config.trust_anchor_length=certificate->certificate.size();
+    }
+    client_config.net.read_callback=htls_test_memory_read;
+    client_config.net.write_callback=htls_test_memory_write;
+    client_config.net.user=&session.client_endpoint;
+
+    htls_tls_config_t server_config;
+    htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+    server_config.min_version=HTLS_VERSION_TLS13;
+    server_config.max_version=HTLS_VERSION_TLS13;
+    server_config.certificate=certificate->certificate.data();
+    server_config.certificate_length=certificate->certificate.size();
+    server_config.rsa_n=certificate->rsa_n.data();
+    server_config.rsa_n_length=certificate->rsa_n.size();
+    server_config.rsa_e=certificate->rsa_e.data();
+    server_config.rsa_e_length=certificate->rsa_e.size();
+    server_config.rsa_d=certificate->rsa_d.data();
+    server_config.rsa_d_length=certificate->rsa_d.size();
+    HTLS_TEST_SET_RSA_CRT(server_config,*certificate);
+    htls_tls_config_set_ech_server(&server_config,&server_ech);
+    server_config.net.read_callback=htls_test_memory_read;
+    server_config.net.write_callback=htls_test_memory_write;
+    server_config.net.user=&session.server_endpoint;
+
+    session.client=htls_context_create(&client_config);
+    session.server=htls_context_create(&server_config);
+    bool ok=(session.client!=NULL) && (session.server!=NULL);
+    if(ok && hrr && expect_accepted)
+    {
+        htls_internal_test_force_hrr(session.server,HTLS_NAMED_CURVE_SECP384R1);
+    }
+    bool connected=ok && htls_test_memory_session_connect(&session);
+    if(expect_accepted)
+    {
+        ok=ok && connected && htls_is_ech_accepted(session.client) && htls_is_ech_accepted(session.server);
+        if(ok)
+        {
+            ok=ok && (htls_get_server_name(session.server)!=NULL)
+               && (strcmp(htls_get_server_name(session.server),"localhost")==0);
+            uint8_t buffer[8];
+            ok=ok && htls_test_write_all(session.client,(const uint8_t *)"km",2);
+            ok=ok && htls_test_read_all(session.server,buffer,2) && (memcmp(buffer,"km",2)==0);
+        }
+    }
+    else if(fallback)
+    {
+        ok=ok && connected && !htls_is_ech_accepted(session.client) && !htls_is_ech_accepted(session.server);
+        if(ok)
+        {
+            ok=ok && (htls_get_server_name(session.server)!=NULL)
+               && (strcmp(htls_get_server_name(session.server),"public.example")==0);
+            uint8_t buffer[8];
+            ok=ok && htls_test_write_all(session.client,(const uint8_t *)"fb",2);
+            ok=ok && htls_test_read_all(session.server,buffer,2) && (memcmp(buffer,"fb",2)==0);
+        }
+    }
+    else
+    {
+        ok=ok && !connected && (htls_get_error(session.client)==HTLS_ERROR_ECH_REJECTED);
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
 int main(int argc,const char *argv[])
 {
     const char *filter=(argc>1)?argv[1]:NULL;
@@ -36648,6 +37957,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"tls1.2 SM4 cipher mismatch rejected",[&certificate](){ return htls_test_tls12_sm4_mismatch(&certificate); }});
     tests.push_back({"tls1.2 DSA client auth",[&certificate](){ return htls_test_tls12_dsa_client_auth(&certificate,false); }});
     tests.push_back({"tls1.2 DSA client auth bad key rejected",[&certificate](){ return htls_test_tls12_dsa_client_auth(&certificate,true); }});
+    tests.push_back({"tls1.2 DSA client auth large spki",[&certificate](){ return htls_test_tls12_large_dsa_client_auth(&certificate); }});
     tests.push_back({"tls1.2 SM2 client auth",[&certificate](){ return htls_test_tls12_sm2_client_auth(&certificate,false); }});
     tests.push_back({"tls1.2 SM2 client auth bad key rejected",[&certificate](){ return htls_test_tls12_sm2_client_auth(&certificate,true); }});
     tests.push_back({"tls1.3 CT SCT and OCSP nonce",[&certificate](){ return htls_test_tls13_ct_ocsp_nonce(&certificate); }});
@@ -36851,6 +38161,16 @@ int main(int argc,const char *argv[])
     tests.push_back({"ech hrr reject abort hybrid",[&certificate](){ return htls_test_ech_accept(&certificate,13,true); }});
     tests.push_back({"ech reject psk",[&certificate](){ return htls_test_ech_psk_reject(&certificate,false); }});
     tests.push_back({"ech reject 0-RTT",[&certificate](){ return htls_test_ech_psk_reject(&certificate,true); }});
+    tests.push_back({"ech config extensions",[&certificate](){(void)certificate; return htls_test_ech_extensions(); }});
+    tests.push_back({"ech kem config and hpke",[&certificate](){(void)certificate; return htls_test_ech_kem_config_and_hpke(); }});
+    tests.push_back({"ech kem negative",[&certificate](){(void)certificate; return htls_test_ech_kem_negative(); }});
+    tests.push_back({"ech kem X448 handshake",[&certificate](){ return htls_test_ech_kem_handshake(&certificate,HTLS_ECH_KEM_X448,HTLS_ECH_KDF_SHA512,HTLS_ECH_AEAD_AES256_GCM,false,false,false,false); }});
+    tests.push_back({"ech kem P256 handshake",[&certificate](){ return htls_test_ech_kem_handshake(&certificate,HTLS_ECH_KEM_P256,HTLS_ECH_KDF_SHA384,HTLS_ECH_AEAD_AES128_GCM,false,false,false,false); }});
+    tests.push_back({"ech kem P384 HRR",[&certificate](){ return htls_test_ech_kem_handshake(&certificate,HTLS_ECH_KEM_P384,HTLS_ECH_KDF_SHA384,HTLS_ECH_AEAD_CHACHA20_POLY1305,true,false,false,false); }});
+    tests.push_back({"ech kem P521 handshake",[&certificate](){ return htls_test_ech_kem_handshake(&certificate,HTLS_ECH_KEM_P521,HTLS_ECH_KDF_SHA512,HTLS_ECH_AEAD_AES256_GCM,false,false,false,false); }});
+    tests.push_back({"ech kem P256 reject fallback",[&certificate](){ return htls_test_ech_kem_handshake(&certificate,HTLS_ECH_KEM_P256,HTLS_ECH_KDF_SHA384,HTLS_ECH_AEAD_AES256_GCM,false,true,true,false); }});
+    tests.push_back({"ech kem X448 reject abort",[&certificate](){ return htls_test_ech_kem_handshake(&certificate,HTLS_ECH_KEM_X448,HTLS_ECH_KDF_SHA512,HTLS_ECH_AEAD_AES256_GCM,false,true,false,false); }});
+    tests.push_back({"ech kem P256 second suite",[&certificate](){ return htls_test_ech_kem_handshake(&certificate,HTLS_ECH_KEM_P256,HTLS_ECH_KDF_SHA384,HTLS_ECH_AEAD_AES256_GCM,false,false,false,true); }});
 
     tests.push_back({"tls1.3 PHA client vs OpenSSL",[&certificate](){ return htls_test_client_against_openssl_pha(&certificate); }});
     tests.push_back({"tls1.3 PHA server vs OpenSSL",[&certificate](){ return htls_test_server_against_openssl_pha(&certificate); }});
@@ -37002,6 +38322,12 @@ int main(int argc,const char *argv[])
     tests.push_back({"dtls 1.3 wolfssl client interop",[&certificate](){ return htls_test_dtls13_wolfssl_client_interop(&certificate); }});
     tests.push_back({"dtls 1.3 wolfssl server interop",[&certificate](){ return htls_test_dtls13_wolfssl_server_interop(&certificate); }});
     tests.push_back({"dtls 1.2 memory pair GCM",[&certificate](){ return htls_test_dtls_memory_pair(&certificate,HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256); }});
+    tests.push_back({"dtls 1.2 SRP policy",[](){ return htls_test_dtls12_srp_policy(); }});
+    tests.push_back({"dtls 1.2 SRP math KAT",[](){ return htls_test_srp_rfc5054_vector(); }});
+    tests.push_back({"dtls 1.2 SRP memory suites",[&]()
+    {
+        return htls_test_dtls12_srp_suites(&srp_rsa_certificate,srp_dsa_material_ok?&srp_dsa_material:NULL);
+    }});
     tests.push_back({"dtls 1.2 memory pair CCM",[&certificate](){ return htls_test_dtls_memory_pair(&certificate,HTLS_CIPHER_ECDHE_RSA_AES256_CCM); }});
     tests.push_back({"dtls 1.2 memory pair ChaCha20",[&certificate](){ return htls_test_dtls_memory_pair(&certificate,HTLS_CIPHER_ECDHE_RSA_CHACHA20_POLY1305_SHA256); }});
     tests.push_back({"dtls 1.2 cookie",[&certificate](){ return htls_test_dtls_cookie(&certificate); }});
@@ -37207,6 +38533,32 @@ int main(int argc,const char *argv[])
         }
         return htls_test_tls12_static_ecdh_signature_type(&certificate);
     }});
+    tests.push_back({"tls1.2 static DH cipher suite mapping",[](){ return htls_test_tls12_static_dh_mapping(); }});
+    tests.push_back({"tls1.2 static DH memory suites",[]()
+    {
+        htls_test_dh_material_t material;
+        if(!htls_test_dh_material_init(material))
+        {
+            htls_test_note_skip("OpenSSL lacks DH certificate generation");
+            return true;
+        }
+        bool ok=htls_test_tls12_static_dh_suites(material);
+        htls_test_dh_material_free(material);
+        return ok;
+    }});
+    tests.push_back({"tls1.2 static DH negative cases",[&certificate]()
+    {
+        htls_test_dh_material_t material;
+        if(!htls_test_dh_material_init(material))
+        {
+            htls_test_note_skip("OpenSSL lacks DH certificate generation");
+            return true;
+        }
+        bool ok=htls_test_tls12_static_dh_negative(&certificate,material);
+        htls_test_dh_material_free(material);
+        return ok;
+    }});
+    tests.push_back({"tls1.2 static DH shared secret vector",[](){ return htls_test_tls12_static_dh_vector(); }});
     tests.push_back({"tls1.2 curve and point format policy",[&]()
     {
         if(!capabilities.ec)

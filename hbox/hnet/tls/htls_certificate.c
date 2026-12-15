@@ -133,6 +133,12 @@ static bool htls_peer_client_spki_set(htls_context_t *context,const uint8_t *spk
     {
         return false;
     }
+#if HTLS_ENABLE_INTERNAL_TEST_API
+    if(context->peer_client_spki_test_mode==1)
+    {
+        return false;
+    }
+#endif
     uint8_t *storage=NULL;
     bool heap_allocated=false;
     if(context->heap.initialized)
@@ -560,6 +566,148 @@ static void htls_prepare_validation_params(htls_context_t *context,const hx509_c
     params->ocsp_response_count=revocation_data->ocsp_response_count;
 }
 
+/* 读取DER TLV并返回内容，用于解析DH证书公钥参数。 */
+static bool htls_dh_der_read_tlv(const uint8_t *data,size_t length,size_t *offset,uint8_t expected_tag,
+                                 const uint8_t **value,size_t *value_length)
+{
+    if((data==NULL) || (offset==NULL) || (value==NULL) || (value_length==NULL) || (*offset>=length))
+    {
+        return false;
+    }
+    size_t position=*offset;
+    uint8_t tag=data[position++];
+    if((expected_tag!=0) && (tag!=expected_tag))
+    {
+        return false;
+    }
+    if(position>=length)
+    {
+        return false;
+    }
+    size_t content_length=data[position++];
+    if((content_length&0x80)!=0)
+    {
+        size_t count=content_length&0x7F;
+        if((count==0) || (count>4) || ((position+count)>length))
+        {
+            return false;
+        }
+        content_length=0;
+        for(size_t i=0; i<count; i++)
+        {
+            content_length=(content_length<<8)|data[position++];
+        }
+    }
+    if(content_length>(length-position))
+    {
+        return false;
+    }
+    *value=data+position;
+    *value_length=content_length;
+    *offset=position+content_length;
+    return true;
+}
+
+static bool htls_dh_der_integer(const uint8_t *data,size_t length,size_t *offset,
+                                const uint8_t **value,size_t *value_length)
+{
+    const uint8_t *integer=NULL;
+    size_t integer_length=0;
+    if(!htls_dh_der_read_tlv(data,length,offset,0x02,&integer,&integer_length)
+            || (integer==NULL) || (integer_length==0) || ((integer[0]&0x80)!=0))
+    {
+        return false;
+    }
+    size_t skip=0;
+    while((skip<integer_length) && (integer[skip]==0))
+    {
+        skip++;
+    }
+    if(skip==integer_length)
+    {
+        return false;
+    }
+    *value=integer+skip;
+    *value_length=integer_length-skip;
+    return true;
+}
+
+/* 从SPKI公钥对象提取DH参数(p,g)与公钥Y（支持dhpublicnumber与dhKeyAgreement）。 */
+static bool htls_certificate_dh_public_key_from_object(const hasn1_file_pem_object_t *key_object,
+                                                       const uint8_t **prime,size_t *prime_length,
+                                                       const uint8_t **generator,size_t *generator_length,
+                                                       const uint8_t **public_key,size_t *public_key_length)
+{
+    if((key_object==NULL) || (prime==NULL) || (prime_length==NULL)
+            || (generator==NULL) || (generator_length==NULL)
+            || (public_key==NULL) || (public_key_length==NULL)
+            || (key_object->type!=HASN1_FILE_PEM_OBJECT_TYPE_PUBLIC_KEY)
+            || (key_object->data.pkey.algorithm_type!=HASN1_FILE_PEM_PKEY_ALGORITHM_DH))
+    {
+        return false;
+    }
+    const hasn1_file_pem_slice_t *algorithm=&key_object->data.pkey.algorithm;
+    const uint8_t *sequence=NULL;
+    size_t sequence_length=0;
+    size_t offset=0;
+    if(!htls_dh_der_read_tlv(algorithm->data,algorithm->length,&offset,0x30,&sequence,&sequence_length))
+    {
+        return false;
+    }
+    size_t inner_offset=0;
+    const uint8_t *oid=NULL;
+    size_t oid_length=0;
+    if(!htls_dh_der_read_tlv(sequence,sequence_length,&inner_offset,0x06,&oid,&oid_length))
+    {
+        return false;
+    }
+    static const uint8_t dh_public_oid[]={0x2A,0x86,0x48,0xCE,0x3E,0x02,0x01};
+    static const uint8_t dh_key_agreement_oid[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x03,0x01};
+    bool dh_public_number=(oid_length==sizeof(dh_public_oid)) && (memcmp(oid,dh_public_oid,oid_length)==0);
+    bool dh_key_agreement=(oid_length==sizeof(dh_key_agreement_oid)) && (memcmp(oid,dh_key_agreement_oid,oid_length)==0);
+    if(!dh_public_number && !dh_key_agreement)
+    {
+        return false;
+    }
+    const uint8_t *params=NULL;
+    size_t params_length=0;
+    if(!htls_dh_der_read_tlv(sequence,sequence_length,&inner_offset,0x30,&params,&params_length)
+            || (inner_offset!=sequence_length))
+    {
+        return false;
+    }
+    size_t params_offset=0;
+    if(!htls_dh_der_integer(params,params_length,&params_offset,prime,prime_length)
+            || !htls_dh_der_integer(params,params_length,&params_offset,generator,generator_length))
+    {
+        return false;
+    }
+    /* 可选的q/j/validationParms或privateValueLength：仅校验TLV结构完整。 */
+    while(params_offset<params_length)
+    {
+        const uint8_t *ignored=NULL;
+        size_t ignored_length=0;
+        if(!htls_dh_der_read_tlv(params,params_length,&params_offset,0,&ignored,&ignored_length))
+        {
+            return false;
+        }
+    }
+    const uint8_t *bit_string=NULL;
+    size_t bit_string_length=0;
+    if(!htls_bit_string_value(&key_object->data.pkey.public_key,&bit_string,&bit_string_length)
+            || (bit_string==NULL) || (bit_string_length==0))
+    {
+        return false;
+    }
+    size_t public_offset=0;
+    if(!htls_dh_der_integer(bit_string,bit_string_length,&public_offset,public_key,public_key_length)
+            || (public_offset!=bit_string_length))
+    {
+        return false;
+    }
+    return true;
+}
+
 /*
  * 从SPKI公钥对象中提取并校验EC公钥（静态ECDH使用）。
  * 输出为压缩点，便于后续与htls_ec_shared_secret/ec_public_from_private比较。
@@ -832,6 +980,34 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
         return true;
     }
 
+    if((context->suite_info!=NULL) && htls_key_exchange_is_static_dh(context->suite_info->key_exchange))
+    {
+        hx509_signature_algorithm_t signature_algorithm
+            =hx509_signature_algorithm_get(certificate,certificate_length);
+        bool signature_ok=(context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_DH_RSA_STATIC)
+                          ?htls_certificate_signature_is_rsa(signature_algorithm)
+                          :htls_certificate_signature_is_dsa(signature_algorithm);
+        const uint8_t *dh_prime=NULL;
+        size_t dh_prime_length=0;
+        const uint8_t *dh_generator=NULL;
+        size_t dh_generator_length=0;
+        const uint8_t *dh_public=NULL;
+        size_t dh_public_length=0;
+        if(!signature_ok
+                || (key_object.data.pkey.algorithm_type!=HASN1_FILE_PEM_PKEY_ALGORITHM_DH)
+                || !htls_certificate_dh_public_key_from_object(&key_object,&dh_prime,&dh_prime_length,
+                        &dh_generator,&dh_generator_length,&dh_public,&dh_public_length)
+                || !htls_dh_setup_public(context,dh_prime,dh_prime_length,dh_generator,dh_generator_length,
+                                         dh_public,dh_public_length))
+        {
+            htls_peer_key_clear(context);
+            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            return false;
+        }
+        context->peer_key_type=HTLS_CERTIFICATE_KEY_DH;
+        return true;
+    }
+
     htls_pq_signature_algorithm_t pq_algorithm=htls_pq_from_asn1_pkey(key_object.data.pkey.algorithm_type);
     if(pq_algorithm!=HTLS_PQ_SIGNATURE_ALGORITHM_NONE)
     {
@@ -1068,13 +1244,6 @@ static bool htls_parse_client_certificate(htls_context_t *context,const uint8_t 
     else if((key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_DSA)
             || (key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_SM2))
     {
-        if(spki->length>sizeof(context->peer_client_key.eddsa.spki))
-        {
-            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
-            return false;
-        }
-        memcpy(context->peer_client_key.eddsa.spki,spki->data,spki->length);
-        context->peer_client_key.eddsa.spki_length=spki->length;
         context->peer_client_key_type=(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_DSA)
                                       ?HTLS_CERTIFICATE_KEY_DSA
                                       :HTLS_CERTIFICATE_KEY_SM2;
@@ -1087,13 +1256,6 @@ static bool htls_parse_client_certificate(htls_context_t *context,const uint8_t 
     else if((key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_ED25519)
             || (key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_ED448))
     {
-        if(spki->length>sizeof(context->peer_client_key.eddsa.spki))
-        {
-            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
-            return false;
-        }
-        memcpy(context->peer_client_key.eddsa.spki,spki->data,spki->length);
-        context->peer_client_key.eddsa.spki_length=spki->length;
         context->peer_client_key_type=(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_ED25519)
                                       ?HTLS_CERTIFICATE_KEY_ED25519
                                       :HTLS_CERTIFICATE_KEY_ED448;

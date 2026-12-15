@@ -245,6 +245,7 @@ void htls_internal_test_set_local_point_formats(htls_context_t *context,bool for
 bool htls_internal_test_hrr_group_allowed(uint16_t group);
 bool htls_internal_test_parse_tls13_client_hello(htls_context_t *context,const uint8_t *body,size_t body_length);
 void htls_internal_test_set_peer_spki_mode(htls_context_t *context,uint8_t mode);
+void htls_internal_test_set_peer_client_spki_mode(htls_context_t *context,uint8_t mode);
 void htls_internal_test_disable_certificate_compression(htls_context_t *context,bool disable);
 int htls_internal_test_peer_spki_source(const htls_context_t *context);
 
@@ -258,6 +259,11 @@ bool htls_internal_test_dh_peer_public_valid(const uint8_t *peer,size_t peer_len
 bool htls_internal_test_dh_shared_secret_padded(uint16_t group,const uint8_t *private_key,size_t private_length,
         const uint8_t *peer_public,size_t peer_length,uint8_t *output,size_t output_length);
 void htls_internal_test_set_srp_private(htls_context_t *context,const uint8_t *private_key,size_t length);
+bool htls_internal_test_static_dh_shared_secret(const uint8_t *prime,size_t prime_length,
+        const uint8_t *generator,size_t generator_length,
+        const uint8_t *private_key,size_t private_length,
+        const uint8_t *peer_public,size_t peer_public_length,
+        uint8_t *output,size_t output_capacity,size_t *output_length);
 
 size_t htls_internal_test_dh_secret_trim(uint8_t *secret,size_t length);
 bool htls_internal_test_rsa_verify_hash(uint8_t hash_algorithm,const uint8_t *n,size_t n_length,const uint8_t *e,size_t e_length,const uint8_t *hash,size_t hash_length,const uint8_t *signature,size_t signature_length);
@@ -464,7 +470,8 @@ typedef enum
     HTLS_CERTIFICATE_KEY_ED448 = 5,
     HTLS_CERTIFICATE_KEY_DSA = 6,
     HTLS_CERTIFICATE_KEY_SM2 = 7,
-    HTLS_CERTIFICATE_KEY_PQ = 8
+    HTLS_CERTIFICATE_KEY_PQ = 8,
+    HTLS_CERTIFICATE_KEY_DH = 9
 }   htls_certificate_key_type_t;
 
 #define HTLS_PQ_MAX_PUBLIC_KEY_BYTES 2592
@@ -520,7 +527,9 @@ typedef enum
     HTLS_KEY_EXCHANGE_DH_ANON = 13,
     HTLS_KEY_EXCHANGE_ECDH_ANON = 14,
     HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC = 15,
-    HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC = 16
+    HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC = 16,
+    HTLS_KEY_EXCHANGE_DH_RSA_STATIC = 17,
+    HTLS_KEY_EXCHANGE_DH_DSS_STATIC = 18
 }   htls_key_exchange_t;
 
 /* 匿名密钥交换不认证服务端，无法抵御中间人攻击，仅用于兼容性测试。 */
@@ -540,6 +549,19 @@ static inline bool htls_key_exchange_is_static_ecdh(uint8_t key_exchange)
 {
     return (key_exchange==HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC)
            || (key_exchange==HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC);
+}
+
+static inline bool htls_key_exchange_is_srp(uint8_t key_exchange)
+{
+    return (key_exchange==HTLS_KEY_EXCHANGE_SRP)
+           || (key_exchange==HTLS_KEY_EXCHANGE_SRP_RSA)
+           || (key_exchange==HTLS_KEY_EXCHANGE_SRP_DSS);
+}
+
+static inline bool htls_key_exchange_is_static_dh(uint8_t key_exchange)
+{
+    return (key_exchange==HTLS_KEY_EXCHANGE_DH_RSA_STATIC)
+           || (key_exchange==HTLS_KEY_EXCHANGE_DH_DSS_STATIC);
 }
 
 /* 证书签名算法分类：静态ECDH_RSA要求EC证书由RSA签名，ECDH_ECDSA要求ECDSA签名。 */
@@ -580,6 +602,21 @@ static inline bool htls_certificate_signature_is_ecdsa(hx509_signature_algorithm
     case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA3_256:
     case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA3_384:
     case HX509_SIGNATURE_ALGORITHM_ECDSA_SHA3_512:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static inline bool htls_certificate_signature_is_dsa(hx509_signature_algorithm_t algorithm)
+{
+    switch(algorithm)
+    {
+    case HX509_SIGNATURE_ALGORITHM_DSA_SHA1:
+    case HX509_SIGNATURE_ALGORITHM_DSA_SHA224:
+    case HX509_SIGNATURE_ALGORITHM_DSA_SHA256:
+    case HX509_SIGNATURE_ALGORITHM_DSA_SHA384:
+    case HX509_SIGNATURE_ALGORITHM_DSA_SHA512:
         return true;
     default:
         return false;
@@ -886,6 +923,41 @@ static const htls_cipher_suite_info_t htls_cipher_suite_infos[]=
     {HTLS_CIPHER_RSA_PSK_CAMELLIA_256_CBC_SHA384,48,32,0,0,HTLS_PRF_SHA384,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_RSA_PSK,HTLS_MAC_SHA384,{false}},
     {HTLS_CIPHER_ECDHE_PSK_CAMELLIA_128_CBC_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_PSK,HTLS_MAC_SHA256,{false}},
     {HTLS_CIPHER_ECDHE_PSK_CAMELLIA_256_CBC_SHA384,48,32,0,0,HTLS_PRF_SHA384,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_ECDHE_PSK,HTLS_MAC_SHA384,{false}},
+    /* 静态DH TLS1.2套件（DH-RSA/DH-DSS证书公钥携带静态DH参数）。 */
+    {HTLS_CIPHER_DH_DSS_AES128_SHA,20,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_DH_RSA_AES128_SHA,20,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_DH_DSS_AES256_SHA,20,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_DH_RSA_AES256_SHA,20,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_DH_DSS_AES128_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC,HTLS_MAC_SHA256,{false}},
+    {HTLS_CIPHER_DH_RSA_AES128_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC,HTLS_MAC_SHA256,{false}},
+    {HTLS_CIPHER_DH_DSS_AES256_SHA256,32,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC,HTLS_MAC_SHA256,{false}},
+    {HTLS_CIPHER_DH_RSA_AES256_SHA256,32,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC,HTLS_MAC_SHA256,{false}},
+    {HTLS_CIPHER_DH_DSS_CAMELLIA_128_CBC_SHA,20,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_DH_RSA_CAMELLIA_128_CBC_SHA,20,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_DH_DSS_CAMELLIA_256_CBC_SHA,20,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_DH_RSA_CAMELLIA_256_CBC_SHA,20,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_DH_DSS_SEED_CBC_SHA,20,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_DH_RSA_SEED_CBC_SHA,20,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC,HTLS_MAC_SHA1,{false}},
+    {HTLS_CIPHER_DH_RSA_AES128_GCM_SHA256,0,16,4,16,HTLS_PRF_SHA256,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_RSA_STATIC,HTLS_MAC_NONE,{false}},
+    {HTLS_CIPHER_DH_RSA_AES256_GCM_SHA384,0,32,4,16,HTLS_PRF_SHA384,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_RSA_STATIC,HTLS_MAC_NONE,{false}},
+    {HTLS_CIPHER_DH_DSS_AES128_GCM_SHA256,0,16,4,16,HTLS_PRF_SHA256,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_DSS_STATIC,HTLS_MAC_NONE,{false}},
+    {HTLS_CIPHER_DH_DSS_AES256_GCM_SHA384,0,32,4,16,HTLS_PRF_SHA384,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_DSS_STATIC,HTLS_MAC_NONE,{false}},
+    {HTLS_CIPHER_DH_DSS_CAMELLIA_128_CBC_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC,HTLS_MAC_SHA256,{false}},
+    {HTLS_CIPHER_DH_RSA_CAMELLIA_128_CBC_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC,HTLS_MAC_SHA256,{false}},
+    {HTLS_CIPHER_DH_DSS_CAMELLIA_256_CBC_SHA256,32,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC,HTLS_MAC_SHA256,{false}},
+    {HTLS_CIPHER_DH_RSA_CAMELLIA_256_CBC_SHA256,32,32,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC,HTLS_MAC_SHA256,{false}},
+    {HTLS_CIPHER_DH_DSS_ARIA_128_CBC_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC,HTLS_MAC_SHA256,{false}},
+    {HTLS_CIPHER_DH_DSS_ARIA_256_CBC_SHA384,48,32,0,0,HTLS_PRF_SHA384,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_DSS_STATIC,HTLS_MAC_SHA384,{false}},
+    {HTLS_CIPHER_DH_RSA_ARIA_128_CBC_SHA256,32,16,0,0,HTLS_PRF_SHA256,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC,HTLS_MAC_SHA256,{false}},
+    {HTLS_CIPHER_DH_RSA_ARIA_256_CBC_SHA384,48,32,0,0,HTLS_PRF_SHA384,HTLS_PROTECTION_CBC,HTLS_KEY_EXCHANGE_DH_RSA_STATIC,HTLS_MAC_SHA384,{false}},
+    {HTLS_CIPHER_DH_RSA_ARIA_128_GCM_SHA256,0,16,4,16,HTLS_PRF_SHA256,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_RSA_STATIC,HTLS_MAC_NONE,{false}},
+    {HTLS_CIPHER_DH_RSA_ARIA_256_GCM_SHA384,0,32,4,16,HTLS_PRF_SHA384,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_RSA_STATIC,HTLS_MAC_NONE,{false}},
+    {HTLS_CIPHER_DH_DSS_ARIA_128_GCM_SHA256,0,16,4,16,HTLS_PRF_SHA256,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_DSS_STATIC,HTLS_MAC_NONE,{false}},
+    {HTLS_CIPHER_DH_DSS_ARIA_256_GCM_SHA384,0,32,4,16,HTLS_PRF_SHA384,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_DSS_STATIC,HTLS_MAC_NONE,{false}},
+    {HTLS_CIPHER_DH_RSA_CAMELLIA_128_GCM_SHA256,0,16,4,16,HTLS_PRF_SHA256,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_RSA_STATIC,HTLS_MAC_NONE,{false}},
+    {HTLS_CIPHER_DH_RSA_CAMELLIA_256_GCM_SHA384,0,32,4,16,HTLS_PRF_SHA384,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_RSA_STATIC,HTLS_MAC_NONE,{false}},
+    {HTLS_CIPHER_DH_DSS_CAMELLIA_128_GCM_SHA256,0,16,4,16,HTLS_PRF_SHA256,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_DSS_STATIC,HTLS_MAC_NONE,{false}},
+    {HTLS_CIPHER_DH_DSS_CAMELLIA_256_GCM_SHA384,0,32,4,16,HTLS_PRF_SHA384,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_DH_DSS_STATIC,HTLS_MAC_NONE,{false}},
     {HTLS_CIPHER_SM4_GCM_SM3,0,16,12,16,HTLS_PRF_SM3,HTLS_PROTECTION_SM4_GCM,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}},
     {HTLS_CIPHER_SM4_CCM_SM3,0,16,12,16,HTLS_PRF_SM3,HTLS_PROTECTION_SM4_CCM,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}},
     {HTLS_CIPHER_AES_128_GCM_SHA256,0,16,12,16,HTLS_PRF_SHA256,HTLS_PROTECTION_GCM,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}},
@@ -1352,17 +1424,10 @@ typedef struct
     uint16_t htls_tls_curve;
 }   htls_ec_client_key_t;
 
-typedef struct
-{
-    uint8_t spki[1024];
-    size_t spki_length;
-}   htls_eddsa_client_key_t;
-
 typedef union
 {
     htls_rsa_client_key_t rsa;
     htls_ec_client_key_t ec;
-    htls_eddsa_client_key_t eddsa;
 }   htls_client_peer_key_t;
 
 typedef struct
@@ -1533,7 +1598,9 @@ typedef struct
     uint16_t htls_tls_group;
     uint8_t htls_tls_prime[1024];
     size_t prime_length;
-    uint8_t private_key[64];
+    uint8_t generator[1024];
+    size_t generator_length;
+    uint8_t private_key[1024];
     size_t private_key_length;
     uint8_t public_key[1024];
     size_t public_key_length;
@@ -1854,6 +1921,7 @@ struct htls_context
     uint8_t tls13_test_cv_corrupt_mode;
     uint8_t custom_extension_test_mode;
     uint8_t peer_spki_test_mode;
+    uint8_t peer_client_spki_test_mode;
     bool certificate_compression_disabled;
     bool test_corrupt_client_finished;
     uint8_t srp_test_private[64];
@@ -2017,12 +2085,14 @@ bool htls_replay_cache_check(const uint8_t *ticket_nonce,size_t ticket_nonce_len
 bool htls_early_data_replay_check(htls_context_t *context,const uint8_t *ticket_nonce,size_t ticket_nonce_length);
 void htls_ech_context_cleanup(htls_context_t *context);
 bool htls_ech_get_retry_configs(const htls_context_t *context,const uint8_t **retry_configs,size_t *retry_configs_length);
-bool htls_ech_hpke_sender_init(hhpke_context_t *context,const htls_ech_config_t *config,
-                               const uint8_t ephemeral_private_key[32],uint8_t enc[32],
+bool htls_ech_hpke_sender_init(hhpke_context_ex_t *context,const htls_ech_config_t *config,
+                               const uint8_t *ephemeral_private_key,size_t ephemeral_private_key_length,
+                               uint8_t *enc,size_t enc_capacity,size_t *enc_length,
                                uint16_t *kdf_id,uint16_t *aead_id);
-bool htls_ech_hpke_receiver_init(hhpke_context_t *context,const htls_ech_config_t *config,
-                                 const uint8_t private_key[32],const uint8_t enc[32],
-                                 uint16_t *kdf_id,uint16_t *aead_id);
+bool htls_ech_hpke_receiver_init(hhpke_context_ex_t *context,const htls_ech_config_t *config,
+                                 const uint8_t *private_key,size_t private_key_length,
+                                 const uint8_t *enc,size_t enc_length,
+                                 uint16_t kdf_id,uint16_t aead_id);
 #ifdef __cplusplus
 }
 #endif

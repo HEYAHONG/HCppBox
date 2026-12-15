@@ -170,6 +170,17 @@ bool htls_dtls_config_check(const htls_dtls_config_t *config)
             if((info!=NULL) && ((info->htls_tls_protection==HTLS_PROTECTION_CBC)
                     || (info->htls_tls_protection==HTLS_PROTECTION_RC4)))
             {
+                bool srp_dtls12=(config->dtls_version==HTLS_DTLS_VERSION_1_2)
+                                && htls_key_exchange_is_srp(info->key_exchange)
+                                && (info->htls_tls_protection==HTLS_PROTECTION_CBC);
+                if(!srp_dtls12)
+                {
+                    return false;
+                }
+            }
+            if((info!=NULL) && htls_key_exchange_is_srp(info->key_exchange)
+                    && (config->dtls_version==HTLS_DTLS_VERSION_1_3))
+            {
                 return false;
             }
             if((config->dtls_version==HTLS_DTLS_VERSION_1_3)

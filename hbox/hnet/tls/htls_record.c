@@ -283,6 +283,40 @@ static void htls_dtls_record_nonce(const uint8_t *iv,uint16_t epoch,uint64_t seq
     }
 }
 
+static uint64_t htls_cbc_mac_sequence(const htls_context_t *context,bool write)
+{
+    if(context->flags.dtls)
+    {
+        uint16_t epoch=write?context->dtls_epoch:context->dtls_read_epoch;
+        uint64_t sequence=(write?context->dtls_write_sequence:context->dtls_read_sequence)&0xFFFFFFFFFFFFULL;
+        return ((uint64_t)epoch<<48)|sequence;
+    }
+    return write?context->write_sequence:context->read_sequence;
+}
+
+static void htls_cbc_advance_sequence(htls_context_t *context,bool write)
+{
+    if(context->flags.dtls)
+    {
+        if(write)
+        {
+            context->dtls_write_sequence++;
+        }
+        else
+        {
+            context->dtls_read_sequence++;
+        }
+    }
+    else if(write)
+    {
+        context->write_sequence++;
+    }
+    else
+    {
+        context->read_sequence++;
+    }
+}
+
 static bool htls_record_protect_cbc(htls_context_t *context,uint8_t type,const uint8_t *fragment,size_t fragment_length,uint8_t *output,size_t output_capacity,size_t *output_length)
 {
     size_t block_size=context->htls_tls_protection.cbc.block_size;
@@ -290,7 +324,9 @@ static bool htls_record_protect_cbc(htls_context_t *context,uint8_t type,const u
     {
         block_size=16;
     }
-    bool implicit_iv=(context->negotiated_version<=HTLS_VERSION_TLS10);
+    bool implicit_iv=!context->flags.dtls && (context->negotiated_version<=HTLS_VERSION_TLS10);
+    uint16_t mac_version=context->flags.dtls?HTLS_DTLS_VERSION_1_2:htls_record_version(context);
+    uint64_t mac_sequence=htls_cbc_mac_sequence(context,true);
     size_t explicit_iv_length=implicit_iv?0:block_size;
     if(context->flags.encrypt_then_mac)
     {
@@ -324,12 +360,12 @@ static bool htls_record_protect_cbc(htls_context_t *context,uint8_t type,const u
         {
             memcpy(context->write_iv,plain+padded_length-block_size,block_size);
         }
-        if(!htls_mac_compute(context,context->write_mac_key,context->mac_key_length,context->write_sequence,type,htls_record_version(context),output,explicit_iv_length+padded_length,output+explicit_iv_length+padded_length))
+        if(!htls_mac_compute(context,context->write_mac_key,context->mac_key_length,mac_sequence,type,mac_version,output,explicit_iv_length+padded_length,output+explicit_iv_length+padded_length))
         {
             return false;
         }
         *output_length=total_length;
-        context->write_sequence++;
+        htls_cbc_advance_sequence(context,true);
         return true;
     }
 
@@ -353,7 +389,7 @@ static bool htls_record_protect_cbc(htls_context_t *context,uint8_t type,const u
         iv=context->iv_buffer;
     }
     memcpy(plain,fragment,fragment_length);
-    if(!htls_mac_compute(context,context->write_mac_key,context->mac_key_length,context->write_sequence,type,htls_record_version(context),fragment,fragment_length,plain+fragment_length))
+    if(!htls_mac_compute(context,context->write_mac_key,context->mac_key_length,mac_sequence,type,mac_version,fragment,fragment_length,plain+fragment_length))
     {
         return false;
     }
@@ -367,7 +403,7 @@ static bool htls_record_protect_cbc(htls_context_t *context,uint8_t type,const u
         memcpy(context->write_iv,plain+padded_length-block_size,block_size);
     }
     *output_length=explicit_iv_length+padded_length;
-    context->write_sequence++;
+    htls_cbc_advance_sequence(context,true);
     return true;
 }
 
@@ -615,8 +651,7 @@ static bool htls_record_protect(htls_context_t *context,uint8_t type,const uint8
     {
         return false;
     }
-    if(context->flags.dtls && ((context->suite_info->htls_tls_protection==HTLS_PROTECTION_CBC)
-                               || (context->suite_info->htls_tls_protection==HTLS_PROTECTION_RC4)))
+    if(context->flags.dtls && (context->suite_info->htls_tls_protection==HTLS_PROTECTION_RC4))
     {
         return false;
     }
@@ -653,8 +688,9 @@ static bool htls_record_unprotect_cbc(htls_context_t *context,uint8_t type,uint1
     {
         block_size=16;
     }
-    bool implicit_iv=(context->negotiated_version<=HTLS_VERSION_TLS10);
+    bool implicit_iv=!context->flags.dtls && (context->negotiated_version<=HTLS_VERSION_TLS10);
     size_t explicit_iv_length=implicit_iv?0:block_size;
+    uint64_t mac_sequence=htls_cbc_mac_sequence(context,false);
     if(context->flags.encrypt_then_mac)
     {
         if(payload_length < (explicit_iv_length+block_size+context->mac_key_length))
@@ -681,7 +717,7 @@ static bool htls_record_unprotect_cbc(htls_context_t *context,uint8_t type,uint1
         memcpy(last_block,payload+explicit_iv_length+cipher_length-block_size,block_size);
         const uint8_t *received_mac=payload+explicit_iv_length+cipher_length;
         uint8_t mac[HTLS_MAX_HASH_LENGTH];
-        if(!htls_mac_compute(context,context->read_mac_key,context->mac_key_length,context->read_sequence,type,version,payload,explicit_iv_length+cipher_length,mac))
+        if(!htls_mac_compute(context,context->read_mac_key,context->mac_key_length,mac_sequence,type,version,payload,explicit_iv_length+cipher_length,mac))
         {
             htls_set_error(context,HTLS_ERROR_DECRYPT);
             return false;
@@ -704,7 +740,7 @@ static bool htls_record_unprotect_cbc(htls_context_t *context,uint8_t type,uint1
             return false;
         }
         size_t data_length=cipher_length-padding_total;
-        context->read_sequence++;
+        htls_cbc_advance_sequence(context,false);
         if((type==HTLS_CONTENT_APPLICATION_DATA) && (context->htls_tls_state==HTLS_STATE_CONNECTED))
         {
             if(data_length>context->handshake_capacity)
@@ -769,7 +805,7 @@ static bool htls_record_unprotect_cbc(htls_context_t *context,uint8_t type,uint1
             padding_difference|=(uint8_t)(plain[cipher_length-1-i]^(uint8_t)candidate);
         }
         uint8_t mac[HTLS_MAX_HASH_LENGTH];
-        if(!htls_mac_compute(context,context->read_mac_key,context->mac_key_length,context->read_sequence,type,version,plain,candidate_data_length,mac))
+        if(!htls_mac_compute(context,context->read_mac_key,context->mac_key_length,mac_sequence,type,version,plain,candidate_data_length,mac))
         {
             htls_set_error(context,HTLS_ERROR_DECRYPT);
             return false;
@@ -787,7 +823,7 @@ static bool htls_record_unprotect_cbc(htls_context_t *context,uint8_t type,uint1
         htls_set_error(context,HTLS_ERROR_DECRYPT);
         return false;
     }
-    context->read_sequence++;
+    htls_cbc_advance_sequence(context,false);
     if((type==HTLS_CONTENT_APPLICATION_DATA) && (context->htls_tls_state==HTLS_STATE_CONNECTED))
     {
         if(data_length>context->handshake_capacity)
@@ -1139,8 +1175,7 @@ static bool htls_record_unprotect(htls_context_t *context,uint8_t type,uint16_t 
         htls_set_error(context,HTLS_ERROR_DECRYPT);
         return false;
     }
-    if(context->flags.dtls && ((context->suite_info->htls_tls_protection==HTLS_PROTECTION_CBC)
-                               || (context->suite_info->htls_tls_protection==HTLS_PROTECTION_RC4)))
+    if(context->flags.dtls && (context->suite_info->htls_tls_protection==HTLS_PROTECTION_RC4))
     {
         htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
         return false;

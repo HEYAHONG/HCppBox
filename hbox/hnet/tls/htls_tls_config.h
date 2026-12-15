@@ -196,6 +196,8 @@ typedef struct
     size_t dsa_x_length;
     const uint8_t *sm2_private_key;         /**< SM2私钥(32字节) */
     size_t sm2_private_key_length;
+    const uint8_t *dh_private_key;          /**< 静态DH私钥x（大端字节串） */
+    size_t dh_private_key_length;
 
     htls_rsa_signature_t rsa_signature;     /**< RSA证书签名方式 */
     htls_etm_mode_t encrypt_then_mac;       /**< Encrypt-then-MAC策略 */
@@ -356,6 +358,9 @@ void htls_tls_config_set_dsa_private_key(htls_tls_config_t *config,const uint8_t
 
 /** \brief 设置SM2私钥 */
 void htls_tls_config_set_sm2_private_key(htls_tls_config_t *config,const uint8_t *private_key,size_t private_key_length);
+
+/** \brief 设置服务器静态DH私钥（大端字节串x） */
+void htls_tls_config_set_dh_private_key(htls_tls_config_t *config,const uint8_t *private_key,size_t private_key_length);
 
 /** \brief 设置RSA证书签名方式
  */
@@ -750,7 +755,8 @@ void htls_tls_config_set_verify_mode(htls_tls_config_t *config,htls_verify_mode_
 #define HTLS_CERTIFICATE_KEY_MASK_ED25519    0x08
 #define HTLS_CERTIFICATE_KEY_MASK_ED448      0x10
 #define HTLS_CERTIFICATE_KEY_MASK_PQ         0x20
-#define HTLS_CERTIFICATE_KEY_MASK_ALL        0x3F
+#define HTLS_CERTIFICATE_KEY_MASK_DH         0x40
+#define HTLS_CERTIFICATE_KEY_MASK_ALL        0x7F
 
 /** \brief EC签名能力掩码（用于证书存储按TLS1.3签名方案选择曲线）
  *
@@ -807,6 +813,8 @@ typedef struct
     htls_pq_signature_algorithm_t pq_signature_algorithm;
     const uint8_t *pq_private_key;
     size_t pq_private_key_length;
+    const uint8_t *dh_private_key;
+    size_t dh_private_key_length;
 }   htls_server_certificate_t;
 
 /** \brief 创建证书存储

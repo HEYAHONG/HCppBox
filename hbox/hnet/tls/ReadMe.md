@@ -8,15 +8,18 @@
 TLS1.2（仅 TLS1.2，不同于 OpenSSL 默认启用 TLS1.3）；需要 TLS1.3 时使用 `FULL`
 profile 或显式设置版本范围。`MIN` profile 为 TLS1.0~1.2，`FULL` profile 为 TLS1.0~1.3。
 
-支持 TLS 1.2 的 RSA / ECDHE / X25519、AES-CBC / AES-GCM / ChaCha20-Poly1305、Encrypt-then-MAC、RSA/ECDSA/RSA-PSS/EdDSA mTLS，以及 TLS 1.3 1-RTT 握手（AES-GCM / ChaCha20-Poly1305 / AES-CCM/CCM8、HKDF、X25519/P-256/P-384/P-521/X448、显式配置的 RFC 7919 FFDHE（ffdhe2048/3072/4096/6144/8192）
-key_share/HelloRetryRequest、兼容 ChangeCipherSpec、PSK-DHE 会话恢复、NewSessionTicket、证书压缩（zlib）、`signature_algorithms_cert`、RSA/ECDSA/EdDSA 与 ML-DSA-44/65/87、SLH-DSA（12 组参数）服务器认证、RSA/ECDSA/PQ 客户端认证、KeyUpdate、Exporter）。支持证书链验证、ALPN、SNI、多服务器证书与证书存储、按客户端能力选择证书、自动链构建、Session ID / Session Ticket、OCSP stapling、PKCS#12 与加密私钥加载。TLS1.2 另支持 RFC 5054 SRP（SRP-SHA、SRP-RSA、SRP-DSS，1024/1536/2048 位组，默认 2048），SRP 套件需显式配置，不进入默认套件列表，且不支持 DTLS。
+支持 TLS 1.2 的 RSA / ECDHE / X25519、静态 ECDH、静态 DH（DH-RSA/DH-DSS 证书，34 个 IANA 套件，默认关闭，通过
+`htls_tls_config_set_dh_private_key` 配置静态私钥）、AES-CBC / AES-GCM / ChaCha20-Poly1305、Encrypt-then-MAC、RSA/ECDSA/RSA-PSS/EdDSA mTLS，以及 TLS 1.3 1-RTT 握手（AES-GCM / ChaCha20-Poly1305 / AES-CCM/CCM8、HKDF、X25519/P-256/P-384/P-521/X448、显式配置的 RFC 7919 FFDHE（ffdhe2048/3072/4096/6144/8192）
+key_share/HelloRetryRequest、兼容 ChangeCipherSpec、PSK-DHE 会话恢复、NewSessionTicket、证书压缩（zlib）、`signature_algorithms_cert`、RSA/ECDSA/EdDSA 与 ML-DSA-44/65/87、SLH-DSA（12 组参数）服务器认证、RSA/ECDSA/PQ 客户端认证、KeyUpdate、Exporter）。支持证书链验证、ALPN、SNI、多服务器证书与证书存储、按客户端能力选择证书、自动链构建、Session ID / Session Ticket、OCSP stapling、PKCS#12 与加密私钥加载。TLS1.2 另支持 RFC 5054 SRP（SRP-SHA、SRP-RSA、SRP-DSS，1024/1536/2048 位组，默认 2048），SRP 套件需显式配置，不进入默认套件列表；SRP 可用于 TLS1.2 与 DTLS1.2（DTLS1.2 使用 CBC 记录保护），DTLS1.3、QUIC 与 TLS1.0/1.1 禁用。
 
 DTLS 支持 cookie/HRR、CID、ACK 与选择性重传、抗重放与 0-RTT；DTLS1.2/1.3 支持 RFC 5764
 `use_srtp` DTLS-SRTP（AES128_CM_HMAC_SHA1_80/32、AEAD_AES_128/256_GCM，MKI、客户端/服务端偏好策略、
 `EXTRACTOR-dtls_srtp` 密钥材料导出，需显式配置）；QUIC 支持 TLS 握手、
 0-RTT、多流与流控、丢包恢复/拥塞控制、CID/迁移/Retry。TLS1.2 支持安全重协商（RFC 5746）；
-TLS1.3 支持 ECH（RFC 9849，X25519 + HKDF-SHA256 + AES-GCM/ChaCha20；ECH+0-RTT/PSK、
-ECH+hybrid KEM 返回 `HTLS_ERROR_UNSUPPORTED`）与库内 0-RTT 重放缓存（外部回调优先）。
+TLS1.3 支持 ECH（RFC 9849，HPKE KEM：X25519/X448/P-256/P-384/P-521，KDF：HKDF-SHA256/SHA384/SHA512，AEAD：
+AES-128-GCM/AES-256-GCM/ChaCha20-Poly1305（ExportOnly 不接受）；支持多个 ECHConfig、按配置顺序选择套件、ECH+PSK/0-RTT、
+ECH+hybrid KEM、ECHConfig 扩展解析/编码与自定义扩展注册框架（未知强制扩展拒绝，未知可选扩展保留；RFC 9849 当前仅保留
+GREASE 扩展码点））与库内 0-RTT 重放缓存（外部回调优先）。ECHConfig/服务端 ECH 配置结构按键长度扩展（ABI 变化，下游需重新编译）。
 另提供 ARIA/Camellia/RC2、SM4 实验套件、HPKE、ML-KEM-768 与通用 X25519 混合组
 （X25519MLKEM768/MLKEM512X25519，默认关闭，配置最多 7 组）、BIO 包装、错误历史、
 动态证书重载、自定义扩展与 PKCS#12 UTF-8 密码。
@@ -25,7 +28,7 @@ TLS1.3 后量子证书签名使用 `signature_algorithms`/`signature_algorithms_
 ML-DSA-44/65/87（0x0904~0x0906）与 SLH-DSA 12 组参数（0x0911~0x091C）；私钥通过
 `htls_tls_config_set_pq_private_key` 配置，也可由 `htls_credentials_load_pq_private_key_pem`
 或 `htls_credentials_load_private_key_pem` 从 PKCS#8 PEM 加载。TLS1.2 不使用后量子签名方案。
-`htls_tls_config_t`/`htls_server_certificate_t` 新增后量子私钥字段且混合组配置容量调整，
+`htls_tls_config_t`/`htls_server_certificate_t` 新增后量子私钥字段、静态DH私钥字段且混合组配置容量调整，
 ABI 变化，下游需重新编译。
 
 RSA 证书公钥、签名与 TLS RSA 密钥交换使用 `hrsa_` 动态大数接口及 `hpss_dynamic_*` 动态 PSS，
@@ -41,9 +44,8 @@ RSA 字段允许 DER INTEGER 风格的 `0x00` 前导符号字节：配置校验�
 hash/MGF1；TLS1.2 保持既有证书参数语义。
 
 服务端证书私钥的完整 CRT 校验结果在连接上下文内按规范化字段摘要缓存，仅在证书或私钥字段
-变化时重新执行 `p*q` 校验；摘要覆盖全部私钥字段内容，字段内容变化会使缓存失效。非 RSA
-客户端认证证书的固定 SPKI 缓冲上限为 1024 字节（超长证书按错误拒绝），若需支持更大证书链
-可后续改为动态分配。
+变化时重新执行 `p*q` 校验；摘要覆盖全部私钥字段内容，字段内容变化会使缓存失效。客户端认证
+证书 SPKI 使用连接堆或堆回退动态缓冲保存，不设 1024 字节固定上限，并在清理时安全清零。
 
 ## 文件
 

@@ -10,37 +10,125 @@
 #include "htls_ech.h"
 #include "htls_internal.h"
 
+static bool htls_ech_kem_supported(uint16_t kem_id)
+{
+    return hhpke_kem_enc_length(kem_id)>0;
+}
+
 static bool htls_ech_kdf_supported(uint16_t kdf_id)
 {
-    return kdf_id==HTLS_ECH_KDF_SHA256;
+    return (kdf_id==HTLS_ECH_KDF_SHA256)
+           || (kdf_id==HTLS_ECH_KDF_SHA384)
+           || (kdf_id==HTLS_ECH_KDF_SHA512);
 }
 
 static bool htls_ech_aead_supported(uint16_t aead_id)
 {
+    /* ExportOnly无法封装ECH内层ClientHello，不作为可用ECH AEAD。 */
     return (aead_id==HTLS_ECH_AEAD_AES128_GCM)
            || (aead_id==HTLS_ECH_AEAD_AES256_GCM)
            || (aead_id==HTLS_ECH_AEAD_CHACHA20_POLY1305);
 }
 
-static bool htls_ech_extension_is_known(uint16_t type)
+#define HTLS_ECH_EXTENSION_REGISTRY_MAX 8
+
+typedef struct
 {
-    (void)type;
-    /* 当前未实现任何ECHConfig扩展。 */
+    uint16_t type;
+    htls_ech_config_extension_validator_t validator;
+    void *usr;
+}   htls_ech_extension_registry_entry_t;
+
+static htls_ech_extension_registry_entry_t htls_ech_extension_registry[HTLS_ECH_EXTENSION_REGISTRY_MAX];
+
+bool htls_ech_config_extension_is_reserved(uint16_t type)
+{
+    if(type==0)
+    {
+        return true;
+    }
+    uint8_t high=(uint8_t)(type>>8);
+    uint8_t low=(uint8_t)(type&0xFF);
+    return (high==low) && ((high&0xF0)!=0) && ((low&0x0F)==0x0A);
+}
+
+static const htls_ech_extension_registry_entry_t *htls_ech_extension_find(uint16_t type)
+{
+    for(size_t i=0; i<HTLS_ECH_EXTENSION_REGISTRY_MAX; i++)
+    {
+        if((htls_ech_extension_registry[i].type!=0) && (htls_ech_extension_registry[i].type==type))
+        {
+            return &htls_ech_extension_registry[i];
+        }
+    }
+    return NULL;
+}
+
+bool htls_ech_config_extension_register(uint16_t type,htls_ech_config_extension_validator_t validator,void *usr)
+{
+    if((type==0) || htls_ech_config_extension_is_reserved(type) || (validator==NULL))
+    {
+        return false;
+    }
+    for(size_t i=0; i<HTLS_ECH_EXTENSION_REGISTRY_MAX; i++)
+    {
+        if(htls_ech_extension_registry[i].type==type)
+        {
+            htls_ech_extension_registry[i].validator=validator;
+            htls_ech_extension_registry[i].usr=usr;
+            return true;
+        }
+    }
+    for(size_t i=0; i<HTLS_ECH_EXTENSION_REGISTRY_MAX; i++)
+    {
+        if(htls_ech_extension_registry[i].type==0)
+        {
+            htls_ech_extension_registry[i].type=type;
+            htls_ech_extension_registry[i].validator=validator;
+            htls_ech_extension_registry[i].usr=usr;
+            return true;
+        }
+    }
     return false;
 }
 
-static bool htls_ech_parse_extensions(const uint8_t *data,size_t length,htls_ech_config_t *config)
+void htls_ech_config_extension_unregister(uint16_t type)
+{
+    for(size_t i=0; i<HTLS_ECH_EXTENSION_REGISTRY_MAX; i++)
+    {
+        if((htls_ech_extension_registry[i].type!=0) && (htls_ech_extension_registry[i].type==type))
+        {
+            htls_ech_extension_registry[i].type=0;
+            htls_ech_extension_registry[i].validator=NULL;
+            htls_ech_extension_registry[i].usr=NULL;
+        }
+    }
+}
+
+static bool htls_ech_extension_validate(uint16_t type,const uint8_t *data,size_t length)
+{
+    if((type&HTLS_ECH_EXTENSION_MANDATORY)!=0)
+    {
+        if(htls_ech_extension_find(type)==NULL)
+        {
+            /* 未知强制扩展：拒绝该ECHConfig。 */
+            return false;
+        }
+    }
+    const htls_ech_extension_registry_entry_t *entry=htls_ech_extension_find(type);
+    if((entry!=NULL) && !entry->validator(type,data,length,entry->usr))
+    {
+        return false;
+    }
+    return true;
+}
+
+static bool htls_ech_extensions_validate(const uint8_t *data,size_t length)
 {
     if((data==NULL) && (length>0))
     {
         return false;
     }
-    if(length>sizeof(config->extensions))
-    {
-        return false;
-    }
-    uint16_t seen[16];
-    size_t seen_count=0;
     size_t offset=0;
     while(offset<length)
     {
@@ -54,27 +142,117 @@ static bool htls_ech_parse_extensions(const uint8_t *data,size_t length,htls_ech
         {
             return false;
         }
-        if((type&0x8000)!=0 && !htls_ech_extension_is_known(type))
+        for(size_t i=0; i<offset; )
         {
-            /* 未知强制扩展：拒绝该ECHConfig。 */
-            return false;
-        }
-        for(size_t i=0; i<seen_count; i++)
-        {
-            if(seen[i]==type)
+            uint16_t previous_type=(uint16_t)(((uint16_t)data[i]<<8)|data[i+1]);
+            uint16_t previous_length=(uint16_t)(((uint16_t)data[i+2]<<8)|data[i+3]);
+            if(previous_type==type)
             {
                 return false;
             }
+            i+=4+previous_length;
         }
-        if(seen_count<sizeof(seen)/sizeof(seen[0]))
+        if(!htls_ech_extension_validate(type,data+offset+4,ext_length))
         {
-            seen[seen_count++]=type;
+            return false;
         }
         offset+=4+ext_length;
     }
-    memcpy(config->extensions,data,length);
+    return true;
+}
+
+static bool htls_ech_parse_extensions(const uint8_t *data,size_t length,htls_ech_config_t *config)
+{
+    if((data==NULL) && (length>0))
+    {
+        return false;
+    }
+    if(length>sizeof(config->extensions))
+    {
+        return false;
+    }
+    if(!htls_ech_extensions_validate(data,length))
+    {
+        return false;
+    }
+    if(length>0)
+    {
+        memcpy(config->extensions,data,length);
+    }
     config->extensions_length=length;
     return true;
+}
+
+bool htls_ech_config_extension_add(htls_ech_config_t *config,uint16_t type,const uint8_t *data,size_t length)
+{
+    if((config==NULL) || ((data==NULL) && (length>0)) || (length>0xFFFF))
+    {
+        return false;
+    }
+    if(!htls_ech_extensions_validate(config->extensions,config->extensions_length))
+    {
+        return false;
+    }
+    for(size_t i=0; i<config->extensions_length; )
+    {
+        uint16_t previous_type=(uint16_t)(((uint16_t)config->extensions[i]<<8)|config->extensions[i+1]);
+        uint16_t previous_length=(uint16_t)(((uint16_t)config->extensions[i+2]<<8)|config->extensions[i+3]);
+        if(previous_type==type)
+        {
+            return false;
+        }
+        i+=4+previous_length;
+    }
+    if(!htls_ech_extension_validate(type,data,length))
+    {
+        return false;
+    }
+    size_t extension_length=4+length;
+    if((extension_length>(sizeof(config->extensions)-config->extensions_length)))
+    {
+        return false;
+    }
+    uint8_t *destination=config->extensions+config->extensions_length;
+    destination[0]=(uint8_t)(type>>8);
+    destination[1]=(uint8_t)type;
+    destination[2]=(uint8_t)(length>>8);
+    destination[3]=(uint8_t)length;
+    if(length>0)
+    {
+        memcpy(destination+4,data,length);
+    }
+    config->extensions_length+=extension_length;
+    return true;
+}
+
+bool htls_ech_config_extension_get(const htls_ech_config_t *config,uint16_t type,const uint8_t **data,size_t *length)
+{
+    if((config==NULL) || (config->extensions_length>sizeof(config->extensions)))
+    {
+        return false;
+    }
+    size_t offset=0;
+    while(offset<config->extensions_length)
+    {
+        if((offset+4)>config->extensions_length)
+        {
+            return false;
+        }
+        uint16_t current_type=(uint16_t)(((uint16_t)config->extensions[offset]<<8)|config->extensions[offset+1]);
+        uint16_t current_length=(uint16_t)(((uint16_t)config->extensions[offset+2]<<8)|config->extensions[offset+3]);
+        if((offset+4+current_length)>config->extensions_length)
+        {
+            return false;
+        }
+        if(current_type==type)
+        {
+            if(data!=NULL) *data=config->extensions+offset+4;
+            if(length!=NULL) *length=current_length;
+            return true;
+        }
+        offset+=4+current_length;
+    }
+    return false;
 }
 
 static bool htls_ech_parse_contents(const uint8_t *contents,size_t contents_length,htls_ech_config_t *config)
@@ -83,13 +261,16 @@ static bool htls_ech_parse_contents(const uint8_t *contents,size_t contents_leng
     htls_reader_init(&reader,contents,contents_length);
     config->config_id=htls_reader_u8(&reader);
     config->kem_id=htls_reader_u16(&reader);
-    if(!reader.flags.ok || (config->kem_id!=HTLS_ECH_KEM_X25519))
+    if(!reader.flags.ok || !htls_ech_kem_supported(config->kem_id))
     {
         return false;
     }
+    size_t expected_public_key_length=hhpke_kem_enc_length(config->kem_id);
     uint16_t public_key_length=htls_reader_u16(&reader);
     const uint8_t *public_key=htls_reader_bytes(&reader,public_key_length);
-    if(!reader.flags.ok || (public_key==NULL) || (public_key_length!=HTLS_ECH_PUBLIC_KEY_MAX))
+    if(!reader.flags.ok || (public_key==NULL)
+            || (public_key_length!=expected_public_key_length)
+            || (public_key_length>sizeof(config->public_key)))
     {
         return false;
     }
@@ -230,9 +411,16 @@ bool htls_ech_config_list_parse(const uint8_t *data,size_t length,htls_ech_confi
     return parsed>0;
 }
 
-bool htls_ech_config_init(htls_ech_config_t *config,uint8_t config_id,const uint8_t public_key[32],const char *public_name,uint8_t maximum_name_length)
+bool htls_ech_config_init_kem(htls_ech_config_t *config,uint8_t config_id,uint16_t kem_id,
+                              const uint8_t *public_key,size_t public_key_length,
+                              const char *public_name,uint8_t maximum_name_length)
 {
     if((config==NULL) || (public_key==NULL) || (public_name==NULL))
+    {
+        return false;
+    }
+    if(!htls_ech_kem_supported(kem_id) || (public_key_length!=hhpke_kem_enc_length(kem_id))
+            || (public_key_length>sizeof(config->public_key)))
     {
         return false;
     }
@@ -243,9 +431,9 @@ bool htls_ech_config_init(htls_ech_config_t *config,uint8_t config_id,const uint
     size_t public_name_length=strlen(public_name);
     memset(config,0,sizeof(*config));
     config->config_id=config_id;
-    config->kem_id=HTLS_ECH_KEM_X25519;
-    memcpy(config->public_key,public_key,HTLS_ECH_PUBLIC_KEY_MAX);
-    config->public_key_length=HTLS_ECH_PUBLIC_KEY_MAX;
+    config->kem_id=kem_id;
+    memcpy(config->public_key,public_key,public_key_length);
+    config->public_key_length=public_key_length;
     config->cipher_suites[0].kdf_id=HTLS_ECH_KDF_SHA256;
     config->cipher_suites[0].aead_id=HTLS_ECH_AEAD_AES128_GCM;
     config->cipher_suites[1].kdf_id=HTLS_ECH_KDF_SHA256;
@@ -262,14 +450,20 @@ bool htls_ech_config_init(htls_ech_config_t *config,uint8_t config_id,const uint
     return true;
 }
 
+bool htls_ech_config_init(htls_ech_config_t *config,uint8_t config_id,const uint8_t public_key[32],const char *public_name,uint8_t maximum_name_length)
+{
+    return htls_ech_config_init_kem(config,config_id,HTLS_ECH_KEM_X25519,public_key,32,public_name,maximum_name_length);
+}
+
 bool htls_ech_config_encode(htls_ech_config_t *config,uint8_t *output,size_t capacity,size_t *output_length)
 {
     if((config==NULL) || (output==NULL) || (output_length==NULL))
     {
         return false;
     }
-    if((config->kem_id!=HTLS_ECH_KEM_X25519)
-            || (config->public_key_length!=HTLS_ECH_PUBLIC_KEY_MAX)
+    if(!htls_ech_kem_supported(config->kem_id)
+            || (config->public_key_length!=hhpke_kem_enc_length(config->kem_id))
+            || (config->public_key_length>sizeof(config->public_key))
             || (config->cipher_suite_count==0)
             || (config->cipher_suite_count>HTLS_ECH_CIPHER_SUITE_MAX)
             || (config->public_name_length==0)
@@ -355,6 +549,23 @@ bool htls_ech_config_list_encode(htls_ech_config_t *configs,size_t count,uint8_t
     return true;
 }
 
+bool htls_ech_config_suite_supported(const htls_ech_config_t *config,uint16_t kdf_id,uint16_t aead_id)
+{
+    if((config==NULL) || (config->cipher_suite_count==0)
+            || !htls_ech_kdf_supported(kdf_id) || !htls_ech_aead_supported(aead_id))
+    {
+        return false;
+    }
+    for(size_t i=0; i<config->cipher_suite_count; i++)
+    {
+        if((config->cipher_suites[i].kdf_id==kdf_id) && (config->cipher_suites[i].aead_id==aead_id))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool htls_ech_config_select_suite(const htls_ech_config_t *config,uint16_t *kdf_id,uint16_t *aead_id)
 {
     if((config==NULL) || (config->cipher_suite_count==0))
@@ -363,8 +574,7 @@ bool htls_ech_config_select_suite(const htls_ech_config_t *config,uint16_t *kdf_
     }
     for(size_t i=0; i<config->cipher_suite_count; i++)
     {
-        if(htls_ech_kdf_supported(config->cipher_suites[i].kdf_id)
-                && htls_ech_aead_supported(config->cipher_suites[i].aead_id))
+        if(htls_ech_config_suite_supported(config,config->cipher_suites[i].kdf_id,config->cipher_suites[i].aead_id))
         {
             if(kdf_id!=NULL) *kdf_id=config->cipher_suites[i].kdf_id;
             if(aead_id!=NULL) *aead_id=config->cipher_suites[i].aead_id;
@@ -392,15 +602,18 @@ static bool htls_ech_hpke_info(const htls_ech_config_t *config,uint8_t *info,siz
     return true;
 }
 
-bool htls_ech_hpke_sender_init(hhpke_context_t *context,const htls_ech_config_t *config,
-                               const uint8_t ephemeral_private_key[32],uint8_t enc[32],
+bool htls_ech_hpke_sender_init(hhpke_context_ex_t *context,const htls_ech_config_t *config,
+                               const uint8_t *ephemeral_private_key,size_t ephemeral_private_key_length,
+                               uint8_t *enc,size_t enc_capacity,size_t *enc_length,
                                uint16_t *kdf_id,uint16_t *aead_id)
 {
-    if((context==NULL) || (config==NULL) || (ephemeral_private_key==NULL) || (enc==NULL))
+    if((context==NULL) || (config==NULL) || (enc==NULL) || (enc_length==NULL))
     {
         return false;
     }
-    if(config->public_key_length!=HTLS_ECH_PUBLIC_KEY_MAX)
+    if(!htls_ech_kem_supported(config->kem_id)
+            || (config->public_key_length!=hhpke_kem_enc_length(config->kem_id))
+            || (config->public_key_length>sizeof(config->public_key)))
     {
         return false;
     }
@@ -416,14 +629,34 @@ bool htls_ech_hpke_sender_init(hhpke_context_t *context,const htls_ech_config_t 
     {
         return false;
     }
-    static const uint8_t basepoint[32]={9};
-    hx25519_scalarmult(enc,ephemeral_private_key,basepoint);
-    memset(context,0,sizeof(*context));
-    if(!hhpke_setup_sender_derand(context,enc,config->public_key,ephemeral_private_key,
-                                  HHPKE_MODE_BASE,NULL,0,NULL,0,info,info_length,selected_aead))
+    size_t kem_enc_length=hhpke_kem_enc_length(config->kem_id);
+    if((kem_enc_length==0) || (enc_capacity<kem_enc_length))
     {
         return false;
     }
+    memset(context,0,sizeof(*context));
+    bool ok;
+    if(ephemeral_private_key!=NULL)
+    {
+        ok=hhpke_setup_sender_kem_derand_ex(context,enc,kem_enc_length,
+                                            config->public_key,config->public_key_length,
+                                            ephemeral_private_key,ephemeral_private_key_length,
+                                            config->kem_id,HHPKE_MODE_BASE,selected_kdf,selected_aead,
+                                            NULL,0,NULL,0,info,info_length,NULL,0);
+    }
+    else
+    {
+        ok=hhpke_setup_sender_kem_ex(context,enc,kem_enc_length,
+                                     config->public_key,config->public_key_length,
+                                     config->kem_id,HHPKE_MODE_BASE,selected_kdf,selected_aead,
+                                     NULL,0,NULL,0,info,info_length,NULL,0);
+    }
+    if(!ok)
+    {
+        hhpke_cleanup_ex(context);
+        return false;
+    }
+    *enc_length=kem_enc_length;
     if(kdf_id!=NULL)
     {
         *kdf_id=selected_kdf;
@@ -435,21 +668,36 @@ bool htls_ech_hpke_sender_init(hhpke_context_t *context,const htls_ech_config_t 
     return true;
 }
 
-bool htls_ech_hpke_receiver_init(hhpke_context_t *context,const htls_ech_config_t *config,
-                                 const uint8_t private_key[32],const uint8_t enc[32],
-                                 uint16_t *kdf_id,uint16_t *aead_id)
+bool htls_ech_hpke_receiver_init(hhpke_context_ex_t *context,const htls_ech_config_t *config,
+                                 const uint8_t *private_key,size_t private_key_length,
+                                 const uint8_t *enc,size_t enc_length,
+                                 uint16_t kdf_id,uint16_t aead_id)
 {
     if((context==NULL) || (config==NULL) || (private_key==NULL) || (enc==NULL))
     {
         return false;
     }
-    if(config->public_key_length!=HTLS_ECH_PUBLIC_KEY_MAX)
+    if(!htls_ech_kem_supported(config->kem_id)
+            || (config->public_key_length!=hhpke_kem_enc_length(config->kem_id))
+            || (config->public_key_length>sizeof(config->public_key)))
     {
         return false;
     }
-    uint16_t selected_kdf=0;
-    uint16_t selected_aead=0;
-    if(!htls_ech_config_select_suite(config,&selected_kdf,&selected_aead))
+    uint16_t selected_kdf=kdf_id;
+    uint16_t selected_aead=aead_id;
+    if((selected_kdf==0) && (selected_aead==0))
+    {
+        if(!htls_ech_config_select_suite(config,&selected_kdf,&selected_aead))
+        {
+            return false;
+        }
+    }
+    else if(!htls_ech_config_suite_supported(config,selected_kdf,selected_aead))
+    {
+        return false;
+    }
+    if((private_key_length!=hhpke_kem_private_key_length(config->kem_id))
+            || (enc_length!=hhpke_kem_enc_length(config->kem_id)))
     {
         return false;
     }
@@ -460,18 +708,61 @@ bool htls_ech_hpke_receiver_init(hhpke_context_t *context,const htls_ech_config_
         return false;
     }
     memset(context,0,sizeof(*context));
-    if(!hhpke_setup_receiver(context,enc,private_key,HHPKE_MODE_BASE,NULL,0,NULL,0,info,info_length,selected_aead))
+    if(!hhpke_setup_receiver_kem_ex(context,enc,enc_length,private_key,private_key_length,
+                                    config->kem_id,HHPKE_MODE_BASE,selected_kdf,selected_aead,
+                                    NULL,0,NULL,0,info,info_length,NULL,0))
+    {
+        hhpke_cleanup_ex(context);
+        return false;
+    }
+    return true;
+}
+
+bool htls_ech_hpke_seal_ex(const htls_ech_config_t *config,const uint8_t *inner,size_t inner_length,
+                           const uint8_t *aad,size_t aad_length,
+                           uint8_t *enc,size_t enc_capacity,size_t *enc_length,
+                           uint8_t *payload,size_t capacity,size_t *payload_length)
+{
+    return htls_ech_hpke_seal_derand_ex(config,inner,inner_length,aad,aad_length,NULL,0,
+                                        enc,enc_capacity,enc_length,payload,capacity,payload_length);
+}
+
+bool htls_ech_hpke_seal_derand_ex(const htls_ech_config_t *config,const uint8_t *inner,size_t inner_length,
+                                  const uint8_t *aad,size_t aad_length,
+                                  const uint8_t *ephemeral_private_key,size_t ephemeral_private_key_length,
+                                  uint8_t *enc,size_t enc_capacity,size_t *enc_length,
+                                  uint8_t *payload,size_t capacity,size_t *payload_length)
+{
+    if((config==NULL) || (inner==NULL) || (enc==NULL) || (payload==NULL) || (payload_length==NULL))
     {
         return false;
     }
-    if(kdf_id!=NULL)
+    if(inner_length>(SIZE_MAX-16))
     {
-        *kdf_id=selected_kdf;
+        return false;
     }
-    if(aead_id!=NULL)
+    if((ephemeral_private_key==NULL) && (ephemeral_private_key_length!=0))
     {
-        *aead_id=selected_aead;
+        return false;
     }
+    if(capacity<(inner_length+16))
+    {
+        return false;
+    }
+    hhpke_context_ex_t context;
+    memset(&context,0,sizeof(context));
+    if(!htls_ech_hpke_sender_init(&context,config,ephemeral_private_key,ephemeral_private_key_length,
+                                  enc,enc_capacity,enc_length,NULL,NULL))
+    {
+        return false;
+    }
+    bool ok=hhpke_seal_ex(&context,aad,aad_length,inner,inner_length,payload);
+    hhpke_cleanup_ex(&context);
+    if(!ok)
+    {
+        return false;
+    }
+    *payload_length=inner_length+16;
     return true;
 }
 
@@ -479,100 +770,34 @@ bool htls_ech_hpke_seal(const htls_ech_config_t *config,const uint8_t *inner,siz
                         const uint8_t *aad,size_t aad_length,
                         uint8_t enc[32],uint8_t *payload,size_t capacity,size_t *payload_length)
 {
-    if((config==NULL) || (inner==NULL) || (enc==NULL) || (payload==NULL) || (payload_length==NULL))
+    size_t enc_length=0;
+    if(!htls_ech_hpke_seal_ex(config,inner,inner_length,aad,aad_length,enc,32,&enc_length,
+                              payload,capacity,payload_length))
     {
         return false;
     }
-    if((config->public_key_length!=HTLS_ECH_PUBLIC_KEY_MAX) || (inner_length> (SIZE_MAX-16)))
-    {
-        return false;
-    }
-    uint16_t kdf_id=0;
-    uint16_t aead_id=0;
-    if(!htls_ech_config_select_suite(config,&kdf_id,&aead_id))
-    {
-        return false;
-    }
-    (void)kdf_id;
-    if(capacity<(inner_length+16))
-    {
-        return false;
-    }
-    uint8_t info[16+HTLS_ECH_RAW_MAX];
-    size_t info_length=0;
-    if(!htls_ech_hpke_info(config,info,sizeof(info),&info_length))
-    {
-        return false;
-    }
-    hhpke_context_t context;
-    memset(&context,0,sizeof(context));
-    if(!hhpke_setup_sender(&context,enc,config->public_key,HHPKE_MODE_BASE,NULL,0,NULL,0,info,info_length,aead_id))
-    {
-        return false;
-    }
-    bool ok=hhpke_seal(&context,aad,aad_length,inner,inner_length,payload);
-    hhpke_cleanup(&context);
-    if(!ok)
-    {
-        return false;
-    }
-    *payload_length=inner_length+16;
-    return true;
+    return enc_length==32;
 }
 
 bool htls_ech_hpke_seal_derand(const htls_ech_config_t *config,const uint8_t *inner,size_t inner_length,
                                const uint8_t *aad,size_t aad_length,const uint8_t ephemeral_private_key[32],
                                uint8_t enc[32],uint8_t *payload,size_t capacity,size_t *payload_length)
 {
-    if((config==NULL) || (inner==NULL) || (ephemeral_private_key==NULL) || (enc==NULL)
-            || (payload==NULL) || (payload_length==NULL))
+    size_t enc_length=0;
+    if(!htls_ech_hpke_seal_derand_ex(config,inner,inner_length,aad,aad_length,
+                                     ephemeral_private_key,32,enc,32,&enc_length,payload,capacity,payload_length))
     {
         return false;
     }
-    if((config->public_key_length!=HTLS_ECH_PUBLIC_KEY_MAX) || (inner_length>(SIZE_MAX-16)))
-    {
-        return false;
-    }
-    uint16_t kdf_id=0;
-    uint16_t aead_id=0;
-    if(!htls_ech_config_select_suite(config,&kdf_id,&aead_id))
-    {
-        return false;
-    }
-    (void)kdf_id;
-    if(capacity<(inner_length+16))
-    {
-        return false;
-    }
-    uint8_t info[16+HTLS_ECH_RAW_MAX];
-    size_t info_length=0;
-    if(!htls_ech_hpke_info(config,info,sizeof(info),&info_length))
-    {
-        return false;
-    }
-    static const uint8_t basepoint[32]={9};
-    hx25519_scalarmult(enc,ephemeral_private_key,basepoint);
-    hhpke_context_t context;
-    memset(&context,0,sizeof(context));
-    if(!hhpke_setup_sender_derand(&context,enc,config->public_key,ephemeral_private_key,
-                                  HHPKE_MODE_BASE,NULL,0,NULL,0,info,info_length,aead_id))
-    {
-        return false;
-    }
-    bool ok=hhpke_seal(&context,aad,aad_length,inner,inner_length,payload);
-    hhpke_cleanup(&context);
-    if(!ok)
-    {
-        return false;
-    }
-    *payload_length=inner_length+16;
-    return true;
+    return enc_length==32;
 }
 
-bool htls_ech_hpke_open(const htls_ech_config_t *config,const uint8_t private_key[32],
-                        const uint8_t enc[32],const uint8_t *aad,size_t aad_length,
-                        const uint8_t *payload,size_t payload_length,
-                        uint8_t *inner,size_t capacity,size_t *inner_length)
+bool htls_ech_hpke_open_ex(const htls_ech_config_t *config,
+                           const uint8_t *private_key,size_t private_key_length,
+                           const uint8_t *enc,size_t enc_length,
+                           const uint8_t *aad,size_t aad_length,
+                           const uint8_t *payload,size_t payload_length,
+                           uint8_t *inner,size_t capacity,size_t *inner_length)
 {
     if((config==NULL) || (private_key==NULL) || (enc==NULL) || (payload==NULL)
             || (inner==NULL) || (inner_length==NULL) || (payload_length<16))
@@ -584,27 +809,14 @@ bool htls_ech_hpke_open(const htls_ech_config_t *config,const uint8_t private_ke
     {
         return false;
     }
-    uint16_t kdf_id=0;
-    uint16_t aead_id=0;
-    if(!htls_ech_config_select_suite(config,&kdf_id,&aead_id))
-    {
-        return false;
-    }
-    (void)kdf_id;
-    uint8_t info[16+HTLS_ECH_RAW_MAX];
-    size_t info_length=0;
-    if(!htls_ech_hpke_info(config,info,sizeof(info),&info_length))
-    {
-        return false;
-    }
-    hhpke_context_t context;
+    hhpke_context_ex_t context;
     memset(&context,0,sizeof(context));
-    if(!hhpke_setup_receiver(&context,enc,private_key,HHPKE_MODE_BASE,NULL,0,NULL,0,info,info_length,aead_id))
+    if(!htls_ech_hpke_receiver_init(&context,config,private_key,private_key_length,enc,enc_length,0,0))
     {
         return false;
     }
-    bool ok=hhpke_open(&context,aad,aad_length,payload,payload_length,inner);
-    hhpke_cleanup(&context);
+    bool ok=hhpke_open_ex(&context,aad,aad_length,payload,payload_length,inner);
+    hhpke_cleanup_ex(&context);
     if(!ok)
     {
         return false;
@@ -613,6 +825,13 @@ bool htls_ech_hpke_open(const htls_ech_config_t *config,const uint8_t private_ke
     return true;
 }
 
+bool htls_ech_hpke_open(const htls_ech_config_t *config,const uint8_t private_key[32],
+                        const uint8_t enc[32],const uint8_t *aad,size_t aad_length,
+                        const uint8_t *payload,size_t payload_length,
+                        uint8_t *inner,size_t capacity,size_t *inner_length)
+{
+    return htls_ech_hpke_open_ex(config,private_key,32,enc,32,aad,aad_length,payload,payload_length,inner,capacity,inner_length);
+}
 
 bool htls_ech_public_name_valid(const char *public_name)
 {
@@ -732,15 +951,23 @@ bool htls_ech_client_config_parse(const uint8_t *data,size_t length,htls_ech_cli
     return config->count>0;
 }
 
-bool htls_ech_server_config_add(htls_ech_server_config_t *config,const htls_ech_config_t *entry,const uint8_t private_key[32])
+bool htls_ech_server_config_add_ex(htls_ech_server_config_t *config,const htls_ech_config_t *entry,
+                                   const uint8_t *private_key,size_t private_key_length)
 {
     if((config==NULL) || (entry==NULL) || (private_key==NULL))
     {
         return false;
     }
     if((config->count>=HTLS_ECH_CONFIG_MAX)
-            || (entry->public_key_length!=HTLS_ECH_PUBLIC_KEY_MAX)
+            || !htls_ech_kem_supported(entry->kem_id)
+            || (entry->public_key_length!=hhpke_kem_enc_length(entry->kem_id))
+            || (entry->public_key_length>sizeof(entry->public_key))
             || !htls_ech_public_name_valid(entry->public_name))
+    {
+        return false;
+    }
+    if(private_key_length!=hhpke_kem_private_key_length(entry->kem_id)
+            || (private_key_length>sizeof(config->entries[0].private_key)))
     {
         return false;
     }
@@ -751,19 +978,27 @@ bool htls_ech_server_config_add(htls_ech_server_config_t *config,const htls_ech_
             return false;
         }
     }
-    uint8_t base_point[32];
-    memset(base_point,0,sizeof(base_point));
-    base_point[0]=9;
-    uint8_t derived_public_key[32];
-    hx25519_scalarmult(derived_public_key,private_key,base_point);
-    if(memcmp(derived_public_key,entry->public_key,HTLS_ECH_PUBLIC_KEY_MAX)!=0)
+    uint8_t derived_public_key[HTLS_ECH_PUBLIC_KEY_MAX];
+    memset(derived_public_key,0,sizeof(derived_public_key));
+    if(!hhpke_kem_public_key_from_private(entry->kem_id,private_key,private_key_length,
+                                          derived_public_key,entry->public_key_length))
+    {
+        return false;
+    }
+    if(memcmp(derived_public_key,entry->public_key,entry->public_key_length)!=0)
     {
         return false;
     }
     config->entries[config->count].config=*entry;
-    memcpy(config->entries[config->count].private_key,private_key,HTLS_ECH_PUBLIC_KEY_MAX);
+    memcpy(config->entries[config->count].private_key,private_key,private_key_length);
+    config->entries[config->count].private_key_length=private_key_length;
     config->count++;
     return true;
+}
+
+bool htls_ech_server_config_add(htls_ech_server_config_t *config,const htls_ech_config_t *entry,const uint8_t private_key[32])
+{
+    return htls_ech_server_config_add_ex(config,entry,private_key,32);
 }
 
 const htls_ech_server_config_entry_t *htls_ech_server_config_find(const htls_ech_server_config_t *config,uint8_t config_id)
