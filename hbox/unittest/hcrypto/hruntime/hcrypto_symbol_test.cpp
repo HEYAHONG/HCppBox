@@ -835,6 +835,7 @@ int hcrypto_symbol_test(int argc,const char *argv[])
         {"hhmac_gost3411_2012_512_starts",(uintptr_t)&hhmac_gost3411_2012_512_starts},
         {"hhmac_gost3411_2012_512_update",(uintptr_t)&hhmac_gost3411_2012_512_update},
         {"hhmac_gost3411_2012_512_finish",(uintptr_t)&hhmac_gost3411_2012_512_finish},
+{"htls_tls_config_set_gost_private_key",(uintptr_t)&htls_tls_config_set_gost_private_key},
     };
     bool ok=true;
     for(size_t i=0; i<(sizeof(entries)/sizeof(entries[0])); i++)

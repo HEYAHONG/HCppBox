@@ -13,6 +13,7 @@
 #include "htls_bio.h"
 #include "htls_bio.c"
 #include "htls_util.c"
+#include "htls_gost.c"
 #include "htls_crypto.c"
 #include "htls_srp.c"
 #include "htls_ech.c"
@@ -173,6 +174,38 @@ static bool htls_tls_config_get_certificate_info_ex(const htls_tls_config_t *con
         }
         *certificate_ec_named_curve=named_curve;
         *certificate_key_type=HTLS_CERTIFICATE_KEY_EC;
+        return true;
+    }
+    if((algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_256)
+            || (algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_512))
+    {
+        bool is512=(algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_512);
+        const hgost_curve_t *curve=htls_gost_curve_from_index((uint8_t)config->gost_curve);
+        if((curve==NULL) || (curve->bytes!=(is512?64u:32u)))
+        {
+            return false;
+        }
+        uint8_t cert_curve=0;
+        uint8_t cert_public[128];
+        size_t cert_public_length=0;
+        if(!htls_gost_parse_spki(spki->data,spki->length,&cert_curve,cert_public,&cert_public_length)
+                || (cert_curve!=(uint8_t)config->gost_curve))
+        {
+            return false;
+        }
+        uint8_t private_key_le[64];
+        uint8_t derived_public[128];
+        if(!htls_gost_config_private_le(config,curve,private_key_le)
+                || !hgost_public_key_from_private(curve,private_key_le,derived_public)
+                || !htls_secure_equal(derived_public,cert_public,cert_public_length))
+        {
+            htls_secure_zero(private_key_le,sizeof(private_key_le));
+            htls_secure_zero(derived_public,sizeof(derived_public));
+            return false;
+        }
+        htls_secure_zero(private_key_le,sizeof(private_key_le));
+        htls_secure_zero(derived_public,sizeof(derived_public));
+        *certificate_key_type=is512?HTLS_CERTIFICATE_KEY_GOST_512:HTLS_CERTIFICATE_KEY_GOST_256;
         return true;
     }
     if(algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_DSA)
@@ -856,6 +889,8 @@ static bool htls_context_layout(const htls_tls_config_t *config,size_t *rx_capac
                              || (certificate_key_type==HTLS_CERTIFICATE_KEY_RSA_PSS)
                              || (certificate_key_type==HTLS_CERTIFICATE_KEY_DSA)
                              || (certificate_key_type==HTLS_CERTIFICATE_KEY_SM2)
+                             || (certificate_key_type==HTLS_CERTIFICATE_KEY_GOST_256)
+                             || (certificate_key_type==HTLS_CERTIFICATE_KEY_GOST_512)
                              || (certificate_key_type==HTLS_CERTIFICATE_KEY_PQ));
     if((config->role==HTLS_ROLE_CLIENT) && config->flags.prefer_sha3_signatures)
     {

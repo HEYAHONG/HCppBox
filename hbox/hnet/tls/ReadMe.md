@@ -31,6 +31,11 @@ ML-DSA-44/65/87（0x0904~0x0906）与 SLH-DSA 12 组参数（0x0911~0x091C）；
 `htls_tls_config_t`/`htls_server_certificate_t` 新增后量子私钥字段、静态DH私钥字段且混合组配置容量调整，
 ABI 变化，下游需重新编译。
 
+支持 GOST TLS1.2（RFC 9189：Kuznyechik/Magma CTR_OMAC 与 GOST 28147-89 CNT_IMIT）
+与 GOST TLS1.3（RFC 9367：Kuznyechik/Magma MGM_L/MGM_S）套件，含 Streebog 256/512、
+KEG/KExp、OMAC/CTR-ACPKM/MGM、TLSTREE 与 GOST R 34.10-2012 证书/签名。GOST 套件默认不启用，
+需显式配置 `cipher_suites`，并通过 `htls_tls_config_set_gost_private_key` 配置大端私钥。
+
 RSA 证书公钥、签名与 TLS RSA 密钥交换使用 `hrsa_` 动态大数接口及 `hpss_dynamic_*` 动态 PSS，
 上下文与模数/指数/签名缓冲按证书或配置密钥的实际字节长度动态分配，不再受 512 字节缓冲或
 4096 位固定分派限制，支持 6144/8192 位等动态位宽。
@@ -71,6 +76,7 @@ hash/MGF1；TLS1.2 保持既有证书参数语义。
 - [htls_certificate.c](htls_certificate.c)：证书处理
 - [htls_certstore.c](htls_certstore.c)：证书存储与 SNI 选择
 - [htls_record.c](htls_record.c)：记录层
+- [htls_gost.c](htls_gost.c)：GOST TLS 辅助算法与密钥传输编码（由 htls_tls.c 包含）
 - [htls_handshake.c](htls_handshake.c)：握手
 - [htls_credentials.c](htls_credentials.c)：PEM 凭据
 - [htls_session.c](htls_session.c)：会话缓存与票据

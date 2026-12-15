@@ -198,6 +198,9 @@ typedef struct
     size_t sm2_private_key_length;
     const uint8_t *dh_private_key;          /**< 静态DH私钥x（大端字节串） */
     size_t dh_private_key_length;
+    htls_gost_curve_t gost_curve;           /**< GOST R 34.10-2012证书/签名曲线 */
+    const uint8_t *gost_private_key;        /**< GOST R 34.10-2012私钥（大端字节串） */
+    size_t gost_private_key_length;
 
     htls_rsa_signature_t rsa_signature;     /**< RSA证书签名方式 */
     htls_etm_mode_t encrypt_then_mac;       /**< Encrypt-then-MAC策略 */
@@ -361,6 +364,15 @@ void htls_tls_config_set_sm2_private_key(htls_tls_config_t *config,const uint8_t
 
 /** \brief 设置服务器静态DH私钥（大端字节串x） */
 void htls_tls_config_set_dh_private_key(htls_tls_config_t *config,const uint8_t *private_key,size_t private_key_length);
+
+/** \brief 设置GOST R 34.10-2012私钥
+ *
+ * \param config htls_tls_config_t* 配置
+ * \param curve htls_gost_curve_t GOST曲线
+ * \param private_key const uint8_t* 私钥（大端字节串，长度等于曲线坐标字节数）
+ * \param private_key_length size_t 私钥长度
+ */
+void htls_tls_config_set_gost_private_key(htls_tls_config_t *config,htls_gost_curve_t curve,const uint8_t *private_key,size_t private_key_length);
 
 /** \brief 设置RSA证书签名方式
  */

@@ -392,6 +392,13 @@ htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 #define HTLS_NAMED_CURVE_BRAINPOOLP256R1_TLS13 31
 #define HTLS_NAMED_CURVE_BRAINPOOLP384R1_TLS13 32
 #define HTLS_NAMED_CURVE_BRAINPOOLP512R1_TLS13 33
+#define HTLS_NAMED_CURVE_GC256A             34
+#define HTLS_NAMED_CURVE_GC256B             35
+#define HTLS_NAMED_CURVE_GC256C             36
+#define HTLS_NAMED_CURVE_GC256D             37
+#define HTLS_NAMED_CURVE_GC512A             38
+#define HTLS_NAMED_CURVE_GC512B             39
+#define HTLS_NAMED_CURVE_GC512C             40
 
 #define HTLS_TLS13_HRR_RANDOM {0xCF,0x21,0xAD,0x74,0xE5,0x9A,0x61,0x11,0xBE,0x1D,0x8C,0x02,0x1E,0x65,0xB8,0x91,0xC2,0xA2,0x11,0x16,0x7A,0xBB,0x8C,0x5E,0x07,0x9E,0x09,0xE2,0xC8,0xA8,0x33,0x9C}
 #define HTLS_EC_GROUP_IS_RAW(g) (((g)==HTLS_NAMED_CURVE_X25519)||((g)==HTLS_NAMED_CURVE_X448))
@@ -441,6 +448,15 @@ htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 #define HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA3_256 0x0A03
 #define HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA3_384 0x0B03
 #define HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA3_512 0x0C03
+#define HTLS_SIGNATURE_ALGORITHM_GOST_2012_256 0x0840
+#define HTLS_SIGNATURE_ALGORITHM_GOST_2012_512 0x0841
+#define HTLS_SIGNATURE_SCHEME_GOST_2012_256A 0x0709
+#define HTLS_SIGNATURE_SCHEME_GOST_2012_256B 0x070A
+#define HTLS_SIGNATURE_SCHEME_GOST_2012_256C 0x070B
+#define HTLS_SIGNATURE_SCHEME_GOST_2012_256D 0x070C
+#define HTLS_SIGNATURE_SCHEME_GOST_2012_512A 0x070D
+#define HTLS_SIGNATURE_SCHEME_GOST_2012_512B 0x070E
+#define HTLS_SIGNATURE_SCHEME_GOST_2012_512C 0x070F
 #define HTLS_SIGNATURE_ALGORITHM_ML_DSA_44 HTLS_SIGNATURE_SCHEME_ML_DSA_44
 #define HTLS_SIGNATURE_ALGORITHM_ML_DSA_65 HTLS_SIGNATURE_SCHEME_ML_DSA_65
 #define HTLS_SIGNATURE_ALGORITHM_ML_DSA_87 HTLS_SIGNATURE_SCHEME_ML_DSA_87
@@ -471,7 +487,9 @@ typedef enum
     HTLS_CERTIFICATE_KEY_DSA = 6,
     HTLS_CERTIFICATE_KEY_SM2 = 7,
     HTLS_CERTIFICATE_KEY_PQ = 8,
-    HTLS_CERTIFICATE_KEY_DH = 9
+    HTLS_CERTIFICATE_KEY_DH = 9,
+    HTLS_CERTIFICATE_KEY_GOST_256 = 10,
+    HTLS_CERTIFICATE_KEY_GOST_512 = 11
 }   htls_certificate_key_type_t;
 
 #define HTLS_PQ_MAX_PUBLIC_KEY_BYTES 2592
@@ -495,6 +513,7 @@ typedef struct
 #define HTLS_MAC_SHA384         3
 #define HTLS_MAC_MD5            4
 #define HTLS_MAC_SM3            5
+#define HTLS_MAC_GOST           6
 
 typedef enum
 {
@@ -506,7 +525,11 @@ typedef enum
     HTLS_PROTECTION_NULL = 5,
     HTLS_PROTECTION_SM4_GCM = 6,
     HTLS_PROTECTION_SM4_CCM = 7,
-    HTLS_PROTECTION_INTEGRITY_ONLY = 8
+    HTLS_PROTECTION_INTEGRITY_ONLY = 8,
+    HTLS_PROTECTION_GOST_CTR_OMAC = 9,
+    HTLS_PROTECTION_GOST_CNT_IMIT = 10,
+    HTLS_PROTECTION_GOST_MGM_L = 11,
+    HTLS_PROTECTION_GOST_MGM_S = 12
 }   htls_protection_t;
 
 typedef enum
@@ -529,7 +552,8 @@ typedef enum
     HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC = 15,
     HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC = 16,
     HTLS_KEY_EXCHANGE_DH_RSA_STATIC = 17,
-    HTLS_KEY_EXCHANGE_DH_DSS_STATIC = 18
+    HTLS_KEY_EXCHANGE_DH_DSS_STATIC = 18,
+    HTLS_KEY_EXCHANGE_GOST = 19
 }   htls_key_exchange_t;
 
 /* 匿名密钥交换不认证服务端，无法抵御中间人攻击，仅用于兼容性测试。 */
@@ -608,6 +632,12 @@ static inline bool htls_certificate_signature_is_ecdsa(hx509_signature_algorithm
     }
 }
 
+static inline bool htls_certificate_signature_is_gost(hx509_signature_algorithm_t algorithm)
+{
+    return (algorithm==HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_256)
+           || (algorithm==HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_512);
+}
+
 static inline bool htls_certificate_signature_is_dsa(hx509_signature_algorithm_t algorithm)
 {
     switch(algorithm)
@@ -628,7 +658,8 @@ typedef enum
     HTLS_PRF_SHA256 = 0,
     HTLS_PRF_SHA384 = 1,
     HTLS_PRF_TLS10 = 2,
-    HTLS_PRF_SM3 = 3
+    HTLS_PRF_SM3 = 3,
+    HTLS_PRF_GOST = 4
 }   htls_prf_hash_t;
 
 /* RFC 9001 4.2：QUIC仅使用TLS1.3 AEAD套件中的AES-GCM与ChaCha20-Poly1305。 */
@@ -971,7 +1002,15 @@ static const htls_cipher_suite_info_t htls_cipher_suite_infos[]=
      * 与OpenSSL一致，该类套件默认不启用，需通过cipher_suites显式配置。
      */
     {HTLS_CIPHER_TLS_SHA256_SHA256,0,32,32,32,HTLS_PRF_SHA256,HTLS_PROTECTION_INTEGRITY_ONLY,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}},
-    {HTLS_CIPHER_TLS_SHA384_SHA384,0,48,48,48,HTLS_PRF_SHA384,HTLS_PROTECTION_INTEGRITY_ONLY,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}}
+    {HTLS_CIPHER_TLS_SHA384_SHA384,0,48,48,48,HTLS_PRF_SHA384,HTLS_PROTECTION_INTEGRITY_ONLY,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}},
+    /* GOST套件仅支持TLS1.2/1.3且默认不启用，需显式配置cipher_suites。 */
+    {HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_CTR_OMAC,32,32,8,16,HTLS_PRF_GOST,HTLS_PROTECTION_GOST_CTR_OMAC,HTLS_KEY_EXCHANGE_GOST,HTLS_MAC_GOST,{false}},
+    {HTLS_CIPHER_GOSTR341112_256_WITH_MAGMA_CTR_OMAC,32,32,4,8,HTLS_PRF_GOST,HTLS_PROTECTION_GOST_CTR_OMAC,HTLS_KEY_EXCHANGE_GOST,HTLS_MAC_GOST,{false}},
+    {HTLS_CIPHER_GOSTR341112_256_WITH_28147_CNT_IMIT,32,32,8,4,HTLS_PRF_GOST,HTLS_PROTECTION_GOST_CNT_IMIT,HTLS_KEY_EXCHANGE_GOST,HTLS_MAC_GOST,{false}},
+    {HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_MGM_L,0,32,16,16,HTLS_PRF_GOST,HTLS_PROTECTION_GOST_MGM_L,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}},
+    {HTLS_CIPHER_GOSTR341112_256_WITH_MAGMA_MGM_L,0,32,8,8,HTLS_PRF_GOST,HTLS_PROTECTION_GOST_MGM_L,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}},
+    {HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_MGM_S,0,32,16,16,HTLS_PRF_GOST,HTLS_PROTECTION_GOST_MGM_S,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}},
+    {HTLS_CIPHER_GOSTR341112_256_WITH_MAGMA_MGM_S,0,32,8,8,HTLS_PRF_GOST,HTLS_PROTECTION_GOST_MGM_S,HTLS_KEY_EXCHANGE_TLS13,HTLS_MAC_NONE,{true}}
 };
 
 /*
@@ -1529,12 +1568,12 @@ typedef struct
     size_t key_share_public_lengths[5];
     size_t key_share_count;
     htls_tls13_hybrid_state_t *hybrid_state; /**< 按需分配的混合组状态 */
-    uint16_t peer_sig_algs[40];
+    uint16_t peer_sig_algs[64];
     size_t peer_sig_alg_count;
     uint16_t selected_sig_alg;
-    uint16_t client_cert_sig_algs[40];
+    uint16_t client_cert_sig_algs[64];
     size_t client_cert_sig_alg_count;
-    uint16_t cert_sig_algs[48];
+    uint16_t cert_sig_algs[64];
     size_t cert_sig_alg_count;
     htls_tls13_psk_state_t *psk_state;
     bool ech_offered;
@@ -1587,6 +1626,9 @@ typedef struct
     uint8_t peer_client_key_type;
     htls_rsa_pss_info_t peer_client_pss;
     htls_client_peer_key_t peer_client_key;
+    uint8_t peer_client_gost_curve;
+    uint8_t peer_client_gost_public_key[128];
+    size_t peer_client_gost_public_key_length;
     uint8_t *peer_client_spki;
     size_t peer_client_spki_length;
     size_t peer_client_spki_capacity;
@@ -1867,6 +1909,8 @@ struct htls_context
         unsigned reneg_read_switched:1;
         unsigned reneg_write_switched:1;
         unsigned srtp_negotiated:1;
+        unsigned client_certificate_gost_256_allowed:1;
+        unsigned client_certificate_gost_512_allowed:1;
     } flags;
     htls_tls13_state_t *tls13_state;
     htls_ticket_state_t *ticket_state;
@@ -2017,6 +2061,20 @@ struct htls_context
     size_t heap_region_capacity;
 
     htls_peer_key_t peer_key;
+    uint8_t peer_gost_curve;
+    uint8_t peer_gost_public_key[128];
+    size_t peer_gost_public_key_length;
+    uint8_t gost_private_key_le[64];
+    uint8_t gost_public_key[128];
+    size_t gost_public_key_length;
+    hgost28147_cnt_context_t gost_read_cnt;
+    hgost28147_cnt_context_t gost_write_cnt;
+    hgost28147_imit_context_t gost_read_imit;
+    hgost28147_imit_context_t gost_write_imit;
+    uint8_t gost_record_state_flags;
+    uint8_t gost_selected_curve;
+    uint8_t gost_peer_public_key[128];
+    size_t gost_peer_public_key_length;
 
     hsha2_sha256_context_t transcript_sha256;
     hsha2_sha384_context_t transcript_sha384;
@@ -2024,6 +2082,7 @@ struct htls_context
     hmd5_context_t transcript_md5;
     hsha1_context_t transcript_sha1;
     hsm3_context_t transcript_sm3;
+    hstreebog256_context_t transcript_gost;
 
     uint8_t *rx_buffer;
     size_t rx_capacity;
@@ -2102,6 +2161,9 @@ bool htls_ech_hpke_receiver_init(hhpke_context_ex_t *context,const htls_ech_conf
 #define peer_client_key_type client_auth_state->peer_client_key_type
 #define peer_client_pss client_auth_state->peer_client_pss
 #define peer_client_key client_auth_state->peer_client_key
+#define peer_client_gost_curve client_auth_state->peer_client_gost_curve
+#define peer_client_gost_public_key client_auth_state->peer_client_gost_public_key
+#define peer_client_gost_public_key_length client_auth_state->peer_client_gost_public_key_length
 #define peer_client_spki client_auth_state->peer_client_spki
 #define peer_client_spki_length client_auth_state->peer_client_spki_length
 

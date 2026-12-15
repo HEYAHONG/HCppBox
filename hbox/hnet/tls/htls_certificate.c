@@ -97,6 +97,9 @@ static void htls_peer_key_clear(htls_context_t *context)
     memset(&context->peer_key,0,sizeof(context->peer_key));
     context->peer_key_type=HTLS_CERTIFICATE_KEY_NONE;
     context->peer_pq_algorithm=HTLS_PQ_SIGNATURE_ALGORITHM_NONE;
+    context->peer_gost_curve=0;
+    context->peer_gost_public_key_length=0;
+    htls_secure_zero(context->peer_gost_public_key,sizeof(context->peer_gost_public_key));
 }
 
 static void htls_client_peer_key_clear(htls_context_t *context)
@@ -121,6 +124,9 @@ static void htls_client_peer_key_clear(htls_context_t *context)
     memset(&context->peer_client_pss,0,sizeof(context->peer_client_pss));
     context->peer_client_key_type=HTLS_CERTIFICATE_KEY_NONE;
     context->peer_client_pq_algorithm=HTLS_PQ_SIGNATURE_ALGORITHM_NONE;
+    context->peer_client_gost_curve=0;
+    context->peer_client_gost_public_key_length=0;
+    htls_secure_zero(context->peer_client_gost_public_key,sizeof(context->peer_client_gost_public_key));
     context->peer_client_spki=NULL;
     context->peer_client_spki_length=0;
     context->client_auth_state->peer_client_spki_capacity=0;
@@ -237,6 +243,17 @@ static bool htls_tls13_cert_sig_alg_match(uint16_t scheme,hx509_signature_algori
         return algorithm==HX509_SIGNATURE_ALGORITHM_ED25519;
     case 0x0808:
         return algorithm==HX509_SIGNATURE_ALGORITHM_ED448;
+    case 0x0709:
+    case 0x070A:
+    case 0x070B:
+    case 0x070C:
+        return (algorithm==HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_256)
+               && (digest==HX509_DIGEST_ALGORITHM_STREEBOG_256);
+    case 0x070D:
+    case 0x070E:
+    case 0x070F:
+        return (algorithm==HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_512)
+               && (digest==HX509_DIGEST_ALGORITHM_STREEBOG_512);
     default:
     {
         htls_pq_signature_algorithm_t pq_algorithm=htls_pq_from_tls_scheme(scheme);
@@ -1008,6 +1025,28 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
         return true;
     }
 
+    if((key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_256)
+            || (key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_512))
+    {
+        bool is512=(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_512);
+        uint8_t curve=0;
+        uint8_t public_key[128];
+        size_t public_key_length=0;
+        if(!htls_gost_parse_spki(spki->data,spki->length,&curve,public_key,&public_key_length)
+                || (htls_gost_curve_from_index(curve)==NULL)
+                || (htls_gost_curve_from_index(curve)->bytes!=(is512?64u:32u)))
+        {
+            htls_peer_key_clear(context);
+            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            return false;
+        }
+        context->peer_key_type=is512?HTLS_CERTIFICATE_KEY_GOST_512:HTLS_CERTIFICATE_KEY_GOST_256;
+        context->peer_gost_curve=curve;
+        memcpy(context->peer_gost_public_key,public_key,public_key_length);
+        context->peer_gost_public_key_length=public_key_length;
+        return true;
+    }
+
     htls_pq_signature_algorithm_t pq_algorithm=htls_pq_from_asn1_pkey(key_object.data.pkey.algorithm_type);
     if(pq_algorithm!=HTLS_PQ_SIGNATURE_ALGORITHM_NONE)
     {
@@ -1240,6 +1279,25 @@ static bool htls_parse_client_certificate(htls_context_t *context,const uint8_t 
         }
         context->peer_client_key.ec.htls_tls_curve=named_curve;
         context->peer_client_key_type=HTLS_CERTIFICATE_KEY_EC;
+    }
+    else if((key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_256)
+            || (key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_512))
+    {
+        bool is512=(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_512);
+        uint8_t curve=0;
+        uint8_t public_key[128];
+        size_t public_key_length=0;
+        if(!htls_gost_parse_spki(spki->data,spki->length,&curve,public_key,&public_key_length)
+                || (htls_gost_curve_from_index(curve)==NULL)
+                || (htls_gost_curve_from_index(curve)->bytes!=(is512?64u:32u)))
+        {
+            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            return false;
+        }
+        context->peer_client_key_type=is512?HTLS_CERTIFICATE_KEY_GOST_512:HTLS_CERTIFICATE_KEY_GOST_256;
+        context->peer_client_gost_curve=curve;
+        memcpy(context->peer_client_gost_public_key,public_key,public_key_length);
+        context->peer_client_gost_public_key_length=public_key_length;
     }
     else if((key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_DSA)
             || (key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_SM2))

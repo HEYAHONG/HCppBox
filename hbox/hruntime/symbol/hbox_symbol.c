@@ -3355,6 +3355,7 @@ static const hruntime_symbol_t hruntime_hbox_symbol[]=
     {hdefaults_str(htls_tls_config_set_dsa_private_key),(uintptr_t)&htls_tls_config_set_dsa_private_key},
     {hdefaults_str(htls_tls_config_set_sm2_private_key),(uintptr_t)&htls_tls_config_set_sm2_private_key},
     {hdefaults_str(htls_tls_config_set_dh_private_key),(uintptr_t)&htls_tls_config_set_dh_private_key},
+{hdefaults_str(htls_tls_config_set_gost_private_key),(uintptr_t)&htls_tls_config_set_gost_private_key},
     {hdefaults_str(htls_tls_config_set_eddsa_private_key),(uintptr_t)&htls_tls_config_set_eddsa_private_key},
     {hdefaults_str(htls_tls_config_set_pq_private_key),(uintptr_t)&htls_tls_config_set_pq_private_key},
     {hdefaults_str(htls_tls_config_set_rsa_signature),(uintptr_t)&htls_tls_config_set_rsa_signature},
