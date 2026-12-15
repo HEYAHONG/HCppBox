@@ -948,6 +948,7 @@ static hasn1_file_pem_pkey_algorithm_t hasn1_file_pem_algorithm_type_get(const h
     static const uint8_t x25519_oid[] = {0x2B,0x65,0x6E};
     static const uint8_t x448_oid[] = {0x2B,0x65,0x6F};
     static const uint8_t sm2_oid[] = {0x2A,0x81,0x1C,0xCF,0x55,0x01,0x82,0x2D};
+    static const uint8_t pq_oid_prefix[] = {0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x03};
 
     if(hasn1_file_pem_oid_is(&oid,rsa_oid,sizeof(rsa_oid)) || hasn1_file_pem_oid_is(&oid,rsa_pss_oid,sizeof(rsa_pss_oid)))
     {
@@ -991,6 +992,14 @@ static hasn1_file_pem_pkey_algorithm_t hasn1_file_pem_algorithm_type_get(const h
     if(hasn1_file_pem_oid_is(&oid,sm2_oid,sizeof(sm2_oid)))
     {
         return HASN1_FILE_PEM_PKEY_ALGORITHM_SM2;
+    }
+    if((oid.value_length == sizeof(pq_oid_prefix)+1)
+            && (memcmp(oid.value,pq_oid_prefix,sizeof(pq_oid_prefix)) == 0)
+            && (oid.value[sizeof(pq_oid_prefix)] >= 0x11)
+            && (oid.value[sizeof(pq_oid_prefix)] <= 0x1F))
+    {
+        return (hasn1_file_pem_pkey_algorithm_t)(HASN1_FILE_PEM_PKEY_ALGORITHM_ML_DSA_44
+                +(oid.value[sizeof(pq_oid_prefix)]-0x11));
     }
     return HASN1_FILE_PEM_PKEY_ALGORITHM_UNKNOWN;
 }

@@ -17,6 +17,7 @@ typedef struct
     uint8_t key_type;
     uint8_t ec_curve_class;
     uint8_t priority;
+    uint16_t pq_scheme;
 } htls_certificate_store_entry_t;
 
 struct htls_certificate_store
@@ -55,8 +56,12 @@ static bool htls_certificate_names_get(const uint8_t *der,size_t length,hasn1_fi
     return true;
 }
 
-static uint8_t htls_certificate_key_type_from_config(const htls_server_certificate_t *certificate)
+static uint8_t htls_certificate_key_type_from_config(const htls_server_certificate_t *certificate,uint16_t *pq_scheme)
 {
+    if(pq_scheme!=NULL)
+    {
+        *pq_scheme=0;
+    }
     if((certificate==NULL) || (certificate->certificate==NULL) || (certificate->certificate_length==0))
     {
         return 0;
@@ -96,6 +101,15 @@ static uint8_t htls_certificate_key_type_from_config(const htls_server_certifica
     if(algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_ED448)
     {
         return HTLS_CERTIFICATE_KEY_MASK_ED448;
+    }
+    htls_pq_signature_algorithm_t pq_algorithm=htls_pq_from_asn1_pkey(algorithm_type);
+    if(pq_algorithm!=HTLS_PQ_SIGNATURE_ALGORITHM_NONE)
+    {
+        if(pq_scheme!=NULL)
+        {
+            *pq_scheme=htls_pq_tls_scheme(pq_algorithm);
+        }
+        return HTLS_CERTIFICATE_KEY_MASK_PQ;
     }
     return 0;
 }
@@ -249,9 +263,11 @@ static bool htls_certificate_store_add_server_certificate_internal(htls_certific
     entry->htls_tls_config=*certificate;
     entry->built_chain=NULL;
     entry->built_chain_count=0;
-    entry->key_type=htls_certificate_key_type_from_config(certificate);
+    uint16_t pq_scheme=0;
+    entry->key_type=htls_certificate_key_type_from_config(certificate,&pq_scheme);
     entry->ec_curve_class=htls_certificate_ec_curve_class_from_config(certificate);
     entry->priority=priority;
+    entry->pq_scheme=pq_scheme;
     store->entry_count++;
     return true;
 }
@@ -423,11 +439,27 @@ static bool htls_certificate_name_matches(const char *pattern,const char *server
            && htls_ascii_case_equal(pattern,server_name,name_length);
 }
 
-static bool htls_certificate_store_entry_matches(const htls_certificate_store_entry_t *entry,uint8_t key_types,uint8_t ec_capabilities)
+static bool htls_certificate_store_entry_matches(const htls_certificate_store_entry_t *entry,uint8_t key_types,uint8_t ec_capabilities,const uint16_t *pq_schemes,size_t pq_scheme_count)
 {
     if((key_types!=0) && ((entry->key_type==0) || ((entry->key_type & key_types)==0)))
     {
         return false;
+    }
+    if((pq_schemes!=NULL) && ((entry->key_type & HTLS_CERTIFICATE_KEY_MASK_PQ)!=0))
+    {
+        bool offered=false;
+        for(size_t i=0; i<pq_scheme_count; i++)
+        {
+            if(pq_schemes[i]==entry->pq_scheme)
+            {
+                offered=true;
+                break;
+            }
+        }
+        if(!offered)
+        {
+            return false;
+        }
     }
     if((ec_capabilities!=0) && ((entry->key_type & HTLS_CERTIFICATE_KEY_MASK_EC)!=0))
     {
@@ -446,7 +478,7 @@ static bool htls_certificate_store_entry_matches(const htls_certificate_store_en
     return true;
 }
 
-static const htls_server_certificate_t *htls_certificate_store_select_impl(const htls_certificate_store_t *store,const char *server_name,uint8_t key_types,uint8_t ec_capabilities)
+static const htls_server_certificate_t *htls_certificate_store_select_impl(const htls_certificate_store_t *store,const char *server_name,uint8_t key_types,uint8_t ec_capabilities,const uint16_t *pq_schemes,size_t pq_scheme_count)
 {
     if((store==NULL) || (store->entry_count==0))
     {
@@ -460,7 +492,7 @@ static const htls_server_certificate_t *htls_certificate_store_select_impl(const
             if((store->htls_tls_entries[i-1].priority!=0)
                     && (store->htls_tls_entries[i-1].htls_tls_config.server_name!=NULL)
                     && htls_certificate_name_matches(store->htls_tls_entries[i-1].htls_tls_config.server_name,server_name)
-                    && htls_certificate_store_entry_matches(&store->htls_tls_entries[i-1],key_types,ec_capabilities))
+                    && htls_certificate_store_entry_matches(&store->htls_tls_entries[i-1],key_types,ec_capabilities,pq_schemes,pq_scheme_count))
             {
                 return &store->htls_tls_entries[i-1].htls_tls_config;
             }
@@ -470,7 +502,7 @@ static const htls_server_certificate_t *htls_certificate_store_select_impl(const
     {
         if((store->htls_tls_entries[i-1].priority!=0)
                 && (store->htls_tls_entries[i-1].htls_tls_config.server_name==NULL)
-                && htls_certificate_store_entry_matches(&store->htls_tls_entries[i-1],key_types,ec_capabilities))
+                && htls_certificate_store_entry_matches(&store->htls_tls_entries[i-1],key_types,ec_capabilities,pq_schemes,pq_scheme_count))
         {
             return &store->htls_tls_entries[i-1].htls_tls_config;
         }
@@ -484,7 +516,7 @@ static const htls_server_certificate_t *htls_certificate_store_select_impl(const
                     && htls_certificate_name_matches(store->htls_tls_entries[i].htls_tls_config.server_name,server_name))
             {
                 has_name_match=true;
-                if(htls_certificate_store_entry_matches(&store->htls_tls_entries[i],key_types,ec_capabilities))
+                if(htls_certificate_store_entry_matches(&store->htls_tls_entries[i],key_types,ec_capabilities,pq_schemes,pq_scheme_count))
                 {
                     return &store->htls_tls_entries[i].htls_tls_config;
                 }
@@ -499,7 +531,7 @@ static const htls_server_certificate_t *htls_certificate_store_select_impl(const
     for(size_t i=0; i<store->entry_count; i++)
     {
         if((store->htls_tls_entries[i].htls_tls_config.server_name==NULL)
-                && htls_certificate_store_entry_matches(&store->htls_tls_entries[i],key_types,ec_capabilities))
+                && htls_certificate_store_entry_matches(&store->htls_tls_entries[i],key_types,ec_capabilities,pq_schemes,pq_scheme_count))
         {
             return &store->htls_tls_entries[i].htls_tls_config;
         }
@@ -509,17 +541,22 @@ static const htls_server_certificate_t *htls_certificate_store_select_impl(const
 
 const htls_server_certificate_t *htls_certificate_store_select_for_signature(const htls_certificate_store_t *store,const char *server_name,uint8_t key_types,uint8_t ec_capabilities)
 {
-    return htls_certificate_store_select_impl(store,server_name,key_types,ec_capabilities);
+    return htls_certificate_store_select_impl(store,server_name,key_types,ec_capabilities,NULL,0);
+}
+
+static const htls_server_certificate_t *htls_certificate_store_select_for_tls13_signature(const htls_certificate_store_t *store,const char *server_name,uint8_t key_types,uint8_t ec_capabilities,const uint16_t *pq_schemes,size_t pq_scheme_count)
+{
+    return htls_certificate_store_select_impl(store,server_name,key_types,ec_capabilities,pq_schemes,pq_scheme_count);
 }
 
 const htls_server_certificate_t *htls_certificate_store_select_ex(const htls_certificate_store_t *store,const char *server_name,uint8_t key_types)
 {
-    return htls_certificate_store_select_impl(store,server_name,key_types,0);
+    return htls_certificate_store_select_impl(store,server_name,key_types,0,NULL,0);
 }
 
 const htls_server_certificate_t *htls_certificate_store_select(const htls_certificate_store_t *store,const char *server_name)
 {
-    return htls_certificate_store_select_impl(store,server_name,0,0);
+    return htls_certificate_store_select_impl(store,server_name,0,0,NULL,0);
 }
 
 bool htls_certificate_store_reload_server_certificate(htls_certificate_store_t *store,const htls_server_certificate_t *certificate)

@@ -211,6 +211,7 @@ bool htls_internal_test_dtls_replay_check(htls_context_t *context,uint16_t epoch
 size_t htls_internal_test_certificate_chain_limit(size_t configured);
 void htls_internal_test_corrupt_transcript(htls_context_t *context);
 void htls_internal_test_corrupt_client_finished(htls_context_t *context);
+void htls_internal_test_corrupt_certificate_verify(htls_context_t *context,uint8_t mode);
 bool htls_internal_test_renegotiating(const htls_context_t *context);
 void htls_internal_test_set_resume_ticket_age_offset(htls_context_t *context,uint32_t offset_ms);
 void htls_internal_test_set_hybrid_mode(htls_context_t *context,uint8_t mode);
@@ -376,6 +377,7 @@ htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 #define HTLS_NAMED_CURVE_X25519             29
 #define HTLS_NAMED_CURVE_X448               30
 #define HTLS_NAMED_CURVE_SECP256R1MLKEM512  0x11E9
+#define HTLS_NAMED_CURVE_MLKEM512X25519     0x11EA
 #define HTLS_NAMED_CURVE_SECP256R1MLKEM768  0x11EB
 #define HTLS_NAMED_CURVE_X25519MLKEM768     0x11EC
 #define HTLS_NAMED_CURVE_SECP384R1MLKEM1024 0x11ED
@@ -388,18 +390,15 @@ htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 #define HTLS_TLS13_HRR_RANDOM {0xCF,0x21,0xAD,0x74,0xE5,0x9A,0x61,0x11,0xBE,0x1D,0x8C,0x02,0x1E,0x65,0xB8,0x91,0xC2,0xA2,0x11,0x16,0x7A,0xBB,0x8C,0x5E,0x07,0x9E,0x09,0xE2,0xC8,0xA8,0x33,0x9C}
 #define HTLS_EC_GROUP_IS_RAW(g) (((g)==HTLS_NAMED_CURVE_X25519)||((g)==HTLS_NAMED_CURVE_X448))
 #define HTLS_EC_GROUP_IS_HYBRID(g) (((g)==HTLS_NAMED_CURVE_SECP256R1MLKEM512) \
+                                    ||((g)==HTLS_NAMED_CURVE_MLKEM512X25519) \
                                     ||((g)==HTLS_NAMED_CURVE_SECP256R1MLKEM768) \
                                     ||((g)==HTLS_NAMED_CURVE_X25519MLKEM768) \
                                     ||((g)==HTLS_NAMED_CURVE_SECP384R1MLKEM1024) \
                                     ||((g)==HTLS_NAMED_CURVE_CURVESM2MLKEM768) \
                                     ||((g)==HTLS_NAMED_CURVE_MLKEM1024X448))
-#define HTLS_X25519MLKEM768_MLKEM_PUBLIC_BYTES   1184
-#define HTLS_X25519MLKEM768_MLKEM_PRIVATE_BYTES  2400
-#define HTLS_X25519MLKEM768_MLKEM_CIPHERTEXT_BYTES 1088
-#define HTLS_X25519MLKEM768_X25519_BYTES         32
-#define HTLS_X25519MLKEM768_CLIENT_SHARE_BYTES   (HTLS_X25519MLKEM768_MLKEM_PUBLIC_BYTES+HTLS_X25519MLKEM768_X25519_BYTES)
-#define HTLS_X25519MLKEM768_SERVER_SHARE_BYTES   (HTLS_X25519MLKEM768_MLKEM_CIPHERTEXT_BYTES+HTLS_X25519MLKEM768_X25519_BYTES)
-#define HTLS_X25519MLKEM768_SHARED_SECRET_BYTES  (2*32)
+#define HTLS_X25519MLKEM768_CLIENT_SHARE_BYTES   HMLXKEM_X25519_MLKEM768_PUBLIC_KEY_BYTES
+#define HTLS_X25519MLKEM768_SERVER_SHARE_BYTES   HMLXKEM_X25519_MLKEM768_CIPHERTEXT_BYTES
+#define HTLS_X25519MLKEM768_SHARED_SECRET_BYTES  HMLXKEM_X25519_MLKEM768_SHARED_SECRET_BYTES
 /* 混合组状态的最大长度：SecP384r1MLKEM1024（公钥/密文1665、共享80、私钥3216），X448MLKEM1024共享88/私钥3224。 */
 #define HTLS_HYBRID_MAX_CLIENT_SHARE_BYTES      1665
 #define HTLS_HYBRID_MAX_SERVER_SHARE_BYTES      1665
@@ -436,6 +435,21 @@ htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 #define HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA3_256 0x0A03
 #define HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA3_384 0x0B03
 #define HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA3_512 0x0C03
+#define HTLS_SIGNATURE_ALGORITHM_ML_DSA_44 HTLS_SIGNATURE_SCHEME_ML_DSA_44
+#define HTLS_SIGNATURE_ALGORITHM_ML_DSA_65 HTLS_SIGNATURE_SCHEME_ML_DSA_65
+#define HTLS_SIGNATURE_ALGORITHM_ML_DSA_87 HTLS_SIGNATURE_SCHEME_ML_DSA_87
+#define HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_128S HTLS_SIGNATURE_SCHEME_SLH_DSA_SHA2_128S
+#define HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_128F HTLS_SIGNATURE_SCHEME_SLH_DSA_SHA2_128F
+#define HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_192S HTLS_SIGNATURE_SCHEME_SLH_DSA_SHA2_192S
+#define HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_192F HTLS_SIGNATURE_SCHEME_SLH_DSA_SHA2_192F
+#define HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_256S HTLS_SIGNATURE_SCHEME_SLH_DSA_SHA2_256S
+#define HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_256F HTLS_SIGNATURE_SCHEME_SLH_DSA_SHA2_256F
+#define HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_128S HTLS_SIGNATURE_SCHEME_SLH_DSA_SHAKE_128S
+#define HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_128F HTLS_SIGNATURE_SCHEME_SLH_DSA_SHAKE_128F
+#define HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_192S HTLS_SIGNATURE_SCHEME_SLH_DSA_SHAKE_192S
+#define HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_192F HTLS_SIGNATURE_SCHEME_SLH_DSA_SHAKE_192F
+#define HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256S HTLS_SIGNATURE_SCHEME_SLH_DSA_SHAKE_256S
+#define HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256F HTLS_SIGNATURE_SCHEME_SLH_DSA_SHAKE_256F
 
 /* TLS 1.2中对新签名算法使用intrinsic hash值(8) */
 #define HTLS_SIGNATURE_ALGORITHM_INTRINSIC_HASH 0x08
@@ -449,8 +463,11 @@ typedef enum
     HTLS_CERTIFICATE_KEY_ED25519 = 4,
     HTLS_CERTIFICATE_KEY_ED448 = 5,
     HTLS_CERTIFICATE_KEY_DSA = 6,
-    HTLS_CERTIFICATE_KEY_SM2 = 7
+    HTLS_CERTIFICATE_KEY_SM2 = 7,
+    HTLS_CERTIFICATE_KEY_PQ = 8
 }   htls_certificate_key_type_t;
+
+#define HTLS_PQ_MAX_PUBLIC_KEY_BYTES 2592
 
 typedef struct
 {
@@ -1391,16 +1408,14 @@ typedef struct
 
 /*
  * TLS1.3混合密钥交换状态。仅在启用混合组时从连接堆按需分配。
- * X25519MLKEM768沿用ML-KEM/X25519分量拼接；其余组合由hmlxkem按
- * OpenSSL mlx_kem.c的分量顺序处理（EC在前，X448组合ML-KEM在前）。
+ * 各混合组均由hmlxkem按标准分量顺序统一处理。
  */
 typedef struct
 {
     uint16_t group;                                                 /**< 当前混合组 */
     uint8_t client_public[HTLS_HYBRID_MAX_CLIENT_SHARE_BYTES];      /**< 客户端key_share */
     size_t client_public_length;
-    uint8_t secret_key[HTLS_HYBRID_MAX_SECRET_KEY_BYTES];           /**< 私钥（hmlxkem或ML-KEM） */
-    uint8_t x25519_private[HTLS_X25519MLKEM768_X25519_BYTES];       /**< X25519MLKEM768专用 */
+    uint8_t secret_key[HTLS_HYBRID_MAX_SECRET_KEY_BYTES];           /**< 私钥（hmlxkem） */
     uint8_t server_share[HTLS_HYBRID_MAX_SERVER_SHARE_BYTES];       /**< 服务端key_share */
     size_t server_share_length;
     uint8_t peer_public[HTLS_HYBRID_MAX_CLIENT_SHARE_BYTES];        /**< 服务端收到的客户端key_share */
@@ -1454,7 +1469,7 @@ typedef struct
     uint16_t selected_sig_alg;
     uint16_t client_cert_sig_algs[40];
     size_t client_cert_sig_alg_count;
-    uint16_t cert_sig_algs[24];
+    uint16_t cert_sig_algs[48];
     size_t cert_sig_alg_count;
     htls_tls13_psk_state_t *psk_state;
     bool ech_offered;
@@ -1791,10 +1806,13 @@ struct htls_context
     uint8_t certificate_key_type;
     uint16_t certificate_ec_named_curve;
     htls_rsa_pss_info_t certificate_pss;
+    htls_pq_signature_algorithm_t certificate_pq_algorithm;
     htls_tls_rsa_key_cache_t certificate_rsa_key_cache;
     uint16_t selected_signature_algorithm;
     uint8_t peer_key_type;
     htls_rsa_pss_info_t peer_pss;
+    htls_pq_signature_algorithm_t peer_pq_algorithm;
+    htls_pq_signature_algorithm_t peer_client_pq_algorithm;
     char alpn_protocol[256];
     char server_name[256];
     uint8_t session_id[32];
@@ -1833,6 +1851,7 @@ struct htls_context
     uint8_t compressed_certificate_test_mode;
     uint32_t tls13_test_resume_age_offset_ms;
     uint8_t hybrid_test_mode;
+    uint8_t tls13_test_cv_corrupt_mode;
     uint8_t custom_extension_test_mode;
     uint8_t peer_spki_test_mode;
     bool certificate_compression_disabled;

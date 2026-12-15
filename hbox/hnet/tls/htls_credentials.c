@@ -57,6 +57,10 @@ struct htls_credentials
     htls_eddsa_algorithm_t eddsa_algorithm;
     uint8_t *eddsa_private_key;
     size_t eddsa_private_key_length;
+
+    htls_pq_signature_algorithm_t pq_signature_algorithm;
+    uint8_t *pq_private_key;
+    size_t pq_private_key_length;
 };
 
 static void htls_pem_block_free(htls_pem_block_t *block)
@@ -312,7 +316,8 @@ static bool htls_credentials_load_private_key_der(htls_credentials_t *credential
     }
     bool ok=htls_credentials_load_rsa_private_key_pem(credentials,pem,pem_length)
             || htls_credentials_load_ec_private_key_pem(credentials,pem,pem_length)
-            || htls_credentials_load_eddsa_private_key_pem(credentials,pem,pem_length);
+            || htls_credentials_load_eddsa_private_key_pem(credentials,pem,pem_length)
+            || htls_credentials_load_pq_private_key_pem(credentials,pem,pem_length);
     htls_secure_zero(pem,pem_length);
     hfree(pem);
     return ok;
@@ -356,6 +361,7 @@ void htls_credentials_free(htls_credentials_t *credentials)
     htls_credentials_rsa_field_free(&credentials->rsa_qinv,&credentials->rsa_qinv_length);
     if(credentials->ec_private_key!=NULL) { htls_secure_zero(credentials->ec_private_key,credentials->ec_private_key_length); hfree(credentials->ec_private_key); }
     if(credentials->eddsa_private_key!=NULL) { htls_secure_zero(credentials->eddsa_private_key,credentials->eddsa_private_key_length); hfree(credentials->eddsa_private_key); }
+    if(credentials->pq_private_key!=NULL) { htls_secure_zero(credentials->pq_private_key,credentials->pq_private_key_length); hfree(credentials->pq_private_key); }
     htls_secure_zero(credentials,sizeof(*credentials));
     hfree(credentials);
 }
@@ -718,6 +724,244 @@ bool htls_credentials_load_eddsa_private_key_pem(htls_credentials_t *credentials
     return ok;
 }
 
+static bool htls_pq_der_tlv(const uint8_t *data,size_t length,size_t *offset,uint8_t expected_tag,const uint8_t **value,size_t *value_length)
+{
+    if((data==NULL) || (offset==NULL) || (*offset>=length) || (data[*offset]!=expected_tag))
+    {
+        return false;
+    }
+    size_t pos=*offset+1;
+    if(pos>=length)
+    {
+        return false;
+    }
+    size_t content_length=data[pos++];
+    if((content_length&0x80)!=0)
+    {
+        size_t count=content_length&0x7F;
+        if((count==0) || (count>sizeof(size_t)) || ((pos+count)>length))
+        {
+            return false;
+        }
+        content_length=0;
+        for(size_t i=0; i<count; i++)
+        {
+            content_length=(content_length<<8)|data[pos++];
+        }
+    }
+    if(content_length>(length-pos))
+    {
+        return false;
+    }
+    *value=data+pos;
+    *value_length=content_length;
+    *offset=pos+content_length;
+    return true;
+}
+
+static bool htls_pq_derive_private_key(htls_pq_signature_algorithm_t algorithm,const uint8_t *seed,
+                                       uint8_t **private_key,size_t *private_key_length)
+{
+    size_t public_key_length=0;
+    size_t secret_key_length=0;
+    if(!htls_pq_public_key_size(algorithm,&public_key_length)
+            || !htls_pq_secret_key_size(algorithm,&secret_key_length)
+            || (public_key_length>HTLS_PQ_MAX_PUBLIC_KEY_BYTES))
+    {
+        return false;
+    }
+    uint8_t *secret_key=(uint8_t *)hmalloc(secret_key_length);
+    if(secret_key==NULL)
+    {
+        return false;
+    }
+    uint8_t public_key[HTLS_PQ_MAX_PUBLIC_KEY_BYTES];
+    memset(public_key,0,sizeof(public_key));
+    bool ok=htls_pq_keypair_derand(algorithm,public_key,secret_key,seed);
+    htls_secure_zero(public_key,sizeof(public_key));
+    if(!ok)
+    {
+        htls_secure_zero(secret_key,secret_key_length);
+        hfree(secret_key);
+        return false;
+    }
+    *private_key=secret_key;
+    *private_key_length=secret_key_length;
+    return true;
+}
+
+static bool htls_pq_copy_private_key(const uint8_t *data,size_t length,uint8_t **private_key,size_t *private_key_length)
+{
+    uint8_t *key=(uint8_t *)hmalloc(length);
+    if(key==NULL)
+    {
+        return false;
+    }
+    memcpy(key,data,length);
+    *private_key=key;
+    *private_key_length=length;
+    return true;
+}
+
+static bool htls_pq_parse_private_key(htls_pq_signature_algorithm_t algorithm,const uint8_t *data,size_t length,
+                                      uint8_t **private_key,size_t *private_key_length)
+{
+    size_t secret_key_length=0;
+    size_t seed_length=htls_pq_seed_size(algorithm);
+    if(!htls_pq_secret_key_size(algorithm,&secret_key_length) || (seed_length==0))
+    {
+        return false;
+    }
+    bool ml_dsa=(algorithm>=HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_44)&&(algorithm<=HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_87);
+    if(!ml_dsa)
+    {
+        if(length==secret_key_length)
+        {
+            return htls_pq_copy_private_key(data,length,private_key,private_key_length);
+        }
+        if(length==seed_length)
+        {
+            return htls_pq_derive_private_key(algorithm,data,private_key,private_key_length);
+        }
+        return false;
+    }
+    if(length==seed_length)
+    {
+        return htls_pq_derive_private_key(algorithm,data,private_key,private_key_length);
+    }
+    if(length==secret_key_length)
+    {
+        return htls_pq_copy_private_key(data,length,private_key,private_key_length);
+    }
+    if((length==0) || (data[0]!=0x30))
+    {
+        return false;
+    }
+    size_t offset=0;
+    const uint8_t *sequence=NULL;
+    size_t sequence_length=0;
+    if(!htls_pq_der_tlv(data,length,&offset,0x30,&sequence,&sequence_length) || (offset!=length))
+    {
+        return false;
+    }
+    const uint8_t *seed=NULL;
+    const uint8_t *expanded=NULL;
+    size_t expanded_length=0;
+    offset=0;
+    while(offset<sequence_length)
+    {
+        uint8_t tag=sequence[offset];
+        if((tag!=0x04) && (tag!=0x80) && (tag!=0x81))
+        {
+            return false;
+        }
+        const uint8_t *value=NULL;
+        size_t value_length=0;
+        if(!htls_pq_der_tlv(sequence,sequence_length,&offset,tag,&value,&value_length))
+        {
+            return false;
+        }
+        if((value_length==seed_length) && (seed==NULL))
+        {
+            seed=value;
+        }
+        else if((value_length==secret_key_length) && (expanded==NULL))
+        {
+            expanded=value;
+            expanded_length=value_length;
+        }
+        else
+        {
+            return false;
+        }
+    }
+    if((seed!=NULL) && (expanded!=NULL))
+    {
+        uint8_t *derived_key=NULL;
+        size_t derived_key_length=0;
+        bool ok=htls_pq_derive_private_key(algorithm,seed,&derived_key,&derived_key_length)
+                && (derived_key_length==expanded_length)
+                && (memcmp(derived_key,expanded,expanded_length)==0);
+        if(derived_key!=NULL)
+        {
+            htls_secure_zero(derived_key,derived_key_length);
+            hfree(derived_key);
+        }
+        if(!ok)
+        {
+            return false;
+        }
+        return htls_pq_copy_private_key(expanded,expanded_length,private_key,private_key_length);
+    }
+    if(seed!=NULL)
+    {
+        return htls_pq_derive_private_key(algorithm,seed,private_key,private_key_length);
+    }
+    if(expanded!=NULL)
+    {
+        return htls_pq_copy_private_key(expanded,expanded_length,private_key,private_key_length);
+    }
+    return false;
+}
+
+bool htls_credentials_load_pq_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length)
+{
+    if((credentials==NULL) || (pem==NULL) || (pem_length==0))
+    {
+        return false;
+    }
+    htls_pem_state_t state;
+    if(!htls_pem_decode_all(pem,pem_length,&state))
+    {
+        return false;
+    }
+    bool ok=false;
+    for(size_t i=0; (i<state.block_count) && !ok; i++)
+    {
+        const char *label=state.htls_tls_blocks[i].htls_tls_label;
+        if((label[0]!='\0') && (strcmp(label,"PRIVATE KEY")!=0))
+        {
+            continue;
+        }
+        hasn1_file_pem_object_t object;
+        if(!hasn1_file_pem_parse_object(state.htls_tls_blocks[i].htls_tls_data,state.htls_tls_blocks[i].htls_tls_length,"PRIVATE KEY",&object,NULL,NULL))
+        {
+            continue;
+        }
+        if(object.type!=HASN1_FILE_PEM_OBJECT_TYPE_PRIVATE_KEY)
+        {
+            continue;
+        }
+        htls_pq_signature_algorithm_t algorithm=htls_pq_from_asn1_pkey(object.data.pkey.algorithm_type);
+        if(algorithm==HTLS_PQ_SIGNATURE_ALGORITHM_NONE)
+        {
+            continue;
+        }
+        hasn1_file_pem_slice_t inner;
+        if(!hasn1_file_pem_slice_value(&object.data.pkey.private_key,&inner))
+        {
+            continue;
+        }
+        uint8_t *key=NULL;
+        size_t key_length=0;
+        if(!htls_pq_parse_private_key(algorithm,inner.data,inner.length,&key,&key_length))
+        {
+            continue;
+        }
+        if(credentials->pq_private_key!=NULL)
+        {
+            htls_secure_zero(credentials->pq_private_key,credentials->pq_private_key_length);
+            hfree(credentials->pq_private_key);
+        }
+        credentials->pq_signature_algorithm=algorithm;
+        credentials->pq_private_key=key;
+        credentials->pq_private_key_length=key_length;
+        ok=true;
+    }
+    htls_pem_state_free(&state);
+    return ok;
+}
+
 typedef struct
 {
     char label[HASN1_FILE_PEM_LABEL_MAX_LENGTH+1];
@@ -989,7 +1233,8 @@ bool htls_credentials_load_private_key_pem(htls_credentials_t *credentials,const
     }
     bool ok=htls_credentials_load_rsa_private_key_pem(credentials,pem,pem_length)
             || htls_credentials_load_ec_private_key_pem(credentials,pem,pem_length)
-            || htls_credentials_load_eddsa_private_key_pem(credentials,pem,pem_length);
+            || htls_credentials_load_eddsa_private_key_pem(credentials,pem,pem_length)
+            || htls_credentials_load_pq_private_key_pem(credentials,pem,pem_length);
     htls_pem_state_t state;
     if(!htls_pem_decode_all(pem,pem_length,&state))
     {
@@ -1147,6 +1392,12 @@ bool htls_tls_config_set_credentials(htls_tls_config_t *config,const htls_creden
         config->eddsa_algorithm=credentials->eddsa_algorithm;
         config->eddsa_private_key=credentials->eddsa_private_key;
         config->eddsa_private_key_length=credentials->eddsa_private_key_length;
+    }
+    if(credentials->pq_private_key!=NULL)
+    {
+        config->pq_signature_algorithm=credentials->pq_signature_algorithm;
+        config->pq_private_key=credentials->pq_private_key;
+        config->pq_private_key_length=credentials->pq_private_key_length;
     }
     return true;
 }

@@ -483,6 +483,8 @@ SipHash-2-4与SipHash-1-3，128位密钥与64位标签。
 ## 混合KEM
 
 按 OpenSSL `mlx_kmgmt.c` 的组合方式实现，公钥、私钥、密文与共享密钥均按分量拼接。
+X25519 混合组复用 `hx25519` 与 `hmlkem512/768`，`X25519MLKEM768` 与 `MLKEM512X25519`
+的 ML-KEM 分量均在前（后者按标准命名顺序为 ML-KEM-512 || X25519）。
 
 支持：
 
@@ -491,6 +493,8 @@ SipHash-2-4与SipHash-1-3，128位密钥与64位标签。
 - `SecP384r1MLKEM1024`
 - `X448MLKEM1024`
 - `curveSM2MLKEM768`
+- `X25519MLKEM768`
+- `MLKEM512X25519`
 
 - [hmlxkem.h](hmlxkem.h)
 - [hmlxkem.c](hmlxkem.c)

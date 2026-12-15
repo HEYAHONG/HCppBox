@@ -77,6 +77,7 @@ typedef enum
 
 /** \brief TLS1.3混合KEM组（OpenSSL tlsgroups.h） */
 #define HTLS_HYBRID_KEM_GROUP_SECP256R1MLKEM512  0x11E9
+#define HTLS_HYBRID_KEM_GROUP_MLKEM512X25519     0x11EA
 #define HTLS_HYBRID_KEM_GROUP_SECP256R1MLKEM768  0x11EB
 #define HTLS_HYBRID_KEM_GROUP_X25519MLKEM768     0x11EC
 #define HTLS_HYBRID_KEM_GROUP_SECP384R1MLKEM1024 0x11ED
@@ -84,7 +85,7 @@ typedef enum
 #define HTLS_HYBRID_KEM_GROUP_MLKEM1024X448      0x11EF
 
 /** \brief 配置内可保存的混合组上限 */
-#define HTLS_MAX_HYBRID_KEM_GROUPS 6
+#define HTLS_MAX_HYBRID_KEM_GROUPS 7
 
 /** \brief RFC7919 FFDHE组 */
 #define HTLS_FFDHE2048 256
@@ -182,6 +183,9 @@ typedef struct
     htls_eddsa_algorithm_t eddsa_algorithm; /**< 服务器EdDSA算法 */
     const uint8_t *eddsa_private_key;       /**< 服务器EdDSA私钥种子 */
     size_t eddsa_private_key_length;
+    htls_pq_signature_algorithm_t pq_signature_algorithm; /**< PQ签名算法(ML-DSA/SLH-DSA) */
+    const uint8_t *pq_private_key;          /**< PQ签名私钥(ML-DSA扩展私钥或SLH-DSA私钥) */
+    size_t pq_private_key_length;
     const uint8_t *dsa_p;                   /**< DSA p */
     size_t dsa_p_length;
     const uint8_t *dsa_q;                   /**< DSA q */
@@ -338,6 +342,14 @@ void htls_tls_config_set_ec_private_key(htls_tls_config_t *config,htls_ec_curve_
  * \param eddsa_private_key 私钥种子（Ed25519为32字节，Ed448为57字节）
  */
 void htls_tls_config_set_eddsa_private_key(htls_tls_config_t *config,htls_eddsa_algorithm_t algorithm,const uint8_t *eddsa_private_key,size_t eddsa_private_key_length);
+
+/** \brief 设置PQ签名私钥(ML-DSA/SLH-DSA)
+ *
+ * \param algorithm ML-DSA或SLH-DSA参数集
+ * \param pq_private_key FIPS私钥(ML-DSA为扩展私钥，SLH-DSA为私钥)
+ * \param pq_private_key_length 私钥长度
+ */
+void htls_tls_config_set_pq_private_key(htls_tls_config_t *config,htls_pq_signature_algorithm_t algorithm,const uint8_t *pq_private_key,size_t pq_private_key_length);
 
 /** \brief 设置DSA私钥(p,q,g,x) */
 void htls_tls_config_set_dsa_private_key(htls_tls_config_t *config,const uint8_t *p,size_t p_length,const uint8_t *q,size_t q_length,const uint8_t *g,size_t g_length,const uint8_t *x,size_t x_length);
@@ -737,7 +749,8 @@ void htls_tls_config_set_verify_mode(htls_tls_config_t *config,htls_verify_mode_
 #define HTLS_CERTIFICATE_KEY_MASK_EC         0x04
 #define HTLS_CERTIFICATE_KEY_MASK_ED25519    0x08
 #define HTLS_CERTIFICATE_KEY_MASK_ED448      0x10
-#define HTLS_CERTIFICATE_KEY_MASK_ALL        0x1F
+#define HTLS_CERTIFICATE_KEY_MASK_PQ         0x20
+#define HTLS_CERTIFICATE_KEY_MASK_ALL        0x3F
 
 /** \brief EC签名能力掩码（用于证书存储按TLS1.3签名方案选择曲线）
  *
@@ -790,6 +803,10 @@ typedef struct
     htls_eddsa_algorithm_t eddsa_algorithm;
     const uint8_t *eddsa_private_key;
     size_t eddsa_private_key_length;
+
+    htls_pq_signature_algorithm_t pq_signature_algorithm;
+    const uint8_t *pq_private_key;
+    size_t pq_private_key_length;
 }   htls_server_certificate_t;
 
 /** \brief 创建证书存储
@@ -872,6 +889,12 @@ bool htls_credentials_load_ec_private_key_pem(htls_credentials_t *credentials,co
  * 支持PKCS#8的Ed25519/Ed448私钥，自动识别算法。
  */
 bool htls_credentials_load_eddsa_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length);
+
+/** \brief 从PEM加载PQ签名私钥(ML-DSA/SLH-DSA)
+ *
+ * 支持PKCS#8的ML-DSA/SLH-DSA私钥，自动识别算法。
+ */
+bool htls_credentials_load_pq_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length);
 
 /** \brief 从PEM加载私钥（支持ENCRYPTED PRIVATE KEY）
  *

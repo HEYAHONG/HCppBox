@@ -76,6 +76,7 @@ typedef socklen_t htls_test_socklen_t;
 #include "../../hnet/tls/htls_dtls.h"
 #include "../../hnet/tls/htls_quic.h"
 #include "../../hnet/tls/htls_internal.h"
+#include "../hcrypto/hx509/hx509_pq_test_vectors.h"
 #if defined(HTLS_HAVE_NGTCP2)
 #include "htls_test_ngtcp2.h"
 #endif
@@ -5949,6 +5950,7 @@ static bool htls_test_tls13_hrr_group_policy(void)
        && htls_internal_test_hrr_group_allowed(HTLS_NAMED_CURVE_BRAINPOOLP384R1_TLS13)
        && htls_internal_test_hrr_group_allowed(HTLS_NAMED_CURVE_BRAINPOOLP512R1_TLS13)
        && htls_internal_test_hrr_group_allowed(HTLS_HYBRID_KEM_GROUP_X25519MLKEM768)
+       && htls_internal_test_hrr_group_allowed(HTLS_HYBRID_KEM_GROUP_MLKEM512X25519)
        && !htls_internal_test_hrr_group_allowed(HTLS_NAMED_CURVE_SECP224R1)
        && !htls_internal_test_hrr_group_allowed(HTLS_NAMED_CURVE_SECP256K1)
        && !htls_internal_test_hrr_group_allowed(HTLS_NAMED_CURVE_BRAINPOOLP256R1)
@@ -12207,6 +12209,23 @@ static bool htls_test_tls13_hybrid_group_config(void)
        && (config.hybrid_kem_groups[0]==HTLS_NAMED_CURVE_SECP256R1MLKEM512)
        && (config.hybrid_kem_groups[1]==HTLS_NAMED_CURVE_MLKEM1024X448)
        && (config.hybrid_kem_groups[2]==HTLS_NAMED_CURVE_CURVESM2MLKEM768);
+    htls_tls_config_set_hybrid_kem_group(&config,HTLS_NAMED_CURVE_MLKEM512X25519);
+    ok=ok && (config.hybrid_kem_group_count==1)
+       && (config.hybrid_kem_groups[0]==HTLS_NAMED_CURVE_MLKEM512X25519)
+       && config.flags.hybrid_kem;
+    const uint16_t max_groups[8]=
+    {
+        HTLS_NAMED_CURVE_SECP256R1MLKEM512,
+        HTLS_NAMED_CURVE_MLKEM512X25519,
+        HTLS_NAMED_CURVE_SECP256R1MLKEM768,
+        HTLS_NAMED_CURVE_X25519MLKEM768,
+        HTLS_NAMED_CURVE_SECP384R1MLKEM1024,
+        HTLS_NAMED_CURVE_CURVESM2MLKEM768,
+        HTLS_NAMED_CURVE_MLKEM1024X448,
+        HTLS_NAMED_CURVE_SECP256R1MLKEM512
+    };
+    htls_tls_config_set_hybrid_kem_groups(&config,max_groups,8);
+    ok=ok && (config.hybrid_kem_group_count==7);
     htls_tls_config_set_hybrid_kem(&config,true);
     ok=ok && (config.hybrid_kem_group_count==0) && config.flags.hybrid_kem;
     htls_tls_config_set_hybrid_kem(&config,false);
@@ -12221,6 +12240,7 @@ static bool htls_test_tls13_hybrid_group(const htls_test_certificate_t *certific
     static const uint16_t groups[]=
     {
         HTLS_NAMED_CURVE_SECP256R1MLKEM512,
+        HTLS_NAMED_CURVE_MLKEM512X25519,
         HTLS_NAMED_CURVE_SECP256R1MLKEM768,
         HTLS_NAMED_CURVE_SECP384R1MLKEM1024,
         HTLS_NAMED_CURVE_CURVESM2MLKEM768,
@@ -12236,6 +12256,871 @@ static bool htls_test_tls13_hybrid_group(const htls_test_certificate_t *certific
     return htls_test_tls13_hybrid_group_selection(certificate)
            && htls_test_tls13_hybrid_group_negative(certificate)
            && htls_test_tls13_hybrid_group_config();
+}
+
+
+typedef struct
+{
+    const char *name;
+    htls_pq_signature_algorithm_t algorithm;
+    hx509_signature_algorithm_t hx509_algorithm;
+    uint16_t tls_scheme;
+    const char *certificate_hex;
+    const char *seed_hex;
+    size_t public_key_bytes;
+    size_t secret_key_bytes;
+    size_t signature_bytes;
+}   htls_test_pq_vector_t;
+
+static const htls_test_pq_vector_t htls_test_pq_vectors[]=
+{
+    {
+        "ML-DSA-44",HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_44,HX509_SIGNATURE_ALGORITHM_ML_DSA_44,
+        HTLS_SIGNATURE_SCHEME_ML_DSA_44,
+        hx509_pq_test_ml_dsa_44_certificate,hx509_pq_test_ml_dsa_44_seed,
+        HMLDSA44_PUBLIC_KEY_BYTES,HMLDSA44_SECRET_KEY_BYTES,HMLDSA44_SIGNATURE_BYTES
+    },
+    {
+        "ML-DSA-65",HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_65,HX509_SIGNATURE_ALGORITHM_ML_DSA_65,
+        HTLS_SIGNATURE_SCHEME_ML_DSA_65,
+        hx509_pq_test_ml_dsa_65_certificate,hx509_pq_test_ml_dsa_65_seed,
+        HMLDSA65_PUBLIC_KEY_BYTES,HMLDSA65_SECRET_KEY_BYTES,HMLDSA65_SIGNATURE_BYTES
+    },
+    {
+        "ML-DSA-87",HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_87,HX509_SIGNATURE_ALGORITHM_ML_DSA_87,
+        HTLS_SIGNATURE_SCHEME_ML_DSA_87,
+        hx509_pq_test_ml_dsa_87_certificate,hx509_pq_test_ml_dsa_87_seed,
+        HMLDSA87_PUBLIC_KEY_BYTES,HMLDSA87_SECRET_KEY_BYTES,HMLDSA87_SIGNATURE_BYTES
+    },
+    {
+        "SLH-DSA-SHA2-128s",HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_128S,HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_128S,
+        HTLS_SIGNATURE_SCHEME_SLH_DSA_SHA2_128S,
+        hx509_pq_test_slh_dsa_sha2_128s_certificate,hx509_pq_test_slh_dsa_sha2_128s_seed,
+        HSLHDSA_SHA2_128S_PUBLIC_KEY_BYTES,HSLHDSA_SHA2_128S_SECRET_KEY_BYTES,HSLHDSA_SHA2_128S_SIGNATURE_BYTES
+    },
+    {
+        "SLH-DSA-SHA2-128f",HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_128F,HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_128F,
+        HTLS_SIGNATURE_SCHEME_SLH_DSA_SHA2_128F,
+        hx509_pq_test_slh_dsa_sha2_128f_certificate,hx509_pq_test_slh_dsa_sha2_128f_seed,
+        HSLHDSA_SHA2_128F_PUBLIC_KEY_BYTES,HSLHDSA_SHA2_128F_SECRET_KEY_BYTES,HSLHDSA_SHA2_128F_SIGNATURE_BYTES
+    },
+    {
+        "SLH-DSA-SHAKE-128f",HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_128F,HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_128F,
+        HTLS_SIGNATURE_SCHEME_SLH_DSA_SHAKE_128F,
+        hx509_pq_test_slh_dsa_shake_128f_certificate,hx509_pq_test_slh_dsa_shake_128f_seed,
+        HSLHDSA_SHAKE_128F_PUBLIC_KEY_BYTES,HSLHDSA_SHAKE_128F_SECRET_KEY_BYTES,HSLHDSA_SHAKE_128F_SIGNATURE_BYTES
+    },
+};
+
+typedef struct
+{
+    bool ready;
+    std::vector<uint8_t> vector_certificate;
+    std::vector<uint8_t> certificate;
+    std::vector<uint8_t> seed;
+    std::vector<uint8_t> secret_key;
+}   htls_test_pq_material_t;
+
+static htls_test_pq_material_t htls_test_pq_materials[sizeof(htls_test_pq_vectors)/sizeof(htls_test_pq_vectors[0])];
+static std::mutex htls_test_pq_material_mutex;
+
+static bool htls_test_pq_hex_decode(const char *hex,std::vector<uint8_t> &output)
+{
+    output.clear();
+    if(hex==NULL)
+    {
+        return false;
+    }
+    size_t length=strlen(hex);
+    if((length%2)!=0)
+    {
+        return false;
+    }
+    output.reserve(length/2);
+    for(size_t i=0; i<length; i+=2)
+    {
+        int high=0;
+        int low=0;
+        char a=hex[i];
+        char b=hex[i+1];
+        if((a>='0')&&(a<='9')) high=a-'0';
+        else if((a>='a')&&(a<='f')) high=a-'a'+10;
+        else if((a>='A')&&(a<='F')) high=a-'A'+10;
+        else return false;
+        if((b>='0')&&(b<='9')) low=b-'0';
+        else if((b>='a')&&(b<='f')) low=b-'a'+10;
+        else if((b>='A')&&(b<='F')) low=b-'A'+10;
+        else return false;
+        output.push_back((uint8_t)((high<<4)|low));
+    }
+    return true;
+}
+
+static bool htls_test_pq_keypair_derand(htls_pq_signature_algorithm_t algorithm,uint8_t *public_key,uint8_t *secret_key,const uint8_t *seed)
+{
+    switch(algorithm)
+    {
+    case HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_44:
+        return hmldsa44_keypair_derand(public_key,secret_key,seed);
+    case HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_65:
+        return hmldsa65_keypair_derand(public_key,secret_key,seed);
+    case HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_87:
+        return hmldsa87_keypair_derand(public_key,secret_key,seed);
+    case HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_128S:
+        return hslhdsa_sha2_128s_keypair_derand(public_key,secret_key,seed);
+    case HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_128F:
+        return hslhdsa_sha2_128f_keypair_derand(public_key,secret_key,seed);
+    case HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_192S:
+        return hslhdsa_sha2_192s_keypair_derand(public_key,secret_key,seed);
+    case HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_192F:
+        return hslhdsa_sha2_192f_keypair_derand(public_key,secret_key,seed);
+    case HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_256S:
+        return hslhdsa_sha2_256s_keypair_derand(public_key,secret_key,seed);
+    case HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_256F:
+        return hslhdsa_sha2_256f_keypair_derand(public_key,secret_key,seed);
+    case HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_128S:
+        return hslhdsa_shake_128s_keypair_derand(public_key,secret_key,seed);
+    case HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_128F:
+        return hslhdsa_shake_128f_keypair_derand(public_key,secret_key,seed);
+    case HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_192S:
+        return hslhdsa_shake_192s_keypair_derand(public_key,secret_key,seed);
+    case HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_192F:
+        return hslhdsa_shake_192f_keypair_derand(public_key,secret_key,seed);
+    case HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256S:
+        return hslhdsa_shake_256s_keypair_derand(public_key,secret_key,seed);
+    case HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256F:
+        return hslhdsa_shake_256f_keypair_derand(public_key,secret_key,seed);
+    default:
+        return false;
+    }
+}
+
+static bool htls_test_pq_build_certificate(const htls_test_pq_vector_t *vector,const std::vector<uint8_t> &secret_key,std::vector<uint8_t> &certificate)
+{
+    int key_type=0;
+    switch(vector->algorithm)
+    {
+    case HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_44:
+        key_type=EVP_PKEY_ML_DSA_44;
+        break;
+    case HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_65:
+        key_type=EVP_PKEY_ML_DSA_65;
+        break;
+    case HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_87:
+        key_type=EVP_PKEY_ML_DSA_87;
+        break;
+    case HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_128S:
+        key_type=EVP_PKEY_SLH_DSA_SHA2_128S;
+        break;
+    case HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_128F:
+        key_type=EVP_PKEY_SLH_DSA_SHA2_128F;
+        break;
+    case HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_128F:
+        key_type=EVP_PKEY_SLH_DSA_SHAKE_128F;
+        break;
+    default:
+        return false;
+    }
+    EVP_PKEY *key=EVP_PKEY_new_raw_private_key(key_type,NULL,secret_key.data(),secret_key.size());
+    if(key==NULL)
+    {
+        return false;
+    }
+    X509 *x509=X509_new();
+    if(x509==NULL)
+    {
+        EVP_PKEY_free(key);
+        return false;
+    }
+    X509_set_version(x509,2);
+    ASN1_INTEGER_set(X509_get_serialNumber(x509),100);
+    X509_gmtime_adj(X509_getm_notBefore(x509),-3600);
+    X509_gmtime_adj(X509_getm_notAfter(x509),24*3600);
+    X509_set_pubkey(x509,key);
+    X509_NAME *name=X509_get_subject_name(x509);
+    X509_NAME_add_entry_by_txt(name,"CN",MBSTRING_ASC,(const unsigned char *)"localhost",-1,-1,0);
+    X509_set_issuer_name(x509,name);
+    X509V3_CTX extension_context;
+    X509V3_set_ctx_nodb(&extension_context);
+    X509V3_set_ctx(&extension_context,x509,x509,NULL,NULL,0);
+    X509_EXTENSION *extension=X509V3_EXT_conf_nid(NULL,&extension_context,NID_subject_alt_name,"DNS:localhost");
+    if(extension!=NULL)
+    {
+        X509_add_ext(x509,extension,-1);
+        X509_EXTENSION_free(extension);
+    }
+    bool ok=(X509_sign(x509,key,NULL)>0);
+    int der_length=ok?i2d_X509(x509,NULL):0;
+    if(der_length>0)
+    {
+        certificate.resize((size_t)der_length);
+        unsigned char *der=certificate.data();
+        i2d_X509(x509,&der);
+    }
+    else
+    {
+        ok=false;
+    }
+    X509_free(x509);
+    EVP_PKEY_free(key);
+    return ok;
+}
+
+static const htls_test_pq_material_t *htls_test_pq_material_get(size_t index)
+{
+    if(index>=(sizeof(htls_test_pq_vectors)/sizeof(htls_test_pq_vectors[0])))
+    {
+        return NULL;
+    }
+    std::lock_guard<std::mutex> guard(htls_test_pq_material_mutex);
+    htls_test_pq_material_t &material=htls_test_pq_materials[index];
+    if(!material.ready)
+    {
+        const htls_test_pq_vector_t *vector=&htls_test_pq_vectors[index];
+        if(!htls_test_pq_hex_decode(vector->certificate_hex,material.vector_certificate)
+                || !htls_test_pq_hex_decode(vector->seed_hex,material.seed)
+                || (material.seed.size()>96))
+        {
+            return NULL;
+        }
+        std::vector<uint8_t> public_key(vector->public_key_bytes);
+        material.secret_key.resize(vector->secret_key_bytes);
+        if(!htls_test_pq_keypair_derand(vector->algorithm,public_key.data(),material.secret_key.data(),material.seed.data())
+                || !htls_test_pq_build_certificate(vector,material.secret_key,material.certificate))
+        {
+            return NULL;
+        }
+        material.ready=true;
+    }
+    return &material;
+}
+
+static bool htls_test_tls13_pq_session_init(htls_test_memory_session_t *session,
+        const uint8_t *server_certificate,size_t server_certificate_length,
+        htls_pq_signature_algorithm_t server_algorithm,const uint8_t *server_private_key,size_t server_private_key_length,
+        const uint8_t *client_certificate,size_t client_certificate_length,
+        htls_pq_signature_algorithm_t client_algorithm,const uint8_t *client_private_key,size_t client_private_key_length,
+        const uint8_t *server_trust_anchor,size_t server_trust_anchor_length,
+        bool require_client_cert,bool verify_server,size_t max_handshake_size)
+{
+    *session=htls_test_memory_session_t();
+    session->client_endpoint.link=&session->link;
+    session->client_endpoint.from_a=true;
+    session->server_endpoint.link=&session->link;
+    session->server_endpoint.from_a=false;
+
+    htls_tls_config_t client_config;
+    htls_tls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_FULL);
+    htls_tls_config_set_io(&client_config,htls_test_memory_read,htls_test_memory_write,&session->client_endpoint);
+    if(verify_server)
+    {
+        htls_tls_config_set_verify(&client_config,HTLS_VERIFY_PEER,server_trust_anchor,server_trust_anchor_length,"localhost",false);
+    }
+    else
+    {
+        htls_tls_config_set_verify(&client_config,HTLS_VERIFY_NONE,NULL,0,"localhost",false);
+    }
+    client_config.min_version=HTLS_VERSION_TLS13;
+    client_config.max_version=HTLS_VERSION_TLS13;
+    if(max_handshake_size!=0)
+    {
+        htls_tls_config_set_buffer_sizes(&client_config,0,(uint16_t)max_handshake_size);
+    }
+    if(client_certificate!=NULL)
+    {
+        client_config.certificate=client_certificate;
+        client_config.certificate_length=client_certificate_length;
+        htls_tls_config_set_pq_private_key(&client_config,client_algorithm,client_private_key,client_private_key_length);
+    }
+
+    htls_tls_config_t server_config;
+    htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_FULL);
+    htls_tls_config_set_io(&server_config,htls_test_memory_read,htls_test_memory_write,&session->server_endpoint);
+    server_config.certificate=server_certificate;
+    server_config.certificate_length=server_certificate_length;
+    htls_tls_config_set_pq_private_key(&server_config,server_algorithm,server_private_key,server_private_key_length);
+    server_config.min_version=HTLS_VERSION_TLS13;
+    server_config.max_version=HTLS_VERSION_TLS13;
+    if(max_handshake_size!=0)
+    {
+        htls_tls_config_set_buffer_sizes(&server_config,0,(uint16_t)max_handshake_size);
+    }
+    if(require_client_cert)
+    {
+        session->server_chain[0].der=client_certificate;
+        session->server_chain[0].length=client_certificate_length;
+        htls_tls_config_set_client_auth(&server_config,true,true,&session->server_chain[0],1);
+    }
+    session->client=htls_context_create(&client_config);
+    session->server=htls_context_create(&server_config);
+    if((session->client==NULL) || (session->server==NULL))
+    {
+        htls_test_memory_session_free(session);
+        return false;
+    }
+    return true;
+}
+
+static bool htls_test_tls13_pq_roundtrip(htls_test_memory_session_t *session)
+{
+    bool ok=htls_test_memory_session_connect(session);
+    ok=ok && (htls_get_version(session->client)==HTLS_VERSION_TLS13)
+       && (htls_get_version(session->server)==HTLS_VERSION_TLS13);
+    if(ok)
+    {
+        uint8_t buffer[16];
+        ok=htls_test_write_all(session->client,(const uint8_t *)"pq-c",4);
+        ok=ok && htls_test_read_all(session->server,buffer,4) && (memcmp(buffer,"pq-c",4)==0);
+        ok=ok && htls_test_write_all(session->server,(const uint8_t *)"pq-s",4);
+        ok=ok && htls_test_read_all(session->client,buffer,4) && (memcmp(buffer,"pq-s",4)==0);
+    }
+    return ok;
+}
+
+static bool htls_test_tls13_pq_server_auth_range(size_t begin,size_t end)
+{
+    for(size_t i=begin; i<end; i++)
+    {
+        const htls_test_pq_vector_t *vector=&htls_test_pq_vectors[i];
+        const htls_test_pq_material_t *material=htls_test_pq_material_get(i);
+        if(material==NULL)
+        {
+            return false;
+        }
+        htls_test_memory_session_t session;
+        bool ok=htls_test_tls13_pq_session_init(&session,
+                material->certificate.data(),material->certificate.size(),vector->algorithm,
+                material->secret_key.data(),material->secret_key.size(),
+                NULL,0,HTLS_PQ_SIGNATURE_ALGORITHM_NONE,NULL,0,
+                material->certificate.data(),material->certificate.size(),false,true,65535);
+        ok=ok && htls_test_tls13_pq_roundtrip(&session);
+        htls_test_memory_session_free(&session);
+        if(!ok)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool htls_test_tls13_pq_ml_dsa_server_auth(void)
+{
+    return htls_test_tls13_pq_server_auth_range(0,3);
+}
+
+static bool htls_test_tls13_pq_slh_dsa_server_auth(void)
+{
+    return htls_test_tls13_pq_server_auth_range(3,6);
+}
+
+static bool htls_test_tls13_pq_mtls(void)
+{
+    for(size_t i=0; i<(sizeof(htls_test_pq_vectors)/sizeof(htls_test_pq_vectors[0])); i++)
+    {
+        const htls_test_pq_vector_t *vector=&htls_test_pq_vectors[i];
+        const htls_test_pq_material_t *material=htls_test_pq_material_get(i);
+        if(material==NULL)
+        {
+            return false;
+        }
+        htls_test_memory_session_t session;
+        bool ok=htls_test_tls13_pq_session_init(&session,
+                material->certificate.data(),material->certificate.size(),vector->algorithm,
+                material->secret_key.data(),material->secret_key.size(),
+                material->certificate.data(),material->certificate.size(),vector->algorithm,
+                material->secret_key.data(),material->secret_key.size(),
+                material->certificate.data(),material->certificate.size(),true,true,65535);
+        ok=ok && htls_test_tls13_pq_roundtrip(&session);
+        htls_test_memory_session_free(&session);
+        if(!ok)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool htls_test_tls13_pq_mapping(void)
+{
+    const htls_test_pq_vector_t *base=&htls_test_pq_vectors[0];
+    const htls_test_pq_material_t *material=htls_test_pq_material_get(0);
+    if(material==NULL)
+    {
+        return false;
+    }
+    static const uint8_t oid[9]={0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x03,0x11};
+    size_t oid_offset=material->vector_certificate.size();
+    for(size_t i=0; (i+sizeof(oid))<=material->vector_certificate.size(); i++)
+    {
+        if(memcmp(&material->vector_certificate[i],oid,sizeof(oid))==0)
+        {
+            oid_offset=i;
+        }
+    }
+    bool ok=(oid_offset<material->vector_certificate.size());
+    if(!ok)
+    {
+        return false;
+    }
+    htls_tls_config_t config;
+    htls_tls_config_init(&config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    config.net.read_callback=htls_test_parser_dummy_read;
+    config.net.write_callback=htls_test_parser_dummy_write;
+    config.verify_mode=HTLS_VERIFY_NONE;
+    config.min_version=HTLS_VERSION_TLS13;
+    config.max_version=HTLS_VERSION_TLS13;
+    htls_context_t *context=htls_context_create(&config);
+    if(context==NULL)
+    {
+        return false;
+    }
+    static const uint16_t all_schemes[]=
+    {
+        HTLS_SIGNATURE_SCHEME_ML_DSA_44,HTLS_SIGNATURE_SCHEME_ML_DSA_65,HTLS_SIGNATURE_SCHEME_ML_DSA_87,
+        HTLS_SIGNATURE_SCHEME_SLH_DSA_SHA2_128S,HTLS_SIGNATURE_SCHEME_SLH_DSA_SHA2_128F,
+        HTLS_SIGNATURE_SCHEME_SLH_DSA_SHA2_192S,HTLS_SIGNATURE_SCHEME_SLH_DSA_SHA2_192F,
+        HTLS_SIGNATURE_SCHEME_SLH_DSA_SHA2_256S,HTLS_SIGNATURE_SCHEME_SLH_DSA_SHA2_256F,
+        HTLS_SIGNATURE_SCHEME_SLH_DSA_SHAKE_128S,HTLS_SIGNATURE_SCHEME_SLH_DSA_SHAKE_128F,
+        HTLS_SIGNATURE_SCHEME_SLH_DSA_SHAKE_192S,HTLS_SIGNATURE_SCHEME_SLH_DSA_SHAKE_192F,
+        HTLS_SIGNATURE_SCHEME_SLH_DSA_SHAKE_256S,HTLS_SIGNATURE_SCHEME_SLH_DSA_SHAKE_256F
+    };
+    std::vector<uint8_t> patched=material->vector_certificate;
+    for(size_t i=0; ok && (i<(sizeof(all_schemes)/sizeof(all_schemes[0]))); i++)
+    {
+        patched=material->vector_certificate;
+        patched[oid_offset+8]=(uint8_t)(0x11+i);
+        context->tls13_cert_sig_algs[0]=all_schemes[i];
+        context->tls13_cert_sig_alg_count=1;
+        context->flags.tls13_cert_sig_algs_set=true;
+        ok=htls_internal_test_cert_signature_allowed(context,patched.data(),patched.size());
+        context->tls13_cert_sig_algs[0]=all_schemes[(i+1)%(sizeof(all_schemes)/sizeof(all_schemes[0]))];
+        ok=ok && !htls_internal_test_cert_signature_allowed(context,patched.data(),patched.size());
+        context->tls13_cert_sig_algs[0]=HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA256;
+        ok=ok && !htls_internal_test_cert_signature_allowed(context,patched.data(),patched.size());
+    }
+    patched=material->vector_certificate;
+    patched[oid_offset+8]=0x10;
+    context->tls13_cert_sig_algs[0]=all_schemes[0];
+    context->tls13_cert_sig_alg_count=1;
+    ok=ok && !htls_internal_test_cert_signature_allowed(context,patched.data(),patched.size());
+    ok=ok && (base->algorithm==HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_44);
+    htls_context_free(context);
+    return ok;
+}
+
+static void htls_test_pq_der_append_length(std::vector<uint8_t> &output,size_t length)
+{
+    if(length<128)
+    {
+        output.push_back((uint8_t)length);
+    }
+    else if(length<256)
+    {
+        output.push_back(0x81);
+        output.push_back((uint8_t)length);
+    }
+    else if(length<65536)
+    {
+        output.push_back(0x82);
+        output.push_back((uint8_t)(length>>8));
+        output.push_back((uint8_t)length);
+    }
+    else
+    {
+        output.push_back(0x83);
+        output.push_back((uint8_t)(length>>16));
+        output.push_back((uint8_t)(length>>8));
+        output.push_back((uint8_t)length);
+    }
+}
+
+static void htls_test_pq_der_append(std::vector<uint8_t> &output,uint8_t tag,const uint8_t *data,size_t length)
+{
+    output.push_back(tag);
+    htls_test_pq_der_append_length(output,length);
+    if((data!=NULL) && (length>0))
+    {
+        output.insert(output.end(),data,data+length);
+    }
+}
+
+static bool htls_test_tls13_pq_build_private_key_pem(const htls_test_pq_vector_t *vector,const htls_test_pq_material_t *material,bool seed_only,std::string &pem)
+{
+    uint8_t oid[9]={0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x03,(uint8_t)(0x10+vector->algorithm)};
+    std::vector<uint8_t> algorithm_content;
+    htls_test_pq_der_append(algorithm_content,0x06,oid,sizeof(oid));
+    std::vector<uint8_t> algorithm;
+    htls_test_pq_der_append(algorithm,0x30,algorithm_content.data(),algorithm_content.size());
+    std::vector<uint8_t> inner;
+    bool ml_dsa=(vector->algorithm>=HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_44)
+                &&(vector->algorithm<=HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_87);
+    if(ml_dsa)
+    {
+        std::vector<uint8_t> sequence_content;
+        htls_test_pq_der_append(sequence_content,0x04,material->seed.data(),material->seed.size());
+        if(!seed_only)
+        {
+            htls_test_pq_der_append(sequence_content,0x04,material->secret_key.data(),material->secret_key.size());
+        }
+        htls_test_pq_der_append(inner,0x30,sequence_content.data(),sequence_content.size());
+    }
+    else
+    {
+        if(seed_only)
+        {
+            inner=material->seed;
+        }
+        else
+        {
+            inner=material->secret_key;
+        }
+    }
+    std::vector<uint8_t> private_key_content;
+    static const uint8_t version[3]={0x02,0x01,0x00};
+    private_key_content.insert(private_key_content.end(),version,version+sizeof(version));
+    private_key_content.insert(private_key_content.end(),algorithm.begin(),algorithm.end());
+    htls_test_pq_der_append(private_key_content,0x04,inner.data(),inner.size());
+    std::vector<uint8_t> der;
+    htls_test_pq_der_append(der,0x30,private_key_content.data(),private_key_content.size());
+    size_t encoded_length=hbase64_encode_with_null_terminator(NULL,0,der.data(),der.size());
+    if(encoded_length==0)
+    {
+        return false;
+    }
+    std::vector<char> encoded(encoded_length);
+    if(hbase64_encode_with_null_terminator(encoded.data(),encoded.size(),der.data(),der.size())==0)
+    {
+        return false;
+    }
+    std::string text="-----BEGIN PRIVATE KEY-----\n";
+    size_t base64_length=strlen(encoded.data());
+    for(size_t i=0; i<base64_length; i+=64)
+    {
+        size_t line_length=base64_length-i;
+        if(line_length>64)
+        {
+            line_length=64;
+        }
+        text.append(encoded.data()+i,line_length);
+        text.push_back('\n');
+    }
+    text.append("-----END PRIVATE KEY-----\n");
+    pem=text;
+    return true;
+}
+
+static bool htls_test_tls13_pq_context_semantics(void)
+{
+    static const uint8_t message[]="TLS 1.3, server CertificateVerify context test";
+    for(size_t i=0; i<(sizeof(htls_test_pq_vectors)/sizeof(htls_test_pq_vectors[0])); i++)
+    {
+        const htls_test_pq_vector_t *vector=&htls_test_pq_vectors[i];
+        const htls_test_pq_material_t *material=htls_test_pq_material_get(i);
+        if(material==NULL)
+        {
+            return false;
+        }
+        hasn1_file_pem_object_t certificate_object;
+        if(!hasn1_file_pem_parse_object(material->certificate.data(),material->certificate.size(),"CERTIFICATE",&certificate_object,NULL,NULL))
+        {
+            return false;
+        }
+        hasn1_file_pem_object_t key_object;
+        const hasn1_file_pem_slice_t *spki=&certificate_object.data.certificate.subject_public_key_info;
+        if(!hasn1_file_pem_parse_object(spki->data,spki->length,"PUBLIC KEY",&key_object,NULL,NULL))
+        {
+            return false;
+        }
+        hasn1_file_pem_slice_t public_bits;
+        if(!hasn1_file_pem_slice_value(&key_object.data.pkey.public_key,&public_bits)
+                || (public_bits.length<2) || (public_bits.data[0]!=0))
+        {
+            return false;
+        }
+        const uint8_t *public_key=public_bits.data+1;
+        size_t public_key_length=public_bits.length-1;
+        std::vector<uint8_t> signature(vector->signature_bytes);
+        size_t signature_length=signature.size();
+        hx509_private_key_t key;
+        memset(&key,0,sizeof(key));
+        bool ml_dsa=(vector->algorithm>=HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_44)
+                    &&(vector->algorithm<=HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_87);
+        if(ml_dsa)
+        {
+            key.ml_dsa_secret=material->secret_key.data();
+            key.ml_dsa_secret_length=material->secret_key.size();
+        }
+        else
+        {
+            key.slh_dsa_secret=material->secret_key.data();
+            key.slh_dsa_secret_length=material->secret_key.size();
+        }
+        if(!hx509_tbs_sign(vector->hx509_algorithm,message,sizeof(message)-1,&key,signature.data(),&signature_length))
+        {
+            return false;
+        }
+        uint8_t algorithm_identifier[13]={0x30,0x0B,0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x03,0};
+        algorithm_identifier[12]=(uint8_t)(0x10+vector->algorithm);
+        if(!hx509_public_key_verify(spki->data,spki->length,algorithm_identifier,sizeof(algorithm_identifier),
+                                    signature.data(),signature_length,message,sizeof(message)-1))
+        {
+            return false;
+        }
+        static const uint8_t context[]={0x01,0x02,0x03};
+        bool context_ok=false;
+        std::vector<uint8_t> context_signature(signature.size());
+        switch(vector->algorithm)
+        {
+        case HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_44:
+            context_ok=!hmldsa44_verify_ctx(signature.data(),message,sizeof(message)-1,context,sizeof(context),public_key)
+                       && hmldsa44_verify(signature.data(),message,sizeof(message)-1,public_key)
+                       && hmldsa44_sign_ctx(context_signature.data(),message,sizeof(message)-1,context,sizeof(context),material->secret_key.data())
+                       && !hmldsa44_verify(context_signature.data(),message,sizeof(message)-1,public_key)
+                       && hmldsa44_verify_ctx(context_signature.data(),message,sizeof(message)-1,context,sizeof(context),public_key);
+            break;
+        case HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_128S:
+            context_ok=!hslhdsa_sha2_128s_verify_ctx(signature.data(),message,sizeof(message)-1,context,sizeof(context),public_key)
+                       && hslhdsa_sha2_128s_verify(signature.data(),message,sizeof(message)-1,public_key)
+                       && hslhdsa_sha2_128s_sign_ctx(context_signature.data(),message,sizeof(message)-1,context,sizeof(context),material->secret_key.data())
+                       && !hslhdsa_sha2_128s_verify(context_signature.data(),message,sizeof(message)-1,public_key)
+                       && hslhdsa_sha2_128s_verify_ctx(context_signature.data(),message,sizeof(message)-1,context,sizeof(context),public_key);
+            break;
+        case HTLS_PQ_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_128F:
+            context_ok=!hslhdsa_shake_128f_verify_ctx(signature.data(),message,sizeof(message)-1,context,sizeof(context),public_key)
+                       && hslhdsa_shake_128f_verify(signature.data(),message,sizeof(message)-1,public_key)
+                       && hslhdsa_shake_128f_sign_ctx(context_signature.data(),message,sizeof(message)-1,context,sizeof(context),material->secret_key.data())
+                       && !hslhdsa_shake_128f_verify(context_signature.data(),message,sizeof(message)-1,public_key)
+                       && hslhdsa_shake_128f_verify_ctx(context_signature.data(),message,sizeof(message)-1,context,sizeof(context),public_key);
+            break;
+        default:
+            context_ok=(public_key_length>0);
+            break;
+        }
+        if(!context_ok)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool htls_test_tls13_pq_credentials(void)
+{
+    for(size_t i=0; i<(sizeof(htls_test_pq_vectors)/sizeof(htls_test_pq_vectors[0])); i++)
+    {
+        if((i!=0)&&(i!=3))
+        {
+            continue;
+        }
+        const htls_test_pq_vector_t *vector=&htls_test_pq_vectors[i];
+        const htls_test_pq_material_t *material=htls_test_pq_material_get(i);
+        if(material==NULL)
+        {
+            return false;
+        }
+        for(int seed_only=0; seed_only<2; seed_only++)
+        {
+            std::string pem;
+            if(!htls_test_tls13_pq_build_private_key_pem(vector,material,seed_only!=0,pem))
+            {
+                return false;
+            }
+            htls_credentials_t *credentials=htls_credentials_create();
+            if(credentials==NULL)
+            {
+                return false;
+            }
+            bool ok=htls_credentials_load_pq_private_key_pem(credentials,(const uint8_t *)pem.data(),pem.size());
+            htls_tls_config_t config;
+            htls_tls_config_init(&config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_FULL);
+            config.net.read_callback=htls_test_parser_dummy_read;
+            config.net.write_callback=htls_test_parser_dummy_write;
+            config.certificate=material->certificate.data();
+            config.certificate_length=material->certificate.size();
+            ok=ok && htls_tls_config_set_credentials(&config,credentials);
+            ok=ok && (config.pq_signature_algorithm==vector->algorithm)
+               && (config.pq_private_key!=NULL)
+               && (config.pq_private_key_length==material->secret_key.size())
+               && (memcmp(config.pq_private_key,material->secret_key.data(),material->secret_key.size())==0);
+            ok=ok && htls_tls_config_check(&config);
+            htls_credentials_free(credentials);
+            htls_credentials_t *generic_credentials=htls_credentials_create();
+            if(generic_credentials==NULL)
+            {
+                return false;
+            }
+            ok=ok && htls_credentials_load_private_key_pem(generic_credentials,(const uint8_t *)pem.data(),pem.size(),NULL);
+            htls_tls_config_t generic_config;
+            htls_tls_config_init(&generic_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_FULL);
+            generic_config.net.read_callback=htls_test_parser_dummy_read;
+            generic_config.net.write_callback=htls_test_parser_dummy_write;
+            generic_config.certificate=material->certificate.data();
+            generic_config.certificate_length=material->certificate.size();
+            ok=ok && htls_tls_config_set_credentials(&generic_config,generic_credentials)
+               && (generic_config.pq_signature_algorithm==vector->algorithm)
+               && (generic_config.pq_private_key!=NULL)
+               && (generic_config.pq_private_key_length==material->secret_key.size())
+               && htls_tls_config_check(&generic_config);
+            htls_credentials_free(generic_credentials);
+            if(!ok)
+            {
+                return false;
+            }
+        }
+        htls_credentials_t *credentials=htls_credentials_create();
+        if(credentials==NULL)
+        {
+            return false;
+        }
+        static const char invalid_pem[]="-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n";
+        bool ok=!htls_credentials_load_pq_private_key_pem(credentials,(const uint8_t *)invalid_pem,sizeof(invalid_pem)-1)
+               && !htls_credentials_load_pq_private_key_pem(credentials,NULL,0)
+               && !htls_credentials_load_pq_private_key_pem(NULL,(const uint8_t *)invalid_pem,sizeof(invalid_pem)-1);
+        htls_credentials_free(credentials);
+        if(!ok)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool htls_test_tls13_pq_negative(void)
+{
+    const htls_test_pq_vector_t *vector=&htls_test_pq_vectors[0];
+    const htls_test_pq_material_t *material=htls_test_pq_material_get(0);
+    if(material==NULL)
+    {
+        return false;
+    }
+
+    /* 不支持/未通告的签名方案 */
+    {
+        htls_test_memory_session_t session;
+        bool ok=htls_test_tls13_pq_session_init(&session,
+                material->certificate.data(),material->certificate.size(),vector->algorithm,
+                material->secret_key.data(),material->secret_key.size(),
+                NULL,0,HTLS_PQ_SIGNATURE_ALGORITHM_NONE,NULL,0,
+                material->certificate.data(),material->certificate.size(),false,true,65535);
+        static const uint16_t unknown_schemes[1]={0x1234};
+        if(ok)
+        {
+            session.client->htls_tls_config.signature_algorithms=unknown_schemes;
+            session.client->htls_tls_config.signature_algorithm_count=1;
+        }
+        bool connected=ok && htls_test_memory_session_connect(&session);
+        htls_test_memory_session_free(&session);
+        if(!ok || connected)
+        {
+            return false;
+        }
+    }
+
+    /* 证书密钥类型与签名方案不匹配 */
+    {
+        htls_test_memory_session_t session;
+        bool ok=htls_test_tls13_pq_session_init(&session,
+                material->certificate.data(),material->certificate.size(),vector->algorithm,
+                material->secret_key.data(),material->secret_key.size(),
+                NULL,0,HTLS_PQ_SIGNATURE_ALGORITHM_NONE,NULL,0,
+                material->certificate.data(),material->certificate.size(),false,true,65535);
+        if(ok)
+        {
+            htls_internal_test_force_signature_algorithm(session.server,HTLS_SIGNATURE_ALGORITHM_ML_DSA_65);
+        }
+        bool connected=ok && htls_test_memory_session_connect(&session);
+        htls_test_memory_session_free(&session);
+        if(!ok || connected)
+        {
+            return false;
+        }
+    }
+
+    /* 篡改CertificateVerify签名 */
+    {
+        htls_test_memory_session_t session;
+        bool ok=htls_test_tls13_pq_session_init(&session,
+                material->certificate.data(),material->certificate.size(),vector->algorithm,
+                material->secret_key.data(),material->secret_key.size(),
+                NULL,0,HTLS_PQ_SIGNATURE_ALGORITHM_NONE,NULL,0,
+                material->certificate.data(),material->certificate.size(),false,true,65535);
+        if(ok)
+        {
+            htls_internal_test_corrupt_certificate_verify(session.server,1);
+        }
+        bool connected=ok && htls_test_memory_session_connect(&session);
+        bool client_decrypt_error=ok && (htls_get_error(session.client)==HTLS_ERROR_DECRYPT);
+        htls_test_memory_session_free(&session);
+        if(!ok || connected || !client_decrypt_error)
+        {
+            return false;
+        }
+    }
+
+    /* 篡改服务器证书 */
+    {
+        std::vector<uint8_t> tampered_certificate=material->certificate;
+        tampered_certificate[tampered_certificate.size()-1]^=0x01;
+        htls_test_memory_session_t session;
+        bool ok=htls_test_tls13_pq_session_init(&session,
+                tampered_certificate.data(),tampered_certificate.size(),vector->algorithm,
+                material->secret_key.data(),material->secret_key.size(),
+                NULL,0,HTLS_PQ_SIGNATURE_ALGORITHM_NONE,NULL,0,
+                material->certificate.data(),material->certificate.size(),false,true,65535);
+        bool connected=ok && htls_test_memory_session_connect(&session);
+        bool client_bad_cert_error=ok && (htls_get_error(session.client)==HTLS_ERROR_BAD_CERTIFICATE);
+        htls_test_memory_session_free(&session);
+        if(!ok || connected || !client_bad_cert_error)
+        {
+            return false;
+        }
+    }
+
+    /* 容量不足 */
+    {
+        htls_test_memory_session_t session;
+        bool ok=htls_test_tls13_pq_session_init(&session,
+                material->certificate.data(),material->certificate.size(),vector->algorithm,
+                material->secret_key.data(),material->secret_key.size(),
+                NULL,0,HTLS_PQ_SIGNATURE_ALGORITHM_NONE,NULL,0,
+                material->certificate.data(),material->certificate.size(),false,true,1024);
+        bool connected=ok && htls_test_memory_session_connect(&session);
+        bool failed=ok && !connected;
+        htls_test_memory_session_free(&session);
+        if(!failed)
+        {
+            return false;
+        }
+    }
+
+    /* 配置缺失/算法或长度不匹配 */
+    {
+        htls_tls_config_t config;
+        htls_tls_config_init(&config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_FULL);
+        config.net.read_callback=htls_test_parser_dummy_read;
+        config.net.write_callback=htls_test_parser_dummy_write;
+        config.certificate=material->certificate.data();
+        config.certificate_length=material->certificate.size();
+        bool ok=!htls_tls_config_check(&config);
+        htls_tls_config_set_pq_private_key(&config,HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_65,
+                                           material->secret_key.data(),material->secret_key.size());
+        ok=ok && !htls_tls_config_check(&config);
+        htls_tls_config_set_pq_private_key(&config,HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_44,
+                                           material->secret_key.data(),material->secret_key.size()-1);
+        ok=ok && !htls_tls_config_check(&config);
+        htls_tls_config_set_pq_private_key(&config,HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_44,
+                                           material->secret_key.data(),material->secret_key.size());
+        ok=ok && htls_tls_config_check(&config);
+        htls_tls_config_set_pq_private_key(NULL,HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_44,NULL,0);
+        if(!ok)
+        {
+            return false;
+        }
+    }
+
+    return htls_test_tls13_pq_mapping()
+           && htls_test_tls13_pq_context_semantics()
+           && htls_test_tls13_pq_credentials();
 }
 
 static bool htls_test_tls13_external_psk_entries(const htls_test_certificate_t *certificate)
@@ -18482,7 +19367,9 @@ static bool htls_test_public_symbols(void)
         "htls_dtls_srtp_keying_material_length",
         "htls_dtls_export_srtp_keying_material",
         "htls_tls_config_set_tls13_ffdhe_group",
-        "htls_tls_config_set_tls13_ffdhe_groups"
+        "htls_tls_config_set_tls13_ffdhe_groups",
+        "htls_tls_config_set_pq_private_key",
+        "htls_credentials_load_pq_private_key_pem"
     };
     for(size_t i=0; i<sizeof(symbols)/sizeof(symbols[0]); i++)
     {
@@ -31142,6 +32029,7 @@ static bool htls_test_config_semantics(const htls_test_certificate_t *certificat
         {
             uint16_t group=groups[i];
             ok=(group!=HTLS_HYBRID_KEM_GROUP_SECP256R1MLKEM512)
+               && (group!=HTLS_HYBRID_KEM_GROUP_MLKEM512X25519)
                && (group!=HTLS_HYBRID_KEM_GROUP_SECP256R1MLKEM768)
                && (group!=HTLS_HYBRID_KEM_GROUP_X25519MLKEM768)
                && (group!=HTLS_HYBRID_KEM_GROUP_SECP384R1MLKEM1024)
@@ -35037,6 +35925,22 @@ int main(int argc,const char *argv[])
     tests.push_back({"TLS1.3 hybrid groups",[&certificate]()
     {
         return htls_test_tls13_hybrid_group(&certificate);
+    }});
+    tests.push_back({"TLS1.3 PQ ML-DSA server auth",[]()
+    {
+        return htls_test_tls13_pq_ml_dsa_server_auth();
+    }});
+    tests.push_back({"TLS1.3 PQ SLH-DSA server auth",[]()
+    {
+        return htls_test_tls13_pq_slh_dsa_server_auth();
+    }});
+    tests.push_back({"TLS1.3 PQ mTLS",[]()
+    {
+        return htls_test_tls13_pq_mtls();
+    }});
+    tests.push_back({"TLS1.3 PQ negative",[]()
+    {
+        return htls_test_tls13_pq_negative();
     }});
     tests.push_back({"TLS1.3 client hybrid X25519MLKEM768 vs OpenSSL",[&certificate]()
     {

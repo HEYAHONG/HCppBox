@@ -11,6 +11,7 @@
 #include "hecdsa.h"
 #include "hsm2/hsm2.h"
 #include "hx448.h"
+#include "hx25519.h"
 #include "hsecurezero.h"
 
 #define HMLXKEM_MAX_EC_PUBLIC_KEY_BYTES   (97)
@@ -23,6 +24,7 @@ typedef enum hmlxkem_ec_kind
     HMLXKEM_EC_SECP256R1 = 0,
     HMLXKEM_EC_SECP384R1,
     HMLXKEM_EC_X448,
+    HMLXKEM_EC_X25519,
     HMLXKEM_EC_SM2,
 } hmlxkem_ec_kind_t;
 
@@ -52,6 +54,10 @@ static const hmlxkem_info_t hmlxkem_info_table[]=
     { 56, 56, 56, 1568, 3168, 1568, 32, 1024, 0, HMLXKEM_EC_X448 },
     /* HMLXKEM_CURVESM2_MLKEM768 */
     { 65, 32, 32, 1184, 2400, 1088, 32, 768, 1, HMLXKEM_EC_SM2 },
+    /* HMLXKEM_X25519_MLKEM768 */
+    { 32, 32, 32, 1184, 2400, 1088, 32, 768, 0, HMLXKEM_EC_X25519 },
+    /* HMLXKEM_MLKEM512_X25519 */
+    { 32, 32, 32, 800, 1632, 768, 32, 512, 0, HMLXKEM_EC_X25519 },
 };
 
 static const hmlxkem_info_t *hmlxkem_get_info(hmlxkem_algorithm_t algorithm)
@@ -305,6 +311,31 @@ static bool hmlxkem_x448_public_key_from_private(uint8_t *public_key,const uint8
     return true;
 }
 
+static bool hmlxkem_x25519_public_key_from_private(uint8_t *public_key,const uint8_t *private_key)
+{
+    static const uint8_t base_point[HX25519_BYTES]= {9};
+    hx25519_scalarmult(public_key,private_key,base_point);
+    return true;
+}
+
+static bool hmlxkem_x25519_shared_secret(uint8_t *shared_secret,const uint8_t *peer_public_key,const uint8_t *private_key)
+{
+    uint8_t zero_point[HX25519_BYTES];
+    bool ret=true;
+
+    memset(zero_point,0,sizeof(zero_point));
+    hx25519_scalarmult(shared_secret,private_key,peer_public_key);
+    /*
+     * RFC 7748要求拒绝全零共享密钥。
+     */
+    if(memcmp(shared_secret,zero_point,sizeof(zero_point))==0)
+    {
+        hsecure_zero(shared_secret,HX25519_BYTES);
+        ret=false;
+    }
+    return ret;
+}
+
 static bool hmlxkem_x448_shared_secret(uint8_t *shared_secret,const uint8_t *peer_public_key,const uint8_t *private_key)
 {
     uint8_t zero_point[HX448_BYTES];
@@ -333,6 +364,8 @@ static bool hmlxkem_ec_public_key_from_private(const hmlxkem_info_t *info,uint8_
         return hmlxkem_p384_public_key_from_private(public_key,private_key);
     case HMLXKEM_EC_X448:
         return hmlxkem_x448_public_key_from_private(public_key,private_key);
+    case HMLXKEM_EC_X25519:
+        return hmlxkem_x25519_public_key_from_private(public_key,private_key);
     case HMLXKEM_EC_SM2:
         return hmlxkem_sm2_public_key_from_private(public_key,private_key);
     default:
@@ -350,6 +383,8 @@ static bool hmlxkem_ec_shared_secret(const hmlxkem_info_t *info,uint8_t *shared_
         return hmlxkem_p384_shared_secret(shared_secret,peer_public_key,private_key);
     case HMLXKEM_EC_X448:
         return hmlxkem_x448_shared_secret(shared_secret,peer_public_key,private_key);
+    case HMLXKEM_EC_X25519:
+        return hmlxkem_x25519_shared_secret(shared_secret,peer_public_key,private_key);
     case HMLXKEM_EC_SM2:
         return hmlxkem_sm2_shared_secret(shared_secret,peer_public_key,private_key);
     default:
@@ -385,6 +420,8 @@ static bool hmlxkem_ec_keypair(const hmlxkem_info_t *info,uint8_t *public_key,ui
     }
     case HMLXKEM_EC_X448:
         return hx448_keygen(public_key,private_key);
+    case HMLXKEM_EC_X25519:
+        return hx25519_keygen(public_key,private_key);
     case HMLXKEM_EC_SM2:
         return hsm2_keygen(NULL,public_key,private_key)!=0;
     default:

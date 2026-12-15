@@ -24,11 +24,15 @@
 #include "htls_tls_config.c"
 #include "htls_credentials.c"
 
-static bool htls_tls_config_get_certificate_info_ex(const htls_tls_config_t *config,uint8_t *certificate_key_type,uint16_t *certificate_ec_named_curve,htls_rsa_pss_info_t *certificate_pss,htls_tls_rsa_key_cache_t *cache,bool validate_private_key)
+static bool htls_tls_config_get_certificate_info_ex(const htls_tls_config_t *config,uint8_t *certificate_key_type,uint16_t *certificate_ec_named_curve,htls_rsa_pss_info_t *certificate_pss,htls_pq_signature_algorithm_t *certificate_pq_algorithm,htls_tls_rsa_key_cache_t *cache,bool validate_private_key)
 {
     *certificate_key_type=HTLS_CERTIFICATE_KEY_NONE;
     *certificate_ec_named_curve=0;
     memset(certificate_pss,0,sizeof(*certificate_pss));
+    if(certificate_pq_algorithm!=NULL)
+    {
+        *certificate_pq_algorithm=HTLS_PQ_SIGNATURE_ALGORITHM_NONE;
+    }
     bool is_server=(config->role==HTLS_ROLE_SERVER);
     const uint8_t *leaf_certificate=config->certificate;
     size_t leaf_certificate_length=config->certificate_length;
@@ -70,6 +74,24 @@ static bool htls_tls_config_get_certificate_info_ex(const htls_tls_config_t *con
         return false;
     }
     hasn1_file_pem_pkey_algorithm_t algorithm_type=key_object.data.pkey.algorithm_type;
+    htls_pq_signature_algorithm_t pq_algorithm=htls_pq_from_asn1_pkey(algorithm_type);
+    if(pq_algorithm!=HTLS_PQ_SIGNATURE_ALGORITHM_NONE)
+    {
+        size_t expected_length=0;
+        if(!htls_pq_secret_key_size(pq_algorithm,&expected_length)
+                || (config->pq_signature_algorithm!=pq_algorithm)
+                || (config->pq_private_key==NULL)
+                || (config->pq_private_key_length!=expected_length))
+        {
+            return false;
+        }
+        if(certificate_pq_algorithm!=NULL)
+        {
+            *certificate_pq_algorithm=pq_algorithm;
+        }
+        *certificate_key_type=HTLS_CERTIFICATE_KEY_PQ;
+        return true;
+    }
     if(algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_RSA)
     {
         if(validate_private_key)
@@ -199,9 +221,9 @@ static bool htls_tls_config_get_certificate_info_ex(const htls_tls_config_t *con
     return false;
 }
 
-static bool htls_tls_config_get_certificate_info(const htls_tls_config_t *config,uint8_t *certificate_key_type,uint16_t *certificate_ec_named_curve,htls_rsa_pss_info_t *certificate_pss)
+static bool htls_tls_config_get_certificate_info(const htls_tls_config_t *config,uint8_t *certificate_key_type,uint16_t *certificate_ec_named_curve,htls_rsa_pss_info_t *certificate_pss,htls_pq_signature_algorithm_t *certificate_pq_algorithm)
 {
-    return htls_tls_config_get_certificate_info_ex(config,certificate_key_type,certificate_ec_named_curve,certificate_pss,NULL,true);
+    return htls_tls_config_get_certificate_info_ex(config,certificate_key_type,certificate_ec_named_curve,certificate_pss,certificate_pq_algorithm,NULL,true);
 }
 
 static void htls_tls_config_apply_server_certificate(htls_tls_config_t *config,const htls_server_certificate_t *certificate)
@@ -236,6 +258,9 @@ static void htls_tls_config_apply_server_certificate(htls_tls_config_t *config,c
     config->eddsa_algorithm=certificate->eddsa_algorithm;
     config->eddsa_private_key=certificate->eddsa_private_key;
     config->eddsa_private_key_length=certificate->eddsa_private_key_length;
+    config->pq_signature_algorithm=certificate->pq_signature_algorithm;
+    config->pq_private_key=certificate->pq_private_key;
+    config->pq_private_key_length=certificate->pq_private_key_length;
 }
 
 static bool htls_context_apply_server_certificate(htls_context_t *context,const char *server_name,bool tls13)
@@ -282,7 +307,14 @@ static bool htls_context_apply_server_certificate(htls_context_t *context,const 
     const htls_server_certificate_t *certificate=NULL;
     if(context->htls_tls_config.certificate_store!=NULL)
     {
-        certificate=htls_certificate_store_select_for_signature(context->htls_tls_config.certificate_store,server_name,context->peer_certificate_key_types,ec_capabilities);
+        if(tls13 && (context->tls13_state!=NULL))
+        {
+            certificate=htls_certificate_store_select_for_tls13_signature(context->htls_tls_config.certificate_store,server_name,context->peer_certificate_key_types,ec_capabilities,context->tls13_state->peer_sig_algs,context->tls13_state->peer_sig_alg_count);
+        }
+        else
+        {
+            certificate=htls_certificate_store_select_for_signature(context->htls_tls_config.certificate_store,server_name,context->peer_certificate_key_types,ec_capabilities);
+        }
         if(certificate==NULL)
         {
             htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
@@ -293,8 +325,9 @@ static bool htls_context_apply_server_certificate(htls_context_t *context,const 
     uint8_t certificate_key_type=HTLS_CERTIFICATE_KEY_NONE;
     uint16_t certificate_ec_named_curve=0;
     htls_rsa_pss_info_t certificate_pss;
+    htls_pq_signature_algorithm_t certificate_pq_algorithm=HTLS_PQ_SIGNATURE_ALGORITHM_NONE;
     memset(&certificate_pss,0,sizeof(certificate_pss));
-    if(!htls_tls_config_get_certificate_info_ex(&context->htls_tls_config,&certificate_key_type,&certificate_ec_named_curve,&certificate_pss,&context->certificate_rsa_key_cache,true))
+    if(!htls_tls_config_get_certificate_info_ex(&context->htls_tls_config,&certificate_key_type,&certificate_ec_named_curve,&certificate_pss,&certificate_pq_algorithm,&context->certificate_rsa_key_cache,true))
     {
         htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
         return false;
@@ -303,6 +336,7 @@ static bool htls_context_apply_server_certificate(htls_context_t *context,const 
     context->flags.certificate_is_ec=(certificate_key_type==HTLS_CERTIFICATE_KEY_EC);
     context->certificate_ec_named_curve=certificate_ec_named_curve;
     context->certificate_pss=certificate_pss;
+    context->certificate_pq_algorithm=certificate_pq_algorithm;
     {
         const uint8_t *leaf=context->htls_tls_config.certificate;
         size_t leaf_length=context->htls_tls_config.certificate_length;
@@ -706,7 +740,8 @@ bool htls_tls_config_check(const htls_tls_config_t *config)
     uint8_t certificate_key_type=HTLS_CERTIFICATE_KEY_NONE;
     uint16_t certificate_ec_named_curve=0;
     htls_rsa_pss_info_t certificate_pss;
-    if(!htls_tls_config_get_certificate_info(config,&certificate_key_type,&certificate_ec_named_curve,&certificate_pss))
+    htls_pq_signature_algorithm_t certificate_pq_algorithm=HTLS_PQ_SIGNATURE_ALGORITHM_NONE;
+    if(!htls_tls_config_get_certificate_info(config,&certificate_key_type,&certificate_ec_named_curve,&certificate_pss,&certificate_pq_algorithm))
     {
         return false;
     }
@@ -801,13 +836,15 @@ static bool htls_context_layout(const htls_tls_config_t *config,size_t *rx_capac
     uint8_t certificate_key_type=HTLS_CERTIFICATE_KEY_NONE;
     uint16_t certificate_ec_named_curve=0;
     htls_rsa_pss_info_t certificate_pss;
-    (void)htls_tls_config_get_certificate_info_ex(config,&certificate_key_type,&certificate_ec_named_curve,&certificate_pss,NULL,false);
+    htls_pq_signature_algorithm_t certificate_pq_algorithm=HTLS_PQ_SIGNATURE_ALGORITHM_NONE;
+    (void)htls_tls_config_get_certificate_info_ex(config,&certificate_key_type,&certificate_ec_named_curve,&certificate_pss,&certificate_pq_algorithm,NULL,false);
     bool need_transcript=(config->role==HTLS_ROLE_CLIENT)
                          && ((certificate_key_type==HTLS_CERTIFICATE_KEY_ED25519)
                              || (certificate_key_type==HTLS_CERTIFICATE_KEY_ED448)
                              || (certificate_key_type==HTLS_CERTIFICATE_KEY_RSA_PSS)
                              || (certificate_key_type==HTLS_CERTIFICATE_KEY_DSA)
-                             || (certificate_key_type==HTLS_CERTIFICATE_KEY_SM2));
+                             || (certificate_key_type==HTLS_CERTIFICATE_KEY_SM2)
+                             || (certificate_key_type==HTLS_CERTIFICATE_KEY_PQ));
     if((config->role==HTLS_ROLE_CLIENT) && config->flags.prefer_sha3_signatures)
     {
         need_transcript=true;
@@ -973,8 +1010,9 @@ htls_context_t *htls_context_init(void *buffer,size_t buffer_size,const htls_tls
     uint8_t certificate_key_type=HTLS_CERTIFICATE_KEY_NONE;
     uint16_t certificate_ec_named_curve=0;
     htls_rsa_pss_info_t certificate_pss;
+    htls_pq_signature_algorithm_t certificate_pq_algorithm=HTLS_PQ_SIGNATURE_ALGORITHM_NONE;
     memset(&certificate_pss,0,sizeof(certificate_pss));
-    if(!htls_tls_config_get_certificate_info(&effective_config,&certificate_key_type,&certificate_ec_named_curve,&certificate_pss))
+    if(!htls_tls_config_get_certificate_info(&effective_config,&certificate_key_type,&certificate_ec_named_curve,&certificate_pss,&certificate_pq_algorithm))
     {
         return NULL;
     }
@@ -1089,6 +1127,7 @@ htls_context_t *htls_context_init(void *buffer,size_t buffer_size,const htls_tls
     context->certificate_key_type=certificate_key_type;
     context->certificate_ec_named_curve=certificate_ec_named_curve;
     context->certificate_pss=certificate_pss;
+    context->certificate_pq_algorithm=certificate_pq_algorithm;
     context->flags.heap_allocated=false;
     if(config->role==HTLS_ROLE_CLIENT)
     {

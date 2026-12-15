@@ -89,12 +89,14 @@ static void htls_peer_key_clear(htls_context_t *context)
             || (context->peer_key_type==HTLS_CERTIFICATE_KEY_ED25519)
             || (context->peer_key_type==HTLS_CERTIFICATE_KEY_ED448)
             || (context->peer_key_type==HTLS_CERTIFICATE_KEY_DSA)
-            || (context->peer_key_type==HTLS_CERTIFICATE_KEY_SM2))
+            || (context->peer_key_type==HTLS_CERTIFICATE_KEY_SM2)
+            || (context->peer_key_type==HTLS_CERTIFICATE_KEY_PQ))
     {
         htls_peer_buffer_free(context,context->peer_key.ec.spki,context->peer_key.ec.spki_heap_allocated,context->peer_key.ec.spki_capacity);
     }
     memset(&context->peer_key,0,sizeof(context->peer_key));
     context->peer_key_type=HTLS_CERTIFICATE_KEY_NONE;
+    context->peer_pq_algorithm=HTLS_PQ_SIGNATURE_ALGORITHM_NONE;
 }
 
 static void htls_client_peer_key_clear(htls_context_t *context)
@@ -118,6 +120,7 @@ static void htls_client_peer_key_clear(htls_context_t *context)
     memset(&context->peer_client_key,0,sizeof(context->peer_client_key));
     memset(&context->peer_client_pss,0,sizeof(context->peer_client_pss));
     context->peer_client_key_type=HTLS_CERTIFICATE_KEY_NONE;
+    context->peer_client_pq_algorithm=HTLS_PQ_SIGNATURE_ALGORITHM_NONE;
     context->peer_client_spki=NULL;
     context->peer_client_spki_length=0;
     context->client_auth_state->peer_client_spki_capacity=0;
@@ -229,7 +232,14 @@ static bool htls_tls13_cert_sig_alg_match(uint16_t scheme,hx509_signature_algori
     case 0x0808:
         return algorithm==HX509_SIGNATURE_ALGORITHM_ED448;
     default:
+    {
+        htls_pq_signature_algorithm_t pq_algorithm=htls_pq_from_tls_scheme(scheme);
+        if(pq_algorithm!=HTLS_PQ_SIGNATURE_ALGORITHM_NONE)
+        {
+            return algorithm==htls_pq_hx509_algorithm(pq_algorithm);
+        }
         break;
+    }
     }
     return false;
 }
@@ -822,6 +832,19 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
         return true;
     }
 
+    htls_pq_signature_algorithm_t pq_algorithm=htls_pq_from_asn1_pkey(key_object.data.pkey.algorithm_type);
+    if(pq_algorithm!=HTLS_PQ_SIGNATURE_ALGORITHM_NONE)
+    {
+        context->peer_key_type=HTLS_CERTIFICATE_KEY_PQ;
+        context->peer_pq_algorithm=pq_algorithm;
+        if(!htls_peer_key_set_spki(context,spki->data,spki->length))
+        {
+            htls_peer_key_clear(context);
+            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            return false;
+        }
+        return true;
+    }
     if(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_EC)
     {
         context->peer_key_type=HTLS_CERTIFICATE_KEY_EC;
@@ -1055,6 +1078,11 @@ static bool htls_parse_client_certificate(htls_context_t *context,const uint8_t 
         context->peer_client_key_type=(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_DSA)
                                       ?HTLS_CERTIFICATE_KEY_DSA
                                       :HTLS_CERTIFICATE_KEY_SM2;
+    }
+    else if(htls_pq_from_asn1_pkey(key_object.data.pkey.algorithm_type)!=HTLS_PQ_SIGNATURE_ALGORITHM_NONE)
+    {
+        context->peer_client_key_type=HTLS_CERTIFICATE_KEY_PQ;
+        context->peer_client_pq_algorithm=htls_pq_from_asn1_pkey(key_object.data.pkey.algorithm_type);
     }
     else if((key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_ED25519)
             || (key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_ED448))

@@ -9,7 +9,7 @@ TLS1.2（仅 TLS1.2，不同于 OpenSSL 默认启用 TLS1.3）；需要 TLS1.3 �
 profile 或显式设置版本范围。`MIN` profile 为 TLS1.0~1.2，`FULL` profile 为 TLS1.0~1.3。
 
 支持 TLS 1.2 的 RSA / ECDHE / X25519、AES-CBC / AES-GCM / ChaCha20-Poly1305、Encrypt-then-MAC、RSA/ECDSA/RSA-PSS/EdDSA mTLS，以及 TLS 1.3 1-RTT 握手（AES-GCM / ChaCha20-Poly1305 / AES-CCM/CCM8、HKDF、X25519/P-256/P-384/P-521/X448、显式配置的 RFC 7919 FFDHE（ffdhe2048/3072/4096/6144/8192）
-key_share/HelloRetryRequest、兼容 ChangeCipherSpec、PSK-DHE 会话恢复、NewSessionTicket、证书压缩（zlib）、`signature_algorithms_cert`、RSA/ECDSA/EdDSA 服务器认证、RSA/ECDSA 客户端认证、KeyUpdate、Exporter）。支持证书链验证、ALPN、SNI、多服务器证书与证书存储、按客户端能力选择证书、自动链构建、Session ID / Session Ticket、OCSP stapling、PKCS#12 与加密私钥加载。TLS1.2 另支持 RFC 5054 SRP（SRP-SHA、SRP-RSA、SRP-DSS，1024/1536/2048 位组，默认 2048），SRP 套件需显式配置，不进入默认套件列表，且不支持 DTLS。
+key_share/HelloRetryRequest、兼容 ChangeCipherSpec、PSK-DHE 会话恢复、NewSessionTicket、证书压缩（zlib）、`signature_algorithms_cert`、RSA/ECDSA/EdDSA 与 ML-DSA-44/65/87、SLH-DSA（12 组参数）服务器认证、RSA/ECDSA/PQ 客户端认证、KeyUpdate、Exporter）。支持证书链验证、ALPN、SNI、多服务器证书与证书存储、按客户端能力选择证书、自动链构建、Session ID / Session Ticket、OCSP stapling、PKCS#12 与加密私钥加载。TLS1.2 另支持 RFC 5054 SRP（SRP-SHA、SRP-RSA、SRP-DSS，1024/1536/2048 位组，默认 2048），SRP 套件需显式配置，不进入默认套件列表，且不支持 DTLS。
 
 DTLS 支持 cookie/HRR、CID、ACK 与选择性重传、抗重放与 0-RTT；DTLS1.2/1.3 支持 RFC 5764
 `use_srtp` DTLS-SRTP（AES128_CM_HMAC_SHA1_80/32、AEAD_AES_128/256_GCM，MKI、客户端/服务端偏好策略、
@@ -17,8 +17,16 @@ DTLS 支持 cookie/HRR、CID、ACK 与选择性重传、抗重放与 0-RTT；DTL
 0-RTT、多流与流控、丢包恢复/拥塞控制、CID/迁移/Retry。TLS1.2 支持安全重协商（RFC 5746）；
 TLS1.3 支持 ECH（RFC 9849，X25519 + HKDF-SHA256 + AES-GCM/ChaCha20；ECH+0-RTT/PSK、
 ECH+hybrid KEM 返回 `HTLS_ERROR_UNSUPPORTED`）与库内 0-RTT 重放缓存（外部回调优先）。
-另提供 ARIA/Camellia/RC2、SM4 实验套件、HPKE、ML-KEM-768 与 X25519MLKEM768（默认关闭）、
-BIO 包装、错误历史、动态证书重载、自定义扩展与 PKCS#12 UTF-8 密码。
+另提供 ARIA/Camellia/RC2、SM4 实验套件、HPKE、ML-KEM-768 与通用 X25519 混合组
+（X25519MLKEM768/MLKEM512X25519，默认关闭，配置最多 7 组）、BIO 包装、错误历史、
+动态证书重载、自定义扩展与 PKCS#12 UTF-8 密码。
+
+TLS1.3 后量子证书签名使用 `signature_algorithms`/`signature_algorithms_cert` 协商
+ML-DSA-44/65/87（0x0904~0x0906）与 SLH-DSA 12 组参数（0x0911~0x091C）；私钥通过
+`htls_tls_config_set_pq_private_key` 配置，也可由 `htls_credentials_load_pq_private_key_pem`
+或 `htls_credentials_load_private_key_pem` 从 PKCS#8 PEM 加载。TLS1.2 不使用后量子签名方案。
+`htls_tls_config_t`/`htls_server_certificate_t` 新增后量子私钥字段且混合组配置容量调整，
+ABI 变化，下游需重新编译。
 
 RSA 证书公钥、签名与 TLS RSA 密钥交换使用 `hrsa_` 动态大数接口及 `hpss_dynamic_*` 动态 PSS，
 上下文与模数/指数/签名缓冲按证书或配置密钥的实际字节长度动态分配，不再受 512 字节缓冲或

@@ -148,6 +148,48 @@ static const hmlxkem_test_vector_t hmlxkem_test_vectors[]=
         sm2_mlkem768::decaps_ct,
         sm2_mlkem768::decaps_ss,
     },
+    {
+        "X25519MLKEM768",
+        HMLXKEM_X25519_MLKEM768,
+        32,
+        HMLXKEM_X25519_MLKEM768_PUBLIC_KEY_BYTES,
+        HMLXKEM_X25519_MLKEM768_SECRET_KEY_BYTES,
+        HMLXKEM_X25519_MLKEM768_CIPHERTEXT_BYTES,
+        HMLXKEM_X25519_MLKEM768_SHARED_SECRET_BYTES,
+        HMLXKEM_X25519_MLKEM768_EC_PRIVATE_KEY_BYTES,
+        x25519_mlkem768::keygen_seed,
+        x25519_mlkem768::keygen_ec_priv,
+        x25519_mlkem768::keygen_pk,
+        x25519_mlkem768::keygen_sk,
+        x25519_mlkem768::encaps_pk,
+        x25519_mlkem768::encaps_coins,
+        x25519_mlkem768::encaps_ec_priv,
+        x25519_mlkem768::encaps_ct,
+        x25519_mlkem768::encaps_ss,
+        x25519_mlkem768::decaps_ct,
+        x25519_mlkem768::decaps_ss,
+    },
+    {
+        "MLKEM512X25519",
+        HMLXKEM_MLKEM512_X25519,
+        32,
+        HMLXKEM_MLKEM512_X25519_PUBLIC_KEY_BYTES,
+        HMLXKEM_MLKEM512_X25519_SECRET_KEY_BYTES,
+        HMLXKEM_MLKEM512_X25519_CIPHERTEXT_BYTES,
+        HMLXKEM_MLKEM512_X25519_SHARED_SECRET_BYTES,
+        HMLXKEM_MLKEM512_X25519_EC_PRIVATE_KEY_BYTES,
+        mlkem512_x25519::keygen_seed,
+        mlkem512_x25519::keygen_ec_priv,
+        mlkem512_x25519::keygen_pk,
+        mlkem512_x25519::keygen_sk,
+        mlkem512_x25519::encaps_pk,
+        mlkem512_x25519::encaps_coins,
+        mlkem512_x25519::encaps_ec_priv,
+        mlkem512_x25519::encaps_ct,
+        mlkem512_x25519::encaps_ss,
+        mlkem512_x25519::decaps_ct,
+        mlkem512_x25519::decaps_ss,
+    },
 };
 
 static int hmlxkem_test_hex_value(char c)
@@ -325,7 +367,10 @@ static bool hmlxkem_test_vector(const hmlxkem_test_vector_t *vector)
      * 篡改ML-KEM密文：FIPS 203隐式拒绝，解封装成功但共享密钥不同。
      */
     {
-        size_t ml_kem_ciphertext_offset=(vector->algorithm==HMLXKEM_X448_MLKEM1024)?0:vector->ec_public_key_bytes;
+        bool ml_kem_first=(vector->algorithm==HMLXKEM_X448_MLKEM1024)
+                          ||(vector->algorithm==HMLXKEM_X25519_MLKEM768)
+                          ||(vector->algorithm==HMLXKEM_MLKEM512_X25519);
+        size_t ml_kem_ciphertext_offset=ml_kem_first?0:vector->ec_public_key_bytes;
         memcpy(tampered_ciphertext,ciphertext,vector->ciphertext_bytes);
         tampered_ciphertext[ml_kem_ciphertext_offset+17]^=0x20;
         memset(shared_secret,0xA5,sizeof(shared_secret));
@@ -346,7 +391,10 @@ static bool hmlxkem_test_vector(const hmlxkem_test_vector_t *vector)
      * 只要求共享密钥发生变化。
      */
     {
-        size_t ec_ciphertext_offset=(vector->algorithm==HMLXKEM_X448_MLKEM1024)?(vector->ciphertext_bytes-vector->ec_public_key_bytes):0;
+        bool ml_kem_first=(vector->algorithm==HMLXKEM_X448_MLKEM1024)
+                          ||(vector->algorithm==HMLXKEM_X25519_MLKEM768)
+                          ||(vector->algorithm==HMLXKEM_MLKEM512_X25519);
+        size_t ec_ciphertext_offset=ml_kem_first?(vector->ciphertext_bytes-vector->ec_public_key_bytes):0;
         memcpy(tampered_ciphertext,ciphertext,vector->ciphertext_bytes);
         tampered_ciphertext[ec_ciphertext_offset]^=0x40;
         memset(shared_secret,0,sizeof(shared_secret));
@@ -370,7 +418,10 @@ static bool hmlxkem_test_vector(const hmlxkem_test_vector_t *vector)
      * 篡改封装公钥的EC分量：EC/SM2应当失败，X448只需得到不同的共享密钥。
      */
     {
-        size_t ec_public_key_offset=(vector->algorithm==HMLXKEM_X448_MLKEM1024)?(vector->public_key_bytes-vector->ec_public_key_bytes):0;
+        bool ml_kem_first=(vector->algorithm==HMLXKEM_X448_MLKEM1024)
+                          ||(vector->algorithm==HMLXKEM_X25519_MLKEM768)
+                          ||(vector->algorithm==HMLXKEM_MLKEM512_X25519);
+        size_t ec_public_key_offset=ml_kem_first?(vector->public_key_bytes-vector->ec_public_key_bytes):0;
         memcpy(public_key,expected_public_key,vector->public_key_bytes);
         public_key[ec_public_key_offset]^=0x40;
         memset(shared_secret,0xA5,sizeof(shared_secret));
@@ -445,6 +496,84 @@ static bool hmlxkem_test_invalid_inputs(void)
         ok=false;
     }
 
+    {
+        uint8_t public_key[HMLXKEM_X25519_MLKEM768_PUBLIC_KEY_BYTES];
+        uint8_t secret_key[HMLXKEM_X25519_MLKEM768_SECRET_KEY_BYTES];
+        uint8_t ciphertext[HMLXKEM_X25519_MLKEM768_CIPHERTEXT_BYTES];
+        uint8_t shared_secret[HMLXKEM_X25519_MLKEM768_SHARED_SECRET_BYTES];
+        uint8_t seed[64];
+        uint8_t ec_private_key[32];
+        uint8_t bad_public_key[HMLXKEM_X25519_MLKEM768_PUBLIC_KEY_BYTES];
+        uint8_t bad_ciphertext[HMLXKEM_X25519_MLKEM768_CIPHERTEXT_BYTES];
+        memset(seed,0,sizeof(seed));
+        memset(ec_private_key,0,sizeof(ec_private_key));
+        if(!hmlxkem_keypair_derand(HMLXKEM_X25519_MLKEM768,public_key,secret_key,seed,ec_private_key))
+        {
+            printf("x25519 hybrid keypair_derand failed\r\n");
+            ok=false;
+        }
+        memcpy(bad_public_key,public_key,sizeof(bad_public_key));
+        memset(bad_public_key,0xFF,HMLXKEM_X25519_MLKEM768_MLKEM_PUBLIC_KEY_BYTES);
+        memset(shared_secret,0xA5,sizeof(shared_secret));
+        if(hmlxkem_encaps_derand(HMLXKEM_X25519_MLKEM768,ciphertext,shared_secret,bad_public_key,seed,ec_private_key))
+        {
+            printf("x25519 hybrid accepted invalid ML-KEM public key\r\n");
+            ok=false;
+        }
+        if(!hmlxkem_test_buffer_is_zero(shared_secret,sizeof(shared_secret)))
+        {
+            printf("x25519 hybrid failed encaps left non-zero shared secret\r\n");
+            ok=false;
+        }
+        memset(bad_public_key,0,sizeof(bad_public_key));
+        memcpy(bad_public_key,public_key,HMLXKEM_X25519_MLKEM768_MLKEM_PUBLIC_KEY_BYTES);
+        memset(bad_public_key+HMLXKEM_X25519_MLKEM768_MLKEM_PUBLIC_KEY_BYTES,0,32);
+        memset(shared_secret,0xA5,sizeof(shared_secret));
+        if(hmlxkem_encaps(HMLXKEM_X25519_MLKEM768,ciphertext,shared_secret,bad_public_key))
+        {
+            printf("x25519 hybrid accepted all-zero X25519 public key\r\n");
+            ok=false;
+        }
+        if(!hmlxkem_test_buffer_is_zero(shared_secret,sizeof(shared_secret)))
+        {
+            printf("x25519 hybrid zero public key left non-zero shared secret\r\n");
+            ok=false;
+        }
+        if(!hmlxkem_encaps(HMLXKEM_X25519_MLKEM768,ciphertext,shared_secret,public_key))
+        {
+            printf("x25519 hybrid encaps failed\r\n");
+            ok=false;
+        }
+        memcpy(bad_ciphertext,ciphertext,sizeof(bad_ciphertext));
+        memset(bad_ciphertext+HMLXKEM_X25519_MLKEM768_MLKEM_CIPHERTEXT_BYTES,0,32);
+        memset(shared_secret,0xA5,sizeof(shared_secret));
+        if(hmlxkem_decaps(HMLXKEM_X25519_MLKEM768,shared_secret,bad_ciphertext,secret_key))
+        {
+            printf("x25519 hybrid accepted all-zero X25519 ciphertext\r\n");
+            ok=false;
+        }
+        if(!hmlxkem_test_buffer_is_zero(shared_secret,sizeof(shared_secret)))
+        {
+            printf("x25519 hybrid zero ciphertext left non-zero shared secret\r\n");
+            ok=false;
+        }
+        if(hmlxkem_keypair(HMLXKEM_X25519_MLKEM768,NULL,secret_key)
+            || hmlxkem_keypair(HMLXKEM_X25519_MLKEM768,public_key,NULL)
+            || hmlxkem_keypair_derand(HMLXKEM_X25519_MLKEM768,public_key,secret_key,NULL,ec_private_key)
+            || hmlxkem_keypair_derand(HMLXKEM_X25519_MLKEM768,public_key,secret_key,seed,NULL)
+            || hmlxkem_encaps(HMLXKEM_X25519_MLKEM768,NULL,shared_secret,public_key)
+            || hmlxkem_encaps(HMLXKEM_X25519_MLKEM768,ciphertext,NULL,public_key)
+            || hmlxkem_encaps(HMLXKEM_X25519_MLKEM768,ciphertext,shared_secret,NULL)
+            || hmlxkem_encaps_derand(HMLXKEM_X25519_MLKEM768,ciphertext,shared_secret,public_key,NULL,ec_private_key)
+            || hmlxkem_encaps_derand(HMLXKEM_X25519_MLKEM768,ciphertext,shared_secret,public_key,seed,NULL)
+            || hmlxkem_decaps(HMLXKEM_X25519_MLKEM768,NULL,ciphertext,secret_key)
+            || hmlxkem_decaps(HMLXKEM_X25519_MLKEM768,shared_secret,NULL,secret_key)
+            || hmlxkem_decaps(HMLXKEM_X25519_MLKEM768,shared_secret,ciphertext,NULL))
+        {
+            printf("x25519 hybrid accepted NULL input\r\n");
+            ok=false;
+        }
+    }
     if(hmlxkem_keypair(HMLXKEM_SECP256R1_MLKEM512,NULL,secret_key)
         || hmlxkem_keypair(HMLXKEM_SECP256R1_MLKEM512,public_key,NULL)
         || hmlxkem_keypair_derand(HMLXKEM_SECP256R1_MLKEM512,public_key,secret_key,NULL,ec_private_key)

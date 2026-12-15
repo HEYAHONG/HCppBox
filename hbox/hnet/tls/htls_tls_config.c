@@ -175,6 +175,14 @@ void htls_tls_config_set_eddsa_private_key(htls_tls_config_t *config,htls_eddsa_
     config->eddsa_private_key_length=eddsa_private_key_length;
 }
 
+void htls_tls_config_set_pq_private_key(htls_tls_config_t *config,htls_pq_signature_algorithm_t algorithm,const uint8_t *pq_private_key,size_t pq_private_key_length)
+{
+    if(config==NULL) return;
+    config->pq_signature_algorithm=algorithm;
+    config->pq_private_key=pq_private_key;
+    config->pq_private_key_length=pq_private_key_length;
+}
+
 void htls_tls_config_set_rsa_signature(htls_tls_config_t *config,htls_rsa_signature_t rsa_signature)
 {
     if(config==NULL) return;
@@ -466,6 +474,7 @@ static bool htls_tls_config_is_hybrid_kem_group(uint16_t group)
     switch(group)
     {
     case HTLS_HYBRID_KEM_GROUP_SECP256R1MLKEM512:
+    case HTLS_HYBRID_KEM_GROUP_MLKEM512X25519:
     case HTLS_HYBRID_KEM_GROUP_SECP256R1MLKEM768:
     case HTLS_HYBRID_KEM_GROUP_X25519MLKEM768:
     case HTLS_HYBRID_KEM_GROUP_SECP384R1MLKEM1024:
