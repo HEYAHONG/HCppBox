@@ -1561,10 +1561,10 @@ int hstreebog512(const uint8_t *input,size_t ilen,hstreebog512_hash_t output)
 
 /* ---------- KDF/PRF/TLSTREE ---------- */
 
-static bool s_hmac_gost256(const uint8_t key[HGOST_KEY_SIZE],const uint8_t *data1,size_t len1,const uint8_t *data2,size_t len2,uint8_t output[32])
+static bool s_hmac_gost256(const uint8_t *key,size_t key_length,const uint8_t *data1,size_t len1,const uint8_t *data2,size_t len2,uint8_t output[32])
 {
     hhmac_gost3411_2012_256_context_t ctx;
-    if(hhmac_gost3411_2012_256_starts(&ctx,key,HGOST_KEY_SIZE)!=0)
+    if(hhmac_gost3411_2012_256_starts(&ctx,key,key_length)!=0)
     {
         return false;
     }
@@ -1766,7 +1766,7 @@ static bool s_prf_p_hash(bool is512,const uint8_t *secret,size_t secret_length,c
             }
             else
             {
-                if(!s_hmac_gost256(secret,a,hash_length,NULL,0,block)) return false;
+                if(!s_hmac_gost256(secret,secret_length,a,hash_length,NULL,0,block)) return false;
                 memcpy(a,block,32);
             }
         }

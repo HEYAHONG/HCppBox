@@ -205,6 +205,16 @@ static int hx509_path_validate_nodes(hx509_path_node_t *chain,size_t count,int64
         {
             return status;
         }
+        if(i>0)
+        {
+            bool key_usage_present=false;
+            uint16_t key_usage=0;
+            if(!hx509_key_usage_get_status(chain[i].der,chain[i].length,&key_usage_present,&key_usage)
+                    || (key_usage_present && ((key_usage&HX509_KEY_USAGE_KEY_CERT_SIGN)==0)))
+            {
+                return HX509_PATH_VALIDATION_ERROR_KEY_USAGE;
+            }
+        }
         if(!hx509_extensions_check_critical(chain[i].der,chain[i].length))
         {
             return HX509_PATH_VALIDATION_ERROR_CRITICAL_EXTENSION;
@@ -233,12 +243,6 @@ static int hx509_path_validate_nodes(hx509_path_node_t *chain,size_t count,int64
         if((!is_anchor) && (!hx509_certificate_basic_constraints_get(chain[i].der,chain[i].length,&is_ca,&path_length) || !is_ca))
         {
             return HX509_PATH_VALIDATION_ERROR_NOT_CA;
-        }
-        uint16_t key_usage=0;
-        if(hx509_certificate_key_usage_get(chain[i].der,chain[i].length,&key_usage)
-                && ((key_usage&HX509_KEY_USAGE_KEY_CERT_SIGN)==0))
-        {
-            return HX509_PATH_VALIDATION_ERROR_KEY_USAGE;
         }
         size_t ca_below=0;
         for(size_t j=1; j<i; j++)

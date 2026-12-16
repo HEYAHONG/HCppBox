@@ -640,6 +640,18 @@ static void s_bn_mod_mul(hgost_bn_t *out,const hgost_bn_t *a,const hgost_bn_t *b
     s_bn_from_mont(out,&rm,ctx);
 }
 
+static void s_bn_mod_mul_small(hgost_bn_t *value,uint8_t multiplier,const hgost_mod_context_t *ctx)
+{
+    if(multiplier==1)
+    {
+        return;
+    }
+    hgost_bn_t factor;
+    s_bn_zero(&factor);
+    factor.limb[0]=multiplier;
+    s_bn_mod_mul(value,value,&factor,ctx);
+}
+
 static void s_bn_mod_reduce(hgost_bn_t *out,const hgost_bn_t *value,const hgost_bn_t *mod)
 {
     hgost_bn_t rem;
@@ -1251,10 +1263,7 @@ static bool s_vko_compute(const hgost_curve_t *curve,const uint8_t *private_key,
     hgost_bn_t ukm_value,scalar;
     s_bn_from_le(&ukm_value,ukm,ukm_length);
     s_bn_mod_mul(&scalar,&ukm_value,&d,&ctx.q_ctx);
-    for(size_t i=1;i<curve->cofactor;i++)
-    {
-        s_bn_mod_add(&scalar,&scalar,&scalar,&ctx.q_ctx.mod);
-    }
+    s_bn_mod_mul_small(&scalar,curve->cofactor,&ctx.q_ctx);
     if(s_bn_is_zero(&scalar))
     {
         hsecure_zero(&ctx,sizeof(ctx));
@@ -1313,11 +1322,9 @@ bool hgost_ecdh(const hgost_curve_t *curve,const uint8_t *private_key,const uint
         hsecure_zero(&ctx,sizeof(ctx));
         return false;
     }
-    hgost_bn_t scalar=d;
-    for(size_t i=1;i<curve->cofactor;i++)
-    {
-        s_bn_mod_add(&scalar,&scalar,&scalar,&ctx.q_ctx.mod);
-    }
+    hgost_bn_t scalar;
+    s_bn_copy(&scalar,&d);
+    s_bn_mod_mul_small(&scalar,curve->cofactor,&ctx.q_ctx);
     hgost_point_t shared;
     s_point_mul(&shared,&q_point,&scalar,&ctx);
     hgost_bn_t x,y;
