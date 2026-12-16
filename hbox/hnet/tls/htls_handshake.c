@@ -1307,8 +1307,17 @@ static bool htls_tls13_hybrid_client_keygen(htls_context_t *context,uint16_t gro
 #if HTLS_ENABLE_INTERNAL_TEST_API
     if(context->hybrid_test_mode==1)
     {
-        /* 使客户端key_share失效：EC点或ML-KEM公钥模数检查失败。 */
-        state->client_public[1]=0xFF;
+        /* 使客户端key_share确定失效：EC点前缀无效或ML-KEM公钥系数越界。 */
+        if((info->algorithm==HMLXKEM_X448_MLKEM1024)
+                || (info->algorithm==HMLXKEM_X25519_MLKEM768)
+                || (info->algorithm==HMLXKEM_MLKEM512_X25519))
+        {
+            state->client_public[1]=0xFF;
+        }
+        else
+        {
+            state->client_public[0]^=0x01;
+        }
     }
 #endif
     return true;
