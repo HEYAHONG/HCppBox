@@ -21,8 +21,8 @@ static int gost_test_read(htls_net_t *net,uint8_t *buf,size_t len)
     gost_test_endpoint *ep=(gost_test_endpoint *)htls_net_get_user(net);
     std::vector<uint8_t> &q=ep->client?ep->link->s2c:ep->link->c2s;
     if(q.empty()) return 0;
-    size_t n=std::min(len,q.size());
-    n=std::min<size_t>(n,1200);
+    size_t n=(std::min)(len,q.size());
+    n=(std::min)(n,(size_t)1200);
     memcpy(buf,q.data(),n);
     q.erase(q.begin(),q.begin()+(std::ptrdiff_t)n);
     return (int)n;
@@ -32,7 +32,7 @@ static int gost_test_write(htls_net_t *net,const uint8_t *buf,size_t len)
     gost_test_endpoint *ep=(gost_test_endpoint *)htls_net_get_user(net);
     std::vector<uint8_t> &q=ep->client?ep->link->c2s:ep->link->s2c;
     if(q.size()>200000) return 0;
-    size_t n=std::min<size_t>(len,1200);
+    size_t n=(std::min)(len,(size_t)1200);
     q.insert(q.end(),buf,buf+n);
     return (int)n;
 }
