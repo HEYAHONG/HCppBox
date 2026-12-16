@@ -24,18 +24,18 @@ int hbignum_test(int argc,const char *argv[])
     {
         uint8_t zero_length_data[1]={0};
         bool zero_length_ok=true;
-        huint128_t small;
-        memset(&small,0xAA,sizeof(small));
-        huint128_load(&small,zero_length_data,0);
-        for(size_t i=0; i<(sizeof(small.val)/sizeof(small.val[0])); i++)
+        huint128_t zeroed;
+        memset(&zeroed,0xAA,sizeof(zeroed));
+        huint128_load(&zeroed,zero_length_data,0);
+        for(size_t i=0; i<(sizeof(zeroed.val)/sizeof(zeroed.val[0])); i++)
         {
-            zero_length_ok=zero_length_ok && (small.val[i]==0);
+            zero_length_ok=zero_length_ok && (zeroed.val[i]==0);
         }
-        memset(&small,0xAA,sizeof(small));
-        huint128_load_be(&small,zero_length_data,0);
-        for(size_t i=0; i<(sizeof(small.val)/sizeof(small.val[0])); i++)
+        memset(&zeroed,0xAA,sizeof(zeroed));
+        huint128_load_be(&zeroed,zero_length_data,0);
+        for(size_t i=0; i<(sizeof(zeroed.val)/sizeof(zeroed.val[0])); i++)
         {
-            zero_length_ok=zero_length_ok && (small.val[i]==0);
+            zero_length_ok=zero_length_ok && (zeroed.val[i]==0);
         }
         huint1024_t big;
         memset(&big,0xAA,sizeof(big));
