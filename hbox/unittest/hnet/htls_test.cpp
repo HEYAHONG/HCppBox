@@ -12541,6 +12541,7 @@ typedef struct
     std::vector<uint8_t> vector_certificate;
     std::vector<uint8_t> certificate;
     std::vector<uint8_t> seed;
+    std::vector<uint8_t> public_key;
     std::vector<uint8_t> secret_key;
 }   htls_test_pq_material_t;
 
@@ -12618,6 +12619,44 @@ static bool htls_test_pq_keypair_derand(htls_pq_signature_algorithm_t algorithm,
     }
 }
 
+static void htls_test_pq_der_append_length(std::vector<uint8_t> &output,size_t length)
+{
+    if(length<128)
+    {
+        output.push_back((uint8_t)length);
+    }
+    else if(length<256)
+    {
+        output.push_back(0x81);
+        output.push_back((uint8_t)length);
+    }
+    else if(length<65536)
+    {
+        output.push_back(0x82);
+        output.push_back((uint8_t)(length>>8));
+        output.push_back((uint8_t)length);
+    }
+    else
+    {
+        output.push_back(0x83);
+        output.push_back((uint8_t)(length>>16));
+        output.push_back((uint8_t)(length>>8));
+        output.push_back((uint8_t)length);
+    }
+}
+
+static void htls_test_pq_der_append(std::vector<uint8_t> &output,uint8_t tag,const uint8_t *data,size_t length)
+{
+    output.push_back(tag);
+    htls_test_pq_der_append_length(output,length);
+    if((data!=NULL) && (length>0))
+    {
+        output.insert(output.end(),data,data+length);
+    }
+}
+
+/* OpenSSL 3.5 起才提供 ML-DSA/SLH-DSA 的 EVP_PKEY 类型。 */
+#if OPENSSL_VERSION_NUMBER >= 0x30500000L
 static bool htls_test_pq_build_certificate(const htls_test_pq_vector_t *vector,const std::vector<uint8_t> &secret_key,std::vector<uint8_t> &certificate)
 {
     int key_type=0;
@@ -12688,6 +12727,93 @@ static bool htls_test_pq_build_certificate(const htls_test_pq_vector_t *vector,c
     EVP_PKEY_free(key);
     return ok;
 }
+#else
+static bool htls_test_pq_build_certificate_native(const htls_test_pq_vector_t *vector,const std::vector<uint8_t> &public_key,const std::vector<uint8_t> &secret_key,std::vector<uint8_t> &certificate)
+{
+    static const uint8_t oid_prefix[8]={0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x03};
+    uint8_t oid[9];
+    memcpy(oid,oid_prefix,sizeof(oid_prefix));
+    oid[8]=(uint8_t)(0x10+(unsigned int)vector->algorithm);
+    std::vector<uint8_t> oid_value;
+    htls_test_pq_der_append(oid_value,0x06,oid,sizeof(oid));
+    std::vector<uint8_t> algorithm;
+    htls_test_pq_der_append(algorithm,0x30,oid_value.data(),oid_value.size());
+
+    std::vector<uint8_t> spki_bits;
+    spki_bits.push_back(0);
+    spki_bits.insert(spki_bits.end(),public_key.begin(),public_key.end());
+    std::vector<uint8_t> spki_content;
+    spki_content.insert(spki_content.end(),algorithm.begin(),algorithm.end());
+    htls_test_pq_der_append(spki_content,0x03,spki_bits.data(),spki_bits.size());
+    std::vector<uint8_t> spki;
+    htls_test_pq_der_append(spki,0x30,spki_content.data(),spki_content.size());
+
+    static const uint8_t name[]=
+    {
+        0x30,0x14,0x31,0x12,0x30,0x10,0x06,0x03,0x55,0x04,0x03,0x0c,0x09,
+        'l','o','c','a','l','h','o','s','t'
+    };
+    static const uint8_t validity[]=
+    {
+        0x30,0x1e,
+        0x17,0x0d,'2','6','0','1','0','1','0','0','0','0','0','0','Z',
+        0x17,0x0d,'3','6','0','1','0','1','0','0','0','0','0','0','Z'
+    };
+    static const uint8_t extensions[]=
+    {
+        0xa3,0x18,0x30,0x16,0x30,0x14,
+        0x06,0x03,0x55,0x1d,0x11,
+        0x04,0x0d,0x30,0x0b,0x82,0x09,
+        'l','o','c','a','l','h','o','s','t'
+    };
+    static const uint8_t version[]={0xa0,0x03,0x02,0x01,0x02};
+    static const uint8_t serial[]={0x02,0x01,0x64};
+
+    std::vector<uint8_t> tbs_content;
+    tbs_content.insert(tbs_content.end(),version,version+sizeof(version));
+    tbs_content.insert(tbs_content.end(),serial,serial+sizeof(serial));
+    tbs_content.insert(tbs_content.end(),algorithm.begin(),algorithm.end());
+    tbs_content.insert(tbs_content.end(),name,name+sizeof(name));
+    tbs_content.insert(tbs_content.end(),validity,validity+sizeof(validity));
+    tbs_content.insert(tbs_content.end(),name,name+sizeof(name));
+    tbs_content.insert(tbs_content.end(),spki.begin(),spki.end());
+    tbs_content.insert(tbs_content.end(),extensions,extensions+sizeof(extensions));
+    std::vector<uint8_t> tbs;
+    htls_test_pq_der_append(tbs,0x30,tbs_content.data(),tbs_content.size());
+
+    hx509_private_key_t key;
+    memset(&key,0,sizeof(key));
+    bool ml_dsa=(vector->algorithm>=HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_44)
+                &&(vector->algorithm<=HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_87);
+    if(ml_dsa)
+    {
+        key.ml_dsa_secret=secret_key.data();
+        key.ml_dsa_secret_length=secret_key.size();
+    }
+    else
+    {
+        key.slh_dsa_secret=secret_key.data();
+        key.slh_dsa_secret_length=secret_key.size();
+    }
+    std::vector<uint8_t> signature(vector->signature_bytes);
+    size_t signature_length=signature.size();
+    if(!hx509_tbs_sign(vector->hx509_algorithm,tbs.data(),tbs.size(),&key,signature.data(),&signature_length))
+    {
+        return false;
+    }
+    signature.resize(signature_length);
+    std::vector<uint8_t> bit_string_value;
+    bit_string_value.push_back(0);
+    bit_string_value.insert(bit_string_value.end(),signature.begin(),signature.end());
+    std::vector<uint8_t> body;
+    body.insert(body.end(),tbs.begin(),tbs.end());
+    body.insert(body.end(),algorithm.begin(),algorithm.end());
+    htls_test_pq_der_append(body,0x03,bit_string_value.data(),bit_string_value.size());
+    certificate.clear();
+    htls_test_pq_der_append(certificate,0x30,body.data(),body.size());
+    return true;
+}
+#endif
 
 static const htls_test_pq_material_t *htls_test_pq_material_get(size_t index)
 {
@@ -12706,13 +12832,23 @@ static const htls_test_pq_material_t *htls_test_pq_material_get(size_t index)
         {
             return NULL;
         }
-        std::vector<uint8_t> public_key(vector->public_key_bytes);
+        material.public_key.resize(vector->public_key_bytes);
         material.secret_key.resize(vector->secret_key_bytes);
-        if(!htls_test_pq_keypair_derand(vector->algorithm,public_key.data(),material.secret_key.data(),material.seed.data())
-                || !htls_test_pq_build_certificate(vector,material.secret_key,material.certificate))
+        if(!htls_test_pq_keypair_derand(vector->algorithm,material.public_key.data(),material.secret_key.data(),material.seed.data()))
         {
             return NULL;
         }
+#if OPENSSL_VERSION_NUMBER >= 0x30500000L
+        if(!htls_test_pq_build_certificate(vector,material.secret_key,material.certificate))
+        {
+            return NULL;
+        }
+#else
+        if(!htls_test_pq_build_certificate_native(vector,material.public_key,material.secret_key,material.certificate))
+        {
+            return NULL;
+        }
+#endif
         material.ready=true;
     }
     return &material;
@@ -12929,42 +13065,6 @@ static bool htls_test_tls13_pq_mapping(void)
     ok=ok && (base->algorithm==HTLS_PQ_SIGNATURE_ALGORITHM_ML_DSA_44);
     htls_context_free(context);
     return ok;
-}
-
-static void htls_test_pq_der_append_length(std::vector<uint8_t> &output,size_t length)
-{
-    if(length<128)
-    {
-        output.push_back((uint8_t)length);
-    }
-    else if(length<256)
-    {
-        output.push_back(0x81);
-        output.push_back((uint8_t)length);
-    }
-    else if(length<65536)
-    {
-        output.push_back(0x82);
-        output.push_back((uint8_t)(length>>8));
-        output.push_back((uint8_t)length);
-    }
-    else
-    {
-        output.push_back(0x83);
-        output.push_back((uint8_t)(length>>16));
-        output.push_back((uint8_t)(length>>8));
-        output.push_back((uint8_t)length);
-    }
-}
-
-static void htls_test_pq_der_append(std::vector<uint8_t> &output,uint8_t tag,const uint8_t *data,size_t length)
-{
-    output.push_back(tag);
-    htls_test_pq_der_append_length(output,length);
-    if((data!=NULL) && (length>0))
-    {
-        output.insert(output.end(),data,data+length);
-    }
 }
 
 static bool htls_test_tls13_pq_build_private_key_pem(const htls_test_pq_vector_t *vector,const htls_test_pq_material_t *material,bool seed_only,std::string &pem)
