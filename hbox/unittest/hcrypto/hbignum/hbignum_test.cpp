@@ -22,6 +22,38 @@ int hbignum_test(int argc,const char *argv[])
     (void)argv;
     bool ok=true;
     {
+        uint8_t zero_length_data[1]={0};
+        bool zero_length_ok=true;
+        huint128_t small;
+        memset(&small,0xAA,sizeof(small));
+        huint128_load(&small,zero_length_data,0);
+        for(size_t i=0; i<(sizeof(small.val)/sizeof(small.val[0])); i++)
+        {
+            zero_length_ok=zero_length_ok && (small.val[i]==0);
+        }
+        memset(&small,0xAA,sizeof(small));
+        huint128_load_be(&small,zero_length_data,0);
+        for(size_t i=0; i<(sizeof(small.val)/sizeof(small.val[0])); i++)
+        {
+            zero_length_ok=zero_length_ok && (small.val[i]==0);
+        }
+        huint1024_t big;
+        memset(&big,0xAA,sizeof(big));
+        huint1024_load(&big,zero_length_data,0);
+        for(size_t i=0; i<(sizeof(big.val)/sizeof(big.val[0])); i++)
+        {
+            zero_length_ok=zero_length_ok && (big.val[i]==0);
+        }
+        memset(&big,0xAA,sizeof(big));
+        huint1024_load_be(&big,zero_length_data,0);
+        for(size_t i=0; i<(sizeof(big.val)/sizeof(big.val[0])); i++)
+        {
+            zero_length_ok=zero_length_ok && (big.val[i]==0);
+        }
+        printf("hcrypto bignum: zero-length load clear %s\r\n",zero_length_ok?"ok":"failed");
+        ok=zero_length_ok && ok;
+    }
+    {
         //大数测试
         huint128_t value[8];
         {

@@ -1655,7 +1655,8 @@ static bool hx509_gost_public_key_parse(const hasn1_file_pem_object_t *key,bool 
     {
         hx509_cursor_t cursor={bits,bits_length};
         hx509_tlv_t point_tlv;
-        if(hx509_cursor_next(&cursor,&point_tlv) && hx509_tlv_is_octet_string(&point_tlv) && (cursor.length==0))
+        if(hx509_cursor_next(&cursor,&point_tlv) && hx509_tlv_is_octet_string(&point_tlv)
+                && (cursor.length==0) && (point_tlv.value_length==(2*curve->bytes)))
         {
             public_key=point_tlv.value;
             public_key_length=point_tlv.value_length;

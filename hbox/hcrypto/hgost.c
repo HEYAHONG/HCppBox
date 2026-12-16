@@ -986,7 +986,7 @@ static bool s_acpkm_next(hgost_block_context_t *ctx,uint8_t *key)
 
 bool hgost_ctr_acpkm_crypt(const uint8_t key[HGOST_KEY_SIZE],hgost_cipher_t cipher,size_t section_size,const uint8_t *icn,size_t icn_length,const uint8_t *in,uint8_t *out,size_t length)
 {
-    if((key==NULL)||((length>0)&&((in==NULL)||(out==NULL))))
+    if((key==NULL)||((length>0)&&((in==NULL)||(out==NULL)))||((icn_length>0)&&(icn==NULL)))
     {
         return false;
     }
@@ -999,11 +999,16 @@ bool hgost_ctr_acpkm_crypt(const uint8_t key[HGOST_KEY_SIZE],hgost_cipher_t ciph
     {
         return false;
     }
-    if(icn_length>ctx.block_size)
+    size_t block_size=ctx.block_size;
+    if((block_size==0)||(icn_length>block_size))
     {
         return false;
     }
-    if((section_size==0)||(length<=section_size))
+    if((section_size==0)||((section_size%block_size)!=0))
+    {
+        return false;
+    }
+    if(length<=section_size)
     {
         return hgost_ctr_crypt(&ctx,icn,icn_length,in,out,length);
     }
@@ -1011,7 +1016,7 @@ bool hgost_ctr_acpkm_crypt(const uint8_t key[HGOST_KEY_SIZE],hgost_cipher_t ciph
     memcpy(current_key,key,HGOST_KEY_SIZE);
     uint8_t counter[16];
     memset(counter,0,sizeof(counter));
-    if((icn_length>0)&&(icn!=NULL))
+    if(icn_length>0)
     {
         memcpy(counter,icn,icn_length);
     }
@@ -1642,6 +1647,13 @@ bool hgost_kdf_tree_gost3411_2012_256(const uint8_t key[HGOST_KEY_SIZE],const ui
     {
         return false;
     }
+    size_t iterations=output_length/32;
+    uint64_t max_iterations=(((uint64_t)1u)<<(8u*(unsigned int)representation))-1u;
+    if((uint64_t)iterations>max_iterations)
+    {
+        return false;
+    }
+    /* 迭代次数上限保证output_length*8不会在uint64_t中溢出。 */
     /* L的简短大端编码 */
     uint64_t bits=(uint64_t)output_length*8;
     uint8_t len_repr[8];
@@ -1662,9 +1674,9 @@ bool hgost_kdf_tree_gost3411_2012_256(const uint8_t key[HGOST_KEY_SIZE],const ui
             len_repr[i]=temp[count-1-i];
         }
     }
-    size_t iterations=output_length/32;
-    for(size_t iter=1;iter<=iterations;iter++)
+    for(size_t index=0;index<iterations;index++)
     {
+        uint64_t iter=(uint64_t)index+1u;
         uint8_t counter[4];
         for(size_t i=0;i<representation;i++)
         {
@@ -1688,7 +1700,7 @@ bool hgost_kdf_tree_gost3411_2012_256(const uint8_t key[HGOST_KEY_SIZE],const ui
         }
         hhmac_gost3411_2012_256_update(&ctx,len_repr,len_length);
         hhmac_gost3411_2012_256_finish(&ctx);
-        memcpy(output+32*(iter-1),ctx.hash_result,32);
+        memcpy(output+32*index,ctx.hash_result,32);
         hsecure_zero(&ctx,sizeof(ctx));
     }
     return true;

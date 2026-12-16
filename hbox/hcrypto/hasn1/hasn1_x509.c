@@ -1720,24 +1720,24 @@ bool hasn1_x509_ocsp_basic_response_parse(const uint8_t *response,size_t respons
     memset(basic,0,sizeof(*basic));
     hasn1_x509_cursor_t cursor={response,response_length};
     hasn1_x509_tlv_t sequence;
-    if(!hasn1_x509_cursor_next(&cursor,&sequence) || !hasn1_x509_is_sequence(&sequence))
+    if(!hasn1_x509_cursor_next(&cursor,&sequence) || !hasn1_x509_is_sequence(&sequence) || (cursor.length!=0))
     {
         return false;
     }
     hasn1_x509_cursor_t fields={sequence.value,sequence.value_length};
     hasn1_x509_tlv_t status;
-    if(!hasn1_x509_cursor_next(&fields,&status) || !hasn1_x509_is_universal(&status,10) || (status.value_length<1) || (status.value[0]!=0))
+    if(!hasn1_x509_cursor_next(&fields,&status) || !hasn1_x509_is_universal(&status,10) || (status.value_length!=1) || (status.value[0]!=0))
     {
         return false;
     }
     hasn1_x509_tlv_t response_bytes_tag;
-    if(!hasn1_x509_cursor_next(&fields,&response_bytes_tag) || !hasn1_x509_is_context(&response_bytes_tag,0))
+    if(!hasn1_x509_cursor_next(&fields,&response_bytes_tag) || !hasn1_x509_is_context(&response_bytes_tag,0) || !response_bytes_tag.constructed || (fields.length!=0))
     {
         return false;
     }
     hasn1_x509_cursor_t explicit_cursor={response_bytes_tag.value,response_bytes_tag.value_length};
     hasn1_x509_tlv_t response_bytes;
-    if(!hasn1_x509_cursor_next(&explicit_cursor,&response_bytes) || !hasn1_x509_is_sequence(&response_bytes))
+    if(!hasn1_x509_cursor_next(&explicit_cursor,&response_bytes) || !hasn1_x509_is_sequence(&response_bytes) || (explicit_cursor.length!=0))
     {
         return false;
     }
@@ -1752,13 +1752,13 @@ bool hasn1_x509_ocsp_basic_response_parse(const uint8_t *response,size_t respons
     {
         return false;
     }
-    if(!hasn1_x509_cursor_next(&response_fields,&basic_octet) || !hasn1_x509_is_octet_string(&basic_octet))
+    if(!hasn1_x509_cursor_next(&response_fields,&basic_octet) || !hasn1_x509_is_octet_string(&basic_octet) || (response_fields.length!=0))
     {
         return false;
     }
     hasn1_x509_cursor_t basic_cursor={basic_octet.value,basic_octet.value_length};
     hasn1_x509_tlv_t basic_sequence;
-    if(!hasn1_x509_cursor_next(&basic_cursor,&basic_sequence) || !hasn1_x509_is_sequence(&basic_sequence))
+    if(!hasn1_x509_cursor_next(&basic_cursor,&basic_sequence) || !hasn1_x509_is_sequence(&basic_sequence) || (basic_cursor.length!=0))
     {
         return false;
     }
@@ -1774,9 +1774,36 @@ bool hasn1_x509_ocsp_basic_response_parse(const uint8_t *response,size_t respons
     {
         return false;
     }
-    if(!hasn1_x509_cursor_next(&basic_fields,&signature) || !hasn1_x509_is_bit_string(&signature) || (signature.value_length<1))
+    if(!hasn1_x509_cursor_next(&basic_fields,&signature) || !hasn1_x509_is_bit_string(&signature) || (signature.value_length<2) || (signature.value[0]!=0))
     {
         return false;
+    }
+    if(basic_fields.length!=0)
+    {
+        hasn1_x509_tlv_t certs_tag;
+        if(!hasn1_x509_cursor_next(&basic_fields,&certs_tag) || !hasn1_x509_is_context(&certs_tag,0) || !certs_tag.constructed || (basic_fields.length!=0))
+        {
+            return false;
+        }
+        hasn1_x509_cursor_t certs_explicit={certs_tag.value,certs_tag.value_length};
+        hasn1_x509_tlv_t certs_sequence;
+        if(!hasn1_x509_cursor_next(&certs_explicit,&certs_sequence) || !hasn1_x509_is_sequence(&certs_sequence) || (certs_explicit.length!=0))
+        {
+            return false;
+        }
+        hasn1_x509_cursor_t certs_cursor={certs_sequence.value,certs_sequence.value_length};
+        hasn1_x509_tlv_t certificate;
+        while(hasn1_x509_cursor_next(&certs_cursor,&certificate))
+        {
+            if(!hasn1_x509_is_sequence(&certificate))
+            {
+                return false;
+            }
+        }
+        if(certs_cursor.length!=0)
+        {
+            return false;
+        }
     }
     basic->tbs_response_data.data=tbs.raw;
     basic->tbs_response_data.length=tbs.raw_length;

@@ -295,7 +295,7 @@ static std::vector<uint8_t> hp_test_integer(uint32_t value)
     return hp_test_tlv(0x02,out);
 }
 
-static std::vector<uint8_t> hp_test_pfx(size_t cert_count,bool pbmac1,bool with_key=false,bool key_after_certs=false,uint32_t mac_iterations=0)
+static std::vector<uint8_t> hp_test_pfx(size_t cert_count,bool pbmac1,bool with_key=false,bool key_after_certs=false,uint32_t mac_iterations=0,int trailing_mode=0)
 {
     static const std::vector<uint8_t> oid_data=hp_test_oid({0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x07,0x01});
     static const std::vector<uint8_t> oid_key_bag=hp_test_oid({0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x0C,0x0A,0x01,0x01});
@@ -318,9 +318,22 @@ static std::vector<uint8_t> hp_test_pfx(size_t cert_count,bool pbmac1,bool with_
     {
         safe_contents_content.insert(safe_contents_content.end(),key_bag.begin(),key_bag.end());
     }
+    if(trailing_mode==2)
+    {
+        safe_contents_content.push_back(0x00);
+    }
     std::vector<uint8_t> safe_contents=hp_test_tlv(0x30,safe_contents_content);
-    std::vector<uint8_t> authenticated_safe=hp_test_tlv(0x30,
-            hp_test_tlv(0x30,hp_test_concat(oid_data,hp_test_tlv(0xA0,hp_test_tlv(0x04,safe_contents)))));
+    std::vector<uint8_t> content_info_content=hp_test_concat(oid_data,hp_test_tlv(0xA0,hp_test_tlv(0x04,safe_contents)));
+    if(trailing_mode==3)
+    {
+        content_info_content.push_back(0x00);
+    }
+    std::vector<uint8_t> authenticated_safe_content=hp_test_tlv(0x30,content_info_content);
+    if(trailing_mode==1)
+    {
+        authenticated_safe_content.push_back(0x00);
+    }
+    std::vector<uint8_t> authenticated_safe=hp_test_tlv(0x30,authenticated_safe_content);
     std::vector<uint8_t> pfx_content=hp_test_concat(hp_test_tlv(0x02,{0x03}),
             hp_test_tlv(0x30,hp_test_concat(oid_data,hp_test_tlv(0xA0,hp_test_tlv(0x04,authenticated_safe)))));
     if(pbmac1)
@@ -606,6 +619,29 @@ int hpkcs12_hardening_test(int argc,const char *argv[])
         printf("hcrypto pkcs12 hardening: digestinfo params reject=%d nonminimal integer reject=%d\r\n",
                (int)digest_params_reject,(int)nonminimal_integer_reject);
         ok=layout_ok && digest_params_reject && nonminimal_integer_reject && ok;
+    }
+
+    {
+        std::vector<uint8_t> pfx=hp_test_pfx(1,false);
+        std::vector<uint8_t> top_trailing=pfx;
+        top_trailing.push_back(0x00);
+        hpkcs12_result_t result;
+        hpkcs12_parse_status_t status=HPKCS12_PARSE_STATUS_OK;
+        bool top_reject=!hpkcs12_parse_ex(top_trailing.data(),top_trailing.size(),NULL,0,&result,&status)
+                        && (status==HPKCS12_PARSE_STATUS_ERROR);
+        hpkcs12_result_free(&result);
+        bool nested_reject=true;
+        for(int mode=1; mode<=3; mode++)
+        {
+            std::vector<uint8_t> bad=hp_test_pfx(1,false,false,false,0,mode);
+            status=HPKCS12_PARSE_STATUS_OK;
+            bool rejected=!hpkcs12_parse_ex(bad.data(),bad.size(),NULL,0,&result,&status)
+                          && (status==HPKCS12_PARSE_STATUS_ERROR);
+            nested_reject=nested_reject && rejected;
+            hpkcs12_result_free(&result);
+        }
+        printf("hcrypto pkcs12 hardening: trailing top=%d nested=%d\r\n",(int)top_reject,(int)nested_reject);
+        ok=top_reject && nested_reject && ok;
     }
 
     return ok?0:1;

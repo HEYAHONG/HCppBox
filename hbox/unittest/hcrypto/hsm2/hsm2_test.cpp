@@ -180,6 +180,22 @@ int hsm2_test(int argc,const char *argv[])
         ok=(ok && digest_failed && digest_clean && sign_failed && sign_clean);
     }
 
+    {
+        /*
+         * 有效输入配合NULL签名指针必须失败且不得崩溃。
+         */
+        hsm2_digest_t digest;
+        hsm2_private_key_t random;
+        const uint8_t message[]="SM2 null signature test";
+        memset(digest,0x5A,sizeof(digest));
+        memset(random,0x11,sizeof(random));
+        bool sign_null_rejected=!hsm2_sign(&hsm2_curve_sm2,private_key,NULL,0,message,sizeof(message)-1,NULL);
+        bool hash_null_rejected=!hsm2_sign_hash(&hsm2_curve_sm2,private_key,digest,NULL);
+        bool digest_null_rejected=!hsm2_sign_digest(&hsm2_curve_sm2,private_key,digest,random,NULL);
+        printf("hcrypto sm2 null signature: %s\r\n",(sign_null_rejected && hash_null_rejected && digest_null_rejected)?"ok":"failed");
+        ok=(ok && sign_null_rejected && hash_null_rejected && digest_null_rejected);
+    }
+
     return ok?0:1;
 }
 

@@ -1295,6 +1295,72 @@ static bool hhpke_test_large_context(void)
     return ok;
 }
 
+static bool hhpke_test_setup_pair(hhpke_context_t &sender,hhpke_context_t &receiver,uint16_t aead_id)
+{
+    static const uint8_t pkR[32]={0x39,0x48,0xcf,0xe0,0xad,0x1d,0xdb,0x69,0x5d,0x78,0x0e,0x59,0x07,0x71,0x95,0xda,0x6c,0x56,0x50,0x6b,0x02,0x73,0x29,0x79,0x4a,0xb0,0x2b,0xca,0x80,0x81,0x5c,0x4d};
+    static const uint8_t skR[32]={0x46,0x12,0xc5,0x50,0x26,0x3f,0xc8,0xad,0x58,0x37,0x5d,0xf3,0xf5,0x57,0xaa,0xc5,0x31,0xd2,0x68,0x50,0x90,0x3e,0x55,0xa9,0xf2,0x3f,0x21,0xd8,0x53,0x4e,0x8a,0xc8};
+    static const uint8_t skE[32]={0x52,0xc4,0xa7,0x58,0xa8,0x02,0xcd,0x8b,0x93,0x6e,0xce,0xea,0x31,0x44,0x32,0x79,0x8d,0x5b,0xaf,0x2d,0x7e,0x92,0x35,0xdc,0x08,0x4a,0xb1,0xb9,0xcf,0xa2,0xf7,0x36};
+    uint8_t enc[32];
+    memset(&sender,0,sizeof(sender));
+    memset(&receiver,0,sizeof(receiver));
+    return hhpke_setup_sender_derand(&sender,enc,pkR,skE,HHPKE_MODE_BASE,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),aead_id)
+           && hhpke_setup_receiver(&receiver,enc,skR,HHPKE_MODE_BASE,NULL,0,NULL,0,hhpke_test_info,sizeof(hhpke_test_info),aead_id);
+}
+
+static bool hhpke_test_aead_edge(void)
+{
+    const uint16_t aead_ids[]={HHPKE_AEAD_AES128_GCM,HHPKE_AEAD_AES256_GCM,HHPKE_AEAD_CHACHA20_POLY1305};
+    bool ok=true;
+    for(size_t index=0; index<(sizeof(aead_ids)/sizeof(aead_ids[0])); index++)
+    {
+        uint16_t aead_id=aead_ids[index];
+        bool aead_ok=true;
+        {
+            hhpke_context_t sender,receiver;
+            aead_ok=aead_ok && hhpke_test_setup_pair(sender,receiver,aead_id);
+            uint8_t ct[16];
+            uint8_t empty=0;
+            memset(ct,0xAA,sizeof(ct));
+            aead_ok=aead_ok && hhpke_seal(&sender,hhpke_test_aad,sizeof(hhpke_test_aad),NULL,0,ct);
+            aead_ok=aead_ok && hhpke_open(&receiver,hhpke_test_aad,sizeof(hhpke_test_aad),ct,sizeof(ct),NULL);
+            aead_ok=aead_ok && hhpke_seal(&sender,hhpke_test_aad,sizeof(hhpke_test_aad),&empty,0,ct);
+            aead_ok=aead_ok && hhpke_open(&receiver,hhpke_test_aad,sizeof(hhpke_test_aad),ct,sizeof(ct),&empty);
+            aead_ok=aead_ok && hhpke_seal(&sender,NULL,0,&empty,0,ct);
+            aead_ok=aead_ok && hhpke_open(&receiver,NULL,0,ct,sizeof(ct),&empty);
+            hhpke_cleanup(&sender);
+            hhpke_cleanup(&receiver);
+        }
+        {
+            hhpke_context_t sender,receiver,bad_receiver;
+            aead_ok=aead_ok && hhpke_test_setup_pair(sender,receiver,aead_id);
+            uint8_t ct[sizeof(hhpke_test_pt)+16];
+            uint8_t pt[sizeof(hhpke_test_pt)];
+            aead_ok=aead_ok && hhpke_seal(&sender,hhpke_test_aad,sizeof(hhpke_test_aad),hhpke_test_pt,sizeof(hhpke_test_pt),ct);
+            bad_receiver=receiver;
+            ct[sizeof(ct)-1]^=0x01;
+            memset(pt,0xAA,sizeof(pt));
+            aead_ok=aead_ok && !hhpke_open(&bad_receiver,hhpke_test_aad,sizeof(hhpke_test_aad),ct,sizeof(ct),pt);
+            for(size_t i=0; i<sizeof(pt); i++)
+            {
+                aead_ok=aead_ok && (pt[i]==0);
+            }
+            ct[sizeof(ct)-1]^=0x01;
+            aead_ok=aead_ok && hhpke_open(&receiver,hhpke_test_aad,sizeof(hhpke_test_aad),ct,sizeof(ct),pt)
+                              && (memcmp(pt,hhpke_test_pt,sizeof(pt))==0);
+            aead_ok=aead_ok && !hhpke_seal(&sender,NULL,1,hhpke_test_pt,sizeof(hhpke_test_pt),ct);
+            aead_ok=aead_ok && hhpke_seal(&sender,hhpke_test_aad,sizeof(hhpke_test_aad),hhpke_test_pt,sizeof(hhpke_test_pt),ct)
+                              && hhpke_open(&receiver,hhpke_test_aad,sizeof(hhpke_test_aad),ct,sizeof(ct),pt);
+            aead_ok=aead_ok && !hhpke_open(&receiver,NULL,1,ct,sizeof(ct),pt);
+            hhpke_cleanup(&sender);
+            hhpke_cleanup(&receiver);
+            hhpke_cleanup(&bad_receiver);
+        }
+        printf("hcrypto hhpke aead edge %u: %s\r\n",(unsigned)aead_id,aead_ok?"ok":"failed");
+        ok=aead_ok && ok;
+    }
+    return ok;
+}
+
 int hhpke_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -1318,6 +1384,7 @@ int hhpke_test(int argc,const char *argv[])
     ok = hhpke_test_x448() && ok;
     ok = hhpke_test_errors() && ok;
     ok = hhpke_test_large_context() && ok;
+    ok = hhpke_test_aead_edge() && ok;
     printf("hcrypto hhpke: %s\r\n",ok?"ok":"failed");
     return ok?0:1;
 }

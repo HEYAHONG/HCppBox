@@ -320,6 +320,271 @@ static bool mutate_key_usage(const std::vector<uint8_t> &cert,const std::vector<
     return cert_rebuild_with_extensions(cert,updated,out);
 }
 
+static bool extension_has_oid_value(const std::vector<uint8_t> &extension,const std::vector<uint8_t> &oid_value)
+{
+    uint8_t tag=0;
+    std::vector<uint8_t> value;
+    if(!der_tlv_parts(extension,tag,value) || (tag!=0x30))
+    {
+        return false;
+    }
+    std::vector<std::vector<uint8_t> > fields;
+    if(!der_split_children(value,fields) || fields.empty())
+    {
+        return false;
+    }
+    uint8_t oid_tag=0;
+    std::vector<uint8_t> oid;
+    if(!der_tlv_parts(fields[0],oid_tag,oid) || (oid_tag!=0x06))
+    {
+        return false;
+    }
+    return oid==oid_value;
+}
+
+static std::vector<uint8_t> make_extension(const std::vector<uint8_t> &oid_value,bool critical,const std::vector<uint8_t> &payload)
+{
+    std::vector<uint8_t> fields=der_build_tlv(0x06,oid_value);
+    if(critical)
+    {
+        static const std::vector<uint8_t> boolean_true={0x01,0x01,0xFF};
+        fields.insert(fields.end(),boolean_true.begin(),boolean_true.end());
+    }
+    std::vector<uint8_t> octet=der_build_tlv(0x04,payload);
+    fields.insert(fields.end(),octet.begin(),octet.end());
+    return der_build_tlv(0x30,fields);
+}
+
+static bool cert_add_extension(const std::vector<uint8_t> &cert,const std::vector<uint8_t> &extension,std::vector<uint8_t> &out)
+{
+    std::vector<std::vector<uint8_t> > extensions;
+    if(!cert_ext_list(cert,extensions))
+    {
+        return false;
+    }
+    extensions.push_back(extension);
+    return cert_rebuild_with_extensions(cert,extensions,out);
+}
+
+static bool cert_duplicate_extension(const std::vector<uint8_t> &cert,const std::vector<uint8_t> &oid_value,std::vector<uint8_t> &out)
+{
+    std::vector<std::vector<uint8_t> > extensions;
+    if(!cert_ext_list(cert,extensions))
+    {
+        return false;
+    }
+    std::vector<std::vector<uint8_t> > updated;
+    bool found=false;
+    for(size_t i=0; i<extensions.size(); i++)
+    {
+        updated.push_back(extensions[i]);
+        if(!found && extension_has_oid_value(extensions[i],oid_value))
+        {
+            updated.push_back(extensions[i]);
+            found=true;
+        }
+    }
+    if(!found)
+    {
+        return false;
+    }
+    return cert_rebuild_with_extensions(cert,updated,out);
+}
+
+static bool cert_append_extension_field(const std::vector<uint8_t> &cert,const std::vector<uint8_t> &oid_value,std::vector<uint8_t> &out)
+{
+    std::vector<std::vector<uint8_t> > extensions;
+    if(!cert_ext_list(cert,extensions))
+    {
+        return false;
+    }
+    bool found=false;
+    for(size_t i=0; i<extensions.size(); i++)
+    {
+        if(!extension_has_oid_value(extensions[i],oid_value))
+        {
+            continue;
+        }
+        uint8_t tag=0;
+        std::vector<uint8_t> value;
+        if(!der_tlv_parts(extensions[i],tag,value) || (tag!=0x30))
+        {
+            return false;
+        }
+        value.insert(value.end(),{0x05,0x00});
+        extensions[i]=der_build_tlv(0x30,value);
+        found=true;
+        break;
+    }
+    if(!found)
+    {
+        return false;
+    }
+    return cert_rebuild_with_extensions(cert,extensions,out);
+}
+
+static bool cert_mutate_extension_wrapper(const std::vector<uint8_t> &cert,bool wrapper_trailing,bool sequence_trailing,std::vector<uint8_t> &out)
+{
+    size_t offset=0;
+    uint8_t tag=0;
+    std::vector<uint8_t> cert_value;
+    if(!der_parse_tlv(cert.data(),cert.size(),offset,tag,cert_value,cert_value) || (tag!=0x30) || (offset!=cert.size()))
+    {
+        return false;
+    }
+    std::vector<std::vector<uint8_t> > cert_fields;
+    if(!der_split_children(cert_value,cert_fields) || (cert_fields.size()<3))
+    {
+        return false;
+    }
+    uint8_t tbs_tag=0;
+    std::vector<uint8_t> tbs_value;
+    if(!der_tlv_parts(cert_fields[0],tbs_tag,tbs_value) || (tbs_tag!=0x30))
+    {
+        return false;
+    }
+    std::vector<std::vector<uint8_t> > tbs_fields;
+    if(!der_split_children(tbs_value,tbs_fields))
+    {
+        return false;
+    }
+    bool found=false;
+    for(size_t i=0; i<tbs_fields.size(); i++)
+    {
+        uint8_t field_tag=0;
+        std::vector<uint8_t> field_value;
+        if(!der_tlv_parts(tbs_fields[i],field_tag,field_value) || (field_tag!=0xA3))
+        {
+            continue;
+        }
+        if(wrapper_trailing)
+        {
+            field_value.push_back(0x00);
+        }
+        else if(sequence_trailing)
+        {
+            size_t seq_offset=0;
+            uint8_t seq_tag=0;
+            std::vector<uint8_t> seq_value;
+            if(!der_parse_tlv(field_value.data(),field_value.size(),seq_offset,seq_tag,seq_value,seq_value) || (seq_tag!=0x30) || (seq_offset!=field_value.size()))
+            {
+                return false;
+            }
+            seq_value.push_back(0x00);
+            field_value=der_build_tlv(0x30,seq_value);
+        }
+        else
+        {
+            return false;
+        }
+        tbs_fields[i]=der_build_tlv(0xA3,field_value);
+        found=true;
+        break;
+    }
+    if(!found)
+    {
+        return false;
+    }
+    std::vector<uint8_t> new_tbs_value;
+    for(size_t i=0; i<tbs_fields.size(); i++)
+    {
+        new_tbs_value.insert(new_tbs_value.end(),tbs_fields[i].begin(),tbs_fields[i].end());
+    }
+    cert_fields[0]=der_build_tlv(0x30,new_tbs_value);
+    std::vector<uint8_t> new_cert_value;
+    for(size_t i=0; i<cert_fields.size(); i++)
+    {
+        new_cert_value.insert(new_cert_value.end(),cert_fields[i].begin(),cert_fields[i].end());
+    }
+    out=der_build_tlv(0x30,new_cert_value);
+    return true;
+}
+
+static bool check_policy_ca(const std::vector<uint8_t> &cert,int64_t when,uint16_t required);
+static hx509_path_validation_result_t validate_self_anchor(const std::vector<uint8_t> &cert,int64_t when);
+
+static bool test_extension_strict_vectors(void)
+{
+    const int64_t when=INT64_C(1767225600);
+    static const std::vector<uint8_t> oid_basic={0x55,0x1D,0x13};
+    static const std::vector<uint8_t> oid_key_usage={0x55,0x1D,0x0F};
+    static const std::vector<uint8_t> oid_eku={0x55,0x1D,0x25};
+    static const std::vector<uint8_t> oid_server_auth={0x2B,0x06,0x01,0x05,0x05,0x07,0x03,0x01};
+    static const std::vector<uint8_t> oid_client_auth={0x2B,0x06,0x01,0x05,0x05,0x07,0x03,0x02};
+    std::vector<uint8_t> ca;
+    std::vector<uint8_t> leaf;
+    if(!hex_decode(x509_ku_ca_hex,ca) || !hex_decode(x509_ku_leaf_hex,leaf))
+    {
+        return false;
+    }
+    uint16_t usage=0;
+    bool is_ca=false;
+    int path_length=-1;
+    expect("strict baseline ca",hx509_certificate_basic_constraints_get(ca.data(),ca.size(),&is_ca,&path_length) && is_ca);
+    expect("strict baseline leaf",hx509_certificate_basic_constraints_get(leaf.data(),leaf.size(),&is_ca,&path_length) && !is_ca);
+
+    // 重复basicConstraints扩展必须拒绝。
+    {
+        std::vector<uint8_t> cert;
+        expect("dup basic build",cert_duplicate_extension(ca,oid_basic,cert));
+        expect("dup basic get",!hx509_certificate_basic_constraints_get(cert.data(),cert.size(),&is_ca,&path_length));
+        expect("dup basic policy",!check_policy_ca(cert,when,HX509_KEY_USAGE_KEY_CERT_SIGN));
+        expect("dup basic critical",validate_self_anchor(cert,when)==HX509_PATH_VALIDATION_ERROR_CRITICAL_EXTENSION);
+        std::vector<uint8_t> leaf_dup;
+        expect("dup leaf basic build",cert_duplicate_extension(leaf,oid_basic,leaf_dup));
+        expect("dup leaf basic get",!hx509_certificate_basic_constraints_get(leaf_dup.data(),leaf_dup.size(),&is_ca,&path_length));
+        expect("dup leaf basic critical",validate_self_anchor(leaf_dup,when)==HX509_PATH_VALIDATION_ERROR_CRITICAL_EXTENSION);
+    }
+
+    // 重复extendedKeyUsage扩展必须拒绝，单个合法扩展仍可识别。
+    {
+        std::vector<uint8_t> eku_payload=der_build_tlv(0x30,der_build_tlv(0x06,oid_server_auth));
+        std::vector<uint8_t> eku_ext=make_extension(oid_eku,false,eku_payload);
+        std::vector<uint8_t> cert;
+        expect("eku single build",cert_add_extension(ca,eku_ext,cert));
+        expect("eku single server",hx509_certificate_extended_key_usage_has(cert.data(),cert.size(),oid_server_auth.data(),oid_server_auth.size()));
+        expect("eku single client",!hx509_certificate_extended_key_usage_has(cert.data(),cert.size(),oid_client_auth.data(),oid_client_auth.size()));
+        expect("eku single critical",validate_self_anchor(cert,when)==HX509_PATH_VALIDATION_OK);
+        std::vector<uint8_t> dup_eku;
+        expect("eku dup build",cert_add_extension(cert,eku_ext,dup_eku));
+        expect("eku dup get",!hx509_certificate_extended_key_usage_has(dup_eku.data(),dup_eku.size(),oid_server_auth.data(),oid_server_auth.size()));
+        expect("eku dup critical",validate_self_anchor(dup_eku,when)==HX509_PATH_VALIDATION_ERROR_CRITICAL_EXTENSION);
+        // EKU OCTET STRING内尾随字段/非OID必须拒绝。
+        std::vector<uint8_t> trailing_payload=eku_payload;
+        trailing_payload.push_back(0x05);
+        trailing_payload.push_back(0x00);
+        std::vector<uint8_t> bad_eku_ext=make_extension(oid_eku,false,trailing_payload);
+        std::vector<uint8_t> bad_eku;
+        expect("eku trailing build",cert_add_extension(ca,bad_eku_ext,bad_eku));
+        expect("eku trailing get",!hx509_certificate_extended_key_usage_has(bad_eku.data(),bad_eku.size(),oid_server_auth.data(),oid_server_auth.size()));
+    }
+
+    // 扩展SEQUENCE在extnValue OCTET STRING后带多余字段必须拒绝。
+    {
+        std::vector<uint8_t> cert;
+        expect("octet tail build",cert_append_extension_field(ca,oid_key_usage,cert));
+        expect("octet tail key usage",!hx509_certificate_key_usage_get(cert.data(),cert.size(),&usage));
+        expect("octet tail basic",!hx509_certificate_basic_constraints_get(cert.data(),cert.size(),&is_ca,&path_length));
+        expect("octet tail policy",!check_policy_ca(cert,when,HX509_KEY_USAGE_KEY_CERT_SIGN));
+        expect("octet tail critical",validate_self_anchor(cert,when)==HX509_PATH_VALIDATION_ERROR_CRITICAL_EXTENSION);
+    }
+
+    // 外层[3]包装或extensions SEQUENCE后的尾随字节必须拒绝。
+    {
+        std::vector<uint8_t> wrapper_cert;
+        expect("wrapper tail build",cert_mutate_extension_wrapper(ca,true,false,wrapper_cert));
+        expect("wrapper tail key usage",!hx509_certificate_key_usage_get(wrapper_cert.data(),wrapper_cert.size(),&usage));
+        expect("wrapper tail policy",!check_policy_ca(wrapper_cert,when,HX509_KEY_USAGE_KEY_CERT_SIGN));
+        expect("wrapper tail critical",validate_self_anchor(wrapper_cert,when)==HX509_PATH_VALIDATION_ERROR_CRITICAL_EXTENSION);
+        std::vector<uint8_t> sequence_cert;
+        expect("sequence tail build",cert_mutate_extension_wrapper(ca,false,true,sequence_cert));
+        expect("sequence tail key usage",!hx509_certificate_key_usage_get(sequence_cert.data(),sequence_cert.size(),&usage));
+        expect("sequence tail policy",!check_policy_ca(sequence_cert,when,HX509_KEY_USAGE_KEY_CERT_SIGN));
+        expect("sequence tail critical",validate_self_anchor(sequence_cert,when)==HX509_PATH_VALIDATION_ERROR_CRITICAL_EXTENSION);
+    }
+    return true;
+}
+
 static bool check_policy_ca(const std::vector<uint8_t> &cert,int64_t when,uint16_t required)
 {
     return hx509_certificate_check_policy(cert.data(),cert.size(),when,true,required);
@@ -448,7 +713,7 @@ static bool test_key_usage_vectors(void)
 
 int main(void)
 {
-    int ret=(test_key_usage_vectors() && (g_fails==0))?0:1;
+    int ret=(test_key_usage_vectors() && test_extension_strict_vectors() && (g_fails==0))?0:1;
     printf("hx509_key_usage_test: %s\n",ret==0?"ok":"failed");
     return ret;
 }

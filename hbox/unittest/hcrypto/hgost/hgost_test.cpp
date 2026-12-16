@@ -43,6 +43,133 @@ static void expect(const char *name,bool cond)
         g_fails++;
     }
 }
+static void hgost_test_ctr_inc(uint8_t *counter,size_t block_size)
+{
+    for(size_t i=block_size;i>0;i--)
+    {
+        counter[i-1]=(uint8_t)(counter[i-1]+1u);
+        if(counter[i-1]!=0)
+        {
+            break;
+        }
+    }
+}
+
+static bool hgost_test_acpkm_reference(hgost_cipher_t cipher,const uint8_t key[32],size_t section_size,const uint8_t *icn,size_t icn_length,const uint8_t *in,uint8_t *out,size_t length)
+{
+    static const uint8_t d[32]=
+    {
+        0x80,0x81,0x82,0x83,0x84,0x85,0x86,0x87,
+        0x88,0x89,0x8A,0x8B,0x8C,0x8D,0x8E,0x8F,
+        0x90,0x91,0x92,0x93,0x94,0x95,0x96,0x97,
+        0x98,0x99,0x9A,0x9B,0x9C,0x9D,0x9E,0x9F
+    };
+    size_t block_size=hgost_block_size(cipher);
+    hgost_block_context_t ctx;
+    uint8_t current_key[32];
+    memcpy(current_key,key,sizeof(current_key));
+    if(!hgost_block_set_key(&ctx,cipher,current_key))
+    {
+        return false;
+    }
+    uint8_t counter[16]={0};
+    if(icn_length>0)
+    {
+        memcpy(counter,icn,icn_length);
+    }
+    size_t offset=0;
+    size_t since_section=0;
+    while(offset<length)
+    {
+        if(since_section>=section_size)
+        {
+            uint8_t next[32];
+            for(size_t i=0;i<32;i+=block_size)
+            {
+                if(!hgost_block_encrypt(&ctx,d+i,next+i))
+                {
+                    return false;
+                }
+            }
+            memcpy(current_key,next,sizeof(current_key));
+            if(!hgost_block_set_key(&ctx,cipher,current_key))
+            {
+                return false;
+            }
+            since_section=0;
+        }
+        uint8_t gamma[16];
+        if(!hgost_block_encrypt(&ctx,counter,gamma))
+        {
+            return false;
+        }
+        size_t copy_length=length-offset;
+        if(copy_length>block_size)
+        {
+            copy_length=block_size;
+        }
+        for(size_t i=0;i<copy_length;i++)
+        {
+            out[offset+i]=(uint8_t)(in[offset+i]^gamma[i]);
+        }
+        offset+=copy_length;
+        hgost_test_ctr_inc(counter,block_size);
+        since_section+=block_size;
+    }
+    return true;
+}
+
+static bool hgost_test_acpkm_cases(void)
+{
+    auto key=ph("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+    hgost_cipher_t ciphers[]={HGOST_CIPHER_MAGMA,HGOST_CIPHER_KUZNYECHIK};
+    for(size_t ci=0;ci<sizeof(ciphers)/sizeof(ciphers[0]);ci++)
+    {
+        hgost_cipher_t cipher=ciphers[ci];
+        size_t block_size=hgost_block_size(cipher);
+        size_t section_size=block_size*2;
+        std::vector<uint8_t> icn_vec(block_size);
+        for(size_t i=0;i<block_size;i++) icn_vec[i]=(uint8_t)(0x10+i*3);
+        std::vector<uint8_t> input(section_size*2+17);
+        for(size_t i=0;i<input.size();i++) input[i]=(uint8_t)(i*7+1);
+        // 非法参数在短/长分支均需拒绝。
+        expect("acpkm null icn short",!hgost_ctr_acpkm_crypt(key.data(),cipher,section_size,NULL,block_size,input.data(),input.data(),block_size));
+        expect("acpkm null icn long",!hgost_ctr_acpkm_crypt(key.data(),cipher,section_size,NULL,block_size,input.data(),input.data(),section_size+1));
+        expect("acpkm icn too long",!hgost_ctr_acpkm_crypt(key.data(),cipher,section_size,icn_vec.data(),block_size+1,input.data(),input.data(),block_size));
+        expect("acpkm section zero",!hgost_ctr_acpkm_crypt(key.data(),cipher,0,icn_vec.data(),block_size,input.data(),input.data(),block_size));
+        expect("acpkm section unaligned short",!hgost_ctr_acpkm_crypt(key.data(),cipher,block_size+1,icn_vec.data(),block_size,input.data(),input.data(),block_size-1));
+        expect("acpkm section unaligned long",!hgost_ctr_acpkm_crypt(key.data(),cipher,block_size+1,icn_vec.data(),block_size,input.data(),input.data(),section_size+1));
+        expect("acpkm null data",!hgost_ctr_acpkm_crypt(key.data(),cipher,section_size,icn_vec.data(),block_size,NULL,input.data(),block_size));
+        expect("acpkm null out",!hgost_ctr_acpkm_crypt(key.data(),cipher,section_size,icn_vec.data(),block_size,input.data(),NULL,block_size));
+        expect("acpkm empty",hgost_ctr_acpkm_crypt(key.data(),cipher,section_size,NULL,0,NULL,NULL,0));
+        // 短分支与普通CTR一致，长分支跨section正确换钥。
+        const size_t lengths[]={block_size,section_size,section_size+1,section_size*2+3};
+        for(size_t li=0;li<sizeof(lengths)/sizeof(lengths[0]);li++)
+        {
+            size_t length=lengths[li];
+            std::vector<uint8_t> output(length);
+            std::vector<uint8_t> expected(length);
+            bool result=hgost_ctr_acpkm_crypt(key.data(),cipher,section_size,icn_vec.data(),block_size,input.data(),output.data(),length);
+            bool ref;
+            if(length<=section_size)
+            {
+                hgost_block_context_t ctx;
+                ref=hgost_block_set_key(&ctx,cipher,key.data())
+                    && hgost_ctr_crypt(&ctx,icn_vec.data(),block_size,input.data(),expected.data(),length);
+            }
+            else
+            {
+                ref=hgost_test_acpkm_reference(cipher,key.data(),section_size,icn_vec.data(),block_size,input.data(),expected.data(),length);
+            }
+            expect("acpkm match",result && ref && (memcmp(output.data(),expected.data(),length)==0));
+        }
+        // icn为NULL且长度为0允许。
+        std::vector<uint8_t> output(section_size*2+3);
+        expect("acpkm null icn len0",hgost_ctr_acpkm_crypt(key.data(),cipher,section_size,NULL,0,input.data(),output.data(),output.size()));
+    }
+    return true;
+}
+
 static int hgost_test_core(void)
 {
     {
@@ -140,6 +267,18 @@ static int hgost_test_core(void)
         expect("kdf",hgost_kdf_gost3411_2012_256(key.data(),label.data(),label.size(),seed.data(),seed.size(),out64) && memcmp(out64,kdf.data(),32)==0);
         expect("kdf tree",hgost_kdf_tree_gost3411_2012_256(key.data(),label.data(),label.size(),seed.data(),seed.size(),1,out64,64) && memcmp(out64,tree.data(),64)==0);
         expect("kdf invalid",!hgost_kdf_tree_gost3411_2012_256(key.data(),label.data(),label.size(),seed.data(),seed.size(),0,out64,64));
+        expect("kdf invalid R5",!hgost_kdf_tree_gost3411_2012_256(key.data(),label.data(),label.size(),seed.data(),seed.size(),5,out64,64));
+        expect("kdf tree misaligned",!hgost_kdf_tree_gost3411_2012_256(key.data(),label.data(),label.size(),seed.data(),seed.size(),1,out64,63));
+        std::vector<uint8_t> out8160(8160);
+        std::vector<uint8_t> out8192(8192);
+        expect("kdf tree R1 max",hgost_kdf_tree_gost3411_2012_256(key.data(),label.data(),label.size(),seed.data(),seed.size(),1,out8160.data(),out8160.size()));
+        expect("kdf tree R1 overflow",!hgost_kdf_tree_gost3411_2012_256(key.data(),label.data(),label.size(),seed.data(),seed.size(),1,out8192.data(),out8192.size()));
+        expect("kdf tree R4 ok",hgost_kdf_tree_gost3411_2012_256(key.data(),label.data(),label.size(),seed.data(),seed.size(),4,out64,64));
+        if(sizeof(size_t)>4)
+        {
+            uint64_t huge_length=(uint64_t)32*(((uint64_t)1)<<32);
+            expect("kdf tree R4 overflow",!hgost_kdf_tree_gost3411_2012_256(key.data(),label.data(),label.size(),seed.data(),seed.size(),4,out64,(size_t)huge_length));
+        }
         auto root=ph("00112233445566778899aabbcceeff0a112233445566778899aabbcceeff0a00");
         auto exp0=ph("19a76ed30f4d6d1f5b7263ec491ad83817c0b57d8a0356127140fb4f7425494d");
         auto exp4096=ph("fb30ee53cfcf89d748fc0c72ef160b8b53cbbbfd031282b026214ab2e07758ff");
@@ -295,6 +434,15 @@ static int hgost_test_core(void)
                && hhmac_gost3411_2012_512_finish(NULL)!=0);
         expect("hmac ok",hhmac_gost3411_2012_256_starts(&h256,key.data(),32)==0 && hhmac_gost3411_2012_256_update(&h256,msg,sizeof(msg))==0 && hhmac_gost3411_2012_256_finish(&h256)==0
                && hhmac_gost3411_2012_512_starts(&h512,key.data(),32)==0 && hhmac_gost3411_2012_512_update(&h512,msg,sizeof(msg))==0 && hhmac_gost3411_2012_512_finish(&h512)==0);
+        // 独立向量来源: libgcrypt 1.12 STRIBOG512 HMAC(key=00..1f, data=010203/空消息)。
+        auto exp512_msg=ph("8cfde060d028976284ea27d4a5fa65c287944283eec241c4becd0c18acf91722478a7e384118b421e62cc454fa09ee8365066dccccf7c6e79188dacfc09b0421");
+        auto exp512_empty=ph("cc247445b91f67823843202916a23dad57c824c3696f54e0e11035973a01120bf1bf86dd2a201f5a0e3e9aaecc44d75e79fbef7dd5ca164bc67c78d580f353ac");
+        expect("hmac512 kat",hhmac_gost3411_2012_512_starts(&h512,key.data(),32)==0 && hhmac_gost3411_2012_512_update(&h512,msg,sizeof(msg))==0 && hhmac_gost3411_2012_512_finish(&h512)==0 && memcmp(h512.hash_result,exp512_msg.data(),64)==0);
+        expect("hmac512 empty kat",hhmac_gost3411_2012_512_starts(&h512,key.data(),32)==0 && hhmac_gost3411_2012_512_update(&h512,NULL,0)==0 && hhmac_gost3411_2012_512_finish(&h512)==0 && memcmp(h512.hash_result,exp512_empty.data(),64)==0);
+    }
+    if(!hgost_test_acpkm_cases())
+    {
+        g_fails++;
     }
     return g_fails==0?0:1;
 }

@@ -850,7 +850,7 @@ static void hhpke_nonce(const hhpke_context_ex_t *ctx,uint8_t nonce[HHPKE_NONCE_
 
 bool hhpke_seal_ex(hhpke_context_ex_t *ctx,const uint8_t *aad,size_t aad_length,const uint8_t *pt,size_t pt_length,uint8_t *ct)
 {
-    if(ctx==NULL||ct==NULL||((pt==NULL)&&(pt_length>0))) return false;
+    if(ctx==NULL||ct==NULL||((pt==NULL)&&(pt_length>0))||((aad==NULL)&&(aad_length>0))) return false;
     if((ctx->aead_id==HHPKE_AEAD_EXPORT_ONLY)||(ctx->key_length==0)) return false;
     static const uint8_t empty[1]={0};
     if(pt==NULL) pt=empty;
@@ -879,7 +879,7 @@ bool hhpke_seal_ex(hhpke_context_ex_t *ctx,const uint8_t *aad,size_t aad_length,
 
 bool hhpke_open_ex(hhpke_context_ex_t *ctx,const uint8_t *aad,size_t aad_length,const uint8_t *ct,size_t ct_length,uint8_t *pt)
 {
-    if(ctx==NULL||ct==NULL||ct_length<HHPKE_TAG_LENGTH||((pt==NULL)&&(ct_length>HHPKE_TAG_LENGTH))) return false;
+    if(ctx==NULL||ct==NULL||ct_length<HHPKE_TAG_LENGTH||((pt==NULL)&&(ct_length>HHPKE_TAG_LENGTH))||((aad==NULL)&&(aad_length>0))) return false;
     if((ctx->aead_id==HHPKE_AEAD_EXPORT_ONLY)||(ctx->key_length==0)) return false;
     static const uint8_t empty[1]={0};
     if(aad==NULL) aad=empty;

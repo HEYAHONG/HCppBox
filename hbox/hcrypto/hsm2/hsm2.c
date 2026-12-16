@@ -944,6 +944,10 @@ int hsm2_sign_hash(const hsm2_curve_t *curve,const hsm2_private_key_t private_ke
     uint64_t k[HSM2_NUM_DIGITS];
     hsm2_private_key_t random;
 
+    if(signature==NULL)
+    {
+        return 0;
+    }
     if(curve==NULL)
     {
         curve=&hsm2_curve_sm2;
@@ -1145,6 +1149,10 @@ int hsm2_sign(const hsm2_curve_t *curve,const hsm2_private_key_t private_key,con
     hsm2_public_key_t public_key;
     hsm2_digest_t digest;
 
+    if(signature==NULL)
+    {
+        return 0;
+    }
     if(curve==NULL)
     {
         curve=&hsm2_curve_sm2;

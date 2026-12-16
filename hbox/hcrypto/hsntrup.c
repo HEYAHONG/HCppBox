@@ -1153,8 +1153,20 @@ size_t hsntrup_encaps_coins_size(hsntrup_algorithm_t algorithm)
 bool hsntrup_keypair(hsntrup_algorithm_t algorithm,uint8_t *public_key,uint8_t *secret_key)
 {
     const hsntrup_params_t *params=hsntrup_params_get(algorithm);
-    if((params==NULL) || (public_key==NULL) || (secret_key==NULL))
+    if(params==NULL)
     {
+        return false;
+    }
+    if((public_key==NULL) || (secret_key==NULL))
+    {
+        if(public_key!=NULL)
+        {
+            hsecure_zero(public_key,params->public_key_bytes);
+        }
+        if(secret_key!=NULL)
+        {
+            hsecure_zero(secret_key,params->secret_key_bytes);
+        }
         return false;
     }
     hsntrup_rng_t rng;
@@ -1172,8 +1184,20 @@ bool hsntrup_keypair(hsntrup_algorithm_t algorithm,uint8_t *public_key,uint8_t *
 bool hsntrup_keypair_derand(hsntrup_algorithm_t algorithm,uint8_t *public_key,uint8_t *secret_key,const uint8_t *coins)
 {
     const hsntrup_params_t *params=hsntrup_params_get(algorithm);
-    if((params==NULL) || (public_key==NULL) || (secret_key==NULL))
+    if(params==NULL)
     {
+        return false;
+    }
+    if((public_key==NULL) || (secret_key==NULL))
+    {
+        if(public_key!=NULL)
+        {
+            hsecure_zero(public_key,params->public_key_bytes);
+        }
+        if(secret_key!=NULL)
+        {
+            hsecure_zero(secret_key,params->secret_key_bytes);
+        }
         return false;
     }
     if(coins==NULL)
@@ -1200,8 +1224,20 @@ bool hsntrup_keypair_derand(hsntrup_algorithm_t algorithm,uint8_t *public_key,ui
 bool hsntrup_encaps(hsntrup_algorithm_t algorithm,uint8_t *ciphertext,uint8_t *shared_secret,const uint8_t *public_key)
 {
     const hsntrup_params_t *params=hsntrup_params_get(algorithm);
-    if((params==NULL) || (ciphertext==NULL) || (shared_secret==NULL))
+    if(params==NULL)
     {
+        return false;
+    }
+    if((ciphertext==NULL) || (shared_secret==NULL))
+    {
+        if(ciphertext!=NULL)
+        {
+            hsecure_zero(ciphertext,params->ciphertext_bytes);
+        }
+        if(shared_secret!=NULL)
+        {
+            hsecure_zero(shared_secret,params->shared_secret_bytes);
+        }
         return false;
     }
     if(public_key==NULL)
@@ -1225,8 +1261,20 @@ bool hsntrup_encaps(hsntrup_algorithm_t algorithm,uint8_t *ciphertext,uint8_t *s
 bool hsntrup_encaps_derand(hsntrup_algorithm_t algorithm,uint8_t *ciphertext,uint8_t *shared_secret,const uint8_t *public_key,const uint8_t *coins)
 {
     const hsntrup_params_t *params=hsntrup_params_get(algorithm);
-    if((params==NULL) || (ciphertext==NULL) || (shared_secret==NULL))
+    if(params==NULL)
     {
+        return false;
+    }
+    if((ciphertext==NULL) || (shared_secret==NULL))
+    {
+        if(ciphertext!=NULL)
+        {
+            hsecure_zero(ciphertext,params->ciphertext_bytes);
+        }
+        if(shared_secret!=NULL)
+        {
+            hsecure_zero(shared_secret,params->shared_secret_bytes);
+        }
         return false;
     }
     if((public_key==NULL) || (coins==NULL))

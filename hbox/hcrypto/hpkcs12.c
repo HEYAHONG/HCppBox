@@ -36,6 +36,10 @@ static bool hp_next(hp_reader_t *r,hasn1_ber_type_t *type,const uint8_t **value,
         return false;
     }
     size_t remaining=r->length-r->offset;
+    if(type_length>=remaining)
+    {
+        return false;
+    }
     if((tlv[type_length]&0x80)!=0)
     {
         size_t count=(size_t)(tlv[type_length]&0x7f);
@@ -1528,12 +1532,56 @@ static bool hp_parse_safe_bag(hp_reader_t *bag,const uint8_t *password,size_t pa
     {
         return false;
     }
+    if(bag_reader.offset<bag_reader.length)
+    {
+        hasn1_ber_type_t attributes_type;
+        const uint8_t *attributes=NULL;
+        size_t attributes_length=0;
+        if(!hp_next(&bag_reader,&attributes_type,&attributes,&attributes_length,NULL,NULL)
+                || !hp_is_universal(&attributes_type,HASN1_BER_TYPE_TAG_SET,true))
+        {
+            return false;
+        }
+        hp_reader_t attribute_set={attributes,attributes_length,0};
+        while(attribute_set.offset<attribute_set.length)
+        {
+            hp_reader_t attribute;
+            if(!hp_read_sequence(&attribute_set,&attribute) || (attribute.offset>=attribute.length))
+            {
+                return false;
+            }
+            const uint8_t *attribute_oid=NULL;
+            size_t attribute_oid_length=0;
+            if(!hp_read_oid(&attribute,&attribute_oid,&attribute_oid_length))
+            {
+                return false;
+            }
+            hasn1_ber_type_t values_type;
+            const uint8_t *values=NULL;
+            size_t values_length=0;
+            if(!hp_next(&attribute,&values_type,&values,&values_length,NULL,NULL)
+                    || !hp_is_universal(&values_type,HASN1_BER_TYPE_TAG_SET,true)
+                    || (attribute.offset!=attribute.length))
+            {
+                return false;
+            }
+        }
+        if(attribute_set.offset!=attribute_set.length)
+        {
+            return false;
+        }
+    }
+    if(bag_reader.offset!=bag_reader.length)
+    {
+        return false;
+    }
     hasn1_ber_type_t inner_type;
     const uint8_t *inner_value=NULL;
     size_t inner_length=0;
     const uint8_t *inner_raw=NULL;
     size_t inner_raw_length=0;
-    if(!hp_next(&bag_value,&inner_type,&inner_value,&inner_length,&inner_raw,&inner_raw_length))
+    if(!hp_next(&bag_value,&inner_type,&inner_value,&inner_length,&inner_raw,&inner_raw_length)
+            || (bag_value.offset!=bag_value.length))
     {
         return false;
     }
@@ -1588,7 +1636,9 @@ static bool hp_parse_safe_bag(hp_reader_t *bag,const uint8_t *password,size_t pa
         hp_reader_t cert_value;
         const uint8_t *cert_der=NULL;
         size_t cert_length=0;
-        if(!hp_read_explicit(&cert_reader,0,&cert_value) || !hp_read_octets(&cert_value,&cert_der,&cert_length))
+        if(!hp_read_explicit(&cert_reader,0,&cert_value) || (cert_reader.offset!=cert_reader.length)
+                || !hp_read_octets(&cert_value,&cert_der,&cert_length)
+                || (cert_value.offset!=cert_value.length))
         {
             return false;
         }
@@ -1600,7 +1650,7 @@ static bool hp_parse_safe_bag(hp_reader_t *bag,const uint8_t *password,size_t pa
 static bool hp_parse_safe_contents(hp_reader_t *safe,const uint8_t *password,size_t password_length,hpkcs12_result_t *result,bool *certificate_overflow)
 {
     hp_reader_t bags;
-    if(!hp_read_sequence(safe,&bags))
+    if(!hp_read_sequence(safe,&bags) || (safe->offset!=safe->length))
     {
         return false;
     }
@@ -1611,7 +1661,7 @@ static bool hp_parse_safe_contents(hp_reader_t *safe,const uint8_t *password,siz
             return false;
         }
     }
-    return true;
+    return bags.offset==bags.length;
 }
 
 static bool hp_parse_encrypted_data(hp_reader_t *encrypted_data,const uint8_t *password,size_t password_length,uint8_t **content,size_t *content_length)
@@ -1619,8 +1669,9 @@ static bool hp_parse_encrypted_data(hp_reader_t *encrypted_data,const uint8_t *p
     hp_reader_t reader;
     uint32_t version=0;
     hp_reader_t encrypted_content_info;
-    if(!hp_read_sequence(encrypted_data,&reader) || !hp_read_integer(&reader,&version)
-            || !hp_read_sequence(&reader,&encrypted_content_info))
+    if(!hp_read_sequence(encrypted_data,&reader) || (encrypted_data->offset!=encrypted_data->length)
+            || !hp_read_integer(&reader,&version)
+            || !hp_read_sequence(&reader,&encrypted_content_info) || (reader.offset!=reader.length))
     {
         return false;
     }
@@ -1637,7 +1688,7 @@ static bool hp_parse_encrypted_data(hp_reader_t *encrypted_data,const uint8_t *p
     const uint8_t *ciphertext=NULL;
     size_t ciphertext_length=0;
     if(!hp_next(&encrypted_content_info,&type,&ciphertext,&ciphertext_length,NULL,NULL)
-            || !hp_is_context(&type,0,false))
+            || !hp_is_context(&type,0,false) || (encrypted_content_info.offset!=encrypted_content_info.length))
     {
         return false;
     }
@@ -1660,7 +1711,7 @@ static bool hp_parse_content_info(hp_reader_t *ci,const uint8_t *password,size_t
         return false;
     }
     hp_reader_t inner;
-    if(!hp_read_explicit(&reader,0,&inner))
+    if(!hp_read_explicit(&reader,0,&inner) || (reader.offset!=reader.length))
     {
         return false;
     }
@@ -1668,7 +1719,7 @@ static bool hp_parse_content_info(hp_reader_t *ci,const uint8_t *password,size_t
     {
         const uint8_t *value=NULL;
         size_t value_length=0;
-        if(!hp_read_octets(&inner,&value,&value_length))
+        if(!hp_read_octets(&inner,&value,&value_length) || (inner.offset!=inner.length))
         {
             return false;
         }
@@ -1706,7 +1757,8 @@ bool hpkcs12_parse_ex(const uint8_t *pfx,size_t pfx_length,const uint8_t *passwo
     reader.offset=0;
     hp_reader_t sequence;
     uint32_t version=0;
-    if(!hp_read_sequence(&reader,&sequence) || !hp_read_integer(&sequence,&version))
+    if(!hp_read_sequence(&reader,&sequence) || (reader.offset!=reader.length)
+            || !hp_read_integer(&sequence,&version))
     {
         return false;
     }
@@ -1744,13 +1796,19 @@ bool hpkcs12_parse_ex(const uint8_t *pfx,size_t pfx_length,const uint8_t *passwo
             return false;
         }
     }
+    if(sequence.offset!=sequence.length)
+    {
+        memset(auth_safe_der,0,auth_safe_length);
+        hfree(auth_safe_der);
+        return false;
+    }
     hp_reader_t authenticated_safe;
     authenticated_safe.data=auth_safe_der;
     authenticated_safe.length=auth_safe_length;
     authenticated_safe.offset=0;
     hp_reader_t safe_list;
     bool certificate_overflow=false;
-    bool ok=hp_read_sequence(&authenticated_safe,&safe_list);
+    bool ok=hp_read_sequence(&authenticated_safe,&safe_list) && (authenticated_safe.offset==authenticated_safe.length);
     while(ok && (safe_list.offset<safe_list.length))
     {
         uint8_t *safe_der=NULL;
@@ -1772,6 +1830,10 @@ bool hpkcs12_parse_ex(const uint8_t *pfx,size_t pfx_length,const uint8_t *passwo
     {
         memset(auth_safe_der,0,auth_safe_length);
         hfree(auth_safe_der);
+    }
+    if(ok && (safe_list.offset!=safe_list.length))
+    {
+        ok=false;
     }
     if(ok && certificate_overflow)
     {

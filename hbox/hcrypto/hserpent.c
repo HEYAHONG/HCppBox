@@ -421,17 +421,17 @@ typedef uint32_t hserpent_u32;
 }
 
 #define HSERPENT_LK(r, a, b, c, d, e) { \
-   a = k[(8-r)*4 + 0];  \
-   b = k[(8-r)*4 + 1];  \
-   c = k[(8-r)*4 + 2];  \
-   d = k[(8-r)*4 + 3];  \
+   a = k[k_offset + (8-r)*4 + 0];  \
+   b = k[k_offset + (8-r)*4 + 1];  \
+   c = k[k_offset + (8-r)*4 + 2];  \
+   d = k[k_offset + (8-r)*4 + 3];  \
 }
 
 #define HSERPENT_SK(r, a, b, c, d, e) { \
-   k[(8-r)*4 + 4] = a;  \
-   k[(8-r)*4 + 5] = b;  \
-   k[(8-r)*4 + 6] = c;  \
-   k[(8-r)*4 + 7] = d;  \
+   k[k_offset + (8-r)*4 + 4] = a;  \
+   k[k_offset + (8-r)*4 + 5] = b;  \
+   k[k_offset + (8-r)*4 + 6] = c;  \
+   k[k_offset + (8-r)*4 + 7] = d;  \
 }
 
 static void hserpent_setup_key(const unsigned char *key, int keylen, hserpent_u32 *k)
@@ -455,14 +455,14 @@ static void hserpent_setup_key(const unsigned char *key, int keylen, hserpent_u3
    for (i = 8; i < 4*(33); ++i) {
       k[i] = t = HSERPENT_ROL32(k[i-8] ^ k[i-5] ^ k[i-3] ^ t ^ 0x9e3779b9 ^ i, 11);
    }
-   k -= 20;
+   int k_offset = -20;
 
    for (i = 0; i < 4; i++) {
       HSERPENT_AFTER_S2(HSERPENT_LK);  HSERPENT_AFTER_S2(HSERPENT_S3);  HSERPENT_AFTER_S3(HSERPENT_SK);
       HSERPENT_AFTER_S1(HSERPENT_LK);  HSERPENT_AFTER_S1(HSERPENT_S2);  HSERPENT_AFTER_S2(HSERPENT_SK);
       HSERPENT_AFTER_S0(HSERPENT_LK);  HSERPENT_AFTER_S0(HSERPENT_S1);  HSERPENT_AFTER_S1(HSERPENT_SK);
       HSERPENT_BEFORE_S0(HSERPENT_LK); HSERPENT_BEFORE_S0(HSERPENT_S0); HSERPENT_AFTER_S0(HSERPENT_SK);
-      k += 8*4;
+      k_offset += 8*4;
       HSERPENT_AFTER_S6(HSERPENT_LK); HSERPENT_AFTER_S6(HSERPENT_S7); HSERPENT_AFTER_S7(HSERPENT_SK);
       HSERPENT_AFTER_S5(HSERPENT_LK); HSERPENT_AFTER_S5(HSERPENT_S6); HSERPENT_AFTER_S6(HSERPENT_SK);
       HSERPENT_AFTER_S4(HSERPENT_LK); HSERPENT_AFTER_S4(HSERPENT_S5); HSERPENT_AFTER_S5(HSERPENT_SK);

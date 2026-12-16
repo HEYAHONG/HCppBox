@@ -99,7 +99,7 @@ size_t hfrodokem_encaps_coins_size(hfrodokem_algorithm_t algorithm);
  * \param algorithm hfrodokem_algorithm_t 算法
  * \param public_key uint8_t* 公钥(hfrodokem_public_key_size)
  * \param secret_key uint8_t* 私钥(hfrodokem_secret_key_size)
- * \return bool 是否成功,失败时清零输出
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hfrodokem_keypair(hfrodokem_algorithm_t algorithm,uint8_t *public_key,uint8_t *secret_key);
 
@@ -109,7 +109,7 @@ bool hfrodokem_keypair(hfrodokem_algorithm_t algorithm,uint8_t *public_key,uint8
  * \param public_key uint8_t* 公钥
  * \param secret_key uint8_t* 私钥
  * \param coins const uint8_t* 随机种子s||seedSE||z(hfrodokem_keypair_coins_size)
- * \return bool 是否成功,失败时清零输出
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hfrodokem_keypair_derand(hfrodokem_algorithm_t algorithm,uint8_t *public_key,uint8_t *secret_key,const uint8_t *coins);
 
@@ -119,7 +119,7 @@ bool hfrodokem_keypair_derand(hfrodokem_algorithm_t algorithm,uint8_t *public_ke
  * \param ciphertext uint8_t* 密文(hfrodokem_ciphertext_size)
  * \param shared_secret uint8_t* 共享密钥(hfrodokem_shared_secret_size)
  * \param public_key const uint8_t* 公钥
- * \return bool 是否成功,失败时清零输出
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hfrodokem_encaps(hfrodokem_algorithm_t algorithm,uint8_t *ciphertext,uint8_t *shared_secret,const uint8_t *public_key);
 
@@ -130,7 +130,7 @@ bool hfrodokem_encaps(hfrodokem_algorithm_t algorithm,uint8_t *ciphertext,uint8_
  * \param shared_secret uint8_t* 共享密钥
  * \param public_key const uint8_t* 公钥
  * \param coins const uint8_t* 随机种子mu||salt(hfrodokem_encaps_coins_size)
- * \return bool 是否成功,失败时清零输出
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hfrodokem_encaps_derand(hfrodokem_algorithm_t algorithm,uint8_t *ciphertext,uint8_t *shared_secret,const uint8_t *public_key,const uint8_t *coins);
 
@@ -142,7 +142,7 @@ bool hfrodokem_encaps_derand(hfrodokem_algorithm_t algorithm,uint8_t *ciphertext
  * \param shared_secret uint8_t* 共享密钥
  * \param ciphertext const uint8_t* 密文
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功,失败时清零输出
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hfrodokem_decaps(hfrodokem_algorithm_t algorithm,uint8_t *shared_secret,const uint8_t *ciphertext,const uint8_t *secret_key);
 

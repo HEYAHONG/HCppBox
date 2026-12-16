@@ -835,8 +835,20 @@ size_t hfrodokem_encaps_coins_size(hfrodokem_algorithm_t algorithm)
 bool hfrodokem_keypair(hfrodokem_algorithm_t algorithm,uint8_t *public_key,uint8_t *secret_key)
 {
     const hfrodokem_params_t *params=hfrodokem_params_get(algorithm);
-    if((params==NULL) || (public_key==NULL) || (secret_key==NULL))
+    if(params==NULL)
     {
+        return false;
+    }
+    if((public_key==NULL) || (secret_key==NULL))
+    {
+        if(public_key!=NULL)
+        {
+            hsecure_zero(public_key,params->public_key_bytes);
+        }
+        if(secret_key!=NULL)
+        {
+            hsecure_zero(secret_key,params->secret_key_bytes);
+        }
         return false;
     }
     uint8_t coins[HFRODOKEM_MAX_KEYPAIR_COINS_BYTES];
@@ -860,8 +872,20 @@ bool hfrodokem_keypair(hfrodokem_algorithm_t algorithm,uint8_t *public_key,uint8
 bool hfrodokem_keypair_derand(hfrodokem_algorithm_t algorithm,uint8_t *public_key,uint8_t *secret_key,const uint8_t *coins)
 {
     const hfrodokem_params_t *params=hfrodokem_params_get(algorithm);
-    if((params==NULL) || (public_key==NULL) || (secret_key==NULL))
+    if(params==NULL)
     {
+        return false;
+    }
+    if((public_key==NULL) || (secret_key==NULL))
+    {
+        if(public_key!=NULL)
+        {
+            hsecure_zero(public_key,params->public_key_bytes);
+        }
+        if(secret_key!=NULL)
+        {
+            hsecure_zero(secret_key,params->secret_key_bytes);
+        }
         return false;
     }
     if(coins==NULL)
@@ -882,8 +906,20 @@ bool hfrodokem_keypair_derand(hfrodokem_algorithm_t algorithm,uint8_t *public_ke
 bool hfrodokem_encaps(hfrodokem_algorithm_t algorithm,uint8_t *ciphertext,uint8_t *shared_secret,const uint8_t *public_key)
 {
     const hfrodokem_params_t *params=hfrodokem_params_get(algorithm);
-    if((params==NULL) || (ciphertext==NULL) || (shared_secret==NULL))
+    if(params==NULL)
     {
+        return false;
+    }
+    if((ciphertext==NULL) || (shared_secret==NULL))
+    {
+        if(ciphertext!=NULL)
+        {
+            hsecure_zero(ciphertext,params->ciphertext_bytes);
+        }
+        if(shared_secret!=NULL)
+        {
+            hsecure_zero(shared_secret,params->shared_secret_bytes);
+        }
         return false;
     }
     if(public_key==NULL)
@@ -913,8 +949,20 @@ bool hfrodokem_encaps(hfrodokem_algorithm_t algorithm,uint8_t *ciphertext,uint8_
 bool hfrodokem_encaps_derand(hfrodokem_algorithm_t algorithm,uint8_t *ciphertext,uint8_t *shared_secret,const uint8_t *public_key,const uint8_t *coins)
 {
     const hfrodokem_params_t *params=hfrodokem_params_get(algorithm);
-    if((params==NULL) || (ciphertext==NULL) || (shared_secret==NULL))
+    if(params==NULL)
     {
+        return false;
+    }
+    if((ciphertext==NULL) || (shared_secret==NULL))
+    {
+        if(ciphertext!=NULL)
+        {
+            hsecure_zero(ciphertext,params->ciphertext_bytes);
+        }
+        if(shared_secret!=NULL)
+        {
+            hsecure_zero(shared_secret,params->shared_secret_bytes);
+        }
         return false;
     }
     if((public_key==NULL) || (coins==NULL))

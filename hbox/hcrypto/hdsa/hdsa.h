@@ -21,6 +21,7 @@ extern "C"
 #define HDSA_MAX_P_BYTES            (384)       /**< 支持最大3072位p */
 #define HDSA_MAX_Q_BYTES            (32)        /**< 支持最大256位q */
 #define HDSA_SIGNATURE_SIZE         (HDSA_MAX_Q_BYTES*2)
+#define HDSA_MAX_DIGEST_BYTES       (64)        /**< 支持最大摘要长度(SHA-512) */
 
 typedef struct
 {

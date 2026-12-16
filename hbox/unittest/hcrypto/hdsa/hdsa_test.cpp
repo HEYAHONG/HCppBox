@@ -191,6 +191,45 @@ int hdsa_test(int argc,const char *argv[])
         printf("hcrypto dsa: signature capacity %s!\r\n",pass?"ok":"failed");
         ok=ok && pass;
     }
+    {
+        printf("hcrypto dsa: digest boundary start!\r\n");
+        uint8_t empty[1]={0};
+        uint8_t digest64[HDSA_MAX_DIGEST_BYTES];
+        memset(digest64,0x5A,sizeof(digest64));
+        uint8_t signature[HDSA_SIGNATURE_SIZE];
+        size_t signature_length=sizeof(signature);
+        memset(signature,0xAA,sizeof(signature));
+        bool empty_sign_rejected=!hdsa_sign(&ctx,&key,empty,0,signature,&signature_length)
+                                 && (signature_length==0);
+        bool empty_sig_clean=true;
+        for(size_t i=0; i<q_length*2; i++)
+        {
+            if(signature[i]!=0)
+            {
+                empty_sig_clean=false;
+            }
+        }
+        signature_length=sizeof(signature);
+        memset(signature,0xAA,sizeof(signature));
+        bool empty_sign_ex_rejected=!hdsa_sign_ex(&ctx,&key,empty,0,signature,&signature_length)
+                                    && (signature_length==0);
+        uint8_t large_digest[HDSA_MAX_DIGEST_BYTES+1];
+        memset(large_digest,0x33,sizeof(large_digest));
+        signature_length=sizeof(signature);
+        bool large_sign_rejected=!hdsa_sign_ex(&ctx,&key,large_digest,sizeof(large_digest),signature,&signature_length)
+                                 && (signature_length==0);
+        signature_length=sizeof(signature);
+        bool max_digest_ok=hdsa_sign_ex(&ctx,&key,digest64,sizeof(digest64),signature,&signature_length)
+                           && (signature_length==q_length*2);
+        bool empty_verify_rejected=max_digest_ok && !hdsa_verify(&ctx,&key,empty,0,signature,signature_length);
+        bool large_verify_rejected=max_digest_ok && !hdsa_verify(&ctx,&key,large_digest,sizeof(large_digest),signature,signature_length);
+        max_digest_ok=max_digest_ok && hdsa_verify(&ctx,&key,digest64,sizeof(digest64),signature,signature_length);
+        bool pass=empty_sign_rejected && empty_sig_clean && empty_sign_ex_rejected
+                  && empty_verify_rejected && large_sign_rejected && large_verify_rejected
+                  && max_digest_ok;
+        printf("hcrypto dsa: digest boundary %s!\r\n",pass?"ok":"failed");
+        ok=ok && pass;
+    }
     return ok?0:1;
 }
 

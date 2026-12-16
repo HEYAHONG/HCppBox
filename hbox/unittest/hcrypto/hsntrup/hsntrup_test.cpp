@@ -378,6 +378,51 @@ static bool hsntrup_test_negative(void)
     return ok;
 }
 
+static bool hsntrup_test_null_outputs(void)
+{
+    bool ok=true;
+    for(size_t i=0; i<(sizeof(hsntrup_test_vectors)/sizeof(hsntrup_test_vectors[0])); i++)
+    {
+        const hsntrup_test_vector_t *vector=&hsntrup_test_vectors[i];
+        std::vector<uint8_t> public_key(vector->public_key_bytes,0xAA);
+        std::vector<uint8_t> secret_key(vector->secret_key_bytes,0xAA);
+        std::vector<uint8_t> ciphertext(vector->ciphertext_bytes,0xAA);
+        std::vector<uint8_t> shared_secret(vector->shared_secret_bytes,0xAA);
+        std::vector<uint8_t> keypair_coins(hsntrup_keypair_coins_size(vector->algorithm),0x11);
+        std::vector<uint8_t> encaps_coins(hsntrup_encaps_coins_size(vector->algorithm),0x22);
+        memset(secret_key.data(),0xAA,secret_key.size());
+        ok=ok && !hsntrup_keypair(vector->algorithm,NULL,secret_key.data())
+               && hsntrup_test_zero(secret_key.data(),secret_key.size());
+        memset(public_key.data(),0xAA,public_key.size());
+        ok=ok && !hsntrup_keypair(vector->algorithm,public_key.data(),NULL)
+               && hsntrup_test_zero(public_key.data(),public_key.size());
+        ok=ok && !hsntrup_keypair(vector->algorithm,NULL,NULL);
+        memset(secret_key.data(),0xAA,secret_key.size());
+        ok=ok && !hsntrup_keypair_derand(vector->algorithm,NULL,secret_key.data(),keypair_coins.data())
+               && hsntrup_test_zero(secret_key.data(),secret_key.size());
+        memset(public_key.data(),0xAA,public_key.size());
+        ok=ok && !hsntrup_keypair_derand(vector->algorithm,public_key.data(),NULL,keypair_coins.data())
+               && hsntrup_test_zero(public_key.data(),public_key.size());
+        ok=ok && !hsntrup_keypair_derand(vector->algorithm,NULL,NULL,keypair_coins.data());
+        memset(shared_secret.data(),0xAA,shared_secret.size());
+        ok=ok && !hsntrup_encaps(vector->algorithm,NULL,shared_secret.data(),public_key.data())
+               && hsntrup_test_zero(shared_secret.data(),shared_secret.size());
+        memset(ciphertext.data(),0xAA,ciphertext.size());
+        ok=ok && !hsntrup_encaps(vector->algorithm,ciphertext.data(),NULL,public_key.data())
+               && hsntrup_test_zero(ciphertext.data(),ciphertext.size());
+        ok=ok && !hsntrup_encaps(vector->algorithm,NULL,NULL,public_key.data());
+        memset(shared_secret.data(),0xAA,shared_secret.size());
+        ok=ok && !hsntrup_encaps_derand(vector->algorithm,NULL,shared_secret.data(),public_key.data(),encaps_coins.data())
+               && hsntrup_test_zero(shared_secret.data(),shared_secret.size());
+        memset(ciphertext.data(),0xAA,ciphertext.size());
+        ok=ok && !hsntrup_encaps_derand(vector->algorithm,ciphertext.data(),NULL,public_key.data(),encaps_coins.data())
+               && hsntrup_test_zero(ciphertext.data(),ciphertext.size());
+        ok=ok && !hsntrup_encaps_derand(vector->algorithm,NULL,NULL,public_key.data(),encaps_coins.data());
+    }
+    printf("hcrypto sntrup null outputs: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int hsntrup_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -394,6 +439,7 @@ int hsntrup_test(int argc,const char *argv[])
         ok=hsntrup_test_roundtrip_random(vector) && ok;
     }
     ok=hsntrup_test_negative() && ok;
+    ok=hsntrup_test_null_outputs() && ok;
     printf("hcrypto sntrup: %s\r\n",ok?"ok":"failed");
     return ok?0:1;
 }

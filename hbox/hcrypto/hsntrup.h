@@ -88,7 +88,7 @@ size_t hsntrup_encaps_coins_size(hsntrup_algorithm_t algorithm);
  * \param algorithm hsntrup_algorithm_t 算法
  * \param public_key uint8_t* 公钥(hsntrup_public_key_size)
  * \param secret_key uint8_t* 私钥(hsntrup_secret_key_size)
- * \return bool 是否成功,失败时清零输出
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hsntrup_keypair(hsntrup_algorithm_t algorithm,uint8_t *public_key,uint8_t *secret_key);
 
@@ -98,7 +98,7 @@ bool hsntrup_keypair(hsntrup_algorithm_t algorithm,uint8_t *public_key,uint8_t *
  * \param public_key uint8_t* 公钥
  * \param secret_key uint8_t* 私钥
  * \param coins const uint8_t* 随机种子(hsntrup_keypair_coins_size)
- * \return bool 是否成功,失败时清零输出
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hsntrup_keypair_derand(hsntrup_algorithm_t algorithm,uint8_t *public_key,uint8_t *secret_key,const uint8_t *coins);
 
@@ -108,7 +108,7 @@ bool hsntrup_keypair_derand(hsntrup_algorithm_t algorithm,uint8_t *public_key,ui
  * \param ciphertext uint8_t* 密文(hsntrup_ciphertext_size)
  * \param shared_secret uint8_t* 共享密钥(hsntrup_shared_secret_size)
  * \param public_key const uint8_t* 公钥
- * \return bool 是否成功,失败时清零输出
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hsntrup_encaps(hsntrup_algorithm_t algorithm,uint8_t *ciphertext,uint8_t *shared_secret,const uint8_t *public_key);
 
@@ -119,7 +119,7 @@ bool hsntrup_encaps(hsntrup_algorithm_t algorithm,uint8_t *ciphertext,uint8_t *s
  * \param shared_secret uint8_t* 共享密钥
  * \param public_key const uint8_t* 公钥
  * \param coins const uint8_t* 随机种子(hsntrup_encaps_coins_size)
- * \return bool 是否成功,失败时清零输出
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hsntrup_encaps_derand(hsntrup_algorithm_t algorithm,uint8_t *ciphertext,uint8_t *shared_secret,const uint8_t *public_key,const uint8_t *coins);
 
@@ -131,7 +131,7 @@ bool hsntrup_encaps_derand(hsntrup_algorithm_t algorithm,uint8_t *ciphertext,uin
  * \param shared_secret uint8_t* 共享密钥
  * \param ciphertext const uint8_t* 密文
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功,失败时清零输出
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hsntrup_decaps(hsntrup_algorithm_t algorithm,uint8_t *shared_secret,const uint8_t *ciphertext,const uint8_t *secret_key);
 

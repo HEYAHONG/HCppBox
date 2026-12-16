@@ -121,8 +121,12 @@ static bool hdsa_mod_inv(huint1024_t *r,const huint1024_t *a,const huint1024_t *
     return !huint1024_t_is_zero(r);
 }
 
-static void hdsa_digest_to_z(huint1024_t *z,const uint8_t *digest,size_t digest_length,const huint1024_t *q,size_t q_bits)
+static bool hdsa_digest_to_z(huint1024_t *z,const uint8_t *digest,size_t digest_length,const huint1024_t *q,size_t q_bits)
 {
+    if((z==NULL)||(digest==NULL)||(q==NULL)||(digest_length==0)||(digest_length>HDSA_MAX_DIGEST_BYTES))
+    {
+        return false;
+    }
     huint1024_t t,shifted,mod,quot;
     huint1024_load_be(&t,digest,digest_length);
     size_t digest_bits=digest_length*8;
@@ -133,6 +137,7 @@ static void hdsa_digest_to_z(huint1024_t *z,const uint8_t *digest,size_t digest_
     }
     huint1024_div_with_stack(&mod,&quot,&t,q);
     huint1024_copy(z,&mod);
+    return true;
 }
 
 static bool hdsa_random_k(huint1024_t *k,const huint1024_t *q,size_t q_length)
@@ -210,8 +215,9 @@ static bool hdsa_sign_internal(hdsa_context_t *ctx,const hdsa_key_t *key,const u
     {
         return false;
     }
-    if((key->q_length>HDSA_MAX_Q_BYTES) || (signature_capacity<(key->q_length*2)))
+    if((key->q_length>HDSA_MAX_Q_BYTES) || (digest_length==0) || (digest_length>HDSA_MAX_DIGEST_BYTES) || (signature_capacity<(key->q_length*2)))
     {
+        hsecure_zero(signature,key->q_length*2);
         *signature_length=0;
         return false;
     }
@@ -227,7 +233,12 @@ static bool hdsa_sign_internal(hdsa_context_t *ctx,const hdsa_key_t *key,const u
     {
         goto cleanup;
     }
-    hdsa_digest_to_z(&z,digest,digest_length,&q,key->q_length*8);
+    if(!hdsa_digest_to_z(&z,digest,digest_length,&q,key->q_length*8))
+    {
+        hsecure_zero(signature,key->q_length*2);
+        *signature_length=0;
+        goto cleanup;
+    }
     hdsa_load_pqg(ctx,key);
 
     for(size_t retry=0; retry<16; retry++)
@@ -310,7 +321,8 @@ bool hdsa_verify(hdsa_context_t *ctx,const hdsa_key_t *key,const uint8_t *digest
 {
     huint1024_t q,one,z,r,s,w,u1,u2;
 
-    if((ctx==NULL) || !hdsa_key_check(key,false) || (digest==NULL) || (signature==NULL))
+    if((ctx==NULL) || !hdsa_key_check(key,false) || (digest==NULL) || (signature==NULL)
+            || (digest_length==0) || (digest_length>HDSA_MAX_DIGEST_BYTES))
     {
         return false;
     }
@@ -338,7 +350,10 @@ bool hdsa_verify(hdsa_context_t *ctx,const hdsa_key_t *key,const uint8_t *digest
     {
         return false;
     }
-    hdsa_digest_to_z(&z,digest,digest_length,&q,key->q_length*8);
+    if(!hdsa_digest_to_z(&z,digest,digest_length,&q,key->q_length*8))
+    {
+        return false;
+    }
     hdsa_mod_mul(&u1,&z,&w,&q);
     hdsa_mod_mul(&u2,&r,&w,&q);
 

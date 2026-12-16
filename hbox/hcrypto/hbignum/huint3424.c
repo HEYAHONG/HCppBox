@@ -59,7 +59,8 @@ void huint3424_load(huint3424_t *num,const uint8_t *bytes,size_t bytes_count)
     }
 
     //清零剩余值
-    for(size_t i=(max_index+1); i< (sizeof(num->val)/sizeof(num->val[0])); i++)
+    size_t clear_start=(bytes_count==0)?0:(max_index+1);
+    for(size_t i=clear_start; i< (sizeof(num->val)/sizeof(num->val[0])); i++)
     {
         num->val[i]=0;
     }
@@ -123,7 +124,8 @@ void huint3424_load_be(huint3424_t *num,const uint8_t *bytes,size_t bytes_count)
     }
 
     //清零剩余值
-    for(size_t i=(max_index+1); i< (sizeof(num->val)/sizeof(num->val[0])); i++)
+    size_t clear_start=(bytes_count==0)?0:(max_index+1);
+    for(size_t i=clear_start; i< (sizeof(num->val)/sizeof(num->val[0])); i++)
     {
         num->val[i]=0;
     }

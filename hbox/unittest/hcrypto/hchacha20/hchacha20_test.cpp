@@ -254,6 +254,91 @@ int hchacha20_test(int argc,const char *argv[])
         }
     }
 
+    {
+        uint8_t key[32]={0};
+        uint8_t nonce[12]={0};
+        uint8_t input[64];
+        uint8_t output_ref[64];
+        uint8_t output_test[64];
+        memset(input,0x42,sizeof(input));
+        hchacha20_context_t ref_ctx;
+        hchacha20_context_t ctx;
+        bool params_ok=true;
+        params_ok=params_ok && (hchacha20_setkey(&ref_ctx,key)==0) && (hchacha20_starts(&ref_ctx,nonce,0)==0);
+        params_ok=params_ok && (hchacha20_setkey(&ctx,key)==0) && (hchacha20_starts(&ctx,nonce,0)==0);
+        params_ok=params_ok && (hchacha20_update(&ctx,0,NULL,NULL)==0) && (memcmp(&ctx,&ref_ctx,sizeof(ctx))==0);
+        params_ok=params_ok && (hchacha20_update(&ctx,16,NULL,output_test)<0) && (memcmp(&ctx,&ref_ctx,sizeof(ctx))==0);
+        params_ok=params_ok && (hchacha20_update(&ctx,16,input,NULL)<0) && (memcmp(&ctx,&ref_ctx,sizeof(ctx))==0);
+        params_ok=params_ok && (hchacha20_crypt(key,nonce,0,16,NULL,output_test)<0);
+        params_ok=params_ok && (hchacha20_crypt(key,nonce,1,16,input,NULL)<0);
+        params_ok=params_ok && (hchacha20_crypt(key,nonce,0,0,NULL,NULL)==0);
+        params_ok=params_ok && (hchacha20_update(NULL,0,NULL,NULL)<0);
+        params_ok=params_ok && (hchacha20_crypt(NULL,nonce,0,0,NULL,NULL)<0);
+        params_ok=params_ok && (hchacha20_crypt(key,NULL,0,0,NULL,NULL)<0);
+        params_ok=params_ok && (hchacha20_update(&ctx,sizeof(input),input,output_test)==0)
+                 && (hchacha20_update(&ref_ctx,sizeof(input),input,output_ref)==0)
+                 && (memcmp(output_test,output_ref,sizeof(output_test))==0);
+        printf("hcrypto chacha20: null/length parameters %s\r\n",params_ok?"ok":"failed");
+        if(!params_ok)
+        {
+            ok=false;
+        }
+    }
+    {
+        uint8_t key[32];
+        uint8_t nonce[12];
+        uint8_t aad[12];
+        uint8_t input[32];
+        uint8_t ciphertext[32];
+        uint8_t plaintext[32];
+        uint8_t tag[16];
+        uint8_t tag_repeat[16];
+        uint8_t bad_tag[16];
+        for(size_t i=0; i<sizeof(key); i++) key[i]=(uint8_t)(i*3+1);
+        for(size_t i=0; i<sizeof(nonce); i++) nonce[i]=(uint8_t)(i*5+2);
+        for(size_t i=0; i<sizeof(aad); i++) aad[i]=(uint8_t)(i*7+3);
+        for(size_t i=0; i<sizeof(input); i++) input[i]=(uint8_t)(i*11+4);
+        uint8_t dummy=0;
+        bool edge_ok=true;
+        edge_ok=edge_ok && hchacha20_poly1305_encrypt(key,nonce,aad,sizeof(aad),NULL,0,NULL,tag);
+        edge_ok=edge_ok && hchacha20_poly1305_encrypt(key,nonce,aad,sizeof(aad),&dummy,0,&dummy,tag_repeat);
+        edge_ok=edge_ok && (memcmp(tag,tag_repeat,sizeof(tag))==0);
+        edge_ok=edge_ok && hchacha20_poly1305_decrypt(key,nonce,aad,sizeof(aad),NULL,0,tag,NULL);
+        edge_ok=edge_ok && hchacha20_poly1305_decrypt(key,nonce,aad,sizeof(aad),&dummy,0,tag,&dummy);
+        edge_ok=edge_ok && !hchacha20_poly1305_encrypt(key,nonce,NULL,1,NULL,0,NULL,tag);
+        edge_ok=edge_ok && !hchacha20_poly1305_encrypt(key,nonce,NULL,1,input,sizeof(input),ciphertext,tag);
+        edge_ok=edge_ok && !hchacha20_poly1305_decrypt(key,nonce,NULL,1,NULL,0,tag,NULL);
+        edge_ok=edge_ok && hchacha20_poly1305_encrypt(key,nonce,NULL,0,NULL,0,NULL,tag);
+        edge_ok=edge_ok && hchacha20_poly1305_decrypt(key,nonce,NULL,0,NULL,0,tag,NULL);
+        edge_ok=edge_ok && !hchacha20_poly1305_encrypt(key,nonce,aad,sizeof(aad),NULL,sizeof(input),NULL,tag);
+        edge_ok=edge_ok && !hchacha20_poly1305_decrypt(key,nonce,aad,sizeof(aad),NULL,sizeof(input),tag,NULL);
+        edge_ok=edge_ok && hchacha20_poly1305_encrypt(key,nonce,aad,sizeof(aad),input,sizeof(input),ciphertext,tag);
+        memcpy(bad_tag,tag,sizeof(bad_tag));
+        bad_tag[0]^=0x01;
+        memset(plaintext,0xAA,sizeof(plaintext));
+        edge_ok=edge_ok && !hchacha20_poly1305_decrypt(key,nonce,aad,sizeof(aad),ciphertext,sizeof(ciphertext),bad_tag,plaintext);
+        for(size_t i=0; i<sizeof(plaintext); i++)
+        {
+            edge_ok=edge_ok && (plaintext[i]==0);
+        }
+        uint8_t tampered[32];
+        memcpy(tampered,ciphertext,sizeof(tampered));
+        tampered[0]^=0x01;
+        memset(plaintext,0xAA,sizeof(plaintext));
+        edge_ok=edge_ok && !hchacha20_poly1305_decrypt(key,nonce,aad,sizeof(aad),tampered,sizeof(tampered),tag,plaintext);
+        for(size_t i=0; i<sizeof(plaintext); i++)
+        {
+            edge_ok=edge_ok && (plaintext[i]==0);
+        }
+        edge_ok=edge_ok && hchacha20_poly1305_decrypt(key,nonce,aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,plaintext)
+                 && (memcmp(plaintext,input,sizeof(input))==0);
+        printf("hcrypto chacha20-poly1305: null/empty/tamper %s\r\n",edge_ok?"ok":"failed");
+        if(!edge_ok)
+        {
+            ok=false;
+        }
+    }
+
     return ok?0:1;
 
 }

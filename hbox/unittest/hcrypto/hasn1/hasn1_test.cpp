@@ -298,6 +298,89 @@ int hasn1_test(int argc,const char *argv[])
         }
     }
 
+    {
+        auto append=[](std::vector<uint8_t> &left,const std::vector<uint8_t> &right)
+        {
+            left.insert(left.end(),right.begin(),right.end());
+        };
+        auto make_basic=[&](bool top_tail,bool explicit_tail,bool response_tail,bool basic_octet_tail,bool basic_fields_tail,bool unused_bits_bad)
+        {
+            std::vector<uint8_t> alg={0x30,0x00};
+            std::vector<uint8_t> sig={0x03,0x03,(uint8_t)(unused_bits_bad?1:0),0x01,0x02};
+            std::vector<uint8_t> basic_content;
+            append(basic_content,{0x30,0x00});
+            append(basic_content,alg);
+            append(basic_content,sig);
+            if(basic_fields_tail)
+            {
+                append(basic_content,{0x05,0x00});
+            }
+            std::vector<uint8_t> basic_sequence;
+            basic_sequence.push_back(0x30);
+            basic_sequence.push_back((uint8_t)basic_content.size());
+            append(basic_sequence,basic_content);
+            if(basic_octet_tail)
+            {
+                basic_sequence.push_back(0x00);
+            }
+            std::vector<uint8_t> basic_octet;
+            basic_octet.push_back(0x04);
+            basic_octet.push_back((uint8_t)basic_sequence.size());
+            append(basic_octet,basic_sequence);
+            std::vector<uint8_t> oid={0x06,0x09,0x2b,0x06,0x01,0x05,0x05,0x07,0x30,0x01,0x01};
+            std::vector<uint8_t> response_content=oid;
+            append(response_content,basic_octet);
+            if(response_tail)
+            {
+                append(response_content,{0x05,0x00});
+            }
+            std::vector<uint8_t> response_sequence;
+            response_sequence.push_back(0x30);
+            response_sequence.push_back((uint8_t)response_content.size());
+            append(response_sequence,response_content);
+            std::vector<uint8_t> explicit_content=response_sequence;
+            if(explicit_tail)
+            {
+                explicit_content.push_back(0x00);
+            }
+            std::vector<uint8_t> top_content={0x0a,0x01,0x00,0xA0,(uint8_t)explicit_content.size()};
+            append(top_content,explicit_content);
+            std::vector<uint8_t> top;
+            top.push_back(0x30);
+            top.push_back((uint8_t)top_content.size());
+            append(top,top_content);
+            if(top_tail)
+            {
+                top.push_back(0x00);
+            }
+            return top;
+        };
+        bool ocsp_strict=true;
+        hasn1_x509_ocsp_basic_response_t basic;
+        std::vector<uint8_t> valid=make_basic(false,false,false,false,false,false);
+        ocsp_strict=ocsp_strict && hasn1_x509_ocsp_basic_response_parse(valid.data(),valid.size(),&basic)
+                       && (basic.tbs_response_data.length==2)
+                       && (basic.signature_algorithm.length==2)
+                       && (basic.signature.length==2);
+        std::vector<uint8_t> bad=make_basic(true,false,false,false,false,false);
+        ocsp_strict=ocsp_strict && !hasn1_x509_ocsp_basic_response_parse(bad.data(),bad.size(),&basic);
+        bad=make_basic(false,true,false,false,false,false);
+        ocsp_strict=ocsp_strict && !hasn1_x509_ocsp_basic_response_parse(bad.data(),bad.size(),&basic);
+        bad=make_basic(false,false,true,false,false,false);
+        ocsp_strict=ocsp_strict && !hasn1_x509_ocsp_basic_response_parse(bad.data(),bad.size(),&basic);
+        bad=make_basic(false,false,false,true,false,false);
+        ocsp_strict=ocsp_strict && !hasn1_x509_ocsp_basic_response_parse(bad.data(),bad.size(),&basic);
+        bad=make_basic(false,false,false,false,true,false);
+        ocsp_strict=ocsp_strict && !hasn1_x509_ocsp_basic_response_parse(bad.data(),bad.size(),&basic);
+        bad=make_basic(false,false,false,false,false,true);
+        ocsp_strict=ocsp_strict && !hasn1_x509_ocsp_basic_response_parse(bad.data(),bad.size(),&basic);
+        printf("hcrypto asn1 ocsp basic strict: %s\r\n",ocsp_strict?"ok":"failed");
+        if(!ocsp_strict)
+        {
+            ok=false;
+        }
+    }
+
     return ok?0:1;
 }
 
