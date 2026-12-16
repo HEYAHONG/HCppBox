@@ -1070,6 +1070,24 @@ static bool htls_tls13_derive_early_keys(htls_context_t *context)
         (void)hsm4_ccm_set_key(&context->tls13_state->early_protection.sm4_ccm.htls_tls_read,key,info->tag_length);
         (void)hsm4_ccm_set_key(&context->tls13_state->early_protection.sm4_ccm.htls_tls_write,key,info->tag_length);
     }
+    else if((info->htls_tls_protection!=HTLS_PROTECTION_CHACHA20_POLY1305)
+            && (info->htls_tls_protection!=HTLS_PROTECTION_INTEGRITY_ONLY)
+            && (info->htls_tls_protection!=HTLS_PROTECTION_GOST_MGM_L)
+            && (info->htls_tls_protection!=HTLS_PROTECTION_GOST_MGM_S))
+    {
+        /* 未知保护方式：不设置initialized，保持0-RTT fail-closed。 */
+        htls_secure_zero(context->tls13_state->early_secret,sizeof(context->tls13_state->early_secret));
+        htls_secure_zero(context->tls13_state->early_traffic_secret,sizeof(context->tls13_state->early_traffic_secret));
+        htls_secure_zero(context->tls13_state->early_key,sizeof(context->tls13_state->early_key));
+        htls_secure_zero(context->tls13_state->early_sn_key,sizeof(context->tls13_state->early_sn_key));
+        htls_secure_zero(context->tls13_state->early_write_iv,sizeof(context->tls13_state->early_write_iv));
+        htls_secure_zero(context->tls13_state->early_read_iv,sizeof(context->tls13_state->early_read_iv));
+        htls_secure_zero(early_secret,sizeof(early_secret));
+        htls_secure_zero(secret,sizeof(secret));
+        htls_secure_zero(key,sizeof(key));
+        htls_secure_zero(sn_key,sizeof(sn_key));
+        return false;
+    }
     context->tls13_state->early_flags.initialized=true;
     if(context->flags.dtls13 && (context->dtls_state!=NULL))
     {

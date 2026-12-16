@@ -214,6 +214,17 @@ bool htls_quic_config_check(const htls_quic_config_t *config)
     {
         return false;
     }
+    if((config->tls.cipher_suites!=NULL) && (config->tls.cipher_suite_count>0))
+    {
+        for(size_t i=0; i<config->tls.cipher_suite_count; i++)
+        {
+            if(htls_cipher_suite_is_gost_suite(config->tls.cipher_suites[i]))
+            {
+                /* QUIC不协商GOST套件。 */
+                return false;
+            }
+        }
+    }
     if((config->tls.single_cipher_suite!=0)
             && !htls_quic_cipher_suite_allowed(config->tls.single_cipher_suite))
     {

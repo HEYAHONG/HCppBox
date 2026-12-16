@@ -5589,27 +5589,39 @@ static bool htls_parse_certificate_status(htls_context_t *context,const uint8_t 
 static bool htls_build_certificate_request(htls_context_t *context,uint8_t *body,size_t capacity,size_t *body_length)
 {
     htls_writer_t writer;
-    bool gost_requested=htls_gost_context_offers_suite(context);
+    bool gost_requested=htls_gost_context_selected_suite(context);
     htls_writer_init(&writer,body,capacity);
-    htls_writer_u8(&writer,gost_requested?5:3);
-    htls_writer_u8(&writer,1);
-    htls_writer_u8(&writer,2);
-    htls_writer_u8(&writer,64);
     if(gost_requested)
     {
+        /* GOST profile仅允许证书类型67/68。 */
+        htls_writer_u8(&writer,2);
         htls_writer_u8(&writer,67);
         htls_writer_u8(&writer,68);
     }
+    else
+    {
+        htls_writer_u8(&writer,3);
+        htls_writer_u8(&writer,1);
+        htls_writer_u8(&writer,2);
+        htls_writer_u8(&writer,64);
+    }
     if(context->negotiated_version>=HTLS_VERSION_TLS12)
     {
-        if(context->htls_tls_config.flags.omit_signature_algorithms)
+        if(gost_requested)
+        {
+            /* GOST TLS1.2 CertificateRequest仅通告GOST签名算法(8,64)/(8,65)。 */
+            htls_writer_u16(&writer,4);
+            htls_writer_u16(&writer,HTLS_SIGNATURE_ALGORITHM_GOST_2012_256);
+            htls_writer_u16(&writer,HTLS_SIGNATURE_ALGORITHM_GOST_2012_512);
+        }
+        else if(context->htls_tls_config.flags.omit_signature_algorithms)
         {
             /* RFC5246：空列表表示仅支持默认SHA1算法。 */
             htls_writer_u16(&writer,0);
         }
         else
         {
-            htls_writer_u16(&writer,(uint16_t)(54+(gost_requested?4:0)));
+            htls_writer_u16(&writer,54);
             htls_writer_u16(&writer,HTLS_SIGNATURE_ALGORITHM_RSA_SHA256);
             htls_writer_u16(&writer,HTLS_SIGNATURE_ALGORITHM_RSA_SHA384);
             htls_writer_u16(&writer,HTLS_SIGNATURE_ALGORITHM_RSA_SHA512);
@@ -5637,11 +5649,6 @@ static bool htls_build_certificate_request(htls_context_t *context,uint8_t *body
             htls_writer_u16(&writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP256R1TLS13_SHA256);
             htls_writer_u16(&writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP384R1TLS13_SHA384);
             htls_writer_u16(&writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP512R1TLS13_SHA512);
-            if(gost_requested)
-            {
-                htls_writer_u16(&writer,HTLS_SIGNATURE_ALGORITHM_GOST_2012_256);
-                htls_writer_u16(&writer,HTLS_SIGNATURE_ALGORITHM_GOST_2012_512);
-            }
         }
     }
 
@@ -14614,64 +14621,71 @@ static bool htls_tls13_build_certificate_request(htls_context_t *context,uint8_t
     uint8_t extensions[1024];
     htls_writer_t ext_writer;
     htls_writer_init(&ext_writer,extensions,sizeof(extensions));
-    bool gost_request=htls_gost_context_offers_tls13_suite(context);
-    htls_writer_u16(&ext_writer,HTLS_EXTENSION_SIGNATURE_ALGORITHMS);
-    htls_writer_u16(&ext_writer,(uint16_t)(66+(gost_request?14:0)));
-    htls_writer_u16(&ext_writer,(uint16_t)(64+(gost_request?14:0)));
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA256);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA384);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA512);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_PSS_SHA256);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_PSS_SHA384);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_PSS_SHA512);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_SHA256);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_SHA384);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_SHA512);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA256);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA384);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA512);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP256R1TLS13_SHA256);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP384R1TLS13_SHA384);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP512R1TLS13_SHA512);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ED25519);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ED448);
-    for(size_t i=0; i<(sizeof(htls_tls13_default_pq_signature_algorithms)/sizeof(htls_tls13_default_pq_signature_algorithms[0])); i++)
-    {
-        htls_writer_u16(&ext_writer,htls_tls13_default_pq_signature_algorithms[i]);
-    }
+    bool gost_request=htls_gost_context_selected_suite(context);
     if(gost_request)
     {
+        /* GOST profile仅通告RFC 9367 GOST签名方案。 */
+        htls_writer_u16(&ext_writer,HTLS_EXTENSION_SIGNATURE_ALGORITHMS);
+        htls_writer_u16(&ext_writer,16);
+        htls_writer_u16(&ext_writer,14);
+        for(size_t i=0; i<7; i++)
+        {
+            htls_writer_u16(&ext_writer,(uint16_t)(HTLS_SIGNATURE_SCHEME_GOST_2012_256A+i));
+        }
+        htls_writer_u16(&ext_writer,HTLS_EXTENSION_SIGNATURE_ALGORITHMS_CERT);
+        htls_writer_u16(&ext_writer,16);
+        htls_writer_u16(&ext_writer,14);
         for(size_t i=0; i<7; i++)
         {
             htls_writer_u16(&ext_writer,(uint16_t)(HTLS_SIGNATURE_SCHEME_GOST_2012_256A+i));
         }
     }
-    htls_writer_u16(&ext_writer,HTLS_EXTENSION_SIGNATURE_ALGORITHMS_CERT);
-    htls_writer_u16(&ext_writer,(uint16_t)(60+(gost_request?14:0)));
-    htls_writer_u16(&ext_writer,(uint16_t)(58+(gost_request?14:0)));
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA256);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA384);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA512);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_PSS_SHA256);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_PSS_SHA384);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_PSS_SHA512);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_SHA256);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_SHA384);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_SHA512);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA256);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA384);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA512);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ED25519);
-    htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ED448);
-    for(size_t i=0; i<(sizeof(htls_tls13_default_pq_signature_algorithms)/sizeof(htls_tls13_default_pq_signature_algorithms[0])); i++)
+    else
     {
-        htls_writer_u16(&ext_writer,htls_tls13_default_pq_signature_algorithms[i]);
-    }
-    if(gost_request)
-    {
-        for(size_t i=0; i<7; i++)
+        htls_writer_u16(&ext_writer,HTLS_EXTENSION_SIGNATURE_ALGORITHMS);
+        htls_writer_u16(&ext_writer,66);
+        htls_writer_u16(&ext_writer,64);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA256);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA384);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA512);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_PSS_SHA256);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_PSS_SHA384);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_PSS_SHA512);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_SHA256);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_SHA384);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_SHA512);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA256);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA384);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA512);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP256R1TLS13_SHA256);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP384R1TLS13_SHA384);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP512R1TLS13_SHA512);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ED25519);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ED448);
+        for(size_t i=0; i<(sizeof(htls_tls13_default_pq_signature_algorithms)/sizeof(htls_tls13_default_pq_signature_algorithms[0])); i++)
         {
-            htls_writer_u16(&ext_writer,(uint16_t)(HTLS_SIGNATURE_SCHEME_GOST_2012_256A+i));
+            htls_writer_u16(&ext_writer,htls_tls13_default_pq_signature_algorithms[i]);
+        }
+        htls_writer_u16(&ext_writer,HTLS_EXTENSION_SIGNATURE_ALGORITHMS_CERT);
+        htls_writer_u16(&ext_writer,60);
+        htls_writer_u16(&ext_writer,58);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA256);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA384);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA512);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_PSS_SHA256);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_PSS_SHA384);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_PSS_PSS_SHA512);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_SHA256);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_SHA384);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_RSA_SHA512);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA256);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA384);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA512);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ED25519);
+        htls_writer_u16(&ext_writer,HTLS_SIGNATURE_ALGORITHM_ED448);
+        for(size_t i=0; i<(sizeof(htls_tls13_default_pq_signature_algorithms)/sizeof(htls_tls13_default_pq_signature_algorithms[0])); i++)
+        {
+            htls_writer_u16(&ext_writer,htls_tls13_default_pq_signature_algorithms[i]);
         }
     }
     if(context->flags.tls13_peer_zlib_cert)

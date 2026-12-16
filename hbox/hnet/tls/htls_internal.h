@@ -681,6 +681,12 @@ static inline bool htls_quic_cipher_suite_allowed(uint16_t suite)
            || (suite==HTLS_CIPHER_CHACHA20_POLY1305_SHA256);
 }
 
+static inline bool htls_cipher_suite_is_gost_suite(uint16_t suite)
+{
+    return (suite>=HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_CTR_OMAC)
+           && (suite<=HTLS_CIPHER_GOSTR341112_256_WITH_MAGMA_MGM_S);
+}
+
 typedef struct
 {
     uint16_t htls_tls_identifier;

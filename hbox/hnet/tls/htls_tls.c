@@ -1802,7 +1802,11 @@ bool htls_export_keying_material(const htls_context_t *context,const char *label
     {
         return false;
     }
-    if(context->prf_hash==HTLS_PRF_SHA384)
+    if(context->prf_hash==HTLS_PRF_GOST)
+    {
+        (void)hstreebog256((context_length>0)?context_value:empty,context_length,context_hash);
+    }
+    else if(context->prf_hash==HTLS_PRF_SHA384)
     {
         (void)hsha2_sha384((context_length>0)?context_value:empty,context_length,context_hash);
     }

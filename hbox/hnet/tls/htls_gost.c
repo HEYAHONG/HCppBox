@@ -130,8 +130,7 @@ static bool htls_gost_context_offers_suite(const htls_context_t *context)
     {
         return false;
     }
-    if((context->suite_info!=NULL) && (context->suite_info->htls_tls_identifier>=HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_CTR_OMAC)
-            && (context->suite_info->htls_tls_identifier<=HTLS_CIPHER_GOSTR341112_256_WITH_MAGMA_MGM_S))
+    if((context->suite_info!=NULL) && htls_gost_suite_is(context->suite_info->htls_tls_identifier))
     {
         return true;
     }
@@ -145,8 +144,25 @@ static bool htls_gost_context_offers_suite(const htls_context_t *context)
             }
         }
     }
-    return (context->cipher_suite>=HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_CTR_OMAC)
-           && (context->cipher_suite<=HTLS_CIPHER_GOSTR341112_256_WITH_MAGMA_MGM_S);
+    return htls_gost_suite_is(context->cipher_suite);
+}
+
+/* 按实际协商套件判定GOST profile；尚未协商时回退到已配置套件集。 */
+static bool htls_gost_context_selected_suite(const htls_context_t *context)
+{
+    if(context==NULL)
+    {
+        return false;
+    }
+    if(context->suite_info!=NULL)
+    {
+        return htls_gost_suite_is(context->suite_info->htls_tls_identifier);
+    }
+    if(context->cipher_suite!=0)
+    {
+        return htls_gost_suite_is(context->cipher_suite);
+    }
+    return htls_gost_context_offers_suite(context);
 }
 
 static bool htls_gost_config_private_le(const htls_tls_config_t *config,const hgost_curve_t *curve,uint8_t private_key_le[64])
@@ -1139,16 +1155,47 @@ static bool htls_gost_cnt_imit_unprotect(htls_context_t *context,bool write,uint
     return ok;
 }
 
-static bool htls_gost_mgm_key_and_nonce(const htls_context_t *context,const uint8_t *key,const uint8_t *iv,uint64_t sequence,uint8_t cipher_key[32],uint8_t nonce[16])
+static bool htls_gost_mgm_suite_cipher(uint16_t suite,hgost_cipher_t *cipher)
+{
+    if(cipher==NULL)
+    {
+        return false;
+    }
+    if((suite==HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_MGM_L)
+            || (suite==HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_MGM_S))
+    {
+        *cipher=HGOST_CIPHER_KUZNYECHIK;
+        return true;
+    }
+    if((suite==HTLS_CIPHER_GOSTR341112_256_WITH_MAGMA_MGM_L)
+            || (suite==HTLS_CIPHER_GOSTR341112_256_WITH_MAGMA_MGM_S))
+    {
+        *cipher=HGOST_CIPHER_MAGMA;
+        return true;
+    }
+    return false;
+}
+
+static bool htls_gost_mgm_key_and_nonce(const htls_context_t *context,uint16_t suite,const uint8_t *key,const uint8_t *iv,uint64_t sequence,uint8_t cipher_key[32],uint8_t nonce[16])
 {
     if((context==NULL) || (context->suite_info==NULL) || (key==NULL) || (iv==NULL) || (cipher_key==NULL) || (nonce==NULL))
     {
         return false;
     }
-    bool kuz=(context->cipher_suite==HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_MGM_L)
-             || (context->cipher_suite==HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_MGM_S);
-    hgost_cipher_t cipher=kuz?HGOST_CIPHER_KUZNYECHIK:HGOST_CIPHER_MAGMA;
-    int mode=(context->suite_info->htls_tls_protection==HTLS_PROTECTION_GOST_MGM_L)?HGOST_TLSTREE_MODE_MGM_L:HGOST_TLSTREE_MODE_MGM_S;
+    hgost_cipher_t cipher=HGOST_CIPHER_KUZNYECHIK;
+    if(!htls_gost_mgm_suite_cipher(suite,&cipher))
+    {
+        return false;
+    }
+    int mode=HGOST_TLSTREE_MODE_MGM_S;
+    if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_GOST_MGM_L)
+    {
+        mode=HGOST_TLSTREE_MODE_MGM_L;
+    }
+    else if(context->suite_info->htls_tls_protection!=HTLS_PROTECTION_GOST_MGM_S)
+    {
+        return false;
+    }
     if(!hgost_tlstree(key,sequence,cipher,mode,cipher_key))
     {
         return false;
@@ -1166,7 +1213,7 @@ static bool htls_gost_mgm_key_and_nonce(const htls_context_t *context,const uint
     return true;
 }
 
-static bool htls_gost_mgm_protect(htls_context_t *context,bool write,uint64_t sequence,const uint8_t *aad,size_t aad_length,const uint8_t *plaintext,size_t plaintext_length,uint8_t *output,size_t output_capacity,size_t *output_length)
+static bool htls_gost_mgm_protect_key(const htls_context_t *context,uint16_t suite,const uint8_t *key,const uint8_t *iv,uint64_t sequence,const uint8_t *aad,size_t aad_length,const uint8_t *plaintext,size_t plaintext_length,uint8_t *output,size_t output_capacity,size_t *output_length)
 {
     if((context==NULL) || (context->suite_info==NULL) || (output==NULL) || (output_length==NULL))
     {
@@ -1177,17 +1224,18 @@ static bool htls_gost_mgm_protect(htls_context_t *context,bool write,uint64_t se
     {
         return false;
     }
-    const uint8_t *key=write?context->write_enc_key:context->read_enc_key;
-    const uint8_t *iv=write?context->write_iv:context->read_iv;
     uint8_t cipher_key[32];
     uint8_t nonce[16];
-    if(!htls_gost_mgm_key_and_nonce(context,key,iv,sequence,cipher_key,nonce))
+    if(!htls_gost_mgm_key_and_nonce(context,suite,key,iv,sequence,cipher_key,nonce))
     {
         return false;
     }
-    bool kuz=(context->cipher_suite==HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_MGM_L)
-             || (context->cipher_suite==HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_MGM_S);
-    hgost_cipher_t cipher=kuz?HGOST_CIPHER_KUZNYECHIK:HGOST_CIPHER_MAGMA;
+    hgost_cipher_t cipher=HGOST_CIPHER_KUZNYECHIK;
+    if(!htls_gost_mgm_suite_cipher(suite,&cipher))
+    {
+        htls_secure_zero(cipher_key,sizeof(cipher_key));
+        return false;
+    }
     hgost_block_context_t block;
     bool ok=hgost_block_set_key(&block,cipher,cipher_key)
             && hgost_mgm_encrypt(&block,nonce,(size_t)context->fixed_iv_length,aad,aad_length,plaintext,plaintext_length,output,output+plaintext_length);
@@ -1199,7 +1247,7 @@ static bool htls_gost_mgm_protect(htls_context_t *context,bool write,uint64_t se
     return ok;
 }
 
-static bool htls_gost_mgm_unprotect(htls_context_t *context,bool write,uint64_t sequence,const uint8_t *aad,size_t aad_length,const uint8_t *input,size_t input_length,uint8_t *output,size_t output_capacity,size_t *output_length)
+static bool htls_gost_mgm_unprotect_key(const htls_context_t *context,uint16_t suite,const uint8_t *key,const uint8_t *iv,uint64_t sequence,const uint8_t *aad,size_t aad_length,const uint8_t *input,size_t input_length,uint8_t *output,size_t output_capacity,size_t *output_length)
 {
     if((context==NULL) || (context->suite_info==NULL) || (input==NULL) || (output==NULL) || (output_length==NULL))
     {
@@ -1211,17 +1259,18 @@ static bool htls_gost_mgm_unprotect(htls_context_t *context,bool write,uint64_t 
         return false;
     }
     size_t plaintext_length=input_length-tag_length;
-    const uint8_t *key=write?context->write_enc_key:context->read_enc_key;
-    const uint8_t *iv=write?context->write_iv:context->read_iv;
     uint8_t cipher_key[32];
     uint8_t nonce[16];
-    if(!htls_gost_mgm_key_and_nonce(context,key,iv,sequence,cipher_key,nonce))
+    if(!htls_gost_mgm_key_and_nonce(context,suite,key,iv,sequence,cipher_key,nonce))
     {
         return false;
     }
-    bool kuz=(context->cipher_suite==HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_MGM_L)
-             || (context->cipher_suite==HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_MGM_S);
-    hgost_cipher_t cipher=kuz?HGOST_CIPHER_KUZNYECHIK:HGOST_CIPHER_MAGMA;
+    hgost_cipher_t cipher=HGOST_CIPHER_KUZNYECHIK;
+    if(!htls_gost_mgm_suite_cipher(suite,&cipher))
+    {
+        htls_secure_zero(cipher_key,sizeof(cipher_key));
+        return false;
+    }
     hgost_block_context_t block;
     bool ok=hgost_block_set_key(&block,cipher,cipher_key)
             && hgost_mgm_decrypt(&block,nonce,(size_t)context->fixed_iv_length,aad,aad_length,input,plaintext_length,input+plaintext_length,output);
@@ -1231,6 +1280,30 @@ static bool htls_gost_mgm_unprotect(htls_context_t *context,bool write,uint64_t 
     }
     htls_secure_zero(cipher_key,sizeof(cipher_key));
     return ok;
+}
+
+static bool htls_gost_mgm_protect(htls_context_t *context,bool write,uint64_t sequence,const uint8_t *aad,size_t aad_length,const uint8_t *plaintext,size_t plaintext_length,uint8_t *output,size_t output_capacity,size_t *output_length)
+{
+    if((context==NULL) || (context->suite_info==NULL))
+    {
+        return false;
+    }
+    const uint8_t *key=write?context->write_enc_key:context->read_enc_key;
+    const uint8_t *iv=write?context->write_iv:context->read_iv;
+    return htls_gost_mgm_protect_key(context,context->suite_info->htls_tls_identifier,key,iv,sequence,
+                                     aad,aad_length,plaintext,plaintext_length,output,output_capacity,output_length);
+}
+
+static bool htls_gost_mgm_unprotect(htls_context_t *context,bool write,uint64_t sequence,const uint8_t *aad,size_t aad_length,const uint8_t *input,size_t input_length,uint8_t *output,size_t output_capacity,size_t *output_length)
+{
+    if((context==NULL) || (context->suite_info==NULL))
+    {
+        return false;
+    }
+    const uint8_t *key=write?context->write_enc_key:context->read_enc_key;
+    const uint8_t *iv=write?context->write_iv:context->read_iv;
+    return htls_gost_mgm_unprotect_key(context,context->suite_info->htls_tls_identifier,key,iv,sequence,
+                                       aad,aad_length,input,input_length,output,output_capacity,output_length);
 }
 
 static size_t htls_tls12_finished_length(const htls_context_t *context)

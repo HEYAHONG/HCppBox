@@ -25723,6 +25723,26 @@ static bool htls_test_dtls_config_policy(void)
     ok=ok && !htls_dtls_config_check(&config);
     htls_tls_config_set_cipher_suite(&config.tls,HTLS_CIPHER_SM4_GCM_SM3);
     ok=ok && !htls_dtls_config_check(&config);
+    /* GOST套件在DTLS中不协商：显式数组与单套件均拒绝。 */
+    static const uint16_t gost13_suite[1]={HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_MGM_L};
+    static const uint16_t aes13_suite[1]={HTLS_CIPHER_AES_128_GCM_SHA256};
+    htls_tls_config_set_cipher_suites(&config.tls,aes13_suite,1);
+    ok=ok && htls_dtls_config_check(&config);
+    htls_tls_config_set_cipher_suites(&config.tls,gost13_suite,1);
+    ok=ok && !htls_dtls_config_check(&config);
+    htls_tls_config_set_cipher_suite(&config.tls,HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_MGM_L);
+    ok=ok && !htls_dtls_config_check(&config);
+    htls_tls_config_set_cipher_suite(&config.tls,HTLS_CIPHER_AES_128_GCM_SHA256);
+    ok=ok && htls_dtls_config_check(&config);
+    htls_dtls_config_set_version(&config,HTLS_DTLS_VERSION_1_2);
+    static const uint16_t gost12_suite[1]={HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_CTR_OMAC};
+    static const uint16_t aes12_suite[1]={HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256};
+    htls_tls_config_set_cipher_suites(&config.tls,aes12_suite,1);
+    ok=ok && htls_dtls_config_check(&config);
+    htls_tls_config_set_cipher_suites(&config.tls,gost12_suite,1);
+    ok=ok && !htls_dtls_config_check(&config);
+    htls_tls_config_set_cipher_suite(&config.tls,HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_CTR_OMAC);
+    ok=ok && !htls_dtls_config_check(&config);
     return ok;
 }
 
@@ -26457,6 +26477,27 @@ static bool htls_test_quic_negative_matrix(const htls_test_certificate_t *certif
         config.preferred_address_cid=NULL;
         config.preferred_address_cid_length=sizeof(preferred_cid);
         ok=ok && !htls_quic_config_check(&config);
+        if(!ok)
+        {
+            return false;
+        }
+    }
+
+    {
+        /* GOST套件在QUIC中不协商：显式数组与单套件均拒绝。 */
+        htls_quic_config_t config;
+        htls_quic_config_init(&config,HTLS_ROLE_CLIENT);
+        bool ok=htls_quic_config_check(&config);
+        static const uint16_t gost_suite[1]={HTLS_CIPHER_GOSTR341112_256_WITH_MAGMA_MGM_L};
+        static const uint16_t aes_suite[1]={HTLS_CIPHER_AES_128_GCM_SHA256};
+        htls_tls_config_set_cipher_suites(&config.tls,aes_suite,1);
+        ok=ok && htls_quic_config_check(&config);
+        htls_tls_config_set_cipher_suites(&config.tls,gost_suite,1);
+        ok=ok && !htls_quic_config_check(&config);
+        htls_tls_config_set_cipher_suite(&config.tls,HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_MGM_S);
+        ok=ok && !htls_quic_config_check(&config);
+        htls_tls_config_set_cipher_suite(&config.tls,HTLS_CIPHER_AES_128_GCM_SHA256);
+        ok=ok && htls_quic_config_check(&config);
         if(!ok)
         {
             return false;
@@ -36476,6 +36517,19 @@ static bool htls_test_ech_extensions(void)
         bad_config.extensions_length=sizeof(oversized);
         ok=ok && htls_ech_config_encode(&bad_config,bad_encoded,sizeof(bad_encoded),&bad_length);
         ok=ok && !htls_ech_config_parse(bad_encoded,bad_length,&parsed);
+    }
+    /* extensions_length越界时必须先拒绝，不能越界读或下溢后写入。 */
+    {
+        htls_ech_config_t bad_config=config;
+        memset(bad_config.extensions,0,sizeof(bad_config.extensions));
+        bad_config.extensions[0]=0x00;
+        bad_config.extensions[1]=0x01;
+        bad_config.extensions[2]=0x00;
+        bad_config.extensions[3]=0xFD;
+        bad_config.extensions_length=sizeof(bad_config.extensions)+1;
+        size_t before=bad_config.extensions_length;
+        ok=ok && !htls_ech_config_extension_add(&bad_config,0x0002,NULL,0);
+        ok=ok && (bad_config.extensions_length==before);
     }
     return ok;
 }

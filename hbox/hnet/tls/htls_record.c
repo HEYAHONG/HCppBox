@@ -1801,6 +1801,16 @@ static bool htls_tls13_early_protect(htls_context_t *context,uint8_t inner_type,
     {
         ok=hsm4_ccm_encrypt(&context->tls13_state->early_protection.sm4_ccm.htls_tls_write,nonce,nonce_length,header,5,plaintext,inner_length,plaintext,plaintext+inner_length);
     }
+    else if((context->suite_info->htls_tls_protection==HTLS_PROTECTION_GOST_MGM_L)
+            || (context->suite_info->htls_tls_protection==HTLS_PROTECTION_GOST_MGM_S))
+    {
+        size_t written=0;
+        ok=htls_gost_mgm_protect_key(context,context->suite_info->htls_tls_identifier,
+                                     context->tls13_state->early_key,context->tls13_state->early_write_iv,
+                                     context->tls13_state->early_write_sequence,
+                                     header,5,plaintext,inner_length,plaintext,cipher_length,&written)
+           && (written==cipher_length);
+    }
     if(!ok)
     {
         return false;
@@ -1864,6 +1874,16 @@ static bool htls_tls13_early_unprotect(htls_context_t *context,uint8_t type,uint
     else if(context->suite_info->htls_tls_protection==HTLS_PROTECTION_SM4_CCM)
     {
         ok=hsm4_ccm_decrypt(&context->tls13_state->early_protection.sm4_ccm.htls_tls_read,nonce,nonce_length,header,5,payload,cipher_length,payload+cipher_length,plaintext);
+    }
+    else if((context->suite_info->htls_tls_protection==HTLS_PROTECTION_GOST_MGM_L)
+            || (context->suite_info->htls_tls_protection==HTLS_PROTECTION_GOST_MGM_S))
+    {
+        size_t written=0;
+        ok=htls_gost_mgm_unprotect_key(context,context->suite_info->htls_tls_identifier,
+                                       context->tls13_state->early_key,context->tls13_state->early_read_iv,
+                                       context->tls13_state->early_read_sequence,
+                                       header,5,payload,payload_length,plaintext,plaintext_capacity,&written)
+           && (written==cipher_length);
     }
     if(!ok)
     {

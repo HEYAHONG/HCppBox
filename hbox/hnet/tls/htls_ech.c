@@ -185,7 +185,8 @@ static bool htls_ech_parse_extensions(const uint8_t *data,size_t length,htls_ech
 
 bool htls_ech_config_extension_add(htls_ech_config_t *config,uint16_t type,const uint8_t *data,size_t length)
 {
-    if((config==NULL) || ((data==NULL) && (length>0)) || (length>0xFFFF))
+    if((config==NULL) || ((data==NULL) && (length>0)) || (length>0xFFFF)
+            || (config->extensions_length>sizeof(config->extensions)))
     {
         return false;
     }
