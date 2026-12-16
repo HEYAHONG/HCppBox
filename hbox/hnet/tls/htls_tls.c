@@ -306,6 +306,9 @@ static void htls_tls_config_apply_server_certificate(htls_tls_config_t *config,c
     config->pq_private_key_length=certificate->pq_private_key_length;
     config->dh_private_key=certificate->dh_private_key;
     config->dh_private_key_length=certificate->dh_private_key_length;
+    config->gost_curve=certificate->gost_curve;
+    config->gost_private_key=certificate->gost_private_key;
+    config->gost_private_key_length=certificate->gost_private_key_length;
 }
 
 static bool htls_context_apply_server_certificate(htls_context_t *context,const char *server_name,bool tls13)
@@ -313,6 +316,11 @@ static bool htls_context_apply_server_certificate(htls_context_t *context,const 
     if((context==NULL) || (context->htls_tls_role!=HTLS_ROLE_SERVER))
     {
         return true;
+    }
+    if(context->peer_certificate_key_types_mismatch)
+    {
+        htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+        return false;
     }
     uint8_t ec_capabilities=0;
     if(tls13)
@@ -354,11 +362,11 @@ static bool htls_context_apply_server_certificate(htls_context_t *context,const 
     {
         if(tls13 && (context->tls13_state!=NULL))
         {
-            certificate=htls_certificate_store_select_for_tls13_signature(context->htls_tls_config.certificate_store,server_name,context->peer_certificate_key_types,ec_capabilities,context->tls13_state->peer_sig_algs,context->tls13_state->peer_sig_alg_count);
+            certificate=htls_certificate_store_select_for_tls13_signature(context->htls_tls_config.certificate_store,server_name,context->peer_certificate_key_types,ec_capabilities,context->peer_gost_sig_capabilities,context->tls13_state->peer_sig_algs,context->tls13_state->peer_sig_alg_count);
         }
         else
         {
-            certificate=htls_certificate_store_select_for_signature(context->htls_tls_config.certificate_store,server_name,context->peer_certificate_key_types,ec_capabilities);
+            certificate=htls_certificate_store_select_for_tls12_signature(context->htls_tls_config.certificate_store,server_name,context->peer_certificate_key_types,ec_capabilities,context->peer_gost_sig_capabilities);
         }
         if(certificate==NULL)
         {
@@ -1236,7 +1244,8 @@ htls_context_t *htls_context_init(void *buffer,size_t buffer_size,const htls_tls
             || (hsha2_sha512_starts(&context->transcript_sha512)!=0)
             || (hmd5_starts(&context->transcript_md5)!=0)
             || (hsha1_starts(&context->transcript_sha1)!=0)
-            || (hsm3_starts(&context->transcript_sm3)!=0))
+            || (hsm3_starts(&context->transcript_sm3)!=0)
+            || (hstreebog256_starts(&context->transcript_gost)!=0))
     {
         htls_secure_zero(context,total_size);
         return NULL;

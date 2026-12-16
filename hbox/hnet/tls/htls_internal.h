@@ -206,6 +206,8 @@ bool htls_internal_test_dtls13_ack_record(htls_context_t *context,uint64_t epoch
 bool htls_internal_test_dtls13_send_ticket(htls_context_t *context);
 bool htls_internal_test_tls13_external_psk_binder(htls_context_t *context,const uint8_t *body,size_t body_length,size_t prefix_length,
         const uint8_t *psk,size_t psk_length,uint8_t *binder,size_t *binder_length);
+bool htls_internal_test_tls13_client_hello_prefix_hash(htls_context_t *context,uint8_t prf_hash,const uint8_t *body,size_t body_length,size_t prefix_length,
+        uint8_t *hash,size_t *hash_length);
 bool htls_internal_test_range_valid(size_t offset,size_t length,size_t total);
 bool htls_internal_test_dtls_replay_check(htls_context_t *context,uint16_t epoch,uint64_t sequence);
 size_t htls_internal_test_certificate_chain_limit(size_t configured);
@@ -491,6 +493,15 @@ typedef enum
     HTLS_CERTIFICATE_KEY_GOST_256 = 10,
     HTLS_CERTIFICATE_KEY_GOST_512 = 11
 }   htls_certificate_key_type_t;
+
+#define HTLS_GOST_SIG_CAP_GC256A 0x01
+#define HTLS_GOST_SIG_CAP_GC256B 0x02
+#define HTLS_GOST_SIG_CAP_GC256C 0x04
+#define HTLS_GOST_SIG_CAP_GC256D 0x08
+#define HTLS_GOST_SIG_CAP_GC512A 0x10
+#define HTLS_GOST_SIG_CAP_GC512B 0x20
+#define HTLS_GOST_SIG_CAP_GC512C 0x40
+#define HTLS_GOST_SIG_CAP_512_TEST 0x80
 
 #define HTLS_PQ_MAX_PUBLIC_KEY_BYTES 2592
 
@@ -2114,6 +2125,8 @@ struct htls_context
     size_t max_record_size;
     size_t peer_max_record_size;
     uint8_t peer_certificate_key_types;
+    uint8_t peer_gost_sig_capabilities;
+    bool peer_certificate_key_types_mismatch;
     uint8_t peer_max_fragment_length_code;
     size_t max_handshake_size;
 

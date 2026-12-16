@@ -768,7 +768,8 @@ void htls_tls_config_set_verify_mode(htls_tls_config_t *config,htls_verify_mode_
 #define HTLS_CERTIFICATE_KEY_MASK_ED448      0x10
 #define HTLS_CERTIFICATE_KEY_MASK_PQ         0x20
 #define HTLS_CERTIFICATE_KEY_MASK_DH         0x40
-#define HTLS_CERTIFICATE_KEY_MASK_ALL        0x7F
+#define HTLS_CERTIFICATE_KEY_MASK_GOST       0x80
+#define HTLS_CERTIFICATE_KEY_MASK_ALL        0xFF
 
 /** \brief EC签名能力掩码（用于证书存储按TLS1.3签名方案选择曲线）
  *
@@ -827,6 +828,9 @@ typedef struct
     size_t pq_private_key_length;
     const uint8_t *dh_private_key;
     size_t dh_private_key_length;
+    htls_gost_curve_t gost_curve;
+    const uint8_t *gost_private_key;
+    size_t gost_private_key_length;
 }   htls_server_certificate_t;
 
 /** \brief 创建证书存储

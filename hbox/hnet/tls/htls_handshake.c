@@ -1811,6 +1811,7 @@ static bool htls_tls12_signature_scheme_offered(const htls_context_t *context,ui
 static htls_result_t htls_tls13_client_step(htls_context_t *context);
 static htls_result_t htls_tls13_server_step(htls_context_t *context);
 static bool htls_tls13_client_hello_offers(htls_context_t *context,const uint8_t *body,size_t body_length);
+static bool htls_tls13_client_hello_prefix_hash(htls_context_t *context,uint8_t prf_hash,const uint8_t *body,size_t body_length,size_t prefix_length,uint8_t *hash,size_t *hash_length);
 static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t *body,size_t body_length);
 static bool htls_tls13_is_hello_retry_request(const uint8_t *body,size_t body_length);
 static bool htls_tls13_parse_hello_retry_request(htls_context_t *context,const uint8_t *body,size_t body_length);
@@ -2158,6 +2159,8 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
     context->flags.srtp_negotiated=false;
     context->srtp_selected_profile=0;
     context->srtp_negotiated_mki_length=0;
+    context->peer_certificate_key_types_mismatch=false;
+    context->peer_gost_sig_capabilities=0;
     htls_reader_t reader;
     htls_reader_init(&reader,body,body_length);
     uint16_t wire_version=htls_reader_u16(&reader);
@@ -2289,6 +2292,8 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
     bool supports_ed25519=false;
     bool supports_ed448=false;
     bool supports_pq=false;
+    bool supports_gost256=false;
+    bool supports_gost512=false;
     bool has_ec_point_formats=false;
     bool supports_uncompressed=false;
     bool has_signature_algorithms_extension=false;
@@ -2593,6 +2598,14 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
                         {
                             supports_ed448=true;
                         }
+                        if(algorithm==HTLS_SIGNATURE_ALGORITHM_GOST_2012_256)
+                        {
+                            supports_gost256=true;
+                        }
+                        if(algorithm==HTLS_SIGNATURE_ALGORITHM_GOST_2012_512)
+                        {
+                            supports_gost512=true;
+                        }
                         if(htls_pq_from_tls_scheme(algorithm)!=HTLS_PQ_SIGNATURE_ALGORITHM_NONE)
                         {
                             supports_pq=true;
@@ -2753,6 +2766,12 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
     {
         signature_key_types|=HTLS_CERTIFICATE_KEY_MASK_RSA;
     }
+    if(supports_gost256 || supports_gost512)
+    {
+        signature_key_types|=HTLS_CERTIFICATE_KEY_MASK_GOST;
+    }
+    context->peer_gost_sig_capabilities=(uint8_t)((supports_gost256?(HTLS_GOST_SIG_CAP_GC256A|HTLS_GOST_SIG_CAP_GC256B|HTLS_GOST_SIG_CAP_GC256C|HTLS_GOST_SIG_CAP_GC256D):0)
+            |(supports_gost512?(HTLS_GOST_SIG_CAP_GC512A|HTLS_GOST_SIG_CAP_GC512B|HTLS_GOST_SIG_CAP_GC512C|HTLS_GOST_SIG_CAP_512_TEST):0));
 
     uint8_t cipher_key_types=0;
     bool static_rsa_offered=false;
@@ -2787,6 +2806,10 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
             /* 静态DH使用DH证书中的静态公钥，证书签名算法不受握手签名约束。 */
             cipher_key_types|=HTLS_CERTIFICATE_KEY_MASK_DH;
             static_dh_offered=true;
+        }
+        else if(info->key_exchange==HTLS_KEY_EXCHANGE_GOST)
+        {
+            cipher_key_types|=HTLS_CERTIFICATE_KEY_MASK_GOST;
         }
         else if((info->key_exchange==HTLS_KEY_EXCHANGE_ECDHE_RSA)
                 || (info->key_exchange==HTLS_KEY_EXCHANGE_DHE_RSA))
@@ -2833,8 +2856,8 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
         }
         if((peer_certificate_key_types==0) && (cipher_key_types!=0))
         {
-            /* 有可用密码套件但无可兼容证书,使用不可能匹配的掩码以明确失败。 */
-            peer_certificate_key_types=0x80;
+            /* 有可用密码套件但无可兼容证书，显式标记失败。 */
+            context->peer_certificate_key_types_mismatch=true;
         }
     }
     context->peer_certificate_key_types=peer_certificate_key_types;
@@ -8059,59 +8082,25 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
     }
     if(psk_binders_length_offset!=(size_t)-1)
     {
-        size_t hash_length=htls_hash_length(context->tls13_resume_prf_hash);
+        size_t hash_length=htls_hash_length(psk_binder_prf_hash);
         size_t prefix_length=extensions_start+2+psk_binders_length_offset;
         size_t binder_offset=extensions_start+2+psk_binder_offset+1;
         if((hash_length==0) || (prefix_length>writer.htls_tls_length) || ((binder_offset+hash_length)>writer.htls_tls_length))
         {
             return false;
         }
-        uint8_t header[4];
-        header[0]=HTLS_HANDSHAKE_CLIENT_HELLO;
-        header[1]=(uint8_t)(writer.htls_tls_length>>16);
-        header[2]=(uint8_t)(writer.htls_tls_length>>8);
-        header[3]=(uint8_t)writer.htls_tls_length;
         uint8_t transcript_hash[HTLS_MAX_HASH_LENGTH];
-        if(psk_binder_prf_hash==HTLS_PRF_SHA384)
+        size_t transcript_hash_length=0;
+        if(!htls_tls13_client_hello_prefix_hash(context,psk_binder_prf_hash,body,writer.htls_tls_length,prefix_length,
+                                                transcript_hash,&transcript_hash_length)
+                || (transcript_hash_length!=hash_length))
         {
-            hsha2_sha384_context_t hash_context=context->transcript_sha384;
-            hsha2_sha384_t digest;
-            if((hsha2_sha384_update(&hash_context,header,sizeof(header))!=0)
-                    || (hsha2_sha384_update(&hash_context,body,prefix_length)!=0)
-                    || (hsha2_sha384_finish(&hash_context,digest)!=0))
-            {
-                return false;
-            }
-            memcpy(transcript_hash,digest,sizeof(digest));
-        }
-        else if(psk_binder_prf_hash==HTLS_PRF_SM3)
-        {
-            hsm3_context_t hash_context=context->transcript_sm3;
-            hsm3_sm3_t digest;
-            if((hsm3_update(&hash_context,header,sizeof(header))!=0)
-                    || (hsm3_update(&hash_context,body,prefix_length)!=0)
-                    || (hsm3_finish(&hash_context,digest)!=0))
-            {
-                return false;
-            }
-            memcpy(transcript_hash,digest,sizeof(digest));
-        }
-        else
-        {
-            hsha2_sha256_context_t hash_context=context->transcript_sha256;
-            hsha2_sha256_t digest;
-            if((hsha2_sha256_update(&hash_context,header,sizeof(header))!=0)
-                    || (hsha2_sha256_update(&hash_context,body,prefix_length)!=0)
-                    || (hsha2_sha256_finish(&hash_context,digest)!=0))
-            {
-                return false;
-            }
-            memcpy(transcript_hash,digest,sizeof(digest));
+            return false;
         }
         uint8_t binder[HTLS_MAX_HASH_LENGTH];
         if(!htls_tls13_binder_from_hash(context->flags.dtls13,psk_binder_prf_hash,
                                         context->tls13_psk,context->tls13_psk_length,
-                                        transcript_hash,hash_length,psk_binder_external?"ext binder":"res binder",binder))
+                                        transcript_hash,transcript_hash_length,psk_binder_external?"ext binder":"res binder",binder))
         {
             return false;
         }
@@ -12194,6 +12183,16 @@ static void htls_tls13_add_peer_sig_alg(htls_context_t *context,uint16_t algorit
     case HTLS_SIGNATURE_ALGORITHM_ED448:
         context->peer_certificate_key_types|=HTLS_CERTIFICATE_KEY_MASK_ED448;
         break;
+    case HTLS_SIGNATURE_SCHEME_GOST_2012_256A:
+    case HTLS_SIGNATURE_SCHEME_GOST_2012_256B:
+    case HTLS_SIGNATURE_SCHEME_GOST_2012_256C:
+    case HTLS_SIGNATURE_SCHEME_GOST_2012_256D:
+    case HTLS_SIGNATURE_SCHEME_GOST_2012_512A:
+    case HTLS_SIGNATURE_SCHEME_GOST_2012_512B:
+    case HTLS_SIGNATURE_SCHEME_GOST_2012_512C:
+        context->peer_certificate_key_types|=HTLS_CERTIFICATE_KEY_MASK_GOST;
+        context->peer_gost_sig_capabilities|=(uint8_t)(1u<<(algorithm-HTLS_SIGNATURE_SCHEME_GOST_2012_256A));
+        break;
     default:
         if(htls_pq_from_tls_scheme(algorithm)!=HTLS_PQ_SIGNATURE_ALGORITHM_NONE)
         {
@@ -12324,7 +12323,7 @@ static bool htls_tls13_server_hello_selected(const htls_context_t *context,const
 
 static bool htls_tls13_client_hello_prefix_hash(htls_context_t *context,uint8_t prf_hash,const uint8_t *body,size_t body_length,size_t prefix_length,uint8_t *hash,size_t *hash_length)
 {
-    if((body==NULL) || (hash==NULL) || (hash_length==NULL) || (prefix_length>body_length))
+    if((context==NULL) || (body==NULL) || (hash==NULL) || (hash_length==NULL) || (prefix_length>body_length))
     {
         return false;
     }
@@ -12333,6 +12332,20 @@ static bool htls_tls13_client_hello_prefix_hash(htls_context_t *context,uint8_t 
     header[1]=(uint8_t)(body_length>>16);
     header[2]=(uint8_t)(body_length>>8);
     header[3]=(uint8_t)body_length;
+    if(prf_hash==HTLS_PRF_GOST)
+    {
+        hstreebog256_context_t hash_context=context->transcript_gost;
+        hstreebog256_hash_t digest;
+        if((hstreebog256_update(&hash_context,header,sizeof(header))!=0)
+                || (hstreebog256_update(&hash_context,body,prefix_length)!=0)
+                || (hstreebog256_finish(&hash_context,digest)!=0))
+        {
+            return false;
+        }
+        memcpy(hash,digest,sizeof(digest));
+        *hash_length=sizeof(digest);
+        return true;
+    }
     if(prf_hash==HTLS_PRF_SHA384)
     {
         hsha2_sha384_context_t hash_context=context->transcript_sha384;
@@ -12373,6 +12386,14 @@ static bool htls_tls13_client_hello_prefix_hash(htls_context_t *context,uint8_t 
     *hash_length=sizeof(digest);
     return true;
 }
+
+#if HTLS_ENABLE_INTERNAL_TEST_API
+bool htls_internal_test_tls13_client_hello_prefix_hash(htls_context_t *context,uint8_t prf_hash,const uint8_t *body,size_t body_length,size_t prefix_length,
+        uint8_t *hash,size_t *hash_length)
+{
+    return htls_tls13_client_hello_prefix_hash(context,prf_hash,body,body_length,prefix_length,hash,hash_length);
+}
+#endif
 
 static bool htls_tls13_ticket_age_valid_at(const htls_context_t *context,const htls_session_entry_t *entry,uint32_t obfuscated_age,uint64_t now)
 {
@@ -12491,6 +12512,8 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
     }
     context->flags.tls13_psk_selected=false;
     context->peer_certificate_key_types=0;
+    context->peer_gost_sig_capabilities=0;
+    context->peer_certificate_key_types_mismatch=false;
     context->flags.server_name_set=false;
     context->flags.ocsp_stapling_requested=false;
     bool has_key_share=false;
