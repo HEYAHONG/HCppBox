@@ -57,7 +57,10 @@ static bool hx509_path_test_eku_intermediate(void)
         params.trust_anchors=&trust_anchor;
         params.trust_anchor_count=1;
         params.purpose=HX509_PURPOSE_SERVER_AUTH;
-        ok=(hx509_path_validate(leaf,leaf_length,&intermediates,1,&params)==HX509_PATH_VALIDATION_OK);
+        bool server_rejected=(hx509_path_validate(leaf,leaf_length,&intermediates,1,&params)==HX509_PATH_VALIDATION_ERROR_PURPOSE);
+        params.purpose=HX509_PURPOSE_ANY;
+        bool any_ok=(hx509_path_validate(leaf,leaf_length,&intermediates,1,&params)==HX509_PATH_VALIDATION_OK);
+        ok=server_rejected && any_ok;
     }
     printf("hcrypto hx509: path eku intermediate %s\r\n",ok?"ok":"failed");
     if(leaf!=NULL) hfree(leaf);

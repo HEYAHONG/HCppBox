@@ -155,39 +155,96 @@ static bool hx509_path_node_in_chain(const hx509_path_node_t *chain,size_t count
     return false;
 }
 
-static bool hx509_path_purpose_oid(hx509_key_purpose_t purpose,const uint8_t **oid,size_t *oid_length)
+static int hx509_path_check_purpose(const uint8_t *der,size_t length,bool is_leaf,hx509_key_purpose_t purpose)
 {
-    static const uint8_t server_auth[]={0x2B,0x06,0x01,0x05,0x05,0x07,0x03,0x01};
-    static const uint8_t client_auth[]={0x2B,0x06,0x01,0x05,0x05,0x07,0x03,0x02};
-    static const uint8_t code_signing[]={0x2B,0x06,0x01,0x05,0x05,0x07,0x03,0x03};
-    static const uint8_t email_protection[]={0x2B,0x06,0x01,0x05,0x05,0x07,0x03,0x04};
-    static const uint8_t ocsp_signing[]={0x2B,0x06,0x01,0x05,0x05,0x07,0x03,0x09};
+    if(purpose==HX509_PURPOSE_ANY)
+    {
+        return HX509_PATH_VALIDATION_OK;
+    }
+    bool eku_present=false;
+    uint32_t eku_flags=0;
+    if(!hx509_extended_key_usage_get_status(der,length,&eku_present,&eku_flags))
+    {
+        return HX509_PATH_VALIDATION_ERROR_PURPOSE;
+    }
+    bool key_usage_present=false;
+    uint16_t key_usage=0;
+    bool key_usage_critical=false;
+    if(!hx509_key_usage_get_status(der,length,&key_usage_present,&key_usage,&key_usage_critical))
+    {
+        return HX509_PATH_VALIDATION_ERROR_KEY_USAGE;
+    }
     switch(purpose)
     {
     case HX509_PURPOSE_SERVER_AUTH:
-        *oid=server_auth;
-        *oid_length=sizeof(server_auth);
-        return true;
+        if(eku_present && ((eku_flags&(HX509_EKU_SERVER_AUTH|HX509_EKU_SGC))==0))
+        {
+            return HX509_PATH_VALIDATION_ERROR_PURPOSE;
+        }
+        if(is_leaf && key_usage_present
+                && ((key_usage&(HX509_KEY_USAGE_DIGITAL_SIGNATURE|HX509_KEY_USAGE_KEY_ENCIPHERMENT|HX509_KEY_USAGE_KEY_AGREEMENT))==0))
+        {
+            return HX509_PATH_VALIDATION_ERROR_KEY_USAGE;
+        }
+        return HX509_PATH_VALIDATION_OK;
     case HX509_PURPOSE_CLIENT_AUTH:
-        *oid=client_auth;
-        *oid_length=sizeof(client_auth);
-        return true;
-    case HX509_PURPOSE_CODE_SIGNING:
-        *oid=code_signing;
-        *oid_length=sizeof(code_signing);
-        return true;
+        if(eku_present && ((eku_flags&HX509_EKU_CLIENT_AUTH)==0))
+        {
+            return HX509_PATH_VALIDATION_ERROR_PURPOSE;
+        }
+        if(is_leaf && key_usage_present
+                && ((key_usage&(HX509_KEY_USAGE_DIGITAL_SIGNATURE|HX509_KEY_USAGE_KEY_AGREEMENT))==0))
+        {
+            return HX509_PATH_VALIDATION_ERROR_KEY_USAGE;
+        }
+        return HX509_PATH_VALIDATION_OK;
     case HX509_PURPOSE_EMAIL_PROTECTION:
-        *oid=email_protection;
-        *oid_length=sizeof(email_protection);
-        return true;
+        if(eku_present && ((eku_flags&HX509_EKU_EMAIL_PROTECTION)==0))
+        {
+            return HX509_PATH_VALIDATION_ERROR_PURPOSE;
+        }
+        if(is_leaf && key_usage_present
+                && ((key_usage&(HX509_KEY_USAGE_DIGITAL_SIGNATURE|HX509_KEY_USAGE_NON_REPUDIATION|HX509_KEY_USAGE_KEY_ENCIPHERMENT))==0))
+        {
+            return HX509_PATH_VALIDATION_ERROR_KEY_USAGE;
+        }
+        return HX509_PATH_VALIDATION_OK;
+    case HX509_PURPOSE_CODE_SIGNING:
+        if(!is_leaf)
+        {
+            return HX509_PATH_VALIDATION_OK;
+        }
+        if(!eku_present || ((eku_flags&HX509_EKU_CODE_SIGNING)==0)
+                || ((eku_flags&(HX509_EKU_ANY|HX509_EKU_SERVER_AUTH))!=0))
+        {
+            return HX509_PATH_VALIDATION_ERROR_PURPOSE;
+        }
+        if(!key_usage_present || !key_usage_critical
+                || ((key_usage&HX509_KEY_USAGE_DIGITAL_SIGNATURE)==0)
+                || ((key_usage&(HX509_KEY_USAGE_KEY_CERT_SIGN|HX509_KEY_USAGE_CRL_SIGN))!=0))
+        {
+            return HX509_PATH_VALIDATION_ERROR_KEY_USAGE;
+        }
+        return HX509_PATH_VALIDATION_OK;
     case HX509_PURPOSE_OCSP_SIGNING:
-        *oid=ocsp_signing;
-        *oid_length=sizeof(ocsp_signing);
-        return true;
+        if(!is_leaf)
+        {
+            return HX509_PATH_VALIDATION_OK;
+        }
+        if(key_usage_present
+                && ((key_usage&(HX509_KEY_USAGE_DIGITAL_SIGNATURE|HX509_KEY_USAGE_NON_REPUDIATION))==0))
+        {
+            return HX509_PATH_VALIDATION_ERROR_KEY_USAGE;
+        }
+        if(eku_present && ((eku_flags&HX509_EKU_OCSP_SIGNING)==0))
+        {
+            return HX509_PATH_VALIDATION_ERROR_PURPOSE;
+        }
+        return HX509_PATH_VALIDATION_OK;
     default:
         break;
     }
-    return false;
+    return HX509_PATH_VALIDATION_ERROR_PURPOSE;
 }
 
 static int hx509_path_validate_nodes(hx509_path_node_t *chain,size_t count,int64_t now,const hx509_path_validation_params_t *params)
@@ -209,7 +266,7 @@ static int hx509_path_validate_nodes(hx509_path_node_t *chain,size_t count,int64
         {
             bool key_usage_present=false;
             uint16_t key_usage=0;
-            if(!hx509_key_usage_get_status(chain[i].der,chain[i].length,&key_usage_present,&key_usage)
+            if(!hx509_key_usage_get_status(chain[i].der,chain[i].length,&key_usage_present,&key_usage,NULL)
                     || (key_usage_present && ((key_usage&HX509_KEY_USAGE_KEY_CERT_SIGN)==0)))
             {
                 return HX509_PATH_VALIDATION_ERROR_KEY_USAGE;
@@ -219,18 +276,12 @@ static int hx509_path_validate_nodes(hx509_path_node_t *chain,size_t count,int64
         {
             return HX509_PATH_VALIDATION_ERROR_CRITICAL_EXTENSION;
         }
-        if((i==0) && (params->purpose!=HX509_PURPOSE_ANY))
+        if(params->purpose!=HX509_PURPOSE_ANY)
         {
-            static const uint8_t oid_extended_key_usage[]={0x55,0x1D,0x25};
-            const uint8_t *purpose_oid=NULL;
-            size_t purpose_oid_length=0;
-            const uint8_t *eku_value=NULL;
-            size_t eku_value_length=0;
-            if(hx509_path_purpose_oid(params->purpose,&purpose_oid,&purpose_oid_length)
-                    && hx509_path_extension_get(chain[i].der,chain[i].length,oid_extended_key_usage,sizeof(oid_extended_key_usage),&eku_value,&eku_value_length)
-                    && !hx509_certificate_extended_key_usage_has(chain[i].der,chain[i].length,purpose_oid,purpose_oid_length))
+            int purpose_status=hx509_path_check_purpose(chain[i].der,chain[i].length,(i==0),params->purpose);
+            if(purpose_status!=HX509_PATH_VALIDATION_OK)
             {
-                return HX509_PATH_VALIDATION_ERROR_PURPOSE;
+                return purpose_status;
             }
         }
         if(i==0)

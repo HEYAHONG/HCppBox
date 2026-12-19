@@ -620,6 +620,53 @@ static hx509_path_validation_result_t validate_self_anchor(const std::vector<uin
     return hx509_path_validate(cert.data(),cert.size(),NULL,0,&params);
 }
 
+static hx509_path_validation_result_t validate_self_purpose(const std::vector<uint8_t> &cert,int64_t when,hx509_key_purpose_t purpose)
+{
+    hx509_certificate_der_t anchors[1];
+    anchors[0].der=cert.data();
+    anchors[0].length=cert.size();
+    hx509_path_validation_params_t params;
+    memset(&params,0,sizeof(params));
+    params.trust_anchors=anchors;
+    params.trust_anchor_count=1;
+    params.validation_time=when;
+    params.revocation_mode=HX509_REVOCATION_MODE_NONE;
+    params.purpose=purpose;
+    return hx509_path_validate(cert.data(),cert.size(),NULL,0,&params);
+}
+
+static hx509_path_validation_result_t validate_leaf_purpose(const std::vector<uint8_t> &leaf,const std::vector<uint8_t> &anchor,int64_t when,hx509_key_purpose_t purpose)
+{
+    hx509_certificate_der_t anchors[1];
+    anchors[0].der=anchor.data();
+    anchors[0].length=anchor.size();
+    hx509_path_validation_params_t params;
+    memset(&params,0,sizeof(params));
+    params.trust_anchors=anchors;
+    params.trust_anchor_count=1;
+    params.validation_time=when;
+    params.revocation_mode=HX509_REVOCATION_MODE_NONE;
+    params.purpose=purpose;
+    return hx509_path_validate(leaf.data(),leaf.size(),NULL,0,&params);
+}
+
+static std::vector<uint8_t> make_eku_payload(const std::vector<std::vector<uint8_t> > &oids)
+{
+    std::vector<uint8_t> content;
+    for(size_t i=0; i<oids.size(); i++)
+    {
+        std::vector<uint8_t> oid_tlv=der_build_tlv(0x06,oids[i]);
+        content.insert(content.end(),oid_tlv.begin(),oid_tlv.end());
+    }
+    return der_build_tlv(0x30,content);
+}
+
+static bool add_eku(const std::vector<uint8_t> &cert,const std::vector<std::vector<uint8_t> > &oids,bool critical,std::vector<uint8_t> &out)
+{
+    static const std::vector<uint8_t> oid_eku={0x55,0x1D,0x25};
+    return cert_add_extension(cert,make_extension(oid_eku,critical,make_eku_payload(oids)),out);
+}
+
 static bool test_key_usage_vectors(void)
 {
     const int64_t when=INT64_C(1767225600);
@@ -711,9 +758,143 @@ static bool test_key_usage_vectors(void)
     return ok;
 }
 
+static bool test_purpose_vectors(void)
+{
+    const int64_t when=INT64_C(1767225600);
+    std::vector<uint8_t> ca;
+    std::vector<uint8_t> leaf;
+    if(!hex_decode(x509_ku_ca_hex,ca) || !hex_decode(x509_ku_leaf_hex,leaf))
+    {
+        return false;
+    }
+    static const std::vector<uint8_t> oid_server_auth={0x2B,0x06,0x01,0x05,0x05,0x07,0x03,0x01};
+    static const std::vector<uint8_t> oid_client_auth={0x2B,0x06,0x01,0x05,0x05,0x07,0x03,0x02};
+    static const std::vector<uint8_t> oid_code_signing={0x2B,0x06,0x01,0x05,0x05,0x07,0x03,0x03};
+    static const std::vector<uint8_t> oid_email_protection={0x2B,0x06,0x01,0x05,0x05,0x07,0x03,0x04};
+    static const std::vector<uint8_t> oid_ocsp_signing={0x2B,0x06,0x01,0x05,0x05,0x07,0x03,0x09};
+    static const std::vector<uint8_t> oid_any_eku={0x55,0x1D,0x25,0x00};
+    static const std::vector<uint8_t> ku_digital_signature={0x03,0x02,0x07,0x80};
+    static const std::vector<uint8_t> ku_key_cert_sign_only={0x03,0x02,0x02,0x04};
+    static const std::vector<uint8_t> ku_digital_signature_and_key_cert_sign={0x03,0x02,0x02,0x84};
+    static const std::vector<std::vector<uint8_t> > eku_server={oid_server_auth};
+    static const std::vector<std::vector<uint8_t> > eku_client={oid_client_auth};
+    static const std::vector<std::vector<uint8_t> > eku_code={oid_code_signing};
+    static const std::vector<std::vector<uint8_t> > eku_email={oid_email_protection};
+    static const std::vector<std::vector<uint8_t> > eku_ocsp={oid_ocsp_signing};
+    static const std::vector<std::vector<uint8_t> > eku_code_and_server={oid_code_signing,oid_server_auth};
+    static const std::vector<std::vector<uint8_t> > eku_code_and_any={oid_code_signing,oid_any_eku};
+    static const std::vector<std::vector<uint8_t> > eku_any={oid_any_eku};
+
+    // 无EKU的叶证书：TLS/email/OCSP按可选EKU处理，codeSigning缺少EKU必须拒绝。
+    expect("purpose leaf server",validate_self_purpose(leaf,when,HX509_PURPOSE_SERVER_AUTH)==HX509_PATH_VALIDATION_OK);
+    expect("purpose leaf client",validate_self_purpose(leaf,when,HX509_PURPOSE_CLIENT_AUTH)==HX509_PATH_VALIDATION_OK);
+    expect("purpose leaf email",validate_self_purpose(leaf,when,HX509_PURPOSE_EMAIL_PROTECTION)==HX509_PATH_VALIDATION_OK);
+    expect("purpose leaf ocsp",validate_self_purpose(leaf,when,HX509_PURPOSE_OCSP_SIGNING)==HX509_PATH_VALIDATION_OK);
+    expect("purpose leaf code missing eku",validate_self_purpose(leaf,when,HX509_PURPOSE_CODE_SIGNING)==HX509_PATH_VALIDATION_ERROR_PURPOSE);
+
+    // 合法EKU正样本。
+    {
+        std::vector<uint8_t> cert;
+        expect("purpose server eku build",add_eku(leaf,eku_server,false,cert));
+        expect("purpose server eku ok",validate_self_purpose(cert,when,HX509_PURPOSE_SERVER_AUTH)==HX509_PATH_VALIDATION_OK);
+        expect("purpose server eku client reject",validate_self_purpose(cert,when,HX509_PURPOSE_CLIENT_AUTH)==HX509_PATH_VALIDATION_ERROR_PURPOSE);
+        expect("purpose server eku email reject",validate_self_purpose(cert,when,HX509_PURPOSE_EMAIL_PROTECTION)==HX509_PATH_VALIDATION_ERROR_PURPOSE);
+        expect("purpose server eku ocsp reject",validate_self_purpose(cert,when,HX509_PURPOSE_OCSP_SIGNING)==HX509_PATH_VALIDATION_ERROR_PURPOSE);
+        expect("purpose server eku code reject",validate_self_purpose(cert,when,HX509_PURPOSE_CODE_SIGNING)==HX509_PATH_VALIDATION_ERROR_PURPOSE);
+    }
+    {
+        std::vector<uint8_t> cert;
+        expect("purpose client eku build",add_eku(leaf,eku_client,false,cert));
+        expect("purpose client eku ok",validate_self_purpose(cert,when,HX509_PURPOSE_CLIENT_AUTH)==HX509_PATH_VALIDATION_OK);
+        expect("purpose client eku server reject",validate_self_purpose(cert,when,HX509_PURPOSE_SERVER_AUTH)==HX509_PATH_VALIDATION_ERROR_PURPOSE);
+    }
+    {
+        std::vector<uint8_t> cert;
+        expect("purpose email eku build",add_eku(leaf,eku_email,false,cert));
+        expect("purpose email eku ok",validate_self_purpose(cert,when,HX509_PURPOSE_EMAIL_PROTECTION)==HX509_PATH_VALIDATION_OK);
+    }
+    {
+        std::vector<uint8_t> cert;
+        expect("purpose code eku build",add_eku(leaf,eku_code,false,cert));
+        expect("purpose code eku ok",validate_self_purpose(cert,when,HX509_PURPOSE_CODE_SIGNING)==HX509_PATH_VALIDATION_OK);
+        expect("purpose code eku server reject",validate_self_purpose(cert,when,HX509_PURPOSE_SERVER_AUTH)==HX509_PATH_VALIDATION_ERROR_PURPOSE);
+        std::vector<uint8_t> conflict;
+        expect("purpose code server conflict build",add_eku(leaf,eku_code_and_server,false,conflict));
+        expect("purpose code server conflict reject",validate_self_purpose(conflict,when,HX509_PURPOSE_CODE_SIGNING)==HX509_PATH_VALIDATION_ERROR_PURPOSE);
+        std::vector<uint8_t> conflict_any;
+        expect("purpose code any conflict build",add_eku(leaf,eku_code_and_any,false,conflict_any));
+        expect("purpose code any conflict reject",validate_self_purpose(conflict_any,when,HX509_PURPOSE_CODE_SIGNING)==HX509_PATH_VALIDATION_ERROR_PURPOSE);
+    }
+    {
+        std::vector<uint8_t> cert;
+        expect("purpose ocsp eku build",add_eku(leaf,eku_ocsp,false,cert));
+        expect("purpose ocsp eku ok",validate_self_purpose(cert,when,HX509_PURPOSE_OCSP_SIGNING)==HX509_PATH_VALIDATION_OK);
+    }
+    {
+        std::vector<uint8_t> cert;
+        expect("purpose any eku build",add_eku(leaf,eku_any,false,cert));
+        expect("purpose any eku server reject",validate_self_purpose(cert,when,HX509_PURPOSE_SERVER_AUTH)==HX509_PATH_VALIDATION_ERROR_PURPOSE);
+        expect("purpose any eku client reject",validate_self_purpose(cert,when,HX509_PURPOSE_CLIENT_AUTH)==HX509_PATH_VALIDATION_ERROR_PURPOSE);
+        expect("purpose any eku email reject",validate_self_purpose(cert,when,HX509_PURPOSE_EMAIL_PROTECTION)==HX509_PATH_VALIDATION_ERROR_PURPOSE);
+    }
+
+    // keyUsage允许位：keyCertSign-only不得用于TLS/client/email/OCSP/codeSigning。
+    {
+        std::vector<uint8_t> key_cert_only;
+        expect("purpose keyCertSign build",mutate_key_usage(leaf,ku_key_cert_sign_only,true,false,key_cert_only));
+        expect("purpose keyCertSign server reject",validate_self_purpose(key_cert_only,when,HX509_PURPOSE_SERVER_AUTH)==HX509_PATH_VALIDATION_ERROR_KEY_USAGE);
+        expect("purpose keyCertSign client reject",validate_self_purpose(key_cert_only,when,HX509_PURPOSE_CLIENT_AUTH)==HX509_PATH_VALIDATION_ERROR_KEY_USAGE);
+        expect("purpose keyCertSign email reject",validate_self_purpose(key_cert_only,when,HX509_PURPOSE_EMAIL_PROTECTION)==HX509_PATH_VALIDATION_ERROR_KEY_USAGE);
+        expect("purpose keyCertSign ocsp reject",validate_self_purpose(key_cert_only,when,HX509_PURPOSE_OCSP_SIGNING)==HX509_PATH_VALIDATION_ERROR_KEY_USAGE);
+        std::vector<uint8_t> key_cert_with_server;
+        expect("purpose keyCertSign server eku build",add_eku(key_cert_only,eku_server,false,key_cert_with_server));
+        expect("purpose keyCertSign server eku reject",validate_self_purpose(key_cert_with_server,when,HX509_PURPOSE_SERVER_AUTH)==HX509_PATH_VALIDATION_ERROR_KEY_USAGE);
+        std::vector<uint8_t> key_cert_with_code;
+        expect("purpose keyCertSign code eku build",add_eku(key_cert_only,eku_code,false,key_cert_with_code));
+        expect("purpose keyCertSign code reject",validate_self_purpose(key_cert_with_code,when,HX509_PURPOSE_CODE_SIGNING)==HX509_PATH_VALIDATION_ERROR_KEY_USAGE);
+    }
+
+    // codeSigning要求keyUsage关键且仅允许签名用途，EKU必须包含codeSigning且不含serverAuth/anyEKU。
+    {
+        std::vector<uint8_t> ds_only;
+        expect("purpose code ds build",mutate_key_usage(leaf,ku_digital_signature,true,false,ds_only));
+        std::vector<uint8_t> ds_and_code;
+        expect("purpose code ds eku build",add_eku(ds_only,eku_code,false,ds_and_code));
+        expect("purpose code ds eku ok",validate_self_purpose(ds_and_code,when,HX509_PURPOSE_CODE_SIGNING)==HX509_PATH_VALIDATION_OK);
+        std::vector<uint8_t> ds_and_key_cert_eku;
+        expect("purpose code certsign build",mutate_key_usage(leaf,ku_digital_signature_and_key_cert_sign,true,false,ds_and_key_cert_eku));
+        std::vector<uint8_t> bad_code_ku;
+        expect("purpose code certsign eku build",add_eku(ds_and_key_cert_eku,eku_code,false,bad_code_ku));
+        expect("purpose code certsign reject",validate_self_purpose(bad_code_ku,when,HX509_PURPOSE_CODE_SIGNING)==HX509_PATH_VALIDATION_ERROR_KEY_USAGE);
+        std::vector<uint8_t> noncritical_ku;
+        expect("purpose code noncritical ku build",mutate_key_usage(leaf,ku_digital_signature,false,false,noncritical_ku));
+        std::vector<uint8_t> noncritical_code;
+        expect("purpose code noncritical eku build",add_eku(noncritical_ku,eku_code,false,noncritical_code));
+        expect("purpose code noncritical reject",validate_self_purpose(noncritical_code,when,HX509_PURPOSE_CODE_SIGNING)==HX509_PATH_VALIDATION_ERROR_KEY_USAGE);
+    }
+
+    // 中间CA/信任锚的EKU约束。
+    {
+        std::vector<uint8_t> ca_code;
+        expect("purpose ca code eku build",add_eku(ca,eku_code,false,ca_code));
+        expect("purpose ca code eku server reject",validate_leaf_purpose(leaf,ca_code,when,HX509_PURPOSE_SERVER_AUTH)==HX509_PATH_VALIDATION_ERROR_PURPOSE);
+        std::vector<uint8_t> ca_server;
+        expect("purpose ca server eku build",add_eku(ca,eku_server,false,ca_server));
+        expect("purpose ca server eku server ok",validate_leaf_purpose(leaf,ca_server,when,HX509_PURPOSE_SERVER_AUTH)==HX509_PATH_VALIDATION_OK);
+        std::vector<uint8_t> ca_client;
+        expect("purpose ca client eku build",add_eku(ca,eku_client,false,ca_client));
+        expect("purpose ca client eku server reject",validate_leaf_purpose(leaf,ca_client,when,HX509_PURPOSE_SERVER_AUTH)==HX509_PATH_VALIDATION_ERROR_PURPOSE);
+        std::vector<uint8_t> ca_email;
+        expect("purpose ca email eku build",add_eku(ca,eku_email,false,ca_email));
+        expect("purpose ca email eku email ok",validate_leaf_purpose(leaf,ca_email,when,HX509_PURPOSE_EMAIL_PROTECTION)==HX509_PATH_VALIDATION_OK);
+        expect("purpose ca email eku server reject",validate_leaf_purpose(leaf,ca_email,when,HX509_PURPOSE_SERVER_AUTH)==HX509_PATH_VALIDATION_ERROR_PURPOSE);
+    }
+    return true;
+}
+
 int main(void)
 {
-    int ret=(test_key_usage_vectors() && test_extension_strict_vectors() && (g_fails==0))?0:1;
+    int ret=(test_key_usage_vectors() && test_extension_strict_vectors() && test_purpose_vectors() && (g_fails==0))?0:1;
     printf("hx509_key_usage_test: %s\n",ret==0?"ok":"failed");
     return ret;
 }
