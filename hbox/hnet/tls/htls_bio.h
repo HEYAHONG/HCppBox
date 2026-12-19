@@ -49,6 +49,7 @@ void htls_bio_set_limits(htls_bio_t *bio,size_t read_limit,size_t write_limit);
 /** \brief 设置BIO锁回调
  *
  * 仅当两个回调均非空时启用，否则视为不加锁。htls_bio_init()会清空该配置。
+ * htls不实现递归加锁，回调需自行提供递归锁语义（如递归互斥锁）。
  */
 void htls_bio_set_lock(htls_bio_t *bio,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr);
 

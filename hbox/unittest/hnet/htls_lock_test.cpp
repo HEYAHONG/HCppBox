@@ -132,46 +132,20 @@ static void recursive_unlock_callback(void *usr)
     stats->mutex.unlock();
 }
 
-struct TimedLockStats
-{
-    std::timed_mutex mutex;
-    std::atomic<long> locks{0};
-    std::atomic<long> unlocks{0};
-    std::atomic<long> timeouts{0};
-};
-
-static thread_local int htls_lock_test_timed_skipped=0;
-
-static void timed_lock_callback(void *usr)
-{
-    TimedLockStats *stats=(TimedLockStats *)usr;
-    if(!stats->mutex.try_lock_for(std::chrono::milliseconds(300)))
-    {
-        stats->timeouts.fetch_add(1,std::memory_order_relaxed);
-        htls_lock_test_timed_skipped++;
-        return;
-    }
-    stats->locks.fetch_add(1,std::memory_order_relaxed);
-}
-
-static void timed_unlock_callback(void *usr)
-{
-    TimedLockStats *stats=(TimedLockStats *)usr;
-    if(htls_lock_test_timed_skipped>0)
-    {
-        htls_lock_test_timed_skipped--;
-        return;
-    }
-    stats->unlocks.fetch_add(1,std::memory_order_relaxed);
-    stats->mutex.unlock();
-}
-
 static bool htls_lock_test_balanced(const RecursiveLockStats &stats)
 {
     return (stats.locks.load()==stats.unlocks.load())
            && (stats.locks.load()>0)
            && (stats.depth.load()==0)
            && (stats.max_depth.load()==1);
+}
+
+static bool htls_lock_test_reentrant_balanced(const RecursiveLockStats &stats)
+{
+    return (stats.locks.load()==stats.unlocks.load())
+           && (stats.locks.load()>0)
+           && (stats.depth.load()==0)
+           && (stats.max_depth.load()>1);
 }
 
 static void htls_lock_test_poll_backoff(void)
@@ -712,15 +686,15 @@ static bool tls_context_lock_test(void)
     CHECK(tls_pair_exchange(default_pair,message,sizeof(message),default_output));
     tls_pair_free(default_pair);
 
-    /* 非递归锁回调在消息回调重入同一上下文时不得自锁；递归互斥下也不得重复加锁。 */
-    TimedLockStats timed_stats;
+    /* 消息回调重入同一上下文由用户递归锁回调支持，htls不跳过加解锁。 */
+    RecursiveLockStats reenter_stats;
     TlsPair reenter_pair;
     TlsPairOptions reenter_options;
     ReenterState reenter_state;
     reenter_state.kind=0;
-    reenter_options.client_lock=timed_lock_callback;
-    reenter_options.client_unlock=timed_unlock_callback;
-    reenter_options.client_lock_usr=&timed_stats;
+    reenter_options.client_lock=recursive_lock_callback;
+    reenter_options.client_unlock=recursive_unlock_callback;
+    reenter_options.client_lock_usr=&reenter_stats;
     reenter_options.client_msg=htls_lock_test_msg_callback;
     reenter_options.client_msg_usr=&reenter_state;
     CHECK(tls_pair_create(reenter_pair,reenter_options));
@@ -728,11 +702,9 @@ static bool tls_context_lock_test(void)
     CHECK(tls_pair_connect(reenter_pair));
     CHECK(reenter_state.calls.load()>0);
     CHECK(reenter_state.reentry_errors.load()==0);
-    CHECK(timed_stats.timeouts.load()==0);
-    CHECK(timed_stats.locks.load()==timed_stats.unlocks.load());
-    CHECK(timed_stats.locks.load()>0);
+    CHECK(htls_lock_test_reentrant_balanced(reenter_stats));
     tls_pair_free(reenter_pair);
-    CHECK(timed_stats.locks.load()==timed_stats.unlocks.load());
+    CHECK(reenter_stats.locks.load()==reenter_stats.unlocks.load());
     return true;
 }
 
@@ -1028,26 +1000,24 @@ static bool dtls_context_lock_test(void)
     dtls_pair_free(dtls13_pair);
     CHECK(dtls13_stats.locks.load()==dtls13_stats.unlocks.load());
 
-    /* 非递归锁回调在消息回调重入同一上下文时不得自锁。 */
-    TimedLockStats timed_stats;
+    /* 消息回调重入同一上下文由用户递归锁回调支持。 */
+    RecursiveLockStats reenter_stats;
     DtlsPair reenter_pair;
     DtlsPairOptions reenter_options;
     ReenterState reenter_state;
     reenter_state.kind=1;
-    reenter_options.client_lock=timed_lock_callback;
-    reenter_options.client_unlock=timed_unlock_callback;
-    reenter_options.client_lock_usr=&timed_stats;
+    reenter_options.client_lock=recursive_lock_callback;
+    reenter_options.client_unlock=recursive_unlock_callback;
+    reenter_options.client_lock_usr=&reenter_stats;
     reenter_options.client_msg=htls_lock_test_msg_callback;
     reenter_options.client_msg_usr=&reenter_state;
     CHECK(dtls_pair_create(reenter_pair,reenter_options));
     reenter_state.dtls=reenter_pair.client;
     CHECK(dtls_pair_connect(reenter_pair));
     CHECK(reenter_state.calls.load()>0);
-    CHECK(timed_stats.timeouts.load()==0);
-    CHECK(timed_stats.locks.load()==timed_stats.unlocks.load());
-    CHECK(timed_stats.locks.load()>0);
+    CHECK(htls_lock_test_reentrant_balanced(reenter_stats));
     dtls_pair_free(reenter_pair);
-    CHECK(timed_stats.locks.load()==timed_stats.unlocks.load());
+    CHECK(reenter_stats.locks.load()==reenter_stats.unlocks.load());
 
     /* 销毁清理：回调字段清空，销毁后公共查询不再触发回调。 */
     RecursiveLockStats deinit_stats;
@@ -1344,26 +1314,24 @@ static bool quic_context_lock_test(void)
     quic_pair_free(fail_pair);
     CHECK(fail_stats.locks.load()==fail_stats.unlocks.load());
 
-    /* 非递归锁回调在消息回调重入同一上下文时不得自锁。 */
-    TimedLockStats timed_stats;
+    /* 验证回调重入同一上下文由用户递归锁回调支持。 */
+    RecursiveLockStats reenter_stats;
     QuicPair reenter_pair;
     QuicPairOptions reenter_options;
     ReenterState reenter_state;
     reenter_state.kind=2;
-    reenter_options.client_lock=timed_lock_callback;
-    reenter_options.client_unlock=timed_unlock_callback;
-    reenter_options.client_lock_usr=&timed_stats;
+    reenter_options.client_lock=recursive_lock_callback;
+    reenter_options.client_unlock=recursive_unlock_callback;
+    reenter_options.client_lock_usr=&reenter_stats;
     reenter_options.client_verify=htls_lock_test_reenter_verify;
     reenter_options.client_verify_usr=&reenter_state;
     CHECK(quic_pair_create(reenter_pair,reenter_options));
     reenter_state.quic=reenter_pair.client;
     CHECK(quic_pair_connect(reenter_pair));
     CHECK(reenter_state.calls.load()>0);
-    CHECK(timed_stats.timeouts.load()==0);
-    CHECK(timed_stats.locks.load()==timed_stats.unlocks.load());
-    CHECK(timed_stats.locks.load()>0);
+    CHECK(htls_lock_test_reentrant_balanced(reenter_stats));
     quic_pair_free(reenter_pair);
-    CHECK(timed_stats.locks.load()==timed_stats.unlocks.load());
+    CHECK(reenter_stats.locks.load()==reenter_stats.unlocks.load());
 
     /* WANT_READ / WANT_WRITE 返回路径与单上下文生命周期。 */
     RecursiveLockStats want_stats;
@@ -1803,7 +1771,7 @@ static bool shared_context_lock_test(void)
         CHECK(lifecycle_stats.unlocks.load()==unlocks_after_deinit);
     }
 
-    /* 上下文与会话缓存/证书存储共用同一锁回调时内部嵌套不重复加锁。 */
+    /* 上下文与会话缓存/证书存储共用同一递归锁回调时由用户回调处理嵌套。 */
     {
         htls_credentials_t *shared_credentials=htls_credentials_create();
         CHECK(shared_credentials!=NULL);
@@ -1832,7 +1800,7 @@ static bool shared_context_lock_test(void)
         TlsPair shared_pair;
         CHECK(tls_pair_create(shared_pair,shared_options));
         CHECK(tls_pair_connect(shared_pair));
-        CHECK(htls_lock_test_balanced(shared_stats));
+        CHECK(htls_lock_test_reentrant_balanced(shared_stats));
         tls_pair_free(shared_pair);
         htls_certificate_store_free(shared_store);
         htls_session_cache_free(shared_cache);

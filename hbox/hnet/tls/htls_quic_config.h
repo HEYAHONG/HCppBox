@@ -117,6 +117,7 @@ void htls_quic_config_set_nonblocking(htls_quic_config_t *config,bool nonblockin
 /** \brief 设置QUIC上下文锁回调（转发到底层TLS配置）
  *
  * 仅当两个回调均非空时启用，否则视为不加锁。
+ * htls不实现递归加锁，回调需自行提供递归锁语义（如递归互斥锁）。
  */
 void htls_quic_config_set_lock(htls_quic_config_t *config,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr);
 

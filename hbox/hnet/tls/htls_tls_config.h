@@ -560,6 +560,8 @@ void htls_tls_config_set_tls13_ffdhe_groups(htls_tls_config_t *config,const uint
  * 回调随配置复制到上下文，创建后修改配置不影响已创建的上下文。
  * 回调在公共上下文API入口调用lock_callback(usr)，退出前调用unlock_callback(usr)；
  * 默认均为NULL，不产生额外锁调用。
+ * htls不实现递归加锁；若同一线程在用户回调中重入同一上下文或多个对象共用同一回调，
+ * 需由锁定回调提供递归锁语义（如递归互斥锁）。
  */
 void htls_tls_config_set_lock(htls_tls_config_t *config,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr);
 
@@ -616,6 +618,7 @@ void htls_session_cache_free(htls_session_cache_t *cache);
 /** \brief 设置会话缓存锁回调
  *
  * 多次调用会覆盖之前的回调。仅当两个回调均非空时启用，否则视为不加锁。
+ * 同一线程嵌套访问时htls会再次调用锁回调，需由回调提供递归锁语义或避免嵌套。
  */
 void htls_session_cache_set_lock(htls_session_cache_t *cache,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr);
 
@@ -858,6 +861,7 @@ void htls_certificate_store_free(htls_certificate_store_t *store);
 /** \brief 设置证书存储锁回调
  *
  * 仅当lock_callback与unlock_callback均非空时启用，否则视为不加锁。
+ * 同一线程嵌套访问时htls会再次调用锁回调，需由回调提供递归锁语义或避免嵌套。
  * 回调保护存储内部状态；select返回的条目指针在存储释放前保持稳定，
  * 但调用方不得在持有返回指针期间并发调用build_chains修改该条目。
  */
@@ -917,6 +921,7 @@ void htls_credentials_free(htls_credentials_t *credentials);
 /** \brief 设置凭据对象锁回调
  *
  * 仅当lock_callback与unlock_callback均非空时启用，否则视为不加锁。
+ * 同一线程嵌套访问时htls会再次调用锁回调，需由回调提供递归锁语义或避免嵌套。
  */
 void htls_credentials_set_lock(htls_credentials_t *credentials,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr);
 
