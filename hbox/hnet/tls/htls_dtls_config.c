@@ -33,6 +33,15 @@ void htls_dtls_config_set_nonblocking(htls_dtls_config_t *config,bool nonblockin
     config->tls.flags.nonblocking=nonblocking;
 }
 
+void htls_dtls_config_set_lock(htls_dtls_config_t *config,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr)
+{
+    if(config==NULL)
+    {
+        return;
+    }
+    htls_tls_config_set_lock(&config->tls,lock_callback,unlock_callback,usr);
+}
+
 void htls_dtls_config_set_version(htls_dtls_config_t *config,uint16_t dtls_version)
 {
     if(config==NULL)

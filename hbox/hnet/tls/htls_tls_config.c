@@ -629,6 +629,17 @@ void htls_tls_config_set_tls13_ffdhe_groups(htls_tls_config_t *config,const uint
     }
 }
 
+void htls_tls_config_set_lock(htls_tls_config_t *config,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr)
+{
+    if(config==NULL)
+    {
+        return;
+    }
+    config->lock_callback=lock_callback;
+    config->unlock_callback=unlock_callback;
+    config->lock_usr=usr;
+}
+
 void htls_tls_config_set_nonblocking(htls_tls_config_t *config,bool nonblocking)
 {
     if(config==NULL) return;

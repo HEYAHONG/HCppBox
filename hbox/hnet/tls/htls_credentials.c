@@ -61,7 +61,29 @@ struct htls_credentials
     htls_pq_signature_algorithm_t pq_signature_algorithm;
     uint8_t *pq_private_key;
     size_t pq_private_key_length;
+
+    htls_lock_callback_t lock_callback;
+    htls_unlock_callback_t unlock_callback;
+    void *lock_usr;
 };
+
+static int h_htls_credentials_lock(const htls_credentials_t *credentials)
+{
+    if(credentials==NULL)
+    {
+        return 0;
+    }
+    return htls_lock_acquire(credentials->lock_callback,credentials->unlock_callback,credentials->lock_usr);
+}
+
+static void h_htls_credentials_unlock(int lock_token,const htls_credentials_t *credentials)
+{
+    if((lock_token==0) || (credentials==NULL))
+    {
+        return;
+    }
+    htls_lock_release(lock_token,credentials->unlock_callback,credentials->lock_usr);
+}
 
 static void htls_pem_block_free(htls_pem_block_t *block)
 {
@@ -306,6 +328,11 @@ static bool htls_der_to_pem(const uint8_t *der,size_t der_length,const char *lab
     return true;
 }
 
+static bool h_htls_credentials_load_rsa_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length);
+static bool h_htls_credentials_load_ec_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length);
+static bool h_htls_credentials_load_eddsa_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length);
+static bool h_htls_credentials_load_pq_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length);
+
 static bool htls_credentials_load_private_key_der(htls_credentials_t *credentials,const uint8_t *der,size_t der_length)
 {
     uint8_t *pem=NULL;
@@ -314,10 +341,10 @@ static bool htls_credentials_load_private_key_der(htls_credentials_t *credential
     {
         return false;
     }
-    bool ok=htls_credentials_load_rsa_private_key_pem(credentials,pem,pem_length)
-            || htls_credentials_load_ec_private_key_pem(credentials,pem,pem_length)
-            || htls_credentials_load_eddsa_private_key_pem(credentials,pem,pem_length)
-            || htls_credentials_load_pq_private_key_pem(credentials,pem,pem_length);
+    bool ok=h_htls_credentials_load_rsa_private_key_pem(credentials,pem,pem_length)
+            || h_htls_credentials_load_ec_private_key_pem(credentials,pem,pem_length)
+            || h_htls_credentials_load_eddsa_private_key_pem(credentials,pem,pem_length)
+            || h_htls_credentials_load_pq_private_key_pem(credentials,pem,pem_length);
     htls_secure_zero(pem,pem_length);
     hfree(pem);
     return ok;
@@ -334,7 +361,7 @@ htls_credentials_t *htls_credentials_create(void)
     return credentials;
 }
 
-void htls_credentials_free(htls_credentials_t *credentials)
+void h_htls_credentials_free(htls_credentials_t *credentials)
 {
     if(credentials==NULL)
     {
@@ -366,7 +393,7 @@ void htls_credentials_free(htls_credentials_t *credentials)
     hfree(credentials);
 }
 
-bool htls_credentials_load_certificate_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length)
+bool h_htls_credentials_load_certificate_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length)
 {
     if((credentials==NULL) || (pem==NULL) || (pem_length==0))
     {
@@ -442,7 +469,7 @@ bool htls_credentials_load_certificate_pem(htls_credentials_t *credentials,const
     return true;
 }
 
-bool htls_credentials_load_rsa_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length)
+bool h_htls_credentials_load_rsa_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length)
 {
     if((credentials==NULL) || (pem==NULL) || (pem_length==0))
     {
@@ -574,7 +601,7 @@ bool htls_credentials_load_rsa_private_key_pem(htls_credentials_t *credentials,c
     return ok;
 }
 
-bool htls_credentials_load_ec_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length)
+bool h_htls_credentials_load_ec_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length)
 {
     if((credentials==NULL) || (pem==NULL) || (pem_length==0))
     {
@@ -625,7 +652,7 @@ bool htls_credentials_load_ec_private_key_pem(htls_credentials_t *credentials,co
     return true;
 }
 
-bool htls_credentials_load_eddsa_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length)
+bool h_htls_credentials_load_eddsa_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length)
 {
     if((credentials==NULL) || (pem==NULL) || (pem_length==0))
     {
@@ -904,7 +931,7 @@ static bool htls_pq_parse_private_key(htls_pq_signature_algorithm_t algorithm,co
     return false;
 }
 
-bool htls_credentials_load_pq_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length)
+bool h_htls_credentials_load_pq_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length)
 {
     if((credentials==NULL) || (pem==NULL) || (pem_length==0))
     {
@@ -1225,16 +1252,16 @@ static bool htls_legacy_pem_decrypt(const uint8_t *ciphertext,size_t ciphertext_
     return ok;
 }
 
-bool htls_credentials_load_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length,const char *password)
+bool h_htls_credentials_load_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length,const char *password)
 {
     if((credentials==NULL) || (pem==NULL) || (pem_length==0))
     {
         return false;
     }
-    bool ok=htls_credentials_load_rsa_private_key_pem(credentials,pem,pem_length)
-            || htls_credentials_load_ec_private_key_pem(credentials,pem,pem_length)
-            || htls_credentials_load_eddsa_private_key_pem(credentials,pem,pem_length)
-            || htls_credentials_load_pq_private_key_pem(credentials,pem,pem_length);
+    bool ok=h_htls_credentials_load_rsa_private_key_pem(credentials,pem,pem_length)
+            || h_htls_credentials_load_ec_private_key_pem(credentials,pem,pem_length)
+            || h_htls_credentials_load_eddsa_private_key_pem(credentials,pem,pem_length)
+            || h_htls_credentials_load_pq_private_key_pem(credentials,pem,pem_length);
     htls_pem_state_t state;
     if(!htls_pem_decode_all(pem,pem_length,&state))
     {
@@ -1283,11 +1310,11 @@ bool htls_credentials_load_private_key_pem(htls_credentials_t *credentials,const
                         {
                             if(strcmp(legacy.label,"RSA PRIVATE KEY")==0)
                             {
-                                ok=htls_credentials_load_rsa_private_key_pem(credentials,key_pem,key_pem_length) || ok;
+                                ok=h_htls_credentials_load_rsa_private_key_pem(credentials,key_pem,key_pem_length) || ok;
                             }
                             else
                             {
-                                ok=htls_credentials_load_ec_private_key_pem(credentials,key_pem,key_pem_length) || ok;
+                                ok=h_htls_credentials_load_ec_private_key_pem(credentials,key_pem,key_pem_length) || ok;
                             }
                             htls_secure_zero(key_pem,key_pem_length);
                             hfree(key_pem);
@@ -1308,7 +1335,7 @@ bool htls_credentials_load_private_key_pem(htls_credentials_t *credentials,const
     return ok;
 }
 
-bool htls_credentials_load_pkcs12(htls_credentials_t *credentials,const uint8_t *pfx,size_t pfx_length,const char *password)
+bool h_htls_credentials_load_pkcs12(htls_credentials_t *credentials,const uint8_t *pfx,size_t pfx_length,const char *password)
 {
     if((credentials==NULL) || (pfx==NULL) || (pfx_length==0))
     {
@@ -1341,7 +1368,7 @@ bool htls_credentials_load_pkcs12(htls_credentials_t *credentials,const uint8_t 
         }
         if(ok && (pem_buffer.htls_tls_length>0))
         {
-            ok=htls_credentials_load_certificate_pem(credentials,pem_buffer.htls_tls_data,pem_buffer.htls_tls_length);
+            ok=h_htls_credentials_load_certificate_pem(credentials,pem_buffer.htls_tls_data,pem_buffer.htls_tls_length);
         }
         htls_dynbuf_free(&pem_buffer);
     }
@@ -1355,6 +1382,7 @@ bool htls_tls_config_set_credentials(htls_tls_config_t *config,const htls_creden
     {
         return false;
     }
+    int lock_token=h_htls_credentials_lock(credentials);
     if(credentials->certificate_count>0)
     {
         config->certificate=credentials->htls_tls_chain[0].der;
@@ -1399,5 +1427,92 @@ bool htls_tls_config_set_credentials(htls_tls_config_t *config,const htls_creden
         config->pq_private_key=credentials->pq_private_key;
         config->pq_private_key_length=credentials->pq_private_key_length;
     }
+    h_htls_credentials_unlock(lock_token,credentials);
     return true;
+}
+
+
+void htls_credentials_set_lock(htls_credentials_t *credentials,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr)
+{
+    if(credentials==NULL)
+    {
+        return;
+    }
+    htls_unlock_callback_t old_unlock=credentials->unlock_callback;
+    void *old_usr=credentials->lock_usr;
+    int lock_token=htls_lock_acquire(credentials->lock_callback,credentials->unlock_callback,credentials->lock_usr);
+    credentials->lock_callback=lock_callback;
+    credentials->unlock_callback=unlock_callback;
+    credentials->lock_usr=usr;
+    htls_lock_release(lock_token,old_unlock,old_usr);
+}
+
+void htls_credentials_free(htls_credentials_t *credentials)
+{
+    if(credentials==NULL)
+    {
+        return;
+    }
+    htls_unlock_callback_t unlock_callback=credentials->unlock_callback;
+    void *lock_usr=credentials->lock_usr;
+    int lock_token=htls_lock_acquire(credentials->lock_callback,credentials->unlock_callback,credentials->lock_usr);
+    h_htls_credentials_free(credentials);
+    htls_lock_release(lock_token,unlock_callback,lock_usr);
+}
+
+
+bool htls_credentials_load_certificate_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length)
+{
+    int lock_token=h_htls_credentials_lock(credentials);
+    bool ok=h_htls_credentials_load_certificate_pem(credentials,pem,pem_length);
+    h_htls_credentials_unlock(lock_token,credentials);
+    return ok;
+}
+
+bool htls_credentials_load_rsa_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length)
+{
+    int lock_token=h_htls_credentials_lock(credentials);
+    bool ok=h_htls_credentials_load_rsa_private_key_pem(credentials,pem,pem_length);
+    h_htls_credentials_unlock(lock_token,credentials);
+    return ok;
+}
+
+bool htls_credentials_load_ec_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length)
+{
+    int lock_token=h_htls_credentials_lock(credentials);
+    bool ok=h_htls_credentials_load_ec_private_key_pem(credentials,pem,pem_length);
+    h_htls_credentials_unlock(lock_token,credentials);
+    return ok;
+}
+
+bool htls_credentials_load_eddsa_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length)
+{
+    int lock_token=h_htls_credentials_lock(credentials);
+    bool ok=h_htls_credentials_load_eddsa_private_key_pem(credentials,pem,pem_length);
+    h_htls_credentials_unlock(lock_token,credentials);
+    return ok;
+}
+
+bool htls_credentials_load_pq_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length)
+{
+    int lock_token=h_htls_credentials_lock(credentials);
+    bool ok=h_htls_credentials_load_pq_private_key_pem(credentials,pem,pem_length);
+    h_htls_credentials_unlock(lock_token,credentials);
+    return ok;
+}
+
+bool htls_credentials_load_private_key_pem(htls_credentials_t *credentials,const uint8_t *pem,size_t pem_length,const char *password)
+{
+    int lock_token=h_htls_credentials_lock(credentials);
+    bool ok=h_htls_credentials_load_private_key_pem(credentials,pem,pem_length,password);
+    h_htls_credentials_unlock(lock_token,credentials);
+    return ok;
+}
+
+bool htls_credentials_load_pkcs12(htls_credentials_t *credentials,const uint8_t *pfx,size_t pfx_length,const char *password)
+{
+    int lock_token=h_htls_credentials_lock(credentials);
+    bool ok=h_htls_credentials_load_pkcs12(credentials,pfx,pfx_length,password);
+    h_htls_credentials_unlock(lock_token,credentials);
+    return ok;
 }

@@ -304,6 +304,9 @@ typedef struct
     void *msg_usr;                           /**< 回调用户参数 */
     uint16_t tls13_ffdhe_groups[HTLS_MAX_TLS13_FFDHE_GROUPS]; /**< TLS1.3 FFDHE组列表，按优先级排列 */
     size_t tls13_ffdhe_group_count;         /**< TLS1.3 FFDHE组数量，0表示使用默认全组 */
+    htls_lock_callback_t lock_callback;     /**< 上下文锁定回调，仅与unlock_callback同时非空时生效 */
+    htls_unlock_callback_t unlock_callback; /**< 上下文解锁回调，仅与lock_callback同时非空时生效 */
+    void *lock_usr;                         /**< 锁回调用户参数 */
 }   htls_tls_config_t;
 
 /** \brief 初始化配置
@@ -551,6 +554,15 @@ void htls_tls_config_set_tls13_ffdhe_group(htls_tls_config_t *config,uint16_t gr
  */
 void htls_tls_config_set_tls13_ffdhe_groups(htls_tls_config_t *config,const uint16_t *groups,size_t count);
 
+/** \brief 设置上下文锁回调
+ *
+ * 仅当lock_callback与unlock_callback均非空时启用；仅设置其中一个视为未启用。
+ * 回调随配置复制到上下文，创建后修改配置不影响已创建的上下文。
+ * 回调在公共上下文API入口调用lock_callback(usr)，退出前调用unlock_callback(usr)；
+ * 默认均为NULL，不产生额外锁调用。
+ */
+void htls_tls_config_set_lock(htls_tls_config_t *config,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr);
+
 /** \brief 设置非阻塞I/O语义
  *
  * 启用后网络回调返回0时立即返回HTLS_WANT_READ/HTLS_WANT_WRITE。
@@ -603,7 +615,7 @@ void htls_session_cache_free(htls_session_cache_t *cache);
 
 /** \brief 设置会话缓存锁回调
  *
- * 多次调用会覆盖之前的回调。回调可为空表示不加锁。
+ * 多次调用会覆盖之前的回调。仅当两个回调均非空时启用，否则视为不加锁。
  */
 void htls_session_cache_set_lock(htls_session_cache_t *cache,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr);
 
@@ -843,6 +855,14 @@ htls_certificate_store_t *htls_certificate_store_create(size_t capacity);
  */
 void htls_certificate_store_free(htls_certificate_store_t *store);
 
+/** \brief 设置证书存储锁回调
+ *
+ * 仅当lock_callback与unlock_callback均非空时启用，否则视为不加锁。
+ * 回调保护存储内部状态；select返回的条目指针在存储释放前保持稳定，
+ * 但调用方不得在持有返回指针期间并发调用build_chains修改该条目。
+ */
+void htls_certificate_store_set_lock(htls_certificate_store_t *store,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr);
+
 /** \brief 添加CA证书到存储
  *
  * 仅保存指针，用于自动构建证书链。
@@ -893,6 +913,12 @@ htls_credentials_t *htls_credentials_create(void);
 /** \brief 释放凭据对象
  */
 void htls_credentials_free(htls_credentials_t *credentials);
+
+/** \brief 设置凭据对象锁回调
+ *
+ * 仅当lock_callback与unlock_callback均非空时启用，否则视为不加锁。
+ */
+void htls_credentials_set_lock(htls_credentials_t *credentials,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr);
 
 /** \brief 从PEM加载证书及证书链
  *
@@ -961,15 +987,15 @@ void htls_tls_config_set_custom_extensions(htls_tls_config_t *config,const htls_
 
 /** \brief 运行期重载服务器证书/私钥
  *
- * 在context当前无握手/读写操作时调用；不会影响已经建立的其他连接。
- * 与context I/O并发调用需调用方串行化。
+ * 不会影响已经建立的其他连接。
+ * 配置上下文锁回调后，本接口与其他公共上下文API之间自动串行化。
  */
 bool htls_context_reload_server_certificate(htls_context_t *context,const htls_server_certificate_t *certificate);
 
 /** \brief 向证书存储追加新证书（最新条目优先）
  *
  * 存储采用追加式更新：新加入的同名条目优先；旧条目保留以保护已建立连接。
- * 存储更新不是线程安全的，调用方需与握手串行化。
+ * 配置存储锁回调后，本接口与其他公共存储API之间自动串行化。
  */
 bool htls_certificate_store_reload_server_certificate(htls_certificate_store_t *store,const htls_server_certificate_t *certificate);
 

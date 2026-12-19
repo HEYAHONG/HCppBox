@@ -34,20 +34,22 @@ htls_session_cache_t *htls_session_cache_create(size_t capacity)
     return cache;
 }
 
-static void htls_session_cache_lock(htls_session_cache_t *cache)
+static int htls_session_cache_lock(htls_session_cache_t *cache)
 {
-    if((cache!=NULL) && (cache->lock_callback!=NULL))
+    if(cache==NULL)
     {
-        cache->lock_callback(cache->lock_usr);
+        return 0;
     }
+    return htls_lock_acquire(cache->lock_callback,cache->unlock_callback,cache->lock_usr);
 }
 
-static void htls_session_cache_unlock(htls_session_cache_t *cache)
+static void htls_session_cache_unlock(htls_session_cache_t *cache,int lock_token)
 {
-    if((cache!=NULL) && (cache->unlock_callback!=NULL))
+    if((cache==NULL) || (lock_token==0))
     {
-        cache->unlock_callback(cache->lock_usr);
+        return;
     }
+    htls_lock_release(lock_token,cache->unlock_callback,cache->lock_usr);
 }
 
 void htls_session_cache_set_lock(htls_session_cache_t *cache,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr)
@@ -56,9 +58,13 @@ void htls_session_cache_set_lock(htls_session_cache_t *cache,htls_lock_callback_
     {
         return;
     }
+    htls_unlock_callback_t old_unlock=cache->unlock_callback;
+    void *old_usr=cache->lock_usr;
+    int lock_token=htls_lock_acquire(cache->lock_callback,cache->unlock_callback,cache->lock_usr);
     cache->lock_callback=lock_callback;
     cache->unlock_callback=unlock_callback;
     cache->lock_usr=usr;
+    htls_lock_release(lock_token,old_unlock,old_usr);
 }
 
 void htls_session_cache_set_timeout(htls_session_cache_t *cache,uint32_t timeout)
@@ -67,9 +73,9 @@ void htls_session_cache_set_timeout(htls_session_cache_t *cache,uint32_t timeout
     {
         return;
     }
-    htls_session_cache_lock(cache);
+    int lock_token=htls_session_cache_lock(cache);
     cache->htls_tls_timeout=timeout;
-    htls_session_cache_unlock(cache);
+    htls_session_cache_unlock(cache,lock_token);
 }
 
 void htls_session_cache_clear(htls_session_cache_t *cache)
@@ -78,11 +84,11 @@ void htls_session_cache_clear(htls_session_cache_t *cache)
     {
         return;
     }
-    htls_session_cache_lock(cache);
+    int lock_token=htls_session_cache_lock(cache);
     htls_secure_zero(cache->htls_tls_entries,cache->htls_tls_capacity*sizeof(htls_session_entry_t));
     cache->htls_tls_count=0;
     cache->htls_tls_next_sequence=1;
-    htls_session_cache_unlock(cache);
+    htls_session_cache_unlock(cache,lock_token);
 }
 
 void htls_session_cache_free(htls_session_cache_t *cache)
@@ -91,15 +97,17 @@ void htls_session_cache_free(htls_session_cache_t *cache)
     {
         return;
     }
-    htls_session_cache_lock(cache);
+    htls_unlock_callback_t unlock_callback=cache->unlock_callback;
+    void *lock_usr=cache->lock_usr;
+    int lock_token=htls_lock_acquire(cache->lock_callback,cache->unlock_callback,cache->lock_usr);
     if(cache->htls_tls_entries!=NULL)
     {
         htls_secure_zero(cache->htls_tls_entries,cache->htls_tls_capacity*sizeof(htls_session_entry_t));
         hfree(cache->htls_tls_entries);
         cache->htls_tls_entries=NULL;
     }
-    htls_session_cache_unlock(cache);
     htls_secure_zero(cache,sizeof(*cache));
+    htls_lock_release(lock_token,unlock_callback,lock_usr);
     hfree(cache);
 }
 
@@ -110,9 +118,9 @@ size_t htls_session_cache_count(const htls_session_cache_t *cache)
         return 0;
     }
     htls_session_cache_t *mutable_cache=(htls_session_cache_t *)cache;
-    htls_session_cache_lock(mutable_cache);
+    int lock_token=htls_session_cache_lock(mutable_cache);
     size_t count=cache->htls_tls_count;
-    htls_session_cache_unlock(mutable_cache);
+    htls_session_cache_unlock(mutable_cache,lock_token);
     return count;
 }
 
@@ -261,7 +269,7 @@ bool htls_session_cache_remove_by_id(htls_session_cache_t *cache,const uint8_t *
     {
         return false;
     }
-    htls_session_cache_lock(cache);
+    int lock_token=htls_session_cache_lock(cache);
     htls_session_entry_t *entry=htls_session_cache_find_by_id_unlocked(cache,id,id_length);
     bool removed=(entry!=NULL);
     if(removed)
@@ -269,7 +277,7 @@ bool htls_session_cache_remove_by_id(htls_session_cache_t *cache,const uint8_t *
         htls_secure_zero(entry,sizeof(*entry));
         if(cache->htls_tls_count>0) cache->htls_tls_count--;
     }
-    htls_session_cache_unlock(cache);
+    htls_session_cache_unlock(cache,lock_token);
     return removed;
 }
 
@@ -279,7 +287,7 @@ bool htls_session_cache_remove_by_host(htls_session_cache_t *cache,const char *h
     {
         return false;
     }
-    htls_session_cache_lock(cache);
+    int lock_token=htls_session_cache_lock(cache);
     bool removed=false;
     for(size_t i=0; i<cache->htls_tls_capacity; i++)
     {
@@ -291,33 +299,33 @@ bool htls_session_cache_remove_by_host(htls_session_cache_t *cache,const char *h
             removed=true;
         }
     }
-    htls_session_cache_unlock(cache);
+    htls_session_cache_unlock(cache,lock_token);
     return removed;
 }
 
 static bool htls_session_cache_get_by_id(htls_session_cache_t *cache,const uint8_t *id,size_t id_length,htls_session_entry_t *entry)
 {
-    htls_session_cache_lock(cache);
+    int lock_token=htls_session_cache_lock(cache);
     htls_session_entry_t *found=htls_session_cache_find_by_id_unlocked(cache,id,id_length);
     bool ok=(found!=NULL);
     if(ok && (entry!=NULL))
     {
         *entry=*found;
     }
-    htls_session_cache_unlock(cache);
+    htls_session_cache_unlock(cache,lock_token);
     return ok;
 }
 
 static bool htls_session_cache_get_by_host(htls_session_cache_t *cache,const char *host,bool tls13_capable,htls_session_entry_t *entry)
 {
-    htls_session_cache_lock(cache);
+    int lock_token=htls_session_cache_lock(cache);
     htls_session_entry_t *found=htls_session_cache_find_by_host_filtered_unlocked(cache,host,tls13_capable?1:2);
     bool ok=(found!=NULL);
     if(ok && (entry!=NULL))
     {
         *entry=*found;
     }
-    htls_session_cache_unlock(cache);
+    htls_session_cache_unlock(cache,lock_token);
     return ok;
 }
 
@@ -327,7 +335,7 @@ static bool htls_session_cache_update_ticket(htls_session_cache_t *cache,const c
     {
         return false;
     }
-    htls_session_cache_lock(cache);
+    int lock_token=htls_session_cache_lock(cache);
     htls_session_entry_t *entry=htls_session_cache_find_by_host_unlocked(cache,host);
     bool ok=false;
     if((entry!=NULL) && (ticket_length<=sizeof(entry->htls_tls_ticket)))
@@ -337,7 +345,7 @@ static bool htls_session_cache_update_ticket(htls_session_cache_t *cache,const c
         entry->flags.has_ticket=true;
         ok=true;
     }
-    htls_session_cache_unlock(cache);
+    htls_session_cache_unlock(cache,lock_token);
     return ok;
 }
 
@@ -446,9 +454,9 @@ static bool htls_session_cache_put_unlocked(htls_session_cache_t *cache,const ht
 
 static bool htls_session_cache_put(htls_session_cache_t *cache,const htls_session_entry_t *session)
 {
-    htls_session_cache_lock(cache);
+    int lock_token=htls_session_cache_lock(cache);
     bool ok=htls_session_cache_put_unlocked(cache,session);
-    htls_session_cache_unlock(cache);
+    htls_session_cache_unlock(cache,lock_token);
     return ok;
 }
 

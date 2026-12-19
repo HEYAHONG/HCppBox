@@ -9804,7 +9804,7 @@ void htls_ech_context_cleanup(htls_context_t *context)
     context->tls13_state->ech_state=NULL;
 }
 
-bool htls_ech_get_retry_configs(const htls_context_t *context,const uint8_t **retry_configs,size_t *retry_configs_length)
+static bool h_htls_ech_get_retry_configs(const htls_context_t *context,const uint8_t **retry_configs,size_t *retry_configs_length)
 {
     if((context==NULL) || (context->tls13_state==NULL) || (retry_configs==NULL) || (retry_configs_length==NULL))
     {

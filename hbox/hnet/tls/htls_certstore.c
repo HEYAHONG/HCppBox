@@ -23,13 +23,34 @@ typedef struct
 
 struct htls_certificate_store
 {
-    htls_certificate_store_entry_t *htls_tls_entries;
+    htls_certificate_store_entry_t **htls_tls_entries;
     size_t entry_count;
     size_t entry_capacity;
     htls_certificate_t *ca_pool;
     size_t ca_count;
     size_t ca_capacity;
+    htls_lock_callback_t lock_callback;
+    htls_unlock_callback_t unlock_callback;
+    void *lock_usr;
 };
+
+static int h_htls_certificate_store_lock(const htls_certificate_store_t *store)
+{
+    if(store==NULL)
+    {
+        return 0;
+    }
+    return htls_lock_acquire(store->lock_callback,store->unlock_callback,store->lock_usr);
+}
+
+static void h_htls_certificate_store_unlock(int lock_token,const htls_certificate_store_t *store)
+{
+    if((lock_token==0) || (store==NULL))
+    {
+        return;
+    }
+    htls_lock_release(lock_token,store->unlock_callback,store->lock_usr);
+}
 
 static bool htls_certificate_names_equal(const hasn1_file_pem_slice_t *a,const hasn1_file_pem_slice_t *b)
 {
@@ -228,18 +249,18 @@ htls_certificate_store_t *htls_certificate_store_create(size_t capacity)
         return NULL;
     }
     memset(store,0,sizeof(*store));
-    store->htls_tls_entries=(htls_certificate_store_entry_t *)hmalloc(capacity*sizeof(htls_certificate_store_entry_t));
+    store->htls_tls_entries=(htls_certificate_store_entry_t **)hmalloc(capacity*sizeof(htls_certificate_store_entry_t *));
     if(store->htls_tls_entries==NULL)
     {
         hfree(store);
         return NULL;
     }
-    memset(store->htls_tls_entries,0,capacity*sizeof(htls_certificate_store_entry_t));
+    memset(store->htls_tls_entries,0,capacity*sizeof(htls_certificate_store_entry_t *));
     store->entry_capacity=capacity;
     return store;
 }
 
-void htls_certificate_store_free(htls_certificate_store_t *store)
+static void h_htls_certificate_store_free(htls_certificate_store_t *store)
 {
     if(store==NULL)
     {
@@ -249,13 +270,21 @@ void htls_certificate_store_free(htls_certificate_store_t *store)
     {
         for(size_t i=0; i<store->entry_count; i++)
         {
-            if(store->htls_tls_entries[i].built_chain!=NULL)
+            htls_certificate_store_entry_t *entry=store->htls_tls_entries[i];
+            if(entry==NULL)
             {
-                hfree(store->htls_tls_entries[i].built_chain);
-                store->htls_tls_entries[i].built_chain=NULL;
+                continue;
             }
+            if(entry->built_chain!=NULL)
+            {
+                hfree(entry->built_chain);
+                entry->built_chain=NULL;
+            }
+            htls_secure_zero(entry,sizeof(*entry));
+            hfree(entry);
+            store->htls_tls_entries[i]=NULL;
         }
-        htls_secure_zero(store->htls_tls_entries,store->entry_capacity*sizeof(htls_certificate_store_entry_t));
+        htls_secure_zero(store->htls_tls_entries,store->entry_capacity*sizeof(htls_certificate_store_entry_t *));
         hfree(store->htls_tls_entries);
     }
     if(store->ca_pool!=NULL)
@@ -267,7 +296,35 @@ void htls_certificate_store_free(htls_certificate_store_t *store)
     hfree(store);
 }
 
-bool htls_certificate_store_add_ca(htls_certificate_store_t *store,const uint8_t *ca_certificate,size_t ca_certificate_length)
+void htls_certificate_store_free(htls_certificate_store_t *store)
+{
+    if(store==NULL)
+    {
+        return;
+    }
+    htls_lock_callback_t unlock_callback=store->unlock_callback;
+    void *lock_usr=store->lock_usr;
+    int lock_token=htls_lock_acquire(store->lock_callback,store->unlock_callback,store->lock_usr);
+    h_htls_certificate_store_free(store);
+    htls_lock_release(lock_token,unlock_callback,lock_usr);
+}
+
+void htls_certificate_store_set_lock(htls_certificate_store_t *store,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr)
+{
+    if(store==NULL)
+    {
+        return;
+    }
+    htls_unlock_callback_t old_unlock=store->unlock_callback;
+    void *old_usr=store->lock_usr;
+    int lock_token=htls_lock_acquire(store->lock_callback,store->unlock_callback,store->lock_usr);
+    store->lock_callback=lock_callback;
+    store->unlock_callback=unlock_callback;
+    store->lock_usr=usr;
+    htls_lock_release(lock_token,old_unlock,old_usr);
+}
+
+static bool h_htls_certificate_store_add_ca(htls_certificate_store_t *store,const uint8_t *ca_certificate,size_t ca_certificate_length)
 {
     if((store==NULL) || (ca_certificate==NULL) || (ca_certificate_length==0))
     {
@@ -295,6 +352,14 @@ bool htls_certificate_store_add_ca(htls_certificate_store_t *store,const uint8_t
     return true;
 }
 
+bool htls_certificate_store_add_ca(htls_certificate_store_t *store,const uint8_t *ca_certificate,size_t ca_certificate_length)
+{
+    int lock_token=h_htls_certificate_store_lock(store);
+    bool ok=h_htls_certificate_store_add_ca(store,ca_certificate,ca_certificate_length);
+    h_htls_certificate_store_unlock(lock_token,store);
+    return ok;
+}
+
 static bool htls_certificate_store_add_server_certificate_internal(htls_certificate_store_t *store,const htls_server_certificate_t *certificate,uint8_t priority)
 {
     if((store==NULL) || (certificate==NULL) || (certificate->certificate==NULL) || (certificate->certificate_length==0))
@@ -304,20 +369,25 @@ static bool htls_certificate_store_add_server_certificate_internal(htls_certific
     if(store->entry_count>=store->entry_capacity)
     {
         size_t new_capacity=store->entry_capacity+4;
-        htls_certificate_store_entry_t *new_entries=(htls_certificate_store_entry_t *)hmalloc(new_capacity*sizeof(htls_certificate_store_entry_t));
+        htls_certificate_store_entry_t **new_entries=(htls_certificate_store_entry_t **)hmalloc(new_capacity*sizeof(htls_certificate_store_entry_t *));
         if(new_entries==NULL)
         {
             return false;
         }
+        memset(new_entries,0,new_capacity*sizeof(htls_certificate_store_entry_t *));
         if(store->htls_tls_entries!=NULL)
         {
-            memcpy(new_entries,store->htls_tls_entries,store->entry_count*sizeof(htls_certificate_store_entry_t));
+            memcpy(new_entries,store->htls_tls_entries,store->entry_count*sizeof(htls_certificate_store_entry_t *));
             hfree(store->htls_tls_entries);
         }
         store->htls_tls_entries=new_entries;
         store->entry_capacity=new_capacity;
     }
-    htls_certificate_store_entry_t *entry=&store->htls_tls_entries[store->entry_count];
+    htls_certificate_store_entry_t *entry=(htls_certificate_store_entry_t *)hmalloc(sizeof(htls_certificate_store_entry_t));
+    if(entry==NULL)
+    {
+        return false;
+    }
     memset(entry,0,sizeof(*entry));
     entry->htls_tls_config=*certificate;
     entry->built_chain=NULL;
@@ -336,13 +406,17 @@ static bool htls_certificate_store_add_server_certificate_internal(htls_certific
     }
     entry->priority=priority;
     entry->pq_scheme=pq_scheme;
+    store->htls_tls_entries[store->entry_count]=entry;
     store->entry_count++;
     return true;
 }
 
 bool htls_certificate_store_add_server_certificate(htls_certificate_store_t *store,const htls_server_certificate_t *certificate)
 {
-    return htls_certificate_store_add_server_certificate_internal(store,certificate,0);
+    int lock_token=h_htls_certificate_store_lock(store);
+    bool ok=htls_certificate_store_add_server_certificate_internal(store,certificate,0);
+    h_htls_certificate_store_unlock(lock_token,store);
+    return ok;
 }
 
 static bool htls_certificate_store_build_entry_chain(htls_certificate_store_t *store,htls_certificate_store_entry_t *entry)
@@ -432,7 +506,7 @@ static bool htls_certificate_store_build_entry_chain(htls_certificate_store_t *s
     return true;
 }
 
-bool htls_certificate_store_build_chains(htls_certificate_store_t *store)
+static bool h_htls_certificate_store_build_chains(htls_certificate_store_t *store)
 {
     if(store==NULL)
     {
@@ -440,7 +514,8 @@ bool htls_certificate_store_build_chains(htls_certificate_store_t *store)
     }
     for(size_t i=0; i<store->entry_count; i++)
     {
-        if(!htls_certificate_store_build_entry_chain(store,&store->htls_tls_entries[i]))
+        htls_certificate_store_entry_t *entry=store->htls_tls_entries[i];
+        if((entry==NULL) || !htls_certificate_store_build_entry_chain(store,entry))
         {
             return false;
         }
@@ -448,13 +523,20 @@ bool htls_certificate_store_build_chains(htls_certificate_store_t *store)
     return true;
 }
 
+bool htls_certificate_store_build_chains(htls_certificate_store_t *store)
+{
+    int lock_token=h_htls_certificate_store_lock(store);
+    bool ok=h_htls_certificate_store_build_chains(store);
+    h_htls_certificate_store_unlock(lock_token,store);
+    return ok;
+}
+
 size_t htls_certificate_store_count(const htls_certificate_store_t *store)
 {
-    if(store==NULL)
-    {
-        return 0;
-    }
-    return store->entry_count;
+    int lock_token=h_htls_certificate_store_lock(store);
+    size_t count=(store!=NULL)?store->entry_count:0;
+    h_htls_certificate_store_unlock(lock_token,store);
+    return count;
 }
 
 static bool htls_ascii_case_equal(const char *a,const char *b,size_t length)
@@ -565,22 +647,24 @@ static const htls_server_certificate_t *htls_certificate_store_select_impl(const
     {
         for(size_t i=store->entry_count; i>0; i--)
         {
-            if((store->htls_tls_entries[i-1].priority!=0)
-                    && (store->htls_tls_entries[i-1].htls_tls_config.server_name!=NULL)
-                    && htls_certificate_name_matches(store->htls_tls_entries[i-1].htls_tls_config.server_name,server_name)
-                    && htls_certificate_store_entry_matches(&store->htls_tls_entries[i-1],key_types,ec_capabilities,gost_capabilities,pq_schemes,pq_scheme_count))
+            const htls_certificate_store_entry_t *entry=store->htls_tls_entries[i-1];
+            if((entry!=NULL) && (entry->priority!=0)
+                    && (entry->htls_tls_config.server_name!=NULL)
+                    && htls_certificate_name_matches(entry->htls_tls_config.server_name,server_name)
+                    && htls_certificate_store_entry_matches(entry,key_types,ec_capabilities,gost_capabilities,pq_schemes,pq_scheme_count))
             {
-                return &store->htls_tls_entries[i-1].htls_tls_config;
+                return &entry->htls_tls_config;
             }
         }
     }
     for(size_t i=store->entry_count; i>0; i--)
     {
-        if((store->htls_tls_entries[i-1].priority!=0)
-                && (store->htls_tls_entries[i-1].htls_tls_config.server_name==NULL)
-                && htls_certificate_store_entry_matches(&store->htls_tls_entries[i-1],key_types,ec_capabilities,gost_capabilities,pq_schemes,pq_scheme_count))
+        const htls_certificate_store_entry_t *entry=store->htls_tls_entries[i-1];
+        if((entry!=NULL) && (entry->priority!=0)
+                && (entry->htls_tls_config.server_name==NULL)
+                && htls_certificate_store_entry_matches(entry,key_types,ec_capabilities,gost_capabilities,pq_schemes,pq_scheme_count))
         {
-            return &store->htls_tls_entries[i-1].htls_tls_config;
+            return &entry->htls_tls_config;
         }
     }
     if((server_name!=NULL) && (server_name[0]!='\0'))
@@ -588,13 +672,14 @@ static const htls_server_certificate_t *htls_certificate_store_select_impl(const
         bool has_name_match=false;
         for(size_t i=0; i<store->entry_count; i++)
         {
-            if((store->htls_tls_entries[i].htls_tls_config.server_name!=NULL)
-                    && htls_certificate_name_matches(store->htls_tls_entries[i].htls_tls_config.server_name,server_name))
+            const htls_certificate_store_entry_t *entry=store->htls_tls_entries[i];
+            if((entry!=NULL) && (entry->htls_tls_config.server_name!=NULL)
+                    && htls_certificate_name_matches(entry->htls_tls_config.server_name,server_name))
             {
                 has_name_match=true;
-                if(htls_certificate_store_entry_matches(&store->htls_tls_entries[i],key_types,ec_capabilities,gost_capabilities,pq_schemes,pq_scheme_count))
+                if(htls_certificate_store_entry_matches(entry,key_types,ec_capabilities,gost_capabilities,pq_schemes,pq_scheme_count))
                 {
-                    return &store->htls_tls_entries[i].htls_tls_config;
+                    return &entry->htls_tls_config;
                 }
             }
         }
@@ -606,41 +691,53 @@ static const htls_server_certificate_t *htls_certificate_store_select_impl(const
     }
     for(size_t i=0; i<store->entry_count; i++)
     {
-        if((store->htls_tls_entries[i].htls_tls_config.server_name==NULL)
-                && htls_certificate_store_entry_matches(&store->htls_tls_entries[i],key_types,ec_capabilities,gost_capabilities,pq_schemes,pq_scheme_count))
+        const htls_certificate_store_entry_t *entry=store->htls_tls_entries[i];
+        if((entry!=NULL) && (entry->htls_tls_config.server_name==NULL)
+                && htls_certificate_store_entry_matches(entry,key_types,ec_capabilities,gost_capabilities,pq_schemes,pq_scheme_count))
         {
-            return &store->htls_tls_entries[i].htls_tls_config;
+            return &entry->htls_tls_config;
         }
     }
     return NULL;
 }
 
+static const htls_server_certificate_t *h_htls_certificate_store_select_locked(const htls_certificate_store_t *store,const char *server_name,uint8_t key_types,uint8_t ec_capabilities,uint8_t gost_capabilities,const uint16_t *pq_schemes,size_t pq_scheme_count)
+{
+    int lock_token=h_htls_certificate_store_lock(store);
+    const htls_server_certificate_t *selected=htls_certificate_store_select_impl(store,server_name,key_types,ec_capabilities,gost_capabilities,pq_schemes,pq_scheme_count);
+    h_htls_certificate_store_unlock(lock_token,store);
+    return selected;
+}
+
 const htls_server_certificate_t *htls_certificate_store_select_for_signature(const htls_certificate_store_t *store,const char *server_name,uint8_t key_types,uint8_t ec_capabilities)
 {
-    return htls_certificate_store_select_impl(store,server_name,key_types,ec_capabilities,0,NULL,0);
+    return h_htls_certificate_store_select_locked(store,server_name,key_types,ec_capabilities,0,NULL,0);
 }
 
 static const htls_server_certificate_t *htls_certificate_store_select_for_tls12_signature(const htls_certificate_store_t *store,const char *server_name,uint8_t key_types,uint8_t ec_capabilities,uint8_t gost_capabilities)
 {
-    return htls_certificate_store_select_impl(store,server_name,key_types,ec_capabilities,gost_capabilities,NULL,0);
+    return h_htls_certificate_store_select_locked(store,server_name,key_types,ec_capabilities,gost_capabilities,NULL,0);
 }
 
 static const htls_server_certificate_t *htls_certificate_store_select_for_tls13_signature(const htls_certificate_store_t *store,const char *server_name,uint8_t key_types,uint8_t ec_capabilities,uint8_t gost_capabilities,const uint16_t *pq_schemes,size_t pq_scheme_count)
 {
-    return htls_certificate_store_select_impl(store,server_name,key_types,ec_capabilities,gost_capabilities,pq_schemes,pq_scheme_count);
+    return h_htls_certificate_store_select_locked(store,server_name,key_types,ec_capabilities,gost_capabilities,pq_schemes,pq_scheme_count);
 }
 
 const htls_server_certificate_t *htls_certificate_store_select_ex(const htls_certificate_store_t *store,const char *server_name,uint8_t key_types)
 {
-    return htls_certificate_store_select_impl(store,server_name,key_types,0,0,NULL,0);
+    return h_htls_certificate_store_select_locked(store,server_name,key_types,0,0,NULL,0);
 }
 
 const htls_server_certificate_t *htls_certificate_store_select(const htls_certificate_store_t *store,const char *server_name)
 {
-    return htls_certificate_store_select_impl(store,server_name,0,0,0,NULL,0);
+    return h_htls_certificate_store_select_locked(store,server_name,0,0,0,NULL,0);
 }
 
 bool htls_certificate_store_reload_server_certificate(htls_certificate_store_t *store,const htls_server_certificate_t *certificate)
 {
-    return htls_certificate_store_add_server_certificate_internal(store,certificate,1);
+    int lock_token=h_htls_certificate_store_lock(store);
+    bool ok=htls_certificate_store_add_server_certificate_internal(store,certificate,1);
+    h_htls_certificate_store_unlock(lock_token,store);
+    return ok;
 }

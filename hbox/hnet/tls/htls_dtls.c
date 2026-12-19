@@ -647,7 +647,7 @@ htls_dtls_context_t *htls_dtls_context_create(const htls_dtls_config_t *config)
     return context;
 }
 
-void htls_dtls_context_deinit(htls_dtls_context_t *context)
+static void h_htls_dtls_context_deinit(htls_dtls_context_t *context)
 {
     if(context==NULL)
     {
@@ -664,49 +664,38 @@ void htls_dtls_context_deinit(htls_dtls_context_t *context)
             context->htls_dtls_tls->dtls_state->flight_data=context->htls_dtls_tls->dtls_state->flight_inline;
             context->htls_dtls_tls->dtls_state->flight_capacity=context->htls_dtls_tls->dtls_state->flight_inline_capacity;
         }
-        htls_context_deinit(context->htls_dtls_tls);
+        h_htls_context_deinit(context->htls_dtls_tls);
         context->htls_dtls_tls=NULL;
     }
+    context->htls_dtls_config.tls.lock_callback=NULL;
+    context->htls_dtls_config.tls.unlock_callback=NULL;
+    context->htls_dtls_config.tls.lock_usr=NULL;
 }
 
-void htls_dtls_context_free(htls_dtls_context_t *context)
-{
-    if(context==NULL)
-    {
-        return;
-    }
-    bool heap_allocated=context->flags.heap_allocated;
-    htls_dtls_context_deinit(context);
-    if(heap_allocated)
-    {
-        hfree(context);
-    }
-}
-
-void htls_dtls_set_nonblocking(htls_dtls_context_t *context,bool nonblocking)
+static void h_htls_dtls_set_nonblocking(htls_dtls_context_t *context,bool nonblocking)
 {
     if((context==NULL) || (context->htls_dtls_tls==NULL))
     {
         return;
     }
-    htls_set_nonblocking(context->htls_dtls_tls,nonblocking);
+    h_htls_set_nonblocking(context->htls_dtls_tls,nonblocking);
 }
 
-bool htls_dtls_is_nonblocking(const htls_dtls_context_t *context)
+static bool h_htls_dtls_is_nonblocking(const htls_dtls_context_t *context)
 {
-    return (context!=NULL)&&htls_is_nonblocking(context->htls_dtls_tls);
+    return (context!=NULL)&&h_htls_is_nonblocking(context->htls_dtls_tls);
 }
 
-htls_result_t htls_dtls_connect(htls_dtls_context_t *context)
+static htls_result_t h_htls_dtls_connect(htls_dtls_context_t *context)
 {
     if((context==NULL) || (context->htls_dtls_tls==NULL))
     {
         return HTLS_ERROR;
     }
-    return htls_connect(context->htls_dtls_tls);
+    return h_htls_connect(context->htls_dtls_tls);
 }
 
-htls_result_t htls_dtls_check_timers(htls_dtls_context_t *context)
+static htls_result_t h_htls_dtls_check_timers(htls_dtls_context_t *context)
 {
     if((context==NULL) || (context->htls_dtls_tls==NULL))
     {
@@ -715,43 +704,43 @@ htls_result_t htls_dtls_check_timers(htls_dtls_context_t *context)
     return htls_internal_dtls_check_timers(context->htls_dtls_tls);
 }
 
-htls_result_t htls_dtls_read(htls_dtls_context_t *context,uint8_t *buffer,size_t length,size_t *read_length)
+static htls_result_t h_htls_dtls_read(htls_dtls_context_t *context,uint8_t *buffer,size_t length,size_t *read_length)
 {
     if((context==NULL) || (context->htls_dtls_tls==NULL))
     {
         return HTLS_ERROR;
     }
-    return htls_read(context->htls_dtls_tls,buffer,length,read_length);
+    return h_htls_read(context->htls_dtls_tls,buffer,length,read_length);
 }
 
-htls_result_t htls_dtls_write(htls_dtls_context_t *context,const uint8_t *buffer,size_t length,size_t *written_length)
+static htls_result_t h_htls_dtls_write(htls_dtls_context_t *context,const uint8_t *buffer,size_t length,size_t *written_length)
 {
     if((context==NULL) || (context->htls_dtls_tls==NULL))
     {
         return HTLS_ERROR;
     }
-    return htls_write(context->htls_dtls_tls,buffer,length,written_length);
+    return h_htls_write(context->htls_dtls_tls,buffer,length,written_length);
 }
 
-htls_result_t htls_dtls_shutdown(htls_dtls_context_t *context)
+static htls_result_t h_htls_dtls_shutdown(htls_dtls_context_t *context)
 {
     if((context==NULL) || (context->htls_dtls_tls==NULL))
     {
         return HTLS_ERROR;
     }
-    return htls_shutdown(context->htls_dtls_tls);
+    return h_htls_shutdown(context->htls_dtls_tls);
 }
 
-uint16_t htls_dtls_get_version(const htls_dtls_context_t *context)
+static uint16_t h_htls_dtls_get_version(const htls_dtls_context_t *context)
 {
     if((context==NULL) || (context->htls_dtls_tls==NULL))
     {
         return 0;
     }
-    return htls_get_version(context->htls_dtls_tls);
+    return h_htls_get_version(context->htls_dtls_tls);
 }
 
-bool htls_dtls_is_connected(const htls_dtls_context_t *context)
+static bool h_htls_dtls_is_connected(const htls_dtls_context_t *context)
 {
     if((context==NULL) || (context->htls_dtls_tls==NULL))
     {
@@ -760,7 +749,7 @@ bool htls_dtls_is_connected(const htls_dtls_context_t *context)
     return context->htls_dtls_tls->htls_tls_state==HTLS_STATE_CONNECTED;
 }
 
-htls_context_t *htls_dtls_get_tls_context(htls_dtls_context_t *context)
+static htls_context_t *h_htls_dtls_get_tls_context(htls_dtls_context_t *context)
 {
     if(context==NULL)
     {
@@ -769,7 +758,7 @@ htls_context_t *htls_dtls_get_tls_context(htls_dtls_context_t *context)
     return context->htls_dtls_tls;
 }
 
-htls_result_t htls_dtls13_request_connection_id(htls_dtls_context_t *context,uint8_t num_cids)
+static htls_result_t h_htls_dtls13_request_connection_id(htls_dtls_context_t *context,uint8_t num_cids)
 {
     if((context==NULL) || (context->htls_dtls_tls==NULL) || !context->htls_dtls_tls->flags.dtls13
             || (context->htls_dtls_tls->dtls_state==NULL) || (context->htls_dtls_tls->htls_tls_state!=HTLS_STATE_CONNECTED))
@@ -780,7 +769,7 @@ htls_result_t htls_dtls13_request_connection_id(htls_dtls_context_t *context,uin
     return htls_send_post_handshake(context->htls_dtls_tls,HTLS_HANDSHAKE_REQUEST_CONNECTION_ID,&body,1);
 }
 
-bool htls_dtls13_get_peer_connection_id(const htls_dtls_context_t *context,const uint8_t **connection_id,size_t *connection_id_length)
+static bool h_htls_dtls13_get_peer_connection_id(const htls_dtls_context_t *context,const uint8_t **connection_id,size_t *connection_id_length)
 {
     if((context==NULL) || (context->htls_dtls_tls==NULL) || (context->htls_dtls_tls->dtls_state==NULL)
             || (connection_id==NULL) || (connection_id_length==NULL))
@@ -792,7 +781,7 @@ bool htls_dtls13_get_peer_connection_id(const htls_dtls_context_t *context,const
     return true;
 }
 
-uint16_t htls_dtls_get_srtp_profile(const htls_dtls_context_t *context)
+static uint16_t h_htls_dtls_get_srtp_profile(const htls_dtls_context_t *context)
 {
     if((context==NULL) || (context->htls_dtls_tls==NULL) || !context->htls_dtls_tls->flags.srtp_negotiated)
     {
@@ -801,7 +790,7 @@ uint16_t htls_dtls_get_srtp_profile(const htls_dtls_context_t *context)
     return context->htls_dtls_tls->srtp_selected_profile;
 }
 
-bool htls_dtls_get_srtp_mki(const htls_dtls_context_t *context,const uint8_t **mki,size_t *mki_length)
+static bool h_htls_dtls_get_srtp_mki(const htls_dtls_context_t *context,const uint8_t **mki,size_t *mki_length)
 {
     if((context==NULL) || (context->htls_dtls_tls==NULL) || (mki==NULL) || (mki_length==NULL)
             || !context->htls_dtls_tls->flags.srtp_negotiated)
@@ -818,7 +807,7 @@ size_t htls_dtls_srtp_keying_material_length(uint16_t profile)
     return htls_srtp_profile_key_material_length(profile);
 }
 
-bool htls_dtls_export_srtp_keying_material(const htls_dtls_context_t *context,uint8_t *output,size_t output_length)
+static bool h_htls_dtls_export_srtp_keying_material(const htls_dtls_context_t *context,uint8_t *output,size_t output_length)
 {
     if((context==NULL) || (context->htls_dtls_tls==NULL) || (output==NULL)
             || (context->htls_dtls_tls->htls_tls_state!=HTLS_STATE_CONNECTED)
@@ -834,11 +823,166 @@ bool htls_dtls_export_srtp_keying_material(const htls_dtls_context_t *context,ui
     }
     if(context->htls_dtls_tls->flags.tls13)
     {
-        return htls_export_keying_material(context->htls_dtls_tls,"EXTRACTOR-dtls_srtp",NULL,0,output,output_length);
+        return h_htls_export_keying_material(context->htls_dtls_tls,"EXTRACTOR-dtls_srtp",NULL,0,output,output_length);
     }
     return htls_prf(context->htls_dtls_tls->prf_hash,context->htls_dtls_tls->master_secret,
                     sizeof(context->htls_dtls_tls->master_secret),"EXTRACTOR-dtls_srtp",
                     context->htls_dtls_tls->client_random,sizeof(context->htls_dtls_tls->client_random),
                     context->htls_dtls_tls->server_random,sizeof(context->htls_dtls_tls->server_random),
                     output,output_length);
+}
+
+
+static int h_dtls_lock(const htls_dtls_context_t *context)
+{
+    if(context==NULL)
+    {
+        return 0;
+    }
+    return htls_lock_acquire(context->htls_dtls_config.tls.lock_callback,context->htls_dtls_config.tls.unlock_callback,context->htls_dtls_config.tls.lock_usr);
+}
+
+static void h_dtls_unlock(int lock_token,const htls_dtls_context_t *context)
+{
+    if((lock_token==0) || (context==NULL))
+    {
+        return;
+    }
+    htls_lock_release(lock_token,context->htls_dtls_config.tls.unlock_callback,context->htls_dtls_config.tls.lock_usr);
+}
+void htls_dtls_set_nonblocking(htls_dtls_context_t *context,bool nonblocking)
+{
+    int lock_token=h_dtls_lock(context);
+    h_htls_dtls_set_nonblocking(context,nonblocking);
+    h_dtls_unlock(lock_token,context);
+}
+bool htls_dtls_is_nonblocking(const htls_dtls_context_t *context)
+{
+    int lock_token=h_dtls_lock(context);
+    bool result=h_htls_dtls_is_nonblocking(context);
+    h_dtls_unlock(lock_token,context);
+    return result;
+}
+htls_result_t htls_dtls_connect(htls_dtls_context_t *context)
+{
+    int lock_token=h_dtls_lock(context);
+    htls_result_t result=h_htls_dtls_connect(context);
+    h_dtls_unlock(lock_token,context);
+    return result;
+}
+htls_result_t htls_dtls_check_timers(htls_dtls_context_t *context)
+{
+    int lock_token=h_dtls_lock(context);
+    htls_result_t result=h_htls_dtls_check_timers(context);
+    h_dtls_unlock(lock_token,context);
+    return result;
+}
+htls_result_t htls_dtls_read(htls_dtls_context_t *context,uint8_t *buffer,size_t length,size_t *read_length)
+{
+    int lock_token=h_dtls_lock(context);
+    htls_result_t result=h_htls_dtls_read(context,buffer,length,read_length);
+    h_dtls_unlock(lock_token,context);
+    return result;
+}
+htls_result_t htls_dtls_write(htls_dtls_context_t *context,const uint8_t *buffer,size_t length,size_t *written_length)
+{
+    int lock_token=h_dtls_lock(context);
+    htls_result_t result=h_htls_dtls_write(context,buffer,length,written_length);
+    h_dtls_unlock(lock_token,context);
+    return result;
+}
+htls_result_t htls_dtls_shutdown(htls_dtls_context_t *context)
+{
+    int lock_token=h_dtls_lock(context);
+    htls_result_t result=h_htls_dtls_shutdown(context);
+    h_dtls_unlock(lock_token,context);
+    return result;
+}
+uint16_t htls_dtls_get_version(const htls_dtls_context_t *context)
+{
+    int lock_token=h_dtls_lock(context);
+    uint16_t result=h_htls_dtls_get_version(context);
+    h_dtls_unlock(lock_token,context);
+    return result;
+}
+bool htls_dtls_is_connected(const htls_dtls_context_t *context)
+{
+    int lock_token=h_dtls_lock(context);
+    bool result=h_htls_dtls_is_connected(context);
+    h_dtls_unlock(lock_token,context);
+    return result;
+}
+htls_context_t *htls_dtls_get_tls_context(htls_dtls_context_t *context)
+{
+    int lock_token=h_dtls_lock(context);
+    htls_context_t *result=h_htls_dtls_get_tls_context(context);
+    h_dtls_unlock(lock_token,context);
+    return result;
+}
+htls_result_t htls_dtls13_request_connection_id(htls_dtls_context_t *context,uint8_t num_cids)
+{
+    int lock_token=h_dtls_lock(context);
+    htls_result_t result=h_htls_dtls13_request_connection_id(context,num_cids);
+    h_dtls_unlock(lock_token,context);
+    return result;
+}
+bool htls_dtls13_get_peer_connection_id(const htls_dtls_context_t *context,const uint8_t **connection_id,size_t *connection_id_length)
+{
+    int lock_token=h_dtls_lock(context);
+    bool result=h_htls_dtls13_get_peer_connection_id(context,connection_id,connection_id_length);
+    h_dtls_unlock(lock_token,context);
+    return result;
+}
+uint16_t htls_dtls_get_srtp_profile(const htls_dtls_context_t *context)
+{
+    int lock_token=h_dtls_lock(context);
+    uint16_t result=h_htls_dtls_get_srtp_profile(context);
+    h_dtls_unlock(lock_token,context);
+    return result;
+}
+bool htls_dtls_get_srtp_mki(const htls_dtls_context_t *context,const uint8_t **mki,size_t *mki_length)
+{
+    int lock_token=h_dtls_lock(context);
+    bool result=h_htls_dtls_get_srtp_mki(context,mki,mki_length);
+    h_dtls_unlock(lock_token,context);
+    return result;
+}
+bool htls_dtls_export_srtp_keying_material(const htls_dtls_context_t *context,uint8_t *output,size_t output_length)
+{
+    int lock_token=h_dtls_lock(context);
+    bool result=h_htls_dtls_export_srtp_keying_material(context,output,output_length);
+    h_dtls_unlock(lock_token,context);
+    return result;
+}
+void htls_dtls_context_deinit(htls_dtls_context_t *context)
+{
+    if(context==NULL)
+    {
+        return;
+    }
+    htls_lock_callback_t lock_callback=context->htls_dtls_config.tls.lock_callback;
+    htls_unlock_callback_t unlock_callback=context->htls_dtls_config.tls.unlock_callback;
+    void *lock_usr=context->htls_dtls_config.tls.lock_usr;
+    int lock_token=htls_lock_acquire(lock_callback,unlock_callback,lock_usr);
+    h_htls_dtls_context_deinit(context);
+    htls_lock_release(lock_token,unlock_callback,lock_usr);
+}
+
+void htls_dtls_context_free(htls_dtls_context_t *context)
+{
+    if(context==NULL)
+    {
+        return;
+    }
+    htls_lock_callback_t lock_callback=context->htls_dtls_config.tls.lock_callback;
+    htls_unlock_callback_t unlock_callback=context->htls_dtls_config.tls.unlock_callback;
+    void *lock_usr=context->htls_dtls_config.tls.lock_usr;
+    int lock_token=htls_lock_acquire(lock_callback,unlock_callback,lock_usr);
+    bool heap_allocated=context->flags.heap_allocated;
+    h_htls_dtls_context_deinit(context);
+    if(heap_allocated)
+    {
+        hfree(context);
+    }
+    htls_lock_release(lock_token,unlock_callback,lock_usr);
 }

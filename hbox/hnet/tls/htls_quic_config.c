@@ -59,6 +59,15 @@ void htls_quic_config_set_nonblocking(htls_quic_config_t *config,bool nonblockin
     config->tls.flags.nonblocking=nonblocking;
 }
 
+void htls_quic_config_set_lock(htls_quic_config_t *config,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr)
+{
+    if(config==NULL)
+    {
+        return;
+    }
+    htls_tls_config_set_lock(&config->tls,lock_callback,unlock_callback,usr);
+}
+
 void htls_quic_config_set_idle_timeout(htls_quic_config_t *config,uint32_t idle_timeout_ms)
 {
     if(config==NULL)

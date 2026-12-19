@@ -106,6 +106,14 @@ foreach(HBOX_UNITTEST_SOURCE ${HBOX_UNITTEST_SOURCES})
     list(APPEND HBOX_UNITTEST_TARGETS ${HBOX_UNITTEST_TARGET})
 endforeach()
 
+# htls锁回调独立测试使用线程与标准互斥量。
+if(TARGET htls_lock_test)
+    if(TARGET Threads::Threads)
+        target_link_libraries(htls_lock_test Threads::Threads)
+    endif()
+    set_tests_properties(htls_lock_test PROPERTIES TIMEOUT 180)
+endif()
+
 # htls动态RSA独立测试使用内部测试接口(不依赖OpenSSL库/可执行文件)。
 if(TARGET htls_dynamic_rsa_test)
     target_compile_definitions(HBox PRIVATE HTLS_ENABLE_INTERNAL_TEST_API=1)

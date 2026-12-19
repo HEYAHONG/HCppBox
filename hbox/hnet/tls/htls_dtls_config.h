@@ -103,6 +103,12 @@ void htls_dtls_config_set_retransmit(htls_dtls_config_t *config,uint32_t timeout
 /** \brief 设置非阻塞I/O语义 */
 void htls_dtls_config_set_nonblocking(htls_dtls_config_t *config,bool nonblocking);
 
+/** \brief 设置DTLS上下文锁回调（转发到底层TLS配置）
+ *
+ * 仅当两个回调均非空时启用，否则视为不加锁。
+ */
+void htls_dtls_config_set_lock(htls_dtls_config_t *config,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr);
+
 /** \brief 设置cookie密钥 */
 void htls_dtls_config_set_cookie_secret(htls_dtls_config_t *config,const uint8_t *secret,size_t length);
 

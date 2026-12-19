@@ -7,6 +7,7 @@
  * License:   MIT
  **************************************************************/
 #include "htls_internal.h"
+#include "htls_lock.c"
 #include "htls_heap.c"
 
 #include "htls_net.c"
@@ -817,7 +818,7 @@ static size_t htls_align_size(size_t size)
     return (size+alignment-1)&(~(alignment-1));
 }
 
-bool htls_context_reload_server_certificate(htls_context_t *context,const htls_server_certificate_t *certificate)
+static bool h_htls_context_reload_server_certificate(htls_context_t *context,const htls_server_certificate_t *certificate)
 {
     if((context==NULL) || (certificate==NULL) || (context->htls_tls_role!=HTLS_ROLE_SERVER))
     {
@@ -1286,7 +1287,7 @@ htls_context_t *htls_context_create(const htls_tls_config_t *config)
     return context;
 }
 
-void htls_context_deinit(htls_context_t *context)
+static void h_htls_context_deinit(htls_context_t *context)
 {
     if(context!=NULL)
     {
@@ -1356,12 +1357,12 @@ void htls_context_deinit(htls_context_t *context)
     }
 }
 
-void htls_context_free(htls_context_t *context)
+static void h_htls_context_free(htls_context_t *context)
 {
     if(context!=NULL)
     {
         bool heap_allocated=context->flags.heap_allocated;
-        htls_context_deinit(context);
+        h_htls_context_deinit(context);
         if(heap_allocated)
         {
             hfree(context);
@@ -1369,7 +1370,7 @@ void htls_context_free(htls_context_t *context)
     }
 }
 
-void *htls_context_get_io_usr(const htls_context_t *context)
+static void *h_htls_context_get_io_usr(const htls_context_t *context)
 {
     if(context==NULL)
     {
@@ -1378,7 +1379,7 @@ void *htls_context_get_io_usr(const htls_context_t *context)
     return context->htls_tls_net.user;
 }
 
-htls_net_t *htls_context_get_net(htls_context_t *context)
+static htls_net_t *h_htls_context_get_net(htls_context_t *context)
 {
     if(context==NULL)
     {
@@ -1445,7 +1446,7 @@ const char *htls_error_string(htls_error_t error)
     return "unknown error";
 }
 
-htls_error_t htls_get_error(const htls_context_t *context)
+static htls_error_t h_htls_get_error(const htls_context_t *context)
 {
     if(context==NULL)
     {
@@ -1454,7 +1455,7 @@ htls_error_t htls_get_error(const htls_context_t *context)
     return context->htls_tls_error;
 }
 
-size_t htls_get_error_history(const htls_context_t *context,htls_error_t *errors,size_t capacity)
+static size_t h_htls_get_error_history(const htls_context_t *context,htls_error_t *errors,size_t capacity)
 {
     if(context==NULL)
     {
@@ -1480,7 +1481,7 @@ size_t htls_get_error_history(const htls_context_t *context,htls_error_t *errors
     return count;
 }
 
-void htls_clear_error_history(htls_context_t *context)
+static void h_htls_clear_error_history(htls_context_t *context)
 {
     if(context==NULL)
     {
@@ -1491,12 +1492,12 @@ void htls_clear_error_history(htls_context_t *context)
     context->error_queue_count=0;
 }
 
-bool htls_is_ech_accepted(const htls_context_t *context)
+static bool h_htls_is_ech_accepted(const htls_context_t *context)
 {
     return (context!=NULL) && (context->tls13_state!=NULL) && context->tls13_state->ech_accepted;
 }
 
-htls_result_t htls_renegotiate(htls_context_t *context)
+static htls_result_t h_htls_renegotiate(htls_context_t *context)
 {
     if(context==NULL)
     {
@@ -1515,19 +1516,19 @@ htls_result_t htls_renegotiate(htls_context_t *context)
     return HTLS_OK;
 }
 
-void htls_set_nonblocking(htls_context_t *context,bool nonblocking)
+static void h_htls_set_nonblocking(htls_context_t *context,bool nonblocking)
 {
     if(context==NULL) return;
     context->flags.nonblocking=nonblocking;
     context->htls_tls_config.flags.nonblocking=nonblocking;
 }
 
-bool htls_is_nonblocking(const htls_context_t *context)
+static bool h_htls_is_nonblocking(const htls_context_t *context)
 {
     return (context!=NULL)&&context->flags.nonblocking;
 }
 
-htls_result_t htls_connect(htls_context_t *context)
+static htls_result_t h_htls_connect(htls_context_t *context)
 {
     if(context==NULL)
     {
@@ -1595,7 +1596,7 @@ htls_result_t htls_connect(htls_context_t *context)
     }
 }
 
-htls_result_t htls_read(htls_context_t *context,uint8_t *buffer,size_t length,size_t *read_length)
+static htls_result_t h_htls_read(htls_context_t *context,uint8_t *buffer,size_t length,size_t *read_length)
 {
     if((context==NULL) || (buffer==NULL) || (read_length==NULL))
     {
@@ -1634,7 +1635,7 @@ htls_result_t htls_read(htls_context_t *context,uint8_t *buffer,size_t length,si
         if(context->flags.renegotiating && (context->htls_tls_state!=HTLS_STATE_CONNECTED))
         {
             /* 重协商期间由read驱动握手，完成后继续返回应用数据。 */
-            htls_result_t reneg_result=htls_connect(context);
+            htls_result_t reneg_result=h_htls_connect(context);
             if(reneg_result==HTLS_ERROR)
             {
                 return HTLS_ERROR;
@@ -1703,7 +1704,7 @@ htls_result_t htls_read(htls_context_t *context,uint8_t *buffer,size_t length,si
     }
 }
 
-htls_result_t htls_write(htls_context_t *context,const uint8_t *buffer,size_t length,size_t *written_length)
+static htls_result_t h_htls_write(htls_context_t *context,const uint8_t *buffer,size_t length,size_t *written_length)
 {
     if((context==NULL) || ((buffer==NULL) && (length>0)) || (written_length==NULL))
     {
@@ -1754,7 +1755,7 @@ htls_result_t htls_write(htls_context_t *context,const uint8_t *buffer,size_t le
     return HTLS_OK;
 }
 
-htls_result_t htls_shutdown(htls_context_t *context)
+static htls_result_t h_htls_shutdown(htls_context_t *context)
 {
     if(context==NULL)
     {
@@ -1786,7 +1787,7 @@ htls_result_t htls_shutdown(htls_context_t *context)
     return HTLS_OK;
 }
 
-bool htls_export_keying_material(const htls_context_t *context,const char *label,const uint8_t *context_value,size_t context_length,uint8_t *output,size_t output_length)
+static bool h_htls_export_keying_material(const htls_context_t *context,const char *label,const uint8_t *context_value,size_t context_length,uint8_t *output,size_t output_length)
 {
     static const uint8_t empty[1]={0};
     if((context==NULL) || (label==NULL) || (output==NULL) || (output_length==0) || !context->flags.tls13)
@@ -1826,7 +1827,7 @@ bool htls_export_keying_material(const htls_context_t *context,const char *label
     return ok;
 }
 
-htls_result_t htls_key_update(htls_context_t *context,bool request_update)
+static htls_result_t h_htls_key_update(htls_context_t *context,bool request_update)
 {
     if((context==NULL) || !context->flags.tls13 || (context->htls_tls_state!=HTLS_STATE_CONNECTED))
     {
@@ -1849,7 +1850,7 @@ htls_result_t htls_key_update(htls_context_t *context,bool request_update)
     return result;
 }
 
-uint16_t htls_get_version(const htls_context_t *context)
+static uint16_t h_htls_get_version(const htls_context_t *context)
 {
     if(context==NULL)
     {
@@ -1858,7 +1859,7 @@ uint16_t htls_get_version(const htls_context_t *context)
     return context->negotiated_version;
 }
 
-uint16_t htls_get_cipher_suite(const htls_context_t *context)
+static uint16_t h_htls_get_cipher_suite(const htls_context_t *context)
 {
     if(context==NULL)
     {
@@ -1867,7 +1868,7 @@ uint16_t htls_get_cipher_suite(const htls_context_t *context)
     return context->cipher_suite;
 }
 
-const char *htls_get_alpn_protocol(const htls_context_t *context)
+static const char *h_htls_get_alpn_protocol(const htls_context_t *context)
 {
     if((context==NULL) || (context->alpn_protocol[0]=='\0'))
     {
@@ -1876,17 +1877,17 @@ const char *htls_get_alpn_protocol(const htls_context_t *context)
     return context->alpn_protocol;
 }
 
-bool htls_is_extended_master_secret(const htls_context_t *context)
+static bool h_htls_is_extended_master_secret(const htls_context_t *context)
 {
     return (context!=NULL) && context->flags.use_extended_master_secret;
 }
 
-bool htls_is_encrypt_then_mac(const htls_context_t *context)
+static bool h_htls_is_encrypt_then_mac(const htls_context_t *context)
 {
     return (context!=NULL) && context->flags.encrypt_then_mac;
 }
 
-const uint8_t *htls_get_signed_certificate_timestamp(const htls_context_t *context,size_t *length)
+static const uint8_t *h_htls_get_signed_certificate_timestamp(const htls_context_t *context,size_t *length)
 {
     if((context==NULL) || !context->flags.sct_received || (context->htls_tls_sct==NULL) || (context->htls_tls_sct_length==0))
     {
@@ -1897,7 +1898,7 @@ const uint8_t *htls_get_signed_certificate_timestamp(const htls_context_t *conte
     return context->htls_tls_sct;
 }
 
-const uint8_t *htls_get_ocsp_nonce(const htls_context_t *context,size_t *length)
+static const uint8_t *h_htls_get_ocsp_nonce(const htls_context_t *context,size_t *length)
 {
     if((context==NULL) || (context->htls_tls_ocsp_nonce==NULL) || (context->htls_tls_ocsp_nonce_length==0))
     {
@@ -1908,7 +1909,7 @@ const uint8_t *htls_get_ocsp_nonce(const htls_context_t *context,size_t *length)
     return context->htls_tls_ocsp_nonce;
 }
 
-bool htls_is_session_reused(const htls_context_t *context)
+static bool h_htls_is_session_reused(const htls_context_t *context)
 {
     if(context==NULL)
     {
@@ -1917,7 +1918,7 @@ bool htls_is_session_reused(const htls_context_t *context)
     return context->flags.resuming || (context->flags.tls13 && context->flags.tls13_psk_selected);
 }
 
-const char *htls_get_server_name(const htls_context_t *context)
+static const char *h_htls_get_server_name(const htls_context_t *context)
 {
     if(context==NULL)
     {
@@ -1960,7 +1961,7 @@ const uint8_t *htls_internal_test_ffdhe2048(size_t *length)
 }
 #endif // HTLS_ENABLE_INTERNAL_TEST_API
 
-bool htls_is_post_handshake_auth_complete(const htls_context_t *context)
+static bool h_htls_is_post_handshake_auth_complete(const htls_context_t *context)
 {
     if(context==NULL)
     {
@@ -1969,7 +1970,7 @@ bool htls_is_post_handshake_auth_complete(const htls_context_t *context)
     return context->flags.tls13_pha_complete;
 }
 
-bool htls_request_post_handshake_auth(htls_context_t *context)
+static bool h_htls_request_post_handshake_auth(htls_context_t *context)
 {
     if((context==NULL) || (context->htls_tls_role!=HTLS_ROLE_SERVER) || !context->flags.tls13
             || (context->htls_tls_state!=HTLS_STATE_CONNECTED) || !context->flags.tls13_pha_offered
@@ -2007,7 +2008,7 @@ bool htls_request_post_handshake_auth(htls_context_t *context)
 }
 
 
-htls_result_t htls_write_early_data(htls_context_t *context,const uint8_t *buffer,size_t length,size_t *written_length)
+static htls_result_t h_htls_write_early_data(htls_context_t *context,const uint8_t *buffer,size_t length,size_t *written_length)
 {
     if((context==NULL) || ((buffer==NULL) && (length>0)) || (written_length==NULL))
     {
@@ -2060,11 +2061,270 @@ htls_result_t htls_write_early_data(htls_context_t *context,const uint8_t *buffe
     return HTLS_OK;
 }
 
-bool htls_is_early_data_accepted(const htls_context_t *context)
+static bool h_htls_is_early_data_accepted(const htls_context_t *context)
 {
     if(context==NULL)
     {
         return false;
     }
     return context->flags.tls13_early_data_accepted;
+}
+
+
+static int h_tls_lock(const htls_context_t *context)
+{
+    if(context==NULL)
+    {
+        return 0;
+    }
+    return htls_lock_acquire(context->htls_tls_config.lock_callback,context->htls_tls_config.unlock_callback,context->htls_tls_config.lock_usr);
+}
+
+static void h_tls_unlock(int lock_token,const htls_context_t *context)
+{
+    if((lock_token==0) || (context==NULL))
+    {
+        return;
+    }
+    htls_lock_release(lock_token,context->htls_tls_config.unlock_callback,context->htls_tls_config.lock_usr);
+}
+bool htls_context_reload_server_certificate(htls_context_t *context,const htls_server_certificate_t *certificate)
+{
+    int lock_token=h_tls_lock(context);
+    bool result=h_htls_context_reload_server_certificate(context,certificate);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+void *htls_context_get_io_usr(const htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    void *result=h_htls_context_get_io_usr(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+htls_net_t *htls_context_get_net(htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    htls_net_t *result=h_htls_context_get_net(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+htls_error_t htls_get_error(const htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    htls_error_t result=h_htls_get_error(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+size_t htls_get_error_history(const htls_context_t *context,htls_error_t *errors,size_t capacity)
+{
+    int lock_token=h_tls_lock(context);
+    size_t result=h_htls_get_error_history(context,errors,capacity);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+void htls_clear_error_history(htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    h_htls_clear_error_history(context);
+    h_tls_unlock(lock_token,context);
+}
+void htls_set_nonblocking(htls_context_t *context,bool nonblocking)
+{
+    int lock_token=h_tls_lock(context);
+    h_htls_set_nonblocking(context,nonblocking);
+    h_tls_unlock(lock_token,context);
+}
+bool htls_is_nonblocking(const htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    bool result=h_htls_is_nonblocking(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+htls_result_t htls_connect(htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    htls_result_t result=h_htls_connect(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+htls_result_t htls_renegotiate(htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    htls_result_t result=h_htls_renegotiate(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+bool htls_is_ech_accepted(const htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    bool result=h_htls_is_ech_accepted(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+bool htls_ech_get_retry_configs(const htls_context_t *context,const uint8_t **retry_configs,size_t *retry_configs_length)
+{
+    int lock_token=h_tls_lock(context);
+    bool result=h_htls_ech_get_retry_configs(context,retry_configs,retry_configs_length);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+htls_result_t htls_read(htls_context_t *context,uint8_t *buffer,size_t length,size_t *read_length)
+{
+    int lock_token=h_tls_lock(context);
+    htls_result_t result=h_htls_read(context,buffer,length,read_length);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+htls_result_t htls_write(htls_context_t *context,const uint8_t *buffer,size_t length,size_t *written_length)
+{
+    int lock_token=h_tls_lock(context);
+    htls_result_t result=h_htls_write(context,buffer,length,written_length);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+htls_result_t htls_shutdown(htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    htls_result_t result=h_htls_shutdown(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+uint16_t htls_get_version(const htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    uint16_t result=h_htls_get_version(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+uint16_t htls_get_cipher_suite(const htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    uint16_t result=h_htls_get_cipher_suite(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+const char *htls_get_alpn_protocol(const htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    const char *result=h_htls_get_alpn_protocol(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+const char *htls_get_server_name(const htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    const char *result=h_htls_get_server_name(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+bool htls_export_keying_material(const htls_context_t *context,const char *label,const uint8_t *context_value,size_t context_length,uint8_t *output,size_t output_length)
+{
+    int lock_token=h_tls_lock(context);
+    bool result=h_htls_export_keying_material(context,label,context_value,context_length,output,output_length);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+htls_result_t htls_key_update(htls_context_t *context,bool request_update)
+{
+    int lock_token=h_tls_lock(context);
+    htls_result_t result=h_htls_key_update(context,request_update);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+bool htls_is_session_reused(const htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    bool result=h_htls_is_session_reused(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+bool htls_is_extended_master_secret(const htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    bool result=h_htls_is_extended_master_secret(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+bool htls_is_encrypt_then_mac(const htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    bool result=h_htls_is_encrypt_then_mac(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+const uint8_t *htls_get_signed_certificate_timestamp(const htls_context_t *context,size_t *length)
+{
+    int lock_token=h_tls_lock(context);
+    const uint8_t *result=h_htls_get_signed_certificate_timestamp(context,length);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+const uint8_t *htls_get_ocsp_nonce(const htls_context_t *context,size_t *length)
+{
+    int lock_token=h_tls_lock(context);
+    const uint8_t *result=h_htls_get_ocsp_nonce(context,length);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+bool htls_request_post_handshake_auth(htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    bool result=h_htls_request_post_handshake_auth(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+htls_result_t htls_write_early_data(htls_context_t *context,const uint8_t *buffer,size_t length,size_t *written_length)
+{
+    int lock_token=h_tls_lock(context);
+    htls_result_t result=h_htls_write_early_data(context,buffer,length,written_length);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+bool htls_is_early_data_accepted(const htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    bool result=h_htls_is_early_data_accepted(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+bool htls_is_post_handshake_auth_complete(const htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    bool result=h_htls_is_post_handshake_auth_complete(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+void htls_context_deinit(htls_context_t *context)
+{
+    if(context==NULL)
+    {
+        return;
+    }
+    htls_lock_callback_t lock_callback=context->htls_tls_config.lock_callback;
+    htls_unlock_callback_t unlock_callback=context->htls_tls_config.unlock_callback;
+    void *lock_usr=context->htls_tls_config.lock_usr;
+    int lock_token=htls_lock_acquire(lock_callback,unlock_callback,lock_usr);
+    h_htls_context_deinit(context);
+    htls_lock_release(lock_token,unlock_callback,lock_usr);
+}
+
+void htls_context_free(htls_context_t *context)
+{
+    if(context==NULL)
+    {
+        return;
+    }
+    htls_lock_callback_t lock_callback=context->htls_tls_config.lock_callback;
+    htls_unlock_callback_t unlock_callback=context->htls_tls_config.unlock_callback;
+    void *lock_usr=context->htls_tls_config.lock_usr;
+    int lock_token=htls_lock_acquire(lock_callback,unlock_callback,lock_usr);
+    bool heap_allocated=context->flags.heap_allocated;
+    h_htls_context_deinit(context);
+    if(heap_allocated)
+    {
+        hfree(context);
+    }
+    htls_lock_release(lock_token,unlock_callback,lock_usr);
 }

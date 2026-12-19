@@ -52,6 +52,41 @@ hash/MGF1；TLS1.2 保持既有证书参数语义。
 变化时重新执行 `p*q` 校验；摘要覆盖全部私钥字段内容，字段内容变化会使缓存失效。客户端认证
 证书 SPKI 使用连接堆或堆回退动态缓冲保存，不设 1024 字节固定上限，并在清理时安全清零。
 
+## 上下文锁定/解锁回调
+
+htls 为 TLS `htls_context_t`、DTLS `htls_dtls_context_t`、QUIC `htls_quic_context_t`
+以及共享状态对象 `htls_session_cache_t`、`htls_certificate_store_t`、`htls_credentials_t`、
+`htls_bio_t` 提供统一的锁定/解锁回调配置，便于调用方实现多线程安全访问：
+
+- 配置接口：`htls_tls_config_set_lock()`、`htls_dtls_config_set_lock()`（转发到底层 TLS 配置）、
+  `htls_quic_config_set_lock()`（转发到底层 TLS 配置）、`htls_session_cache_set_lock()`、
+  `htls_certificate_store_set_lock()`、`htls_credentials_set_lock()`、`htls_bio_set_lock()`。
+  回调类型为 `htls_lock_callback_t`/`htls_unlock_callback_t`（`void (*)(void *usr)`），`usr` 原样传递。
+- 默认回调均为 `NULL`，不调用任何锁回调，不增加额外开销，既有单线程行为不变。
+  仅当 `lock_callback` 与 `unlock_callback` 同时非空时才启用；只配置其中一个视为未加锁，
+  不会出现只加锁或只解锁的半锁状态。
+- 配置中的回调随创建/初始化复制到上下文。创建后修改配置对象不影响已经创建的上下文。
+  公共 API 在入口调用 `lock_callback(usr)`，在成功、普通失败、`HTLS_WANT_READ`/`HTLS_WANT_WRITE`、
+  回调失败及非法参数等所有返回路径调用 `unlock_callback(usr)`；上下文销毁/释放时先加锁再清理，
+  释放锁后清空回调字段，销毁后不会再次调用回调。
+- DTLS/QUIC 配置内嵌 `htls_tls_config_t`；`htls_dtls_config_set_lock()` 与
+  `htls_quic_config_set_lock()` 直接设置内嵌 TLS 配置的锁回调，外层上下文与内层 TLS 上下文使用同一组回调。
+  内部调用通过无锁实现分层并配合当前线程已持锁检测，不会对同一上下文/同一锁回调组合重复加锁，
+  因此非递归互斥锁即可用于单线程内的内部嵌套调用。
+- 用户回调（I/O、消息、SNI、证书验证、keylog、吊销获取、0-RTT 重放检查、SRP 等）在上下文锁持有期间执行。
+  同一线程在回调中重入同一上下文的公共 API 时，内部会识别该线程已持有相同回调/用户参数对应的锁并跳过
+  重复加锁，避免自锁；此时上下文处于外层 API 执行中的中间状态，重入回调仅应执行查询或轻量操作。
+  其他线程访问同一上下文会由用户回调提供的锁串行化。若编译器不支持 C 线程局部存储，
+  同线程重入需使用递归锁回调。
+- 锁层次：上下文锁内部可能访问会话缓存与证书存储，顺序为“上下文锁 -> 会话缓存/证书存储锁”。
+  若多个对象共用同一组回调与 `usr`，同一线程的嵌套获取会直接复用外层已持有的锁；
+  用户应避免在持有会话缓存/证书存储锁的回调中反向获取上下文锁。
+- `htls_certificate_store_select*()` 返回的条目指针在存储释放前保持稳定（扩容不会移动条目），
+  但调用方应避免在引用该指针期间并发调用 `htls_certificate_store_build_chains()` 修改同一条目的链字段。
+- `htls_tls_config_t`、`htls_bio_t` 末尾新增锁回调字段，结构大小变化；内嵌该配置的 DTLS/QUIC 配置与
+  对应上下文大小也相应变化，下游需按新头文件重新编译（`htls_context_size()`/`htls_dtls_context_size()`/
+  `htls_quic_context_size()` 会反映新大小）。
+
 ## 文件
 
 - [htls.h](htls.h)：聚合公共头文件（仅包含其他文件）
@@ -59,6 +94,7 @@ hash/MGF1；TLS1.2 保持既有证书参数语义。
 - [htls_tls.c](htls_tls.c)：TLS 公共实现聚合
 - [htls.c](htls.c)：实现入口（聚合 TLS/DTLS/QUIC）
 - [htls_types.h](htls_types.h)：基础类型
+- [htls_lock.c](htls_lock.c)：对象锁回调辅助（由 htls_tls.c 包含）
 - [htls_tls_config.h](htls_tls_config.h)：配置与 profile
 - [htls_tls_config.c](htls_tls_config.c)：配置接口
 - [htls_net.h](htls_net.h)：网络抽象声明
@@ -71,7 +107,7 @@ hash/MGF1；TLS1.2 保持既有证书参数语义。
 - [htls_heap.h](htls_heap.h)：单连接无锁堆声明
 - [htls_heap.c](htls_heap.c)：单连接无锁堆实现（由 htls_tls.c 包含）
 - [htls_bio.h](htls_bio.h)：轻量 BIO 传输包装声明
-- [htls_bio.c](htls_bio.c)：轻量 BIO 传输包装实现（由 htls_tls.c 包含）
+- [htls_bio.c](htls_bio.c)：轻量 BIO 传输包装实现（由 htls_tls.c 包含，支持锁回调）
 - [htls_crypto.c](htls_crypto.c)：密码学与密钥派生
 - [htls_certificate.c](htls_certificate.c)：证书处理
 - [htls_certstore.c](htls_certstore.c)：证书存储与 SNI 选择
