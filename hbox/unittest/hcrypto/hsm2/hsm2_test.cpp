@@ -41,6 +41,76 @@ static bool hsm2_test_is_zero(const uint8_t *value,size_t value_length)
     return true;
 }
 
+static const char hsm2_test_n_hex[]="FFFFFFFEFFFFFFFFFFFFFFFFFFFFFFFF7203DF6B21C6052B53BBF40939D54123";
+
+static bool hsm2_test_sub_mod_n(huint256_t *dst,const huint256_t *left,const huint256_t *right,const huint256_t *modulus)
+{
+    if(huint256_compare(left,right)>=0)
+    {
+        huint256_sub(dst,left,right);
+        return true;
+    }
+    huint256_t difference;
+    huint256_sub(&difference,modulus,right);
+    huint256_add(dst,&difference,left);
+    return true;
+}
+
+static bool hsm2_test_sign_boundary(const char *label,const hsm2_private_key_t private_key,const hsm2_public_key_t public_key,const char *random_hex,const char *r_hex,bool expected_success)
+{
+    hsm2_private_key_t random={0};
+    hsm2_digest_t digest={0};
+    hsm2_signature_t signature={0};
+    hsm2_public_key_t random_public_key={0};
+    uint8_t r_bytes[HSM2_BYTES]={0};
+    if(!hsm2_test_hex(random_hex,random,sizeof(random))
+            || !hsm2_test_hex(r_hex,r_bytes,sizeof(r_bytes)))
+    {
+        printf("hcrypto sm2 sign boundary %s: bad vector\r\n",label);
+        return false;
+    }
+    if(!hsm2_public_key_from_private(&hsm2_curve_sm2,random_public_key,random))
+    {
+        printf("hcrypto sm2 sign boundary %s: random public key failed\r\n",label);
+        return false;
+    }
+    huint256_t modulus;
+    huint256_t x1;
+    huint256_t r;
+    huint256_t e;
+    {
+        uint8_t modulus_bytes[HSM2_BYTES]={0};
+        if(!hsm2_test_hex(hsm2_test_n_hex,modulus_bytes,sizeof(modulus_bytes)))
+        {
+            return false;
+        }
+        huint256_load_be(&modulus,modulus_bytes,sizeof(modulus_bytes));
+    }
+    huint256_load_be(&r,r_bytes,sizeof(r_bytes));
+    huint256_load_be(&x1,random_public_key+1,HSM2_BYTES);
+    if(huint256_compare(&x1,&modulus)>=0)
+    {
+        huint256_sub(&x1,&x1,&modulus);
+    }
+    hsm2_test_sub_mod_n(&e,&r,&x1,&modulus);
+    huint256_store_be(&e,digest,sizeof(digest));
+
+    memset(signature,0xAA,sizeof(signature));
+    bool sign_ok=hsm2_sign_digest(&hsm2_curve_sm2,private_key,digest,random,signature)!=0;
+    bool result=false;
+    if(expected_success)
+    {
+        bool verify_ok=sign_ok && (hsm2_verify_hash(&hsm2_curve_sm2,public_key,digest,signature)!=0);
+        result=sign_ok && verify_ok;
+    }
+    else
+    {
+        result=(!sign_ok) && hsm2_test_is_zero(signature,sizeof(signature));
+    }
+    printf("hcrypto sm2 sign boundary %s: %s\r\n",label,result?"ok":"failed");
+    return result;
+}
+
 int hsm2_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -194,6 +264,43 @@ int hsm2_test(int argc,const char *argv[])
         bool digest_null_rejected=!hsm2_sign_digest(&hsm2_curve_sm2,private_key,digest,random,NULL);
         printf("hcrypto sm2 null signature: %s\r\n",(sign_null_rejected && hash_null_rejected && digest_null_rejected)?"ok":"failed");
         ok=(ok && sign_null_rejected && hash_null_rejected && digest_null_rejected);
+    }
+
+    {
+        /*
+         * r+k==n必须拒绝;r+k>n(含跨2^256)必须成功并按模n计算。
+         */
+        ok=(hsm2_test_sign_boundary("sum-equals-n",private_key,public_key,
+                                    "0000000000000000000000000000000000000000000000000000000000001234",
+                                    "FFFFFFFEFFFFFFFFFFFFFFFFFFFFFFFF7203DF6B21C6052B53BBF40939D52EEF",
+                                    false) && ok);
+        ok=(hsm2_test_sign_boundary("sum-equals-n-minus-one",private_key,public_key,
+                                    "0000000000000000000000000000000000000000000000000000000000001234",
+                                    "FFFFFFFEFFFFFFFFFFFFFFFFFFFFFFFF7203DF6B21C6052B53BBF40939D52EEE",
+                                    true) && ok);
+        ok=(hsm2_test_sign_boundary("sum-equals-n-plus-one",private_key,public_key,
+                                    "0000000000000000000000000000000000000000000000000000000000001234",
+                                    "FFFFFFFEFFFFFFFFFFFFFFFFFFFFFFFF7203DF6B21C6052B53BBF40939D52EF0",
+                                    true) && ok);
+        ok=(hsm2_test_sign_boundary("sum-carry-2p256",private_key,public_key,
+                                    "8000000000000000000000000000000000000000000000000000000000000001",
+                                    "8000000000000000000000000000000000000000000000000000000000000000",
+                                    true) && ok);
+        ok=(hsm2_test_sign_boundary("sum-equals-2p256",private_key,public_key,
+                                    "8000000000000000000000000000000000000000000000000000000000000000",
+                                    "8000000000000000000000000000000000000000000000000000000000000000",
+                                    true) && ok);
+    }
+
+    {
+        hsm2_digest_t digest;
+        hsm2_signature_t signature;
+        const uint8_t message[]="SM2 random sign retry test";
+        bool digest_ok=hsm2_digest(&hsm2_curve_sm2,public_key,NULL,0,message,sizeof(message)-1,digest);
+        bool sign_ok=digest_ok && (hsm2_sign_hash(&hsm2_curve_sm2,private_key,digest,signature)!=0);
+        bool verify_ok=sign_ok && (hsm2_verify_hash(&hsm2_curve_sm2,public_key,digest,signature)!=0);
+        printf("hcrypto sm2 sign hash test: %s\r\n",(verify_ok)?"ok":"failed");
+        ok=(ok && verify_ok);
     }
 
     return ok?0:1;

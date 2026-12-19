@@ -903,8 +903,8 @@ int hsm2_sign_digest(const hsm2_curve_t *curve,const hsm2_private_key_t private_
         goto cleanup;
     }
     {
-        uint64_t carry = hsm2_vli_add(sum,r,k);
-        if(carry || (hsm2_vli_cmp(sum,curve->n) == 0))
+        hsm2_vli_modadd(sum,r,k,curve->n);
+        if(hsm2_vli_iszero(sum))
         {
             goto cleanup;
         }
