@@ -477,7 +477,7 @@ static bool htls_test_certificate_generate_bits(htls_test_certificate_t *certifi
     X509_gmtime_adj(X509_getm_notBefore(x509),-3600);
     X509_gmtime_adj(X509_getm_notAfter(x509),24*3600);
     X509_set_pubkey(x509,private_key);
-    X509_NAME *name=X509_get_subject_name(x509);
+    X509_NAME *name=(X509_NAME *)X509_get_subject_name(x509);
     X509_NAME_add_entry_by_txt(name,"CN",MBSTRING_ASC,(const unsigned char *)"localhost",-1,-1,0);
     X509_set_issuer_name(x509,name);
 
@@ -588,7 +588,7 @@ static bool htls_test_ec_certificate_generate(htls_test_certificate_t *certifica
     X509_gmtime_adj(X509_getm_notBefore(x509),-3600);
     X509_gmtime_adj(X509_getm_notAfter(x509),24*3600);
     X509_set_pubkey(x509,private_key);
-    X509_NAME *name=X509_get_subject_name(x509);
+    X509_NAME *name=(X509_NAME *)X509_get_subject_name(x509);
     X509_NAME_add_entry_by_txt(name,"CN",MBSTRING_ASC,(const unsigned char *)"localhost",-1,-1,0);
     X509_set_issuer_name(x509,name);
 
@@ -667,7 +667,7 @@ static bool htls_test_eddsa_certificate_generate(htls_test_certificate_t *certif
     X509_gmtime_adj(X509_getm_notBefore(x509),-3600);
     X509_gmtime_adj(X509_getm_notAfter(x509),24*3600);
     X509_set_pubkey(x509,private_key);
-    X509_NAME *name=X509_get_subject_name(x509);
+    X509_NAME *name=(X509_NAME *)X509_get_subject_name(x509);
     X509_NAME_add_entry_by_txt(name,"CN",MBSTRING_ASC,(const unsigned char *)"localhost",-1,-1,0);
     X509_set_issuer_name(x509,name);
 
@@ -760,7 +760,7 @@ static bool htls_test_pss_certificate_generate(htls_test_certificate_t *certific
     X509_gmtime_adj(X509_getm_notBefore(x509),-3600);
     X509_gmtime_adj(X509_getm_notAfter(x509),24*3600);
     X509_set_pubkey(x509,private_key);
-    X509_NAME *name=X509_get_subject_name(x509);
+    X509_NAME *name=(X509_NAME *)X509_get_subject_name(x509);
     X509_NAME_add_entry_by_txt(name,"CN",MBSTRING_ASC,(const unsigned char *)"localhost",-1,-1,0);
     X509_set_issuer_name(x509,name);
 
@@ -864,7 +864,7 @@ static bool htls_test_extra_ec_certificate_generate(htls_test_ec_certificate_t *
     X509_gmtime_adj(X509_getm_notBefore(x509),-3600);
     X509_gmtime_adj(X509_getm_notAfter(x509),24*3600);
     X509_set_pubkey(x509,private_key);
-    X509_NAME *name=X509_get_subject_name(x509);
+    X509_NAME *name=(X509_NAME *)X509_get_subject_name(x509);
     X509_NAME_add_entry_by_txt(name,"CN",MBSTRING_ASC,(const unsigned char *)server_name,-1,-1,0);
     X509_set_issuer_name(x509,name);
 
@@ -930,7 +930,7 @@ static X509 *htls_test_make_certificate(EVP_PKEY *subject_key,const char *subjec
     X509_gmtime_adj(X509_getm_notBefore(x509),-3600);
     X509_gmtime_adj(X509_getm_notAfter(x509),24*3600);
     X509_set_pubkey(x509,subject_key);
-    X509_NAME *name=X509_get_subject_name(x509);
+    X509_NAME *name=(X509_NAME *)X509_get_subject_name(x509);
     X509_NAME_add_entry_by_txt(name,"CN",MBSTRING_ASC,(const unsigned char *)subject_cn,-1,-1,0);
     if(issuer_certificate!=NULL)
     {
@@ -1086,7 +1086,7 @@ static bool htls_test_make_self_signed_cert(EVP_PKEY *key,const EVP_MD *digest,s
             && (X509_gmtime_adj(X509_getm_notBefore(x509),-3600)!=NULL)
             && (X509_gmtime_adj(X509_getm_notAfter(x509),24*3600)!=NULL)
             && (X509_set_pubkey(x509,key)==1);
-    X509_NAME *name=X509_get_subject_name(x509);
+    X509_NAME *name=(X509_NAME *)X509_get_subject_name(x509);
     ok=ok && (name!=NULL)
        && (X509_NAME_add_entry_by_txt(name,"CN",MBSTRING_ASC,(const unsigned char *)"localhost",-1,-1,0)==1)
        && (X509_set_issuer_name(x509,name)==1);
@@ -1227,7 +1227,7 @@ static X509 *htls_test_make_ca_x509(EVP_PKEY *key,const char *cn,long serial)
             && (X509_gmtime_adj(X509_getm_notBefore(x509),-3600)!=NULL)
             && (X509_gmtime_adj(X509_getm_notAfter(x509),24*3600)!=NULL)
             && (X509_set_pubkey(x509,key)==1);
-    X509_NAME *name=X509_get_subject_name(x509);
+    X509_NAME *name=(X509_NAME *)X509_get_subject_name(x509);
     ok=ok && (name!=NULL)
        && (X509_NAME_add_entry_by_txt(name,"CN",MBSTRING_ASC,(const unsigned char *)cn,-1,-1,0)==1)
        && (X509_set_issuer_name(x509,name)==1);
@@ -1294,7 +1294,7 @@ static bool htls_test_make_dh_leaf_certificate(const std::vector<uint8_t> &prime
            && (X509_gmtime_adj(X509_getm_notBefore(x509),-3600)!=NULL)
            && (X509_gmtime_adj(X509_getm_notAfter(x509),24*3600)!=NULL)
            && (X509_set_pubkey(x509,dh_key)==1);
-        X509_NAME *name=X509_get_subject_name(x509);
+        X509_NAME *name=(X509_NAME *)X509_get_subject_name(x509);
         ok=ok && (name!=NULL)
            && (X509_NAME_add_entry_by_txt(name,"CN",MBSTRING_ASC,(const unsigned char *)"localhost",-1,-1,0)==1)
            && (X509_set_issuer_name(x509,X509_get_subject_name(issuer_certificate))==1);
@@ -13248,7 +13248,7 @@ static bool htls_test_pq_build_certificate(const htls_test_pq_vector_t *vector,c
     X509_gmtime_adj(X509_getm_notBefore(x509),-3600);
     X509_gmtime_adj(X509_getm_notAfter(x509),24*3600);
     X509_set_pubkey(x509,key);
-    X509_NAME *name=X509_get_subject_name(x509);
+    X509_NAME *name=(X509_NAME *)X509_get_subject_name(x509);
     X509_NAME_add_entry_by_txt(name,"CN",MBSTRING_ASC,(const unsigned char *)"localhost",-1,-1,0);
     X509_set_issuer_name(x509,name);
     X509V3_CTX extension_context;
@@ -33258,7 +33258,7 @@ static bool htls_test_ec_rsa_signed_certificate_generate(htls_test_ec_certificat
         X509_gmtime_adj(X509_getm_notBefore(x509),-3600);
         X509_gmtime_adj(X509_getm_notAfter(x509),24*3600);
         ok=ok && (X509_set_pubkey(x509,ec_key)>0);
-        X509_NAME *name=X509_get_subject_name(x509);
+        X509_NAME *name=(X509_NAME *)X509_get_subject_name(x509);
         ok=ok && (X509_NAME_add_entry_by_txt(name,"CN",MBSTRING_ASC,
                                              (const unsigned char *)"localhost",-1,-1,0)>0);
         ok=ok && (X509_set_issuer_name(x509,name)>0);
