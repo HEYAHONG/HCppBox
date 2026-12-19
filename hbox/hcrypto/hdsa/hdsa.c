@@ -215,9 +215,11 @@ static bool hdsa_sign_internal(hdsa_context_t *ctx,const hdsa_key_t *key,const u
     {
         return false;
     }
-    if((key->q_length>HDSA_MAX_Q_BYTES) || (digest_length==0) || (digest_length>HDSA_MAX_DIGEST_BYTES) || (signature_capacity<(key->q_length*2)))
+    size_t signature_size=key->q_length*2;
+    size_t clear_length=(signature_capacity<signature_size)?signature_capacity:signature_size;
+    if((key->q_length>HDSA_MAX_Q_BYTES) || (digest_length==0) || (digest_length>HDSA_MAX_DIGEST_BYTES) || (signature_capacity<signature_size))
     {
-        hsecure_zero(signature,key->q_length*2);
+        hsecure_zero(signature,clear_length);
         *signature_length=0;
         return false;
     }
@@ -235,7 +237,7 @@ static bool hdsa_sign_internal(hdsa_context_t *ctx,const hdsa_key_t *key,const u
     }
     if(!hdsa_digest_to_z(&z,digest,digest_length,&q,key->q_length*8))
     {
-        hsecure_zero(signature,key->q_length*2);
+        hsecure_zero(signature,clear_length);
         *signature_length=0;
         goto cleanup;
     }
@@ -245,7 +247,7 @@ static bool hdsa_sign_internal(hdsa_context_t *ctx,const hdsa_key_t *key,const u
     {
         if(!hdsa_random_k(&k,&q,key->q_length))
         {
-            hsecure_zero(signature,key->q_length*2);
+            hsecure_zero(signature,clear_length);
             *signature_length=0;
             goto cleanup;
         }
@@ -285,7 +287,7 @@ static bool hdsa_sign_internal(hdsa_context_t *ctx,const hdsa_key_t *key,const u
 cleanup:
     if(!result && (signature!=NULL))
     {
-        hsecure_zero(signature,key->q_length*2);
+        hsecure_zero(signature,clear_length);
         *signature_length=0;
     }
     hsecure_zero(&q,sizeof(q));

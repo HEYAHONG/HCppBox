@@ -187,7 +187,63 @@ int hdsa_test(int argc,const char *argv[])
         signature_length=q_length*2;
         bool exact_ok=hdsa_sign_ex(&ctx,&key,digest,digest_length,signature,&signature_length)
                       && (signature_length==q_length*2);
-        pass=pass && tiny_rejected && exact_ok;
+        size_t limited_capacities[]={0,1,(q_length*2)-1};
+        bool limited_ok=true;
+        for(size_t ci=0; ci<sizeof(limited_capacities)/sizeof(limited_capacities[0]); ci++)
+        {
+            size_t capacity=limited_capacities[ci];
+            uint8_t guarded[HDSA_SIGNATURE_SIZE+16];
+            memset(guarded,0xAA,sizeof(guarded));
+            size_t guarded_length=capacity;
+            bool guarded_rejected=!hdsa_sign_ex(&ctx,&key,digest,digest_length,guarded,&guarded_length)
+                                  && (guarded_length==0);
+            for(size_t i=0; guarded_rejected && (i<capacity); i++)
+            {
+                if(guarded[i]!=0)
+                {
+                    guarded_rejected=false;
+                }
+            }
+            for(size_t i=capacity; guarded_rejected && (i<sizeof(guarded)); i++)
+            {
+                if(guarded[i]!=0xAA)
+                {
+                    guarded_rejected=false;
+                }
+            }
+            memset(guarded,0xAA,sizeof(guarded));
+            guarded_length=capacity;
+            bool message_rejected=!hdsa_sign_message_ex(&ctx,HDSA_HASH_SHA256,&key,message,sizeof(message),guarded,&guarded_length)
+                                  && (guarded_length==0);
+            for(size_t i=0; message_rejected && (i<capacity); i++)
+            {
+                if(guarded[i]!=0)
+                {
+                    message_rejected=false;
+                }
+            }
+            for(size_t i=capacity; message_rejected && (i<sizeof(guarded)); i++)
+            {
+                if(guarded[i]!=0xAA)
+                {
+                    message_rejected=false;
+                }
+            }
+            size_t heap_size=(capacity==0)?1:capacity;
+            uint8_t *exact=(uint8_t *)hmalloc(heap_size);
+            bool heap_rejected=(exact!=NULL);
+            if(exact!=NULL)
+            {
+                memset(exact,0xAA,heap_size);
+                size_t exact_length=capacity;
+                heap_rejected=!hdsa_sign_ex(&ctx,&key,digest,digest_length,exact,&exact_length)
+                              && (exact_length==0)
+                              && ((capacity!=0) || (exact[0]==0xAA));
+                hfree(exact);
+            }
+            limited_ok=limited_ok && guarded_rejected && message_rejected && heap_rejected;
+        }
+        pass=pass && tiny_rejected && exact_ok && limited_ok;
         printf("hcrypto dsa: signature capacity %s!\r\n",pass?"ok":"failed");
         ok=ok && pass;
     }
