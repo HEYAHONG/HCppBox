@@ -16,6 +16,66 @@
 #include <vector>
 #include "hbox.h"
 
+static bool hbignum_test_hex(const char *hex,uint8_t *value,size_t value_length)
+{
+    if(strlen(hex)!=value_length*2)
+    {
+        return false;
+    }
+    for(size_t i=0; i<value_length; i++)
+    {
+        unsigned int byte=0;
+        if(sscanf(&hex[i*2],"%02x",&byte)!=1)
+        {
+            return false;
+        }
+        value[i]=(uint8_t)byte;
+    }
+    return true;
+}
+
+static bool hbignum_test_root128(const char *label,const char *src_hex,size_t index,const char *expected_hex)
+{
+    uint8_t src_bytes[16]={0};
+    uint8_t expected_bytes[16]={0};
+    uint8_t result_bytes[16]={0};
+    if(!hbignum_test_hex(src_hex,src_bytes,sizeof(src_bytes))
+            || !hbignum_test_hex(expected_hex,expected_bytes,sizeof(expected_bytes)))
+    {
+        printf("hcrypto uint128 root %s: bad vector\r\n",label);
+        return false;
+    }
+    huint128_t src;
+    huint128_t result;
+    huint128_load_be(&src,src_bytes,sizeof(src_bytes));
+    huint128_root_with_stack(&result,&src,index);
+    huint128_store_be(&result,result_bytes,sizeof(result_bytes));
+    bool ok=(memcmp(result_bytes,expected_bytes,sizeof(expected_bytes))==0);
+    printf("hcrypto uint128 root %s: %s\r\n",label,ok?"ok":"failed");
+    return ok;
+}
+
+static bool hbignum_test_root256(const char *label,const char *src_hex,size_t index,const char *expected_hex)
+{
+    uint8_t src_bytes[32]={0};
+    uint8_t expected_bytes[32]={0};
+    uint8_t result_bytes[32]={0};
+    if(!hbignum_test_hex(src_hex,src_bytes,sizeof(src_bytes))
+            || !hbignum_test_hex(expected_hex,expected_bytes,sizeof(expected_bytes)))
+    {
+        printf("hcrypto uint256 root %s: bad vector\r\n",label);
+        return false;
+    }
+    huint256_t src;
+    huint256_t result;
+    huint256_load_be(&src,src_bytes,sizeof(src_bytes));
+    huint256_root_with_stack(&result,&src,index);
+    huint256_store_be(&result,result_bytes,sizeof(result_bytes));
+    bool ok=(memcmp(result_bytes,expected_bytes,sizeof(expected_bytes))==0);
+    printf("hcrypto uint256 root %s: %s\r\n",label,ok?"ok":"failed");
+    return ok;
+}
+
 int hbignum_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -282,6 +342,50 @@ int hbignum_test(int argc,const char *argv[])
                 printf("hcrypto uint root failed!\r\n");
                 ok=false;
             }
+        }
+        {
+            /*
+             * 接近位宽上限的求根边界测试
+             */
+            ok=(hbignum_test_root128("max-sqrt","ffffffffffffffffffffffffffffffff",2,
+                                     "0000000000000000ffffffffffffffff") && ok);
+            ok=(hbignum_test_root128("max-cbrt","ffffffffffffffffffffffffffffffff",3,
+                                     "0000000000000000000006597fa94f5b") && ok);
+            ok=(hbignum_test_root128("perfect-square","fffffffffffffffe0000000000000001",2,
+                                     "0000000000000000ffffffffffffffff") && ok);
+            ok=(hbignum_test_root128("square-minus-one","fffffffffffffffe0000000000000000",2,
+                                     "0000000000000000fffffffffffffffe") && ok);
+            ok=(hbignum_test_root128("perfect-cube","40000000000000000000000000000000",3,
+                                     "00000000000000000000040000000000") && ok);
+            ok=(hbignum_test_root128("max-fifth","ffffffffffffffffffffffffffffffff",5,
+                                     "00000000000000000000000003080c00") && ok);
+            ok=(hbignum_test_root128("max-127th","ffffffffffffffffffffffffffffffff",127,
+                                     "00000000000000000000000000000002") && ok);
+
+            ok=(hbignum_test_root256("max-sqrt",
+                                     "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",2,
+                                     "00000000000000000000000000000000ffffffffffffffffffffffffffffffff") && ok);
+            ok=(hbignum_test_root256("max-cbrt",
+                                     "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",3,
+                                     "000000000000000000000000000000000000000000285145f31ae515c447bb56") && ok);
+            ok=(hbignum_test_root256("perfect-square",
+                                     "fffffffffffffffffffffffffffffffe00000000000000000000000000000001",2,
+                                     "00000000000000000000000000000000ffffffffffffffffffffffffffffffff") && ok);
+            ok=(hbignum_test_root256("square-minus-one",
+                                     "fffffffffffffffffffffffffffffffe00000000000000000000000000000000",2,
+                                     "00000000000000000000000000000000fffffffffffffffffffffffffffffffe") && ok);
+            ok=(hbignum_test_root256("perfect-cube",
+                                     "8000000000000000000000000000000000000000000000000000000000000000",3,
+                                     "0000000000000000000000000000000000000000002000000000000000000000") && ok);
+            ok=(hbignum_test_root256("perfect-cube-max-root",
+                                     "7ffffffffffffffffffff4000000000000000000005fffffffffffffffffffff",3,
+                                     "0000000000000000000000000000000000000000001fffffffffffffffffffff") && ok);
+            ok=(hbignum_test_root256("max-fifth",
+                                     "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",5,
+                                     "00000000000000000000000000000000000000000000000000093088c35d733a") && ok);
+            ok=(hbignum_test_root256("max-127th",
+                                     "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",127,
+                                     "0000000000000000000000000000000000000000000000000000000000000004") && ok);
         }
     }
 

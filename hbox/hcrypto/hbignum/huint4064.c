@@ -827,6 +827,89 @@ void huint4064_power_with_external_state(huint4064_state_t * state,huint4064_t *
     huint4064_power(&state->state[0],&state->state[1],&state->state[2],dst,src1,src2);
 }
 
+static bool huint4064_mul_checked(huint4064_t *dst,const huint4064_t *src1,const huint4064_t *src2)
+{
+    if(dst==NULL || src1==NULL || src2==NULL)
+    {
+        return false;
+    }
+    const size_t words=sizeof(dst->val)/sizeof(dst->val[0]);
+    huint4064_t result;
+    huint4064_load_uint32(&result,0);
+    for(size_t i=0; i<words; i++)
+    {
+        uint32_t factor=src2->val[i];
+        if(factor==0)
+        {
+            continue;
+        }
+        uint64_t carry=0;
+        for(size_t j=0; (i+j)<words; j++)
+        {
+            uint64_t cur=(uint64_t)src1->val[j]*factor + result.val[i+j] + carry;
+            result.val[i+j]=(uint32_t)cur;
+            carry=cur>>32;
+        }
+        if(carry!=0)
+        {
+            return false;
+        }
+        for(size_t j=words-i; j<words; j++)
+        {
+            if(src1->val[j]!=0)
+            {
+                return false;
+            }
+        }
+    }
+    huint4064_copy(dst,&result);
+    return true;
+}
+
+static bool huint4064_power_checked(huint4064_t *state,huint4064_t *state1,huint4064_t *state2,huint4064_t *dst,const huint4064_t *src1,const huint4064_t *src2)
+{
+    if(state==NULL || state1==NULL || state2==NULL || dst==NULL || src1==NULL || src2==NULL)
+    {
+        return false;
+    }
+
+    huint4064_load_uint32(state,0);
+    huint4064_load_uint32(dst,1);
+    if(huint4064_compare(src1,state)==0)
+    {
+        huint4064_load_uint32(dst,0);
+        return true;
+    }
+    if(huint4064_compare(src2,state)==0)
+    {
+        huint4064_load_uint32(dst,1);
+        return true;
+    }
+
+    size_t exponent_bits=HUINT4064_BITS_COUNT-huint4064_clz(src2);
+    huint4064_copy(state,src1);
+    for(size_t i=0; i<exponent_bits; i++)
+    {
+        if(huint4064_bit(src2,i))
+        {
+            if(!huint4064_mul_checked(state1,dst,state))
+            {
+                return false;
+            }
+            huint4064_copy(dst,state1);
+        }
+        if((i+1)<exponent_bits)
+        {
+            if(!huint4064_mul_checked(state2,state,state))
+            {
+                return false;
+            }
+            huint4064_copy(state,state2);
+        }
+    }
+    return true;
+}
+
 void huint4064_root(huint4064_t *state,huint4064_t *state1,huint4064_t *state2,huint4064_t *state3,huint4064_t *state4,huint4064_t *dst,const huint4064_t *src,size_t index)
 {
     if(state==NULL || state1==NULL || state2==NULL || state3==NULL || state4==NULL || dst==NULL || src==NULL || index == 0)
@@ -843,18 +926,26 @@ void huint4064_root(huint4064_t *state,huint4064_t *state1,huint4064_t *state2,h
     huint4064_load_uint32(dst,0);
     huint4064_load_uint64(state4,index);
 
-    size_t dst_max_bit=(HUINT4064_BITS_COUNT-huint4064_clz(src)+index-1)/index;
-
-    if(dst_max_bit*index > HUINT4064_BITS_COUNT)
+    size_t bit_length=HUINT4064_BITS_COUNT-huint4064_clz(src);
+    size_t dst_max_bit=bit_length/index;
+    if((bit_length%index)!=0)
     {
-        dst_max_bit--;
+        dst_max_bit++;
+    }
+
+    if(dst_max_bit>(HUINT4064_BITS_COUNT/index))
+    {
+        if(dst_max_bit>0)
+        {
+            dst_max_bit--;
+        }
     }
 
     for(size_t i=0; i<=dst_max_bit; i++)
     {
         huint4064_bit_set(dst,dst_max_bit-i);
-        huint4064_power(state,state1,state2,state3,dst,state4);
-        int compare_ret=huint4064_compare(state3,src);
+        bool overflow=!huint4064_power_checked(state,state1,state2,state3,dst,state4);
+        int compare_ret=overflow?1:huint4064_compare(state3,src);
         if(compare_ret == 0)
         {
             break;
