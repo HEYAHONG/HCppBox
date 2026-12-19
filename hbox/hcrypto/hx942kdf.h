@@ -65,7 +65,7 @@ int hx942kdf(hhkdf_hash_t hash,hx942kdf_key_algorithm_t key_algorithm,const uint
 /** \brief ANSI X9.42 KDF(预编码OtherInfo可选字段)
  *
  * other_info为已编码的OtherInfo上下文特定可选字段([0]~[3])的DER内容,
- * 本函数在其后追加KeySpecificInfo。
+ * 本函数将其置于KeySpecificInfo之后,共同组成完整OtherInfo。
  *
  * \param hash hhkdf_hash_t 摘要
  * \param key_algorithm hx942kdf_key_algorithm_t 密钥封装算法
