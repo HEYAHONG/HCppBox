@@ -1306,6 +1306,8 @@ typedef enum
     HTLS_STATE_SERVER_TLS13_WAIT_CLIENT_CERTIFICATE,
     HTLS_STATE_SERVER_TLS13_WAIT_CLIENT_CERTIFICATE_VERIFY,
     HTLS_STATE_SERVER_TLS13_WAIT_FINISHED,
+    HTLS_STATE_CLIENT_KEY_EXCHANGE_CONTINUE,
+    HTLS_STATE_SERVER_TLS13_SEND_SERVER_HELLO_FINALIZE,
     HTLS_STATE_CONNECTED,
     HTLS_STATE_CLOSED,
     HTLS_STATE_ERROR
@@ -1773,6 +1775,8 @@ typedef struct
         unsigned dtls13_peer_cid_offered:1;   /**< 对端已提供connection_id扩展 */
         unsigned dtls13_last_write_handshake:1; /**< 最后一个记录为握手记录 */
         unsigned flight_replaying:1;     /**< 正在重放flight，抑制再次捕获 */
+        unsigned handshake_tx_pending:1; /**< 存在未发送完成的DTLS握手消息分片 */
+        unsigned handshake_tx_encrypted:1; /**< 待续发握手消息使用的写加密状态 */
     } flags;
     uint8_t *flight_data;               /**< flight明文记录缓冲区 */
     size_t flight_capacity;
@@ -1782,6 +1786,13 @@ typedef struct
     size_t flight_length;
     size_t flight_count;
     size_t flight_offsets[HTLS_DTLS_FLIGHT_MAX_RECORDS+1];
+    uint8_t *handshake_tx_buffer;       /**< 待续发握手消息体缓冲区 */
+    size_t handshake_tx_capacity;
+    uint32_t handshake_tx_body_length;
+    uint32_t handshake_tx_offset;
+    uint16_t handshake_tx_message_seq;
+    uint16_t handshake_tx_epoch;
+    uint8_t handshake_tx_type;
     uint32_t rto_ms;                    /**< 当前重传超时 */
     uint32_t retransmit_count;
     uint64_t flight_sent_time;
@@ -2285,8 +2296,10 @@ typedef struct
 }   htls_writer_t;
 
 #if !defined(__cplusplus)
+static htls_result_t h_htls_dtls_resume_handshake_send(htls_context_t *context);
 static bool htls_tls13_pha_client_handle(htls_context_t *context,const uint8_t *message,size_t message_length);
 static bool htls_tls13_pha_server_handle(htls_context_t *context,const uint8_t *message,size_t message_length);
+static htls_result_t htls_tls13_pha_client_continue(htls_context_t *context);
 #endif
 
 static inline bool htls_ct_equal(const uint8_t *a,const uint8_t *b,size_t length)

@@ -11570,12 +11570,12 @@ static htls_result_t htls_client_step(htls_context_t *context)
     case HTLS_STATE_CLIENT_KEY_EXCHANGE:
     {
         context->flags.client_certificate_present=false;
+        htls_result_t result=HTLS_OK;
         if(context->flags.client_certificate_requested)
         {
             bool has_client_certificate=((context->htls_tls_config.certificate_chain_count>0)
                                          || ((context->htls_tls_config.certificate!=NULL) && (context->htls_tls_config.certificate_length>0)))
                                          && htls_client_certificate_compatible(context);
-            htls_result_t certificate_result=HTLS_OK;
             if(has_client_certificate)
             {
                 size_t certificate_body_length=0;
@@ -11583,19 +11583,24 @@ static htls_result_t htls_client_step(htls_context_t *context)
                 {
                     return HTLS_ERROR;
                 }
-                certificate_result=htls_send_handshake(context,HTLS_HANDSHAKE_CERTIFICATE,context->message_buffer+4,certificate_body_length);
+                result=htls_send_handshake(context,HTLS_HANDSHAKE_CERTIFICATE,context->message_buffer+4,certificate_body_length);
                 context->flags.client_certificate_present=true;
             }
             else
             {
                 static const uint8_t empty_certificate[3]= {0,0,0};
-                certificate_result=htls_send_handshake(context,HTLS_HANDSHAKE_CERTIFICATE,empty_certificate,sizeof(empty_certificate));
+                result=htls_send_handshake(context,HTLS_HANDSHAKE_CERTIFICATE,empty_certificate,sizeof(empty_certificate));
             }
-            if(certificate_result==HTLS_ERROR)
+            if(result==HTLS_ERROR)
             {
                 return HTLS_ERROR;
             }
         }
+        context->htls_tls_state=HTLS_STATE_CLIENT_KEY_EXCHANGE_CONTINUE;
+        return result;
+    }
+    case HTLS_STATE_CLIENT_KEY_EXCHANGE_CONTINUE:
+    {
         if((context->suite_info==NULL) || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_RSA))
         {
             uint16_t client_version=(context->client_hello_version!=0)?context->client_hello_version:context->max_version;
@@ -13946,6 +13951,14 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
         /* 仅PSK恢复可省略signature_algorithms，完整握手仍然必需。 */
         htls_set_error(context,HTLS_ERROR_MISSING_EXTENSION);
         return false;
+    }
+    if((context->htls_tls_config.sni_callback!=NULL) && context->flags.server_name_set)
+    {
+        if(!context->htls_tls_config.sni_callback(context,context->server_name,context->htls_tls_config.sni_usr))
+        {
+            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            return false;
+        }
     }
     if(!htls_context_apply_server_certificate(context,context->flags.server_name_set?context->server_name:NULL,true))
     {
@@ -16950,6 +16963,125 @@ static bool htls_tls13_pha_finished_verify_data(htls_context_t *context,bool ser
     return ok;
 }
 
+static htls_result_t htls_tls13_pha_client_continue(htls_context_t *context)
+{
+    if((context==NULL) || (context->htls_tls_role!=HTLS_ROLE_CLIENT)
+            || !context->flags.tls13_pha_active || (context->tls13_state==NULL)
+            || (context->htls_tls_state!=HTLS_STATE_CONNECTED))
+    {
+        return HTLS_OK;
+    }
+    htls_result_t result=htls_flush(context);
+    if(result!=HTLS_OK)
+    {
+        return result;
+    }
+    if(context->flags.dtls)
+    {
+        result=h_htls_dtls_resume_handshake_send(context);
+        if(result!=HTLS_OK)
+        {
+            return result;
+        }
+    }
+    uint8_t request_context_length=(uint8_t)context->tls13_state->pha_context_length;
+    while(context->tls13_state->pha_step<3)
+    {
+        uint8_t step=context->tls13_state->pha_step;
+        if(step==0)
+        {
+            size_t body_length=0;
+            if(context->flags.client_certificate_present)
+            {
+                if(!htls_tls13_build_certificate(context,context->message_buffer+4,context->message_capacity-4,&body_length))
+                {
+                    context->flags.tls13_pha_active=false;
+                    return HTLS_ERROR;
+                }
+            }
+            else
+            {
+                uint8_t *body=context->message_buffer+4;
+                if(((size_t)1+request_context_length+3)>context->message_capacity)
+                {
+                    context->flags.tls13_pha_active=false;
+                    return HTLS_ERROR;
+                }
+                body[0]=request_context_length;
+                if(request_context_length>0)
+                {
+                    memcpy(body+1,context->tls13_state->pha_context,request_context_length);
+                }
+                body[1+request_context_length]=0;
+                body[2+request_context_length]=0;
+                body[3+request_context_length]=0;
+                body_length=1+request_context_length+3;
+            }
+            result=htls_send_handshake(context,HTLS_HANDSHAKE_CERTIFICATE,context->message_buffer+4,body_length);
+            if(result!=HTLS_ERROR)
+            {
+                context->tls13_state->pha_step=1;
+            }
+        }
+        else if(step==1)
+        {
+            if(context->flags.client_certificate_present)
+            {
+                size_t body_length=0;
+                if(!htls_tls13_build_certificate_verify(context,"TLS 1.3, client CertificateVerify",context->message_buffer+4,context->message_capacity-4,&body_length))
+                {
+                    context->flags.tls13_pha_active=false;
+                    return HTLS_ERROR;
+                }
+                result=htls_send_handshake(context,HTLS_HANDSHAKE_CERTIFICATE_VERIFY,context->message_buffer+4,body_length);
+                if(result!=HTLS_ERROR)
+                {
+                    context->tls13_state->pha_step=2;
+                }
+            }
+            else
+            {
+                context->tls13_state->pha_step=2;
+                result=HTLS_OK;
+            }
+        }
+        else
+        {
+            uint8_t verify_data[HTLS_MAX_HASH_LENGTH];
+            if((context->tls13_hash_length==0) || (context->tls13_hash_length>sizeof(verify_data))
+                    || !htls_tls13_pha_finished_verify_data(context,false,verify_data))
+            {
+                context->flags.tls13_pha_active=false;
+                return HTLS_ERROR;
+            }
+            result=htls_send_handshake(context,HTLS_HANDSHAKE_FINISHED,verify_data,context->tls13_hash_length);
+            if(result!=HTLS_ERROR)
+            {
+                context->tls13_state->pha_step=3;
+            }
+        }
+        if(result==HTLS_ERROR)
+        {
+            context->flags.tls13_pha_active=false;
+            return HTLS_ERROR;
+        }
+        if(result!=HTLS_OK)
+        {
+            bool pending=(context->flags.dtls) && (context->dtls_state!=NULL)
+                         && context->dtls_state->flags.handshake_tx_pending;
+            if((context->tls13_state->pha_step>=3) && !pending)
+            {
+                context->flags.tls13_pha_active=false;
+                context->flags.tls13_pha_complete=true;
+            }
+            return result;
+        }
+    }
+    context->flags.tls13_pha_active=false;
+    context->flags.tls13_pha_complete=true;
+    return HTLS_OK;
+}
+
 static bool htls_tls13_pha_client_handle(htls_context_t *context,const uint8_t *message,size_t message_length)
 {
     if((context==NULL) || (message==NULL) || (message_length<4) || (context->tls13_state==NULL))
@@ -16987,64 +17119,13 @@ static bool htls_tls13_pha_client_handle(htls_context_t *context,const uint8_t *
                          && htls_client_certificate_compatible(context);
     context->flags.client_certificate_present=has_certificate;
     context->flags.tls13_pha_active=true;
-    size_t body_length=0;
-    if(has_certificate)
-    {
-        if(!htls_tls13_build_certificate(context,context->message_buffer+4,context->message_capacity-4,&body_length))
-        {
-            context->flags.tls13_pha_active=false;
-            return false;
-        }
-    }
-    else
-    {
-        uint8_t *body=context->message_buffer+4;
-        if(((size_t)1+request_context_length+3)>context->message_capacity)
-        {
-            context->flags.tls13_pha_active=false;
-            return false;
-        }
-        body[0]=(uint8_t)request_context_length;
-        memcpy(body+1,request_context,request_context_length);
-        body[1+request_context_length]=0;
-        body[2+request_context_length]=0;
-        body[3+request_context_length]=0;
-        body_length=1+request_context_length+3;
-    }
-    htls_result_t result=htls_send_handshake(context,HTLS_HANDSHAKE_CERTIFICATE,context->message_buffer+4,body_length);
-    if(result==HTLS_ERROR)
-    {
-        context->flags.tls13_pha_active=false;
-        return false;
-    }
-    if(has_certificate)
-    {
-        if(!htls_tls13_build_certificate_verify(context,"TLS 1.3, client CertificateVerify",context->message_buffer+4,context->message_capacity-4,&body_length))
-        {
-            context->flags.tls13_pha_active=false;
-            return false;
-        }
-        result=htls_send_handshake(context,HTLS_HANDSHAKE_CERTIFICATE_VERIFY,context->message_buffer+4,body_length);
-        if(result==HTLS_ERROR)
-        {
-            context->flags.tls13_pha_active=false;
-            return false;
-        }
-    }
-    uint8_t verify_data[HTLS_MAX_HASH_LENGTH];
-    if((context->tls13_hash_length==0) || (context->tls13_hash_length>sizeof(verify_data))
-            || !htls_tls13_pha_finished_verify_data(context,false,verify_data))
-    {
-        context->flags.tls13_pha_active=false;
-        return false;
-    }
-    result=htls_send_handshake(context,HTLS_HANDSHAKE_FINISHED,verify_data,context->tls13_hash_length);
-    context->flags.tls13_pha_active=false;
+    context->flags.tls13_pha_complete=false;
+    context->tls13_state->pha_step=0;
+    htls_result_t result=htls_tls13_pha_client_continue(context);
     if(result==HTLS_ERROR)
     {
         return false;
     }
-    context->flags.tls13_pha_complete=true;
     return true;
 }
 
@@ -17532,6 +17613,12 @@ static htls_result_t htls_tls13_server_step(htls_context_t *context)
         {
             return HTLS_ERROR;
         }
+        context->htls_tls_state=HTLS_STATE_SERVER_TLS13_SEND_SERVER_HELLO_FINALIZE;
+        return result;
+    }
+    case HTLS_STATE_SERVER_TLS13_SEND_SERVER_HELLO_FINALIZE:
+    {
+        htls_result_t result=HTLS_OK;
         htls_result_t ccs_result=htls_send_compat_change_cipher_spec(context);
         if(ccs_result==HTLS_ERROR)
         {

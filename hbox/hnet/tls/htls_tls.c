@@ -1534,17 +1534,16 @@ static htls_result_t h_htls_connect(htls_context_t *context)
     {
         return HTLS_ERROR;
     }
-    if(context->htls_tls_state==HTLS_STATE_CONNECTED)
+    if(context->htls_tls_state!=HTLS_STATE_CONNECTED)
     {
-        return htls_flush(context);
-    }
-    if((context->htls_tls_state==HTLS_STATE_CLOSED) || context->flags.closed)
-    {
-        return HTLS_CLOSED;
-    }
-    if(context->htls_tls_state==HTLS_STATE_ERROR)
-    {
-        return HTLS_ERROR;
+        if((context->htls_tls_state==HTLS_STATE_CLOSED) || context->flags.closed)
+        {
+            return HTLS_CLOSED;
+        }
+        if(context->htls_tls_state==HTLS_STATE_ERROR)
+        {
+            return HTLS_ERROR;
+        }
     }
 
     for(;;)
@@ -1554,19 +1553,38 @@ static htls_result_t h_htls_connect(htls_context_t *context)
         {
             return result;
         }
-        if(context->htls_tls_state==HTLS_STATE_CONNECTED)
+        if(context->flags.dtls)
         {
-            return HTLS_OK;
+            result=h_htls_dtls_resume_handshake_send(context);
+            if(result==HTLS_WANT_WRITE)
+            {
+                return result;
+            }
         }
-        if((context->htls_tls_state==HTLS_STATE_CLOSED) || context->flags.closed)
+        if((result==HTLS_OK) && (context->htls_tls_role==HTLS_ROLE_CLIENT))
         {
-            return HTLS_CLOSED;
+            result=htls_tls13_pha_client_continue(context);
+            if(result==HTLS_WANT_WRITE)
+            {
+                return result;
+            }
         }
-        if(context->htls_tls_state==HTLS_STATE_ERROR)
+        if(result==HTLS_OK)
         {
-            return HTLS_ERROR;
+            if(context->htls_tls_state==HTLS_STATE_CONNECTED)
+            {
+                return HTLS_OK;
+            }
+            if((context->htls_tls_state==HTLS_STATE_CLOSED) || context->flags.closed)
+            {
+                return HTLS_CLOSED;
+            }
+            if(context->htls_tls_state==HTLS_STATE_ERROR)
+            {
+                return HTLS_ERROR;
+            }
+            result=(context->htls_tls_role==HTLS_ROLE_CLIENT)?htls_client_step(context):htls_server_step(context);
         }
-        result=(context->htls_tls_role==HTLS_ROLE_CLIENT)?htls_client_step(context):htls_server_step(context);
         if(result!=HTLS_OK)
         {
             if(context->flags.dtls && (result!=HTLS_ERROR))
@@ -1651,6 +1669,11 @@ static htls_result_t h_htls_read(htls_context_t *context,uint8_t *buffer,size_t 
         }
         if(context->flags.dtls)
         {
+            htls_result_t pending_result=h_htls_dtls_resume_handshake_send(context);
+            if(pending_result!=HTLS_OK)
+            {
+                return pending_result;
+            }
             /* CONNECTED后仍需驱动后握手flight（Finished/NST/KeyUpdate）重传。 */
             htls_result_t retransmit_result=htls_dtls_retransmit_flight(context);
             if(retransmit_result==HTLS_ERROR)
@@ -1660,6 +1683,14 @@ static htls_result_t h_htls_read(htls_context_t *context,uint8_t *buffer,size_t 
             if(retransmit_result==HTLS_WANT_WRITE)
             {
                 return HTLS_WANT_WRITE;
+            }
+        }
+        if(context->htls_tls_role==HTLS_ROLE_CLIENT)
+        {
+            htls_result_t pha_result=htls_tls13_pha_client_continue(context);
+            if(pha_result!=HTLS_OK)
+            {
+                return pha_result;
             }
         }
         if(context->tx_length > context->tx_offset)
@@ -1720,6 +1751,22 @@ static htls_result_t h_htls_write(htls_context_t *context,const uint8_t *buffer,
     {
         /* 重协商握手期间不交错应用数据，调用方应排队并在完成后重试。 */
         return HTLS_WANT_WRITE;
+    }
+    if(context->flags.dtls)
+    {
+        htls_result_t pending_result=h_htls_dtls_resume_handshake_send(context);
+        if(pending_result!=HTLS_OK)
+        {
+            return pending_result;
+        }
+    }
+    if(context->htls_tls_role==HTLS_ROLE_CLIENT)
+    {
+        htls_result_t pha_result=htls_tls13_pha_client_continue(context);
+        if(pha_result!=HTLS_OK)
+        {
+            return pha_result;
+        }
     }
     if(context->tx_length > context->tx_offset)
     {

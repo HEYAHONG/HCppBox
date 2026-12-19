@@ -511,11 +511,18 @@ static size_t htls_dtls_flight_datagram_size(const htls_dtls_config_t *config)
     return size;
 }
 
+static size_t htls_dtls_pending_message_capacity(const htls_dtls_config_t *config)
+{
+    size_t handshake_size=(config->tls.max_handshake_size==0)?HTLS_MAX_HANDSHAKE:config->tls.max_handshake_size;
+    return handshake_size+16;
+}
+
 static size_t htls_dtls_extra_size(const htls_dtls_config_t *config)
 {
     size_t alignment=sizeof(uint64_t);
     size_t size=(sizeof(htls_dtls_state_t)+alignment-1)&(~(alignment-1));
     size+=htls_dtls_flight_datagram_size(config)*HTLS_DTLS_FLIGHT_MAX_DATAGRAMS;
+    size+=htls_dtls_pending_message_capacity(config);
     return size;
 }
 
@@ -580,6 +587,8 @@ htls_dtls_context_t *htls_dtls_context_init(void *buffer,size_t buffer_size,cons
     state->flight_inline=state->flight_data;
     state->flight_inline_capacity=state->flight_capacity;
     state->flight_extra=NULL;
+    state->handshake_tx_buffer=state->flight_data+state->flight_capacity;
+    state->handshake_tx_capacity=htls_dtls_pending_message_capacity(config);
     state->dtls13_local_cid_length=config->connection_id_length;
     if((config->connection_id!=NULL) && (config->connection_id_length>0))
     {

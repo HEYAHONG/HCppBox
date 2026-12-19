@@ -2652,6 +2652,10 @@ static htls_result_t htls_dtls_retransmit_flight(htls_context_t *context)
     {
         return HTLS_OK;
     }
+    if(state->flags.handshake_tx_pending)
+    {
+        return HTLS_OK;
+    }
     htls_dtls13_try_send_key_update_reply(context);
     if(!state->flags.flight_active || (state->flight_count==0))
     {
@@ -2707,7 +2711,7 @@ htls_result_t htls_internal_dtls_check_timers(htls_context_t *context)
 static void htls_dtls_retransmit_flight_now(htls_context_t *context)
 {
     htls_dtls_state_t *state=context->dtls_state;
-    if((state==NULL) || !state->flags.flight_active || (state->flight_count==0))
+    if((state==NULL) || state->flags.handshake_tx_pending || !state->flags.flight_active || (state->flight_count==0))
     {
         return;
     }
@@ -2875,8 +2879,149 @@ static uint8_t htls_quic_handshake_level(const htls_context_t *context,uint8_t t
     return 2;
 }
 
+static size_t htls_dtls_handshake_max_fragment(const htls_context_t *context)
+{
+    size_t max_datagram=context->dtls_max_datagram_size;
+    if(max_datagram==0)
+    {
+        max_datagram=1200;
+    }
+    size_t overhead=HTLS_DTLS_RECORD_HEADER_LENGTH+HTLS_DTLS_HANDSHAKE_HEADER_LENGTH+64;
+    size_t max_fragment=(max_datagram>overhead)?(max_datagram-overhead):1;
+    if(max_fragment>HTLS_DTLS_FLIGHT_DATAGRAM_SIZE)
+    {
+        max_fragment=HTLS_DTLS_FLIGHT_DATAGRAM_SIZE;
+    }
+    if(max_fragment>0xFFFFFF)
+    {
+        max_fragment=0xFFFFFF;
+    }
+    return max_fragment;
+}
+
+static bool htls_dtls_send_handshake_fragment(htls_context_t *context,uint8_t type,const uint8_t *body,uint32_t body_length,uint16_t message_seq,uint32_t offset,uint32_t *next_offset)
+{
+    size_t max_fragment=htls_dtls_handshake_max_fragment(context);
+    size_t chunk=(size_t)(body_length-offset);
+    if(chunk>max_fragment)
+    {
+        chunk=max_fragment;
+    }
+    uint8_t fragment_buffer[HTLS_DTLS_HANDSHAKE_HEADER_LENGTH+HTLS_DTLS_FLIGHT_DATAGRAM_SIZE];
+    htls_dtls_handshake_header_t handshake_header;
+    memset(&handshake_header,0,sizeof(handshake_header));
+    handshake_header.type=type;
+    handshake_header.length=body_length;
+    handshake_header.message_seq=message_seq;
+    handshake_header.fragment_offset=offset;
+    handshake_header.fragment_length=(uint32_t)chunk;
+    size_t header_length=0;
+    if(!htls_dtls_handshake_header_build(fragment_buffer,HTLS_DTLS_HANDSHAKE_HEADER_LENGTH,&handshake_header,&header_length))
+    {
+        htls_set_error(context,HTLS_ERROR_INTERNAL);
+        return false;
+    }
+    if(chunk>0)
+    {
+        memcpy(fragment_buffer+header_length,body+offset,chunk);
+    }
+    if(!htls_record_append(context,HTLS_CONTENT_HANDSHAKE,fragment_buffer,header_length+chunk))
+    {
+        htls_set_error(context,HTLS_ERROR_INTERNAL);
+        return false;
+    }
+    if(next_offset!=NULL)
+    {
+        *next_offset=offset+(uint32_t)chunk;
+    }
+    return true;
+}
+
+static htls_result_t h_htls_dtls_resume_handshake_send(htls_context_t *context)
+{
+    if((context==NULL) || !context->flags.dtls)
+    {
+        return HTLS_OK;
+    }
+    htls_dtls_state_t *state=context->dtls_state;
+    if((state==NULL) || !state->flags.handshake_tx_pending)
+    {
+        return HTLS_OK;
+    }
+    htls_result_t result=htls_flush(context);
+    if(result!=HTLS_OK)
+    {
+        return result;
+    }
+    bool saved_write_encrypted=context->flags.write_encrypted;
+    uint16_t saved_dtls_epoch=context->dtls_epoch;
+    uint16_t saved_dtls13_epoch=(state!=NULL)?state->dtls13_write_epoch:0;
+    context->flags.write_encrypted=state->flags.handshake_tx_encrypted?true:false;
+    if(context->flags.dtls13)
+    {
+        state->dtls13_write_epoch=state->handshake_tx_epoch;
+    }
+    else
+    {
+        context->dtls_epoch=state->handshake_tx_epoch;
+    }
+    result=HTLS_OK;
+    while(state->handshake_tx_offset < state->handshake_tx_body_length)
+    {
+        uint32_t next_offset=state->handshake_tx_offset;
+        if(!htls_dtls_send_handshake_fragment(context,state->handshake_tx_type,
+                                              state->handshake_tx_buffer,
+                                              state->handshake_tx_body_length,
+                                              state->handshake_tx_message_seq,
+                                              state->handshake_tx_offset,
+                                              &next_offset))
+        {
+            result=HTLS_ERROR;
+            break;
+        }
+        state->handshake_tx_offset=next_offset;
+        result=htls_flush(context);
+        if(result!=HTLS_OK)
+        {
+            break;
+        }
+    }
+    context->flags.write_encrypted=saved_write_encrypted;
+    if(context->flags.dtls13)
+    {
+        state->dtls13_write_epoch=saved_dtls13_epoch;
+    }
+    else
+    {
+        context->dtls_epoch=saved_dtls_epoch;
+    }
+    if((result==HTLS_ERROR) || (state->handshake_tx_offset>=state->handshake_tx_body_length))
+    {
+        if(result!=HTLS_ERROR)
+        {
+            state->flight_sent_time=htls_dtls_now_ms();
+        }
+        state->flags.handshake_tx_pending=false;
+        state->flags.handshake_tx_encrypted=false;
+        state->handshake_tx_body_length=0;
+        state->handshake_tx_offset=0;
+        state->handshake_tx_message_seq=0;
+        state->handshake_tx_epoch=0;
+        state->handshake_tx_type=0;
+    }
+    return result;
+}
+
 static htls_result_t htls_send_handshake_internal(htls_context_t *context,uint8_t type,const uint8_t *body,size_t body_length,bool update_transcript)
 {
+    if(context->flags.dtls)
+    {
+        htls_result_t pending_result=h_htls_dtls_resume_handshake_send(context);
+        if(pending_result!=HTLS_OK)
+        {
+            return pending_result;
+        }
+    }
     uint8_t *message=context->message_buffer;
     if(body_length+4 > context->message_capacity)
     {
@@ -2954,60 +3099,50 @@ static htls_result_t htls_send_handshake_internal(htls_context_t *context,uint8_
     }
     if(context->flags.dtls)
     {
-        size_t max_datagram=context->dtls_max_datagram_size;
-        if(max_datagram==0)
+        htls_dtls_state_t *state=context->dtls_state;
+        if(state==NULL)
         {
-            max_datagram=1200;
+            htls_set_error(context,HTLS_ERROR_INTERNAL);
+            return HTLS_ERROR;
         }
-        size_t overhead=HTLS_DTLS_RECORD_HEADER_LENGTH+HTLS_DTLS_HANDSHAKE_HEADER_LENGTH+64;
-        size_t max_fragment=(max_datagram>overhead)?(max_datagram-overhead):1;
-        if(max_fragment>HTLS_DTLS_FLIGHT_DATAGRAM_SIZE)
+        uint16_t message_epoch=context->dtls_epoch;
+        if(context->flags.dtls13)
         {
-            max_fragment=HTLS_DTLS_FLIGHT_DATAGRAM_SIZE;
+            message_epoch=state->dtls13_write_epoch;
         }
-        if(max_fragment>0xFFFFFF)
-        {
-            max_fragment=0xFFFFFF;
-        }
-        size_t offset=0;
+        bool message_encrypted=context->flags.write_encrypted;
+        uint32_t offset=0;
         do
         {
-            size_t chunk=body_length-offset;
-            if(chunk>max_fragment)
+            uint32_t next_offset=offset;
+            if(!htls_dtls_send_handshake_fragment(context,type,message+4,(uint32_t)body_length,dtls_message_seq,offset,&next_offset))
             {
-                chunk=max_fragment;
-            }
-            uint8_t fragment_buffer[HTLS_DTLS_HANDSHAKE_HEADER_LENGTH+HTLS_DTLS_FLIGHT_DATAGRAM_SIZE];
-            htls_dtls_handshake_header_t handshake_header;
-            memset(&handshake_header,0,sizeof(handshake_header));
-            handshake_header.type=type;
-            handshake_header.length=(uint32_t)body_length;
-            handshake_header.message_seq=dtls_message_seq;
-            handshake_header.fragment_offset=(uint32_t)offset;
-            handshake_header.fragment_length=(uint32_t)chunk;
-            size_t header_length=0;
-            if(!htls_dtls_handshake_header_build(fragment_buffer,HTLS_DTLS_HANDSHAKE_HEADER_LENGTH,&handshake_header,&header_length))
-            {
-                htls_set_error(context,HTLS_ERROR_INTERNAL);
                 return HTLS_ERROR;
             }
-            if(chunk>0)
-            {
-                memcpy(fragment_buffer+header_length,message+4+offset,chunk);
-            }
-            if(!htls_record_append(context,HTLS_CONTENT_HANDSHAKE,fragment_buffer,header_length+chunk))
-            {
-                htls_set_error(context,HTLS_ERROR_INTERNAL);
-                return HTLS_ERROR;
-            }
+            offset=next_offset;
             htls_result_t flush_result=htls_flush(context);
             if(flush_result!=HTLS_OK)
             {
+                if((flush_result==HTLS_WANT_WRITE) && (offset<(uint32_t)body_length))
+                {
+                    if(body_length>state->handshake_tx_capacity)
+                    {
+                        htls_set_error(context,HTLS_ERROR_HANDSHAKE_TOO_LARGE);
+                        return HTLS_ERROR;
+                    }
+                    memcpy(state->handshake_tx_buffer,message+4,body_length);
+                    state->handshake_tx_body_length=(uint32_t)body_length;
+                    state->handshake_tx_offset=offset;
+                    state->handshake_tx_message_seq=dtls_message_seq;
+                    state->handshake_tx_epoch=message_epoch;
+                    state->handshake_tx_type=type;
+                    state->flags.handshake_tx_encrypted=message_encrypted?1:0;
+                    state->flags.handshake_tx_pending=true;
+                }
                 return flush_result;
             }
-            offset+=chunk;
         }
-        while(offset<body_length);
+        while(offset<(uint32_t)body_length);
         return HTLS_OK;
     }
     size_t offset=0;

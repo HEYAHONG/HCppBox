@@ -9565,6 +9565,7 @@ static bool htls_test_tls13_brainpool_client_auth_mismatch(const htls_test_certi
 typedef struct
 {
     char server_name[256];
+    size_t calls;
 }   htls_test_sni_capture_t;
 
 static bool htls_test_sni_callback(htls_context_t *context,const char *server_name,void *usr)
@@ -9572,7 +9573,52 @@ static bool htls_test_sni_callback(htls_context_t *context,const char *server_na
     (void)context;
     htls_test_sni_capture_t *capture=(htls_test_sni_capture_t *)usr;
     snprintf(capture->server_name,sizeof(capture->server_name),"%s",server_name);
+    capture->calls++;
     return true;
+}
+
+static bool htls_test_sni_reject_callback(htls_context_t *context,const char *server_name,void *usr)
+{
+    (void)context;
+    htls_test_sni_capture_t *capture=(htls_test_sni_capture_t *)usr;
+    snprintf(capture->server_name,sizeof(capture->server_name),"%s",server_name);
+    capture->calls++;
+    return false;
+}
+
+typedef struct
+{
+    std::vector<uint8_t> certificate;
+    size_t calls;
+}   htls_test_sni_cert_capture_t;
+
+static bool htls_test_sni_cert_capture_callback(htls_context_t *context,const uint8_t *certificate,size_t certificate_length,void *usr)
+{
+    (void)context;
+    htls_test_sni_cert_capture_t *capture=(htls_test_sni_cert_capture_t *)usr;
+    if((capture==NULL) || (certificate==NULL) || (certificate_length==0))
+    {
+        return false;
+    }
+    capture->certificate.assign(certificate,certificate+certificate_length);
+    capture->calls++;
+    return true;
+}
+
+typedef struct
+{
+    htls_test_sni_capture_t capture;
+    const htls_server_certificate_t *replacement;
+    bool reload_result;
+}   htls_test_sni_reload_t;
+
+static bool htls_test_sni_reload_callback(htls_context_t *context,const char *server_name,void *usr)
+{
+    htls_test_sni_reload_t *reload=(htls_test_sni_reload_t *)usr;
+    snprintf(reload->capture.server_name,sizeof(reload->capture.server_name),"%s",server_name);
+    reload->capture.calls++;
+    reload->reload_result=htls_context_reload_server_certificate(context,reload->replacement);
+    return reload->reload_result;
 }
 
 static bool htls_test_tls13_ocsp_multichain(const htls_test_certificate_t *certificate)
@@ -9729,6 +9775,94 @@ static bool htls_test_memory_alpn_sni(const htls_test_certificate_t *certificate
         uint8_t buffer[8];
         ok=ok && htls_test_write_all(session.client,(const uint8_t *)"ping",4);
         ok=ok && htls_test_read_all(session.server,buffer,4) && (memcmp(buffer,"ping",4)==0);
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_tls13_sni_capture(const htls_test_certificate_t *certificate)
+{
+    htls_test_memory_session_t session;
+    htls_test_sni_capture_t capture;
+    memset(&capture,0,sizeof(capture));
+    bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,NULL,0,0,0,
+                                          HTLS_REVOCATION_NONE,NULL,NULL,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13);
+    if(ok)
+    {
+        htls_tls_config_set_sni_callback(&session.server->htls_tls_config,htls_test_sni_callback,&capture);
+    }
+    ok=ok && htls_test_memory_session_connect(&session);
+    const char *server_name=(session.server!=NULL)?htls_get_server_name(session.server):NULL;
+    ok=ok && (server_name!=NULL) && (strcmp(server_name,"localhost")==0)
+       && (capture.calls==1) && (strcmp(capture.server_name,"localhost")==0);
+    if(ok)
+    {
+        uint8_t buffer[8];
+        ok=htls_test_write_all(session.client,(const uint8_t *)"sni",3);
+        ok=ok && htls_test_read_all(session.server,buffer,3) && (memcmp(buffer,"sni",3)==0);
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_tls13_sni_callback_rejects(const htls_test_certificate_t *certificate)
+{
+    htls_test_memory_session_t session;
+    htls_test_sni_capture_t capture;
+    memset(&capture,0,sizeof(capture));
+    bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_DEFAULT,false,NULL,0,0,0,
+                                          HTLS_REVOCATION_NONE,NULL,NULL,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13);
+    if(ok)
+    {
+        htls_tls_config_set_sni_callback(&session.server->htls_tls_config,htls_test_sni_reject_callback,&capture);
+    }
+    bool connected=ok && htls_test_memory_session_connect(&session);
+    uint8_t level=0;
+    uint8_t description=0;
+    ok=ok && !connected && (capture.calls==1)
+       && (strcmp(capture.server_name,"localhost")==0)
+       && (htls_get_error(session.server)==HTLS_ERROR_BAD_CERTIFICATE)
+       && htls_internal_test_last_alert(session.server,&level,&description)
+       && (level==2) && (description==42);
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
+static bool htls_test_tls13_sni_callback_switches_certificate(const htls_test_certificate_t *certificate)
+{
+    htls_server_certificate_t replacement;
+    memset(&replacement,0,sizeof(replacement));
+    replacement.certificate=certificate->ec_certificate.data();
+    replacement.certificate_length=certificate->ec_certificate.size();
+    replacement.ec_curve=HTLS_EC_CURVE_P256;
+    replacement.ec_private_key=certificate->ec_private_key.data();
+    replacement.ec_private_key_length=certificate->ec_private_key.size();
+    htls_test_sni_reload_t reload;
+    memset(&reload,0,sizeof(reload));
+    reload.replacement=&replacement;
+    htls_test_sni_cert_capture_t verify_capture;
+    verify_capture=htls_test_sni_cert_capture_t();
+    htls_test_memory_session_t session;
+    bool ok=htls_test_memory_session_init(&session,certificate,"localhost",HTLS_VERIFY_NONE,false,NULL,0,0,0,
+                                          HTLS_REVOCATION_NONE,NULL,NULL,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,
+                                          NULL,0,false,0,0,NULL,NULL,NULL,NULL,NULL,0,NULL,0,NULL,0,NULL,0,NULL,0,false,
+                                          false,false,NULL,NULL,NULL,htls_test_sni_cert_capture_callback,&verify_capture);
+    if(ok)
+    {
+        htls_tls_config_set_sni_callback(&session.server->htls_tls_config,htls_test_sni_reload_callback,&reload);
+    }
+    ok=ok && htls_test_memory_session_connect(&session);
+    ok=ok && reload.reload_result && (reload.capture.calls==1)
+       && (strcmp(reload.capture.server_name,"localhost")==0)
+       && (verify_capture.calls==1)
+       && (verify_capture.certificate.size()==certificate->ec_certificate.size())
+       && (verify_capture.certificate.empty()
+           || (memcmp(verify_capture.certificate.data(),certificate->ec_certificate.data(),certificate->ec_certificate.size())==0));
+    if(ok)
+    {
+        uint8_t buffer[8];
+        ok=htls_test_write_all(session.client,(const uint8_t *)"new",3);
+        ok=ok && htls_test_read_all(session.server,buffer,3) && (memcmp(buffer,"new",3)==0);
     }
     htls_test_memory_session_free(&session);
     return ok;
@@ -18426,6 +18560,8 @@ typedef struct
     size_t server_write_calls;
     size_t client_zero_writes;
     size_t server_zero_writes;
+    bool *block_server_next_write;
+    bool *drop_server_next_write;
     htls_context_t *client_tls;
 }   htls_test_dtls_link_t;
 
@@ -18509,6 +18645,11 @@ typedef struct
     htls_srtp_policy_t server_srtp_policy;  /**< 服务端选择策略 */
     bool expect_handshake_failure;          /**< 期望握手失败 */
     uint8_t expect_server_alert_description;/**< 期望服务端发送的致命告警描述，0不检查 */
+    bool *block_server_next_write;          /**< 非空时在置位后阻塞下一次服务端写出 */
+    bool *drop_server_next_write;           /**< 非空时在置位后丢弃下一次服务端写出 */
+    bool disable_certificate_compression;   /**< 禁用TLS1.3证书压缩 */
+    htls_msg_callback_t server_msg_callback;/**< 服务端消息回调 */
+    void *server_msg_usr;                   /**< 服务端消息回调用户数据 */
 }   htls_test_dtls_pair_options_t;
 
 static int htls_test_dtls_read(htls_net_t *net,uint8_t *buffer,size_t length)
@@ -18557,10 +18698,20 @@ static int htls_test_dtls_write(htls_net_t *net,const uint8_t *buffer,size_t len
     else
     {
         link->server_write_calls++;
-        if(link->block_server_writes)
+        if(link->block_server_writes
+                || ((link->block_server_next_write!=NULL) && *link->block_server_next_write))
         {
+            if(link->block_server_next_write!=NULL)
+            {
+                *link->block_server_next_write=false;
+            }
             link->server_zero_writes++;
             return 0;
+        }
+        if((link->drop_server_next_write!=NULL) && *link->drop_server_next_write)
+        {
+            *link->drop_server_next_write=false;
+            return (int)length;
         }
     }
     if(endpoint->from_a)
@@ -18714,6 +18865,8 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
     link.drop_server_record_number=options.drop_server_record_number;
     link.server_record_count=0;
     link.drop_server_record_done=false;
+    link.block_server_next_write=options.block_server_next_write;
+    link.drop_server_next_write=options.drop_server_next_write;
 
     htls_certificate_t chain[3];
     memset(chain,0,sizeof(chain));
@@ -18874,6 +19027,8 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
     server_config.tls.net.read_callback=htls_test_dtls_read;
     server_config.tls.net.write_callback=htls_test_dtls_write;
     server_config.tls.net.user=&server_endpoint;
+    server_config.tls.msg_callback=options.server_msg_callback;
+    server_config.tls.msg_usr=options.server_msg_usr;
     if((options.server_srtp_profiles!=NULL) && (options.server_srtp_profile_count>0))
     {
         htls_dtls_config_set_srtp_profiles(&server_config,options.server_srtp_profiles,options.server_srtp_profile_count);
@@ -18908,6 +19063,11 @@ static bool htls_test_dtls_memory_pair_ex(const htls_test_certificate_t *certifi
     htls_dtls_context_t *server=htls_dtls_context_create(&server_config);
     bool ok=(client!=NULL) && (server!=NULL);
     link.client_tls=(client!=NULL)?htls_dtls_get_tls_context(client):NULL;
+    if(ok && options.disable_certificate_compression)
+    {
+        htls_internal_test_disable_certificate_compression(htls_dtls_get_tls_context(client),true);
+        htls_internal_test_disable_certificate_compression(htls_dtls_get_tls_context(server),true);
+    }
     if(ok && options.nonblocking)
     {
         htls_dtls_set_nonblocking(client,true);
@@ -30107,6 +30267,233 @@ static bool htls_test_dtls13_nonblocking_io(const htls_test_certificate_t *certi
     return htls_test_dtls_nonblocking_io(certificate,true);
 }
 
+typedef struct
+{
+    bool dtls13;
+    bool invalid;
+    bool seq_conflict;
+    std::vector<int> seq_type;
+    bool cert_seen;
+    uint16_t cert_seq;
+    uint32_t cert_length;
+    std::vector<uint8_t> cert_body;
+    std::vector<uint8_t> cert_mask;
+    size_t cert_new_fragments;
+    size_t cert_duplicate_fragments;
+    size_t total_fragments;
+    bool block_middle_fragment;
+    bool block_armed;
+    bool block_next_write;
+    bool drop_server_hello_armed;
+    bool drop_next_write;
+}   htls_test_dtls_msg_capture_t;
+
+static void htls_test_dtls_server_msg_capture(void *usr,bool write,uint8_t content_type,const uint8_t *data,size_t length)
+{
+    htls_test_dtls_msg_capture_t *capture=(htls_test_dtls_msg_capture_t *)usr;
+    if((capture==NULL) || !write || (content_type!=22) || (data==NULL) || (length<HTLS_DTLS_HANDSHAKE_HEADER_LENGTH))
+    {
+        return;
+    }
+    uint8_t type=data[0];
+    uint32_t total_length=((uint32_t)data[1]<<16)|((uint32_t)data[2]<<8)|data[3];
+    uint16_t message_seq=(uint16_t)(((uint16_t)data[4]<<8)|data[5]);
+    uint32_t fragment_offset=((uint32_t)data[6]<<16)|((uint32_t)data[7]<<8)|data[8];
+    uint32_t fragment_length=((uint32_t)data[9]<<16)|((uint32_t)data[10]<<8)|data[11];
+    if((length!=(HTLS_DTLS_HANDSHAKE_HEADER_LENGTH+fragment_length))
+            || ((fragment_offset+fragment_length)>total_length))
+    {
+        capture->invalid=true;
+        return;
+    }
+    capture->total_fragments++;
+    if(message_seq>=capture->seq_type.size())
+    {
+        capture->seq_type.resize(message_seq+1,-1);
+    }
+    if(capture->seq_type[message_seq]<0)
+    {
+        capture->seq_type[message_seq]=(int)type;
+    }
+    else if(capture->seq_type[message_seq]!=(int)type)
+    {
+        capture->seq_conflict=true;
+    }
+    if((type==2) && !capture->drop_server_hello_armed)
+    {
+        capture->drop_server_hello_armed=true;
+        capture->drop_next_write=true;
+    }
+    if(type!=11)
+    {
+        return;
+    }
+    if(!capture->block_armed
+            && ((capture->block_middle_fragment && (fragment_offset>0))
+                || (!capture->block_middle_fragment && (fragment_offset==0))))
+    {
+        capture->block_armed=true;
+        capture->block_next_write=true;
+    }
+    if(!capture->cert_seen)
+    {
+        capture->cert_seen=true;
+        capture->cert_seq=message_seq;
+        capture->cert_length=total_length;
+        capture->cert_body.assign(total_length,0);
+        capture->cert_mask.assign(total_length,0);
+    }
+    else if((capture->cert_seq!=message_seq) || (capture->cert_length!=total_length))
+    {
+        capture->seq_conflict=true;
+        return;
+    }
+    if(fragment_length==0)
+    {
+        return;
+    }
+    const uint8_t *payload=data+HTLS_DTLS_HANDSHAKE_HEADER_LENGTH;
+    bool all_seen=true;
+    for(size_t i=0; i<fragment_length; i++)
+    {
+        if(capture->cert_mask[fragment_offset+i]==0)
+        {
+            all_seen=false;
+            break;
+        }
+    }
+    if(all_seen)
+    {
+        if(memcmp(capture->cert_body.data()+fragment_offset,payload,fragment_length)!=0)
+        {
+            capture->invalid=true;
+        }
+        capture->cert_duplicate_fragments++;
+        return;
+    }
+    for(size_t i=0; i<fragment_length; i++)
+    {
+        size_t position=fragment_offset+i;
+        if(capture->cert_mask[position]!=0)
+        {
+            if(capture->cert_body[position]!=payload[i])
+            {
+                capture->invalid=true;
+            }
+        }
+        else
+        {
+            capture->cert_body[position]=payload[i];
+            capture->cert_mask[position]=1;
+        }
+    }
+    capture->cert_new_fragments++;
+}
+
+static bool htls_test_dtls_certificate_body_matches(const std::vector<uint8_t> &body,bool dtls13,const htls_test_certificate_t *certificate)
+{
+    const std::vector<uint8_t> *expected[3]=
+    {
+        &certificate->chain_leaf_certificate,
+        &certificate->chain_intermediate_certificate,
+        &certificate->chain_root_certificate
+    };
+    size_t offset=0;
+    if(dtls13)
+    {
+        if((body.size()<1) || (body[0]!=0))
+        {
+            return false;
+        }
+        offset=1;
+    }
+    if((offset+3)>body.size())
+    {
+        return false;
+    }
+    size_t list_length=((size_t)body[offset]<<16)|((size_t)body[offset+1]<<8)|body[offset+2];
+    offset+=3;
+    if((offset+list_length)!=body.size())
+    {
+        return false;
+    }
+    for(size_t i=0; i<3; i++)
+    {
+        if((offset+3)>body.size())
+        {
+            return false;
+        }
+        size_t certificate_length=((size_t)body[offset]<<16)|((size_t)body[offset+1]<<8)|body[offset+2];
+        offset+=3;
+        if(((offset+certificate_length)>body.size())
+                || (certificate_length!=expected[i]->size())
+                || ((certificate_length>0) && (memcmp(body.data()+offset,expected[i]->data(),certificate_length)!=0)))
+        {
+            return false;
+        }
+        offset+=certificate_length;
+        if(dtls13)
+        {
+            if((offset+2)>body.size())
+            {
+                return false;
+            }
+            size_t extensions_length=((size_t)body[offset]<<8)|body[offset+1];
+            offset+=2;
+            if((offset+extensions_length)>body.size())
+            {
+                return false;
+            }
+            offset+=extensions_length;
+        }
+    }
+    return offset==body.size();
+}
+
+static bool htls_test_dtls_nonblocking_fragmented_handshake(const htls_test_certificate_t *certificate,bool dtls13,bool middle)
+{
+    if(certificate->chain_leaf_certificate.empty()
+            || certificate->chain_intermediate_certificate.empty()
+            || certificate->chain_root_certificate.empty())
+    {
+        return false;
+    }
+    htls_test_dtls_msg_capture_t capture = {};
+    capture.dtls13=dtls13;
+    capture.block_middle_fragment=middle;
+    htls_test_dtls_pair_options_t options = {};
+    options.dtls13=dtls13;
+    options.use_server_chain=true;
+    options.client_mtu=300;
+    options.server_mtu=300;
+    options.retransmit_timeout_ms=100;
+    options.nonblocking=true;
+    options.block_server_next_write=&capture.block_next_write;
+    options.drop_server_next_write=&capture.drop_next_write;
+    options.disable_certificate_compression=true;
+    options.server_msg_callback=htls_test_dtls_server_msg_capture;
+    options.server_msg_usr=&capture;
+    uint16_t suite=dtls13?HTLS_CIPHER_AES_128_GCM_SHA256:HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256;
+    bool ok=htls_test_dtls_memory_pair_ex(certificate,suite,options);
+    bool covered=capture.cert_seen && (capture.cert_length>0) && (capture.cert_mask.size()==capture.cert_length);
+    for(size_t i=0; covered && (i<capture.cert_mask.size()); i++)
+    {
+        if(capture.cert_mask[i]==0)
+        {
+            covered=false;
+        }
+    }
+    ok=ok && capture.block_armed;
+    ok=ok && !capture.invalid && !capture.seq_conflict;
+    ok=ok && covered && (capture.cert_new_fragments>=2) && (capture.cert_duplicate_fragments>0);
+    ok=ok && htls_test_dtls_certificate_body_matches(capture.cert_body,dtls13,certificate);
+    for(size_t i=0; ok && (i<capture.seq_type.size()); i++)
+    {
+        ok=capture.seq_type[i]>=0;
+    }
+    return ok;
+}
+
 static bool htls_test_profile_defaults(void)
 {
     htls_tls_config_t min_config;
@@ -40857,6 +41244,9 @@ int main(int argc,const char *argv[])
         return htls_test_memory_alpn_sni(&certificate,HTLS_VERSION_TLS10)
                && htls_test_memory_alpn_sni(&certificate,HTLS_VERSION_TLS11);
     }});
+    tests.push_back({"tls1.3 server SNI callback",[&certificate](){ return htls_test_tls13_sni_capture(&certificate); }});
+    tests.push_back({"tls1.3 server SNI callback rejects",[&certificate](){ return htls_test_tls13_sni_callback_rejects(&certificate); }});
+    tests.push_back({"tls1.3 server SNI callback switches certificate",[&certificate](){ return htls_test_tls13_sni_callback_switches_certificate(&certificate); }});
     tests.push_back({"tls1.2 ALPN strict and no_application_protocol",[&certificate](){ return htls_test_alpn_strict(&certificate,HTLS_VERSION_TLS12); }});
     tests.push_back({"tls1.3 ALPN strict and no_application_protocol",[&certificate](){ return htls_test_alpn_strict(&certificate,HTLS_VERSION_TLS13); }});
 
@@ -41101,6 +41491,10 @@ int main(int argc,const char *argv[])
     tests.push_back({"tls1.3 nonblocking io",[&certificate](){ return htls_test_tls13_nonblocking_io(&certificate); }});
     tests.push_back({"dtls 1.2 nonblocking io",[&certificate](){ return htls_test_dtls12_nonblocking_io(&certificate); }});
     tests.push_back({"dtls 1.3 nonblocking io",[&certificate](){ return htls_test_dtls13_nonblocking_io(&certificate); }});
+    tests.push_back({"dtls 1.2 nonblocking fragmented handshake first",[&certificate](){ return htls_test_dtls_nonblocking_fragmented_handshake(&certificate,false,false); }});
+    tests.push_back({"dtls 1.2 nonblocking fragmented handshake middle",[&certificate](){ return htls_test_dtls_nonblocking_fragmented_handshake(&certificate,false,true); }});
+    tests.push_back({"dtls 1.3 nonblocking fragmented handshake first",[&certificate](){ return htls_test_dtls_nonblocking_fragmented_handshake(&certificate,true,false); }});
+    tests.push_back({"dtls 1.3 nonblocking fragmented handshake middle",[&certificate](){ return htls_test_dtls_nonblocking_fragmented_handshake(&certificate,true,true); }});
     tests.push_back({"quic nonblocking handshake",[&certificate](){ return htls_test_quic_nonblocking_handshake(&certificate); }});
     tests.push_back({"quic nonblocking control close",[&certificate](){ return htls_test_quic_nonblocking_control_close(&certificate); }});
     tests.push_back({"quic close send failure",[&certificate](){ return htls_test_quic_close_send_failure(&certificate); }});
