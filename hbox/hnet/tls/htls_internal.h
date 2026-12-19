@@ -158,6 +158,8 @@ void htls_internal_test_quic_reset_token(htls_quic_context_t *context,uint64_t s
 void htls_internal_test_quic_set_role(htls_quic_context_t *context,uint8_t role);
 void htls_internal_test_quic_set_peer_address(htls_quic_context_t *context,const uint8_t *address,size_t address_length);
 bool htls_internal_test_quic_implicit_stream(htls_quic_context_t *context,uint64_t stream_id);
+bool htls_internal_test_quic_allocate_stream(htls_quic_context_t *context,uint64_t stream_id,bool local);
+void htls_internal_test_quic_peer_ack_params(const htls_quic_context_t *context,uint64_t *ack_delay_exponent,uint64_t *max_ack_delay_ms);
 bool htls_internal_test_quic_parse_transport_parameters(htls_quic_context_t *context,const uint8_t *data,size_t length);
 uint64_t htls_internal_test_quic_retire_sent(htls_quic_context_t *context);
 uint64_t htls_internal_test_quic_effective_idle_ms(htls_quic_context_t *context);

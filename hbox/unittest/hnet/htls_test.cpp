@@ -22270,6 +22270,73 @@ static uint64_t htls_test_quic_now_us_for_test(void)
     return (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+static void htls_test_quic_config_set_dummy_psk(htls_quic_config_t *config)
+{
+    static const uint8_t psk[16]={0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0A,0x0B,0x0C,0x0D,0x0E,0x0F,0x10};
+    static const uint8_t identity[]={'d','u','m','m','y'};
+    config->tls.psk=psk;
+    config->tls.psk_length=sizeof(psk);
+    config->tls.psk_identity=identity;
+    config->tls.psk_identity_length=sizeof(identity);
+}
+
+typedef struct
+{
+    size_t writes;
+    size_t min_write;
+    size_t max_write;
+    size_t last_write;
+}   htls_test_quic_capture_t;
+
+static int htls_test_quic_capture_write(htls_net_t *net,const uint8_t *buffer,size_t length)
+{
+    (void)buffer;
+    htls_test_quic_capture_t *capture=(htls_test_quic_capture_t *)htls_net_get_user(net);
+    if(capture==NULL)
+    {
+        return 0;
+    }
+    capture->writes++;
+    capture->last_write=length;
+    if((capture->min_write==0) || (length<capture->min_write))
+    {
+        capture->min_write=length;
+    }
+    if(length>capture->max_write)
+    {
+        capture->max_write=length;
+    }
+    return (int)length;
+}
+
+static bool htls_test_quic_exchange_until_idle(htls_test_quic_link_t *link,htls_quic_context_t *client,htls_quic_context_t *server,size_t max_rounds=2000)
+{
+    for(size_t i=0; i<max_rounds; i++)
+    {
+        if(link->a_to_b.empty() && link->b_to_a.empty())
+        {
+            return true;
+        }
+        if(!link->b_to_a.empty())
+        {
+            htls_result_t result=htls_quic_connect(client);
+            if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+            {
+                return false;
+            }
+        }
+        if(!link->a_to_b.empty())
+        {
+            htls_result_t result=htls_quic_connect(server);
+            if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+            {
+                return false;
+            }
+        }
+    }
+    return link->a_to_b.empty() && link->b_to_a.empty();
+}
+
 static bool htls_test_quic_retry_integrity(void)
 {
     /* RFC 9001 Appendix A.4 Retry示例。 */
@@ -22424,8 +22491,12 @@ static bool htls_test_quic_transport_parameter_validation(void)
     uint8_t preferred[4+2+16+2+1+4+16];
     memset(preferred,0,sizeof(preferred));
     preferred[24]=4;
-    htls_test_tp_add(server_pref,0x0c,preferred,sizeof(preferred));
+    htls_test_tp_add(server_pref,0x0d,preferred,sizeof(preferred));
     ok=ok && !htls_internal_test_quic_parse_transport_parameters(context,server_pref.data(),server_pref.size());
+    std::vector<uint8_t> server_migration;
+    htls_test_tp_add(server_migration,0x0f,cid,sizeof(cid));
+    htls_test_tp_add(server_migration,0x0c,cid,0);
+    ok=ok && htls_internal_test_quic_parse_transport_parameters(context,server_migration.data(),server_migration.size());
     htls_quic_context_free(context);
     return ok;
 }
@@ -23779,6 +23850,7 @@ static bool htls_test_quic_pair(const htls_test_certificate_t *certificate,bool 
             }
         }
         ok=ok && (read_length==4) && (memcmp(buffer,"pong",4)==0);
+        ok=ok && htls_test_quic_exchange_until_idle(&link,client,server);
         for(int round=0; (round<key_update_rounds) && ok; round++)
         {
             ok=htls_quic_key_update(client,false)==HTLS_OK;
@@ -23811,6 +23883,7 @@ static bool htls_test_quic_pair(const htls_test_certificate_t *certificate,bool 
                 }
             }
             ok=ok && (read_length==4) && (memcmp(buffer,"kupd",4)==0);
+            ok=ok && htls_test_quic_exchange_until_idle(&link,client,server);
         }
         const uint8_t *cid=NULL;
         size_t cid_length=0;
@@ -25596,11 +25669,27 @@ static bool htls_test_quic_key_update_bidirectional(const htls_test_certificate_
     if(ok)
     {
         uint8_t buffer[8];
-        /* 客户端主动更新，服务端读取并响应。 */
-        ok=htls_quic_key_update(client,false)==HTLS_OK;
         size_t written=0;
-        ok=ok && htls_quic_write(client,(const uint8_t *)"c1",2,&written)==HTLS_OK && written==2;
         size_t read_length=0;
+        /* 确认握手并取得当前key phase的ACK。 */
+        ok=ok && htls_test_quic_exchange_until_idle(&link,client,server);
+        ok=ok && htls_quic_write(client,(const uint8_t *)"c0",2,&written)==HTLS_OK && written==2;
+        read_length=0;
+        for(size_t i=0; (i<200000) && ok && (read_length<2); i++)
+        {
+            size_t current=0;
+            htls_result_t result=htls_quic_read(server,buffer+read_length,sizeof(buffer)-read_length,&current);
+            read_length+=current;
+            if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE)) ok=false;
+            if(read_length<2) htls_test_poll_backoff();
+        }
+        ok=ok && (read_length==2) && (memcmp(buffer,"c0",2)==0);
+        ok=ok && htls_test_quic_exchange_until_idle(&link,client,server);
+        /* 客户端主动更新，服务端读取并响应。 */
+        ok=ok && htls_quic_key_update(client,false)==HTLS_OK;
+        written=0;
+        ok=ok && htls_quic_write(client,(const uint8_t *)"c1",2,&written)==HTLS_OK && written==2;
+        read_length=0;
         for(size_t i=0; (i<200000) && ok && (read_length<2); i++)
         {
             size_t current=0;
@@ -25610,6 +25699,20 @@ static bool htls_test_quic_key_update_bidirectional(const htls_test_certificate_
             if(read_length<2) htls_test_poll_backoff();
         }
         ok=ok && (read_length==2) && (memcmp(buffer,"c1",2)==0);
+        /* 服务端用新写密钥发送数据并取得ACK，随后可主动更新。 */
+        written=0;
+        ok=ok && htls_quic_write(server,(const uint8_t *)"s0",2,&written)==HTLS_OK && written==2;
+        read_length=0;
+        for(size_t i=0; (i<200000) && ok && (read_length<2); i++)
+        {
+            size_t current=0;
+            htls_result_t result=htls_quic_read(client,buffer+read_length,sizeof(buffer)-read_length,&current);
+            read_length+=current;
+            if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE)) ok=false;
+            if(read_length<2) htls_test_poll_backoff();
+        }
+        ok=ok && (read_length==2) && (memcmp(buffer,"s0",2)==0);
+        ok=ok && htls_test_quic_exchange_until_idle(&link,client,server);
         /* 服务端主动更新，客户端读取并响应。 */
         ok=ok && htls_quic_key_update(server,false)==HTLS_OK;
         written=0;
@@ -25681,20 +25784,6 @@ static bool htls_test_quic_new_connection_id(const htls_test_certificate_t *cert
         ok=ok && htls_quic_get_destination_connection_id(client,&dcid,&dcid_length)
            && (dcid_length==sizeof(new_cid)) && (dcid!=NULL) && (memcmp(dcid,new_cid,sizeof(new_cid))==0);
         ok=ok && (htls_internal_test_quic_retire_sent(client)>0);
-        /* 非法retire_prior_to>sequence应被忽略，不改变DCID。 */
-        uint64_t retire_before=htls_internal_test_quic_retire_sent(client);
-        static const uint8_t bad_cid[4]={0x01,0x02,0x03,0x04};
-        ok=ok && htls_internal_test_quic_send_new_connection_id(server,2,3,bad_cid,sizeof(bad_cid));
-        for(size_t i=0; (i<200) && ok; i++)
-        {
-            (void)htls_quic_connect(client);
-            htls_test_poll_backoff();
-        }
-        dcid=NULL;
-        dcid_length=0;
-        ok=ok && htls_quic_get_destination_connection_id(client,&dcid,&dcid_length)
-           && (dcid_length==sizeof(new_cid)) && (dcid!=NULL) && (memcmp(dcid,new_cid,sizeof(new_cid))==0);
-        ok=ok && (htls_internal_test_quic_retire_sent(client)==retire_before);
         /* 切换后仍可正常收发。 */
         size_t written=0;
         ok=ok && htls_quic_write(client,(const uint8_t *)"ncid",4,&written)==HTLS_OK && written==4;
@@ -25709,6 +25798,27 @@ static bool htls_test_quic_new_connection_id(const htls_test_certificate_t *cert
             if(read_length<4) htls_test_poll_backoff();
         }
         ok=ok && (read_length==4) && (memcmp(buffer,"ncid",4)==0);
+        /* 非法retire_prior_to>sequence必须以FRAME_ENCODING_ERROR关闭连接且不改变DCID。 */
+        static const uint8_t bad_cid[4]={0x01,0x02,0x03,0x04};
+        ok=ok && htls_internal_test_quic_send_new_connection_id(server,2,3,bad_cid,sizeof(bad_cid));
+        for(size_t i=0; (i<200) && ok && (htls_quic_get_state(client)==HTLS_QUIC_STATE_CONNECTED); i++)
+        {
+            htls_result_t result=htls_quic_connect(client);
+            if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE) && (result!=HTLS_CLOSED) && (result!=HTLS_ERROR))
+            {
+                ok=false;
+            }
+            htls_test_poll_backoff();
+        }
+        dcid=NULL;
+        dcid_length=0;
+        ok=ok && htls_quic_get_destination_connection_id(client,&dcid,&dcid_length)
+           && (dcid_length==sizeof(new_cid)) && (dcid!=NULL) && (memcmp(dcid,new_cid,sizeof(new_cid))==0);
+        htls_quic_connection_stats_t stats;
+        memset(&stats,0,sizeof(stats));
+        ok=ok && htls_quic_get_connection_stats(client,&stats)
+           && (stats.close_error_code==HTLS_QUIC_ERROR_FRAME_ENCODING_ERROR);
+        ok=ok && (htls_quic_get_state(client)==HTLS_QUIC_STATE_CLOSING);
     }
     if(client!=NULL) htls_quic_context_free(client);
     if(server!=NULL) htls_quic_context_free(server);
@@ -26185,7 +26295,7 @@ static bool htls_test_quic_preferred_address(const htls_test_certificate_t *cert
             ok=false;
             break;
         }
-        if(id==0x0c)
+        if(id==0x0d)
         {
             size_t expected=4+2+16+2+1+cid_length+16;
             tp_found=true;
@@ -28179,6 +28289,991 @@ static bool htls_test_quic_zero_rtt_replay_rejected(const htls_test_certificate_
         if(server!=NULL) htls_quic_context_free(server);
     }
     htls_session_cache_free(client_cache);
+    return ok;
+}
+
+static bool htls_test_quic_transport_parameter_ids(void)
+{
+    static const uint8_t cid[4]={0x11,0x22,0x33,0x44};
+    static const uint8_t preferred_ipv4[4]={192,0,2,1};
+    static const uint8_t preferred_cid[4]={0xAA,0xBB,0xCC,0xDD};
+    bool ok=true;
+    {
+        htls_quic_config_t config;
+        htls_quic_config_init(&config,HTLS_ROLE_SERVER);
+        htls_test_quic_config_set_dummy_psk(&config);
+        config.flags.disable_migration=true;
+        htls_quic_config_set_io(&config,htls_test_parser_dummy_read,htls_test_parser_dummy_write,NULL);
+        htls_quic_config_set_initial_connection_id(&config,cid,sizeof(cid),false);
+        htls_quic_config_set_preferred_address(&config,preferred_ipv4,4433,preferred_cid,sizeof(preferred_cid));
+        htls_quic_context_t *server=htls_quic_context_create(&config);
+        ok=ok && (server!=NULL);
+        const uint8_t *tp=NULL;
+        size_t tp_length=0;
+        ok=ok && htls_internal_test_quic_local_transport_parameters(server,&tp,&tp_length);
+        bool has_migration=false;
+        bool has_preferred=false;
+        for(size_t offset=0; ok && (offset<tp_length);)
+        {
+            uint64_t id=0;
+            uint64_t value_length=0;
+            size_t consumed=0;
+            if(!htls_quic_varint_decode(tp+offset,tp_length-offset,&id,&consumed))
+            {
+                ok=false;
+                break;
+            }
+            offset+=consumed;
+            if(!htls_quic_varint_decode(tp+offset,tp_length-offset,&value_length,&consumed))
+            {
+                ok=false;
+                break;
+            }
+            offset+=consumed;
+            if(value_length>(tp_length-offset))
+            {
+                ok=false;
+                break;
+            }
+            if(id==0x0c)
+            {
+                has_migration=true;
+                ok=ok && (value_length==0);
+            }
+            if(id==0x0d)
+            {
+                has_preferred=true;
+                ok=ok && (value_length==(4+2+16+2+1+sizeof(preferred_cid)+16));
+            }
+            offset+=(size_t)value_length;
+        }
+        ok=ok && has_migration && has_preferred;
+        if(server!=NULL) htls_quic_context_free(server);
+    }
+    {
+        htls_quic_config_t config;
+        htls_quic_config_init(&config,HTLS_ROLE_CLIENT);
+        config.flags.disable_migration=true;
+        htls_quic_config_set_io(&config,htls_test_parser_dummy_read,htls_test_parser_dummy_write,NULL);
+        htls_quic_config_set_initial_connection_id(&config,cid,sizeof(cid),true);
+        htls_quic_context_t *client=htls_quic_context_create(&config);
+        ok=ok && (client!=NULL);
+        const uint8_t *tp=NULL;
+        size_t tp_length=0;
+        ok=ok && htls_internal_test_quic_local_transport_parameters(client,&tp,&tp_length);
+        bool has_migration=false;
+        for(size_t offset=0; ok && (offset<tp_length);)
+        {
+            uint64_t id=0;
+            uint64_t value_length=0;
+            size_t consumed=0;
+            if(!htls_quic_varint_decode(tp+offset,tp_length-offset,&id,&consumed))
+            {
+                ok=false;
+                break;
+            }
+            offset+=consumed;
+            if(!htls_quic_varint_decode(tp+offset,tp_length-offset,&value_length,&consumed))
+            {
+                ok=false;
+                break;
+            }
+            offset+=consumed;
+            if(value_length>(tp_length-offset))
+            {
+                ok=false;
+                break;
+            }
+            if(id==0x0c)
+            {
+                has_migration=true;
+                ok=ok && (value_length==0);
+            }
+            offset+=(size_t)value_length;
+        }
+        ok=ok && has_migration;
+        if(client!=NULL) htls_quic_context_free(client);
+    }
+    std::vector<uint8_t> standard;
+    htls_test_tp_add(standard,0x00,cid,sizeof(cid));
+    htls_test_tp_add(standard,0x0f,cid,sizeof(cid));
+    htls_test_tp_add(standard,0x0c,cid,0);
+    uint8_t preferred[4+2+16+2+1+4+16];
+    memset(preferred,0,sizeof(preferred));
+    memcpy(preferred,preferred_ipv4,4);
+    preferred[4]=0x11;
+    preferred[5]=0x51;
+    preferred[24]=sizeof(preferred_cid);
+    memcpy(preferred+25,preferred_cid,sizeof(preferred_cid));
+    memset(preferred+25+sizeof(preferred_cid),0x5A,16);
+    htls_test_tp_add(standard,0x0d,preferred,sizeof(preferred));
+    {
+        htls_quic_config_t config;
+        htls_quic_config_init(&config,HTLS_ROLE_CLIENT);
+        htls_quic_config_set_io(&config,htls_test_parser_dummy_read,htls_test_parser_dummy_write,NULL);
+        htls_quic_config_set_initial_connection_id(&config,cid,sizeof(cid),true);
+        htls_quic_context_t *client=htls_quic_context_create(&config);
+        ok=ok && (client!=NULL);
+        ok=ok && htls_internal_test_quic_parse_transport_parameters(client,standard.data(),standard.size());
+        uint8_t ipv4[4];
+        uint16_t port=0;
+        const uint8_t *got_cid=NULL;
+        size_t got_length=0;
+        ok=ok && htls_quic_get_preferred_address(client,ipv4,&port,&got_cid,&got_length)
+           && (memcmp(ipv4,preferred_ipv4,4)==0) && (port==0x1151)
+           && (got_length==sizeof(preferred_cid)) && (memcmp(got_cid,preferred_cid,sizeof(preferred_cid))==0);
+        std::vector<uint8_t> bad_migration;
+        htls_test_tp_add(bad_migration,0x00,cid,sizeof(cid));
+        htls_test_tp_add(bad_migration,0x0f,cid,sizeof(cid));
+        uint8_t one=1;
+        htls_test_tp_add(bad_migration,0x0c,&one,1);
+        ok=ok && !htls_internal_test_quic_parse_transport_parameters(client,bad_migration.data(),bad_migration.size());
+        std::vector<uint8_t> bad_preferred_cid_length;
+        htls_test_tp_add(bad_preferred_cid_length,0x00,cid,sizeof(cid));
+        htls_test_tp_add(bad_preferred_cid_length,0x0f,cid,sizeof(cid));
+        uint8_t zero_cid_preferred[4+2+16+2+1+16];
+        memset(zero_cid_preferred,0,sizeof(zero_cid_preferred));
+        zero_cid_preferred[24]=0;
+        htls_test_tp_add(bad_preferred_cid_length,0x0d,zero_cid_preferred,sizeof(zero_cid_preferred));
+        ok=ok && !htls_internal_test_quic_parse_transport_parameters(client,bad_preferred_cid_length.data(),bad_preferred_cid_length.size());
+        std::vector<uint8_t> bad_preferred_size;
+        htls_test_tp_add(bad_preferred_size,0x00,cid,sizeof(cid));
+        htls_test_tp_add(bad_preferred_size,0x0f,cid,sizeof(cid));
+        htls_test_tp_add(bad_preferred_size,0x0d,preferred,sizeof(preferred)-1);
+        ok=ok && !htls_internal_test_quic_parse_transport_parameters(client,bad_preferred_size.data(),bad_preferred_size.size());
+        std::vector<uint8_t> duplicate_migration=standard;
+        htls_test_tp_add(duplicate_migration,0x0c,cid,0);
+        ok=ok && !htls_internal_test_quic_parse_transport_parameters(client,duplicate_migration.data(),duplicate_migration.size());
+        std::vector<uint8_t> duplicate_preferred;
+        htls_test_tp_add(duplicate_preferred,0x00,cid,sizeof(cid));
+        htls_test_tp_add(duplicate_preferred,0x0f,cid,sizeof(cid));
+        htls_test_tp_add(duplicate_preferred,0x0d,preferred,sizeof(preferred));
+        htls_test_tp_add(duplicate_preferred,0x0d,preferred,sizeof(preferred));
+        ok=ok && !htls_internal_test_quic_parse_transport_parameters(client,duplicate_preferred.data(),duplicate_preferred.size());
+        if(client!=NULL) htls_quic_context_free(client);
+    }
+    return ok;
+}
+
+static bool htls_test_quic_transport_parameters_extension(const htls_test_certificate_t *certificate)
+{
+    bool ok=true;
+    auto build_block=[](uint16_t type,const std::vector<uint8_t> &data)->std::vector<uint8_t>
+    {
+        std::vector<uint8_t> block;
+        block.push_back((uint8_t)(type>>8));
+        block.push_back((uint8_t)type);
+        block.push_back((uint8_t)(data.size()>>8));
+        block.push_back((uint8_t)data.size());
+        block.insert(block.end(),data.begin(),data.end());
+        return block;
+    };
+    auto build_ee=[](const std::vector<uint8_t> &extensions,std::vector<uint8_t> &body)->bool
+    {
+        if(extensions.size()>0xFFFF)
+        {
+            return false;
+        }
+        body.clear();
+        body.push_back((uint8_t)(extensions.size()>>8));
+        body.push_back((uint8_t)extensions.size());
+        body.insert(body.end(),extensions.begin(),extensions.end());
+        return true;
+    };
+    const std::vector<uint8_t> tp_payload(2,0x42);
+    {
+        htls_test_memory_session_t session;
+        ok=ok && htls_test_memory_simple_tls_init(&session,certificate,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,NULL,0,NULL,0,NULL);
+        if(ok)
+        {
+            session.client->flags.quic=true;
+            std::vector<uint8_t> block=build_block(HTLS_EXTENSION_QUIC_TRANSPORT_PARAMETERS,tp_payload);
+            std::vector<uint8_t> body;
+            ok=ok && build_ee(block,body)
+               && htls_internal_test_parse_encrypted_extensions(session.client,body.data(),body.size())
+               && (session.client->quic_peer_transport_parameters_length==tp_payload.size())
+               && (memcmp(session.client->quic_peer_transport_parameters,tp_payload.data(),tp_payload.size())==0);
+            std::vector<uint8_t> empty_body;
+            session.client->htls_tls_error=HTLS_ERROR_NONE;
+            ok=ok && build_ee(std::vector<uint8_t>(),empty_body)
+               && !htls_internal_test_parse_encrypted_extensions(session.client,empty_body.data(),empty_body.size())
+               && (htls_get_error(session.client)==HTLS_ERROR_MISSING_EXTENSION);
+            std::vector<uint8_t> duplicate_extensions=block;
+            duplicate_extensions.insert(duplicate_extensions.end(),block.begin(),block.end());
+            std::vector<uint8_t> duplicate_body;
+            session.client->htls_tls_error=HTLS_ERROR_NONE;
+            ok=ok && build_ee(duplicate_extensions,duplicate_body)
+               && !htls_internal_test_parse_encrypted_extensions(session.client,duplicate_body.data(),duplicate_body.size())
+               && (htls_get_error(session.client)==HTLS_ERROR_ILLEGAL_PARAMETER);
+            std::vector<uint8_t> oversized_payload(513,0);
+            std::vector<uint8_t> oversized_block=build_block(HTLS_EXTENSION_QUIC_TRANSPORT_PARAMETERS,oversized_payload);
+            std::vector<uint8_t> oversized_body;
+            session.client->htls_tls_error=HTLS_ERROR_NONE;
+            ok=ok && build_ee(oversized_block,oversized_body)
+               && !htls_internal_test_parse_encrypted_extensions(session.client,oversized_body.data(),oversized_body.size())
+               && (htls_get_error(session.client)==HTLS_ERROR_ILLEGAL_PARAMETER);
+        }
+        htls_test_memory_session_free(&session);
+    }
+    for(int variant=0; (variant<4) && ok; variant++)
+    {
+        htls_test_memory_session_t session;
+        ok=ok && htls_test_memory_simple_tls_init(&session,certificate,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,NULL,0,NULL,0,NULL);
+        std::vector<uint8_t> message;
+        htls_test_message_layout_t layout;
+        ok=ok && htls_test_memory_capture_client_flight(&session,&message);
+        ok=ok && htls_test_message_extension_layout(message,1,&layout);
+        if(ok)
+        {
+            session.server->flags.quic=true;
+            if(variant==0)
+            {
+                std::vector<uint8_t> block=build_block(HTLS_EXTENSION_QUIC_TRANSPORT_PARAMETERS,tp_payload);
+                ok=ok && htls_test_message_grow(message,layout,layout.extensions_end,block,true);
+            }
+            else if(variant==2)
+            {
+                std::vector<uint8_t> oversized_payload(513,0);
+                std::vector<uint8_t> block=build_block(HTLS_EXTENSION_QUIC_TRANSPORT_PARAMETERS,oversized_payload);
+                ok=ok && htls_test_message_grow(message,layout,layout.extensions_end,block,true);
+            }
+            else if(variant==3)
+            {
+                std::vector<uint8_t> block=build_block(HTLS_EXTENSION_QUIC_TRANSPORT_PARAMETERS,tp_payload);
+                std::vector<uint8_t> duplicate=block;
+                duplicate.insert(duplicate.end(),block.begin(),block.end());
+                ok=ok && htls_test_message_grow(message,layout,layout.extensions_end,duplicate,true);
+            }
+        }
+        std::vector<uint8_t> body;
+        ok=ok && htls_test_handshake_body_from_flight(message,HTLS_HANDSHAKE_CLIENT_HELLO,&body);
+        if(ok)
+        {
+            bool parsed=htls_internal_test_parse_tls13_client_hello(session.server,body.data(),body.size());
+            if(variant==0)
+            {
+                ok=ok && parsed && (session.server->quic_peer_transport_parameters_length==tp_payload.size())
+                   && (memcmp(session.server->quic_peer_transport_parameters,tp_payload.data(),tp_payload.size())==0);
+            }
+            else if(variant==1)
+            {
+                ok=ok && !parsed && (htls_get_error(session.server)==HTLS_ERROR_MISSING_EXTENSION);
+            }
+            else
+            {
+                ok=ok && !parsed && (htls_get_error(session.server)==HTLS_ERROR_ILLEGAL_PARAMETER);
+            }
+        }
+        htls_test_memory_session_free(&session);
+    }
+    {
+        htls_quic_config_t config;
+        htls_quic_config_init(&config,HTLS_ROLE_CLIENT);
+        htls_quic_config_set_io(&config,htls_test_parser_dummy_read,htls_test_parser_dummy_write,NULL);
+        htls_quic_context_t *context=htls_quic_context_create(&config);
+        uint8_t dummy=0;
+        ok=ok && (context!=NULL)
+           && !htls_internal_test_quic_parse_transport_parameters(context,&dummy,0);
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    return ok;
+}
+
+static bool htls_test_quic_final_size_flow_control(void)
+{
+    static const uint8_t data[16]={1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16};
+    bool ok=true;
+    auto create_context=[](uint32_t max_data,uint32_t max_stream_data)->htls_quic_context_t *
+    {
+        htls_quic_config_t config;
+        htls_quic_config_init(&config,HTLS_ROLE_CLIENT);
+        htls_quic_config_set_io(&config,htls_test_parser_dummy_read,htls_test_parser_dummy_write,NULL);
+        config.initial_max_data=max_data;
+        config.initial_max_stream_data=max_stream_data;
+        return htls_quic_context_create(&config);
+    };
+    {
+        htls_quic_context_t *context=create_context(64,64);
+        ok=ok && (context!=NULL);
+        ok=ok && htls_internal_test_quic_stream_receive(context,1,4,data,2,true);
+        uint64_t recv_limit=0;
+        uint64_t recv_used=0;
+        ok=ok && htls_quic_get_flow_control(context,NULL,NULL,&recv_limit,&recv_used) && (recv_used==6);
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    {
+        htls_quic_context_t *context=create_context(16,64);
+        ok=ok && (context!=NULL);
+        ok=ok && htls_internal_test_quic_stream_receive(context,1,10,NULL,0,true);
+        uint64_t recv_used=0;
+        ok=ok && htls_quic_get_flow_control(context,NULL,NULL,NULL,&recv_used) && (recv_used==10);
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    {
+        htls_quic_context_t *context=create_context(8,64);
+        ok=ok && (context!=NULL);
+        ok=ok && !htls_internal_test_quic_stream_receive(context,1,10,NULL,0,true);
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    {
+        htls_quic_context_t *context=create_context(100,100);
+        ok=ok && (context!=NULL);
+        ok=ok && htls_internal_test_quic_stream_receive(context,1,5,data,5,false);
+        uint64_t recv_used=0;
+        ok=ok && htls_quic_get_flow_control(context,NULL,NULL,NULL,&recv_used) && (recv_used==10);
+        ok=ok && htls_internal_test_quic_stream_receive(context,1,5,data,5,false);
+        ok=ok && htls_quic_get_flow_control(context,NULL,NULL,NULL,&recv_used) && (recv_used==10);
+        ok=ok && htls_internal_test_quic_stream_receive(context,1,0,data,5,false);
+        ok=ok && htls_quic_get_flow_control(context,NULL,NULL,NULL,&recv_used) && (recv_used==10);
+        ok=ok && htls_internal_test_quic_stream_receive(context,1,10,data,5,false);
+        ok=ok && htls_quic_get_flow_control(context,NULL,NULL,NULL,&recv_used) && (recv_used==15);
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    {
+        htls_quic_context_t *context=create_context(100,8);
+        ok=ok && (context!=NULL);
+        ok=ok && !htls_internal_test_quic_late_reset(context,1,9);
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    {
+        htls_quic_context_t *context=create_context(8,100);
+        ok=ok && (context!=NULL);
+        ok=ok && !htls_internal_test_quic_late_reset(context,1,9);
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    {
+        htls_quic_context_t *context=create_context(100,64);
+        ok=ok && (context!=NULL);
+        uint64_t recv_used=0;
+        ok=ok && htls_internal_test_quic_late_reset(context,1,6);
+        ok=ok && htls_quic_get_flow_control(context,NULL,NULL,NULL,&recv_used) && (recv_used==6);
+        ok=ok && htls_internal_test_quic_late_reset(context,1,6);
+        ok=ok && htls_quic_get_flow_control(context,NULL,NULL,NULL,&recv_used) && (recv_used==6);
+        ok=ok && !htls_internal_test_quic_late_reset(context,1,7);
+        ok=ok && htls_internal_test_quic_late_reset(context,5,5);
+        ok=ok && htls_quic_get_flow_control(context,NULL,NULL,NULL,&recv_used) && (recv_used==11);
+        ok=ok && htls_internal_test_quic_late_reset(context,5,5);
+        ok=ok && htls_quic_get_flow_control(context,NULL,NULL,NULL,&recv_used) && (recv_used==11);
+        ok=ok && !htls_internal_test_quic_late_reset(context,5,6);
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    {
+        htls_quic_context_t *context=create_context(100,64);
+        ok=ok && (context!=NULL);
+        uint64_t recv_used=0;
+        ok=ok && htls_internal_test_quic_stream_receive(context,1,4,NULL,0,true);
+        ok=ok && htls_quic_get_flow_control(context,NULL,NULL,NULL,&recv_used) && (recv_used==4);
+        ok=ok && !htls_internal_test_quic_late_reset(context,1,5);
+        ok=ok && htls_quic_get_flow_control(context,NULL,NULL,NULL,&recv_used) && (recv_used==4);
+        ok=ok && htls_internal_test_quic_late_reset(context,1,4);
+        ok=ok && htls_quic_get_flow_control(context,NULL,NULL,NULL,&recv_used) && (recv_used==4);
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    return ok;
+}
+
+static bool htls_test_quic_reset_stream_limit(const htls_test_certificate_t *certificate)
+{
+    htls_test_quic_link_t link = {};
+    htls_test_quic_endpoint_t client_endpoint;
+    htls_test_quic_endpoint_t server_endpoint;
+    htls_quic_context_t *client=NULL;
+    htls_quic_context_t *server=NULL;
+    bool ok=htls_test_quic_stream_setup(certificate,HTLS_QUIC_PROFILE_DEFAULT,HTLS_QUIC_PROFILE_DEFAULT,
+            &link,&client_endpoint,&server_endpoint,&client,&server,4);
+    /* RESET_STREAM: stream 0, error 0, final_size 5 超过服务端流接收窗口4。 */
+    static const uint8_t reset_frame[]={0x04,0x00,0x00,0x05};
+    bool processed=ok && htls_internal_test_quic_process_frames(server,3,reset_frame,sizeof(reset_frame));
+    htls_quic_connection_stats_t stats;
+    memset(&stats,0,sizeof(stats));
+    ok=ok && !processed && htls_quic_get_connection_stats(server,&stats)
+       && (stats.close_error_code==HTLS_QUIC_ERROR_FLOW_CONTROL_ERROR);
+    if(client!=NULL) htls_quic_context_free(client);
+    if(server!=NULL) htls_quic_context_free(server);
+    return ok;
+}
+
+static bool htls_test_quic_key_update_gating(const htls_test_certificate_t *certificate)
+{
+    htls_test_quic_link_t link = {};
+    htls_test_quic_endpoint_t client_endpoint;
+    htls_test_quic_endpoint_t server_endpoint;
+    htls_quic_context_t *client=NULL;
+    htls_quic_context_t *server=NULL;
+    bool ok=htls_test_quic_config_pair(certificate,&link,&client_endpoint,&server_endpoint,&client,&server);
+    bool client_connected=false;
+    for(size_t i=0; (i<200000) && ok && !client_connected; i++)
+    {
+        htls_result_t result=htls_quic_connect(client);
+        if(result==HTLS_OK)
+        {
+            client_connected=true;
+        }
+        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        {
+            ok=false;
+        }
+        if(ok && !client_connected)
+        {
+            result=htls_quic_connect(server);
+            if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+            {
+                ok=false;
+            }
+        }
+        if(!client_connected)
+        {
+            htls_test_poll_backoff();
+        }
+    }
+    ok=ok && client_connected;
+    /* 客户端未收到HANDSHAKE_DONE，握手未确认，不得发起密钥更新。 */
+    ok=ok && (htls_quic_key_update(client,false)==HTLS_ERROR);
+    bool server_connected=false;
+    for(size_t i=0; (i<2000) && ok && !server_connected; i++)
+    {
+        htls_result_t result=htls_quic_connect(server);
+        if(result==HTLS_OK)
+        {
+            server_connected=true;
+        }
+        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        {
+            ok=false;
+        }
+        if(!server_connected)
+        {
+            htls_test_poll_backoff();
+        }
+    }
+    ok=ok && server_connected;
+    /* 服务端握手已确认，但当前key phase尚无已确认数据包。 */
+    ok=ok && (htls_quic_key_update(server,false)==HTLS_ERROR);
+    ok=ok && htls_test_quic_exchange_until_idle(&link,client,server);
+    /* 客户端尚未发送并确认当前phase的1-RTT包。 */
+    ok=ok && (htls_quic_key_update(client,false)==HTLS_ERROR);
+    uint8_t buffer[16];
+    size_t written=0;
+    size_t read_length=0;
+    ok=ok && htls_quic_write(client,(const uint8_t *)"k0",2,&written)==HTLS_OK && written==2;
+    read_length=0;
+    for(size_t i=0; (i<200000) && ok && (read_length<2); i++)
+    {
+        size_t current=0;
+        htls_result_t result=htls_quic_read(server,buffer+read_length,sizeof(buffer)-read_length,&current);
+        read_length+=current;
+        if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        {
+            ok=false;
+        }
+        if(read_length<2) htls_test_poll_backoff();
+    }
+    ok=ok && (read_length==2) && (memcmp(buffer,"k0",2)==0);
+    ok=ok && htls_test_quic_exchange_until_idle(&link,client,server);
+    ok=ok && (htls_quic_key_update(client,false)==HTLS_OK);
+    /* 新key phase尚无已确认包，连续更新必须拒绝。 */
+    ok=ok && (htls_quic_key_update(client,false)==HTLS_ERROR);
+    written=0;
+    ok=ok && htls_quic_write(client,(const uint8_t *)"k1",2,&written)==HTLS_OK && written==2;
+    read_length=0;
+    for(size_t i=0; (i<200000) && ok && (read_length<2); i++)
+    {
+        size_t current=0;
+        htls_result_t result=htls_quic_read(server,buffer+read_length,sizeof(buffer)-read_length,&current);
+        read_length+=current;
+        if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        {
+            ok=false;
+        }
+        if(read_length<2) htls_test_poll_backoff();
+    }
+    ok=ok && (read_length==2) && (memcmp(buffer,"k1",2)==0);
+    ok=ok && htls_test_quic_exchange_until_idle(&link,client,server);
+    ok=ok && (htls_quic_key_update(client,false)==HTLS_OK);
+    /* 服务端用当前phase发送并获ACK后可更新。 */
+    written=0;
+    ok=ok && htls_quic_write(server,(const uint8_t *)"s0",2,&written)==HTLS_OK && written==2;
+    read_length=0;
+    for(size_t i=0; (i<200000) && ok && (read_length<2); i++)
+    {
+        size_t current=0;
+        htls_result_t result=htls_quic_read(client,buffer+read_length,sizeof(buffer)-read_length,&current);
+        read_length+=current;
+        if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        {
+            ok=false;
+        }
+        if(read_length<2) htls_test_poll_backoff();
+    }
+    ok=ok && (read_length==2) && (memcmp(buffer,"s0",2)==0);
+    ok=ok && htls_test_quic_exchange_until_idle(&link,client,server);
+    /* 对端密钥更新可能触发本端写密钥响应推进，需用当前phase再发送并获ACK。 */
+    written=0;
+    ok=ok && htls_quic_write(server,(const uint8_t *)"s1",2,&written)==HTLS_OK && written==2;
+    read_length=0;
+    for(size_t i=0; (i<200000) && ok && (read_length<2); i++)
+    {
+        size_t current=0;
+        htls_result_t result=htls_quic_read(client,buffer+read_length,sizeof(buffer)-read_length,&current);
+        read_length+=current;
+        if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        {
+            ok=false;
+        }
+        if(read_length<2) htls_test_poll_backoff();
+    }
+    ok=ok && (read_length==2) && (memcmp(buffer,"s1",2)==0);
+    ok=ok && htls_test_quic_exchange_until_idle(&link,client,server);
+    ok=ok && (htls_quic_key_update(server,false)==HTLS_OK);
+    if(client!=NULL) htls_quic_context_free(client);
+    if(server!=NULL) htls_quic_context_free(server);
+    return ok;
+}
+
+static bool htls_test_quic_peer_max_udp_payload_size(void)
+{
+    static const uint8_t cid[4]={0x21,0x22,0x23,0x24};
+    bool ok=true;
+    {
+        htls_quic_config_t config;
+        htls_quic_config_init(&config,HTLS_ROLE_CLIENT);
+        htls_quic_config_set_io(&config,htls_test_parser_dummy_read,htls_test_parser_dummy_write,NULL);
+        htls_quic_config_set_initial_connection_id(&config,cid,sizeof(cid),true);
+        htls_quic_context_t *context=htls_quic_context_create(&config);
+        ok=ok && (context!=NULL);
+        static const uint64_t values[4]={1200,65527,1199,65528};
+        static const bool expected[4]={true,true,false,false};
+        for(size_t i=0; (i<4) && ok; i++)
+        {
+            std::vector<uint8_t> tp;
+            htls_test_tp_add(tp,0x00,cid,sizeof(cid));
+            htls_test_tp_add(tp,0x0f,cid,sizeof(cid));
+            htls_test_tp_add_uint(tp,0x03,values[i]);
+            ok=ok && (htls_internal_test_quic_parse_transport_parameters(context,tp.data(),tp.size())==expected[i]);
+        }
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    auto test_send=[&](uint32_t local_max,uint64_t peer_max,bool parse_peer,size_t *min_write,size_t *max_write)->bool
+    {
+        htls_quic_config_t config;
+        htls_quic_config_init(&config,HTLS_ROLE_CLIENT);
+        config.max_datagram_size=local_max;
+        htls_test_quic_capture_t capture;
+        memset(&capture,0,sizeof(capture));
+        htls_quic_config_set_io(&config,htls_test_parser_dummy_read,htls_test_quic_capture_write,&capture);
+        htls_quic_config_set_initial_connection_id(&config,cid,sizeof(cid),false);
+        htls_quic_config_set_initial_connection_id(&config,cid,sizeof(cid),true);
+        htls_quic_context_t *context=htls_quic_context_create(&config);
+        if(context==NULL)
+        {
+            return false;
+        }
+        bool local_ok=true;
+        if(parse_peer)
+        {
+            std::vector<uint8_t> tp;
+            htls_test_tp_add(tp,0x00,cid,sizeof(cid));
+            htls_test_tp_add(tp,0x0f,cid,sizeof(cid));
+            htls_test_tp_add_uint(tp,0x03,peer_max);
+            local_ok=htls_internal_test_quic_parse_transport_parameters(context,tp.data(),tp.size());
+        }
+        if(local_ok)
+        {
+            htls_result_t result=htls_quic_connect(context);
+            local_ok=(result==HTLS_OK) || (result==HTLS_WANT_READ) || (result==HTLS_WANT_WRITE);
+        }
+        local_ok=local_ok && (capture.writes>0);
+        if(min_write!=NULL) *min_write=capture.min_write;
+        if(max_write!=NULL) *max_write=capture.max_write;
+        htls_quic_context_free(context);
+        return local_ok;
+    };
+    size_t min_write=0;
+    size_t max_write=0;
+    ok=ok && test_send(2048,1200,true,&min_write,&max_write) && (max_write<=1200) && (min_write>=1200);
+    ok=ok && test_send(1200,1200,true,&min_write,&max_write) && (max_write<=1200) && (min_write>=1200);
+    ok=ok && test_send(2048,1300,true,&min_write,&max_write) && (max_write<=1300) && (max_write>=1300);
+    ok=ok && test_send(2048,1500,true,&min_write,&max_write) && (max_write<=1500) && (max_write>=1200);
+    ok=ok && test_send(2048,65527,false,&min_write,&max_write) && (max_write>1200) && (max_write<=2048);
+    return ok;
+}
+
+static bool htls_test_quic_transport_parameter_ranges(void)
+{
+    static const uint8_t cid[4]={0x31,0x32,0x33,0x34};
+    bool ok=true;
+    auto create_context=[&](htls_role_t role)->htls_quic_context_t *
+    {
+        htls_quic_config_t config;
+        htls_quic_config_init(&config,role);
+        if(role==HTLS_ROLE_SERVER)
+        {
+            htls_test_quic_config_set_dummy_psk(&config);
+        }
+        htls_quic_config_set_io(&config,htls_test_parser_dummy_read,htls_test_parser_dummy_write,NULL);
+        if(role==HTLS_ROLE_CLIENT)
+        {
+            htls_quic_config_set_initial_connection_id(&config,cid,sizeof(cid),true);
+        }
+        return htls_quic_context_create(&config);
+    };
+    htls_quic_context_t *context=create_context(HTLS_ROLE_CLIENT);
+    ok=ok && (context!=NULL);
+    {
+        uint64_t exponent=0;
+        uint64_t max_delay=0;
+        htls_internal_test_quic_peer_ack_params(context,&exponent,&max_delay);
+        ok=ok && (exponent==3) && (max_delay==25);
+    }
+    auto base_tp=[&](std::vector<uint8_t> &tp)
+    {
+        htls_test_tp_add(tp,0x00,cid,sizeof(cid));
+        htls_test_tp_add(tp,0x0f,cid,sizeof(cid));
+    };
+    {
+        std::vector<uint8_t> tp;
+        base_tp(tp);
+        uint8_t one=1;
+        htls_test_tp_add(tp,0x40,&one,1);
+        htls_test_tp_add(tp,0x40,&one,1);
+        ok=ok && !htls_internal_test_quic_parse_transport_parameters(context,tp.data(),tp.size());
+    }
+    {
+        std::vector<uint8_t> tp;
+        base_tp(tp);
+        uint8_t one=1;
+        htls_test_tp_add(tp,0x40,&one,1);
+        htls_test_tp_add(tp,0x41,&one,1);
+        ok=ok && htls_internal_test_quic_parse_transport_parameters(context,tp.data(),tp.size());
+    }
+    {
+        std::vector<uint8_t> tp;
+        base_tp(tp);
+        uint8_t bad_varint=0x40;
+        htls_test_tp_add(tp,0x03,&bad_varint,1);
+        ok=ok && !htls_internal_test_quic_parse_transport_parameters(context,tp.data(),tp.size());
+    }
+    struct
+    {
+        uint64_t id;
+        uint64_t value;
+        bool expected;
+    } ranges[]=
+    {
+        {0x0a,0,true},
+        {0x0a,20,true},
+        {0x0a,21,false},
+        {0x0b,0,true},
+        {0x0b,16383,true},
+        {0x0b,16384,false},
+        {0x0e,2,true},
+        {0x0e,1,false},
+        {0x03,1200,true},
+        {0x03,65527,true},
+        {0x03,1199,false},
+        {0x03,65528,false}
+    };
+    for(size_t i=0; (i<sizeof(ranges)/sizeof(ranges[0])) && ok; i++)
+    {
+        std::vector<uint8_t> tp;
+        base_tp(tp);
+        htls_test_tp_add_uint(tp,ranges[i].id,ranges[i].value);
+        ok=ok && (htls_internal_test_quic_parse_transport_parameters(context,tp.data(),tp.size())==ranges[i].expected);
+    }
+    {
+        uint64_t exponent=0;
+        uint64_t max_delay=0;
+        std::vector<uint8_t> tp;
+        base_tp(tp);
+        htls_test_tp_add_uint(tp,0x0a,20);
+        htls_test_tp_add_uint(tp,0x0b,16383);
+        ok=ok && htls_internal_test_quic_parse_transport_parameters(context,tp.data(),tp.size());
+        htls_internal_test_quic_peer_ack_params(context,&exponent,&max_delay);
+        ok=ok && (exponent==20) && (max_delay==16383);
+    }
+    {
+        uint8_t token[16];
+        for(size_t i=0; i<sizeof(token); i++)
+        {
+            token[i]=(uint8_t)(0xA0+i);
+        }
+        std::vector<uint8_t> tp;
+        base_tp(tp);
+        htls_test_tp_add(tp,0x02,token,sizeof(token));
+        ok=ok && htls_internal_test_quic_parse_transport_parameters(context,tp.data(),tp.size());
+        uint8_t got_token[16];
+        ok=ok && htls_quic_get_peer_stateless_reset_token(context,got_token)
+           && (memcmp(got_token,token,sizeof(token))==0);
+        std::vector<uint8_t> bad_length;
+        base_tp(bad_length);
+        htls_test_tp_add(bad_length,0x02,token,sizeof(token)-1);
+        ok=ok && !htls_internal_test_quic_parse_transport_parameters(context,bad_length.data(),bad_length.size());
+        std::vector<uint8_t> duplicate;
+        base_tp(duplicate);
+        htls_test_tp_add(duplicate,0x02,token,sizeof(token));
+        htls_test_tp_add(duplicate,0x02,token,sizeof(token));
+        ok=ok && !htls_internal_test_quic_parse_transport_parameters(context,duplicate.data(),duplicate.size());
+    }
+    if(context!=NULL) htls_quic_context_free(context);
+    {
+        htls_quic_context_t *server=create_context(HTLS_ROLE_SERVER);
+        ok=ok && (server!=NULL);
+        std::vector<uint8_t> tp;
+        htls_test_tp_add(tp,0x0f,cid,0);
+        uint8_t token[16];
+        memset(token,0x55,sizeof(token));
+        htls_test_tp_add(tp,0x02,token,sizeof(token));
+        ok=ok && !htls_internal_test_quic_parse_transport_parameters(server,tp.data(),tp.size());
+        if(server!=NULL) htls_quic_context_free(server);
+    }
+    return ok;
+}
+
+static bool htls_test_quic_new_connection_id_validation(void)
+{
+    static const uint8_t base_cid[4]={0x10,0x20,0x30,0x40};
+    static const uint8_t cid_a[4]={0xA1,0xA2,0xA3,0xA4};
+    static const uint8_t cid_b[4]={0xB1,0xB2,0xB3,0xB4};
+    static const uint8_t cid_c[4]={0xC1,0xC2,0xC3,0xC4};
+    static const uint8_t cid_d[4]={0xD1,0xD2,0xD3,0xD4};
+    bool ok=true;
+    auto create_context=[&]()->htls_quic_context_t *
+    {
+        htls_quic_config_t config;
+        htls_quic_config_init(&config,HTLS_ROLE_CLIENT);
+        htls_quic_config_set_io(&config,htls_test_parser_dummy_read,htls_test_parser_dummy_write,NULL);
+        htls_quic_config_set_initial_connection_id(&config,base_cid,sizeof(base_cid),true);
+        return htls_quic_context_create(&config);
+    };
+    auto build_ncid=[](uint64_t sequence,uint64_t retire_prior_to,const uint8_t *cid,size_t cid_length,uint8_t token_byte,std::vector<uint8_t> &frame)->bool
+    {
+        frame.clear();
+        frame.push_back(HTLS_QUIC_FRAME_NEW_CONNECTION_ID);
+        uint8_t buffer[16];
+        size_t written=0;
+        if(!htls_quic_varint_encode(buffer,sizeof(buffer),sequence,&written))
+        {
+            return false;
+        }
+        frame.insert(frame.end(),buffer,buffer+written);
+        if(!htls_quic_varint_encode(buffer,sizeof(buffer),retire_prior_to,&written))
+        {
+            return false;
+        }
+        frame.insert(frame.end(),buffer,buffer+written);
+        frame.push_back((uint8_t)cid_length);
+        if(cid_length>0)
+        {
+            frame.insert(frame.end(),cid,cid+cid_length);
+        }
+        for(size_t i=0; i<16; i++)
+        {
+            frame.push_back((uint8_t)(token_byte+i));
+        }
+        return true;
+    };
+    auto check_error=[](htls_quic_context_t *context,const std::vector<uint8_t> &frame,uint64_t expected)->bool
+    {
+        if(htls_internal_test_quic_process_frames(context,3,frame.data(),frame.size()))
+        {
+            return false;
+        }
+        htls_quic_connection_stats_t stats;
+        memset(&stats,0,sizeof(stats));
+        return htls_quic_get_connection_stats(context,&stats) && (stats.close_error_code==expected);
+    };
+    {
+        htls_quic_context_t *context=create_context();
+        ok=ok && (context!=NULL);
+        std::vector<uint8_t> frame;
+        ok=ok && build_ncid(1,0,cid_a,0,0x10,frame)
+           && check_error(context,frame,HTLS_QUIC_ERROR_FRAME_ENCODING_ERROR);
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    {
+        htls_quic_context_t *context=create_context();
+        ok=ok && (context!=NULL);
+        std::vector<uint8_t> frame;
+        static const uint8_t cid_21[21]={0};
+        ok=ok && build_ncid(1,0,cid_21,21,0x10,frame)
+           && check_error(context,frame,HTLS_QUIC_ERROR_FRAME_ENCODING_ERROR);
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    {
+        htls_quic_context_t *context=create_context();
+        ok=ok && (context!=NULL);
+        std::vector<uint8_t> frame;
+        ok=ok && build_ncid(1,2,cid_a,sizeof(cid_a),0x10,frame)
+           && check_error(context,frame,HTLS_QUIC_ERROR_FRAME_ENCODING_ERROR);
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    {
+        htls_quic_context_t *context=create_context();
+        ok=ok && (context!=NULL);
+        std::vector<uint8_t> frame;
+        ok=ok && build_ncid(1,0,cid_a,sizeof(cid_a),0x10,frame)
+           && htls_internal_test_quic_process_frames(context,3,frame.data(),frame.size());
+        ok=ok && build_ncid(1,0,cid_b,sizeof(cid_b),0x10,frame)
+           && check_error(context,frame,HTLS_QUIC_ERROR_PROTOCOL_VIOLATION);
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    {
+        htls_quic_context_t *context=create_context();
+        ok=ok && (context!=NULL);
+        std::vector<uint8_t> frame;
+        ok=ok && build_ncid(1,0,cid_a,sizeof(cid_a),0x10,frame)
+           && htls_internal_test_quic_process_frames(context,3,frame.data(),frame.size());
+        ok=ok && build_ncid(1,0,cid_a,sizeof(cid_a),0x20,frame)
+           && check_error(context,frame,HTLS_QUIC_ERROR_PROTOCOL_VIOLATION);
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    {
+        htls_quic_context_t *context=create_context();
+        ok=ok && (context!=NULL);
+        std::vector<uint8_t> frame;
+        ok=ok && build_ncid(1,0,cid_a,sizeof(cid_a),0x10,frame)
+           && htls_internal_test_quic_process_frames(context,3,frame.data(),frame.size())
+           && htls_internal_test_quic_process_frames(context,3,frame.data(),frame.size());
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    {
+        htls_quic_context_t *context=create_context();
+        ok=ok && (context!=NULL);
+        std::vector<uint8_t> frame;
+        ok=ok && build_ncid(1,0,cid_a,sizeof(cid_a),0x10,frame)
+           && htls_internal_test_quic_process_frames(context,3,frame.data(),frame.size());
+        ok=ok && build_ncid(2,0,cid_b,sizeof(cid_b),0x20,frame)
+           && check_error(context,frame,HTLS_QUIC_ERROR_CONNECTION_ID_LIMIT_ERROR);
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    {
+        htls_quic_context_t *context=create_context();
+        ok=ok && (context!=NULL);
+        std::vector<uint8_t> frame;
+        ok=ok && build_ncid(1,0,cid_a,sizeof(cid_a),0x10,frame)
+           && htls_internal_test_quic_process_frames(context,3,frame.data(),frame.size());
+        /* retire_prior_to=2先退休seq0与seq1，再加入seq2不得超过active limit。 */
+        ok=ok && build_ncid(2,2,cid_b,sizeof(cid_b),0x20,frame)
+           && htls_internal_test_quic_process_frames(context,3,frame.data(),frame.size());
+        const uint8_t *dcid=NULL;
+        size_t dcid_length=0;
+        ok=ok && htls_quic_get_destination_connection_id(context,&dcid,&dcid_length)
+           && (dcid_length==sizeof(cid_b)) && (dcid!=NULL) && (memcmp(dcid,cid_b,sizeof(cid_b))==0);
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    {
+        htls_quic_context_t *context=create_context();
+        ok=ok && (context!=NULL);
+        std::vector<uint8_t> frame;
+        ok=ok && build_ncid(3,3,cid_a,sizeof(cid_a),0x10,frame)
+           && htls_internal_test_quic_process_frames(context,3,frame.data(),frame.size());
+        const uint8_t *dcid=NULL;
+        size_t dcid_length=0;
+        ok=ok && htls_quic_get_destination_connection_id(context,&dcid,&dcid_length)
+           && (dcid_length==sizeof(cid_a)) && (dcid!=NULL) && (memcmp(dcid,cid_a,sizeof(cid_a))==0);
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    {
+        htls_quic_context_t *context=create_context();
+        ok=ok && (context!=NULL);
+        if(ok)
+        {
+            std::vector<uint8_t> tp;
+            htls_test_tp_add(tp,0x00,base_cid,sizeof(base_cid));
+            htls_test_tp_add(tp,0x0f,base_cid,sizeof(base_cid));
+            htls_test_tp_add_uint(tp,0x0e,4);
+            ok=htls_internal_test_quic_parse_transport_parameters(context,tp.data(),tp.size());
+        }
+        std::vector<uint8_t> frame;
+        ok=ok && build_ncid(1,0,cid_a,sizeof(cid_a),0x10,frame)
+           && htls_internal_test_quic_process_frames(context,3,frame.data(),frame.size());
+        ok=ok && build_ncid(2,0,cid_b,sizeof(cid_b),0x20,frame)
+           && htls_internal_test_quic_process_frames(context,3,frame.data(),frame.size());
+        ok=ok && build_ncid(5,2,cid_c,sizeof(cid_c),0x30,frame)
+           && htls_internal_test_quic_process_frames(context,3,frame.data(),frame.size());
+        /* seq0/seq1已退休，应选择未退休的最小sequence seq2而非新frame seq5。 */
+        const uint8_t *dcid=NULL;
+        size_t dcid_length=0;
+        ok=ok && htls_quic_get_destination_connection_id(context,&dcid,&dcid_length)
+           && (dcid_length==sizeof(cid_b)) && (dcid!=NULL) && (memcmp(dcid,cid_b,sizeof(cid_b))==0);
+        /* retire_prior_to==sequence时该sequence本身仍有效。 */
+        ok=ok && build_ncid(4,4,cid_d,sizeof(cid_d),0x40,frame)
+           && htls_internal_test_quic_process_frames(context,3,frame.data(),frame.size());
+        dcid=NULL;
+        dcid_length=0;
+        ok=ok && htls_quic_get_destination_connection_id(context,&dcid,&dcid_length)
+           && (dcid_length==sizeof(cid_d)) && (dcid!=NULL) && (memcmp(dcid,cid_d,sizeof(cid_d))==0);
+        if(context!=NULL) htls_quic_context_free(context);
+    }
+    return ok;
+}
+
+static bool htls_test_quic_stream_send_credits(void)
+{
+    static const uint8_t cid[4]={0x41,0x42,0x43,0x44};
+    bool ok=true;
+    for(int role_index=0; (role_index<2) && ok; role_index++)
+    {
+        htls_role_t role=(role_index==0)?HTLS_ROLE_CLIENT:HTLS_ROLE_SERVER;
+        htls_quic_config_t config;
+        htls_quic_config_init(&config,role);
+        if(role==HTLS_ROLE_SERVER)
+        {
+            htls_test_quic_config_set_dummy_psk(&config);
+        }
+        htls_quic_config_set_io(&config,htls_test_parser_dummy_read,htls_test_parser_dummy_write,NULL);
+        if(role==HTLS_ROLE_CLIENT)
+        {
+            htls_quic_config_set_initial_connection_id(&config,cid,sizeof(cid),true);
+        }
+        htls_quic_context_t *context=htls_quic_context_create(&config);
+        ok=ok && (context!=NULL);
+        if(context==NULL)
+        {
+            continue;
+        }
+        std::vector<uint8_t> tp;
+        if(role==HTLS_ROLE_CLIENT)
+        {
+            const uint8_t *dcid=NULL;
+            size_t dcid_length=0;
+            ok=ok && htls_quic_get_destination_connection_id(context,&dcid,&dcid_length);
+            htls_test_tp_add(tp,0x00,dcid,dcid_length);
+            htls_test_tp_add(tp,0x0f,dcid,dcid_length);
+        }
+        else
+        {
+            htls_test_tp_add(tp,0x0f,cid,0);
+        }
+        htls_test_tp_add_uint(tp,0x04,4096);
+        htls_test_tp_add_uint(tp,0x05,111);
+        htls_test_tp_add_uint(tp,0x06,222);
+        htls_test_tp_add_uint(tp,0x07,333);
+        htls_test_tp_add_uint(tp,0x08,16);
+        htls_test_tp_add_uint(tp,0x09,16);
+        uint64_t local_bidi=(role==HTLS_ROLE_CLIENT)?0:1;
+        uint64_t remote_bidi=(role==HTLS_ROLE_CLIENT)?1:0;
+        uint64_t local_uni=(role==HTLS_ROLE_CLIENT)?2:3;
+        ok=ok && htls_internal_test_quic_allocate_stream(context,local_bidi,true);
+        ok=ok && htls_internal_test_quic_allocate_stream(context,remote_bidi,false);
+        ok=ok && htls_internal_test_quic_allocate_stream(context,local_uni,true);
+        htls_quic_stream_info_t info;
+        ok=ok && htls_quic_stream_get_info(context,local_bidi,&info) && (info.send_limit==0);
+        ok=ok && htls_internal_test_quic_parse_transport_parameters(context,tp.data(),tp.size());
+        ok=ok && htls_quic_stream_get_info(context,local_bidi,&info) && (info.send_limit==222);
+        ok=ok && htls_quic_stream_get_info(context,remote_bidi,&info) && (info.send_limit==111);
+        ok=ok && htls_quic_stream_get_info(context,local_uni,&info) && (info.send_limit==333);
+        ok=ok && htls_internal_test_quic_parse_transport_parameters(context,tp.data(),tp.size());
+        ok=ok && htls_quic_stream_get_info(context,local_bidi,&info) && (info.send_limit==222);
+        ok=ok && htls_quic_stream_get_info(context,remote_bidi,&info) && (info.send_limit==111);
+        uint64_t local_bidi2=local_bidi+4;
+        uint64_t remote_bidi2=remote_bidi+4;
+        ok=ok && htls_internal_test_quic_allocate_stream(context,local_bidi2,true);
+        ok=ok && htls_internal_test_quic_allocate_stream(context,remote_bidi2,false);
+        ok=ok && htls_quic_stream_get_info(context,local_bidi2,&info) && (info.send_limit==222);
+        ok=ok && htls_quic_stream_get_info(context,remote_bidi2,&info) && (info.send_limit==111);
+        htls_quic_context_free(context);
+    }
     return ok;
 }
 
@@ -38591,6 +39686,15 @@ int main(int argc,const char *argv[])
     tests.push_back({"quic new connection id",[&certificate](){ return htls_test_quic_new_connection_id(&certificate); }});
     tests.push_back({"quic idle timeout peer/min",[&certificate](){(void)certificate; return htls_test_quic_idle_timeout_peer_min(); }});
     tests.push_back({"quic transport parameter validation",[&certificate](){(void)certificate; return htls_test_quic_transport_parameter_validation(); }});
+    tests.push_back({"quic transport parameter ids",[&certificate](){(void)certificate; return htls_test_quic_transport_parameter_ids(); }});
+    tests.push_back({"quic transport parameters extension",[&certificate](){ return htls_test_quic_transport_parameters_extension(&certificate); }});
+    tests.push_back({"quic transport parameter ranges",[&certificate](){(void)certificate; return htls_test_quic_transport_parameter_ranges(); }});
+    tests.push_back({"quic peer max udp payload size",[&certificate](){(void)certificate; return htls_test_quic_peer_max_udp_payload_size(); }});
+    tests.push_back({"quic final size flow control",[&certificate](){(void)certificate; return htls_test_quic_final_size_flow_control(); }});
+    tests.push_back({"quic reset stream limit",[&certificate](){ return htls_test_quic_reset_stream_limit(&certificate); }});
+    tests.push_back({"quic new connection id validation",[&certificate](){(void)certificate; return htls_test_quic_new_connection_id_validation(); }});
+    tests.push_back({"quic stream send credits",[&certificate](){(void)certificate; return htls_test_quic_stream_send_credits(); }});
+    tests.push_back({"quic key update gating",[&certificate](){ return htls_test_quic_key_update_gating(&certificate); }});
     tests.push_back({"quic implicit stream",[&certificate](){(void)certificate; return htls_test_quic_implicit_stream(); }});
     tests.push_back({"quic amplification limit",[&certificate](){(void)certificate; return htls_test_quic_amplification_limit(); }});
     tests.push_back({"quic retry integrity",[&certificate](){(void)certificate; return htls_test_quic_retry_integrity(); }});

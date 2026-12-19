@@ -12496,6 +12496,10 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
     context->flags.tls13_early_data_offered=false;
     context->flags.tls13_early_data_accepted=false;
     context->flags.tls13_early_data_replay_ok=false;
+    if(context->flags.quic)
+    {
+        context->quic_peer_transport_parameters_length=0;
+    }
     htls_reader_t reader;
     htls_reader_init(&reader,body,body_length);
     uint16_t legacy_version=htls_reader_u16(&reader);
@@ -12577,6 +12581,7 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
     bool psk_modes_empty=false;
     bool psk_modes_ke=false;
     bool psk_modes_dhe=false;
+    bool has_quic_transport_parameters=false;
     bool has_external_psk=false;
     const uint8_t *external_psk=NULL;
     size_t external_psk_length=0;
@@ -12858,11 +12863,14 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
             }
             else if((ext_type==HTLS_EXTENSION_QUIC_TRANSPORT_PARAMETERS) && context->flags.quic)
             {
-                if(ext_length<=sizeof(context->quic_peer_transport_parameters))
+                if(ext_length>sizeof(context->quic_peer_transport_parameters))
                 {
-                    memcpy(context->quic_peer_transport_parameters,ext_data,ext_length);
-                    context->quic_peer_transport_parameters_length=ext_length;
+                    htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                    return false;
                 }
+                memcpy(context->quic_peer_transport_parameters,ext_data,ext_length);
+                context->quic_peer_transport_parameters_length=ext_length;
+                has_quic_transport_parameters=true;
             }
             else if(ext_type==HTLS_EXTENSION_COMPRESS_CERTIFICATE)
             {
@@ -13180,6 +13188,11 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
         {
             return false;
         }
+    }
+    if(context->flags.quic && !has_quic_transport_parameters)
+    {
+        htls_set_error(context,HTLS_ERROR_MISSING_EXTENSION);
+        return false;
     }
     if(context->flags.tls13_hrr_sent && !has_cookie)
     {
@@ -14283,6 +14296,10 @@ static bool htls_tls13_parse_encrypted_extensions(htls_context_t *context,const 
     context->flags.srtp_negotiated=false;
     context->srtp_selected_profile=0;
     context->srtp_negotiated_mki_length=0;
+    if(context->flags.quic)
+    {
+        context->quic_peer_transport_parameters_length=0;
+    }
     htls_reader_t reader;
     htls_reader_init(&reader,body,body_length);
     uint16_t extensions_length=htls_reader_u16(&reader);
@@ -14296,6 +14313,7 @@ static bool htls_tls13_parse_encrypted_extensions(htls_context_t *context,const 
     htls_reader_init(&ext_reader,extensions,extensions_length);
     uint16_t custom_seen[8];
     size_t custom_seen_count=0;
+    bool has_quic_transport_parameters=false;
     uint64_t known_seen=0;
     while(ext_reader.htls_tls_offset+4<=ext_reader.htls_tls_length)
     {
@@ -14345,11 +14363,14 @@ static bool htls_tls13_parse_encrypted_extensions(htls_context_t *context,const 
         }
         else if((ext_type==HTLS_EXTENSION_QUIC_TRANSPORT_PARAMETERS) && context->flags.quic)
         {
-            if(ext_length<=sizeof(context->quic_peer_transport_parameters))
+            if(ext_length>sizeof(context->quic_peer_transport_parameters))
             {
-                memcpy(context->quic_peer_transport_parameters,ext_data,ext_length);
-                context->quic_peer_transport_parameters_length=ext_length;
+                htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                return false;
             }
+            memcpy(context->quic_peer_transport_parameters,ext_data,ext_length);
+            context->quic_peer_transport_parameters_length=ext_length;
+            has_quic_transport_parameters=true;
         }
         else if(ext_type==HTLS_EXTENSION_ENCRYPTED_CLIENT_HELLO)
         {
@@ -14459,6 +14480,11 @@ static bool htls_tls13_parse_encrypted_extensions(htls_context_t *context,const 
     }
     if(!htls_extensions_finish(context,&ext_reader,&reader))
     {
+        return false;
+    }
+    if(context->flags.quic && !has_quic_transport_parameters)
+    {
+        htls_set_error(context,HTLS_ERROR_MISSING_EXTENSION);
         return false;
     }
     if((context->htls_tls_role==HTLS_ROLE_CLIENT) && context->flags.dtls
