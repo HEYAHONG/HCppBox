@@ -17,6 +17,7 @@
 #include "../../h3rdparty/port/zlib/hzlib.h"
 
 #define HTLS_SIGNATURE_BUFFER_NON_RSA_MAX 256
+#define HTLS_ECH_HPKE_TAG_LENGTH 16
 
 #if HTLS_ENABLE_INTERNAL_TEST_API
 static void (*htls_tls13_test_cv_capture_hook)(void *usr,const uint8_t *content,size_t content_length,const uint8_t *signature,size_t signature_length)=NULL;
@@ -10056,6 +10057,30 @@ static bool htls_ech_expand_inner(htls_context_t *context,const uint8_t *outer,s
     return ok;
 }
 
+static bool htls_ech_payload_length_ok(const htls_context_t *context,uint16_t payload_length,size_t *inner_length)
+{
+    if((context==NULL) || (inner_length==NULL) || (payload_length<HTLS_ECH_HPKE_TAG_LENGTH))
+    {
+        return false;
+    }
+    size_t encoded_length=(size_t)payload_length-(size_t)HTLS_ECH_HPKE_TAG_LENGTH;
+    size_t max_length=HTLS_MAX_HANDSHAKE;
+    if(context->handshake_capacity>4)
+    {
+        size_t inner_capacity=context->handshake_capacity-4;
+        if(inner_capacity<max_length)
+        {
+            max_length=inner_capacity;
+        }
+    }
+    if(encoded_length>max_length)
+    {
+        return false;
+    }
+    *inner_length=encoded_length;
+    return true;
+}
+
 static bool htls_ech_server_process_second(htls_context_t *context,const uint8_t *outer,size_t outer_length,
                                            const uint8_t **inner_body,size_t *inner_body_length,bool *fatal)
 {
@@ -10117,9 +10142,15 @@ static bool htls_ech_server_process_second(htls_context_t *context,const uint8_t
         htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
         return false;
     }
-    if(payload_length<16)
+    if(payload_length<HTLS_ECH_HPKE_TAG_LENGTH)
     {
         htls_set_error(context,HTLS_ERROR_DECRYPT);
+        return false;
+    }
+    size_t inner_encoded_length=0;
+    if(!htls_ech_payload_length_ok(context,payload_length,&inner_encoded_length))
+    {
+        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
         return false;
     }
     const uint8_t *payload=ech_data+offset;
@@ -10140,7 +10171,7 @@ static bool htls_ech_server_process_second(htls_context_t *context,const uint8_t
     size_t inner_expanded_length=0;
     if(ok)
     {
-        ok=htls_ech_expand_inner(context,outer,outer_length,inner_encoded,payload_length-16,
+        ok=htls_ech_expand_inner(context,outer,outer_length,inner_encoded,inner_encoded_length,
                                  inner_expanded,HTLS_MAX_HANDSHAKE,&inner_expanded_length);
         if(!ok)
         {
@@ -10249,6 +10280,17 @@ static bool htls_ech_server_process(htls_context_t *context,const uint8_t *outer
     {
         return false;
     }
+    if(payload_length<HTLS_ECH_HPKE_TAG_LENGTH)
+    {
+        htls_set_error(context,HTLS_ERROR_DECRYPT);
+        return false;
+    }
+    size_t inner_encoded_length=0;
+    if(!htls_ech_payload_length_ok(context,payload_length,&inner_encoded_length))
+    {
+        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+        return false;
+    }
     const uint8_t *payload=ech_data+offset;
     const htls_ech_server_config_entry_t *entry=htls_ech_server_config_find(server_config,config_id);
     if(entry==NULL)
@@ -10264,7 +10306,6 @@ static bool htls_ech_server_process(htls_context_t *context,const uint8_t *outer
     uint8_t *inner_encoded=(uint8_t *)hmalloc(HTLS_MAX_HANDSHAKE);
     uint8_t *inner_expanded=(uint8_t *)hmalloc(HTLS_MAX_HANDSHAKE);
     bool ok=(aad!=NULL) && (inner_encoded!=NULL) && (inner_expanded!=NULL);
-    size_t inner_encoded_length=0;
     bool opened=false;
     if(ok)
     {
@@ -10281,10 +10322,6 @@ static bool htls_ech_server_process(htls_context_t *context,const uint8_t *outer
             ech_state->hpke_kdf_id=client_kdf_id;
             ech_state->hpke_aead_id=client_aead_id;
             ok=hhpke_open_ex(&ech_state->hpke,aad,outer_length,payload,payload_length,inner_encoded);
-            if(ok)
-            {
-                inner_encoded_length=payload_length-16;
-            }
         }
         opened=ok;
     }

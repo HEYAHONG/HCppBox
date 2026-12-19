@@ -8278,6 +8278,152 @@ static bool htls_test_ech_accept(const htls_test_certificate_t *certificate,int 
     return ok;
 }
 
+static bool htls_test_ech_overlong_payload(const htls_test_certificate_t *certificate)
+{
+    uint8_t public_key[32];
+    uint8_t private_key[32];
+    if(!hx25519_keygen(public_key,private_key))
+    {
+        return false;
+    }
+    htls_ech_config_t entry;
+    uint8_t encoded[512];
+    size_t encoded_length=0;
+    if(!htls_ech_config_init(&entry,0x24,public_key,"public.example",64)
+            || !htls_ech_config_encode(&entry,encoded,sizeof(encoded),&encoded_length))
+    {
+        return false;
+    }
+    uint16_t kdf_id=0;
+    uint16_t aead_id=0;
+    if(!htls_ech_config_select_suite(&entry,&kdf_id,&aead_id))
+    {
+        return false;
+    }
+    const size_t inner_length=HTLS_MAX_HANDSHAKE+1;
+    std::vector<uint8_t> inner(inner_length,0x41);
+    std::vector<uint8_t> payload(inner_length+16);
+    uint8_t enc[32];
+    size_t payload_length=0;
+    if(!htls_ech_hpke_seal(&entry,inner.data(),inner.size(),NULL,0,enc,
+                           payload.data(),payload.size(),&payload_length)
+            || (payload_length!=inner_length+16))
+    {
+        return false;
+    }
+    std::vector<uint8_t> ech_data;
+    ech_data.push_back(0);
+    ech_data.push_back((uint8_t)(kdf_id>>8));
+    ech_data.push_back((uint8_t)kdf_id);
+    ech_data.push_back((uint8_t)(aead_id>>8));
+    ech_data.push_back((uint8_t)aead_id);
+    ech_data.push_back(0x24);
+    ech_data.push_back(0x00);
+    ech_data.push_back(0x20);
+    ech_data.insert(ech_data.end(),enc,enc+sizeof(enc));
+    ech_data.push_back((uint8_t)(payload_length>>8));
+    ech_data.push_back((uint8_t)payload_length);
+    ech_data.insert(ech_data.end(),payload.begin(),payload.end());
+    std::vector<uint8_t> extensions;
+    auto push_extension=[&](uint16_t type,const std::vector<uint8_t> &data)
+    {
+        extensions.push_back((uint8_t)(type>>8));
+        extensions.push_back((uint8_t)type);
+        extensions.push_back((uint8_t)(data.size()>>8));
+        extensions.push_back((uint8_t)data.size());
+        extensions.insert(extensions.end(),data.begin(),data.end());
+    };
+    push_extension(0x002b,{0x02,0x03,0x04});
+    push_extension(0xfe0d,ech_data);
+    std::vector<uint8_t> body;
+    body.push_back(0x03);
+    body.push_back(0x03);
+    body.resize(body.size()+32,0);
+    body.push_back(0);
+    body.push_back(0x00);
+    body.push_back(0x02);
+    body.push_back(0x13);
+    body.push_back(0x01);
+    body.push_back(0x01);
+    body.push_back(0x00);
+    body.push_back((uint8_t)(extensions.size()>>8));
+    body.push_back((uint8_t)extensions.size());
+    body.insert(body.end(),extensions.begin(),extensions.end());
+    std::vector<uint8_t> handshake;
+    handshake.push_back(1);
+    handshake.push_back((uint8_t)(body.size()>>16));
+    handshake.push_back((uint8_t)(body.size()>>8));
+    handshake.push_back((uint8_t)body.size());
+    handshake.insert(handshake.end(),body.begin(),body.end());
+    std::vector<uint8_t> records;
+    size_t offset=0;
+    while(offset<handshake.size())
+    {
+        size_t chunk=handshake.size()-offset;
+        if(chunk>16384)
+        {
+            chunk=16384;
+        }
+        records.push_back(22);
+        records.push_back(0x03);
+        records.push_back(0x01);
+        records.push_back((uint8_t)(chunk>>8));
+        records.push_back((uint8_t)chunk);
+        records.insert(records.end(),handshake.begin()+(std::ptrdiff_t)offset,handshake.begin()+(std::ptrdiff_t)(offset+chunk));
+        offset+=chunk;
+    }
+    htls_ech_server_config_t server_ech;
+    memset(&server_ech,0,sizeof(server_ech));
+    if(!htls_ech_server_config_add(&server_ech,&entry,private_key))
+    {
+        return false;
+    }
+    htls_test_memory_session_t session;
+    session=htls_test_memory_session_t();
+    session.client_endpoint.link=&session.link;
+    session.client_endpoint.from_a=true;
+    session.server_endpoint.link=&session.link;
+    session.server_endpoint.from_a=false;
+    htls_tls_config_t server_config;
+    htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_FULL);
+    server_config.min_version=HTLS_VERSION_TLS13;
+    server_config.max_version=HTLS_VERSION_TLS13;
+    server_config.certificate=certificate->certificate.data();
+    server_config.certificate_length=certificate->certificate.size();
+    server_config.rsa_n=certificate->rsa_n.data();
+    server_config.rsa_n_length=certificate->rsa_n.size();
+    server_config.rsa_e=certificate->rsa_e.data();
+    server_config.rsa_e_length=certificate->rsa_e.size();
+    server_config.rsa_d=certificate->rsa_d.data();
+    server_config.rsa_d_length=certificate->rsa_d.size();
+    HTLS_TEST_SET_RSA_CRT(server_config,*certificate);
+    htls_tls_config_set_ech_server(&server_config,&server_ech);
+    server_config.net.read_callback=htls_test_memory_read;
+    server_config.net.write_callback=htls_test_memory_write;
+    server_config.net.user=&session.server_endpoint;
+    session.server=htls_context_create(&server_config);
+    bool ok=(session.server!=NULL);
+    if(ok)
+    {
+        session.link.a_to_b.insert(session.link.a_to_b.end(),records.begin(),records.end());
+        (void)htls_connect(session.server);
+        ok=ok && !htls_is_ech_accepted(session.server);
+        htls_error_t errors[HTLS_ERROR_QUEUE_CAPACITY];
+        size_t error_count=htls_get_error_history(session.server,errors,HTLS_ERROR_QUEUE_CAPACITY);
+        bool saw_illegal=false;
+        for(size_t i=0; i<error_count; i++)
+        {
+            if(errors[i]==HTLS_ERROR_ILLEGAL_PARAMETER)
+            {
+                saw_illegal=true;
+            }
+        }
+        ok=ok && saw_illegal;
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
 static bool htls_test_ech_psk_reject(const htls_test_certificate_t *certificate,bool early)
 {
     static const uint8_t ticket_key[16]=
@@ -38298,6 +38444,7 @@ int main(int argc,const char *argv[])
     tests.push_back({"ech config id mismatch",[&certificate](){ return htls_test_ech_accept(&certificate,6); }});
     tests.push_back({"ech outer inner type",[&certificate](){ return htls_test_ech_accept(&certificate,7); }});
     tests.push_back({"ech empty payload",[&certificate](){ return htls_test_ech_accept(&certificate,8); }});
+    tests.push_back({"ech overlong payload",[&certificate](){ return htls_test_ech_overlong_payload(&certificate); }});
     tests.push_back({"ech hrr accept",[&certificate](){ return htls_test_ech_accept(&certificate,9); }});
     tests.push_back({"ech hrr corrupt confirmation",[&certificate](){ return htls_test_ech_accept(&certificate,10); }});
     tests.push_back({"ech hrr missing confirmation",[&certificate](){ return htls_test_ech_accept(&certificate,11); }});
