@@ -348,6 +348,80 @@ static int hgost_test_core(void)
         uint8_t badpub[64];
         memset(badpub,0,sizeof(badpub));
         expect("pubcheck invalid",!hgost_public_key_check(hgost_curve_get(HGOST_CURVE_GC256A),badpub));
+
+        const hgost_curve_t *base_curve=hgost_curve_get(HGOST_CURVE_GC256A);
+        static const uint8_t curve_test_message[]="curve test";
+        uint8_t valid_priv[32],valid_pub[64],valid_sig[64];
+        expect("malformed curve setup",hgost_keygen(base_curve,valid_pub,valid_priv));
+        expect("malformed curve sign setup",hgost_sign(base_curve,valid_priv,curve_test_message,sizeof(curve_test_message)-1,NULL,valid_sig));
+        const size_t bad_sizes[]={0,31,33,65,128};
+        for(size_t i=0;i<sizeof(bad_sizes)/sizeof(bad_sizes[0]);i++)
+        {
+            hgost_curve_t bad=*base_curve;
+            bad.bytes=bad_sizes[i];
+            uint8_t pub[64],priv[32],sig[64],out32[32],out64[64],ecdh[32];
+            uint8_t digest[32]={0};
+            const uint8_t ukm[8]={0};
+            const uint8_t random[32]={1};
+            bool rejected=
+                !hgost_public_key_from_private(&bad,valid_priv,pub)
+                && !hgost_public_key_check(&bad,valid_pub)
+                && !hgost_keygen(&bad,pub,priv)
+                && !hgost_sign_digest(&bad,valid_priv,digest,sizeof(digest),random,sig)
+                && !hgost_verify_digest(&bad,valid_pub,digest,sizeof(digest),valid_sig)
+                && !hgost_sign(&bad,valid_priv,curve_test_message,sizeof(curve_test_message)-1,random,sig)
+                && !hgost_verify(&bad,valid_pub,curve_test_message,sizeof(curve_test_message)-1,valid_sig)
+                && !hgost_vko_gost3410_2012_256(&bad,valid_priv,valid_pub,ukm,sizeof(ukm),out32)
+                && !hgost_vko_gost3410_2012_512(&bad,valid_priv,valid_pub,ukm,sizeof(ukm),out64)
+                && !hgost_ecdh(&bad,valid_priv,valid_pub,ecdh);
+            expect("malformed curve bytes",rejected);
+        }
+        {
+            const int field_indexes[]={0,1,2,3,4,5,6};
+            for(size_t i=0;i<sizeof(field_indexes)/sizeof(field_indexes[0]);i++)
+            {
+                hgost_curve_t bad=*base_curve;
+                switch(field_indexes[i])
+                {
+                case 0:
+                    bad.p=NULL;
+                    break;
+                case 1:
+                    bad.a=NULL;
+                    break;
+                case 2:
+                    bad.b=NULL;
+                    break;
+                case 3:
+                    bad.q=NULL;
+                    break;
+                case 4:
+                    bad.x=NULL;
+                    break;
+                case 5:
+                    bad.y=NULL;
+                    break;
+                default:
+                    bad.oid=NULL;
+                    break;
+                }
+                uint8_t pub[64],priv[32],sig[64],out32[32],out64[64],ecdh[32];
+                uint8_t digest[32]={0};
+                const uint8_t ukm[8]={0};
+                bool rejected=
+                    !hgost_public_key_from_private(&bad,valid_priv,pub)
+                    && !hgost_public_key_check(&bad,valid_pub)
+                    && !hgost_keygen(&bad,pub,priv)
+                    && !hgost_sign_digest(&bad,valid_priv,digest,sizeof(digest),NULL,sig)
+                    && !hgost_verify_digest(&bad,valid_pub,digest,sizeof(digest),valid_sig)
+                    && !hgost_sign(&bad,valid_priv,curve_test_message,sizeof(curve_test_message)-1,NULL,sig)
+                    && !hgost_verify(&bad,valid_pub,curve_test_message,sizeof(curve_test_message)-1,valid_sig)
+                    && !hgost_vko_gost3410_2012_256(&bad,valid_priv,valid_pub,ukm,sizeof(ukm),out32)
+                    && !hgost_vko_gost3410_2012_512(&bad,valid_priv,valid_pub,ukm,sizeof(ukm),out64)
+                    && !hgost_ecdh(&bad,valid_priv,valid_pub,ecdh);
+                expect("malformed curve null field",rejected);
+            }
+        }
     }
     {
         // 独立向量：基于RFC 7836参数集与libgcrypt Streebog计算，覆盖cofactor=4曲线。

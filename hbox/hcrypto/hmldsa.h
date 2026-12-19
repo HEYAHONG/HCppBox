@@ -61,7 +61,7 @@ typedef enum
  *
  * \param public_key uint8_t* 公钥(HMLDSA44_PUBLIC_KEY_BYTES)
  * \param secret_key uint8_t* 私钥(HMLDSA44_SECRET_KEY_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa44_keypair(uint8_t *public_key,uint8_t *secret_key);
 
@@ -70,7 +70,7 @@ bool hmldsa44_keypair(uint8_t *public_key,uint8_t *secret_key);
  * \param public_key uint8_t* 公钥
  * \param secret_key uint8_t* 私钥
  * \param seed const uint8_t* 随机种子(HMLDSA_SEED_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa44_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8_t *seed);
 
@@ -80,7 +80,7 @@ bool hmldsa44_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8
  * \param message const uint8_t* 消息(NULL且长度为0时视为空消息)
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa44_sign(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key);
 
@@ -91,7 +91,7 @@ bool hmldsa44_sign(uint8_t *signature,const uint8_t *message,size_t message_leng
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
  * \param randomizer const uint8_t* 随机数(HMLDSA_RANDOMIZER_BYTES),全0时等价FIPS 204确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa44_sign_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key,const uint8_t *randomizer);
 
@@ -103,7 +103,7 @@ bool hmldsa44_sign_derand(uint8_t *signature,const uint8_t *message,size_t messa
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HMLDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa44_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key);
 
@@ -116,7 +116,7 @@ bool hmldsa44_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_
  * \param context_length size_t 上下文长度(不超过HMLDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
  * \param randomizer const uint8_t* 随机数(HMLDSA_RANDOMIZER_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa44_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key,const uint8_t *randomizer);
 
@@ -153,14 +153,14 @@ bool hmldsa44_verify_ctx(const uint8_t *signature,const uint8_t *message,size_t 
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HMLDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa44_prehash_sign(uint8_t *signature,const uint8_t *message,size_t message_length,hmldsa_hash_algorithm_t hash_algorithm,const uint8_t *context,size_t context_length,const uint8_t *secret_key);
 
 /** \brief ML-DSA-44 HashML-DSA预哈希确定性签名
  *
  * \param randomizer const uint8_t* 随机数(HMLDSA_RANDOMIZER_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa44_prehash_sign_derand(uint8_t *signature,const uint8_t *message,size_t message_length,hmldsa_hash_algorithm_t hash_algorithm,const uint8_t *context,size_t context_length,const uint8_t *secret_key,const uint8_t *randomizer);
 
@@ -180,7 +180,7 @@ bool hmldsa44_prehash_verify(const uint8_t *signature,const uint8_t *message,siz
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HMLDSA_MAX_CONTEXT_BYTES)
  * \param mu uint8_t* mu值(HMLDSA_MU_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa44_mu(const uint8_t *public_key,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,uint8_t *mu);
 
@@ -189,7 +189,7 @@ bool hmldsa44_mu(const uint8_t *public_key,const uint8_t *message,size_t message
  * \param signature uint8_t* 签名(HMLDSA44_SIGNATURE_BYTES)
  * \param mu const uint8_t* mu值(HMLDSA_MU_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa44_sign_mu(uint8_t *signature,const uint8_t *mu,const uint8_t *secret_key);
 
@@ -199,7 +199,7 @@ bool hmldsa44_sign_mu(uint8_t *signature,const uint8_t *mu,const uint8_t *secret
  * \param mu const uint8_t* mu值(HMLDSA_MU_BYTES)
  * \param secret_key const uint8_t* 私钥
  * \param randomizer const uint8_t* 随机数(HMLDSA_RANDOMIZER_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa44_sign_mu_derand(uint8_t *signature,const uint8_t *mu,const uint8_t *secret_key,const uint8_t *randomizer);
 
@@ -216,7 +216,7 @@ bool hmldsa44_verify_mu(const uint8_t *signature,const uint8_t *mu,const uint8_t
  *
  * \param public_key uint8_t* 公钥(HMLDSA65_PUBLIC_KEY_BYTES)
  * \param secret_key uint8_t* 私钥(HMLDSA65_SECRET_KEY_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa65_keypair(uint8_t *public_key,uint8_t *secret_key);
 
@@ -225,7 +225,7 @@ bool hmldsa65_keypair(uint8_t *public_key,uint8_t *secret_key);
  * \param public_key uint8_t* 公钥
  * \param secret_key uint8_t* 私钥
  * \param seed const uint8_t* 随机种子(HMLDSA_SEED_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa65_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8_t *seed);
 
@@ -235,7 +235,7 @@ bool hmldsa65_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8
  * \param message const uint8_t* 消息
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa65_sign(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key);
 
@@ -246,7 +246,7 @@ bool hmldsa65_sign(uint8_t *signature,const uint8_t *message,size_t message_leng
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
  * \param randomizer const uint8_t* 随机数(HMLDSA_RANDOMIZER_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa65_sign_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key,const uint8_t *randomizer);
 
@@ -258,7 +258,7 @@ bool hmldsa65_sign_derand(uint8_t *signature,const uint8_t *message,size_t messa
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HMLDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa65_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key);
 
@@ -271,7 +271,7 @@ bool hmldsa65_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_
  * \param context_length size_t 上下文长度(不超过HMLDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
  * \param randomizer const uint8_t* 随机数(HMLDSA_RANDOMIZER_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa65_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key,const uint8_t *randomizer);
 
@@ -319,7 +319,7 @@ bool hmldsa65_prehash_verify(const uint8_t *signature,const uint8_t *message,siz
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HMLDSA_MAX_CONTEXT_BYTES)
  * \param mu uint8_t* mu值(HMLDSA_MU_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa65_mu(const uint8_t *public_key,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,uint8_t *mu);
 
@@ -328,7 +328,7 @@ bool hmldsa65_mu(const uint8_t *public_key,const uint8_t *message,size_t message
  * \param signature uint8_t* 签名(HMLDSA65_SIGNATURE_BYTES)
  * \param mu const uint8_t* mu值(HMLDSA_MU_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa65_sign_mu(uint8_t *signature,const uint8_t *mu,const uint8_t *secret_key);
 
@@ -338,7 +338,7 @@ bool hmldsa65_sign_mu(uint8_t *signature,const uint8_t *mu,const uint8_t *secret
  * \param mu const uint8_t* mu值(HMLDSA_MU_BYTES)
  * \param secret_key const uint8_t* 私钥
  * \param randomizer const uint8_t* 随机数(HMLDSA_RANDOMIZER_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa65_sign_mu_derand(uint8_t *signature,const uint8_t *mu,const uint8_t *secret_key,const uint8_t *randomizer);
 
@@ -355,7 +355,7 @@ bool hmldsa65_verify_mu(const uint8_t *signature,const uint8_t *mu,const uint8_t
  *
  * \param public_key uint8_t* 公钥(HMLDSA87_PUBLIC_KEY_BYTES)
  * \param secret_key uint8_t* 私钥(HMLDSA87_SECRET_KEY_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa87_keypair(uint8_t *public_key,uint8_t *secret_key);
 
@@ -364,7 +364,7 @@ bool hmldsa87_keypair(uint8_t *public_key,uint8_t *secret_key);
  * \param public_key uint8_t* 公钥
  * \param secret_key uint8_t* 私钥
  * \param seed const uint8_t* 随机种子(HMLDSA_SEED_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa87_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8_t *seed);
 
@@ -374,7 +374,7 @@ bool hmldsa87_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8
  * \param message const uint8_t* 消息
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa87_sign(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key);
 
@@ -385,7 +385,7 @@ bool hmldsa87_sign(uint8_t *signature,const uint8_t *message,size_t message_leng
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
  * \param randomizer const uint8_t* 随机数(HMLDSA_RANDOMIZER_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa87_sign_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key,const uint8_t *randomizer);
 
@@ -397,7 +397,7 @@ bool hmldsa87_sign_derand(uint8_t *signature,const uint8_t *message,size_t messa
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HMLDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa87_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key);
 
@@ -410,7 +410,7 @@ bool hmldsa87_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_
  * \param context_length size_t 上下文长度(不超过HMLDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
  * \param randomizer const uint8_t* 随机数(HMLDSA_RANDOMIZER_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa87_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key,const uint8_t *randomizer);
 
@@ -458,7 +458,7 @@ bool hmldsa87_prehash_verify(const uint8_t *signature,const uint8_t *message,siz
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HMLDSA_MAX_CONTEXT_BYTES)
  * \param mu uint8_t* mu值(HMLDSA_MU_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa87_mu(const uint8_t *public_key,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,uint8_t *mu);
 
@@ -467,7 +467,7 @@ bool hmldsa87_mu(const uint8_t *public_key,const uint8_t *message,size_t message
  * \param signature uint8_t* 签名(HMLDSA87_SIGNATURE_BYTES)
  * \param mu const uint8_t* mu值(HMLDSA_MU_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa87_sign_mu(uint8_t *signature,const uint8_t *mu,const uint8_t *secret_key);
 
@@ -477,7 +477,7 @@ bool hmldsa87_sign_mu(uint8_t *signature,const uint8_t *mu,const uint8_t *secret
  * \param mu const uint8_t* mu值(HMLDSA_MU_BYTES)
  * \param secret_key const uint8_t* 私钥
  * \param randomizer const uint8_t* 随机数(HMLDSA_RANDOMIZER_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hmldsa87_sign_mu_derand(uint8_t *signature,const uint8_t *mu,const uint8_t *secret_key,const uint8_t *randomizer);
 

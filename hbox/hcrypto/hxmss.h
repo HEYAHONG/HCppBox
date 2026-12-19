@@ -78,7 +78,7 @@ size_t hxmss_signature_size(uint32_t oid);
  * \param public_key_length size_t 公钥缓冲区长度
  * \param private_key uint8_t* 私钥
  * \param private_key_length size_t 私钥缓冲区长度
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hxmss_keypair(uint32_t oid,uint8_t *public_key,size_t public_key_length,uint8_t *private_key,size_t private_key_length);
 
@@ -90,7 +90,7 @@ bool hxmss_keypair(uint32_t oid,uint8_t *public_key,size_t public_key_length,uin
  * \param private_key uint8_t* 私钥
  * \param private_key_length size_t 私钥缓冲区长度
  * \param seed const uint8_t* 种子(SK_SEED||SK_PRF||PUB_SEED,共3*n字节)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hxmss_keypair_derand(uint32_t oid,uint8_t *public_key,size_t public_key_length,uint8_t *private_key,size_t private_key_length,const uint8_t *seed);
 
@@ -104,7 +104,7 @@ bool hxmss_keypair_derand(uint32_t oid,uint8_t *public_key,size_t public_key_len
  * \param message_length size_t 消息长度
  * \param private_key uint8_t* 可写私钥
  * \param private_key_length size_t 私钥长度
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hxmss_sign(uint8_t *signature,size_t signature_length,const uint8_t *message,size_t message_length,uint8_t *private_key,size_t private_key_length);
 

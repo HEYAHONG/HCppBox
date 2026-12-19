@@ -51,6 +51,7 @@ int hmlkem768_crypto_kem_keypair(uint8_t *pk,
         uint8_t *sk) {
     uint8_t coins[2 * KYBER_SYMBYTES];
     if(hgetrandom(coins,sizeof(coins),0)!=(hgetrandom_ssize_t)sizeof(coins)) {
+        hsecure_zero(coins,sizeof(coins));
         return -1;
     }
     hmlkem768_crypto_kem_keypair_derand(pk, sk, coins);
@@ -118,6 +119,7 @@ int hmlkem768_crypto_kem_enc(uint8_t *ct,
         const uint8_t *pk) {
     uint8_t coins[KYBER_SYMBYTES];
     if(hgetrandom(coins,sizeof(coins),0)!=(hgetrandom_ssize_t)sizeof(coins)) {
+        hsecure_zero(coins,sizeof(coins));
         return -1;
     }
     hmlkem768_crypto_kem_enc_derand(ct, ss, pk, coins);

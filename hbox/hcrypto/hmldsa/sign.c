@@ -161,6 +161,7 @@ static bool hmldsa_sign_internal(uint8_t *signature,const uint8_t mu[64],const u
 
     if(workspace==NULL)
     {
+        memset(signature,0,params->signature_bytes);
         return false;
     }
 

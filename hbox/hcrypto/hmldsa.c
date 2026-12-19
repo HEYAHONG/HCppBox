@@ -17,7 +17,12 @@
 
 static bool hmldsa_random_bytes(uint8_t *buffer,size_t length)
 {
-    return hgetrandom(buffer,length,0)==(hgetrandom_ssize_t)length;
+    if(hgetrandom(buffer,length,0)!=(hgetrandom_ssize_t)length)
+    {
+        hsecure_zero(buffer,length);
+        return false;
+    }
+    return true;
 }
 
 static bool hmldsa_keypair_generate(uint8_t *public_key,uint8_t *secret_key,const hmldsa_params_t *params)
@@ -27,14 +32,30 @@ static bool hmldsa_keypair_generate(uint8_t *public_key,uint8_t *secret_key,cons
 
     if((public_key==NULL) || (secret_key==NULL))
     {
+        if(public_key!=NULL)
+        {
+            hsecure_zero(public_key,params->public_key_bytes);
+        }
+        if(secret_key!=NULL)
+        {
+            hsecure_zero(secret_key,params->secret_key_bytes);
+        }
         return false;
     }
     if(!hmldsa_random_bytes(seed,sizeof(seed)))
     {
+        hsecure_zero(seed,sizeof(seed));
+        hsecure_zero(public_key,params->public_key_bytes);
+        hsecure_zero(secret_key,params->secret_key_bytes);
         return false;
     }
     result=hmldsa_keypair_internal(public_key,secret_key,seed,params);
     hsecure_zero(seed,sizeof(seed));
+    if(!result)
+    {
+        hsecure_zero(public_key,params->public_key_bytes);
+        hsecure_zero(secret_key,params->secret_key_bytes);
+    }
     return result;
 }
 
@@ -42,9 +63,23 @@ static bool hmldsa_keypair_derive(uint8_t *public_key,uint8_t *secret_key,const 
 {
     if((public_key==NULL) || (secret_key==NULL) || (seed==NULL))
     {
+        if(public_key!=NULL)
+        {
+            hsecure_zero(public_key,params->public_key_bytes);
+        }
+        if(secret_key!=NULL)
+        {
+            hsecure_zero(secret_key,params->secret_key_bytes);
+        }
         return false;
     }
-    return hmldsa_keypair_internal(public_key,secret_key,seed,params);
+    bool result=hmldsa_keypair_internal(public_key,secret_key,seed,params);
+    if(!result)
+    {
+        hsecure_zero(public_key,params->public_key_bytes);
+        hsecure_zero(secret_key,params->secret_key_bytes);
+    }
+    return result;
 }
 
 static bool hmldsa_message_arguments_valid(const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length)
@@ -70,12 +105,18 @@ static bool hmldsa_sign_message(uint8_t *signature,const uint8_t *message,size_t
     uint8_t mu[HMLDSA_MU_BYTES];
     bool result;
 
-    if((signature==NULL) || (secret_key==NULL))
+    if(signature==NULL)
     {
+        return false;
+    }
+    if(secret_key==NULL)
+    {
+        hsecure_zero(signature,params->signature_bytes);
         return false;
     }
     if(!hmldsa_message_arguments_valid(message,message_length,context,context_length))
     {
+        hsecure_zero(signature,params->signature_bytes);
         return false;
     }
 
@@ -83,6 +124,8 @@ static bool hmldsa_sign_message(uint8_t *signature,const uint8_t *message,size_t
     {
         if(!hmldsa_random_bytes(rnd,sizeof(rnd)))
         {
+            hsecure_zero(rnd,sizeof(rnd));
+            hsecure_zero(signature,params->signature_bytes);
             return false;
         }
     }
@@ -95,6 +138,10 @@ static bool hmldsa_sign_message(uint8_t *signature,const uint8_t *message,size_t
     result=hmldsa_sign_internal(signature,mu,secret_key,rnd,params);
     hsecure_zero(mu,sizeof(mu));
     hsecure_zero(rnd,sizeof(rnd));
+    if(!result)
+    {
+        hsecure_zero(signature,params->signature_bytes);
+    }
     return result;
 }
 
@@ -126,10 +173,15 @@ static bool hmldsa_mu_value(const uint8_t *public_key,const uint8_t *message,siz
 
     if((public_key==NULL) || (mu==NULL))
     {
+        if(mu!=NULL)
+        {
+            hsecure_zero(mu,HMLDSA_MU_BYTES);
+        }
         return false;
     }
     if(!hmldsa_message_arguments_valid(message,message_length,context,context_length))
     {
+        hsecure_zero(mu,HMLDSA_MU_BYTES);
         return false;
     }
     hmldsa_shake256(tr,sizeof(tr),public_key,params->public_key_bytes);
@@ -242,23 +294,33 @@ static bool hmldsa_prehash_sign_value(uint8_t *signature,const uint8_t *message,
     uint8_t mu[HMLDSA_MU_BYTES];
     bool result=false;
 
-    if((signature==NULL)||(secret_key==NULL))
+    if(signature==NULL)
     {
+        return false;
+    }
+    if(secret_key==NULL)
+    {
+        hsecure_zero(signature,params->signature_bytes);
         return false;
     }
     if(!hmldsa_message_arguments_valid(message,message_length,context,context_length))
     {
+        hsecure_zero(signature,params->signature_bytes);
         return false;
     }
     if(!hmldsa_hash_mu_prehash(mu,secret_key+2*HMLDSA_SEED_BYTES,context,context_length,hash_algorithm,message,message_length))
     {
+        hsecure_zero(mu,sizeof(mu));
+        hsecure_zero(signature,params->signature_bytes);
         return false;
     }
     if(randomizer==NULL)
     {
         if(!hmldsa_random_bytes(rnd,sizeof(rnd)))
         {
+            hsecure_zero(rnd,sizeof(rnd));
             hsecure_zero(mu,sizeof(mu));
+            hsecure_zero(signature,params->signature_bytes);
             return false;
         }
     }
@@ -269,6 +331,10 @@ static bool hmldsa_prehash_sign_value(uint8_t *signature,const uint8_t *message,
     result=hmldsa_sign_internal(signature,mu,secret_key,rnd,params);
     hsecure_zero(mu,sizeof(mu));
     hsecure_zero(rnd,sizeof(rnd));
+    if(!result)
+    {
+        hsecure_zero(signature,params->signature_bytes);
+    }
     return result;
 }
 
@@ -301,8 +367,13 @@ static bool hmldsa_sign_mu_value(uint8_t *signature,const uint8_t *mu,const uint
     uint8_t rnd[HMLDSA_RANDOMIZER_BYTES];
     bool result;
 
-    if((signature==NULL) || (mu==NULL) || (secret_key==NULL))
+    if(signature==NULL)
     {
+        return false;
+    }
+    if((mu==NULL) || (secret_key==NULL))
+    {
+        hsecure_zero(signature,params->signature_bytes);
         return false;
     }
 
@@ -310,6 +381,8 @@ static bool hmldsa_sign_mu_value(uint8_t *signature,const uint8_t *mu,const uint
     {
         if(!hmldsa_random_bytes(rnd,sizeof(rnd)))
         {
+            hsecure_zero(rnd,sizeof(rnd));
+            hsecure_zero(signature,params->signature_bytes);
             return false;
         }
     }
@@ -320,6 +393,10 @@ static bool hmldsa_sign_mu_value(uint8_t *signature,const uint8_t *mu,const uint
 
     result=hmldsa_sign_internal(signature,mu,secret_key,rnd,params);
     hsecure_zero(rnd,sizeof(rnd));
+    if(!result)
+    {
+        hsecure_zero(signature,params->signature_bytes);
+    }
     return result;
 }
 
@@ -330,6 +407,15 @@ static bool hmldsa_verify_mu_value(const uint8_t *signature,const uint8_t *mu,co
         return false;
     }
     return hmldsa_verify_internal(signature,mu,public_key,params);
+}
+
+static bool hmldsa_zero_signature(uint8_t *signature,const hmldsa_params_t *params)
+{
+    if(signature!=NULL)
+    {
+        hsecure_zero(signature,params->signature_bytes);
+    }
+    return false;
 }
 
 bool hmldsa44_keypair(uint8_t *public_key,uint8_t *secret_key)
@@ -351,7 +437,7 @@ bool hmldsa44_sign_derand(uint8_t *signature,const uint8_t *message,size_t messa
 {
     if(randomizer==NULL)
     {
-        return false;
+        return hmldsa_zero_signature(signature,&hmldsa_params_44);
     }
     return hmldsa_sign_message(signature,message,message_length,NULL,0,secret_key,randomizer,&hmldsa_params_44);
 }
@@ -365,7 +451,7 @@ bool hmldsa44_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t m
 {
     if(randomizer==NULL)
     {
-        return false;
+        return hmldsa_zero_signature(signature,&hmldsa_params_44);
     }
     return hmldsa_sign_message(signature,message,message_length,context,context_length,secret_key,randomizer,&hmldsa_params_44);
 }
@@ -389,7 +475,7 @@ bool hmldsa44_prehash_sign_derand(uint8_t *signature,const uint8_t *message,size
 {
     if(randomizer==NULL)
     {
-        return false;
+        return hmldsa_zero_signature(signature,&hmldsa_params_44);
     }
     return hmldsa_prehash_sign_value(signature,message,message_length,hash_algorithm,context,context_length,secret_key,randomizer,&hmldsa_params_44);
 }
@@ -413,7 +499,7 @@ bool hmldsa44_sign_mu_derand(uint8_t *signature,const uint8_t *mu,const uint8_t 
 {
     if(randomizer==NULL)
     {
-        return false;
+        return hmldsa_zero_signature(signature,&hmldsa_params_44);
     }
     return hmldsa_sign_mu_value(signature,mu,secret_key,randomizer,&hmldsa_params_44);
 }
@@ -442,7 +528,7 @@ bool hmldsa65_sign_derand(uint8_t *signature,const uint8_t *message,size_t messa
 {
     if(randomizer==NULL)
     {
-        return false;
+        return hmldsa_zero_signature(signature,&hmldsa_params_65);
     }
     return hmldsa_sign_message(signature,message,message_length,NULL,0,secret_key,randomizer,&hmldsa_params_65);
 }
@@ -456,7 +542,7 @@ bool hmldsa65_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t m
 {
     if(randomizer==NULL)
     {
-        return false;
+        return hmldsa_zero_signature(signature,&hmldsa_params_65);
     }
     return hmldsa_sign_message(signature,message,message_length,context,context_length,secret_key,randomizer,&hmldsa_params_65);
 }
@@ -480,7 +566,7 @@ bool hmldsa65_prehash_sign_derand(uint8_t *signature,const uint8_t *message,size
 {
     if(randomizer==NULL)
     {
-        return false;
+        return hmldsa_zero_signature(signature,&hmldsa_params_65);
     }
     return hmldsa_prehash_sign_value(signature,message,message_length,hash_algorithm,context,context_length,secret_key,randomizer,&hmldsa_params_65);
 }
@@ -504,7 +590,7 @@ bool hmldsa65_sign_mu_derand(uint8_t *signature,const uint8_t *mu,const uint8_t 
 {
     if(randomizer==NULL)
     {
-        return false;
+        return hmldsa_zero_signature(signature,&hmldsa_params_65);
     }
     return hmldsa_sign_mu_value(signature,mu,secret_key,randomizer,&hmldsa_params_65);
 }
@@ -533,7 +619,7 @@ bool hmldsa87_sign_derand(uint8_t *signature,const uint8_t *message,size_t messa
 {
     if(randomizer==NULL)
     {
-        return false;
+        return hmldsa_zero_signature(signature,&hmldsa_params_87);
     }
     return hmldsa_sign_message(signature,message,message_length,NULL,0,secret_key,randomizer,&hmldsa_params_87);
 }
@@ -547,7 +633,7 @@ bool hmldsa87_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t m
 {
     if(randomizer==NULL)
     {
-        return false;
+        return hmldsa_zero_signature(signature,&hmldsa_params_87);
     }
     return hmldsa_sign_message(signature,message,message_length,context,context_length,secret_key,randomizer,&hmldsa_params_87);
 }
@@ -571,7 +657,7 @@ bool hmldsa87_prehash_sign_derand(uint8_t *signature,const uint8_t *message,size
 {
     if(randomizer==NULL)
     {
-        return false;
+        return hmldsa_zero_signature(signature,&hmldsa_params_87);
     }
     return hmldsa_prehash_sign_value(signature,message,message_length,hash_algorithm,context,context_length,secret_key,randomizer,&hmldsa_params_87);
 }
@@ -595,7 +681,7 @@ bool hmldsa87_sign_mu_derand(uint8_t *signature,const uint8_t *mu,const uint8_t 
 {
     if(randomizer==NULL)
     {
-        return false;
+        return hmldsa_zero_signature(signature,&hmldsa_params_87);
     }
     return hmldsa_sign_mu_value(signature,mu,secret_key,randomizer,&hmldsa_params_87);
 }

@@ -947,28 +947,87 @@ static bool s_public_point_load_valid(hgost_point_t *point,const hgost_ecc_conte
     return true;
 }
 
+static const hgost_curve_t *s_curve_validate(const hgost_curve_t *curve)
+{
+    if(curve==NULL)
+    {
+        return NULL;
+    }
+    if((curve->bytes!=32)&&(curve->bytes!=64))
+    {
+        return NULL;
+    }
+    if((curve->p==NULL)||(curve->a==NULL)||(curve->b==NULL)||(curve->q==NULL)
+            ||(curve->x==NULL)||(curve->y==NULL)||(curve->oid==NULL)||(curve->oid_length==0))
+    {
+        return NULL;
+    }
+    for(size_t i=0;i<sizeof(s_gost_curves)/sizeof(s_gost_curves[0]);i++)
+    {
+        const hgost_curve_t *builtin=&s_gost_curves[i];
+        if((curve->id==builtin->id)
+                &&(curve->tls_group==builtin->tls_group)
+                &&(curve->signature_scheme==builtin->signature_scheme)
+                &&(curve->bytes==builtin->bytes)
+                &&(curve->cofactor==builtin->cofactor)
+                &&(curve->p==builtin->p)
+                &&(curve->a==builtin->a)
+                &&(curve->b==builtin->b)
+                &&(curve->q==builtin->q)
+                &&(curve->x==builtin->x)
+                &&(curve->y==builtin->y)
+                &&(curve->oid==builtin->oid)
+                &&(curve->oid_length==builtin->oid_length))
+        {
+            return builtin;
+        }
+    }
+    return NULL;
+}
+
 bool hgost_public_key_from_private(const hgost_curve_t *curve,const uint8_t *private_key,uint8_t *public_key)
 {
-    if((curve==NULL)||(private_key==NULL)||(public_key==NULL))
+    curve=s_curve_validate(curve);
+    if(curve==NULL)
     {
+        return false;
+    }
+    size_t bytes=curve->bytes;
+    if((private_key==NULL)||(public_key==NULL))
+    {
+        if(public_key!=NULL)
+        {
+            hsecure_zero(public_key,bytes*2);
+        }
         return false;
     }
     hgost_ecc_context_t ctx;
     s_ecc_ctx_init(&ctx,curve);
     hgost_bn_t scalar;
+    bool ok=false;
     if(!s_private_valid(&ctx,private_key,&scalar))
     {
-        hsecure_zero(&ctx,sizeof(ctx));
-        return false;
+        goto cleanup;
     }
-    hgost_point_t point;
-    s_point_mul(&point,&ctx.g,&scalar,&ctx);
-    hgost_bn_t x,y;
-    bool ok=s_point_to_affine(&point,&ctx,&x,&y);
-    if(ok)
     {
-        s_bn_to_le(&x,public_key,curve->bytes);
-        s_bn_to_le(&y,public_key+curve->bytes,curve->bytes);
+        hgost_point_t point;
+        s_point_mul(&point,&ctx.g,&scalar,&ctx);
+        hgost_bn_t x,y;
+        ok=s_point_to_affine(&point,&ctx,&x,&y);
+        if(ok)
+        {
+            s_bn_to_le(&x,public_key,bytes);
+            s_bn_to_le(&y,public_key+bytes,bytes);
+        }
+        hsecure_zero(&point,sizeof(point));
+        hsecure_zero(&x,sizeof(x));
+        hsecure_zero(&y,sizeof(y));
+    }
+cleanup:
+    hsecure_zero(&scalar,sizeof(scalar));
+    if(!ok)
+    {
+        hsecure_zero(public_key,bytes*2);
     }
     hsecure_zero(&ctx,sizeof(ctx));
     return ok;
@@ -976,6 +1035,7 @@ bool hgost_public_key_from_private(const hgost_curve_t *curve,const uint8_t *pri
 
 bool hgost_public_key_check(const hgost_curve_t *curve,const uint8_t *public_key)
 {
+    curve=s_curve_validate(curve);
     if((curve==NULL)||(public_key==NULL))
     {
         return false;
@@ -984,31 +1044,49 @@ bool hgost_public_key_check(const hgost_curve_t *curve,const uint8_t *public_key
     s_ecc_ctx_init(&ctx,curve);
     hgost_point_t point;
     bool ok=s_public_point_load_valid(&point,&ctx,public_key);
+    hsecure_zero(&point,sizeof(point));
     hsecure_zero(&ctx,sizeof(ctx));
     return ok;
 }
 
 bool hgost_keygen(const hgost_curve_t *curve,uint8_t *public_key,uint8_t *private_key)
 {
-    if((curve==NULL)||(public_key==NULL)||(private_key==NULL))
+    curve=s_curve_validate(curve);
+    if(curve==NULL)
     {
+        return false;
+    }
+    size_t bytes=curve->bytes;
+    if((public_key==NULL)||(private_key==NULL))
+    {
+        if(public_key!=NULL)
+        {
+            hsecure_zero(public_key,bytes*2);
+        }
+        if(private_key!=NULL)
+        {
+            hsecure_zero(private_key,bytes);
+        }
         return false;
     }
     hgost_ecc_context_t ctx;
     s_ecc_ctx_init(&ctx,curve);
+    bool result=false;
     for(size_t retry=0;retry<128;retry++)
     {
         uint8_t random_bytes[HGOST_CURVE_BYTES_MAX];
-        if(hgetrandom(random_bytes,curve->bytes,0)!=(hgetrandom_ssize_t)curve->bytes)
+        if(hgetrandom(random_bytes,bytes,0)!=(hgetrandom_ssize_t)bytes)
         {
-            hsecure_zero(&ctx,sizeof(ctx));
-            return false;
+            hsecure_zero(random_bytes,sizeof(random_bytes));
+            goto cleanup;
         }
         hgost_bn_t scalar;
-        s_bn_from_le(&scalar,random_bytes,curve->bytes);
+        s_bn_from_le(&scalar,random_bytes,bytes);
         s_bn_mod_reduce(&scalar,&scalar,&ctx.q_ctx.mod);
         if(s_bn_is_zero(&scalar))
         {
+            hsecure_zero(&scalar,sizeof(scalar));
+            hsecure_zero(random_bytes,sizeof(random_bytes));
             continue;
         }
         hgost_point_t point;
@@ -1017,16 +1095,26 @@ bool hgost_keygen(const hgost_curve_t *curve,uint8_t *public_key,uint8_t *privat
         bool ok=s_point_to_affine(&point,&ctx,&x,&y);
         if(ok)
         {
-            s_bn_to_le(&scalar,private_key,curve->bytes);
-            s_bn_to_le(&x,public_key,curve->bytes);
-            s_bn_to_le(&y,public_key+curve->bytes,curve->bytes);
+            s_bn_to_le(&scalar,private_key,bytes);
+            s_bn_to_le(&x,public_key,bytes);
+            s_bn_to_le(&y,public_key+bytes,bytes);
+            result=true;
         }
         hsecure_zero(random_bytes,sizeof(random_bytes));
-        hsecure_zero(&ctx,sizeof(ctx));
-        return ok;
+        hsecure_zero(&scalar,sizeof(scalar));
+        hsecure_zero(&point,sizeof(point));
+        hsecure_zero(&x,sizeof(x));
+        hsecure_zero(&y,sizeof(y));
+        break;
+    }
+cleanup:
+    if(!result)
+    {
+        hsecure_zero(public_key,bytes*2);
+        hsecure_zero(private_key,bytes);
     }
     hsecure_zero(&ctx,sizeof(ctx));
-    return false;
+    return result;
 }
 
 static bool s_digest_to_scalar(const hgost_ecc_context_t *ctx,const uint8_t *digest,size_t digest_length,hgost_bn_t *scalar)
@@ -1056,33 +1144,39 @@ static bool s_digest_to_scalar(const hgost_ecc_context_t *ctx,const uint8_t *dig
 
 bool hgost_sign_digest(const hgost_curve_t *curve,const uint8_t *private_key,const uint8_t *digest,size_t digest_length,const uint8_t *random,uint8_t *signature)
 {
-    if((curve==NULL)||(private_key==NULL)||(digest==NULL)||(signature==NULL))
+    curve=s_curve_validate(curve);
+    if(curve==NULL)
     {
+        return false;
+    }
+    size_t bytes=curve->bytes;
+    if((private_key==NULL)||(digest==NULL)||(signature==NULL))
+    {
+        if(signature!=NULL)
+        {
+            hsecure_zero(signature,bytes*2);
+        }
         return false;
     }
     hgost_ecc_context_t ctx;
     s_ecc_ctx_init(&ctx,curve);
-    hgost_bn_t d;
+    hgost_bn_t d,alpha,k;
+    bool result=false;
     if(!s_private_valid(&ctx,private_key,&d))
     {
-        hsecure_zero(&ctx,sizeof(ctx));
-        return false;
+        goto cleanup;
     }
-    hgost_bn_t alpha;
     if(!s_digest_to_scalar(&ctx,digest,digest_length,&alpha))
     {
-        hsecure_zero(&ctx,sizeof(ctx));
-        return false;
+        goto cleanup;
     }
-    hgost_bn_t k;
     bool have_random=(random!=NULL);
     if(have_random)
     {
-        s_bn_from_le(&k,random,curve->bytes);
+        s_bn_from_le(&k,random,bytes);
         if(s_bn_is_zero(&k)||(s_bn_cmp(&k,&ctx.q_ctx.mod)>=0))
         {
-            hsecure_zero(&ctx,sizeof(ctx));
-            return false;
+            goto cleanup;
         }
     }
     for(size_t retry=0;retry<(have_random?1u:128u);retry++)
@@ -1090,12 +1184,12 @@ bool hgost_sign_digest(const hgost_curve_t *curve,const uint8_t *private_key,con
         if(!have_random)
         {
             uint8_t random_bytes[HGOST_CURVE_BYTES_MAX];
-            if(hgetrandom(random_bytes,curve->bytes,0)!=(hgetrandom_ssize_t)curve->bytes)
+            if(hgetrandom(random_bytes,bytes,0)!=(hgetrandom_ssize_t)bytes)
             {
-                hsecure_zero(&ctx,sizeof(ctx));
-                return false;
+                hsecure_zero(random_bytes,sizeof(random_bytes));
+                goto cleanup;
             }
-            s_bn_from_le(&k,random_bytes,curve->bytes);
+            s_bn_from_le(&k,random_bytes,bytes);
             s_bn_mod_reduce(&k,&k,&ctx.q_ctx.mod);
             hsecure_zero(random_bytes,sizeof(random_bytes));
             if(s_bn_is_zero(&k))
@@ -1108,33 +1202,56 @@ bool hgost_sign_digest(const hgost_curve_t *curve,const uint8_t *private_key,con
         hgost_bn_t x,y;
         if(!s_point_to_affine(&c_point,&ctx,&x,&y))
         {
+            hsecure_zero(&c_point,sizeof(c_point));
             continue;
         }
         hgost_bn_t r;
         s_bn_mod_reduce(&r,&x,&ctx.q_ctx.mod);
         if(s_bn_is_zero(&r))
         {
+            hsecure_zero(&c_point,sizeof(c_point));
+            hsecure_zero(&x,sizeof(x));
+            hsecure_zero(&y,sizeof(y));
             continue;
         }
         hgost_bn_t rd,ka,s_term;
         s_bn_mod_mul(&rd,&r,&d,&ctx.q_ctx);
         s_bn_mod_mul(&ka,&k,&alpha,&ctx.q_ctx);
         s_bn_mod_add(&s_term,&rd,&ka,&ctx.q_ctx.mod);
-        if(s_bn_is_zero(&s_term))
+        bool accepted=!s_bn_is_zero(&s_term);
+        if(accepted)
         {
-            continue;
+            s_bn_to_le(&r,signature,bytes);
+            s_bn_to_le(&s_term,signature+bytes,bytes);
+            result=true;
         }
-        s_bn_to_le(&r,signature,curve->bytes);
-        s_bn_to_le(&s_term,signature+curve->bytes,curve->bytes);
-        hsecure_zero(&ctx,sizeof(ctx));
-        return true;
+        hsecure_zero(&c_point,sizeof(c_point));
+        hsecure_zero(&x,sizeof(x));
+        hsecure_zero(&y,sizeof(y));
+        hsecure_zero(&r,sizeof(r));
+        hsecure_zero(&rd,sizeof(rd));
+        hsecure_zero(&ka,sizeof(ka));
+        hsecure_zero(&s_term,sizeof(s_term));
+        if(accepted)
+        {
+            break;
+        }
     }
+cleanup:
+    if(!result)
+    {
+        hsecure_zero(signature,bytes*2);
+    }
+    hsecure_zero(&d,sizeof(d));
+    hsecure_zero(&alpha,sizeof(alpha));
+    hsecure_zero(&k,sizeof(k));
     hsecure_zero(&ctx,sizeof(ctx));
-    return false;
+    return result;
 }
 
 bool hgost_verify_digest(const hgost_curve_t *curve,const uint8_t *public_key,const uint8_t *digest,size_t digest_length,const uint8_t *signature)
 {
+    curve=s_curve_validate(curve);
     if((curve==NULL)||(public_key==NULL)||(digest==NULL)||(signature==NULL))
     {
         return false;
@@ -1190,106 +1307,140 @@ bool hgost_verify_digest(const hgost_curve_t *curve,const uint8_t *public_key,co
 
 bool hgost_sign(const hgost_curve_t *curve,const uint8_t *private_key,const uint8_t *message,size_t message_length,const uint8_t *random,uint8_t *signature)
 {
-    if((curve==NULL)||(private_key==NULL)||((message==NULL)&&(message_length>0))||(signature==NULL))
+    curve=s_curve_validate(curve);
+    if(curve==NULL)
     {
         return false;
     }
-    uint8_t digest[64];
-    if(curve->bytes==32)
+    size_t bytes=curve->bytes;
+    if((private_key==NULL)||((message==NULL)&&(message_length>0))||(signature==NULL))
     {
-        if(hstreebog256(message,message_length,digest)!=0)
+        if(signature!=NULL)
         {
-            return false;
+            hsecure_zero(signature,bytes*2);
         }
+        return false;
+    }
+    uint8_t digest[64];
+    bool ok=false;
+    if(bytes==32)
+    {
+        ok=(hstreebog256(message,message_length,digest)==0);
     }
     else
     {
-        if(hstreebog512(message,message_length,digest)!=0)
-        {
-            return false;
-        }
+        ok=(hstreebog512(message,message_length,digest)==0);
     }
-    bool ok=hgost_sign_digest(curve,private_key,digest,curve->bytes,random,signature);
+    if(ok)
+    {
+        ok=hgost_sign_digest(curve,private_key,digest,bytes,random,signature);
+    }
+    else
+    {
+        hsecure_zero(signature,bytes*2);
+    }
     hsecure_zero(digest,sizeof(digest));
     return ok;
 }
 
 bool hgost_verify(const hgost_curve_t *curve,const uint8_t *public_key,const uint8_t *message,size_t message_length,const uint8_t *signature)
 {
+    curve=s_curve_validate(curve);
     if((curve==NULL)||(public_key==NULL)||((message==NULL)&&(message_length>0))||(signature==NULL))
     {
         return false;
     }
+    size_t bytes=curve->bytes;
     uint8_t digest[64];
-    if(curve->bytes==32)
+    bool ok=false;
+    if(bytes==32)
     {
-        if(hstreebog256(message,message_length,digest)!=0)
-        {
-            return false;
-        }
+        ok=(hstreebog256(message,message_length,digest)==0);
     }
     else
     {
-        if(hstreebog512(message,message_length,digest)!=0)
-        {
-            return false;
-        }
+        ok=(hstreebog512(message,message_length,digest)==0);
     }
-    bool ok=hgost_verify_digest(curve,public_key,digest,curve->bytes,signature);
+    if(ok)
+    {
+        ok=hgost_verify_digest(curve,public_key,digest,bytes,signature);
+    }
     hsecure_zero(digest,sizeof(digest));
     return ok;
 }
 
 static bool s_vko_compute(const hgost_curve_t *curve,const uint8_t *private_key,const uint8_t *public_key,const uint8_t *ukm,size_t ukm_length,size_t digest_bits,uint8_t *output)
 {
-    if((curve==NULL)||(private_key==NULL)||(public_key==NULL)||((ukm==NULL)&&(ukm_length>0))||(output==NULL)||(ukm_length>HGOST_CURVE_BYTES_MAX))
+    size_t output_bytes=(digest_bits==256)?32:64;
+    curve=s_curve_validate(curve);
+    if(curve==NULL)
     {
+        if(output!=NULL)
+        {
+            hsecure_zero(output,output_bytes);
+        }
+        return false;
+    }
+    size_t bytes=curve->bytes;
+    if((private_key==NULL)||(public_key==NULL)||((ukm==NULL)&&(ukm_length>0))||(output==NULL)||(ukm_length>HGOST_CURVE_BYTES_MAX))
+    {
+        if(output!=NULL)
+        {
+            hsecure_zero(output,output_bytes);
+        }
         return false;
     }
     hgost_ecc_context_t ctx;
     s_ecc_ctx_init(&ctx,curve);
-    hgost_bn_t d;
+    hgost_bn_t d,ukm_value,scalar;
+    hgost_point_t q_point,shared;
+    hgost_bn_t x,y;
+    bool result=false;
     if(!s_private_valid(&ctx,private_key,&d))
     {
-        hsecure_zero(&ctx,sizeof(ctx));
-        return false;
+        goto cleanup;
     }
-    hgost_point_t q_point;
     if(!s_public_point_load_valid(&q_point,&ctx,public_key))
     {
-        hsecure_zero(&ctx,sizeof(ctx));
-        return false;
+        goto cleanup;
     }
-    hgost_bn_t ukm_value,scalar;
     s_bn_from_le(&ukm_value,ukm,ukm_length);
     s_bn_mod_mul(&scalar,&ukm_value,&d,&ctx.q_ctx);
     s_bn_mod_mul_small(&scalar,curve->cofactor,&ctx.q_ctx);
     if(s_bn_is_zero(&scalar))
     {
-        hsecure_zero(&ctx,sizeof(ctx));
-        return false;
+        goto cleanup;
     }
-    hgost_point_t shared;
     s_point_mul(&shared,&q_point,&scalar,&ctx);
-    hgost_bn_t x,y;
-    bool ok=s_point_to_affine(&shared,&ctx,&x,&y);
-    if(ok)
+    if(s_point_to_affine(&shared,&ctx,&x,&y))
     {
         uint8_t point_bytes[128];
-        s_bn_to_le(&x,point_bytes,curve->bytes);
-        s_bn_to_le(&y,point_bytes+curve->bytes,curve->bytes);
+        s_bn_to_le(&x,point_bytes,bytes);
+        s_bn_to_le(&y,point_bytes+bytes,bytes);
         if(digest_bits==256)
         {
-            ok=(hstreebog256(point_bytes,curve->bytes*2,output)==0);
+            result=(hstreebog256(point_bytes,bytes*2,output)==0);
         }
         else
         {
-            ok=(hstreebog512(point_bytes,curve->bytes*2,output)==0);
+            result=(hstreebog512(point_bytes,bytes*2,output)==0);
         }
         hsecure_zero(point_bytes,sizeof(point_bytes));
     }
+cleanup:
+    if(!result && (output!=NULL))
+    {
+        hsecure_zero(output,output_bytes);
+    }
+    hsecure_zero(&d,sizeof(d));
+    hsecure_zero(&ukm_value,sizeof(ukm_value));
+    hsecure_zero(&scalar,sizeof(scalar));
+    hsecure_zero(&q_point,sizeof(q_point));
+    hsecure_zero(&shared,sizeof(shared));
+    hsecure_zero(&x,sizeof(x));
+    hsecure_zero(&y,sizeof(y));
     hsecure_zero(&ctx,sizeof(ctx));
-    return ok;
+    return result;
 }
 
 bool hgost_vko_gost3410_2012_256(const hgost_curve_t *curve,const uint8_t *private_key,const uint8_t *public_key,const uint8_t *ukm,size_t ukm_length,uint8_t output[32])
@@ -1304,35 +1455,53 @@ bool hgost_vko_gost3410_2012_512(const hgost_curve_t *curve,const uint8_t *priva
 
 bool hgost_ecdh(const hgost_curve_t *curve,const uint8_t *private_key,const uint8_t *public_key,uint8_t *shared_x)
 {
-    if((curve==NULL)||(private_key==NULL)||(public_key==NULL)||(shared_x==NULL))
+    curve=s_curve_validate(curve);
+    if(curve==NULL)
     {
+        return false;
+    }
+    size_t bytes=curve->bytes;
+    if((private_key==NULL)||(public_key==NULL)||(shared_x==NULL))
+    {
+        if(shared_x!=NULL)
+        {
+            hsecure_zero(shared_x,bytes);
+        }
         return false;
     }
     hgost_ecc_context_t ctx;
     s_ecc_ctx_init(&ctx,curve);
-    hgost_bn_t d;
+    hgost_bn_t d,scalar;
+    hgost_point_t q_point,shared;
+    hgost_bn_t x,y;
+    bool result=false;
     if(!s_private_valid(&ctx,private_key,&d))
     {
-        hsecure_zero(&ctx,sizeof(ctx));
-        return false;
+        goto cleanup;
     }
-    hgost_point_t q_point;
     if(!s_public_point_load_valid(&q_point,&ctx,public_key))
     {
-        hsecure_zero(&ctx,sizeof(ctx));
-        return false;
+        goto cleanup;
     }
-    hgost_bn_t scalar;
     s_bn_copy(&scalar,&d);
     s_bn_mod_mul_small(&scalar,curve->cofactor,&ctx.q_ctx);
-    hgost_point_t shared;
     s_point_mul(&shared,&q_point,&scalar,&ctx);
-    hgost_bn_t x,y;
-    bool ok=s_point_to_affine(&shared,&ctx,&x,&y);
-    if(ok)
+    if(s_point_to_affine(&shared,&ctx,&x,&y))
     {
-        s_bn_to_le(&x,shared_x,curve->bytes);
+        s_bn_to_le(&x,shared_x,bytes);
+        result=true;
     }
+cleanup:
+    if(!result)
+    {
+        hsecure_zero(shared_x,bytes);
+    }
+    hsecure_zero(&d,sizeof(d));
+    hsecure_zero(&scalar,sizeof(scalar));
+    hsecure_zero(&q_point,sizeof(q_point));
+    hsecure_zero(&shared,sizeof(shared));
+    hsecure_zero(&x,sizeof(x));
+    hsecure_zero(&y,sizeof(y));
     hsecure_zero(&ctx,sizeof(ctx));
-    return ok;
+    return result;
 }

@@ -556,7 +556,12 @@ static void hxmss_treehash(const hxmss_params_t *params,uint8_t *root,uint8_t *a
 
 static bool hxmss_random_bytes(uint8_t *buffer,size_t length)
 {
-    return hgetrandom(buffer,length,0)==(hgetrandom_ssize_t)length;
+    if(hgetrandom(buffer,length,0)!=(hgetrandom_ssize_t)length)
+    {
+        hsecure_zero(buffer,length);
+        return false;
+    }
+    return true;
 }
 
 bool hxmss_oid_is_supported(uint32_t oid)
@@ -602,12 +607,17 @@ bool hxmss_keypair_derand(uint32_t oid,uint8_t *public_key,size_t public_key_len
     {
         return false;
     }
-    if(public_key==NULL || private_key==NULL || seed==NULL)
+    if(public_key==NULL || private_key==NULL || seed==NULL
+            || public_key_length!=params.public_key_bytes || private_key_length!=params.private_key_bytes)
     {
-        return false;
-    }
-    if(public_key_length!=params.public_key_bytes || private_key_length!=params.private_key_bytes)
-    {
+        if((public_key!=NULL) && (public_key_length==params.public_key_bytes))
+        {
+            hsecure_zero(public_key,params.public_key_bytes);
+        }
+        if((private_key!=NULL) && (private_key_length==params.private_key_bytes))
+        {
+            hsecure_zero(private_key,params.private_key_bytes);
+        }
         return false;
     }
     hxmss_store_be32(public_key,oid);
@@ -636,22 +646,34 @@ bool hxmss_keypair(uint32_t oid,uint8_t *public_key,size_t public_key_length,uin
     {
         return false;
     }
-    if(public_key==NULL || private_key==NULL)
+    if(public_key==NULL || private_key==NULL
+            || public_key_length!=params.public_key_bytes || private_key_length!=params.private_key_bytes)
     {
-        return false;
-    }
-    if(public_key_length!=params.public_key_bytes || private_key_length!=params.private_key_bytes)
-    {
+        if((public_key!=NULL) && (public_key_length==params.public_key_bytes))
+        {
+            hsecure_zero(public_key,params.public_key_bytes);
+        }
+        if((private_key!=NULL) && (private_key_length==params.private_key_bytes))
+        {
+            hsecure_zero(private_key,params.private_key_bytes);
+        }
         return false;
     }
     uint8_t seed[3*HXMSS_MAX_N];
     if(!hxmss_random_bytes(seed,3*params.n))
     {
         hsecure_zero(seed,sizeof(seed));
+        hsecure_zero(public_key,params.public_key_bytes);
+        hsecure_zero(private_key,params.private_key_bytes);
         return false;
     }
     bool result=hxmss_keypair_derand(oid,public_key,public_key_length,private_key,private_key_length,seed);
     hsecure_zero(seed,sizeof(seed));
+    if(!result)
+    {
+        hsecure_zero(public_key,params.public_key_bytes);
+        hsecure_zero(private_key,params.private_key_bytes);
+    }
     return result;
 }
 
@@ -662,23 +684,25 @@ bool hxmss_sign(uint8_t *signature,size_t signature_length,const uint8_t *messag
     {
         return false;
     }
-    if(message==NULL && message_length>0)
-    {
-        return false;
-    }
     uint32_t oid=hxmss_load_be32(private_key);
     if(!hxmss_params_init(&params,oid))
     {
         return false;
     }
-    if(signature_length!=params.signature_bytes || private_key_length!=params.private_key_bytes)
+    if(signature_length!=params.signature_bytes)
     {
+        return false;
+    }
+    if((message==NULL && message_length>0) || private_key_length!=params.private_key_bytes)
+    {
+        hsecure_zero(signature,signature_length);
         return false;
     }
     uint32_t idx=hxmss_load_be32(private_key+4);
     uint32_t max_leaves=(uint32_t)1<<params.h;
     if(idx>=max_leaves)
     {
+        hsecure_zero(signature,signature_length);
         return false;
     }
     /* 先推进叶序号，保证任何后续失败或输出的签名都不会复用该叶节点。 */
@@ -715,6 +739,10 @@ bool hxmss_sign(uint8_t *signature,size_t signature_length,const uint8_t *messag
     hsecure_zero(r,sizeof(r));
     hsecure_zero(message_hash,sizeof(message_hash));
     hsecure_zero(computed_root,sizeof(computed_root));
+    if(!root_ok)
+    {
+        hsecure_zero(signature,signature_length);
+    }
     return root_ok;
 }
 

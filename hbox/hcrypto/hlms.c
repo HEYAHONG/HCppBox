@@ -784,7 +784,12 @@ static bool hlms_sign_internal(const hlms_lms_param_t *lms,const hlms_ots_param_
 
 static bool hlms_random_bytes(uint8_t *buffer,size_t length)
 {
-    return hgetrandom(buffer,length,0)==(hgetrandom_ssize_t)length;
+    if(hgetrandom(buffer,length,0)!=(hgetrandom_ssize_t)length)
+    {
+        hsecure_zero(buffer,length);
+        return false;
+    }
+    return true;
 }
 
 bool hlms_params_init(hlms_params_t *params,uint32_t lms_type,uint32_t ots_type)
@@ -849,21 +854,37 @@ bool hlms_keypair(const hlms_params_t *params,uint8_t *public_key,size_t public_
     {
         return false;
     }
-    if((public_key==NULL) || (private_key==NULL))
+    size_t public_size=hlms_public_key_size(params);
+    size_t private_size=hlms_private_key_size(params);
+    if((public_key==NULL) || (private_key==NULL)
+            || (public_key_length!=public_size) || (private_key_length!=private_size))
     {
-        return false;
-    }
-    if((public_key_length!=hlms_public_key_size(params)) || (private_key_length!=hlms_private_key_size(params)))
-    {
+        if((public_key!=NULL) && (public_key_length==public_size) && (public_size!=0))
+        {
+            hsecure_zero(public_key,public_size);
+        }
+        if((private_key!=NULL) && (private_key_length==private_size) && (private_size!=0))
+        {
+            hsecure_zero(private_key,private_size);
+        }
         return false;
     }
     if(!hlms_random_bytes(seed,lms->n) || !hlms_random_bytes(identifier,sizeof(identifier)))
     {
         hsecure_zero(seed,sizeof(seed));
+        hsecure_zero(identifier,sizeof(identifier));
+        hsecure_zero(public_key,public_size);
+        hsecure_zero(private_key,private_size);
         return false;
     }
     result=hlms_keypair_derive(lms,ots,public_key,private_key,seed,identifier);
     hsecure_zero(seed,sizeof(seed));
+    hsecure_zero(identifier,sizeof(identifier));
+    if(!result)
+    {
+        hsecure_zero(public_key,public_size);
+        hsecure_zero(private_key,private_size);
+    }
     return result;
 }
 
@@ -876,15 +897,28 @@ bool hlms_keypair_derand(const hlms_params_t *params,uint8_t *public_key,size_t 
     {
         return false;
     }
-    if((public_key==NULL) || (private_key==NULL) || (seed==NULL) || (identifier==NULL))
+    size_t public_size=hlms_public_key_size(params);
+    size_t private_size=hlms_private_key_size(params);
+    if((public_key==NULL) || (private_key==NULL) || (seed==NULL) || (identifier==NULL)
+            || (public_key_length!=public_size) || (private_key_length!=private_size))
     {
+        if((public_key!=NULL) && (public_key_length==public_size) && (public_size!=0))
+        {
+            hsecure_zero(public_key,public_size);
+        }
+        if((private_key!=NULL) && (private_key_length==private_size) && (private_size!=0))
+        {
+            hsecure_zero(private_key,private_size);
+        }
         return false;
     }
-    if((public_key_length!=hlms_public_key_size(params)) || (private_key_length!=hlms_private_key_size(params)))
+    bool result=hlms_keypair_derive(lms,ots,public_key,private_key,seed,identifier);
+    if(!result)
     {
-        return false;
+        hsecure_zero(public_key,public_size);
+        hsecure_zero(private_key,private_size);
     }
-    return hlms_keypair_derive(lms,ots,public_key,private_key,seed,identifier);
+    return result;
 }
 
 bool hlms_sign_derand(const hlms_params_t *params,uint8_t *signature,size_t signature_length,const uint8_t *message,size_t message_length,uint8_t *private_key,size_t private_key_length,const uint8_t *randomizer)
@@ -900,12 +934,15 @@ bool hlms_sign_derand(const hlms_params_t *params,uint8_t *signature,size_t sign
     {
         return false;
     }
-    if((signature==NULL) || (private_key==NULL) || (randomizer==NULL))
+    size_t signature_bytes=hlms_signature_size(params);
+    size_t private_bytes=hlms_private_key_size(params);
+    if((signature==NULL) || (private_key==NULL) || (randomizer==NULL)
+            || (signature_length!=signature_bytes) || (private_key_length!=private_bytes))
     {
-        return false;
-    }
-    if((signature_length!=hlms_signature_size(params)) || (private_key_length!=hlms_private_key_size(params)))
-    {
+        if((signature!=NULL) && (signature_length==signature_bytes) && (signature_bytes!=0))
+        {
+            hsecure_zero(signature,signature_bytes);
+        }
         return false;
     }
     seed=private_key;
@@ -913,12 +950,17 @@ bool hlms_sign_derand(const hlms_params_t *params,uint8_t *signature,size_t sign
     leaf=hlms_load_u32(private_key+lms->n+HLMS_SIZE_I);
     if(leaf>=((uint32_t)1<<lms->h))
     {
+        hsecure_zero(signature,signature_bytes);
         return false;
     }
     result=hlms_sign_internal(lms,ots,signature,message,message_length,seed,identifier,leaf,randomizer);
     if(result)
     {
         hlms_store_u32(private_key+lms->n+HLMS_SIZE_I,leaf+1);
+    }
+    else
+    {
+        hsecure_zero(signature,signature_bytes);
     }
     return result;
 }
@@ -934,9 +976,14 @@ bool hlms_sign(const hlms_params_t *params,uint8_t *signature,size_t signature_l
     {
         return false;
     }
+    size_t signature_bytes=hlms_signature_size(params);
     if(!hlms_random_bytes(randomizer,lms->n))
     {
         hsecure_zero(randomizer,sizeof(randomizer));
+        if((signature!=NULL) && (signature_length==signature_bytes) && (signature_bytes!=0))
+        {
+            hsecure_zero(signature,signature_bytes);
+        }
         return false;
     }
     result=hlms_sign_derand(params,signature,signature_length,message,message_length,private_key,private_key_length,randomizer);
@@ -1212,8 +1259,9 @@ bool hhss_keypair(const hhss_params_t *params,uint8_t *public_key,size_t public_
 {
     hhss_private_layout_t layout;
     size_t offset=HLMS_SIZE_Q;
+    bool result=false;
 
-    if((params==NULL) || (public_key==NULL) || (private_key==NULL))
+    if(params==NULL)
     {
         return false;
     }
@@ -1221,8 +1269,19 @@ bool hhss_keypair(const hhss_params_t *params,uint8_t *public_key,size_t public_
     {
         return false;
     }
-    if((public_key_length!=hhss_public_key_size(params)) || (private_key_length!=hhss_private_key_size(params)))
+    size_t public_size=hhss_public_key_size(params);
+    size_t private_size=hhss_private_key_size(params);
+    if((public_key==NULL) || (private_key==NULL)
+            || (public_key_length!=public_size) || (private_key_length!=private_size))
     {
+        if((public_key!=NULL) && (public_key_length==public_size) && (public_size!=0))
+        {
+            hsecure_zero(public_key,public_size);
+        }
+        if((private_key!=NULL) && (private_key_length==private_size) && (private_size!=0))
+        {
+            hsecure_zero(private_key,private_size);
+        }
         return false;
     }
     memset(private_key,0,private_key_length);
@@ -1234,19 +1293,19 @@ bool hhss_keypair(const hhss_params_t *params,uint8_t *public_key,size_t public_
 
         if(!hlms_params_decode(&params->level[i],&lms,&ots))
         {
-            return false;
+            goto cleanup;
         }
         hlms_store_u32(private_key+offset,lms->type);
         hlms_store_u32(private_key+offset+HLMS_SIZE_LMS_TYPE,ots->type);
         offset+=2*4;
         if(!hlms_random_bytes(private_key+offset,lms->n))
         {
-            return false;
+            goto cleanup;
         }
         offset+=lms->n;
         if(!hlms_random_bytes(private_key+offset,HLMS_SIZE_I))
         {
-            return false;
+            goto cleanup;
         }
         offset+=HLMS_SIZE_I;
         hlms_store_u32(private_key+offset,0);
@@ -1254,12 +1313,12 @@ bool hhss_keypair(const hhss_params_t *params,uint8_t *public_key,size_t public_
     }
     if(!hhss_private_layout_from_private(private_key,private_key_length,&layout))
     {
-        return false;
+        goto cleanup;
     }
     hlms_store_u32(public_key,params->levels);
     if(!hlms_public_key_generate(layout.lms[0],layout.ots[0],private_key+layout.level_offset[0]+2*4,private_key+layout.level_offset[0]+2*4+layout.lms[0]->n,public_key+HLMS_SIZE_Q))
     {
-        return false;
+        goto cleanup;
     }
     for(size_t i=1;i<layout.levels;i++)
     {
@@ -1267,7 +1326,7 @@ bool hhss_keypair(const hhss_params_t *params,uint8_t *public_key,size_t public_
         const uint8_t *identifier=seed+layout.lms[i]->n;
         if(!hlms_public_key_generate(layout.lms[i],layout.ots[i],seed,identifier,private_key+layout.public_offset[i]))
         {
-            return false;
+            goto cleanup;
         }
     }
     for(size_t i=0;i+1<layout.levels;i++)
@@ -1278,21 +1337,29 @@ bool hhss_keypair(const hhss_params_t *params,uint8_t *public_key,size_t public_
         uint8_t *leaf_state=private_key+layout.level_offset[i]+2*4+layout.lms[i]->n+HLMS_SIZE_I;
         uint32_t leaf=hlms_load_u32(leaf_state);
         size_t next_public_key_length=2*4+HLMS_SIZE_I+layout.lms[i+1]->n;
-        bool result=false;
+        bool sign_result=false;
 
         if(!hlms_random_bytes(randomizer,layout.lms[i]->n))
         {
-            return false;
+            hsecure_zero(randomizer,sizeof(randomizer));
+            goto cleanup;
         }
-        result=hlms_sign_internal(layout.lms[i],layout.ots[i],private_key+layout.signature_offset[i],private_key+layout.public_offset[i+1],next_public_key_length,seed,identifier,leaf,randomizer);
+        sign_result=hlms_sign_internal(layout.lms[i],layout.ots[i],private_key+layout.signature_offset[i],private_key+layout.public_offset[i+1],next_public_key_length,seed,identifier,leaf,randomizer);
         hsecure_zero(randomizer,sizeof(randomizer));
-        if(!result)
+        if(!sign_result)
         {
-            return false;
+            goto cleanup;
         }
         hlms_store_u32(leaf_state,leaf+1);
     }
-    return true;
+    result=true;
+cleanup:
+    if(!result)
+    {
+        hsecure_zero(public_key,public_size);
+        hsecure_zero(private_key,private_size);
+    }
+    return result;
 }
 
 bool hhss_sign(uint8_t *signature,size_t signature_length,const uint8_t *message,size_t message_length,uint8_t *private_key,size_t private_key_length)
@@ -1310,16 +1377,18 @@ bool hhss_sign(uint8_t *signature,size_t signature_length,const uint8_t *message
     {
         return false;
     }
-    if((message==NULL) && (message_length!=0))
-    {
-        return false;
-    }
     if(!hhss_private_layout_from_private(private_key,private_key_length,&layout))
     {
         return false;
     }
-    if(signature_length!=hhss_signature_size_from_layout(&layout))
+    size_t signature_bytes=hhss_signature_size_from_layout(&layout);
+    if((signature_bytes==0) || (signature_length!=signature_bytes))
     {
+        return false;
+    }
+    if((message==NULL) && (message_length!=0))
+    {
+        hsecure_zero(signature,signature_bytes);
         return false;
     }
     bottom=layout.levels-1;
@@ -1328,10 +1397,13 @@ bool hhss_sign(uint8_t *signature,size_t signature_length,const uint8_t *message
     leaf=hlms_load_u32(identifier+HLMS_SIZE_I);
     if(leaf>=((uint32_t)1<<layout.lms[bottom]->h))
     {
+        hsecure_zero(signature,signature_bytes);
         return false;
     }
     if(!hlms_random_bytes(randomizer,layout.lms[bottom]->n))
     {
+        hsecure_zero(randomizer,sizeof(randomizer));
+        hsecure_zero(signature,signature_bytes);
         return false;
     }
     hlms_store_u32(signature,layout.levels-1);
@@ -1349,6 +1421,10 @@ bool hhss_sign(uint8_t *signature,size_t signature_length,const uint8_t *message
     if(result)
     {
         hlms_store_u32((uint8_t *)identifier+HLMS_SIZE_I,leaf+1);
+    }
+    else
+    {
+        hsecure_zero(signature,signature_bytes);
     }
     return result;
 }

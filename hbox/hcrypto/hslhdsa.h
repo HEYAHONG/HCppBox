@@ -97,7 +97,7 @@ extern "C"
  *
  * \param public_key uint8_t* 公钥(HSLHDSA_SHA2_128S_PUBLIC_KEY_BYTES)
  * \param secret_key uint8_t* 私钥(HSLHDSA_SHA2_128S_SECRET_KEY_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_128s_keypair(uint8_t *public_key,uint8_t *secret_key);
 
@@ -106,7 +106,7 @@ bool hslhdsa_sha2_128s_keypair(uint8_t *public_key,uint8_t *secret_key);
  * \param public_key uint8_t* 公钥
  * \param secret_key uint8_t* 私钥
  * \param seed const uint8_t* 种子(HSLHDSA_SHA2_128S_SEED_BYTES),由SK.seed||SK.prf||PK.seed组成
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_128s_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8_t *seed);
 
@@ -116,7 +116,7 @@ bool hslhdsa_sha2_128s_keypair_derand(uint8_t *public_key,uint8_t *secret_key,co
  * \param message const uint8_t* 消息(NULL且长度为0时视为空消息)
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_128s_sign(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key);
 
@@ -127,7 +127,7 @@ bool hslhdsa_sha2_128s_sign(uint8_t *signature,const uint8_t *message,size_t mes
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHA2_128S_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_128s_sign_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -151,7 +151,7 @@ bool hslhdsa_sha2_128s_verify(const uint8_t *signature,const uint8_t *message,si
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_128s_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key);
 
@@ -164,7 +164,7 @@ bool hslhdsa_sha2_128s_sign_ctx(uint8_t *signature,const uint8_t *message,size_t
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHA2_128S_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_128s_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -184,7 +184,7 @@ bool hslhdsa_sha2_128s_verify_ctx(const uint8_t *signature,const uint8_t *messag
  *
  * \param public_key uint8_t* 公钥(HSLHDSA_SHA2_128F_PUBLIC_KEY_BYTES)
  * \param secret_key uint8_t* 私钥(HSLHDSA_SHA2_128F_SECRET_KEY_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_128f_keypair(uint8_t *public_key,uint8_t *secret_key);
 
@@ -193,7 +193,7 @@ bool hslhdsa_sha2_128f_keypair(uint8_t *public_key,uint8_t *secret_key);
  * \param public_key uint8_t* 公钥
  * \param secret_key uint8_t* 私钥
  * \param seed const uint8_t* 种子(HSLHDSA_SHA2_128F_SEED_BYTES),由SK.seed||SK.prf||PK.seed组成
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_128f_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8_t *seed);
 
@@ -203,7 +203,7 @@ bool hslhdsa_sha2_128f_keypair_derand(uint8_t *public_key,uint8_t *secret_key,co
  * \param message const uint8_t* 消息(NULL且长度为0时视为空消息)
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_128f_sign(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key);
 
@@ -214,7 +214,7 @@ bool hslhdsa_sha2_128f_sign(uint8_t *signature,const uint8_t *message,size_t mes
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHA2_128F_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_128f_sign_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -238,7 +238,7 @@ bool hslhdsa_sha2_128f_verify(const uint8_t *signature,const uint8_t *message,si
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_128f_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key);
 
@@ -251,7 +251,7 @@ bool hslhdsa_sha2_128f_sign_ctx(uint8_t *signature,const uint8_t *message,size_t
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHA2_128F_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_128f_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -271,7 +271,7 @@ bool hslhdsa_sha2_128f_verify_ctx(const uint8_t *signature,const uint8_t *messag
  *
  * \param public_key uint8_t* 公钥(HSLHDSA_SHA2_192S_PUBLIC_KEY_BYTES)
  * \param secret_key uint8_t* 私钥(HSLHDSA_SHA2_192S_SECRET_KEY_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_192s_keypair(uint8_t *public_key,uint8_t *secret_key);
 
@@ -280,7 +280,7 @@ bool hslhdsa_sha2_192s_keypair(uint8_t *public_key,uint8_t *secret_key);
  * \param public_key uint8_t* 公钥
  * \param secret_key uint8_t* 私钥
  * \param seed const uint8_t* 种子(HSLHDSA_SHA2_192S_SEED_BYTES),由SK.seed||SK.prf||PK.seed组成
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_192s_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8_t *seed);
 
@@ -290,7 +290,7 @@ bool hslhdsa_sha2_192s_keypair_derand(uint8_t *public_key,uint8_t *secret_key,co
  * \param message const uint8_t* 消息(NULL且长度为0时视为空消息)
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_192s_sign(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key);
 
@@ -301,7 +301,7 @@ bool hslhdsa_sha2_192s_sign(uint8_t *signature,const uint8_t *message,size_t mes
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHA2_192S_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_192s_sign_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -325,7 +325,7 @@ bool hslhdsa_sha2_192s_verify(const uint8_t *signature,const uint8_t *message,si
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_192s_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key);
 
@@ -338,7 +338,7 @@ bool hslhdsa_sha2_192s_sign_ctx(uint8_t *signature,const uint8_t *message,size_t
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHA2_192S_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_192s_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -358,7 +358,7 @@ bool hslhdsa_sha2_192s_verify_ctx(const uint8_t *signature,const uint8_t *messag
  *
  * \param public_key uint8_t* 公钥(HSLHDSA_SHA2_192F_PUBLIC_KEY_BYTES)
  * \param secret_key uint8_t* 私钥(HSLHDSA_SHA2_192F_SECRET_KEY_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_192f_keypair(uint8_t *public_key,uint8_t *secret_key);
 
@@ -367,7 +367,7 @@ bool hslhdsa_sha2_192f_keypair(uint8_t *public_key,uint8_t *secret_key);
  * \param public_key uint8_t* 公钥
  * \param secret_key uint8_t* 私钥
  * \param seed const uint8_t* 种子(HSLHDSA_SHA2_192F_SEED_BYTES),由SK.seed||SK.prf||PK.seed组成
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_192f_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8_t *seed);
 
@@ -377,7 +377,7 @@ bool hslhdsa_sha2_192f_keypair_derand(uint8_t *public_key,uint8_t *secret_key,co
  * \param message const uint8_t* 消息(NULL且长度为0时视为空消息)
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_192f_sign(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key);
 
@@ -388,7 +388,7 @@ bool hslhdsa_sha2_192f_sign(uint8_t *signature,const uint8_t *message,size_t mes
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHA2_192F_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_192f_sign_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -412,7 +412,7 @@ bool hslhdsa_sha2_192f_verify(const uint8_t *signature,const uint8_t *message,si
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_192f_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key);
 
@@ -425,7 +425,7 @@ bool hslhdsa_sha2_192f_sign_ctx(uint8_t *signature,const uint8_t *message,size_t
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHA2_192F_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_192f_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -445,7 +445,7 @@ bool hslhdsa_sha2_192f_verify_ctx(const uint8_t *signature,const uint8_t *messag
  *
  * \param public_key uint8_t* 公钥(HSLHDSA_SHA2_256S_PUBLIC_KEY_BYTES)
  * \param secret_key uint8_t* 私钥(HSLHDSA_SHA2_256S_SECRET_KEY_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_256s_keypair(uint8_t *public_key,uint8_t *secret_key);
 
@@ -454,7 +454,7 @@ bool hslhdsa_sha2_256s_keypair(uint8_t *public_key,uint8_t *secret_key);
  * \param public_key uint8_t* 公钥
  * \param secret_key uint8_t* 私钥
  * \param seed const uint8_t* 种子(HSLHDSA_SHA2_256S_SEED_BYTES),由SK.seed||SK.prf||PK.seed组成
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_256s_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8_t *seed);
 
@@ -464,7 +464,7 @@ bool hslhdsa_sha2_256s_keypair_derand(uint8_t *public_key,uint8_t *secret_key,co
  * \param message const uint8_t* 消息(NULL且长度为0时视为空消息)
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_256s_sign(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key);
 
@@ -475,7 +475,7 @@ bool hslhdsa_sha2_256s_sign(uint8_t *signature,const uint8_t *message,size_t mes
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHA2_256S_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_256s_sign_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -499,7 +499,7 @@ bool hslhdsa_sha2_256s_verify(const uint8_t *signature,const uint8_t *message,si
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_256s_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key);
 
@@ -512,7 +512,7 @@ bool hslhdsa_sha2_256s_sign_ctx(uint8_t *signature,const uint8_t *message,size_t
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHA2_256S_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_256s_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -532,7 +532,7 @@ bool hslhdsa_sha2_256s_verify_ctx(const uint8_t *signature,const uint8_t *messag
  *
  * \param public_key uint8_t* 公钥(HSLHDSA_SHA2_256F_PUBLIC_KEY_BYTES)
  * \param secret_key uint8_t* 私钥(HSLHDSA_SHA2_256F_SECRET_KEY_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_256f_keypair(uint8_t *public_key,uint8_t *secret_key);
 
@@ -541,7 +541,7 @@ bool hslhdsa_sha2_256f_keypair(uint8_t *public_key,uint8_t *secret_key);
  * \param public_key uint8_t* 公钥
  * \param secret_key uint8_t* 私钥
  * \param seed const uint8_t* 种子(HSLHDSA_SHA2_256F_SEED_BYTES),由SK.seed||SK.prf||PK.seed组成
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_256f_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8_t *seed);
 
@@ -551,7 +551,7 @@ bool hslhdsa_sha2_256f_keypair_derand(uint8_t *public_key,uint8_t *secret_key,co
  * \param message const uint8_t* 消息(NULL且长度为0时视为空消息)
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_256f_sign(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key);
 
@@ -562,7 +562,7 @@ bool hslhdsa_sha2_256f_sign(uint8_t *signature,const uint8_t *message,size_t mes
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHA2_256F_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_256f_sign_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -586,7 +586,7 @@ bool hslhdsa_sha2_256f_verify(const uint8_t *signature,const uint8_t *message,si
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_256f_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key);
 
@@ -599,7 +599,7 @@ bool hslhdsa_sha2_256f_sign_ctx(uint8_t *signature,const uint8_t *message,size_t
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHA2_256F_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_sha2_256f_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -619,7 +619,7 @@ bool hslhdsa_sha2_256f_verify_ctx(const uint8_t *signature,const uint8_t *messag
  *
  * \param public_key uint8_t* 公钥(HSLHDSA_SHAKE_128S_PUBLIC_KEY_BYTES)
  * \param secret_key uint8_t* 私钥(HSLHDSA_SHAKE_128S_SECRET_KEY_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_128s_keypair(uint8_t *public_key,uint8_t *secret_key);
 
@@ -628,7 +628,7 @@ bool hslhdsa_shake_128s_keypair(uint8_t *public_key,uint8_t *secret_key);
  * \param public_key uint8_t* 公钥
  * \param secret_key uint8_t* 私钥
  * \param seed const uint8_t* 种子(HSLHDSA_SHAKE_128S_SEED_BYTES),由SK.seed||SK.prf||PK.seed组成
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_128s_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8_t *seed);
 
@@ -638,7 +638,7 @@ bool hslhdsa_shake_128s_keypair_derand(uint8_t *public_key,uint8_t *secret_key,c
  * \param message const uint8_t* 消息(NULL且长度为0时视为空消息)
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_128s_sign(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key);
 
@@ -649,7 +649,7 @@ bool hslhdsa_shake_128s_sign(uint8_t *signature,const uint8_t *message,size_t me
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHAKE_128S_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_128s_sign_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -673,7 +673,7 @@ bool hslhdsa_shake_128s_verify(const uint8_t *signature,const uint8_t *message,s
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_128s_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key);
 
@@ -686,7 +686,7 @@ bool hslhdsa_shake_128s_sign_ctx(uint8_t *signature,const uint8_t *message,size_
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHAKE_128S_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_128s_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -706,7 +706,7 @@ bool hslhdsa_shake_128s_verify_ctx(const uint8_t *signature,const uint8_t *messa
  *
  * \param public_key uint8_t* 公钥(HSLHDSA_SHAKE_128F_PUBLIC_KEY_BYTES)
  * \param secret_key uint8_t* 私钥(HSLHDSA_SHAKE_128F_SECRET_KEY_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_128f_keypair(uint8_t *public_key,uint8_t *secret_key);
 
@@ -715,7 +715,7 @@ bool hslhdsa_shake_128f_keypair(uint8_t *public_key,uint8_t *secret_key);
  * \param public_key uint8_t* 公钥
  * \param secret_key uint8_t* 私钥
  * \param seed const uint8_t* 种子(HSLHDSA_SHAKE_128F_SEED_BYTES),由SK.seed||SK.prf||PK.seed组成
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_128f_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8_t *seed);
 
@@ -725,7 +725,7 @@ bool hslhdsa_shake_128f_keypair_derand(uint8_t *public_key,uint8_t *secret_key,c
  * \param message const uint8_t* 消息(NULL且长度为0时视为空消息)
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_128f_sign(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key);
 
@@ -736,7 +736,7 @@ bool hslhdsa_shake_128f_sign(uint8_t *signature,const uint8_t *message,size_t me
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHAKE_128F_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_128f_sign_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -760,7 +760,7 @@ bool hslhdsa_shake_128f_verify(const uint8_t *signature,const uint8_t *message,s
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_128f_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key);
 
@@ -773,7 +773,7 @@ bool hslhdsa_shake_128f_sign_ctx(uint8_t *signature,const uint8_t *message,size_
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHAKE_128F_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_128f_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -793,7 +793,7 @@ bool hslhdsa_shake_128f_verify_ctx(const uint8_t *signature,const uint8_t *messa
  *
  * \param public_key uint8_t* 公钥(HSLHDSA_SHAKE_192S_PUBLIC_KEY_BYTES)
  * \param secret_key uint8_t* 私钥(HSLHDSA_SHAKE_192S_SECRET_KEY_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_192s_keypair(uint8_t *public_key,uint8_t *secret_key);
 
@@ -802,7 +802,7 @@ bool hslhdsa_shake_192s_keypair(uint8_t *public_key,uint8_t *secret_key);
  * \param public_key uint8_t* 公钥
  * \param secret_key uint8_t* 私钥
  * \param seed const uint8_t* 种子(HSLHDSA_SHAKE_192S_SEED_BYTES),由SK.seed||SK.prf||PK.seed组成
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_192s_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8_t *seed);
 
@@ -812,7 +812,7 @@ bool hslhdsa_shake_192s_keypair_derand(uint8_t *public_key,uint8_t *secret_key,c
  * \param message const uint8_t* 消息(NULL且长度为0时视为空消息)
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_192s_sign(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key);
 
@@ -823,7 +823,7 @@ bool hslhdsa_shake_192s_sign(uint8_t *signature,const uint8_t *message,size_t me
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHAKE_192S_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_192s_sign_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -847,7 +847,7 @@ bool hslhdsa_shake_192s_verify(const uint8_t *signature,const uint8_t *message,s
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_192s_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key);
 
@@ -860,7 +860,7 @@ bool hslhdsa_shake_192s_sign_ctx(uint8_t *signature,const uint8_t *message,size_
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHAKE_192S_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_192s_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -880,7 +880,7 @@ bool hslhdsa_shake_192s_verify_ctx(const uint8_t *signature,const uint8_t *messa
  *
  * \param public_key uint8_t* 公钥(HSLHDSA_SHAKE_192F_PUBLIC_KEY_BYTES)
  * \param secret_key uint8_t* 私钥(HSLHDSA_SHAKE_192F_SECRET_KEY_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_192f_keypair(uint8_t *public_key,uint8_t *secret_key);
 
@@ -889,7 +889,7 @@ bool hslhdsa_shake_192f_keypair(uint8_t *public_key,uint8_t *secret_key);
  * \param public_key uint8_t* 公钥
  * \param secret_key uint8_t* 私钥
  * \param seed const uint8_t* 种子(HSLHDSA_SHAKE_192F_SEED_BYTES),由SK.seed||SK.prf||PK.seed组成
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_192f_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8_t *seed);
 
@@ -899,7 +899,7 @@ bool hslhdsa_shake_192f_keypair_derand(uint8_t *public_key,uint8_t *secret_key,c
  * \param message const uint8_t* 消息(NULL且长度为0时视为空消息)
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_192f_sign(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key);
 
@@ -910,7 +910,7 @@ bool hslhdsa_shake_192f_sign(uint8_t *signature,const uint8_t *message,size_t me
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHAKE_192F_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_192f_sign_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -934,7 +934,7 @@ bool hslhdsa_shake_192f_verify(const uint8_t *signature,const uint8_t *message,s
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_192f_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key);
 
@@ -947,7 +947,7 @@ bool hslhdsa_shake_192f_sign_ctx(uint8_t *signature,const uint8_t *message,size_
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHAKE_192F_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_192f_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -967,7 +967,7 @@ bool hslhdsa_shake_192f_verify_ctx(const uint8_t *signature,const uint8_t *messa
  *
  * \param public_key uint8_t* 公钥(HSLHDSA_SHAKE_256S_PUBLIC_KEY_BYTES)
  * \param secret_key uint8_t* 私钥(HSLHDSA_SHAKE_256S_SECRET_KEY_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_256s_keypair(uint8_t *public_key,uint8_t *secret_key);
 
@@ -976,7 +976,7 @@ bool hslhdsa_shake_256s_keypair(uint8_t *public_key,uint8_t *secret_key);
  * \param public_key uint8_t* 公钥
  * \param secret_key uint8_t* 私钥
  * \param seed const uint8_t* 种子(HSLHDSA_SHAKE_256S_SEED_BYTES),由SK.seed||SK.prf||PK.seed组成
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_256s_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8_t *seed);
 
@@ -986,7 +986,7 @@ bool hslhdsa_shake_256s_keypair_derand(uint8_t *public_key,uint8_t *secret_key,c
  * \param message const uint8_t* 消息(NULL且长度为0时视为空消息)
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_256s_sign(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key);
 
@@ -997,7 +997,7 @@ bool hslhdsa_shake_256s_sign(uint8_t *signature,const uint8_t *message,size_t me
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHAKE_256S_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_256s_sign_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -1021,7 +1021,7 @@ bool hslhdsa_shake_256s_verify(const uint8_t *signature,const uint8_t *message,s
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_256s_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key);
 
@@ -1034,7 +1034,7 @@ bool hslhdsa_shake_256s_sign_ctx(uint8_t *signature,const uint8_t *message,size_
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHAKE_256S_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_256s_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -1054,7 +1054,7 @@ bool hslhdsa_shake_256s_verify_ctx(const uint8_t *signature,const uint8_t *messa
  *
  * \param public_key uint8_t* 公钥(HSLHDSA_SHAKE_256F_PUBLIC_KEY_BYTES)
  * \param secret_key uint8_t* 私钥(HSLHDSA_SHAKE_256F_SECRET_KEY_BYTES)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_256f_keypair(uint8_t *public_key,uint8_t *secret_key);
 
@@ -1063,7 +1063,7 @@ bool hslhdsa_shake_256f_keypair(uint8_t *public_key,uint8_t *secret_key);
  * \param public_key uint8_t* 公钥
  * \param secret_key uint8_t* 私钥
  * \param seed const uint8_t* 种子(HSLHDSA_SHAKE_256F_SEED_BYTES),由SK.seed||SK.prf||PK.seed组成
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_256f_keypair_derand(uint8_t *public_key,uint8_t *secret_key,const uint8_t *seed);
 
@@ -1073,7 +1073,7 @@ bool hslhdsa_shake_256f_keypair_derand(uint8_t *public_key,uint8_t *secret_key,c
  * \param message const uint8_t* 消息(NULL且长度为0时视为空消息)
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_256f_sign(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key);
 
@@ -1084,7 +1084,7 @@ bool hslhdsa_shake_256f_sign(uint8_t *signature,const uint8_t *message,size_t me
  * \param message_length size_t 消息长度
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHAKE_256F_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_256f_sign_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 
@@ -1108,7 +1108,7 @@ bool hslhdsa_shake_256f_verify(const uint8_t *signature,const uint8_t *message,s
  * \param context const uint8_t* 上下文(可为NULL)
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_256f_sign_ctx(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key);
 
@@ -1121,7 +1121,7 @@ bool hslhdsa_shake_256f_sign_ctx(uint8_t *signature,const uint8_t *message,size_
  * \param context_length size_t 上下文长度(不超过HSLHDSA_MAX_CONTEXT_BYTES)
  * \param secret_key const uint8_t* 私钥
  * \param opt_rand const uint8_t* 随机数(HSLHDSA_SHAKE_256F_RANDOMIZER_BYTES),传入PK.seed时等价FIPS 205确定性签名
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hslhdsa_shake_256f_sign_ctx_derand(uint8_t *signature,const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length,const uint8_t *secret_key,const uint8_t *opt_rand);
 

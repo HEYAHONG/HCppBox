@@ -132,7 +132,7 @@ size_t hlms_signature_size(const hlms_params_t *params);
  * \param public_key_length size_t 公钥缓冲区长度
  * \param private_key uint8_t* 私钥(hlms_private_key_size),叶序号初始化为0
  * \param private_key_length size_t 私钥缓冲区长度
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hlms_keypair(const hlms_params_t *params,uint8_t *public_key,size_t public_key_length,uint8_t *private_key,size_t private_key_length);
 
@@ -145,7 +145,7 @@ bool hlms_keypair(const hlms_params_t *params,uint8_t *public_key,size_t public_
  * \param private_key_length size_t 私钥缓冲区长度
  * \param seed const uint8_t* 私钥种子(n字节,对应RFC 8554附录A的SEED)
  * \param identifier const uint8_t* 16字节标识I
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hlms_keypair_derand(const hlms_params_t *params,uint8_t *public_key,size_t public_key_length,uint8_t *private_key,size_t private_key_length,const uint8_t *seed,const uint8_t *identifier);
 
@@ -160,7 +160,7 @@ bool hlms_keypair_derand(const hlms_params_t *params,uint8_t *public_key,size_t 
  * \param message_length size_t 消息长度
  * \param private_key uint8_t* 私钥(签名后更新叶序号)
  * \param private_key_length size_t 私钥缓冲区长度
- * \return bool 是否成功(叶序号耗尽时失败)
+ * \return bool 是否成功,失败时清零非NULL输出(叶序号耗尽时失败)
  */
 bool hlms_sign(const hlms_params_t *params,uint8_t *signature,size_t signature_length,const uint8_t *message,size_t message_length,uint8_t *private_key,size_t private_key_length);
 
@@ -174,7 +174,7 @@ bool hlms_sign(const hlms_params_t *params,uint8_t *signature,size_t signature_l
  * \param private_key uint8_t* 私钥(签名后更新叶序号)
  * \param private_key_length size_t 私钥缓冲区长度
  * \param randomizer const uint8_t* 随机化C(n字节)
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hlms_sign_derand(const hlms_params_t *params,uint8_t *signature,size_t signature_length,const uint8_t *message,size_t message_length,uint8_t *private_key,size_t private_key_length,const uint8_t *randomizer);
 
@@ -220,7 +220,7 @@ size_t hhss_signature_size(const hhss_params_t *params);
  * \param public_key_length size_t 公钥缓冲区长度
  * \param private_key uint8_t* 私钥(hhss_private_key_size)
  * \param private_key_length size_t 私钥缓冲区长度
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hhss_keypair(const hhss_params_t *params,uint8_t *public_key,size_t public_key_length,uint8_t *private_key,size_t private_key_length);
 
@@ -234,7 +234,7 @@ bool hhss_keypair(const hhss_params_t *params,uint8_t *public_key,size_t public_
  * \param message_length size_t 消息长度
  * \param private_key uint8_t* 私钥(签名后更新叶序号)
  * \param private_key_length size_t 私钥缓冲区长度
- * \return bool 是否成功
+ * \return bool 是否成功,失败时清零非NULL输出
  */
 bool hhss_sign(uint8_t *signature,size_t signature_length,const uint8_t *message,size_t message_length,uint8_t *private_key,size_t private_key_length);
 

@@ -236,6 +236,10 @@ struct hgost_curve
 const hgost_curve_t *hgost_curve_get(hgost_curve_id_t id);
 bool hgost_curve_id_from_oid(const uint8_t *oid,size_t oid_length,hgost_curve_id_t *id);
 
+/*
+ * 曲线参数须来自hgost_curve_get返回的内置曲线描述符(或其等价副本),
+ * bytes仅支持32/64;以下输出接口失败时清零非NULL输出。
+ */
 bool hgost_public_key_from_private(const hgost_curve_t *curve,const uint8_t *private_key,uint8_t *public_key);
 bool hgost_public_key_check(const hgost_curve_t *curve,const uint8_t *public_key);
 bool hgost_keygen(const hgost_curve_t *curve,uint8_t *public_key,uint8_t *private_key);

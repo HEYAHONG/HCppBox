@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <vector>
 #include "hbox.h"
 
 #if defined(HDEFAULTS_OS_LINUX_SYSCALL32_getrandom) || defined(HDEFAULTS_OS_LINUX_SYSCALL64_getrandom) || defined(HDEFAULTS_OS_FREEBSD_SYSCALL_getrandom)
@@ -896,6 +897,418 @@ static bool hbox_test_hfalcon_rng_failure(void)
     return ok;
 }
 
+#define HBOX_TEST_HMLKEM_RNG_FAILURE(NAME,PREFIX,PK_BYTES,SK_BYTES,CT_BYTES,SS_BYTES) \
+static bool hbox_test_##NAME##_rng_failure(void) \
+{ \
+    bool ok=true; \
+    uint8_t public_key[PK_BYTES]; \
+    uint8_t secret_key[SK_BYTES]; \
+    uint8_t ciphertext[CT_BYTES]; \
+    uint8_t shared_secret[SS_BYTES]; \
+    if(!PREFIX##_keypair(public_key,secret_key)) \
+    { \
+        printf("hcrypto rng failure: " #NAME " normal keypair failed!\r\n"); \
+        return false; \
+    } \
+    memset(public_key,0xAA,sizeof(public_key)); \
+    memset(secret_key,0xAA,sizeof(secret_key)); \
+    hbox_test_rng_failure_install(); \
+    bool keypair_ok=PREFIX##_keypair(public_key,secret_key); \
+    hbox_test_rng_failure_restore(); \
+    if(keypair_ok || !hbox_test_is_zero(public_key,sizeof(public_key)) \
+            || !hbox_test_is_zero(secret_key,sizeof(secret_key))) \
+    { \
+        printf("hcrypto rng failure: " #NAME " keypair failure not handled!\r\n"); \
+        ok=false; \
+    } \
+    if(!PREFIX##_keypair(public_key,secret_key)) \
+    { \
+        printf("hcrypto rng failure: " #NAME " keypair recovery failed!\r\n"); \
+        return false; \
+    } \
+    memset(ciphertext,0xAA,sizeof(ciphertext)); \
+    memset(shared_secret,0xAA,sizeof(shared_secret)); \
+    hbox_test_rng_failure_install(); \
+    bool encaps_ok=PREFIX##_encaps(ciphertext,shared_secret,public_key); \
+    hbox_test_rng_failure_restore(); \
+    if(encaps_ok || !hbox_test_is_zero(ciphertext,sizeof(ciphertext)) \
+            || !hbox_test_is_zero(shared_secret,sizeof(shared_secret))) \
+    { \
+        printf("hcrypto rng failure: " #NAME " encaps failure not handled!\r\n"); \
+        ok=false; \
+    } \
+    if(!PREFIX##_encaps(ciphertext,shared_secret,public_key)) \
+    { \
+        printf("hcrypto rng failure: " #NAME " encaps recovery failed!\r\n"); \
+        return false; \
+    } \
+    return ok; \
+}
+
+HBOX_TEST_HMLKEM_RNG_FAILURE(hmlkem512,hmlkem512,HMLKEM512_PUBLIC_KEY_BYTES,HMLKEM512_SECRET_KEY_BYTES,HMLKEM512_CIPHERTEXT_BYTES,HMLKEM512_SHARED_SECRET_BYTES)
+HBOX_TEST_HMLKEM_RNG_FAILURE(hmlkem768,hmlkem768,HMLKEM768_PUBLIC_KEY_BYTES,HMLKEM768_SECRET_KEY_BYTES,HMLKEM768_CIPHERTEXT_BYTES,HMLKEM768_SHARED_SECRET_BYTES)
+HBOX_TEST_HMLKEM_RNG_FAILURE(hmlkem1024,hmlkem1024,HMLKEM1024_PUBLIC_KEY_BYTES,HMLKEM1024_SECRET_KEY_BYTES,HMLKEM1024_CIPHERTEXT_BYTES,HMLKEM1024_SHARED_SECRET_BYTES)
+
+#define HBOX_TEST_HMLDSA_RNG_FAILURE(NAME,PREFIX,PK_BYTES,SK_BYTES,SIG_BYTES) \
+static bool hbox_test_##NAME##_rng_failure(void) \
+{ \
+    bool ok=true; \
+    uint8_t public_key[PK_BYTES]; \
+    uint8_t secret_key[SK_BYTES]; \
+    uint8_t signature[SIG_BYTES]; \
+    uint8_t seed[HMLDSA_SEED_BYTES]={0}; \
+    static const uint8_t message[]="ML-DSA rng failure"; \
+    if(!PREFIX##_keypair_derand(public_key,secret_key,seed)) \
+    { \
+        printf("hcrypto rng failure: " #NAME " deterministic keypair failed!\r\n"); \
+        return false; \
+    } \
+    memset(public_key,0xAA,sizeof(public_key)); \
+    memset(secret_key,0xAA,sizeof(secret_key)); \
+    hbox_test_rng_failure_install(); \
+    bool keypair_ok=PREFIX##_keypair(public_key,secret_key); \
+    hbox_test_rng_failure_restore(); \
+    if(keypair_ok || !hbox_test_is_zero(public_key,sizeof(public_key)) \
+            || !hbox_test_is_zero(secret_key,sizeof(secret_key))) \
+    { \
+        printf("hcrypto rng failure: " #NAME " keypair failure not handled!\r\n"); \
+        ok=false; \
+    } \
+    memset(public_key,0xAA,sizeof(public_key)); \
+    memset(secret_key,0xAA,sizeof(secret_key)); \
+    if(PREFIX##_keypair_derand(public_key,secret_key,NULL) \
+            || !hbox_test_is_zero(public_key,sizeof(public_key)) \
+            || !hbox_test_is_zero(secret_key,sizeof(secret_key))) \
+    { \
+        printf("hcrypto rng failure: " #NAME " keypair derand failure not handled!\r\n"); \
+        ok=false; \
+    } \
+    if(!PREFIX##_keypair(public_key,secret_key)) \
+    { \
+        printf("hcrypto rng failure: " #NAME " keypair recovery failed!\r\n"); \
+        return false; \
+    } \
+    memset(signature,0xAA,sizeof(signature)); \
+    hbox_test_rng_failure_install(); \
+    bool sign_ok=PREFIX##_sign(signature,message,sizeof(message)-1,secret_key); \
+    hbox_test_rng_failure_restore(); \
+    if(sign_ok || !hbox_test_is_zero(signature,sizeof(signature))) \
+    { \
+        printf("hcrypto rng failure: " #NAME " sign failure not handled!\r\n"); \
+        ok=false; \
+    } \
+    memset(signature,0xAA,sizeof(signature)); \
+    if(PREFIX##_sign_derand(signature,message,sizeof(message)-1,secret_key,NULL) \
+            || !hbox_test_is_zero(signature,sizeof(signature))) \
+    { \
+        printf("hcrypto rng failure: " #NAME " sign derand failure not handled!\r\n"); \
+        ok=false; \
+    } \
+    if(!PREFIX##_sign(signature,message,sizeof(message)-1,secret_key) \
+            || !PREFIX##_verify(signature,message,sizeof(message)-1,public_key)) \
+    { \
+        printf("hcrypto rng failure: " #NAME " recovery flow failed!\r\n"); \
+        ok=false; \
+    } \
+    return ok; \
+}
+
+HBOX_TEST_HMLDSA_RNG_FAILURE(hmldsa44,hmldsa44,HMLDSA44_PUBLIC_KEY_BYTES,HMLDSA44_SECRET_KEY_BYTES,HMLDSA44_SIGNATURE_BYTES)
+HBOX_TEST_HMLDSA_RNG_FAILURE(hmldsa65,hmldsa65,HMLDSA65_PUBLIC_KEY_BYTES,HMLDSA65_SECRET_KEY_BYTES,HMLDSA65_SIGNATURE_BYTES)
+HBOX_TEST_HMLDSA_RNG_FAILURE(hmldsa87,hmldsa87,HMLDSA87_PUBLIC_KEY_BYTES,HMLDSA87_SECRET_KEY_BYTES,HMLDSA87_SIGNATURE_BYTES)
+
+static bool hbox_test_hslhdsa_rng_failure(void)
+{
+    bool ok=true;
+    uint8_t public_key[HSLHDSA_SHA2_128S_PUBLIC_KEY_BYTES];
+    uint8_t secret_key[HSLHDSA_SHA2_128S_SECRET_KEY_BYTES];
+    uint8_t signature[HSLHDSA_SHA2_128S_SIGNATURE_BYTES];
+    uint8_t seed[HSLHDSA_SHA2_128S_SEED_BYTES]={0};
+    static const uint8_t message[]="SLH-DSA rng failure";
+    if(!hslhdsa_sha2_128s_keypair_derand(public_key,secret_key,seed))
+    {
+        printf("hcrypto rng failure: slhdsa deterministic keypair failed!\r\n");
+        return false;
+    }
+    memset(public_key,0xAA,sizeof(public_key));
+    memset(secret_key,0xAA,sizeof(secret_key));
+    hbox_test_rng_failure_install();
+    bool keypair_ok=hslhdsa_sha2_128s_keypair(public_key,secret_key);
+    hbox_test_rng_failure_restore();
+    if(keypair_ok || !hbox_test_is_zero(public_key,sizeof(public_key))
+            || !hbox_test_is_zero(secret_key,sizeof(secret_key)))
+    {
+        printf("hcrypto rng failure: slhdsa keypair failure not handled!\r\n");
+        ok=false;
+    }
+    memset(public_key,0xAA,sizeof(public_key));
+    memset(secret_key,0xAA,sizeof(secret_key));
+    if(hslhdsa_sha2_128s_keypair_derand(public_key,secret_key,NULL)
+            || !hbox_test_is_zero(public_key,sizeof(public_key))
+            || !hbox_test_is_zero(secret_key,sizeof(secret_key)))
+    {
+        printf("hcrypto rng failure: slhdsa keypair derand failure not handled!\r\n");
+        ok=false;
+    }
+    if(!hslhdsa_sha2_128s_keypair(public_key,secret_key))
+    {
+        printf("hcrypto rng failure: slhdsa keypair recovery failed!\r\n");
+        return false;
+    }
+    memset(signature,0xAA,sizeof(signature));
+    hbox_test_rng_failure_install();
+    bool sign_ok=hslhdsa_sha2_128s_sign(signature,message,sizeof(message)-1,secret_key);
+    hbox_test_rng_failure_restore();
+    if(sign_ok || !hbox_test_is_zero(signature,sizeof(signature)))
+    {
+        printf("hcrypto rng failure: slhdsa sign failure not handled!\r\n");
+        ok=false;
+    }
+    memset(signature,0xAA,sizeof(signature));
+    if(hslhdsa_sha2_128s_sign_derand(signature,message,sizeof(message)-1,secret_key,NULL)
+            || !hbox_test_is_zero(signature,sizeof(signature)))
+    {
+        printf("hcrypto rng failure: slhdsa sign derand failure not handled!\r\n");
+        ok=false;
+    }
+    if(!hslhdsa_sha2_128s_sign(signature,message,sizeof(message)-1,secret_key)
+            || !hslhdsa_sha2_128s_verify(signature,message,sizeof(message)-1,public_key))
+    {
+        printf("hcrypto rng failure: slhdsa recovery flow failed!\r\n");
+        ok=false;
+    }
+    return ok;
+}
+
+static bool hbox_test_hlms_rng_failure(void)
+{
+    bool ok=true;
+    hlms_params_t params={0};
+    static const uint8_t message[]="LMS rng failure";
+    if(!hlms_params_init(&params,HLMS_LMS_TYPE_SHA256_M32_H5,HLMS_LMOTS_TYPE_SHA256_N32_W8))
+    {
+        printf("hcrypto rng failure: lms params failed!\r\n");
+        return false;
+    }
+    size_t public_key_length=hlms_public_key_size(&params);
+    size_t private_key_length=hlms_private_key_size(&params);
+    size_t signature_length=hlms_signature_size(&params);
+    std::vector<uint8_t> public_key(public_key_length);
+    std::vector<uint8_t> private_key(private_key_length);
+    std::vector<uint8_t> signature(signature_length);
+    uint8_t seed[HLMS_MAX_HASH_BYTES]={0};
+    uint8_t identifier[16]={0};
+    if(!hlms_keypair_derand(&params,public_key.data(),public_key_length,private_key.data(),private_key_length,seed,identifier))
+    {
+        printf("hcrypto rng failure: lms deterministic keypair failed!\r\n");
+        return false;
+    }
+    memset(public_key.data(),0xAA,public_key_length);
+    memset(private_key.data(),0xAA,private_key_length);
+    hbox_test_rng_failure_install();
+    bool keypair_ok=hlms_keypair(&params,public_key.data(),public_key_length,private_key.data(),private_key_length);
+    hbox_test_rng_failure_restore();
+    if(keypair_ok || !hbox_test_is_zero(public_key.data(),public_key_length)
+            || !hbox_test_is_zero(private_key.data(),private_key_length))
+    {
+        printf("hcrypto rng failure: lms keypair failure not handled!\r\n");
+        ok=false;
+    }
+    if(!hlms_keypair(&params,public_key.data(),public_key_length,private_key.data(),private_key_length))
+    {
+        printf("hcrypto rng failure: lms keypair recovery failed!\r\n");
+        return false;
+    }
+    memset(signature.data(),0xAA,signature_length);
+    hbox_test_rng_failure_install();
+    bool sign_ok=hlms_sign(&params,signature.data(),signature_length,message,sizeof(message)-1,private_key.data(),private_key_length);
+    hbox_test_rng_failure_restore();
+    if(sign_ok || !hbox_test_is_zero(signature.data(),signature_length))
+    {
+        printf("hcrypto rng failure: lms sign failure not handled!\r\n");
+        ok=false;
+    }
+    if(!hlms_sign(&params,signature.data(),signature_length,message,sizeof(message)-1,private_key.data(),private_key_length)
+            || !hlms_verify(signature.data(),signature_length,message,sizeof(message)-1,public_key.data(),public_key_length))
+    {
+        printf("hcrypto rng failure: lms recovery flow failed!\r\n");
+        ok=false;
+    }
+    return ok;
+}
+
+static bool hbox_test_hhss_rng_failure(void)
+{
+    bool ok=true;
+    hhss_params_t params={0};
+    hlms_params_t levels[2];
+    memset(levels,0,sizeof(levels));
+    static const uint8_t message[]="HSS rng failure";
+    if(!hlms_params_init(&levels[0],HLMS_LMS_TYPE_SHA256_M32_H5,HLMS_LMOTS_TYPE_SHA256_N32_W8)
+            || !hlms_params_init(&levels[1],HLMS_LMS_TYPE_SHAKE_M32_H5,HLMS_LMOTS_TYPE_SHAKE_N32_W8)
+            || !hhss_params_init(&params,2,levels))
+    {
+        printf("hcrypto rng failure: hss params failed!\r\n");
+        return false;
+    }
+    size_t public_key_length=hhss_public_key_size(&params);
+    size_t private_key_length=hhss_private_key_size(&params);
+    size_t signature_length=hhss_signature_size(&params);
+    std::vector<uint8_t> public_key(public_key_length);
+    std::vector<uint8_t> private_key(private_key_length);
+    std::vector<uint8_t> signature(signature_length);
+    if(!hhss_keypair(&params,public_key.data(),public_key_length,private_key.data(),private_key_length))
+    {
+        printf("hcrypto rng failure: hss normal keypair failed!\r\n");
+        return false;
+    }
+    memset(public_key.data(),0xAA,public_key_length);
+    memset(private_key.data(),0xAA,private_key_length);
+    hbox_test_rng_failure_install();
+    bool keypair_ok=hhss_keypair(&params,public_key.data(),public_key_length,private_key.data(),private_key_length);
+    hbox_test_rng_failure_restore();
+    if(keypair_ok || !hbox_test_is_zero(public_key.data(),public_key_length)
+            || !hbox_test_is_zero(private_key.data(),private_key_length))
+    {
+        printf("hcrypto rng failure: hss keypair failure not handled!\r\n");
+        ok=false;
+    }
+    if(!hhss_keypair(&params,public_key.data(),public_key_length,private_key.data(),private_key_length))
+    {
+        printf("hcrypto rng failure: hss keypair recovery failed!\r\n");
+        return false;
+    }
+    memset(signature.data(),0xAA,signature_length);
+    hbox_test_rng_failure_install();
+    bool sign_ok=hhss_sign(signature.data(),signature_length,message,sizeof(message)-1,private_key.data(),private_key_length);
+    hbox_test_rng_failure_restore();
+    if(sign_ok || !hbox_test_is_zero(signature.data(),signature_length))
+    {
+        printf("hcrypto rng failure: hss sign failure not handled!\r\n");
+        ok=false;
+    }
+    if(!hhss_sign(signature.data(),signature_length,message,sizeof(message)-1,private_key.data(),private_key_length)
+            || !hhss_verify(signature.data(),signature_length,message,sizeof(message)-1,public_key.data(),public_key_length))
+    {
+        printf("hcrypto rng failure: hss recovery flow failed!\r\n");
+        ok=false;
+    }
+    return ok;
+}
+
+static bool hbox_test_hxmss_rng_failure(void)
+{
+    bool ok=true;
+    uint32_t oid=HXMSS_OID_SHA2_10_256;
+    size_t public_key_length=hxmss_public_key_size(oid);
+    size_t private_key_length=hxmss_private_key_size(oid);
+    size_t signature_length=hxmss_signature_size(oid);
+    std::vector<uint8_t> public_key(public_key_length);
+    std::vector<uint8_t> private_key(private_key_length);
+    std::vector<uint8_t> signature(signature_length);
+    uint8_t seed[3*HXMSS_MAX_N]={0};
+    static const uint8_t message[]="XMSS rng failure";
+    if(!hxmss_keypair_derand(oid,public_key.data(),public_key_length,private_key.data(),private_key_length,seed))
+    {
+        printf("hcrypto rng failure: xmss deterministic keypair failed!\r\n");
+        return false;
+    }
+    memset(public_key.data(),0xAA,public_key_length);
+    memset(private_key.data(),0xAA,private_key_length);
+    hbox_test_rng_failure_install();
+    bool keypair_ok=hxmss_keypair(oid,public_key.data(),public_key_length,private_key.data(),private_key_length);
+    hbox_test_rng_failure_restore();
+    if(keypair_ok || !hbox_test_is_zero(public_key.data(),public_key_length)
+            || !hbox_test_is_zero(private_key.data(),private_key_length))
+    {
+        printf("hcrypto rng failure: xmss keypair failure not handled!\r\n");
+        ok=false;
+    }
+    memset(public_key.data(),0xAA,public_key_length);
+    memset(private_key.data(),0xAA,private_key_length);
+    if(hxmss_keypair_derand(oid,public_key.data(),public_key_length,private_key.data(),private_key_length,NULL)
+            || !hbox_test_is_zero(public_key.data(),public_key_length)
+            || !hbox_test_is_zero(private_key.data(),private_key_length))
+    {
+        printf("hcrypto rng failure: xmss keypair derand failure not handled!\r\n");
+        ok=false;
+    }
+    if(!hxmss_keypair(oid,public_key.data(),public_key_length,private_key.data(),private_key_length))
+    {
+        printf("hcrypto rng failure: xmss keypair recovery failed!\r\n");
+        return false;
+    }
+    if(!hxmss_sign(signature.data(),signature_length,message,sizeof(message)-1,private_key.data(),private_key_length)
+            || !hxmss_verify(signature.data(),signature_length,message,sizeof(message)-1,public_key.data(),public_key_length))
+    {
+        printf("hcrypto rng failure: xmss normal sign failed!\r\n");
+        return false;
+    }
+    std::vector<uint8_t> bad_private_key=private_key;
+    if(!hxmss_keypair_derand(oid,public_key.data(),public_key_length,bad_private_key.data(),private_key_length,seed))
+    {
+        return false;
+    }
+    bad_private_key[8+2*32]^=0x01;
+    memset(signature.data(),0xAA,signature_length);
+    if(hxmss_sign(signature.data(),signature_length,message,sizeof(message)-1,bad_private_key.data(),private_key_length)
+            || !hbox_test_is_zero(signature.data(),signature_length))
+    {
+        printf("hcrypto rng failure: xmss sign failure not handled!\r\n");
+        ok=false;
+    }
+    return ok;
+}
+
+static bool hbox_test_hgost_rng_failure(void)
+{
+    bool ok=true;
+    const hgost_curve_t *curve=hgost_curve_get(HGOST_CURVE_GC256A);
+    uint8_t public_key[64];
+    uint8_t private_key[32];
+    uint8_t signature[64];
+    static const uint8_t message[]="GOST rng failure";
+    if((curve==NULL) || !hgost_keygen(curve,public_key,private_key)
+            || !hgost_sign(curve,private_key,message,sizeof(message)-1,NULL,signature)
+            || !hgost_verify(curve,public_key,message,sizeof(message)-1,signature))
+    {
+        printf("hcrypto rng failure: gost normal flow failed!\r\n");
+        return false;
+    }
+    memset(public_key,0xAA,sizeof(public_key));
+    memset(private_key,0xAA,sizeof(private_key));
+    hbox_test_rng_failure_install();
+    bool keygen_ok=hgost_keygen(curve,public_key,private_key);
+    hbox_test_rng_failure_restore();
+    if(keygen_ok || !hbox_test_is_zero(public_key,sizeof(public_key))
+            || !hbox_test_is_zero(private_key,sizeof(private_key)))
+    {
+        printf("hcrypto rng failure: gost keygen failure not handled!\r\n");
+        ok=false;
+    }
+    if(!hgost_keygen(curve,public_key,private_key))
+    {
+        printf("hcrypto rng failure: gost keygen recovery failed!\r\n");
+        return false;
+    }
+    memset(signature,0xAA,sizeof(signature));
+    hbox_test_rng_failure_install();
+    bool sign_ok=hgost_sign(curve,private_key,message,sizeof(message)-1,NULL,signature);
+    hbox_test_rng_failure_restore();
+    if(sign_ok || !hbox_test_is_zero(signature,sizeof(signature)))
+    {
+        printf("hcrypto rng failure: gost sign failure not handled!\r\n");
+        ok=false;
+    }
+    if(!hgost_sign(curve,private_key,message,sizeof(message)-1,NULL,signature)
+            || !hgost_verify(curve,public_key,message,sizeof(message)-1,signature))
+    {
+        printf("hcrypto rng failure: gost recovery flow failed!\r\n");
+        ok=false;
+    }
+    return ok;
+}
+
 #endif // HBOX_TEST_RNG_INJECTION_SUPPORTED
 
 int hbox_test_rng_failure(void)
@@ -929,6 +1342,17 @@ int hbox_test_rng_failure(void)
     ok=(hbox_test_hfrodokem_rng_failure() && ok);
     ok=(hbox_test_hsntrup_rng_failure() && ok);
     ok=(hbox_test_hfalcon_rng_failure() && ok);
+    ok=(hbox_test_hmlkem512_rng_failure() && ok);
+    ok=(hbox_test_hmlkem768_rng_failure() && ok);
+    ok=(hbox_test_hmlkem1024_rng_failure() && ok);
+    ok=(hbox_test_hmldsa44_rng_failure() && ok);
+    ok=(hbox_test_hmldsa65_rng_failure() && ok);
+    ok=(hbox_test_hmldsa87_rng_failure() && ok);
+    ok=(hbox_test_hslhdsa_rng_failure() && ok);
+    ok=(hbox_test_hlms_rng_failure() && ok);
+    ok=(hbox_test_hhss_rng_failure() && ok);
+    ok=(hbox_test_hxmss_rng_failure() && ok);
+    ok=(hbox_test_hgost_rng_failure() && ok);
     printf("hcrypto rng failure: %s\r\n",ok?"ok":"failed");
     return ok?0:1;
 #endif

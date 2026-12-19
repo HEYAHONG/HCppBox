@@ -457,7 +457,7 @@ static bool hlms_test_arguments(void)
     hlms_params_t levels[2];
     uint8_t public_key[64]={0};
     uint8_t private_key[64]={0};
-    uint8_t signature[64]={0};
+    uint8_t signature[2048]={0};
 
     HLMS_TEST_CHECK(!hlms_params_init(NULL,HLMS_LMS_TYPE_SHA256_M32_H5,HLMS_LMOTS_TYPE_SHA256_N32_W8));
     HLMS_TEST_CHECK(!hlms_params_init(&params,0,HLMS_LMOTS_TYPE_SHA256_N32_W8));
