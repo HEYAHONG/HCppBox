@@ -17,6 +17,7 @@ stages:
     displayName: 构建
     strategy: naturally
     trigger: auto
+    runs-on: ubuntu-latest
     executor: []
     steps:
       - step: execute@docker
@@ -44,6 +45,7 @@ stages:
     displayName: 发布
     strategy: naturally
     trigger: auto
+    runs-on: ubuntu-latest
     executor: []
     steps:
       - step: release@gitee

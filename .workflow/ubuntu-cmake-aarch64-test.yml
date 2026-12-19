@@ -16,6 +16,7 @@ stages:
     displayName: 构建与测试
     strategy: naturally
     trigger: auto
+    runs-on: ubuntu-latest
     executor: []
     steps:
       - step: execute@docker
