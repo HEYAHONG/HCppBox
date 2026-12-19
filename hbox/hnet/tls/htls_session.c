@@ -185,10 +185,21 @@ static bool htls_session_cache_entry_expired(htls_session_cache_t *cache,htls_se
     {
         return true;
     }
-    if(entry->flags.tls13 && entry->flags.has_ticket && (entry->ticket_lifetime>0)
-            && (age>entry->ticket_lifetime))
+    if(entry->flags.tls13 && entry->flags.has_ticket)
     {
-        return true;
+        uint32_t lifetime=entry->ticket_lifetime;
+        if(lifetime==0)
+        {
+            return true;
+        }
+        if(lifetime>HTLS_TLS13_TICKET_MAX_LIFETIME)
+        {
+            lifetime=HTLS_TLS13_TICKET_MAX_LIFETIME;
+        }
+        if(age>lifetime)
+        {
+            return true;
+        }
     }
     return false;
 }
@@ -615,6 +626,144 @@ static bool htls_session_entry_binding_matches(const htls_context_t *context,con
     return true;
 }
 
+static bool htls_session_entry_binding_matches_client(const htls_context_t *context,const htls_session_entry_t *entry)
+{
+    if((context==NULL) || (entry==NULL))
+    {
+        return false;
+    }
+    const char *server_name=context->htls_tls_config.server_name;
+    size_t sni_length=(server_name!=NULL)?strlen(server_name):0;
+    if(entry->sni_length!=sni_length)
+    {
+        return false;
+    }
+    if((sni_length>0) && (memcmp(entry->sni,server_name,sni_length)!=0))
+    {
+        return false;
+    }
+    if(entry->alpn_length==0)
+    {
+        return true;
+    }
+    if((context->htls_tls_config.alpn_protocols==NULL)
+            || (context->htls_tls_config.alpn_protocol_count==0))
+    {
+        return false;
+    }
+    for(size_t i=0; i<context->htls_tls_config.alpn_protocol_count; i++)
+    {
+        const char *protocol=context->htls_tls_config.alpn_protocols[i];
+        if(protocol==NULL)
+        {
+            continue;
+        }
+        size_t protocol_length=strlen(protocol);
+        if((protocol_length==entry->alpn_length)
+                && (memcmp(protocol,entry->alpn,protocol_length)==0))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool htls_session_entry_tls13_ticket_valid_at(const htls_session_entry_t *entry,int64_t now)
+{
+    if((entry==NULL) || !entry->flags.tls13 || !entry->flags.has_ticket || (entry->ticket_length==0))
+    {
+        return false;
+    }
+    uint32_t lifetime=entry->ticket_lifetime;
+    if(lifetime==0)
+    {
+        return false;
+    }
+    if(lifetime>HTLS_TLS13_TICKET_MAX_LIFETIME)
+    {
+        lifetime=HTLS_TLS13_TICKET_MAX_LIFETIME;
+    }
+    if((entry->htls_tls_timestamp>0) && (now>=entry->htls_tls_timestamp)
+            && ((uint64_t)(now-entry->htls_tls_timestamp)>(uint64_t)lifetime))
+    {
+        return false;
+    }
+    return true;
+}
+
+/* TLS与QUIC共用的TLS1.3 NewSessionTicket解析与缓存写入。 */
+static bool htls_session_cache_store_tls13_new_session_ticket(htls_context_t *context,const uint8_t *body,size_t body_length)
+{
+    if((context==NULL) || (context->tls13_state==NULL) || (context->tls13_state->psk_state==NULL)
+            || (context->tls13_resumption_secret_length==0)
+            || (context->htls_tls_config.session_cache==NULL)
+            || (context->htls_tls_config.server_name==NULL)
+            || (body==NULL) || (body_length<6))
+    {
+        return false;
+    }
+    htls_reader_t reader;
+    htls_reader_init(&reader,body,body_length);
+    uint32_t ticket_lifetime=htls_reader_u32(&reader);
+    uint32_t ticket_age_add=htls_reader_u32(&reader);
+    uint8_t nonce_length=htls_reader_u8(&reader);
+    const uint8_t *nonce=htls_reader_bytes(&reader,nonce_length);
+    uint16_t ticket_length=htls_reader_u16(&reader);
+    const uint8_t *ticket=htls_reader_bytes(&reader,ticket_length);
+    uint16_t extensions_length=htls_reader_u16(&reader);
+    const uint8_t *extensions=htls_reader_bytes(&reader,extensions_length);
+    if(!reader.flags.ok || (nonce==NULL) || (ticket==NULL) || (extensions==NULL)
+            || (nonce_length>sizeof(((htls_session_entry_t *)0)->ticket_nonce))
+            || (ticket_length==0)
+            || (ticket_length>sizeof(((htls_session_entry_t *)0)->htls_tls_ticket))
+            || (ticket_lifetime==0))
+    {
+        return false;
+    }
+    if(ticket_lifetime>HTLS_TLS13_TICKET_MAX_LIFETIME)
+    {
+        ticket_lifetime=HTLS_TLS13_TICKET_MAX_LIFETIME;
+    }
+    htls_session_entry_t entry;
+    memset(&entry,0,sizeof(entry));
+    entry.flags.valid=true;
+    entry.flags.tls13=true;
+    (void)htls_copy_host(entry.htls_tls_host,sizeof(entry.htls_tls_host),
+                         context->htls_tls_config.server_name);
+    entry.id_length=32;
+    htls_random(context,entry.id,entry.id_length);
+    entry.cipher_suite=context->cipher_suite;
+    entry.prf_hash=context->prf_hash;
+    memcpy(entry.resumption_secret,context->tls13_resumption_secret,context->tls13_resumption_secret_length);
+    memcpy(entry.ticket_nonce,nonce,nonce_length);
+    entry.ticket_nonce_length=nonce_length;
+    entry.ticket_age_add=ticket_age_add;
+    entry.ticket_lifetime=ticket_lifetime;
+    memcpy(entry.htls_tls_ticket,ticket,ticket_length);
+    entry.ticket_length=ticket_length;
+    entry.flags.has_ticket=true;
+    htls_reader_t nst_ext_reader;
+    htls_reader_init(&nst_ext_reader,extensions,extensions_length);
+    while(nst_ext_reader.htls_tls_offset+4<=nst_ext_reader.htls_tls_length)
+    {
+        uint16_t nst_ext_type=htls_reader_u16(&nst_ext_reader);
+        uint16_t nst_ext_length=htls_reader_u16(&nst_ext_reader);
+        const uint8_t *nst_ext_data=htls_reader_bytes(&nst_ext_reader,nst_ext_length);
+        if(!nst_ext_reader.flags.ok || (nst_ext_data==NULL))
+        {
+            break;
+        }
+        if((nst_ext_type==HTLS_EXTENSION_EARLY_DATA) && (nst_ext_length==4))
+        {
+            entry.max_early_data=((uint32_t)nst_ext_data[0]<<24)|((uint32_t)nst_ext_data[1]<<16)|((uint32_t)nst_ext_data[2]<<8)|nst_ext_data[3];
+        }
+    }
+    entry.htls_tls_timestamp=htls_time_now();
+    htls_session_entry_set_binding(context,&entry);
+    htls_session_entry_set_revocation(context,&entry);
+    return htls_session_cache_put(context->htls_tls_config.session_cache,&entry);
+}
+
 static void htls_session_cache_invalidate_context(htls_context_t *context)
 {
     if((context==NULL) || (context->htls_tls_config.session_cache==NULL))
@@ -883,16 +1032,16 @@ static bool htls_ticket_decrypt_with_key(htls_context_t *context,const uint8_t *
                 goto done;
             }
             entry->flags.tls13=true;
+            if(entry->ticket_lifetime==0)
+            {
+                goto done;
+            }
+            if(entry->ticket_lifetime>HTLS_TLS13_TICKET_MAX_LIFETIME)
+            {
+                entry->ticket_lifetime=HTLS_TLS13_TICKET_MAX_LIFETIME;
+            }
             int64_t now=htls_time_now();
             uint64_t lifetime=entry->ticket_lifetime;
-            if(lifetime==0)
-            {
-                lifetime=86400;
-            }
-            if(lifetime>604800)
-            {
-                lifetime=604800;
-            }
             if((entry->htls_tls_timestamp<=now+300) && ((now-entry->htls_tls_timestamp)<=(int64_t)lifetime))
             {
                 entry->flags.valid=true;
@@ -1215,6 +1364,11 @@ bool htls_internal_test_ticket_decrypt(htls_context_t *context,const uint8_t *ti
         return false;
     }
     return htls_ticket_decrypt(context,ticket,ticket_length,entry);
+}
+
+bool htls_internal_test_store_tls13_new_session_ticket(htls_context_t *context,const uint8_t *body,size_t body_length)
+{
+    return htls_session_cache_store_tls13_new_session_ticket(context,body,body_length);
 }
 
 void htls_internal_test_advance_replay_cache_time(uint64_t milliseconds)

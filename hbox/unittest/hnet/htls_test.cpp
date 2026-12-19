@@ -6946,10 +6946,17 @@ static bool htls_test_memory_ticket_binding(const htls_test_certificate_t *certi
             htls_result_t result=htls_connect(session.client);
             ok=(result==HTLS_WANT_READ) || (result==HTLS_OK);
         }
-        if(ok)
+        if(ok && options.expect_reuse)
         {
             ok=(htls_write_early_data(session.client,early_data_bytes,sizeof(early_data_bytes),&written)==HTLS_OK)
                && (written==sizeof(early_data_bytes));
+        }
+        else if(ok)
+        {
+            /* 绑定不匹配时客户端必须抑制0-RTT写入。 */
+            size_t rejected_written=0;
+            ok=(htls_write_early_data(session.client,early_data_bytes,sizeof(early_data_bytes),&rejected_written)==HTLS_ERROR)
+               && (rejected_written==0);
         }
         for(size_t i=0; (i<200000) && ok; i++)
         {
@@ -6972,6 +6979,13 @@ static bool htls_test_memory_ticket_binding(const htls_test_certificate_t *certi
             bool reused=htls_is_session_reused(session.client) && htls_is_session_reused(session.server);
             bool accepted=htls_is_early_data_accepted(session.client) && htls_is_early_data_accepted(session.server);
             ok=(reused==options.expect_reuse) && (accepted==options.expect_reuse);
+            if(!options.expect_reuse && ok)
+            {
+                /* 绑定不匹配只抑制0-RTT，PSK仍被offer但由服务端拒绝恢复。 */
+                ok=!session.client->flags.tls13_early_data_offered
+                   && !session.server->flags.tls13_early_data_offered
+                   && session.client->flags.tls13_psk_offered;
+            }
         }
         if(ok && options.expect_reuse)
         {
@@ -7173,6 +7187,8 @@ static bool htls_test_memory_ticket_legacy_rejected(const htls_test_certificate_
         memcpy(entry.htls_tls_host,"localhost",sizeof("localhost"));
         entry.cipher_suite=HTLS_CIPHER_AES_128_GCM_SHA256;
         entry.prf_hash=HTLS_PRF_SHA256;
+        memcpy(entry.sni,"localhost",sizeof("localhost")-1);
+        entry.sni_length=sizeof("localhost")-1;
         memset(entry.resumption_secret,0x33,sizeof(entry.resumption_secret));
         entry.ticket_nonce_length=8;
         memset(entry.ticket_nonce,0x22,sizeof(entry.ticket_nonce));
@@ -10078,6 +10094,308 @@ static bool htls_test_tls13_ticket_age_expired(const htls_test_certificate_t *ce
     return htls_test_tls13_ticket_age_case(certificate,1,10000,2000,false);
 }
 
+static std::vector<uint8_t> htls_test_build_tls13_nst_body(uint32_t lifetime,uint32_t max_early_data)
+{
+    std::vector<uint8_t> body;
+    body.push_back((uint8_t)(lifetime>>24));
+    body.push_back((uint8_t)(lifetime>>16));
+    body.push_back((uint8_t)(lifetime>>8));
+    body.push_back((uint8_t)lifetime);
+    body.push_back(0x11);
+    body.push_back(0x22);
+    body.push_back(0x33);
+    body.push_back(0x44);
+    body.push_back(8);
+    for(size_t i=0; i<8; i++)
+    {
+        body.push_back((uint8_t)(0x30+i));
+    }
+    htls_test_append_u16(body,16);
+    for(size_t i=0; i<16; i++)
+    {
+        body.push_back((uint8_t)(0x50+i));
+    }
+    std::vector<uint8_t> extensions;
+    if(max_early_data>0)
+    {
+        htls_test_append_u16(extensions,HTLS_EXTENSION_EARLY_DATA);
+        htls_test_append_u16(extensions,4);
+        extensions.push_back((uint8_t)(max_early_data>>24));
+        extensions.push_back((uint8_t)(max_early_data>>16));
+        extensions.push_back((uint8_t)(max_early_data>>8));
+        extensions.push_back((uint8_t)max_early_data);
+    }
+    htls_test_append_u16(body,(uint16_t)extensions.size());
+    body.insert(body.end(),extensions.begin(),extensions.end());
+    return body;
+}
+
+static bool htls_test_tls13_nst_lifetime_rules(const htls_test_certificate_t *certificate)
+{
+    (void)certificate;
+    const char *alpn_list[1]={"h2"};
+    htls_session_cache_t *cache=htls_session_cache_create(4);
+    if(cache==NULL)
+    {
+        return false;
+    }
+    bool ok=true;
+    htls_tls_config_t config;
+    htls_tls_config_init(&config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    config.net.read_callback=htls_test_parser_dummy_read;
+    config.net.write_callback=htls_test_parser_dummy_write;
+    config.verify_mode=HTLS_VERIFY_NONE;
+    config.min_version=HTLS_VERSION_TLS13;
+    config.max_version=HTLS_VERSION_TLS13;
+    config.server_name="localhost";
+    config.alpn_protocols=alpn_list;
+    config.alpn_protocol_count=1;
+    htls_tls_config_set_session_cache(&config,cache);
+    htls_tls_config_set_session_ticket(&config,true,NULL,0);
+    htls_context_t *context=htls_context_create(&config);
+    ok=ok && (context!=NULL) && (context->tls13_state!=NULL) && (context->tls13_state->psk_state!=NULL);
+    if(ok)
+    {
+        context->cipher_suite=HTLS_CIPHER_AES_128_GCM_SHA256;
+        context->prf_hash=HTLS_PRF_SHA256;
+        memcpy(context->alpn_protocol,"h2",3);
+        context->tls13_resumption_secret_length=32;
+        memset(context->tls13_resumption_secret,0x5a,32);
+        std::vector<uint8_t> body_zero=htls_test_build_tls13_nst_body(0,4096);
+        ok=ok && !htls_internal_test_store_tls13_new_session_ticket(context,body_zero.data(),body_zero.size());
+        ok=ok && (htls_session_cache_count(cache)==0);
+        std::vector<uint8_t> body_cap=htls_test_build_tls13_nst_body(9999999,4096);
+        ok=ok && htls_internal_test_store_tls13_new_session_ticket(context,body_cap.data(),body_cap.size());
+        htls_session_entry_t entry;
+        memset(&entry,0,sizeof(entry));
+        ok=ok && htls_test_session_cache_find_ticket(cache,"localhost",&entry);
+        ok=ok && (entry.ticket_lifetime==HTLS_TLS13_TICKET_MAX_LIFETIME)
+           && (entry.max_early_data==4096)
+           && (entry.alpn_length==2) && (memcmp(entry.alpn,"h2",2)==0)
+           && (entry.sni_length==strlen("localhost")) && (memcmp(entry.sni,"localhost",strlen("localhost"))==0);
+    }
+    if(context!=NULL)
+    {
+        htls_context_free(context);
+    }
+
+    /* QUIC使用同一NST解析/缓存路径，保持生命周期钳制、0拒绝与绑定一致。 */
+    htls_session_cache_clear(cache);
+    const char *quic_alpn[1]={"h3"};
+    htls_quic_config_t quic_config;
+    htls_quic_config_init(&quic_config,HTLS_ROLE_CLIENT);
+    htls_quic_config_set_io(&quic_config,htls_test_parser_dummy_read,htls_test_parser_dummy_write,NULL);
+    quic_config.tls.verify_mode=HTLS_VERIFY_NONE;
+    quic_config.tls.server_name="localhost";
+    quic_config.tls.alpn_protocols=quic_alpn;
+    quic_config.tls.alpn_protocol_count=1;
+    htls_tls_config_set_session_cache(&quic_config.tls,cache);
+    htls_quic_context_t *quic=htls_quic_context_create(&quic_config);
+    uint8_t quic_secret[32];
+    memset(quic_secret,0x6b,sizeof(quic_secret));
+    ok=ok && (quic!=NULL)
+       && htls_internal_test_quic_prepare_nst_state(quic,HTLS_CIPHER_AES_128_GCM_SHA256,HTLS_PRF_SHA256,"h3",quic_secret,sizeof(quic_secret));
+    if(ok)
+    {
+        htls_quic_context_t *qtls=quic;
+        auto make_message=[](const std::vector<uint8_t> &body)
+        {
+            std::vector<uint8_t> message(4,0);
+            message[0]=HTLS_HANDSHAKE_NEW_SESSION_TICKET;
+            message.insert(message.end(),body.begin(),body.end());
+            return message;
+        };
+        std::vector<uint8_t> body_zero=htls_test_build_tls13_nst_body(0,8192);
+        std::vector<uint8_t> msg_zero=make_message(body_zero);
+        ok=ok && htls_internal_test_quic_handle_new_session_ticket(qtls,msg_zero.data(),msg_zero.size());
+        ok=ok && (htls_session_cache_count(cache)==0);
+        std::vector<uint8_t> body_cap=htls_test_build_tls13_nst_body(700000,8192);
+        std::vector<uint8_t> msg_cap=make_message(body_cap);
+        ok=ok && htls_internal_test_quic_handle_new_session_ticket(qtls,msg_cap.data(),msg_cap.size());
+        htls_session_entry_t entry;
+        memset(&entry,0,sizeof(entry));
+        ok=ok && htls_test_session_cache_find_ticket(cache,"localhost",&entry);
+        ok=ok && (entry.ticket_lifetime==HTLS_TLS13_TICKET_MAX_LIFETIME)
+           && (entry.max_early_data==8192)
+           && (entry.alpn_length==2) && (memcmp(entry.alpn,"h3",2)==0)
+           && (entry.sni_length==strlen("localhost")) && (memcmp(entry.sni,"localhost",strlen("localhost"))==0);
+    }
+    if(quic!=NULL)
+    {
+        htls_quic_context_free(quic);
+    }
+    htls_session_cache_free(cache);
+    return ok;
+}
+
+static bool htls_test_tls13_psk_gating_case(const htls_test_certificate_t *certificate,int mode)
+{
+    static const uint8_t ticket_key[16]=
+    {
+        0x91,0x92,0x93,0x94,0x95,0x96,0x97,0x98,
+        0x99,0x9a,0x9b,0x9c,0x9d,0x9e,0x9f,0xa0
+    };
+    static const uint16_t aes128_suite[1]={HTLS_CIPHER_AES_128_GCM_SHA256};
+    static const uint16_t aes256_suite[1]={HTLS_CIPHER_AES_256_GCM_SHA384};
+    static const uint16_t chacha_suite[1]={HTLS_CIPHER_CHACHA20_POLY1305_SHA256};
+    const uint16_t *round0_suites=aes128_suite;
+    const uint16_t *round1_suites=(mode==1)?aes256_suite:((mode==2)?chacha_suite:aes128_suite);
+    const char *round0_alpn=(mode==3)?"h2":((mode==4)?"h2":NULL);
+    const char *round1_alpn=(mode==3)?"http/1.1":((mode==4)?"h2":NULL);
+    bool expect_resume_requested=(mode==2)||(mode==3)||(mode==4);
+    bool expect_psk_offered=(mode==2)||(mode==3)||(mode==4);
+    bool expect_early_offered=(mode==4);
+    bool expect_reused=(mode==2)||(mode==4);
+    bool expect_early_accepted=(mode==4);
+    htls_session_cache_t *cache=htls_session_cache_create(4);
+    if(cache==NULL)
+    {
+        return false;
+    }
+    bool ok=true;
+    const char *round0_alpn_list[1]={round0_alpn};
+    const char *round1_alpn_list[1]={round1_alpn};
+    for(int round=0; (round<2) && ok; round++)
+    {
+        htls_test_memory_session_t session;
+        session=htls_test_memory_session_t();
+        session.client_endpoint.link=&session.link;
+        session.client_endpoint.from_a=true;
+        session.server_endpoint.link=&session.link;
+        session.server_endpoint.from_a=false;
+
+        htls_tls_config_t client_config;
+        htls_tls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+        htls_tls_config_set_io(&client_config,htls_test_memory_read,htls_test_memory_write,&session.client_endpoint);
+        client_config.verify_mode=HTLS_VERIFY_NONE;
+        client_config.server_name="localhost";
+        client_config.min_version=HTLS_VERSION_TLS13;
+        client_config.max_version=HTLS_VERSION_TLS13;
+        client_config.cipher_suites=(round==0)?round0_suites:round1_suites;
+        client_config.cipher_suite_count=1;
+        if(round==1)
+        {
+            client_config.flags.early_data=true;
+        }
+        if((round==0 && round0_alpn!=NULL) || (round==1 && round1_alpn!=NULL))
+        {
+            client_config.alpn_protocols=(round==0)?round0_alpn_list:round1_alpn_list;
+            client_config.alpn_protocol_count=1;
+        }
+        htls_tls_config_set_session_cache(&client_config,cache);
+        htls_tls_config_set_session_ticket(&client_config,true,NULL,0);
+
+        htls_tls_config_t server_config;
+        htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+        htls_tls_config_set_io(&server_config,htls_test_memory_read,htls_test_memory_write,&session.server_endpoint);
+        htls_tls_config_set_certificate(&server_config,certificate->certificate.data(),certificate->certificate.size(),NULL,0);
+        htls_tls_config_set_rsa_private_key(&server_config,certificate->rsa_n.data(),certificate->rsa_n.size(),
+                                            certificate->rsa_e.data(),certificate->rsa_e.size(),
+                                            certificate->rsa_d.data(),certificate->rsa_d.size());
+        HTLS_TEST_SET_RSA_CRT(server_config,*certificate);
+        server_config.min_version=HTLS_VERSION_TLS13;
+        server_config.max_version=HTLS_VERSION_TLS13;
+        server_config.cipher_suites=(round==0)?round0_suites:round1_suites;
+        server_config.cipher_suite_count=1;
+        if((round==0 && round0_alpn!=NULL) || (round==1 && round1_alpn!=NULL))
+        {
+            server_config.alpn_protocols=(round==0)?round0_alpn_list:round1_alpn_list;
+            server_config.alpn_protocol_count=1;
+        }
+        if(round==0)
+        {
+            server_config.max_early_data_size=16384;
+            htls_tls_config_set_early_data_replay_check(&server_config,htls_test_replay_cache_allow_cb,NULL);
+            htls_tls_config_set_session_ticket(&server_config,false,ticket_key,sizeof(ticket_key));
+            htls_tls_config_set_session_ticket_lifetime(&server_config,3600);
+        }
+        else
+        {
+            server_config.max_early_data_size=16384;
+            htls_tls_config_set_early_data_replay_check(&server_config,htls_test_replay_cache_allow_cb,NULL);
+            htls_tls_config_set_session_ticket(&server_config,false,ticket_key,sizeof(ticket_key));
+        }
+
+        session.client=htls_context_create(&client_config);
+        session.server=htls_context_create(&server_config);
+        ok=ok && (session.client!=NULL) && (session.server!=NULL);
+        if(round==0)
+        {
+            ok=ok && htls_test_memory_session_connect(&session);
+            if(ok)
+            {
+                uint8_t buffer[8];
+                ok=htls_test_write_all(session.client,(const uint8_t *)"t0",2);
+                ok=ok && htls_test_read_all(session.server,buffer,2) && (memcmp(buffer,"t0",2)==0);
+                for(size_t i=0; (i<200000) && ok && !htls_test_session_cache_find_ticket(cache,"localhost",NULL); i++)
+                {
+                    size_t discard_length=0;
+                    htls_result_t cr=htls_read(session.client,buffer,sizeof(buffer),&discard_length);
+                    if((cr!=HTLS_OK) && (cr!=HTLS_WANT_READ) && (cr!=HTLS_WANT_WRITE))
+                    {
+                        ok=false;
+                    }
+                    htls_test_poll_backoff();
+                }
+                ok=ok && htls_test_session_cache_find_ticket(cache,"localhost",NULL);
+                if(ok && (mode==0))
+                {
+                    htls_session_cache_set_timeout(cache,0);
+                    bool modified=false;
+                    int64_t now=(int64_t)time(NULL);
+                    for(size_t i=0; i<cache->htls_tls_capacity; i++)
+                    {
+                        htls_session_entry_t *candidate=&cache->htls_tls_entries[i];
+                        if(candidate->flags.valid && candidate->flags.has_ticket
+                                && (strcmp(candidate->htls_tls_host,"localhost")==0))
+                        {
+                            candidate->ticket_lifetime=999999;
+                            candidate->htls_tls_timestamp=now-(int64_t)HTLS_TLS13_TICKET_MAX_LIFETIME-100;
+                            modified=true;
+                        }
+                    }
+                    ok=ok && modified;
+                }
+            }
+        }
+        else
+        {
+            bool resume_requested_at_create=(session.client!=NULL) && session.client->flags.tls13_resume_requested;
+            ok=ok && (resume_requested_at_create==expect_resume_requested);
+            bool connected=ok && htls_test_memory_session_connect(&session);
+            ok=ok && connected;
+            if(ok)
+            {
+                ok=ok && (session.client->flags.tls13_psk_offered==expect_psk_offered);
+                ok=ok && (session.client->flags.tls13_early_data_offered==expect_early_offered);
+                ok=ok && (session.server->flags.tls13_early_data_offered==expect_early_offered);
+                ok=ok && (htls_is_session_reused(session.client)==expect_reused);
+                ok=ok && (htls_is_session_reused(session.server)==expect_reused);
+                ok=ok && (htls_is_early_data_accepted(session.client)==expect_early_accepted);
+                ok=ok && (htls_is_early_data_accepted(session.server)==expect_early_accepted);
+                uint8_t buffer[8];
+                ok=htls_test_write_all(session.client,(const uint8_t *)"ping",4);
+                ok=ok && htls_test_read_all(session.server,buffer,4) && (memcmp(buffer,"ping",4)==0);
+            }
+        }
+        htls_test_memory_session_free(&session);
+    }
+    htls_session_cache_free(cache);
+    return ok;
+}
+
+static bool htls_test_tls13_psk_availability_gating(const htls_test_certificate_t *certificate)
+{
+    for(int mode=0; mode<=4; mode++)
+    {
+        if(!htls_test_tls13_psk_gating_case(certificate,mode))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 typedef struct
 {
     int nst_count;
@@ -11461,6 +11779,213 @@ static bool htls_test_tls13_psk_modes_strict(const htls_test_certificate_t *cert
         ok=ok && !htls_internal_test_parse_tls13_client_hello(session.server,body.data(),body.size())
            && (htls_get_error(session.server)==expected);
         htls_test_memory_session_free(&session);
+        all_ok=all_ok && ok;
+    }
+    return all_ok;
+}
+
+static bool htls_test_psk_modes_extension_check(const std::vector<uint8_t> &flight,bool *present,bool *has_dhe_ke,bool *has_ke)
+{
+    htls_test_message_layout_t layout;
+    if(!htls_test_message_extension_layout(flight,HTLS_HANDSHAKE_CLIENT_HELLO,&layout))
+    {
+        return false;
+    }
+    size_t data_offset=0;
+    uint16_t length=0;
+    *present=htls_test_find_extension(flight,layout,HTLS_EXTENSION_PSK_KEY_EXCHANGE_MODES,NULL,&data_offset,&length);
+    *has_dhe_ke=false;
+    *has_ke=false;
+    if(!*present)
+    {
+        return true;
+    }
+    if((length<2) || ((size_t)flight[data_offset]+1!=length))
+    {
+        return false;
+    }
+    for(size_t i=0; i<flight[data_offset]; i++)
+    {
+        uint8_t mode=flight[data_offset+1+i];
+        if(mode==1)
+        {
+            *has_dhe_ke=true;
+        }
+        else if(mode==0)
+        {
+            *has_ke=true;
+        }
+    }
+    return true;
+}
+
+static bool htls_test_tls13_client_psk_key_exchange_modes(const htls_test_certificate_t *certificate)
+{
+    bool ok=true;
+    /* 首次完整握手（无缓存票据、无外部PSK）也发送psk_key_exchange_modes。 */
+    {
+        htls_test_memory_session_t session;
+        ok=htls_test_memory_simple_tls_init(&session,certificate,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,NULL,0,NULL,0,NULL);
+        std::vector<uint8_t> flight;
+        bool present=false,has_dhe=false,has_ke=false;
+        ok=ok && htls_test_memory_capture_client_flight(&session,&flight);
+        ok=ok && htls_test_psk_modes_extension_check(flight,&present,&has_dhe,&has_ke);
+        ok=ok && present && has_dhe;
+        htls_test_memory_session_free(&session);
+    }
+    /* 外部PSK继续遵循配置的模式列表。 */
+    {
+        htls_test_memory_session_t session;
+        ok=ok && htls_test_memory_simple_tls_init(&session,certificate,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,
+                htls_test_external_psk_a,sizeof(htls_test_external_psk_a),
+                htls_test_external_psk_identity,sizeof(htls_test_external_psk_identity)-1,NULL);
+        if(ok)
+        {
+            session.client->htls_tls_config.psk_key_exchange_modes=HTLS_TLS13_PSK_DHE_KE;
+        }
+        std::vector<uint8_t> flight;
+        bool present=false,has_dhe=false,has_ke=false;
+        ok=ok && htls_test_memory_capture_client_flight(&session,&flight);
+        ok=ok && htls_test_psk_modes_extension_check(flight,&present,&has_dhe,&has_ke);
+        ok=ok && present && has_dhe && !has_ke;
+        htls_test_memory_session_free(&session);
+    }
+    /* HRR后的第二个ClientHello仍发送该扩展。 */
+    {
+        htls_test_memory_session_t session;
+        bool init=false;
+        if(!htls_test_tls13_hrr_force_session(certificate,&session,&init))
+        {
+            htls_test_memory_session_free(&session);
+            return false;
+        }
+        ok=init && htls_test_tls13_hrr_send_first_flight(&session);
+        std::vector<uint8_t> first_flight=session.link.client_sent_bytes;
+        bool first_present=false,first_dhe=false,first_ke=false;
+        ok=ok && htls_test_psk_modes_extension_check(first_flight,&first_present,&first_dhe,&first_ke);
+        ok=ok && first_present && first_dhe;
+        session.link.client_sent_bytes.clear();
+        for(int i=0; ok && (i<20000) && (session.link.a_to_b.empty() || !session.client->flags.tls13_hrr_received); i++)
+        {
+            htls_result_t result=htls_connect(session.client);
+            if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+            {
+                ok=false;
+            }
+        }
+        std::vector<uint8_t> second_flight=session.link.client_sent_bytes;
+        bool second_present=false,second_dhe=false,second_ke=false;
+        ok=ok && session.client->flags.tls13_hrr_received;
+        ok=ok && htls_test_psk_modes_extension_check(second_flight,&second_present,&second_dhe,&second_ke);
+        ok=ok && second_present && second_dhe;
+        htls_test_memory_session_free(&session);
+    }
+    return ok;
+}
+
+static bool htls_test_tls13_server_nst_requires_psk_modes(const htls_test_certificate_t *certificate)
+{
+    static const uint8_t ticket_key[16]=
+    {
+        0xb1,0xb2,0xb3,0xb4,0xb5,0xb6,0xb7,0xb8,
+        0xb9,0xba,0xbb,0xbc,0xbd,0xbe,0xbf,0xc0
+    };
+    bool all_ok=true;
+    for(int variant=0; variant<2; variant++)
+    {
+        htls_session_cache_t *cache=htls_session_cache_create(4);
+        if(cache==NULL)
+        {
+            return false;
+        }
+        htls_test_memory_session_t session;
+        session=htls_test_memory_session_t();
+        session.client_endpoint.link=&session.link;
+        session.client_endpoint.from_a=true;
+        session.server_endpoint.link=&session.link;
+        session.server_endpoint.from_a=false;
+
+        htls_tls_config_t client_config;
+        htls_tls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+        htls_tls_config_set_io(&client_config,htls_test_memory_read,htls_test_memory_write,&session.client_endpoint);
+        client_config.verify_mode=HTLS_VERIFY_NONE;
+        client_config.server_name="localhost";
+        client_config.min_version=HTLS_VERSION_TLS13;
+        client_config.max_version=HTLS_VERSION_TLS13;
+        htls_tls_config_set_session_cache(&client_config,cache);
+        htls_tls_config_set_session_ticket(&client_config,true,NULL,0);
+
+        htls_tls_config_t server_config;
+        htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+        htls_tls_config_set_io(&server_config,htls_test_memory_read,htls_test_memory_write,&session.server_endpoint);
+        htls_tls_config_set_certificate(&server_config,certificate->certificate.data(),certificate->certificate.size(),NULL,0);
+        htls_tls_config_set_rsa_private_key(&server_config,certificate->rsa_n.data(),certificate->rsa_n.size(),
+                                            certificate->rsa_e.data(),certificate->rsa_e.size(),
+                                            certificate->rsa_d.data(),certificate->rsa_d.size());
+        HTLS_TEST_SET_RSA_CRT(server_config,*certificate);
+        server_config.min_version=HTLS_VERSION_TLS13;
+        server_config.max_version=HTLS_VERSION_TLS13;
+        htls_tls_config_set_session_ticket(&server_config,false,ticket_key,sizeof(ticket_key));
+
+        session.client=htls_context_create(&client_config);
+        session.server=htls_context_create(&server_config);
+        bool ok=(session.client!=NULL) && (session.server!=NULL);
+        if(ok && (variant==1))
+        {
+            htls_internal_test_omit_psk_modes_extension(session.client,true);
+        }
+        std::vector<uint8_t> flight;
+        ok=ok && htls_test_memory_capture_client_flight(&session,&flight);
+        bool present=false,has_dhe=false,has_ke=false;
+        ok=ok && htls_test_psk_modes_extension_check(flight,&present,&has_dhe,&has_ke);
+        if(variant==0)
+        {
+            ok=ok && present && has_dhe;
+        }
+        else
+        {
+            ok=ok && !present;
+        }
+        if(ok)
+        {
+            session.link.a_to_b=flight;
+            ok=htls_test_memory_session_connect(&session);
+        }
+        if(ok)
+        {
+            bool expect_ticket=(variant==0);
+            for(size_t i=0; ok && (i<200000); i++)
+            {
+                uint8_t discard[16];
+                size_t read_length=0;
+                htls_result_t client_result=htls_read(session.client,discard,sizeof(discard),&read_length);
+                htls_result_t server_result=htls_connect(session.server);
+                if((client_result==HTLS_ERROR) || (client_result==HTLS_CLOSED)
+                        || (server_result==HTLS_ERROR) || (server_result==HTLS_CLOSED))
+                {
+                    ok=false;
+                    break;
+                }
+                bool have_ticket=htls_test_session_cache_find_ticket(cache,"localhost",NULL);
+                if((have_ticket==expect_ticket) && session.link.b_to_a.empty()
+                        && ((server_result==HTLS_OK) || (server_result==HTLS_WANT_READ)))
+                {
+                    break;
+                }
+                htls_test_poll_backoff();
+            }
+            bool have_ticket=htls_test_session_cache_find_ticket(cache,"localhost",NULL);
+            ok=ok && (have_ticket==expect_ticket);
+            if(variant==1)
+            {
+                ok=ok && (htls_session_cache_count(cache)==0);
+            }
+            uint8_t buffer[8];
+            ok=ok && htls_test_write_all(session.client,(const uint8_t *)"nst",3);
+            ok=ok && htls_test_read_all(session.server,buffer,3) && (memcmp(buffer,"nst",3)==0);
+        }
+        htls_test_memory_session_free(&session);
+        htls_session_cache_free(cache);
         all_ok=all_ok && ok;
     }
     return all_ok;
@@ -38494,6 +39019,105 @@ static bool htls_test_openssl_has_integrity_only_ciphers(void)
     return found;
 }
 
+/* 通过实际内存TLS握手探测OpenSSL是否提供指定TLS命名组（如构建禁用弃用曲线）。 */
+static bool htls_test_openssl_tls_group_supported(const char *group,X509 *x509,EVP_PKEY *private_key)
+{
+    if((group==NULL) || (x509==NULL) || (private_key==NULL))
+    {
+        return false;
+    }
+    SSL_CTX *client_context=SSL_CTX_new(TLS_client_method());
+    SSL_CTX *server_context=SSL_CTX_new(TLS_server_method());
+    SSL *client=NULL;
+    SSL *server=NULL;
+    bool ok=false;
+    bool client_done=false;
+    bool server_done=false;
+    if((client_context==NULL) || (server_context==NULL))
+    {
+        goto done;
+    }
+    SSL_CTX_set_security_level(client_context,0);
+    SSL_CTX_set_security_level(server_context,0);
+    SSL_CTX_set_min_proto_version(client_context,TLS1_2_VERSION);
+    SSL_CTX_set_max_proto_version(client_context,TLS1_2_VERSION);
+    SSL_CTX_set_min_proto_version(server_context,TLS1_2_VERSION);
+    SSL_CTX_set_max_proto_version(server_context,TLS1_2_VERSION);
+    if((SSL_CTX_set_cipher_list(client_context,"ECDHE-ECDSA-AES128-GCM-SHA256:@SECLEVEL=0")!=1)
+            || (SSL_CTX_set_cipher_list(server_context,"ECDHE-ECDSA-AES128-GCM-SHA256:@SECLEVEL=0")!=1)
+            || (SSL_CTX_set1_groups_list(client_context,group)!=1)
+            || (SSL_CTX_set1_groups_list(server_context,group)!=1)
+            || (SSL_CTX_use_certificate(server_context,x509)!=1)
+            || (SSL_CTX_use_PrivateKey(server_context,private_key)!=1)
+            || (SSL_CTX_check_private_key(server_context)!=1))
+    {
+        goto done;
+    }
+    SSL_CTX_set_verify(client_context,SSL_VERIFY_NONE,NULL);
+    client=SSL_new(client_context);
+    server=SSL_new(server_context);
+    if((client==NULL) || (server==NULL))
+    {
+        goto done;
+    }
+    {
+        BIO *client_bio=NULL;
+        BIO *server_bio=NULL;
+        if(BIO_new_bio_pair(&client_bio,0,&server_bio,0)!=1)
+        {
+            if(client_bio!=NULL) BIO_free(client_bio);
+            if(server_bio!=NULL) BIO_free(server_bio);
+            goto done;
+        }
+        SSL_set_bio(client,client_bio,client_bio);
+        SSL_set_bio(server,server_bio,server_bio);
+    }
+    SSL_set_connect_state(client);
+    SSL_set_accept_state(server);
+    for(int i=0; (i<1000) && !(client_done && server_done); i++)
+    {
+        if(!client_done)
+        {
+            int result=SSL_do_handshake(client);
+            if(result==1)
+            {
+                client_done=true;
+            }
+            else
+            {
+                int error=SSL_get_error(client,result);
+                if((error!=SSL_ERROR_WANT_READ) && (error!=SSL_ERROR_WANT_WRITE))
+                {
+                    break;
+                }
+            }
+        }
+        if(!server_done)
+        {
+            int result=SSL_do_handshake(server);
+            if(result==1)
+            {
+                server_done=true;
+            }
+            else
+            {
+                int error=SSL_get_error(server,result);
+                if((error!=SSL_ERROR_WANT_READ) && (error!=SSL_ERROR_WANT_WRITE))
+                {
+                    break;
+                }
+            }
+        }
+    }
+    ok=client_done && server_done && (SSL_is_init_finished(client)==1) && (SSL_is_init_finished(server)==1);
+done:
+    if(client!=NULL) SSL_free(client);
+    if(server!=NULL) SSL_free(server);
+    if(client_context!=NULL) SSL_CTX_free(client_context);
+    if(server_context!=NULL) SSL_CTX_free(server_context);
+    return ok;
+}
+
 typedef struct
 {
     bool rsa;
@@ -38504,6 +39128,8 @@ typedef struct
     bool pss;
     bool p224;
     bool secp256k1;
+    bool tls_p224;
+    bool tls_secp256k1;
     bool brainpool_p256;
     bool p256_extra;
     bool brainpool_p384;
@@ -38548,6 +39174,10 @@ static const char *htls_test_capability_skip_reason(const std::string &name,cons
     {
         return "P-224 certificate";
     }
+    if(!capabilities.tls_p224 && has("P-224"))
+    {
+        return "P-224 TLS group";
+    }
     if(!capabilities.p256_extra && has("certificate store/sni/chain"))
     {
         return "P-256 certificate";
@@ -38555,6 +39185,10 @@ static const char *htls_test_capability_skip_reason(const std::string &name,cons
     if(!capabilities.secp256k1 && has("secp256k1"))
     {
         return "secp256k1 certificate";
+    }
+    if(!capabilities.tls_secp256k1 && has("secp256k1"))
+    {
+        return "secp256k1 TLS group";
     }
     if(!capabilities.brainpool_p256 && (has("brainpoolP256")
             || (has("brainpool") && !has("P384") && !has("P512"))))
@@ -39917,6 +40551,18 @@ int main(int argc,const char *argv[])
     {
         printf("htls: skipped: OpenSSL %s lacks secp256k1 certificate capability\r\n",openssl_version);
     }
+    capabilities.tls_p224=capabilities.p224
+                         && htls_test_openssl_tls_group_supported("P-224",certificate.extra_ec[0].x509,certificate.extra_ec[0].private_key_obj);
+    if(!capabilities.tls_p224)
+    {
+        printf("htls: skipped: OpenSSL %s lacks P-224 TLS group capability\r\n",openssl_version);
+    }
+    capabilities.tls_secp256k1=capabilities.secp256k1
+                              && htls_test_openssl_tls_group_supported("secp256k1",certificate.extra_ec[1].x509,certificate.extra_ec[1].private_key_obj);
+    if(!capabilities.tls_secp256k1)
+    {
+        printf("htls: skipped: OpenSSL %s lacks secp256k1 TLS group capability\r\n",openssl_version);
+    }
     capabilities.brainpool_p256=htls_test_extra_ec_certificate_generate(&certificate.extra_ec[2],NID_brainpoolP256r1,HTLS_EC_CURVE_BRAINPOOL_P256R1,9,32,"localhost");
     if(!capabilities.brainpool_p256)
     {
@@ -41175,6 +41821,10 @@ int main(int argc,const char *argv[])
         return htls_test_memory_ticket_binding(&certificate,options);
     }});
     tests.push_back({"tls1.3 ticket legacy rejected",[&certificate](){ return htls_test_memory_ticket_legacy_rejected(&certificate); }});
+    tests.push_back({"tls1.3 NST lifetime rules",[&certificate](){ return htls_test_tls13_nst_lifetime_rules(&certificate); }});
+    tests.push_back({"tls1.3 PSK availability gating",[&certificate](){ return htls_test_tls13_psk_availability_gating(&certificate); }});
+    tests.push_back({"TLS1.3 client psk_key_exchange_modes",[&certificate](){ return htls_test_tls13_client_psk_key_exchange_modes(&certificate); }});
+    tests.push_back({"TLS1.3 server NST requires psk_key_exchange_modes",[&certificate](){ return htls_test_tls13_server_nst_requires_psk_modes(&certificate); }});
     tests.push_back({"replay cache semantics",[&certificate](){(void)certificate; return htls_test_with_builtin_replay_cache([](){ return htls_test_replay_cache_semantics(); }); }});
     tests.push_back({"replay cache concurrency",[&certificate](){(void)certificate; return htls_test_with_builtin_replay_cache([](){ return htls_test_replay_cache_concurrency(); }); }});
     tests.push_back({"ech config",[&certificate](){(void)certificate; return htls_test_ech_config(); }});

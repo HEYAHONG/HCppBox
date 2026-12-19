@@ -1197,21 +1197,32 @@ htls_context_t *htls_context_init(void *buffer,size_t buffer_size,const htls_tls
                 context->session_id_length=entry.id_length;
                 if(entry.flags.tls13 && (context->max_version>=HTLS_VERSION_TLS13))
                 {
-                    context->flags.tls13_resume_requested=true;
-                    memcpy(context->tls13_resume_secret,entry.resumption_secret,sizeof(context->tls13_resume_secret));
-                    memcpy(context->tls13_resume_nonce,entry.ticket_nonce,entry.ticket_nonce_length);
-                    context->tls13_resume_nonce_length=entry.ticket_nonce_length;
-                    context->tls13_resume_age_add=entry.ticket_age_add;
-                    context->tls13_resume_lifetime=entry.ticket_lifetime;
-                    context->tls13_resume_timestamp=entry.htls_tls_timestamp;
-                    context->tls13_max_early_data=entry.max_early_data;
-                    context->tls13_resume_cipher_suite=entry.cipher_suite;
-                    context->tls13_resume_prf_hash=entry.prf_hash;
-                    if(entry.flags.has_ticket && (entry.ticket_length>0) && (entry.ticket_length<=sizeof(context->client_ticket)))
+                    if(htls_session_entry_tls13_ticket_valid_at(&entry,htls_time_now())
+                            && htls_tls13_context_resume_digest_available(context,entry.prf_hash))
                     {
-                        memcpy(context->client_ticket,entry.htls_tls_ticket,entry.ticket_length);
-                        context->client_ticket_length=entry.ticket_length;
-                        context->flags.ticket_requested=true;
+                        context->flags.tls13_resume_requested=true;
+                        context->flags.tls13_resume_binding_ok=htls_session_entry_binding_matches_client(context,&entry);
+                        memcpy(context->tls13_resume_secret,entry.resumption_secret,sizeof(context->tls13_resume_secret));
+                        memcpy(context->tls13_resume_nonce,entry.ticket_nonce,entry.ticket_nonce_length);
+                        context->tls13_resume_nonce_length=entry.ticket_nonce_length;
+                        context->tls13_resume_age_add=entry.ticket_age_add;
+                        context->tls13_resume_lifetime=(entry.ticket_lifetime>HTLS_TLS13_TICKET_MAX_LIFETIME)
+                                                        ?HTLS_TLS13_TICKET_MAX_LIFETIME:entry.ticket_lifetime;
+                        context->tls13_resume_timestamp=entry.htls_tls_timestamp;
+                        context->tls13_max_early_data=entry.max_early_data;
+                        context->tls13_resume_cipher_suite=entry.cipher_suite;
+                        context->tls13_resume_prf_hash=entry.prf_hash;
+                        if(entry.flags.has_ticket && (entry.ticket_length>0) && (entry.ticket_length<=sizeof(context->client_ticket)))
+                        {
+                            memcpy(context->client_ticket,entry.htls_tls_ticket,entry.ticket_length);
+                            context->client_ticket_length=entry.ticket_length;
+                            context->flags.ticket_requested=true;
+                        }
+                    }
+                    else
+                    {
+                        context->flags.tls13_resume_requested=false;
+                        context->flags.tls13_resume_binding_ok=false;
                     }
                 }
                 else if(!entry.flags.tls13)

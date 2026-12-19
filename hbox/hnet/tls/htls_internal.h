@@ -92,6 +92,9 @@ static inline bool htls_copy_host(char *output,size_t output_size,const char *ho
 #define HTLS_MAX_SESSION_TICKET 768
 #endif // HTLS_MAX_SESSION_TICKET
 
+/* RFC 9846 4.7.1：TLS1.3票据生命周期上限7天，0表示立即丢弃。 */
+#define HTLS_TLS13_TICKET_MAX_LIFETIME 604800U
+
 /* 非EtM CBC每条失败记录最多做256次MAC计算，以每连接预算限制CPU放大。 */
 #ifndef HTLS_CBC_MAX_MAC_FAILURES
 #define HTLS_CBC_MAX_MAC_FAILURES   32
@@ -1202,6 +1205,10 @@ bool htls_internal_test_ec_public_key_valid(uint16_t named_curve,const uint8_t *
 bool htls_internal_test_ticket_age_valid(htls_context_t *context,const htls_session_entry_t *entry,uint32_t obfuscated_age,uint64_t now);
 bool htls_internal_test_session_cache_put(htls_session_cache_t *cache,const htls_session_entry_t *entry);
 bool htls_internal_test_ticket_decrypt(htls_context_t *context,const uint8_t *ticket,size_t ticket_length,htls_session_entry_t *entry);
+bool htls_internal_test_store_tls13_new_session_ticket(htls_context_t *context,const uint8_t *body,size_t body_length);
+bool htls_internal_test_quic_handle_new_session_ticket(htls_quic_context_t *context,const uint8_t *data,size_t length);
+bool htls_internal_test_quic_prepare_nst_state(htls_quic_context_t *context,uint16_t cipher_suite,uint8_t prf_hash,
+        const char *alpn,const uint8_t *secret,size_t secret_length);
 bool htls_internal_test_hrr_tls12_clear(htls_context_t *context);
 bool htls_internal_test_record_version_valid(htls_context_t *context,uint16_t version);
 bool htls_internal_test_cbc_bad_record(htls_context_t *context,size_t nonce);
@@ -1210,6 +1217,7 @@ bool htls_internal_test_selected_identity_value(uint16_t selected_identity,bool 
 bool htls_internal_test_cert_signature_allowed(htls_context_t *context,const uint8_t *certificate,size_t certificate_length);
 void htls_internal_test_omit_etm_extension(htls_context_t *context);
 void htls_internal_test_omit_ems_extension(htls_context_t *context,bool omit);
+void htls_internal_test_omit_psk_modes_extension(htls_context_t *context,bool omit);
 void htls_internal_test_force_ems_extension(htls_context_t *context,bool force);
 void htls_internal_test_set_renegotiation_mode(htls_context_t *context,uint8_t mode);
 void htls_internal_test_set_ech_corrupt_confirmation(bool corrupt);
@@ -1910,6 +1918,9 @@ struct htls_context
         unsigned tls13_hrr_sent:1;
         unsigned tls13_hrr_needed:1;
         unsigned tls13_resume_requested:1;
+        unsigned tls13_resume_binding_ok:1;
+        unsigned tls13_psk_offered:1;
+        unsigned tls13_peer_psk_modes:1;
         unsigned tls13_psk_selected:1;
         unsigned tls13_psk_ke:1;
         unsigned tls13_psk_ke_offered:1;
@@ -1996,6 +2007,7 @@ struct htls_context
     bool forced_dh_group_valid;
     bool test_omit_etm_extension;
     bool test_omit_ems_extension;
+    bool test_omit_psk_modes_extension;
     bool test_force_ems_extension;
     uint8_t renegotiation_test_mode;
     uint16_t forced_hrr_group;

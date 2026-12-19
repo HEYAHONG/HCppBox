@@ -985,6 +985,7 @@ static bool htls_tls13_derive_handshake_secrets(htls_context_t *context,const ui
 static bool htls_tls13_derive_early_keys(htls_context_t *context)
 {
     if((context->tls13_state==NULL) || (context->tls13_state->psk_state==NULL)
+            || !context->flags.tls13_early_data_offered || !context->flags.tls13_psk_offered
             || (context->tls13_psk_length==0))
     {
         return false;
@@ -996,6 +997,10 @@ static bool htls_tls13_derive_early_keys(htls_context_t *context)
         return false;
     }
     size_t hash_length=htls_hash_length(info->prf_hash);
+    if((hash_length==0) || (hash_length!=context->tls13_psk_length))
+    {
+        return false;
+    }
     context->prf_hash=info->prf_hash;
     context->tls13_hash_length=hash_length;
     context->tls13_key_length=info->enc_key_length;

@@ -3980,58 +3980,7 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                             && (context->htls_tls_config.session_cache!=NULL)
                             && (context->htls_tls_config.server_name!=NULL))
                     {
-                        htls_reader_t ticket_reader;
-                        htls_reader_init(&ticket_reader,data+offset+4,handshake_length);
-                        uint32_t ticket_lifetime=htls_reader_u32(&ticket_reader);
-                        uint32_t ticket_age_add=htls_reader_u32(&ticket_reader);
-                        uint8_t nonce_length=htls_reader_u8(&ticket_reader);
-                        const uint8_t *nonce=htls_reader_bytes(&ticket_reader,nonce_length);
-                        uint16_t ticket_length=htls_reader_u16(&ticket_reader);
-                        const uint8_t *ticket=htls_reader_bytes(&ticket_reader,ticket_length);
-                        uint16_t extensions_length=htls_reader_u16(&ticket_reader);
-                        const uint8_t *extensions=htls_reader_bytes(&ticket_reader,extensions_length);
-                        if(ticket_reader.flags.ok && (nonce!=NULL) && (ticket!=NULL) && (extensions!=NULL)
-                                && (nonce_length<=sizeof(context->tls13_resume_nonce))
-                                && (ticket_length>0) && (ticket_length<=sizeof(((htls_session_entry_t *)0)->htls_tls_ticket)))
-                        {
-                            htls_session_entry_t entry;
-                            memset(&entry,0,sizeof(entry));
-                            entry.flags.valid=true;
-                            entry.flags.tls13=true;
-                            (void)htls_copy_host(entry.htls_tls_host,sizeof(entry.htls_tls_host),
-                                                 context->htls_tls_config.server_name);
-                            entry.id_length=32;
-                            htls_random(context,entry.id,entry.id_length);
-                            entry.cipher_suite=context->cipher_suite;
-                            entry.prf_hash=context->prf_hash;
-                            memcpy(entry.resumption_secret,context->tls13_resumption_secret,context->tls13_resumption_secret_length);
-                            memcpy(entry.ticket_nonce,nonce,nonce_length);
-                            entry.ticket_nonce_length=nonce_length;
-                            entry.ticket_age_add=ticket_age_add;
-                            entry.ticket_lifetime=ticket_lifetime;
-                            memcpy(entry.htls_tls_ticket,ticket,ticket_length);
-                            entry.ticket_length=ticket_length;
-                            entry.flags.has_ticket=true;
-                            htls_reader_t nst_ext_reader;
-                            htls_reader_init(&nst_ext_reader,extensions,extensions_length);
-                            while(nst_ext_reader.htls_tls_offset+4<=nst_ext_reader.htls_tls_length)
-                            {
-                                uint16_t nst_ext_type=htls_reader_u16(&nst_ext_reader);
-                                uint16_t nst_ext_length=htls_reader_u16(&nst_ext_reader);
-                                const uint8_t *nst_ext_data=htls_reader_bytes(&nst_ext_reader,nst_ext_length);
-                                if(!nst_ext_reader.flags.ok || (nst_ext_data==NULL))
-                                {
-                                    break;
-                                }
-                                if((nst_ext_type==HTLS_EXTENSION_EARLY_DATA) && (nst_ext_length==4))
-                                {
-                                    entry.max_early_data=((uint32_t)nst_ext_data[0]<<24)|((uint32_t)nst_ext_data[1]<<16)|((uint32_t)nst_ext_data[2]<<8)|nst_ext_data[3];
-                                }
-                            }
-                            entry.htls_tls_timestamp=htls_time_now();
-                            htls_session_entry_set_revocation(context,&entry);
-                            (void)htls_session_cache_put(context->htls_tls_config.session_cache,&entry);
-                        }
+                        (void)htls_session_cache_store_tls13_new_session_ticket(context,data+offset+4,handshake_length);
                     }
                     offset+=4+handshake_length;
                 }
