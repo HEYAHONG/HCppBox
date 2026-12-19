@@ -92,6 +92,10 @@ static void htls_signature_buffer_free(uint8_t *buffer,size_t capacity)
 }
 
 static bool htls_tls13_parse_encrypted_extensions(htls_context_t *context,const uint8_t *body,size_t body_length);
+static bool htls_tls13_parse_certificate_request(htls_context_t *context,const uint8_t *body,size_t body_length);
+static bool htls_tls13_parse_client_certificate_verify(htls_context_t *context,const uint8_t *body,size_t body_length);
+static bool htls_tls13_parse_certificate_verify(htls_context_t *context,const uint8_t *body,size_t body_length);
+static bool htls_parse_certificate_status(htls_context_t *context,const uint8_t *body,size_t body_length);
 
 static bool htls_extensions_finish(htls_context_t *context,const htls_reader_t *extensions,const htls_reader_t *message)
 {
@@ -182,20 +186,74 @@ static bool htls_extension_mark_known(uint64_t *seen,uint16_t type)
     return true;
 }
 
+/* 在已解析的扩展块前缀中检查同类型扩展，覆盖已知与未知扩展。 */
+static bool htls_extension_duplicate_before(const uint8_t *extensions,size_t current_offset,uint16_t type)
+{
+    if(extensions==NULL)
+    {
+        return false;
+    }
+    size_t offset=0;
+    while((offset+4)<=current_offset)
+    {
+        uint16_t prior_type=(uint16_t)(((uint16_t)extensions[offset]<<8)|extensions[offset+1]);
+        uint16_t prior_length=(uint16_t)(((uint16_t)extensions[offset+2]<<8)|extensions[offset+3]);
+        if(prior_type==type)
+        {
+            return true;
+        }
+        if(((size_t)prior_length>(current_offset-offset-4)))
+        {
+            break;
+        }
+        offset+=4+(size_t)prior_length;
+    }
+    return false;
+}
+
+static bool htls_offered_extension_add(htls_context_t *context,uint16_t type)
+{
+    if(context==NULL)
+    {
+        return false;
+    }
+    for(size_t i=0; i<context->offered_extension_count; i++)
+    {
+        if(context->offered_extensions[i]==type)
+        {
+            return true;
+        }
+    }
+    if(context->offered_extension_count>=HTLS_MAX_OFFERED_EXTENSIONS)
+    {
+        return false;
+    }
+    context->offered_extensions[context->offered_extension_count++]=type;
+    return true;
+}
+
 typedef enum
 {
     HTLS_EXTENSION_MESSAGE_TLS12_SERVER_HELLO,
     HTLS_EXTENSION_MESSAGE_TLS13_SERVER_HELLO,
+    HTLS_EXTENSION_MESSAGE_TLS13_HELLO_RETRY_REQUEST,
     HTLS_EXTENSION_MESSAGE_TLS13_ENCRYPTED_EXTENSIONS
 }   htls_extension_message_t;
 
 static bool htls_extension_offered(const htls_context_t *context,uint16_t type)
 {
-    if((context==NULL) || (type>=64))
+    if(context==NULL)
     {
         return false;
     }
-    return ((context->offered_known_extensions>>type)&((uint64_t)1))!=0;
+    for(size_t i=0; i<context->offered_extension_count; i++)
+    {
+        if(context->offered_extensions[i]==type)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 static bool htls_known_extension_allowed(uint16_t type,htls_extension_message_t message)
@@ -232,6 +290,17 @@ static bool htls_known_extension_allowed(uint16_t type,htls_extension_message_t 
         default:
             return false;
         }
+    case HTLS_EXTENSION_MESSAGE_TLS13_HELLO_RETRY_REQUEST:
+        switch(type)
+        {
+        case 43: /* supported_versions */
+        case 51: /* key_share */
+        case 44: /* cookie */
+        case 0xFE0D: /* encrypted_client_hello */
+            return true;
+        default:
+            return false;
+        }
     case HTLS_EXTENSION_MESSAGE_TLS13_ENCRYPTED_EXTENSIONS:
         switch(type)
         {
@@ -261,7 +330,12 @@ static bool htls_server_extension_check(htls_context_t *context,uint16_t type,ht
     {
         return true;
     }
-    if(!htls_extension_offered(context,type) || !htls_known_extension_allowed(type,message))
+    if(!htls_known_extension_allowed(type,message))
+    {
+        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+        return false;
+    }
+    if(!htls_extension_offered(context,type))
     {
         htls_set_error(context,HTLS_ERROR_UNSUPPORTED_EXTENSION);
         return false;
@@ -1719,16 +1793,13 @@ static bool htls_tls13_downgrade_marker_present(const uint8_t random[32])
     return (memcmp(random+24,marker12,8)==0) || (memcmp(random+24,marker10,8)==0);
 }
 
-/* 返回SPKI的曲线类别：0普通/未知，1=brainpoolP256r1，2=brainpoolP384r1，3=brainpoolP512r1。 */
-static uint8_t htls_spki_brainpool_class(const uint8_t *spki,size_t spki_length)
+/* 返回SPKI EC公钥使用的命名曲线，非EC或未知返回0。 */
+static uint16_t htls_spki_ec_named_curve(const uint8_t *spki,size_t spki_length)
 {
     if((spki==NULL) || (spki_length==0))
     {
         return 0;
     }
-    static const uint8_t bp256[]={0x2B,0x24,0x03,0x03,0x02,0x08,0x01,0x01,0x07};
-    static const uint8_t bp384[]={0x2B,0x24,0x03,0x03,0x02,0x08,0x01,0x01,0x0B};
-    static const uint8_t bp512[]={0x2B,0x24,0x03,0x03,0x02,0x08,0x01,0x01,0x0D};
     hasn1_file_pem_object_t key_object;
     if(!hasn1_file_pem_parse_object(spki,spki_length,"PUBLIC KEY",&key_object,NULL,NULL)
             || (key_object.type!=HASN1_FILE_PEM_OBJECT_TYPE_PUBLIC_KEY)
@@ -1736,28 +1807,39 @@ static uint8_t htls_spki_brainpool_class(const uint8_t *spki,size_t spki_length)
     {
         return 0;
     }
-    const uint8_t *algorithm=key_object.data.pkey.algorithm.data;
-    size_t algorithm_length=key_object.data.pkey.algorithm.length;
-    if((algorithm==NULL) || (algorithm_length==0))
+    return htls_ec_curve_from_algorithm(&key_object.data.pkey.algorithm);
+}
+
+static uint16_t htls_ecdsa_scheme_curve(uint16_t scheme)
+{
+    switch(scheme)
     {
+    case HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA256:
+        return HTLS_NAMED_CURVE_SECP256R1;
+    case HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA384:
+        return HTLS_NAMED_CURVE_SECP384R1;
+    case HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA512:
+        return HTLS_NAMED_CURVE_SECP521R1;
+    case HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP256R1TLS13_SHA256:
+        return HTLS_NAMED_CURVE_BRAINPOOLP256R1;
+    case HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP384R1TLS13_SHA384:
+        return HTLS_NAMED_CURVE_BRAINPOOLP384R1;
+    case HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP512R1TLS13_SHA512:
+        return HTLS_NAMED_CURVE_BRAINPOOLP512R1;
+    default:
         return 0;
     }
-    for(size_t i=0; (i+sizeof(bp256))<=algorithm_length; i++)
+}
+
+/* RFC 8446 4.2.3：ECDSA签名方案必须与证书公钥曲线精确匹配。 */
+static bool htls_tls13_ecdsa_scheme_matches_curve(uint16_t scheme,const uint8_t *spki,size_t spki_length)
+{
+    uint16_t expected=htls_ecdsa_scheme_curve(scheme);
+    if(expected==0)
     {
-        if(memcmp(algorithm+i,bp256,sizeof(bp256))==0)
-        {
-            return 1;
-        }
-        if(memcmp(algorithm+i,bp384,sizeof(bp384))==0)
-        {
-            return 2;
-        }
-        if(memcmp(algorithm+i,bp512,sizeof(bp512))==0)
-        {
-            return 3;
-        }
+        return false;
     }
-    return 0;
+    return htls_spki_ec_named_curve(spki,spki_length)==expected;
 }
 
 static bool htls_tls13_hrr_key_share_group_allowed(const htls_context_t *context,uint16_t group)
@@ -1933,6 +2015,104 @@ static bool htls_alpn_is_offered(const htls_context_t *context,const uint8_t *pr
         }
     }
     return false;
+}
+
+/* RFC 7301 3.1：严格解析客户端ALPN协议列表并在配置ALPN时要求命中。 */
+static bool htls_parse_alpn_offer(htls_context_t *context,const uint8_t *ext_data,size_t ext_length)
+{
+    htls_reader_t alpn_reader;
+    htls_reader_init(&alpn_reader,ext_data,ext_length);
+    uint16_t list_length=htls_reader_u16(&alpn_reader);
+    if(!alpn_reader.flags.ok || !htls_extension_vector_valid(list_length,ext_length,2,0)
+            || (list_length==0))
+    {
+        htls_set_error(context,HTLS_ERROR_DECODE);
+        return false;
+    }
+    bool configured=(context->htls_tls_config.alpn_protocols!=NULL)
+                    && (context->htls_tls_config.alpn_protocol_count>0);
+    bool matched=false;
+    while(alpn_reader.htls_tls_offset<alpn_reader.htls_tls_length)
+    {
+        uint8_t protocol_length=htls_reader_u8(&alpn_reader);
+        if(!alpn_reader.flags.ok || (protocol_length==0))
+        {
+            htls_set_error(context,HTLS_ERROR_DECODE);
+            return false;
+        }
+        const uint8_t *protocol=htls_reader_bytes(&alpn_reader,protocol_length);
+        if(!alpn_reader.flags.ok || (protocol==NULL))
+        {
+            htls_set_error(context,HTLS_ERROR_DECODE);
+            return false;
+        }
+        if(configured && !matched)
+        {
+            for(size_t j=0; j<context->htls_tls_config.alpn_protocol_count; j++)
+            {
+                if(context->htls_tls_config.alpn_protocols[j]==NULL)
+                {
+                    continue;
+                }
+                size_t configured_length=strlen(context->htls_tls_config.alpn_protocols[j]);
+                if((configured_length==protocol_length)
+                        && (memcmp(context->htls_tls_config.alpn_protocols[j],protocol,protocol_length)==0))
+                {
+                    memcpy(context->alpn_protocol,protocol,protocol_length);
+                    context->alpn_protocol[protocol_length]='\0';
+                    matched=true;
+                    break;
+                }
+            }
+        }
+    }
+    if(!alpn_reader.flags.ok || (alpn_reader.htls_tls_offset!=alpn_reader.htls_tls_length))
+    {
+        htls_set_error(context,HTLS_ERROR_DECODE);
+        return false;
+    }
+    if(configured && !matched)
+    {
+        htls_set_error(context,HTLS_ERROR_NO_APPLICATION_PROTOCOL);
+        return false;
+    }
+    return true;
+}
+
+/* RFC 7301 3.1：服务端选中的ALPN必须恰好包含一个客户端提供的协议。 */
+static bool htls_parse_alpn_selection(htls_context_t *context,const uint8_t *ext_data,size_t ext_length)
+{
+    htls_reader_t alpn_reader;
+    htls_reader_init(&alpn_reader,ext_data,ext_length);
+    uint16_t list_length=htls_reader_u16(&alpn_reader);
+    if(!alpn_reader.flags.ok || !htls_extension_vector_valid(list_length,ext_length,2,0)
+            || (list_length<2))
+    {
+        htls_set_error(context,HTLS_ERROR_DECODE);
+        return false;
+    }
+    uint8_t protocol_length=htls_reader_u8(&alpn_reader);
+    if(!alpn_reader.flags.ok || (protocol_length==0)
+            || (((size_t)protocol_length+1)!=(size_t)list_length))
+    {
+        htls_set_error(context,HTLS_ERROR_DECODE);
+        return false;
+    }
+    const uint8_t *protocol=htls_reader_bytes(&alpn_reader,protocol_length);
+    if(!alpn_reader.flags.ok || (protocol==NULL)
+            || (alpn_reader.htls_tls_offset!=alpn_reader.htls_tls_length))
+    {
+        htls_set_error(context,HTLS_ERROR_DECODE);
+        return false;
+    }
+    if(!htls_alpn_is_offered(context,protocol,protocol_length))
+    {
+        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+        return false;
+    }
+    memcpy(context->alpn_protocol,protocol,protocol_length);
+    context->alpn_protocol[protocol_length]='\0';
+    return true;
 }
 
 static size_t htls_handshake_header_length(const htls_context_t *context)
@@ -2367,10 +2547,20 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
             }
             if((ext_type==HTLS_EXTENSION_EXTENDED_MASTER_SECRET) && (context->negotiated_version>=HTLS_VERSION_TLS10))
                 {
+                    if(ext_length!=0)
+                    {
+                        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                        return false;
+                    }
                     context->flags.use_extended_master_secret=true;
                 }
                 else if((ext_type==HTLS_EXTENSION_ENCRYPT_THEN_MAC) && (context->negotiated_version>=HTLS_VERSION_TLS10))
                 {
+                    if(ext_length!=0)
+                    {
+                        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                        return false;
+                    }
                     context->flags.peer_encrypt_then_mac=true;
                 }
                 else if(ext_type==5)
@@ -2383,6 +2573,11 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
                 }
                 else if(ext_type==18)
                 {
+                    if(ext_length!=0)
+                    {
+                        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                        return false;
+                    }
                     context->flags.sct_requested=true;
                 }
                 else if(ext_type==HTLS_EXTENSION_SERVER_NAME)
@@ -2425,43 +2620,9 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
                 }
                 else if(ext_type==HTLS_EXTENSION_ALPN)
                 {
-                    htls_reader_t alpn_reader;
-                    htls_reader_init(&alpn_reader,ext_data,ext_length);
-                    uint16_t alpn_list_length=htls_reader_u16(&alpn_reader);
-                    if(!htls_extension_vector_valid(alpn_list_length,ext_length,2,0))
+                    if(!htls_parse_alpn_offer(context,ext_data,ext_length))
                     {
-                        htls_set_error(context,HTLS_ERROR_DECODE);
                         return false;
-                    }
-                    while(alpn_reader.htls_tls_offset+1<=alpn_reader.htls_tls_length)
-                    {
-                        uint8_t protocol_length=htls_reader_u8(&alpn_reader);
-                        const uint8_t *protocol=htls_reader_bytes(&alpn_reader,protocol_length);
-                        if(!alpn_reader.flags.ok || (protocol==NULL))
-                        {
-                            break;
-                        }
-                        if((context->htls_tls_config.alpn_protocols!=NULL) && (context->htls_tls_config.alpn_protocol_count>0))
-                        {
-                            for(size_t j=0; j<context->htls_tls_config.alpn_protocol_count; j++)
-                            {
-                                if(context->htls_tls_config.alpn_protocols[j]==NULL)
-                                {
-                                    continue;
-                                }
-                                size_t configured_length=strlen(context->htls_tls_config.alpn_protocols[j]);
-                                if((configured_length==protocol_length) && (memcmp(context->htls_tls_config.alpn_protocols[j],protocol,protocol_length)==0))
-                                {
-                                    memcpy(context->alpn_protocol,protocol,protocol_length);
-                                    context->alpn_protocol[protocol_length]='\0';
-                                    break;
-                                }
-                            }
-                            if(context->alpn_protocol[0]!='\0')
-                            {
-                                break;
-                            }
-                        }
                     }
                 }
                 else if(ext_type==HTLS_EXTENSION_SUPPORTED_GROUPS)
@@ -2534,6 +2695,11 @@ static bool htls_parse_client_hello(htls_context_t *context,const uint8_t *body,
                 }
                 else if(ext_type==HTLS_EXTENSION_POST_HANDSHAKE_AUTH)
                 {
+                    if(ext_length!=0)
+                    {
+                        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                        return false;
+                    }
                     context->flags.tls13_pha_offered=true;
                 }
                 else if(ext_type==HTLS_EXTENSION_SIGNATURE_ALGORITHMS)
@@ -3653,43 +3819,61 @@ static bool htls_parse_server_hello(htls_context_t *context,const uint8_t *body,
             uint16_t custom_seen[8];
             size_t custom_seen_count=0;
             bool reneg_ext_seen=false;
-            uint64_t known_seen=0;
             while(ext_reader.htls_tls_offset+4 <= ext_reader.htls_tls_length)
             {
+                size_t extension_offset=ext_reader.htls_tls_offset;
                 uint16_t ext_type=htls_reader_u16(&ext_reader);
                 uint16_t ext_length=htls_reader_u16(&ext_reader);
                 const uint8_t *ext_data=htls_reader_bytes(&ext_reader,ext_length);
-                if(!ext_reader.flags.ok)
+                if(!ext_reader.flags.ok || (ext_data==NULL))
                 {
                     break;
                 }
-                (void)ext_data;
-                if(!htls_extension_mark_known(&known_seen,ext_type))
+                if(htls_extension_duplicate_before(extensions,extension_offset,ext_type))
                 {
                     htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
                     return false;
                 }
+                if(!htls_extension_offered(context,ext_type))
+                {
+                    htls_set_error(context,HTLS_ERROR_UNSUPPORTED_EXTENSION);
+                    return false;
+                }
                 if((ext_type==HTLS_EXTENSION_EXTENDED_MASTER_SECRET) && (context->negotiated_version>=HTLS_VERSION_TLS10))
                 {
+                    if(ext_length!=0)
+                    {
+                        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                        return false;
+                    }
                     context->flags.use_extended_master_secret=true;
                 }
                 else if((ext_type==HTLS_EXTENSION_ENCRYPT_THEN_MAC) && (context->negotiated_version>=HTLS_VERSION_TLS10))
                 {
+                    if(ext_length!=0)
+                    {
+                        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                        return false;
+                    }
                     context->flags.encrypt_then_mac=true;
                 }
                 else if(ext_type==HTLS_EXTENSION_RECORD_SIZE_LIMIT)
                 {
-                    if(ext_length==2)
+                    if(ext_length!=2)
                     {
-                        htls_reader_t record_size_reader;
-                        htls_reader_init(&record_size_reader,ext_data,ext_length);
-                        uint16_t record_size_limit=htls_reader_u16(&record_size_reader);
-                        if(record_size_reader.flags.ok && (record_size_limit>=64) && (record_size_limit<=HTLS_MAX_PLAINTEXT))
-                        {
-                            context->peer_max_record_size=record_size_limit;
-                            context->flags.peer_record_size_limit_set=true;
-                        }
+                        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                        return false;
                     }
+                    htls_reader_t record_size_reader;
+                    htls_reader_init(&record_size_reader,ext_data,ext_length);
+                    uint16_t record_size_limit=htls_reader_u16(&record_size_reader);
+                    if(!record_size_reader.flags.ok || (record_size_limit<64) || (record_size_limit>HTLS_MAX_PLAINTEXT))
+                    {
+                        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                        return false;
+                    }
+                    context->peer_max_record_size=record_size_limit;
+                    context->flags.peer_record_size_limit_set=true;
                 }
                 else if(ext_type==HTLS_EXTENSION_RENEGOTIATION_INFO)
                 {
@@ -3719,6 +3903,11 @@ static bool htls_parse_server_hello(htls_context_t *context,const uint8_t *body,
                 }
                 else if(ext_type==35)
                 {
+                    if(ext_length!=0)
+                    {
+                        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                        return false;
+                    }
                     context->flags.ticket_supported=true;
                 }
                 else if(ext_type==HTLS_EXTENSION_USE_SRTP)
@@ -3733,24 +3922,18 @@ static bool htls_parse_server_hello(htls_context_t *context,const uint8_t *body,
                         return false;
                     }
                 }
+                else if(ext_type==HTLS_EXTENSION_SERVER_NAME)
+                {
+                    if(ext_length!=0)
+                    {
+                        htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                        return false;
+                    }
+                }
                 else if(ext_type==HTLS_EXTENSION_ALPN)
                 {
-                    htls_reader_t alpn_reader;
-                    htls_reader_init(&alpn_reader,ext_data,ext_length);
-                    uint16_t list_length=htls_reader_u16(&alpn_reader);
-                    uint8_t protocol_length=htls_reader_u8(&alpn_reader);
-                    const uint8_t *protocol=htls_reader_bytes(&alpn_reader,protocol_length);
-                    if(alpn_reader.flags.ok && (protocol!=NULL) && (protocol_length>0)
-                            && htls_extension_vector_valid(list_length,ext_length,2,0)
-                            && ((size_t)protocol_length+1==list_length)
-                            && htls_alpn_is_offered(context,protocol,protocol_length))
+                    if(!htls_parse_alpn_selection(context,ext_data,ext_length))
                     {
-                        memcpy(context->alpn_protocol,protocol,protocol_length);
-                        context->alpn_protocol[protocol_length]='\0';
-                    }
-                    else
-                    {
-                        htls_set_error(context,HTLS_ERROR_PROTOCOL);
                         return false;
                     }
                 }
@@ -4779,7 +4962,8 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
                 || (context->suite_info->key_exchange==HTLS_KEY_EXCHANGE_RSA_PSK)))
     {
         uint16_t hint_length=htls_reader_u16(&reader);
-        if((hint_length>0) && (htls_reader_bytes(&reader,hint_length)==NULL))
+        if(!reader.flags.ok || ((hint_length>0) && (htls_reader_bytes(&reader,hint_length)==NULL))
+                || (reader.htls_tls_offset!=reader.htls_tls_length))
         {
             htls_set_error(context,HTLS_ERROR_DECODE);
             return false;
@@ -4831,7 +5015,12 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
         uint16_t named_curve=htls_reader_u16(&reader);
         uint8_t point_length=htls_reader_u8(&reader);
         const uint8_t *point=htls_reader_bytes(&reader,point_length);
-        if(!reader.flags.ok || (point==NULL) || (curve_type!=3) || (htls_ec_field_bytes(named_curve)==0))
+        if(!reader.flags.ok || (point==NULL) || (reader.htls_tls_offset!=reader.htls_tls_length))
+        {
+            htls_set_error(context,HTLS_ERROR_DECODE);
+            return false;
+        }
+        if((curve_type!=3) || (htls_ec_field_bytes(named_curve)==0))
         {
             htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
             return false;
@@ -4959,7 +5148,8 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
         uint16_t peer_public_length=htls_reader_u16(&reader);
         const uint8_t *peer_public=htls_reader_bytes(&reader,peer_public_length);
         if(!reader.flags.ok || (prime==NULL) || (generator==NULL) || (peer_public==NULL)
-                || (generator_length!=1) || (generator[0]!=2))
+                || (generator_length!=1) || (generator[0]!=2)
+                || (reader.htls_tls_offset!=reader.htls_tls_length))
         {
             htls_set_error(context,HTLS_ERROR_DECODE);
             return false;
@@ -5111,7 +5301,7 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
         }
         signature_length=htls_reader_u16(&reader);
         signature=htls_reader_bytes(&reader,signature_length);
-        if(!reader.flags.ok || (signature==NULL))
+        if(!reader.flags.ok || (signature==NULL) || (reader.htls_tls_offset!=reader.htls_tls_length))
         {
             htls_set_error(context,HTLS_ERROR_DECODE);
             return false;
@@ -5258,7 +5448,7 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
     {
         uint16_t legacy_signature_length=htls_reader_u16(&reader);
         const uint8_t *legacy_signature=htls_reader_bytes(&reader,legacy_signature_length);
-        if(!reader.flags.ok || (legacy_signature==NULL))
+        if(!reader.flags.ok || (legacy_signature==NULL) || (reader.htls_tls_offset!=reader.htls_tls_length))
         {
             htls_set_error(context,HTLS_ERROR_DECODE);
             return false;
@@ -5316,7 +5506,7 @@ static bool htls_parse_server_key_exchange(htls_context_t *context,const uint8_t
     uint8_t signature_algorithm=htls_reader_u8(&reader);
     uint16_t signature_length=htls_reader_u16(&reader);
     const uint8_t *signature=htls_reader_bytes(&reader,signature_length);
-    if(!reader.flags.ok || (signature==NULL))
+    if(!reader.flags.ok || (signature==NULL) || (reader.htls_tls_offset!=reader.htls_tls_length))
     {
         htls_set_error(context,HTLS_ERROR_DECODE);
         return false;
@@ -5581,7 +5771,8 @@ static bool htls_parse_certificate_status(htls_context_t *context,const uint8_t 
     uint8_t status_type=htls_reader_u8(&reader);
     uint32_t response_length=htls_reader_u24(&reader);
     const uint8_t *response=htls_reader_bytes(&reader,response_length);
-    if(!reader.flags.ok || (status_type!=1) || (response==NULL))
+    if(!reader.flags.ok || (status_type!=1) || (response==NULL)
+            || (reader.htls_tls_offset!=reader.htls_tls_length))
     {
         htls_set_error(context,HTLS_ERROR_DECODE);
         return false;
@@ -8090,20 +8281,25 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
     {
         return false;
     }
-    context->offered_known_extensions=0;
-    for(size_t offset=0; (offset+4)<=ext_writer.htls_tls_length; )
+    context->offered_extension_count=0;
+    size_t offered_offset=0;
+    while((offered_offset+4)<=ext_writer.htls_tls_length)
     {
-        uint16_t extension_type=(uint16_t)(((uint16_t)extensions[offset]<<8)|extensions[offset+1]);
-        uint16_t extension_length=(uint16_t)(((uint16_t)extensions[offset+2]<<8)|extensions[offset+3]);
-        if((offset+4+extension_length)>ext_writer.htls_tls_length)
+        uint16_t extension_type=(uint16_t)(((uint16_t)extensions[offered_offset]<<8)|extensions[offered_offset+1]);
+        uint16_t extension_length=(uint16_t)(((uint16_t)extensions[offered_offset+2]<<8)|extensions[offered_offset+3]);
+        if(((size_t)extension_length>(ext_writer.htls_tls_length-offered_offset-4)))
         {
             return false;
         }
-        if((extension_type<64) && htls_extension_is_known(extension_type))
+        if(!htls_offered_extension_add(context,extension_type))
         {
-            context->offered_known_extensions|=((uint64_t)1)<<extension_type;
+            return false;
         }
-        offset+=4+extension_length;
+        offered_offset+=4+(size_t)extension_length;
+    }
+    if(offered_offset!=ext_writer.htls_tls_length)
+    {
+        return false;
     }
     size_t extensions_start=writer.htls_tls_length;
     htls_writer_u16(&writer,(uint16_t)ext_writer.htls_tls_length);
@@ -9735,6 +9931,13 @@ static htls_result_t htls_ech_client_send_hello(htls_context_t *context,bool sec
     {
         goto done;
     }
+    uint16_t inner_offered[HTLS_MAX_OFFERED_EXTENSIONS];
+    size_t inner_offered_count=context->offered_extension_count;
+    if(inner_offered_count>HTLS_MAX_OFFERED_EXTENSIONS)
+    {
+        inner_offered_count=HTLS_MAX_OFFERED_EXTENSIONS;
+    }
+    memcpy(inner_offered,context->offered_extensions,inner_offered_count*sizeof(uint16_t));
     /* inner的真实PSK/early_data状态不能泄漏到outer，构建outer后按需恢复。 */
     if((context->tls13_state!=NULL) && (context->tls13_state->psk_state!=NULL))
     {
@@ -9823,6 +10026,17 @@ static htls_result_t htls_ech_client_send_hello(htls_context_t *context,bool sec
     uint8_t *outer=context->message_buffer+4;
     size_t outer_length=0;
     if(!htls_build_client_hello(context,outer,context->message_capacity-4,&outer_length))
+    {
+        goto done;
+    }
+    for(size_t i=0; i<inner_offered_count; i++)
+    {
+        if(!htls_offered_extension_add(context,inner_offered[i]))
+        {
+            goto done;
+        }
+    }
+    if(!htls_offered_extension_add(context,HTLS_EXTENSION_ENCRYPTED_CLIENT_HELLO))
     {
         goto done;
     }
@@ -13266,10 +13480,20 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
             }
             else if(ext_type==HTLS_EXTENSION_POST_HANDSHAKE_AUTH)
             {
+                if(ext_length!=0)
+                {
+                    htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                    return false;
+                }
                 context->flags.tls13_pha_offered=true;
             }
             else if(ext_type==HTLS_EXTENSION_EARLY_DATA)
             {
+                if(ext_length!=0)
+                {
+                    htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                    return false;
+                }
                 context->flags.tls13_early_data_offered=true;
             }
             else if(ext_type==HTLS_EXTENSION_PRE_SHARED_KEY)
@@ -13405,38 +13629,9 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
             }
             else if(ext_type==HTLS_EXTENSION_ALPN)
             {
-                htls_reader_t alpn_reader;
-                htls_reader_init(&alpn_reader,ext_data,ext_length);
-                uint16_t list_length=htls_reader_u16(&alpn_reader);
-                if(!alpn_reader.flags.ok
-                        || !htls_extension_vector_valid(list_length,ext_length,2,0))
+                if(!htls_parse_alpn_offer(context,ext_data,ext_length))
                 {
-                    htls_set_error(context,HTLS_ERROR_DECODE);
                     return false;
-                }
-                while(alpn_reader.htls_tls_offset+1<=alpn_reader.htls_tls_length)
-                {
-                    uint8_t protocol_length=htls_reader_u8(&alpn_reader);
-                    const uint8_t *protocol=htls_reader_bytes(&alpn_reader,protocol_length);
-                    if(!alpn_reader.flags.ok || (protocol==NULL))
-                    {
-                        break;
-                    }
-                    for(size_t i=0; (i<context->htls_tls_config.alpn_protocol_count) && (context->htls_tls_config.alpn_protocols!=NULL); i++)
-                    {
-                        const char *configured=context->htls_tls_config.alpn_protocols[i];
-                        if((configured!=NULL) && (strlen(configured)==protocol_length)
-                                && (memcmp(configured,protocol,protocol_length)==0))
-                        {
-                            memcpy(context->alpn_protocol,protocol,protocol_length);
-                            context->alpn_protocol[protocol_length]='\0';
-                            break;
-                        }
-                    }
-                    if(context->alpn_protocol[0]!='\0')
-                    {
-                        break;
-                    }
                 }
             }
             else if(ext_type==5)
@@ -13449,6 +13644,11 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
             }
             else if(ext_type==18)
             {
+                if(ext_length!=0)
+                {
+                    htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                    return false;
+                }
                 context->flags.sct_requested=true;
             }
             else if(ext_type==HTLS_EXTENSION_RECORD_SIZE_LIMIT)
@@ -14003,9 +14203,9 @@ static bool htls_tls13_parse_hello_retry_request(htls_context_t *context,const u
     {
         htls_reader_t ext_reader;
         htls_reader_init(&ext_reader,extensions,extensions_length);
-        uint64_t known_seen=0;
         while(ext_reader.htls_tls_offset+4<=ext_reader.htls_tls_length)
         {
+            size_t extension_offset=ext_reader.htls_tls_offset;
             uint16_t ext_type=htls_reader_u16(&ext_reader);
             uint16_t ext_length=htls_reader_u16(&ext_reader);
             const uint8_t *ext_data=htls_reader_bytes(&ext_reader,ext_length);
@@ -14013,13 +14213,23 @@ static bool htls_tls13_parse_hello_retry_request(htls_context_t *context,const u
             {
                 break;
             }
-            if(!htls_extension_mark_known(&known_seen,ext_type))
+            if(htls_extension_duplicate_before(extensions,extension_offset,ext_type))
             {
                 htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
                 return false;
             }
-            if((ext_type==HTLS_EXTENSION_SUPPORTED_VERSIONS) && (ext_length==2))
+            if((ext_type!=HTLS_EXTENSION_COOKIE) && !htls_extension_offered(context,ext_type))
             {
+                htls_set_error(context,HTLS_ERROR_UNSUPPORTED_EXTENSION);
+                return false;
+            }
+            if(ext_type==HTLS_EXTENSION_SUPPORTED_VERSIONS)
+            {
+                if(ext_length!=2)
+                {
+                    htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                    return false;
+                }
                 uint16_t version=(uint16_t)(((uint16_t)ext_data[0]<<8)|ext_data[1]);
                 has_version=htls_supported_version_matches(context,version,HTLS_VERSION_TLS13);
             }
@@ -14029,8 +14239,13 @@ static bool htls_tls13_parse_hello_retry_request(htls_context_t *context,const u
                 htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
                 return false;
             }
-            else if((ext_type==HTLS_EXTENSION_KEY_SHARE) && (ext_length==2))
+            else if(ext_type==HTLS_EXTENSION_KEY_SHARE)
             {
+                if(ext_length!=2)
+                {
+                    htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                    return false;
+                }
                 context->tls13_hrr_group=(uint16_t)(((uint16_t)ext_data[0]<<8)|ext_data[1]);
                 if(!htls_tls13_hrr_group_allowed(context->tls13_hrr_group))
                 {
@@ -14062,6 +14277,10 @@ static bool htls_tls13_parse_hello_retry_request(htls_context_t *context,const u
                 memcpy(context->tls13_hrr_cookie,cookie,cookie_length);
                 context->tls13_hrr_cookie_length=cookie_length;
                 has_cookie=true;
+            }
+            else if(!htls_server_extension_check(context,ext_type,HTLS_EXTENSION_MESSAGE_TLS13_HELLO_RETRY_REQUEST))
+            {
+                return false;
             }
         }
         if(!htls_extensions_finish(context,&ext_reader,&reader))
@@ -14131,9 +14350,9 @@ static bool htls_tls13_parse_server_hello(htls_context_t *context,const uint8_t 
     {
         htls_reader_t ext_reader;
         htls_reader_init(&ext_reader,extensions,extensions_length);
-        uint64_t known_seen=0;
         while(ext_reader.htls_tls_offset+4<=ext_reader.htls_tls_length)
         {
+            size_t extension_offset=ext_reader.htls_tls_offset;
             uint16_t ext_type=htls_reader_u16(&ext_reader);
             uint16_t ext_length=htls_reader_u16(&ext_reader);
             const uint8_t *ext_data=htls_reader_bytes(&ext_reader,ext_length);
@@ -14141,18 +14360,33 @@ static bool htls_tls13_parse_server_hello(htls_context_t *context,const uint8_t 
             {
                 break;
             }
-            if(!htls_extension_mark_known(&known_seen,ext_type))
+            if(htls_extension_duplicate_before(extensions,extension_offset,ext_type))
             {
                 htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
                 return false;
             }
-            if((ext_type==HTLS_EXTENSION_SUPPORTED_VERSIONS) && (ext_length==2))
+            if(!htls_extension_offered(context,ext_type))
             {
+                htls_set_error(context,HTLS_ERROR_UNSUPPORTED_EXTENSION);
+                return false;
+            }
+            if(ext_type==HTLS_EXTENSION_SUPPORTED_VERSIONS)
+            {
+                if(ext_length!=2)
+                {
+                    htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                    return false;
+                }
                 uint16_t version=(uint16_t)(((uint16_t)ext_data[0]<<8)|ext_data[1]);
                 has_version=htls_supported_version_matches(context,version,HTLS_VERSION_TLS13);
             }
-            else if((ext_type==HTLS_EXTENSION_PRE_SHARED_KEY) && (ext_length==2))
+            else if(ext_type==HTLS_EXTENSION_PRE_SHARED_KEY)
             {
+                if(ext_length!=2)
+                {
+                    htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                    return false;
+                }
                 uint16_t selected_identity=(uint16_t)(((uint16_t)ext_data[0]<<8)|ext_data[1]);
                 if(!htls_tls13_selected_identity_valid(context,selected_identity))
                 {
@@ -14161,8 +14395,13 @@ static bool htls_tls13_parse_server_hello(htls_context_t *context,const uint8_t 
                 }
                 has_psk=true;
             }
-            else if((ext_type==HTLS_EXTENSION_KEY_SHARE) && (ext_length>=4))
+            else if(ext_type==HTLS_EXTENSION_KEY_SHARE)
             {
+                if(ext_length<4)
+                {
+                    htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                    return false;
+                }
                 uint16_t group=(uint16_t)(((uint16_t)ext_data[0]<<8)|ext_data[1]);
                 uint16_t key_length=(uint16_t)(((uint16_t)ext_data[2]<<8)|ext_data[3]);
                 if(HTLS_EC_GROUP_IS_HYBRID(group))
@@ -14234,6 +14473,11 @@ static bool htls_tls13_parse_server_hello(htls_context_t *context,const uint8_t 
                     context->tls13_peer_public_key_length=key_length;
                     context->tls13_peer_group=group;
                     has_key_share=true;
+                }
+                else
+                {
+                    htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                    return false;
                 }
             }
             else if((ext_type==HTLS_EXTENSION_CONNECTION_ID) && context->flags.dtls13 && (context->dtls_state!=NULL))
@@ -14619,9 +14863,9 @@ static bool htls_tls13_parse_encrypted_extensions(htls_context_t *context,const 
     uint16_t custom_seen[8];
     size_t custom_seen_count=0;
     bool has_quic_transport_parameters=false;
-    uint64_t known_seen=0;
     while(ext_reader.htls_tls_offset+4<=ext_reader.htls_tls_length)
     {
+        size_t extension_offset=ext_reader.htls_tls_offset;
         uint16_t ext_type=htls_reader_u16(&ext_reader);
         uint16_t ext_length=htls_reader_u16(&ext_reader);
         const uint8_t *ext_data=htls_reader_bytes(&ext_reader,ext_length);
@@ -14629,17 +14873,27 @@ static bool htls_tls13_parse_encrypted_extensions(htls_context_t *context,const 
         {
             break;
         }
-        if(!htls_extension_mark_known(&known_seen,ext_type))
+        if(htls_extension_duplicate_before(extensions,extension_offset,ext_type))
         {
             htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
             return false;
         }
+        if(!htls_extension_offered(context,ext_type))
+        {
+            htls_set_error(context,HTLS_ERROR_UNSUPPORTED_EXTENSION);
+            return false;
+        }
         if(ext_type==HTLS_EXTENSION_EARLY_DATA)
         {
+            if(ext_length!=0)
+            {
+                htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                return false;
+            }
             if(!context->flags.tls13_early_data_offered)
             {
                 /* 客户端未提供0-RTT时服务端不得回送early_data。 */
-                htls_set_error(context,HTLS_ERROR_PROTOCOL);
+                htls_set_error(context,HTLS_ERROR_UNSUPPORTED_EXTENSION);
                 return false;
             }
             context->flags.tls13_early_data_accepted=true;
@@ -14658,8 +14912,12 @@ static bool htls_tls13_parse_encrypted_extensions(htls_context_t *context,const 
         }
         else if(ext_type==HTLS_EXTENSION_SERVER_CERTIFICATE_TYPE)
         {
-            if((ext_length!=1) || (ext_data[0]!=HTLS_CERTIFICATE_TYPE_RAW_PUBLIC_KEY)
-                    || !context->htls_tls_config.flags.raw_public_key)
+            if((ext_length!=1) || (ext_data[0]!=HTLS_CERTIFICATE_TYPE_RAW_PUBLIC_KEY))
+            {
+                htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                return false;
+            }
+            if(!context->htls_tls_config.flags.raw_public_key)
             {
                 htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
                 return false;
@@ -14718,33 +14976,32 @@ static bool htls_tls13_parse_encrypted_extensions(htls_context_t *context,const 
         }
         else if(ext_type==HTLS_EXTENSION_RECORD_SIZE_LIMIT)
         {
-            if(ext_length==2)
+            if(ext_length!=2)
             {
-                uint16_t limit=(uint16_t)(((uint16_t)ext_data[0]<<8)|ext_data[1]);
-                if((limit>=64) && (limit<=HTLS_MAX_PLAINTEXT))
-                {
-                    context->peer_max_record_size=limit;
-                    context->flags.peer_record_size_limit_set=true;
-                }
+                htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                return false;
+            }
+            uint16_t limit=(uint16_t)(((uint16_t)ext_data[0]<<8)|ext_data[1]);
+            if((limit<64) || (limit>HTLS_MAX_PLAINTEXT))
+            {
+                htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                return false;
+            }
+            context->peer_max_record_size=limit;
+            context->flags.peer_record_size_limit_set=true;
+        }
+        else if(ext_type==HTLS_EXTENSION_SERVER_NAME)
+        {
+            if(ext_length!=0)
+            {
+                htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+                return false;
             }
         }
         else if(ext_type==HTLS_EXTENSION_ALPN)
         {
-            htls_reader_t alpn_reader;
-            htls_reader_init(&alpn_reader,ext_data,ext_length);
-            uint16_t list_length=htls_reader_u16(&alpn_reader);
-            (void)list_length;
-            uint8_t protocol_length=htls_reader_u8(&alpn_reader);
-            const uint8_t *protocol=htls_reader_bytes(&alpn_reader,protocol_length);
-            if(alpn_reader.flags.ok && (protocol!=NULL) && (protocol_length>0)
-                    && htls_alpn_is_offered(context,protocol,protocol_length))
+            if(!htls_parse_alpn_selection(context,ext_data,ext_length))
             {
-                memcpy(context->alpn_protocol,protocol,protocol_length);
-                context->alpn_protocol[protocol_length]='\0';
-            }
-            else
-            {
-                htls_set_error(context,HTLS_ERROR_PROTOCOL);
                 return false;
             }
         }
@@ -14846,6 +15103,11 @@ void htls_internal_test_set_offered_cipher_suites(htls_context_t *context,const 
     context->offered_cipher_suite_count=count;
 }
 
+bool htls_internal_test_parse_client_hello(htls_context_t *context,const uint8_t *body,size_t body_length)
+{
+    return htls_parse_client_hello(context,body,body_length);
+}
+
 bool htls_internal_test_parse_server_hello(htls_context_t *context,const uint8_t *body,size_t body_length)
 {
     return htls_parse_server_hello(context,body,body_length);
@@ -14854,6 +15116,34 @@ bool htls_internal_test_parse_server_hello(htls_context_t *context,const uint8_t
 bool htls_internal_test_parse_tls13_server_hello(htls_context_t *context,const uint8_t *body,size_t body_length)
 {
     return htls_tls13_parse_server_hello(context,body,body_length);
+}
+
+bool htls_internal_test_parse_tls13_certificate_request(htls_context_t *context,const uint8_t *body,size_t body_length)
+{
+    return htls_tls13_parse_certificate_request(context,body,body_length);
+}
+
+bool htls_internal_test_parse_tls13_certificate_verify(htls_context_t *context,const uint8_t *body,size_t body_length)
+{
+    return htls_tls13_parse_certificate_verify(context,body,body_length);
+}
+
+bool htls_internal_test_parse_tls13_client_certificate_verify(htls_context_t *context,const uint8_t *body,size_t body_length)
+{
+    return htls_tls13_parse_client_certificate_verify(context,body,body_length);
+}
+
+bool htls_internal_test_parse_certificate_status(htls_context_t *context,const uint8_t *body,size_t body_length)
+{
+    return htls_parse_certificate_status(context,body,body_length);
+}
+
+void htls_internal_test_mark_extension_offered(htls_context_t *context,uint16_t type)
+{
+    if(context!=NULL)
+    {
+        (void)htls_offered_extension_add(context,type);
+    }
 }
 
 bool htls_internal_test_parse_server_key_exchange(htls_context_t *context,const uint8_t *body,size_t body_length)
@@ -15158,6 +15448,7 @@ static bool htls_tls13_parse_certificate_request(htls_context_t *context,const u
     htls_reader_init(&ext_reader,extensions,extensions_length);
     while(ext_reader.htls_tls_offset+4<=ext_reader.htls_tls_length)
     {
+        size_t extension_offset=ext_reader.htls_tls_offset;
         uint16_t ext_type=htls_reader_u16(&ext_reader);
         uint16_t ext_length=htls_reader_u16(&ext_reader);
         const uint8_t *ext_data=htls_reader_bytes(&ext_reader,ext_length);
@@ -15165,19 +15456,33 @@ static bool htls_tls13_parse_certificate_request(htls_context_t *context,const u
         {
             break;
         }
+        if(htls_extension_duplicate_before(extensions,extension_offset,ext_type))
+        {
+            htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
+            return false;
+        }
         if(ext_type==HTLS_EXTENSION_SIGNATURE_ALGORITHMS)
         {
             htls_reader_t alg_reader;
             htls_reader_init(&alg_reader,ext_data,ext_length);
             uint16_t list_length=htls_reader_u16(&alg_reader);
-            const uint8_t *list=htls_reader_bytes(&alg_reader,list_length);
-            if(alg_reader.flags.ok && (list!=NULL))
+            if(!alg_reader.flags.ok || !htls_extension_vector_valid(list_length,ext_length,2,2)
+                    || (list_length<2))
             {
-                htls_tls13_set_client_signature_algorithms(context,list,list_length);
-                for(size_t i=0; (i+1)<list_length; i+=2)
-                {
-                    htls_tls13_add_peer_sig_alg(context,(uint16_t)(((uint16_t)list[i]<<8)|list[i+1]));
-                }
+                htls_set_error(context,HTLS_ERROR_DECODE);
+                return false;
+            }
+            const uint8_t *list=htls_reader_bytes(&alg_reader,list_length);
+            if(!alg_reader.flags.ok || (list==NULL)
+                    || (alg_reader.htls_tls_offset!=alg_reader.htls_tls_length))
+            {
+                htls_set_error(context,HTLS_ERROR_DECODE);
+                return false;
+            }
+            htls_tls13_set_client_signature_algorithms(context,list,list_length);
+            for(size_t i=0; (i+1)<list_length; i+=2)
+            {
+                htls_tls13_add_peer_sig_alg(context,(uint16_t)(((uint16_t)list[i]<<8)|list[i+1]));
             }
         }
         else if(ext_type==HTLS_EXTENSION_SIGNATURE_ALGORITHMS_CERT)
@@ -15185,12 +15490,26 @@ static bool htls_tls13_parse_certificate_request(htls_context_t *context,const u
             htls_reader_t cert_alg_reader;
             htls_reader_init(&cert_alg_reader,ext_data,ext_length);
             uint16_t list_length=htls_reader_u16(&cert_alg_reader);
-            (void)list_length;
-            context->tls13_client_cert_sig_alg_count=0;
-            while((cert_alg_reader.htls_tls_offset+2<=cert_alg_reader.htls_tls_length)
-                    && (context->tls13_client_cert_sig_alg_count<sizeof(context->tls13_client_cert_sig_algs)/sizeof(context->tls13_client_cert_sig_algs[0])))
+            if(!cert_alg_reader.flags.ok || !htls_extension_vector_valid(list_length,ext_length,2,2)
+                    || (list_length<2))
             {
-                context->tls13_client_cert_sig_algs[context->tls13_client_cert_sig_alg_count++]=htls_reader_u16(&cert_alg_reader);
+                htls_set_error(context,HTLS_ERROR_DECODE);
+                return false;
+            }
+            const uint8_t *list=htls_reader_bytes(&cert_alg_reader,list_length);
+            if(!cert_alg_reader.flags.ok || (list==NULL)
+                    || (cert_alg_reader.htls_tls_offset!=cert_alg_reader.htls_tls_length))
+            {
+                htls_set_error(context,HTLS_ERROR_DECODE);
+                return false;
+            }
+            context->tls13_client_cert_sig_alg_count=0;
+            for(size_t i=0; (i+1)<list_length; i+=2)
+            {
+                if(context->tls13_client_cert_sig_alg_count<sizeof(context->tls13_client_cert_sig_algs)/sizeof(context->tls13_client_cert_sig_algs[0]))
+                {
+                    context->tls13_client_cert_sig_algs[context->tls13_client_cert_sig_alg_count++]=(uint16_t)(((uint16_t)list[i]<<8)|list[i+1]);
+                }
             }
             context->flags.tls13_client_cert_sig_algs_set=(context->tls13_client_cert_sig_alg_count>0);
         }
@@ -15199,10 +15518,22 @@ static bool htls_tls13_parse_certificate_request(htls_context_t *context,const u
             htls_reader_t comp_reader;
             htls_reader_init(&comp_reader,ext_data,ext_length);
             uint8_t algorithms_length=htls_reader_u8(&comp_reader);
-            (void)algorithms_length;
-            while(comp_reader.htls_tls_offset+2<=comp_reader.htls_tls_length)
+            if(!comp_reader.flags.ok || !htls_extension_vector_valid(algorithms_length,ext_length,1,2)
+                    || (algorithms_length==0))
             {
-                if(htls_reader_u16(&comp_reader)==1)
+                htls_set_error(context,HTLS_ERROR_DECODE);
+                return false;
+            }
+            const uint8_t *algorithms=htls_reader_bytes(&comp_reader,algorithms_length);
+            if(!comp_reader.flags.ok || (algorithms==NULL)
+                    || (comp_reader.htls_tls_offset!=comp_reader.htls_tls_length))
+            {
+                htls_set_error(context,HTLS_ERROR_DECODE);
+                return false;
+            }
+            for(size_t i=0; (i+1)<algorithms_length; i+=2)
+            {
+                if(((uint16_t)(((uint16_t)algorithms[i]<<8)|algorithms[i+1]))==1)
                 {
                     context->flags.tls13_client_cert_zlib=true;
                 }
@@ -15214,9 +15545,11 @@ static bool htls_tls13_parse_certificate_request(htls_context_t *context,const u
             htls_reader_init(&authority_reader,ext_data,ext_length);
             uint16_t authorities_length=htls_reader_u16(&authority_reader);
             const uint8_t *authorities=htls_reader_bytes(&authority_reader,authorities_length);
-            if(!authority_reader.flags.ok || (authorities==NULL))
+            if(!authority_reader.flags.ok || !htls_extension_vector_valid(authorities_length,ext_length,2,0)
+                    || (authorities==NULL) || (authorities_length==0))
             {
-                continue;
+                htls_set_error(context,HTLS_ERROR_DECODE);
+                return false;
             }
             const uint8_t *client_certificate=context->htls_tls_config.certificate;
             size_t client_certificate_length=context->htls_tls_config.certificate_length;
@@ -15226,34 +15559,46 @@ static bool htls_tls13_parse_certificate_request(htls_context_t *context,const u
                 client_certificate_length=context->htls_tls_config.certificate_chain[0].length;
             }
             bool ca_allowed=false;
+            const uint8_t *issuer_data=NULL;
+            size_t issuer_length=0;
             if((client_certificate!=NULL) && (client_certificate_length>0))
             {
                 hasn1_file_pem_object_t client_certificate_object;
                 if(hasn1_file_pem_parse_object(client_certificate,client_certificate_length,"CERTIFICATE",&client_certificate_object,NULL,NULL)
                         && (client_certificate_object.type==HASN1_FILE_PEM_OBJECT_TYPE_CERTIFICATE))
                 {
-                    const hasn1_file_pem_slice_t *issuer=&client_certificate_object.data.certificate.issuer;
-                    size_t offset=0;
-                    while((offset+2)<=authorities_length)
-                    {
-                        uint16_t name_length=(uint16_t)(((uint16_t)authorities[offset]<<8)|authorities[offset+1]);
-                        offset+=2;
-                        if((offset+name_length)>authorities_length)
-                        {
-                            break;
-                        }
-                        if((name_length==issuer->length) && (issuer->data!=NULL)
-                                && (memcmp(authorities+offset,issuer->data,name_length)==0))
-                        {
-                            ca_allowed=true;
-                            break;
-                        }
-                        offset+=name_length;
-                    }
+                    issuer_data=client_certificate_object.data.certificate.issuer.data;
+                    issuer_length=client_certificate_object.data.certificate.issuer.length;
                 }
+            }
+            size_t offset=0;
+            while(offset<authorities_length)
+            {
+                if((offset+2)>authorities_length)
+                {
+                    htls_set_error(context,HTLS_ERROR_DECODE);
+                    return false;
+                }
+                uint16_t name_length=(uint16_t)(((uint16_t)authorities[offset]<<8)|authorities[offset+1]);
+                offset+=2;
+                if((name_length==0) || ((size_t)name_length>(authorities_length-offset)))
+                {
+                    htls_set_error(context,HTLS_ERROR_DECODE);
+                    return false;
+                }
+                if((name_length==issuer_length) && (issuer_data!=NULL)
+                        && (memcmp(authorities+offset,issuer_data,name_length)==0))
+                {
+                    ca_allowed=true;
+                }
+                offset+=name_length;
             }
             context->flags.client_certificate_ca_allowed=ca_allowed;
         }
+    }
+    if(!htls_extensions_finish(context,&ext_reader,&reader))
+    {
+        return false;
     }
     return true;
 }
@@ -15964,7 +16309,7 @@ static bool htls_tls13_parse_client_certificate_verify(htls_context_t *context,c
     uint16_t scheme=htls_reader_u16(&reader);
     uint16_t signature_length=htls_reader_u16(&reader);
     const uint8_t *signature=htls_reader_bytes(&reader,signature_length);
-    if(!reader.flags.ok || (signature==NULL))
+    if(!reader.flags.ok || (signature==NULL) || (reader.htls_tls_offset!=reader.htls_tls_length))
     {
         htls_set_error(context,HTLS_ERROR_DECODE);
         return false;
@@ -16036,21 +16381,7 @@ static bool htls_tls13_parse_client_certificate_verify(htls_context_t *context,c
             oid=oid_sha512;
             oid_length=sizeof(oid_sha512);
         }
-        bool scheme_brainpool=(scheme==HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP256R1TLS13_SHA256)
-                              || (scheme==HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP384R1TLS13_SHA384)
-                              || (scheme==HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP512R1TLS13_SHA512);
-        uint8_t peer_brainpool=htls_spki_brainpool_class(context->peer_client_spki,context->peer_client_spki_length);
-        bool scheme_matches_curve=false;
-        if(scheme_brainpool)
-        {
-            uint8_t expected=(scheme==HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP256R1TLS13_SHA256)?1
-                             :((scheme==HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP384R1TLS13_SHA384)?2:3);
-            scheme_matches_curve=(peer_brainpool==expected);
-        }
-        else
-        {
-            scheme_matches_curve=(peer_brainpool==0);
-        }
+        bool scheme_matches_curve=htls_tls13_ecdsa_scheme_matches_curve(scheme,context->peer_client_spki,context->peer_client_spki_length);
         verified=(context->peer_client_key_type==HTLS_CERTIFICATE_KEY_EC) && scheme_matches_curve
                  && hx509_public_key_verify(context->peer_client_spki,context->peer_client_spki_length,oid,oid_length,signature,signature_length,content,content_length);
     }
@@ -16473,7 +16804,7 @@ static bool htls_tls13_parse_certificate_verify(htls_context_t *context,const ui
     uint16_t scheme=htls_reader_u16(&reader);
     uint16_t signature_length=htls_reader_u16(&reader);
     const uint8_t *signature=htls_reader_bytes(&reader,signature_length);
-    if(!reader.flags.ok || (signature==NULL))
+    if(!reader.flags.ok || (signature==NULL) || (reader.htls_tls_offset!=reader.htls_tls_length))
     {
         htls_set_error(context,HTLS_ERROR_DECODE);
         return false;
@@ -16545,21 +16876,7 @@ static bool htls_tls13_parse_certificate_verify(htls_context_t *context,const ui
             oid=oid_sha512;
             oid_length=sizeof(oid_sha512);
         }
-        bool scheme_brainpool=(scheme==HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP256R1TLS13_SHA256)
-                              || (scheme==HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP384R1TLS13_SHA384)
-                              || (scheme==HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP512R1TLS13_SHA512);
-        uint8_t peer_brainpool=htls_spki_brainpool_class(context->peer_key.ec.spki,context->peer_key.ec.spki_length);
-        bool scheme_matches_curve=false;
-        if(scheme_brainpool)
-        {
-            uint8_t expected=(scheme==HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP256R1TLS13_SHA256)?1
-                             :((scheme==HTLS_SIGNATURE_ALGORITHM_ECDSA_BRAINPOOLP384R1TLS13_SHA384)?2:3);
-            scheme_matches_curve=(peer_brainpool==expected);
-        }
-        else
-        {
-            scheme_matches_curve=(peer_brainpool==0);
-        }
+        bool scheme_matches_curve=htls_tls13_ecdsa_scheme_matches_curve(scheme,context->peer_key.ec.spki,context->peer_key.ec.spki_length);
         verified=(context->peer_key_type==HTLS_CERTIFICATE_KEY_EC) && scheme_matches_curve
                  && hx509_public_key_verify(context->peer_key.ec.spki,context->peer_key.ec.spki_length,oid,oid_length,signature,signature_length,content,content_length);
     }

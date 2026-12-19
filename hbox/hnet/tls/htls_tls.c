@@ -1437,6 +1437,8 @@ const char *htls_error_string(htls_error_t error)
         return "unknown psk identity";
     case HTLS_ERROR_UNSUPPORTED_EXTENSION:
         return "unsupported extension";
+    case HTLS_ERROR_NO_APPLICATION_PROTOCOL:
+        return "no application protocol";
     default:
         break;
     }

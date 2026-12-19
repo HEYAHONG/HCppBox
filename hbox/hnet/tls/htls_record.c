@@ -3152,6 +3152,8 @@ static uint8_t htls_alert_from_error(htls_error_t error)
         return 70; /* protocol_version */
     case HTLS_ERROR_INSUFFICIENT_SECURITY:
         return 71; /* insufficient_security */
+    case HTLS_ERROR_NO_APPLICATION_PROTOCOL:
+        return 120; /* no_application_protocol */
     case HTLS_ERROR_ECH_REJECTED:
         return 121; /* ech_required */
     case HTLS_ERROR_MISSING_EXTENSION:

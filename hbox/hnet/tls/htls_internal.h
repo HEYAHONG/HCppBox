@@ -240,10 +240,16 @@ uint8_t htls_internal_test_cipher_suite_key_exchange(uint16_t suite);
 bool htls_internal_test_cipher_suite_allowed(const htls_context_t *context,uint16_t suite);
 uint8_t htls_internal_test_record_cipher(const htls_context_t *context);
 void htls_internal_test_set_offered_cipher_suites(htls_context_t *context,const uint16_t *suites,size_t count);
+bool htls_internal_test_parse_client_hello(htls_context_t *context,const uint8_t *body,size_t body_length);
 bool htls_internal_test_parse_server_hello(htls_context_t *context,const uint8_t *body,size_t body_length);
 bool htls_internal_test_parse_tls13_server_hello(htls_context_t *context,const uint8_t *body,size_t body_length);
+bool htls_internal_test_parse_tls13_certificate_request(htls_context_t *context,const uint8_t *body,size_t body_length);
+bool htls_internal_test_parse_tls13_certificate_verify(htls_context_t *context,const uint8_t *body,size_t body_length);
+bool htls_internal_test_parse_tls13_client_certificate_verify(htls_context_t *context,const uint8_t *body,size_t body_length);
+bool htls_internal_test_parse_certificate_status(htls_context_t *context,const uint8_t *body,size_t body_length);
 bool htls_internal_test_parse_server_key_exchange(htls_context_t *context,const uint8_t *body,size_t body_length);
 bool htls_internal_test_parse_client_key_exchange(htls_context_t *context,const uint8_t *body,size_t body_length);
+void htls_internal_test_mark_extension_offered(htls_context_t *context,uint16_t type);
 void htls_internal_test_set_peer_point_formats(htls_context_t *context,bool formats_set,bool uncompressed,bool compressed);
 void htls_internal_test_set_local_point_formats(htls_context_t *context,bool formats_set,bool uncompressed,bool compressed);
 bool htls_internal_test_hrr_group_allowed(uint16_t group);
@@ -375,6 +381,7 @@ htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 #define HTLS_EXTENSION_SIGNATURE_ALGORITHMS_CERT 0x0032
 #define HTLS_EXTENSION_COMPRESS_CERTIFICATE 0x001B
 #define HTLS_HANDSHAKE_COMPRESSED_CERTIFICATE 25
+#define HTLS_MAX_OFFERED_EXTENSIONS         64
 
 #define HTLS_NAMED_CURVE_SECP224R1          21
 #define HTLS_NAMED_CURVE_SECP256K1          22
@@ -1949,7 +1956,8 @@ struct htls_context
     char server_name[256];
     uint8_t session_id[32];
     size_t session_id_length;
-    uint64_t offered_known_extensions; /**< ClientHello中已提供的已知扩展位图 */
+    uint16_t offered_extensions[HTLS_MAX_OFFERED_EXTENSIONS]; /**< ClientHello中实际提供的扩展类型 */
+    size_t offered_extension_count;
     bool peer_point_formats_set;       /**< 对端提供了ec_point_formats */
     bool peer_supports_uncompressed;   /**< 对端支持uncompressed点 */
     bool peer_supports_compressed;     /**< 对端支持compressed点 */
