@@ -374,6 +374,30 @@ static bool test_gost_binder_prefix_hash(void)
     return ok;
 }
 
+static bool test_gost_ech_transcript_snapshot(void)
+{
+    htls_tls_config_t config;
+    htls_tls_config_init(&config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_FULL);
+    config.net.read_callback=gost_test_dummy_read;
+    config.net.write_callback=gost_test_dummy_write;
+    config.min_version=HTLS_VERSION_TLS13;
+    config.max_version=HTLS_VERSION_TLS13;
+    config.verify_mode=HTLS_VERIFY_NONE;
+    htls_context_t *context=htls_context_create(&config);
+    if(context==NULL)
+    {
+        return false;
+    }
+    context->prf_hash=HTLS_PRF_GOST;
+    bool ok=htls_internal_test_ech_transcript_snapshot_roundtrip(context);
+    if(!ok)
+    {
+        printf("gost ech transcript snapshot failed\n");
+    }
+    htls_context_free(context);
+    return ok;
+}
+
 static bool test_gost_tls13_resumption(const char *cert_hex,const char *priv_hex)
 {
     static const uint8_t ticket_key[16]={0x10,0x21,0x32,0x43,0x54,0x65,0x76,0x87,0x98,0xa9,0xba,0xcb,0xdc,0xed,0xfe,0x0f};
@@ -936,6 +960,7 @@ int main(void)
     const char *d512="0BA6048AADAE241BA40936D47756D7C93091A0E8514669700EE7508E508B102072E8123B2200A0563322DAD2827E2714A2636B7BFD18AADFC62967821FA18DD4";
     bool ok=test_default_off();
     ok=test_gost_binder_prefix_hash()&&ok;
+    ok=test_gost_ech_transcript_snapshot()&&ok;
     ok=run_one(HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_CTR_OMAC,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,c256,d256,HTLS_GOST_CURVE_GC256A)&&ok;
     ok=run_one(HTLS_CIPHER_GOSTR341112_256_WITH_MAGMA_CTR_OMAC,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,c256,d256,HTLS_GOST_CURVE_GC256A)&&ok;
     ok=run_one(HTLS_CIPHER_GOSTR341112_256_WITH_28147_CNT_IMIT,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,c256,d256,HTLS_GOST_CURVE_GC256A)&&ok;

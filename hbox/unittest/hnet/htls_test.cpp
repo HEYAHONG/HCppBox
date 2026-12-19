@@ -7746,22 +7746,31 @@ static void htls_test_ech_push_extension(std::vector<uint8_t> &extensions,uint16
     extensions.insert(extensions.end(),data.begin(),data.end());
 }
 
-static std::vector<uint8_t> htls_test_ech_ch_body(const std::vector<uint8_t> &extensions)
+static std::vector<uint8_t> htls_test_ech_ch_body(const std::vector<uint8_t> &extensions,
+                                                  const std::vector<uint8_t> &session_id=std::vector<uint8_t>())
 {
-    std::vector<uint8_t> body;
-    body.push_back(0x03);
-    body.push_back(0x03);
-    body.resize(body.size()+32,0); /* random */
-    body.push_back(0);             /* session_id */
-    body.push_back(0x00);
-    body.push_back(0x02);
-    body.push_back(0x13);
-    body.push_back(0x01);
-    body.push_back(0x01);
-    body.push_back(0x00);          /* compression */
-    body.push_back((uint8_t)(extensions.size()>>8));
-    body.push_back((uint8_t)extensions.size());
-    body.insert(body.end(),extensions.begin(),extensions.end());
+    std::vector<uint8_t> body(43+session_id.size()+extensions.size(),0);
+    size_t pos=0;
+    body[pos++]=0x03;
+    body[pos++]=0x03;
+    pos+=32; /* random */
+    body[pos++]=(uint8_t)session_id.size();
+    for(size_t i=0; i<session_id.size(); i++)
+    {
+        body[pos++]=session_id[i];
+    }
+    body[pos++]=0x00;
+    body[pos++]=0x02;
+    body[pos++]=0x13;
+    body[pos++]=0x01;
+    body[pos++]=0x01;
+    body[pos++]=0x00; /* compression */
+    body[pos++]=(uint8_t)(extensions.size()>>8);
+    body[pos++]=(uint8_t)extensions.size();
+    for(size_t i=0; i<extensions.size(); i++)
+    {
+        body[pos++]=extensions[i];
+    }
     return body;
 }
 
@@ -7832,6 +7841,217 @@ static bool htls_test_ech_outer_extensions_negative(void)
         std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions);
         ok=ok && !htls_internal_test_ech_expand(outer.data(),outer.size(),inner.data(),inner.size(),
                                                 output.data(),output.size(),&output_length);
+    }
+    return ok;
+}
+
+static bool htls_test_ech_expand_validation(void)
+{
+    bool ok=true;
+    std::vector<uint8_t> output(512);
+    std::vector<uint8_t> reference_output(512);
+    size_t output_length=0;
+    size_t reference_length=0;
+    std::vector<uint8_t> outer_extensions;
+    htls_test_ech_push_extension(outer_extensions,0x002b,{0x03,0x04});
+    htls_test_ech_push_extension(outer_extensions,0x1234,{0xaa});
+    std::vector<uint8_t> outer=htls_test_ech_ch_body(outer_extensions);
+    auto expand_ok=[&](const std::vector<uint8_t> &o,const std::vector<uint8_t> &in,bool expect)->bool
+    {
+        output_length=0;
+        bool result=htls_internal_test_ech_expand(o.data(),o.size(),in.data(),in.size(),
+                                                  output.data(),output.size(),&output_length);
+        return result==expect;
+    };
+    /* 合法基础向量 */
+    {
+        std::vector<uint8_t> inner_extensions;
+        htls_test_ech_push_extension(inner_extensions,0xfd00,{0x00,0x2b});
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{0x01});
+        std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions);
+        ok=ok && expand_ok(outer,inner,true);
+        reference_length=output_length;
+        std::copy(output.begin(),output.begin()+(std::ptrdiff_t)reference_length,reference_output.begin());
+    }
+    /* inner ECH扩展缺失/重复/变体非法 */
+    {
+        std::vector<uint8_t> inner_extensions;
+        htls_test_ech_push_extension(inner_extensions,0xfd00,{0x00,0x2b});
+        std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions);
+        ok=ok && expand_ok(outer,inner,false);
+    }
+    {
+        std::vector<uint8_t> inner_extensions;
+        htls_test_ech_push_extension(inner_extensions,0xfd00,{0x00,0x2b});
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{0x01});
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{0x01});
+        std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions);
+        ok=ok && expand_ok(outer,inner,false);
+    }
+    {
+        std::vector<uint8_t> inner_extensions;
+        htls_test_ech_push_extension(inner_extensions,0xfd00,{0x00,0x2b});
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{0x00});
+        std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions);
+        ok=ok && expand_ok(outer,inner,false);
+    }
+    {
+        std::vector<uint8_t> inner_extensions;
+        htls_test_ech_push_extension(inner_extensions,0xfd00,{0x00,0x2b});
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{0x02});
+        std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions);
+        ok=ok && expand_ok(outer,inner,false);
+    }
+    {
+        std::vector<uint8_t> inner_extensions;
+        htls_test_ech_push_extension(inner_extensions,0xfd00,{0x00,0x2b});
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{0x01,0x00});
+        std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions);
+        ok=ok && expand_ok(outer,inner,false);
+    }
+    {
+        std::vector<uint8_t> inner_extensions;
+        htls_test_ech_push_extension(inner_extensions,0xfd00,{0x00,0x2b});
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{});
+        std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions);
+        ok=ok && expand_ok(outer,inner,false);
+    }
+    /* outer_extensions长度非法：空、奇数、超过254 */
+    {
+        std::vector<uint8_t> inner_extensions;
+        htls_test_ech_push_extension(inner_extensions,0xfd00,{});
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{0x01});
+        std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions);
+        ok=ok && expand_ok(outer,inner,false);
+    }
+    {
+        std::vector<uint8_t> inner_extensions;
+        htls_test_ech_push_extension(inner_extensions,0xfd00,{0x00});
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{0x01});
+        std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions);
+        ok=ok && expand_ok(outer,inner,false);
+    }
+    {
+        std::vector<uint8_t> inner_extensions;
+        htls_test_ech_push_extension(inner_extensions,0xfd00,std::vector<uint8_t>(256,0));
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{0x01});
+        std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions);
+        ok=ok && expand_ok(outer,inner,false);
+    }
+    /* 超过32项去重：40项合法引用成功，末尾第40项重复被拒绝 */
+    {
+        std::vector<uint8_t> many_outer_extensions;
+        std::vector<uint8_t> many_references;
+        for(uint16_t i=0; i<40; i++)
+        {
+            uint16_t type=(uint16_t)(0x2000+i);
+            htls_test_ech_push_extension(many_outer_extensions,type,{});
+            many_references.push_back((uint8_t)(type>>8));
+            many_references.push_back((uint8_t)type);
+        }
+        std::vector<uint8_t> many_outer=htls_test_ech_ch_body(many_outer_extensions);
+        std::vector<uint8_t> inner_extensions;
+        htls_test_ech_push_extension(inner_extensions,0xfd00,many_references);
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{0x01});
+        std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions);
+        ok=ok && expand_ok(many_outer,inner,true);
+        many_references.push_back(0x20);
+        many_references.push_back(0x27);
+        inner_extensions.clear();
+        htls_test_ech_push_extension(inner_extensions,0xfd00,many_references);
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{0x01});
+        inner=htls_test_ech_ch_body(inner_extensions);
+        ok=ok && expand_ok(many_outer,inner,false);
+    }
+    /* 禁止引用encrypted_client_hello/ech_outer_extensions及outer携带fd00 */
+    {
+        std::vector<uint8_t> outer_with_ech_ext=outer_extensions;
+        htls_test_ech_push_extension(outer_with_ech_ext,0xfe0d,{0x00});
+        std::vector<uint8_t> outer_with_ech=htls_test_ech_ch_body(outer_with_ech_ext);
+        std::vector<uint8_t> inner_extensions;
+        htls_test_ech_push_extension(inner_extensions,0xfd00,{0xfe,0x0d});
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{0x01});
+        std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions);
+        ok=ok && expand_ok(outer_with_ech,inner,false);
+    }
+    {
+        std::vector<uint8_t> inner_extensions;
+        htls_test_ech_push_extension(inner_extensions,0xfd00,{0xfd,0x00});
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{0x01});
+        std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions);
+        ok=ok && expand_ok(outer,inner,false);
+    }
+    {
+        std::vector<uint8_t> outer_with_fd00_ext=outer_extensions;
+        htls_test_ech_push_extension(outer_with_fd00_ext,0xfd00,{0x00,0x2b});
+        std::vector<uint8_t> outer_with_fd00=htls_test_ech_ch_body(outer_with_fd00_ext);
+        std::vector<uint8_t> inner_extensions;
+        htls_test_ech_push_extension(inner_extensions,0xfd00,{0x00,0x2b});
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{0x01});
+        std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions);
+        ok=ok && expand_ok(outer_with_fd00,inner,false);
+    }
+    /* 展开后重复扩展类型拒绝 */
+    {
+        std::vector<uint8_t> inner_extensions;
+        htls_test_ech_push_extension(inner_extensions,0xfd00,{0x00,0x2b});
+        htls_test_ech_push_extension(inner_extensions,0x002b,{0x03,0x04});
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{0x01});
+        std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions);
+        ok=ok && expand_ok(outer,inner,false);
+    }
+    {
+        std::vector<uint8_t> inner_extensions;
+        htls_test_ech_push_extension(inner_extensions,0x1234,{0xaa});
+        htls_test_ech_push_extension(inner_extensions,0x1234,{0xbb});
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{0x01});
+        std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions);
+        ok=ok && expand_ok(outer,inner,false);
+    }
+    /* 零padding成功且输出与无padding一致；非零padding拒绝 */
+    {
+        std::vector<uint8_t> inner_extensions;
+        htls_test_ech_push_extension(inner_extensions,0xfd00,{0x00,0x2b});
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{0x01});
+        std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions);
+        std::vector<uint8_t> padded=inner;
+        padded.resize(padded.size()+32,0);
+        ok=ok && expand_ok(outer,padded,true);
+        ok=ok && (output_length==reference_length)
+           && (memcmp(output.data(),reference_output.data(),reference_length)==0);
+        padded.back()=1;
+        ok=ok && expand_ok(outer,padded,false);
+        padded.back()=0;
+        padded[padded.size()-17]=0x80;
+        ok=ok && expand_ok(outer,padded,false);
+    }
+    /* outer legacy_session_id复制覆盖inner；输出扩展顺序正确 */
+    {
+        std::vector<uint8_t> outer_sid={0x11,0x22,0x33,0x44};
+        std::vector<uint8_t> outer_sid_extensions=outer_extensions;
+        std::vector<uint8_t> outer_with_sid=htls_test_ech_ch_body(outer_sid_extensions,outer_sid);
+        std::vector<uint8_t> inner_extensions;
+        htls_test_ech_push_extension(inner_extensions,0x1234,{0xbb});
+        htls_test_ech_push_extension(inner_extensions,0xfd00,{0x00,0x2b});
+        htls_test_ech_push_extension(inner_extensions,0xfe0d,{0x01});
+        std::vector<uint8_t> inner=htls_test_ech_ch_body(inner_extensions,{0xaa,0xbb});
+        ok=ok && expand_ok(outer_with_sid,inner,true);
+        ok=ok && (output_length>35+4) && (output[34]==4)
+           && (memcmp(output.data()+35,outer_sid.data(),outer_sid.size())==0);
+        /* 扩展顺序：0x1234, 0x002b, 0xfe0d */
+        size_t pos=35+4;
+        uint16_t quoted_suites=(uint16_t)(((uint16_t)output[pos]<<8)|output[pos+1]);
+        pos+=(size_t)quoted_suites+4; /* cipher suites + compression length/byte */
+        pos+=2; /* extensions length */
+        uint16_t expected_types[3]={0x1234,0x002b,0xfe0d};
+        for(size_t i=0; i<3; i++)
+        {
+            uint16_t type=(uint16_t)(((uint16_t)output[pos]<<8)|output[pos+1]);
+            uint16_t length=(uint16_t)(((uint16_t)output[pos+2]<<8)|output[pos+3]);
+            ok=ok && (type==expected_types[i]);
+            pos+=4+(size_t)length;
+        }
+        ok=ok && (pos==output_length);
     }
     return ok;
 }
@@ -8079,6 +8299,172 @@ static bool htls_test_ech_outer_ch_check(const htls_test_ech_capture_t *capture,
     return std::search(handshake.begin(),handshake.end(),real_name,real_name+strlen(real_name))==handshake.end();
 }
 
+static bool htls_test_ech_find_handshake_message(const htls_test_ech_capture_t *capture,uint8_t wanted_type,
+                                                 const uint8_t **body,size_t *body_length)
+{
+    if((capture==NULL) || (body==NULL) || (body_length==NULL))
+    {
+        return false;
+    }
+    const std::vector<uint8_t> &handshake=capture->handshake;
+    size_t hs=0;
+    while((hs+4)<=handshake.size())
+    {
+        uint8_t type=handshake[hs];
+        size_t length=((size_t)handshake[hs+1]<<16)|((size_t)handshake[hs+2]<<8)|handshake[hs+3];
+        if((hs+4+length)>handshake.size())
+        {
+            return false;
+        }
+        if(type==wanted_type)
+        {
+            *body=handshake.data()+hs+4;
+            *body_length=length;
+            return true;
+        }
+        hs+=4+length;
+    }
+    return false;
+}
+
+static bool htls_test_ech_message_session_id(const htls_test_ech_capture_t *capture,uint8_t message_type,
+                                              const uint8_t *session_id,size_t session_id_length)
+{
+    const uint8_t *body=NULL;
+    size_t body_length=0;
+    if(!htls_test_ech_find_handshake_message(capture,message_type,&body,&body_length) || (body_length<35))
+    {
+        return false;
+    }
+    uint8_t length=body[34];
+    if(length!=session_id_length)
+    {
+        return false;
+    }
+    if((length>0) && ((body_length<35+(size_t)length) || (memcmp(body+35,session_id,length)!=0)))
+    {
+        return false;
+    }
+    return true;
+}
+
+static bool htls_test_ech_extended(const htls_test_certificate_t *certificate,uint8_t padding_mode,bool use_session_id,bool expect_connected)
+{
+    uint8_t server_public_key[32];
+    uint8_t server_private_key[32];
+    if(!hx25519_keygen(server_public_key,server_private_key))
+    {
+        return false;
+    }
+    htls_ech_config_t entry;
+    if(!htls_ech_config_init(&entry,0x31,server_public_key,"public.example",64))
+    {
+        return false;
+    }
+    uint8_t config_list[512];
+    size_t config_list_length=0;
+    if(!htls_ech_config_list_encode(&entry,1,config_list,sizeof(config_list),&config_list_length))
+    {
+        return false;
+    }
+    htls_ech_client_config_t client_ech;
+    if(!htls_ech_client_config_parse(config_list,config_list_length,&client_ech))
+    {
+        return false;
+    }
+    htls_ech_server_config_t server_ech;
+    memset(&server_ech,0,sizeof(server_ech));
+    if(!htls_ech_server_config_add(&server_ech,&entry,server_private_key))
+    {
+        return false;
+    }
+    htls_test_ech_capture_t client_capture;
+    htls_test_ech_capture_t server_capture;
+    htls_test_memory_session_t session=htls_test_memory_session_t();
+    session.client_endpoint.link=&session.link;
+    session.client_endpoint.from_a=true;
+    session.server_endpoint.link=&session.link;
+    session.server_endpoint.from_a=false;
+    htls_tls_config_t client_config;
+    htls_tls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    client_config.min_version=HTLS_VERSION_TLS13;
+    client_config.max_version=HTLS_VERSION_TLS13;
+    client_config.server_name="localhost";
+    client_config.trust_anchor=certificate->certificate.data();
+    client_config.trust_anchor_length=certificate->certificate.size();
+    htls_tls_config_set_ech_client(&client_config,&client_ech);
+    client_config.msg_callback=htls_test_ech_capture_msg;
+    client_config.msg_usr=&client_capture;
+    client_config.net.read_callback=htls_test_memory_read;
+    client_config.net.write_callback=htls_test_memory_write;
+    client_config.net.user=&session.client_endpoint;
+    htls_tls_config_t server_config;
+    htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+    server_config.min_version=HTLS_VERSION_TLS13;
+    server_config.max_version=HTLS_VERSION_TLS13;
+    server_config.certificate=certificate->certificate.data();
+    server_config.certificate_length=certificate->certificate.size();
+    server_config.rsa_n=certificate->rsa_n.data();
+    server_config.rsa_n_length=certificate->rsa_n.size();
+    server_config.rsa_e=certificate->rsa_e.data();
+    server_config.rsa_e_length=certificate->rsa_e.size();
+    server_config.rsa_d=certificate->rsa_d.data();
+    server_config.rsa_d_length=certificate->rsa_d.size();
+    HTLS_TEST_SET_RSA_CRT(server_config,*certificate);
+    htls_tls_config_set_ech_server(&server_config,&server_ech);
+    server_config.msg_callback=htls_test_ech_capture_msg;
+    server_config.msg_usr=&server_capture;
+    server_config.net.read_callback=htls_test_memory_read;
+    server_config.net.write_callback=htls_test_memory_write;
+    server_config.net.user=&session.server_endpoint;
+    session.client=htls_context_create(&client_config);
+    session.server=htls_context_create(&server_config);
+    bool ok=(session.client!=NULL) && (session.server!=NULL);
+    uint8_t session_id[16];
+    for(size_t i=0; i<sizeof(session_id); i++)
+    {
+        session_id[i]=(uint8_t)(0x40+i);
+    }
+    if(ok && use_session_id)
+    {
+        session.client->session_id_length=sizeof(session_id);
+        memcpy(session.client->session_id,session_id,sizeof(session_id));
+    }
+    htls_internal_test_set_ech_padding_mode(padding_mode);
+    bool connected=ok && htls_test_memory_session_connect(&session);
+    htls_internal_test_set_ech_padding_mode(0);
+    if(expect_connected)
+    {
+        ok=ok && connected && htls_is_ech_accepted(session.client) && htls_is_ech_accepted(session.server);
+        ok=ok && (htls_get_server_name(session.server)!=NULL)
+           && (strcmp(htls_get_server_name(session.server),"localhost")==0);
+        if(use_session_id)
+        {
+            ok=ok && (session.client->session_id_length==sizeof(session_id))
+               && (memcmp(session.client->session_id,session_id,sizeof(session_id))==0);
+            ok=ok && (session.server->session_id_length==sizeof(session_id))
+               && (memcmp(session.server->session_id,session_id,sizeof(session_id))==0);
+            ok=ok && htls_test_ech_message_session_id(&client_capture,HTLS_HANDSHAKE_CLIENT_HELLO,
+                                                       session_id,sizeof(session_id));
+            ok=ok && htls_test_ech_message_session_id(&server_capture,HTLS_HANDSHAKE_SERVER_HELLO,
+                                                       session_id,sizeof(session_id));
+        }
+        if(ok)
+        {
+            uint8_t buffer[8];
+            ok=htls_test_write_all(session.client,(const uint8_t *)"echx",4);
+            ok=ok && htls_test_read_all(session.server,buffer,4) && (memcmp(buffer,"echx",4)==0);
+        }
+    }
+    else
+    {
+        ok=ok && !connected && !htls_is_ech_accepted(session.client);
+        ok=ok && (htls_get_error(session.server)==HTLS_ERROR_ILLEGAL_PARAMETER);
+    }
+    htls_test_memory_session_free(&session);
+    return ok;
+}
+
 static bool htls_test_ech_accept(const htls_test_certificate_t *certificate,int mode,bool hybrid=false)
 {
     bool corrupt_confirmation=(mode==1);
@@ -8087,9 +8473,10 @@ static bool htls_test_ech_accept(const htls_test_certificate_t *certificate,int 
     uint8_t hrr_mode=(mode==10)?1:((mode==11)?2:0);
     bool reject_all=(mode==3)||(mode==4)||(mode==12)||(mode==13);
     bool bad_client_mode=(mode>=5)&&(mode<=8);
-    bool fallback=(mode==3)||(mode==12)||bad_client_mode;
+    bool outer_inner_type=(mode==7);
+    bool fallback=(mode==3)||(mode==12)||(bad_client_mode&&!outer_inner_type);
     bool expect_ech_accepted=(mode==0)||(mode==9);
-    bool expect_connected=(mode==0)||(mode==3)||bad_client_mode||(mode==9)||(mode==12);
+    bool expect_connected=(mode==0)||(mode==3)||(bad_client_mode&&!outer_inner_type)||(mode==9)||(mode==12);
     static const char *alpn_protocols[]={"hq-interop"};
     uint8_t server_public_key[32];
     uint8_t server_private_key[32];
@@ -8215,7 +8602,7 @@ static bool htls_test_ech_accept(const htls_test_certificate_t *certificate,int 
             ok=ok && (htls_internal_test_get_negotiated_group(session.client)==HTLS_NAMED_CURVE_X25519MLKEM768);
             ok=ok && (htls_internal_test_get_negotiated_group(session.server)==HTLS_NAMED_CURVE_X25519MLKEM768);
         }
-        if((reject_all || bad_client_mode) && (mode!=13) && ok)
+        if((reject_all || (bad_client_mode && !outer_inner_type)) && (mode!=13) && ok)
         {
             ok=htls_test_ech_retry_configs_valid(session.client);
         }
@@ -8235,7 +8622,11 @@ static bool htls_test_ech_accept(const htls_test_certificate_t *certificate,int 
         {
             ok=ok && (htls_get_error(session.client)==HTLS_ERROR_ECH_REJECTED);
         }
-        if((reject_all || bad_client_mode) && !corrupt_confirmation && (mode!=13))
+        if(outer_inner_type)
+        {
+            ok=ok && (htls_get_error(session.server)==HTLS_ERROR_ILLEGAL_PARAMETER);
+        }
+        if((reject_all || (bad_client_mode && !outer_inner_type)) && !corrupt_confirmation && (mode!=13))
         {
             ok=ok && htls_test_ech_retry_configs_valid(session.client);
         }
@@ -39530,6 +39921,11 @@ int main(int argc,const char *argv[])
     tests.push_back({"ech negative",[&certificate](){(void)certificate; return htls_test_ech_negative(); }});
     tests.push_back({"ech hpke",[&certificate](){(void)certificate; return htls_test_ech_hpke(); }});
     tests.push_back({"ech outer extensions negative",[&certificate](){(void)certificate; return htls_test_ech_outer_extensions_negative(); }});
+    tests.push_back({"ech expand validation",[&certificate](){(void)certificate; return htls_test_ech_expand_validation(); }});
+    tests.push_back({"ech padding zero accepted",[&certificate](){ return htls_test_ech_extended(&certificate,1,false,true); }});
+    tests.push_back({"ech padding nonzero rejected",[&certificate](){ return htls_test_ech_extended(&certificate,2,false,false); }});
+    tests.push_back({"ech session id copied",[&certificate](){ return htls_test_ech_extended(&certificate,0,true,true); }});
+    tests.push_back({"ech padding zero session id",[&certificate](){ return htls_test_ech_extended(&certificate,1,true,true); }});
     tests.push_back({"ech accept",[&certificate](){ return htls_test_ech_accept(&certificate,0); }});
     tests.push_back({"ech corrupt confirmation",[&certificate](){ return htls_test_ech_accept(&certificate,1); }});
     tests.push_back({"ech missing confirmation",[&certificate](){ return htls_test_ech_accept(&certificate,2); }});

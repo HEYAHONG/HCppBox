@@ -1208,8 +1208,10 @@ void htls_internal_test_set_renegotiation_mode(htls_context_t *context,uint8_t m
 void htls_internal_test_set_ech_corrupt_confirmation(bool corrupt);
 void htls_internal_test_set_ech_corrupt_mode(htls_context_t *context,uint8_t mode);
 void htls_internal_test_set_ech_hrr_mode(uint8_t mode);
+void htls_internal_test_set_ech_padding_mode(uint8_t mode);
 bool htls_internal_test_ech_expand(const uint8_t *outer,size_t outer_length,const uint8_t *inner,size_t inner_length,
                                    uint8_t *output,size_t capacity,size_t *output_length);
+bool htls_internal_test_ech_transcript_snapshot_roundtrip(htls_context_t *context);
 void htls_internal_test_advance_replay_cache_time(uint64_t milliseconds);
 void htls_internal_test_reset_replay_cache(void);
 #ifdef __cplusplus
