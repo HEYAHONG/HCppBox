@@ -120,6 +120,10 @@ int hhsm_symbol_test(int argc,const char *argv[])
         {"hhsm_object_wrap_key_ex",(uintptr_t)&hhsm_object_wrap_key_ex},
         {"hhsm_object_unwrap_key_ex",(uintptr_t)&hhsm_object_unwrap_key_ex},
         {"hhsm_object_derive_key",(uintptr_t)&hhsm_object_derive_key},
+        {"hhsm_mechanism_is_stateful",(uintptr_t)&hhsm_mechanism_is_stateful},
+        {"hhsm_mechanism_is_post_quantum",(uintptr_t)&hhsm_mechanism_is_post_quantum},
+        {"hhsm_object_stateful_sign",(uintptr_t)&hhsm_object_stateful_sign},
+        {"hhsm_object_stateful_signature_info",(uintptr_t)&hhsm_object_stateful_signature_info},
     };
     bool ok=true;
     for(size_t i=0;i<(sizeof(entries)/sizeof(entries[0]));i++)

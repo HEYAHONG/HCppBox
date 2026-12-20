@@ -235,7 +235,17 @@ static const hhsm_mech_meta_t hhsm_mech_meta_table[]=
     HHSM_KM(HHSM_MECH_SM2_ECDH,HHSM_MECH_FLAG_ASYMMETRIC|HHSM_MECH_FLAG_AGREEMENT,HHSM_K_DERIVE,32,32,0,0,0,32),
     HHSM_KM(HHSM_MECH_GOST_VKO,HHSM_MECH_FLAG_ASYMMETRIC|HHSM_MECH_FLAG_AGREEMENT,HHSM_K_DERIVE,0,0,0,0,0,0),
     HHSM_KM(HHSM_MECH_KEM,HHSM_MECH_FLAG_ASYMMETRIC|HHSM_MECH_FLAG_KEYED|HHSM_MECH_FLAG_KEM,HHSM_K_ENC|HHSM_K_DEC|HHSM_K_DERIVE,0,0,0,0,0,0),
+    HHSM_KM(HHSM_MECH_ML_KEM,HHSM_MECH_FLAG_ASYMMETRIC|HHSM_MECH_FLAG_KEYED|HHSM_MECH_FLAG_KEM|HHSM_MECH_FLAG_POST_QUANTUM,HHSM_K_ENC|HHSM_K_DEC,0,0,0,0,0,0),
+    HHSM_KM(HHSM_MECH_FRODO_KEM,HHSM_MECH_FLAG_ASYMMETRIC|HHSM_MECH_FLAG_KEYED|HHSM_MECH_FLAG_KEM|HHSM_MECH_FLAG_POST_QUANTUM,HHSM_K_ENC|HHSM_K_DEC,0,0,0,0,0,0),
+    HHSM_KM(HHSM_MECH_SNTRUP_KEM,HHSM_MECH_FLAG_ASYMMETRIC|HHSM_MECH_FLAG_KEYED|HHSM_MECH_FLAG_KEM|HHSM_MECH_FLAG_POST_QUANTUM,HHSM_K_ENC|HHSM_K_DEC,0,0,0,0,0,0),
+    HHSM_KM(HHSM_MECH_HYBRID_KEM,HHSM_MECH_FLAG_ASYMMETRIC|HHSM_MECH_FLAG_KEYED|HHSM_MECH_FLAG_KEM|HHSM_MECH_FLAG_POST_QUANTUM,HHSM_K_ENC|HHSM_K_DEC,0,0,0,0,0,0),
     HHSM_KM(HHSM_MECH_HPKE,HHSM_MECH_FLAG_ASYMMETRIC|HHSM_MECH_FLAG_KEYED|HHSM_MECH_FLAG_HPKE,HHSM_K_ENC|HHSM_K_DEC,0,0,0,0,0,0),
+    HHSM_KM(HHSM_MECH_ML_DSA,HHSM_MECH_FLAG_ASYMMETRIC|HHSM_MECH_FLAG_SIGNATURE|HHSM_MECH_FLAG_POST_QUANTUM,HHSM_K_SIGN|HHSM_K_VERIFY,0,0,0,0,0,0),
+    HHSM_KM(HHSM_MECH_SLH_DSA,HHSM_MECH_FLAG_ASYMMETRIC|HHSM_MECH_FLAG_SIGNATURE|HHSM_MECH_FLAG_POST_QUANTUM,HHSM_K_SIGN|HHSM_K_VERIFY,0,0,0,0,0,0),
+    HHSM_KM(HHSM_MECH_FALCON,HHSM_MECH_FLAG_ASYMMETRIC|HHSM_MECH_FLAG_SIGNATURE|HHSM_MECH_FLAG_POST_QUANTUM,HHSM_K_SIGN|HHSM_K_VERIFY,0,0,0,0,0,0),
+    HHSM_KM(HHSM_MECH_LMS,HHSM_MECH_FLAG_ASYMMETRIC|HHSM_MECH_FLAG_SIGNATURE|HHSM_MECH_FLAG_STATEFUL|HHSM_MECH_FLAG_POST_QUANTUM,HHSM_K_SIGN|HHSM_K_VERIFY,0,0,0,0,0,0),
+    HHSM_KM(HHSM_MECH_HSS,HHSM_MECH_FLAG_ASYMMETRIC|HHSM_MECH_FLAG_SIGNATURE|HHSM_MECH_FLAG_STATEFUL|HHSM_MECH_FLAG_POST_QUANTUM,HHSM_K_SIGN|HHSM_K_VERIFY,0,0,0,0,0,0),
+    HHSM_KM(HHSM_MECH_XMSS,HHSM_MECH_FLAG_ASYMMETRIC|HHSM_MECH_FLAG_SIGNATURE|HHSM_MECH_FLAG_STATEFUL|HHSM_MECH_FLAG_POST_QUANTUM,HHSM_K_SIGN|HHSM_K_VERIFY,0,0,0,0,0,0),
     /* RNG/DRBG */
     HHSM_KM(HHSM_MECH_RANDOM,HHSM_MECH_FLAG_RANDOM|HHSM_MECH_FLAG_STREAMING,HHSM_K_RANDOM,0,0,1,0,0,0),
     HHSM_KM(HHSM_MECH_DRBG_CTR,HHSM_MF_DRBG,HHSM_K_RANDOM,0,0,16,0,0,0),
@@ -270,9 +280,14 @@ bool hhsm_mech_mechanism_known(hhsm_mechanism_t mechanism)
     case HHSM_MECH_DH:
     case HHSM_MECH_KEM:
     case HHSM_MECH_ML_KEM:
+    case HHSM_MECH_FRODO_KEM:
+    case HHSM_MECH_SNTRUP_KEM:
+    case HHSM_MECH_HYBRID_KEM:
     case HHSM_MECH_ML_DSA:
     case HHSM_MECH_SLH_DSA:
+    case HHSM_MECH_FALCON:
     case HHSM_MECH_LMS:
+    case HHSM_MECH_HSS:
     case HHSM_MECH_XMSS:
         return true;
     default:
@@ -541,7 +556,10 @@ hhsm_error_t hhsm_mech_param_copy(hhsm_mech_context_t *ctx,const hhsm_mechanism_
         {params->dh_p,params->dh_p_length,&p->dh_p},
         {params->dh_g,params->dh_g_length,&p->dh_g},
         {params->dh_q,params->dh_q_length,&p->dh_q},
-        {params->ukm,params->ukm_length,&p->ukm}
+        {params->ukm,params->ukm_length,&p->ukm},
+        {params->seed,params->seed_length,&p->seed},
+        {params->randomizer,params->randomizer_length,&p->randomizer},
+        {params->mu,params->mu_length,&p->mu}
     };
     for(size_t i=0; i<(sizeof(fields)/sizeof(fields[0])); i++)
     {
@@ -608,7 +626,18 @@ hhsm_error_t hhsm_mech_validate_params(const hhsm_mechanism_params_t *params)
     if(((params->dh_p_length>0U)&&(params->dh_p==NULL)) ||
             ((params->dh_g_length>0U)&&(params->dh_g==NULL)) ||
             ((params->dh_q_length>0U)&&(params->dh_q==NULL)) ||
-            ((params->ukm_length>0U)&&(params->ukm==NULL)))
+            ((params->ukm_length>0U)&&(params->ukm==NULL)) ||
+            ((params->seed_length>0U)&&(params->seed==NULL)) ||
+            ((params->randomizer_length>0U)&&(params->randomizer==NULL)) ||
+            ((params->mu_length>0U)&&(params->mu==NULL)) ||
+            ((params->context_length>0U)&&(params->context==NULL)))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    if((params->seed_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->randomizer_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->mu_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->context_length>255U))
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
@@ -845,12 +874,28 @@ hhsm_error_t hhsm_mech_context_init(hhsm_mech_context_t *ctx,const hhsm_object_r
     {
         err=hhsm_mech_agree_init(ctx);
     }
+    else if(hhsm_mech_pq_handles(ctx->mechanism))
+    {
+        err=hhsm_mech_pq_init(ctx);
+    }
+    else if(hhsm_mech_stateful_handles(ctx->mechanism))
+    {
+        err=hhsm_mech_stateful_init(ctx);
+    }
     else
     {
         err=HHSM_ERR_NOT_SUPPORTED;
     }
     if(err!=HHSM_OK)
     {
+        if((params->shared_secret!=NULL)&&(params->shared_secret_capacity>0U))
+        {
+            hsecure_zero(params->shared_secret,params->shared_secret_capacity);
+        }
+        if(params->shared_secret_length!=NULL)
+        {
+            *params->shared_secret_length=0U;
+        }
         ctx->failed=true;
         ctx->error=err;
         hhsm_mech_context_cleanup(ctx);
@@ -904,6 +949,14 @@ hhsm_error_t hhsm_mech_context_update(hhsm_mech_context_t *ctx,const uint8_t *in
     else if(hhsm_mech_agree_handles(ctx->mechanism))
     {
         err=hhsm_mech_agree_update(ctx,input,input_length,output,output_capacity,output_length);
+    }
+    else if(hhsm_mech_pq_handles(ctx->mechanism))
+    {
+        err=hhsm_mech_pq_update(ctx,input,input_length,output,output_capacity,output_length);
+    }
+    else if(hhsm_mech_stateful_handles(ctx->mechanism))
+    {
+        err=hhsm_mech_stateful_update(ctx,input,input_length,output,output_capacity,output_length);
     }
     else
     {
@@ -961,6 +1014,14 @@ hhsm_error_t hhsm_mech_context_final(hhsm_mech_context_t *ctx,uint8_t *output,si
     else if(hhsm_mech_agree_handles(ctx->mechanism))
     {
         err=hhsm_mech_agree_final(ctx,output,output_capacity,output_length);
+    }
+    else if(hhsm_mech_pq_handles(ctx->mechanism))
+    {
+        err=hhsm_mech_pq_final(ctx,output,output_capacity,output_length);
+    }
+    else if(hhsm_mech_stateful_handles(ctx->mechanism))
+    {
+        err=hhsm_mech_stateful_final(ctx,output,output_capacity,output_length);
     }
     else
     {
@@ -1110,6 +1171,14 @@ hhsm_error_t hhsm_mech_generate_key(hhsm_object_record_t *record,
     {
         return hhsm_mech_agree_generate_key(record,params,services);
     }
+    if(hhsm_mech_pq_handles(record->algorithm))
+    {
+        return hhsm_mech_pq_generate_key(record,params,services);
+    }
+    if(hhsm_mech_stateful_handles(record->algorithm))
+    {
+        return hhsm_mech_stateful_generate_key(record,params,services);
+    }
     return HHSM_ERR_NOT_SUPPORTED;
 }
 
@@ -1141,6 +1210,14 @@ hhsm_error_t hhsm_mech_validate_key(const hhsm_object_record_t *record)
         {
             return hhsm_mech_agree_validate_key(record);
         }
+        if(hhsm_mech_pq_handles(record->algorithm))
+        {
+            return hhsm_mech_pq_validate_key(record);
+        }
+        if(hhsm_mech_stateful_handles(record->algorithm))
+        {
+            return hhsm_mech_stateful_validate_key(record);
+        }
         if(hhsm_mech_sym_handles(record->algorithm))
         {
             return hhsm_mech_sym_validate_key(record);
@@ -1160,7 +1237,8 @@ hhsm_error_t hhsm_mech_export_public_key(const hhsm_object_record_t *record,
     *output_length=0U;
     if(record->object_class==HHSM_OBJECT_CLASS_PUBLIC_KEY)
     {
-        if((!hhsm_mech_asym_handles(record->algorithm))&&(!hhsm_mech_agree_handles(record->algorithm)))
+        if((!hhsm_mech_asym_handles(record->algorithm))&&(!hhsm_mech_agree_handles(record->algorithm))&&
+                (!hhsm_mech_pq_handles(record->algorithm))&&(!hhsm_mech_stateful_handles(record->algorithm)))
         {
             return HHSM_ERR_NOT_SUPPORTED;
         }
@@ -1186,6 +1264,14 @@ hhsm_error_t hhsm_mech_export_public_key(const hhsm_object_record_t *record,
     if(hhsm_mech_agree_handles(record->algorithm))
     {
         return hhsm_mech_agree_export_public_key(record,output,output_capacity,output_length,services);
+    }
+    if(hhsm_mech_pq_handles(record->algorithm))
+    {
+        return hhsm_mech_pq_export_public_key(record,output,output_capacity,output_length,services);
+    }
+    if(hhsm_mech_stateful_handles(record->algorithm))
+    {
+        return hhsm_mech_stateful_export_public_key(record,output,output_capacity,output_length,services);
     }
     return HHSM_ERR_NOT_SUPPORTED;
 }

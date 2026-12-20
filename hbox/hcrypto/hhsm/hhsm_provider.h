@@ -164,6 +164,11 @@ typedef struct hhsm_provider_ops
             void *context,const uint8_t *exporter_context,size_t exporter_context_length,
             uint8_t *output,size_t output_capacity,size_t *output_length);
     hhsm_error_t (*hpke_release)(void *usr,void *context);
+    /* 有状态签名回调（追加字段，旧provider未实现时置NULL）。 */
+    hhsm_error_t (*object_stateful_sign)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+            uint64_t handle,const hhsm_object_operation_request_t *request);
+    hhsm_error_t (*object_stateful_info)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+            uint64_t handle,hhsm_stateful_signature_info_t *info);
     /* 后续扩展回调只能追加在此行之后。 */
 } hhsm_provider_ops_t;
 

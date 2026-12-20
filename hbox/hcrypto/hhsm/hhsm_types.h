@@ -87,7 +87,7 @@
 #define HHSM_SOFT_MAX_OBJECTS                   (32U)
 #endif
 #ifndef HHSM_SOFT_MAX_OBJECT_BYTES
-#define HHSM_SOFT_MAX_OBJECT_BYTES              (8192U)
+#define HHSM_SOFT_MAX_OBJECT_BYTES              (65536U)
 #endif
 #ifndef HHSM_SOFT_MAX_MECHANISM_OPERATIONS
 #define HHSM_SOFT_MAX_MECHANISM_OPERATIONS      (16U)
@@ -117,7 +117,7 @@
 #define HHSM_SOFT_MAX_STATES                    (16U)
 #endif
 #ifndef HHSM_SOFT_MAX_STATE_BYTES
-#define HHSM_SOFT_MAX_STATE_BYTES               (1024U)
+#define HHSM_SOFT_MAX_STATE_BYTES               (65536U)
 #endif
 #ifndef HHSM_SOFT_PERSIST_PASSPHRASE_MAX
 #define HHSM_SOFT_PERSIST_PASSPHRASE_MAX        (128U)
@@ -147,7 +147,7 @@
 #define HHSM_MEMORY_STORE_MAX_ENTRIES           (16U)
 #endif
 #ifndef HHSM_MEMORY_STORE_MAX_VALUE_BYTES
-#define HHSM_MEMORY_STORE_MAX_VALUE_BYTES       (262144U)
+#define HHSM_MEMORY_STORE_MAX_VALUE_BYTES       (1048576U)
 #endif
 #ifndef HHSM_MEMORY_STORE_MAX_KEY_LENGTH
 #define HHSM_MEMORY_STORE_MAX_KEY_LENGTH        (HHSM_STORAGE_KEY_MAX)
@@ -182,6 +182,7 @@ typedef struct hhsm_atomic_state hhsm_atomic_state_t;
 typedef struct hhsm_mechanism_operation hhsm_mechanism_operation_t;
 typedef struct hhsm_mechanism_params hhsm_mechanism_params_t;
 typedef struct hhsm_hpke_context hhsm_hpke_context_t;
+typedef struct hhsm_stateful_signature_info hhsm_stateful_signature_info_t;
 
 /* 统一错误码。所有失败路径均为失败关闭，未知错误值按失败处理。 */
 typedef enum hhsm_error
@@ -464,14 +465,19 @@ typedef enum hhsm_mechanism
     HHSM_MECH_SM2_ECDH = 0x060A,
     HHSM_MECH_GOST_VKO = 0x060B,
 
-    /* KEM/HPKE与后续批次保留：后量子/有状态签名 */
+    /* KEM/HPKE与后量子/有状态签名 */
     HHSM_MECH_KEM = 0x0701,
     HHSM_MECH_ML_KEM = 0x0702,
     HHSM_MECH_HPKE = 0x0703,
+    HHSM_MECH_FRODO_KEM = 0x0704,
+    HHSM_MECH_SNTRUP_KEM = 0x0705,
+    HHSM_MECH_HYBRID_KEM = 0x0706,
     HHSM_MECH_ML_DSA = 0x0801,
     HHSM_MECH_SLH_DSA = 0x0802,
     HHSM_MECH_LMS = 0x0803,
     HHSM_MECH_XMSS = 0x0804,
+    HHSM_MECH_FALCON = 0x0805,
+    HHSM_MECH_HSS = 0x0806,
 
     /* RNG/DRBG 0x0900-0x09FF */
     HHSM_MECH_RANDOM = 0x0901,

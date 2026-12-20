@@ -483,6 +483,11 @@ hhsm_error_t hhsm_object_check_wrap_export(const hhsm_object_record_t *record)
     {
         return HHSM_ERR_POLICY;
     }
+    if((record->object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY)&&
+            hhsm_mech_stateful_handles(record->algorithm))
+    {
+        return HHSM_ERR_POLICY;
+    }
     return HHSM_OK;
 }
 

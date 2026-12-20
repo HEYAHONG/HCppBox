@@ -30,6 +30,7 @@ typedef struct hhsm_object_record
     uint64_t handle_refs;
     uint64_t state_refs;
     uint32_t handle_generation;
+    bool stateful_failed;
     hhsm_object_class_t object_class;
     uint32_t flags;
     uint32_t usage;

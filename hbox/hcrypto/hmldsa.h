@@ -212,6 +212,14 @@ bool hmldsa44_sign_mu_derand(uint8_t *signature,const uint8_t *mu,const uint8_t 
  */
 bool hmldsa44_verify_mu(const uint8_t *signature,const uint8_t *mu,const uint8_t *public_key);
 
+/** \brief 由ML-DSA-44私钥导出公钥
+ *
+ * \param public_key uint8_t* 公钥(HMLDSA44_PUBLIC_KEY_BYTES)
+ * \param secret_key const uint8_t* 私钥(HMLDSA44_SECRET_KEY_BYTES)
+ * \return bool 是否成功,失败时清零非NULL输出
+ */
+bool hmldsa44_public_key_from_secret(uint8_t *public_key,const uint8_t *secret_key);
+
 /** \brief ML-DSA-65生成密钥对
  *
  * \param public_key uint8_t* 公钥(HMLDSA65_PUBLIC_KEY_BYTES)
@@ -351,6 +359,14 @@ bool hmldsa65_sign_mu_derand(uint8_t *signature,const uint8_t *mu,const uint8_t 
  */
 bool hmldsa65_verify_mu(const uint8_t *signature,const uint8_t *mu,const uint8_t *public_key);
 
+/** \brief 由ML-DSA-65私钥导出公钥
+ *
+ * \param public_key uint8_t* 公钥(HMLDSA65_PUBLIC_KEY_BYTES)
+ * \param secret_key const uint8_t* 私钥(HMLDSA65_SECRET_KEY_BYTES)
+ * \return bool 是否成功,失败时清零非NULL输出
+ */
+bool hmldsa65_public_key_from_secret(uint8_t *public_key,const uint8_t *secret_key);
+
 /** \brief ML-DSA-87生成密钥对
  *
  * \param public_key uint8_t* 公钥(HMLDSA87_PUBLIC_KEY_BYTES)
@@ -489,6 +505,14 @@ bool hmldsa87_sign_mu_derand(uint8_t *signature,const uint8_t *mu,const uint8_t 
  * \return bool 是否通过
  */
 bool hmldsa87_verify_mu(const uint8_t *signature,const uint8_t *mu,const uint8_t *public_key);
+
+/** \brief 由ML-DSA-87私钥导出公钥
+ *
+ * \param public_key uint8_t* 公钥(HMLDSA87_PUBLIC_KEY_BYTES)
+ * \param secret_key const uint8_t* 私钥(HMLDSA87_SECRET_KEY_BYTES)
+ * \return bool 是否成功,失败时清零非NULL输出
+ */
+bool hmldsa87_public_key_from_secret(uint8_t *public_key,const uint8_t *secret_key);
 
 #ifdef __cplusplus
 }

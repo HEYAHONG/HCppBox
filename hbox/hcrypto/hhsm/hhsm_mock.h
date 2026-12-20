@@ -16,7 +16,7 @@ extern "C"
 {
 #endif // __cplusplus
 
-/* 故障注入位：对应provider操作返回HHSM_ERR_PROVIDER_FAILURE。 */
+/* 故障注入位：一般返回HHSM_ERR_PROVIDER_FAILURE，STATE_CONFLICT返回HHSM_ERR_CONFLICT。 */
 #define HHSM_MOCK_FAIL_GET_INFO         (1U << 0)
 #define HHSM_MOCK_FAIL_GET_SLOT_LIST    (1U << 1)
 #define HHSM_MOCK_FAIL_GET_SLOT_INFO    (1U << 2)
@@ -37,6 +37,10 @@ extern "C"
 #define HHSM_MOCK_FAIL_OBJECT_WRAP      (1U << 17)
 #define HHSM_MOCK_FAIL_MECHANISM        (1U << 18)
 #define HHSM_MOCK_FAIL_KEY_GENERATE     (1U << 19)
+#define HHSM_MOCK_FAIL_STATE_READ       (1U << 20)
+#define HHSM_MOCK_FAIL_STATE_WRITE      (1U << 21)
+#define HHSM_MOCK_FAIL_STATE_CONFLICT   (1U << 22)
+#define HHSM_MOCK_FAIL_STATEFUL_SIGN    (1U << 23)
 
 /* 模拟provider配置。pin默认"1234"；async默认关闭；mechanism_flags显式启用弱/旧算法。 */
 typedef struct hhsm_mock_config

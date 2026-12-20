@@ -124,6 +124,8 @@
 #include "hcrypto/hhsm/hhsm_mech_sym.c"
 #include "hcrypto/hhsm/hhsm_mech_asym.c"
 #include "hcrypto/hhsm/hhsm_mech_agree.c"
+#include "hcrypto/hhsm/hhsm_mech_pq.c"
+#include "hcrypto/hhsm/hhsm_mech_stateful.c"
 #include "hcrypto/hhsm/hhsm_runtime_mechanism.c"
 #include "hcrypto/hhsm/hhsm_runtime_agree.c"
 #include "hcrypto/hhsm/hhsm_object.c"

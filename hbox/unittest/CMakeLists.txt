@@ -125,6 +125,11 @@ if(TARGET hhsm_soft_test)
         target_link_libraries(hhsm_soft_test Threads::Threads)
     endif()
 endif()
+if(TARGET hhsm_pq_stateful_test)
+    if(TARGET Threads::Threads)
+        target_link_libraries(hhsm_pq_stateful_test Threads::Threads)
+    endif()
+endif()
 
 # hcrypto常量时间内部测试接口:单独编译带统计钩子的hcrypto实现,不影响HBox库。
 if(TARGET hcrypto_constant_time_test)

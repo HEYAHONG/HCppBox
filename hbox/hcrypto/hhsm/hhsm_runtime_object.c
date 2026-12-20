@@ -7,6 +7,7 @@
  * License:   MIT
  **************************************************************/
 #include "hhsm_internal.h"
+#include "hhsm_mechanism_internal.h"
 
 void hhsm_object_template_init(hhsm_object_template_t *params)
 {
@@ -1018,6 +1019,22 @@ hhsm_error_t hhsm_object_derive_key(hhsm_object_t *key,
     return err;
 }
 
+static void hhsm_runtime_effective_request_mechanism(const hhsm_object_operation_request_t *request,
+        hhsm_mechanism_t *out_mechanism,hhsm_operation_kind_t *out_kind)
+{
+    hhsm_mechanism_t mechanism=request->mechanism;
+    hhsm_operation_kind_t kind=request->kind;
+    bool has_parameters=(request->struct_size==0U)||
+            ((size_t)request->struct_size>=offsetof(hhsm_object_operation_request_t,parameters)+sizeof(request->parameters));
+    if(has_parameters && (request->parameters!=NULL))
+    {
+        if(request->parameters->mechanism!=HHSM_MECH_NONE) mechanism=request->parameters->mechanism;
+        if(request->parameters->kind!=HHSM_OPERATION_KIND_NONE) kind=request->parameters->kind;
+    }
+    *out_mechanism=mechanism;
+    *out_kind=kind;
+}
+
 hhsm_error_t hhsm_object_check_operation(hhsm_object_t *object,hhsm_operation_kind_t kind,hhsm_mechanism_t mechanism)
 {
     hhsm_session_call_t call;
@@ -1035,12 +1052,18 @@ hhsm_error_t hhsm_object_check_operation(hhsm_object_t *object,hhsm_operation_ki
     {
         err=provider->ops.object_policy_check(provider->usr,call.backend_session,call.session_id,
                                               object->backend_handle,kind,mechanism);
+        if((err==HHSM_OK)&&(kind==HHSM_OPERATION_KIND_SIGN)&&hhsm_mech_stateful_handles(mechanism)&&
+                (provider->ops.object_stateful_sign==NULL))
+        {
+            err=HHSM_ERR_NOT_SUPPORTED;
+        }
     }
     hhsm_session_admin_end(&call);
     return err;
 }
 
-hhsm_error_t hhsm_object_use(hhsm_object_t *object,const hhsm_object_operation_request_t *request)
+static hhsm_error_t hhsm_object_use_internal(hhsm_object_t *object,const hhsm_object_operation_request_t *request,
+        bool require_stateful)
 {
     if(request==NULL)
     {
@@ -1063,7 +1086,33 @@ hhsm_error_t hhsm_object_use(hhsm_object_t *object,const hhsm_object_operation_r
         return err;
     }
     hhsm_provider_t *provider=call.provider;
-    if(provider->ops.object_use==NULL)
+    hhsm_mechanism_t effective_mechanism=HHSM_MECH_NONE;
+    hhsm_operation_kind_t effective_kind=HHSM_OPERATION_KIND_NONE;
+    hhsm_runtime_effective_request_mechanism(request,&effective_mechanism,&effective_kind);
+    bool stateful_request=(effective_kind==HHSM_OPERATION_KIND_SIGN)&&hhsm_mech_stateful_handles(effective_mechanism);
+    if(require_stateful && !stateful_request)
+    {
+        if((request->output!=NULL)&&(request->output_capacity>0U))
+        {
+            hsecure_zero(request->output,request->output_capacity);
+        }
+        if(request->output_length!=NULL) *request->output_length=0U;
+        hhsm_session_admin_end(&call);
+        return HHSM_ERR_NOT_SUPPORTED;
+    }
+    if(stateful_request)
+    {
+        if(provider->ops.object_stateful_sign==NULL)
+        {
+            err=HHSM_ERR_NOT_SUPPORTED;
+        }
+        else
+        {
+            err=provider->ops.object_stateful_sign(provider->usr,call.backend_session,call.session_id,
+                    object->backend_handle,request);
+        }
+    }
+    else if(provider->ops.object_use==NULL)
     {
         err=HHSM_ERR_NOT_SUPPORTED;
     }
@@ -1081,6 +1130,52 @@ hhsm_error_t hhsm_object_use(hhsm_object_t *object,const hhsm_object_operation_r
         if(request->output_length!=NULL)
         {
             *request->output_length=0U;
+        }
+    }
+    hhsm_session_admin_end(&call);
+    return err;
+}
+
+hhsm_error_t hhsm_object_use(hhsm_object_t *object,const hhsm_object_operation_request_t *request)
+{
+    return hhsm_object_use_internal(object,request,false);
+}
+
+hhsm_error_t hhsm_object_stateful_sign(hhsm_object_t *object,
+        const hhsm_object_operation_request_t *request)
+{
+    return hhsm_object_use_internal(object,request,true);
+}
+
+hhsm_error_t hhsm_object_stateful_signature_info(hhsm_object_t *object,
+        hhsm_stateful_signature_info_t *info)
+{
+    if(info==NULL)
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    memset(info,0,sizeof(*info));
+    info->struct_size=(uint32_t)sizeof(*info);
+    hhsm_session_call_t call;
+    hhsm_error_t err=hhsm_object_call_begin(object,HHSM_PERM_CRYPTO_USE,&call);
+    if(err!=HHSM_OK) return err;
+    hhsm_provider_t *provider=call.provider;
+    if(provider->ops.object_stateful_info==NULL)
+    {
+        err=HHSM_ERR_NOT_SUPPORTED;
+    }
+    else
+    {
+        err=provider->ops.object_stateful_info(provider->usr,call.backend_session,call.session_id,
+                object->backend_handle,info);
+        if(err==HHSM_OK)
+        {
+            info->struct_size=(uint32_t)sizeof(*info);
+        }
+        else
+        {
+            memset(info,0,sizeof(*info));
+            info->struct_size=(uint32_t)sizeof(*info);
         }
     }
     hhsm_session_admin_end(&call);

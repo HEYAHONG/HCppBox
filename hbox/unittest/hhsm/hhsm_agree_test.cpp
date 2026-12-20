@@ -241,12 +241,17 @@ static bool test_capabilities(Env *env)
         CHECK(hhsm_provider_get_mechanism_info(env->provider,mechanisms[i],&info)==HHSM_OK);
         CHECK((info.flags&HHSM_MECH_FLAG_ASYMMETRIC)!=0U);
     }
-    CHECK(hhsm_provider_has_mechanism(env->provider,HHSM_MECH_ML_KEM,&supported)==HHSM_OK && !supported);
+    CHECK(hhsm_provider_has_mechanism(env->provider,HHSM_MECH_ML_KEM,&supported)==HHSM_OK && supported);
+    CHECK(hhsm_provider_has_mechanism(env->provider,HHSM_MECH_FRODO_KEM,&supported)==HHSM_OK && supported);
+    CHECK(hhsm_provider_has_mechanism(env->provider,HHSM_MECH_SNTRUP_KEM,&supported)==HHSM_OK && supported);
+    CHECK(hhsm_provider_has_mechanism(env->provider,HHSM_MECH_HYBRID_KEM,&supported)==HHSM_OK && supported);
     hhsm_provider_info_t pinfo;
     CHECK(hhsm_provider_get_info(env->provider,&pinfo)==HHSM_OK);
     CHECK((pinfo.capabilities&HHSM_CAP_KEY_AGREEMENT)!=0U);
     CHECK((pinfo.capabilities&HHSM_CAP_KEM)!=0U);
     CHECK((pinfo.capabilities&HHSM_CAP_HPKE)!=0U);
+    CHECK((pinfo.capabilities&HHSM_CAP_POST_QUANTUM)!=0U);
+    CHECK((pinfo.capabilities&HHSM_CAP_STATEFUL_SIGNATURE)!=0U);
     return true;
 }
 

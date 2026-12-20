@@ -15,7 +15,7 @@
 #include "../haead.h"
 
 #define HHSM_MECH_CONTEXT_MAGIC     (0x48484D43UL) /* "HHMC" */
-#define HHSM_MECH_MAX_OWNED_BUFFERS (24U)
+#define HHSM_MECH_MAX_OWNED_BUFFERS (32U)
 
 typedef union hhsm_mech_hash_ctx
 {
@@ -281,6 +281,61 @@ hhsm_error_t hhsm_mech_hpke_open(hhpke_context_ex_t *ctx,const uint8_t *aad,size
 hhsm_error_t hhsm_mech_hpke_export(const hhpke_context_ex_t *ctx,
         const uint8_t *exporter_context,size_t exporter_context_length,
         uint8_t *output,size_t output_capacity,size_t *output_length);
+
+/* 后量子KEM/签名引擎入口。 */
+hhsm_error_t hhsm_mech_pq_init(hhsm_mech_context_t *ctx);
+hhsm_error_t hhsm_mech_pq_update(hhsm_mech_context_t *ctx,const uint8_t *input,size_t input_length,
+        uint8_t *output,size_t output_capacity,size_t *output_length);
+hhsm_error_t hhsm_mech_pq_final(hhsm_mech_context_t *ctx,uint8_t *output,size_t output_capacity,size_t *output_length);
+bool hhsm_mech_pq_handles(hhsm_mechanism_t mechanism);
+hhsm_error_t hhsm_mech_pq_generate_key(hhsm_object_record_t *record,
+        const hhsm_mechanism_params_t *params,const hhsm_services_t *services);
+hhsm_error_t hhsm_mech_pq_validate_key(const hhsm_object_record_t *record);
+hhsm_error_t hhsm_mech_pq_export_public_key(const hhsm_object_record_t *record,
+        uint8_t *output,size_t output_capacity,size_t *output_length,const hhsm_services_t *services);
+hhsm_error_t hhsm_mech_pq_prepare_import(hhsm_object_class_t object_class,hhsm_mechanism_t algorithm,
+        const uint8_t *material,size_t material_length,const hhsm_mechanism_params_t *params,
+        uint8_t *output,size_t output_capacity,size_t *output_length);
+
+/* 有状态签名引擎与原子状态辅助。 */
+typedef struct hhsm_stateful_key_info
+{
+    hhsm_mechanism_t mechanism;
+    uint32_t variant;
+    const uint8_t *params_blob;
+    size_t params_blob_length;
+    const uint8_t *private_key;
+    size_t private_key_length;
+    const uint8_t *public_key;
+    size_t public_key_length;
+    uint32_t leaf_index;
+    uint32_t max_leaves;
+    size_t signature_size;
+} hhsm_stateful_key_info_t;
+
+bool hhsm_mech_stateful_handles(hhsm_mechanism_t mechanism);
+bool hhsm_mech_is_stateful(hhsm_mechanism_t mechanism);
+bool hhsm_mech_is_post_quantum(hhsm_mechanism_t mechanism);
+hhsm_error_t hhsm_mech_stateful_init(hhsm_mech_context_t *ctx);
+hhsm_error_t hhsm_mech_stateful_update(hhsm_mech_context_t *ctx,const uint8_t *input,size_t input_length,
+        uint8_t *output,size_t output_capacity,size_t *output_length);
+hhsm_error_t hhsm_mech_stateful_final(hhsm_mech_context_t *ctx,uint8_t *output,size_t output_capacity,size_t *output_length);
+hhsm_error_t hhsm_mech_stateful_generate_key(hhsm_object_record_t *record,
+        const hhsm_mechanism_params_t *params,const hhsm_services_t *services);
+hhsm_error_t hhsm_mech_stateful_validate_key(const hhsm_object_record_t *record);
+hhsm_error_t hhsm_mech_stateful_export_public_key(const hhsm_object_record_t *record,
+        uint8_t *output,size_t output_capacity,size_t *output_length,const hhsm_services_t *services);
+hhsm_error_t hhsm_mech_stateful_prepare_import(hhsm_object_class_t object_class,hhsm_mechanism_t algorithm,
+        const uint8_t *material,size_t material_length,const hhsm_mechanism_params_t *params,
+        uint8_t *output,size_t output_capacity,size_t *output_length);
+hhsm_error_t hhsm_mech_stateful_check_state(const hhsm_object_record_t *record,
+        uint64_t object_id,uint64_t state_generation,const uint8_t *state_data,size_t state_length,
+        hhsm_stateful_signature_info_t *info);
+hhsm_error_t hhsm_mech_stateful_sign_core(const hhsm_object_record_t *record,
+        const hhsm_mechanism_params_t *params,const uint8_t *message,size_t message_length,
+        uint64_t state_generation,const uint8_t *state_data,size_t state_length,
+        uint8_t *signature,size_t signature_capacity,size_t *signature_length,
+        uint8_t *new_state,size_t new_state_capacity,size_t *new_state_length);
 
 /* 由非对称密钥辅助导出的内部接口(供协商与HPKE复用)。 */
 typedef struct hhsm_asym_field

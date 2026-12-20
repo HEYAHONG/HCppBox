@@ -78,6 +78,25 @@ hhsm_error_t hhsm_signature_algorithm_to_mechanism(hx509_signature_algorithm_t a
         m=HHSM_MECH_GOST_R3410_2012; h=HHSM_HASH_STREEBOG256; break;
     case HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_512:
         m=HHSM_MECH_GOST_R3410_2012; h=HHSM_HASH_STREEBOG512; break;
+    case HX509_SIGNATURE_ALGORITHM_ML_DSA_44:
+    case HX509_SIGNATURE_ALGORITHM_ML_DSA_65:
+    case HX509_SIGNATURE_ALGORITHM_ML_DSA_87:
+        m=HHSM_MECH_ML_DSA; h=HHSM_HASH_NONE; break;
+    case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_128S:
+    case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_128F:
+    case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_192S:
+    case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_192F:
+    case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_256S:
+    case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_256F:
+    case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_128S:
+    case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_128F:
+    case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_192S:
+    case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_192F:
+    case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256S:
+    case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256F:
+        m=HHSM_MECH_SLH_DSA; h=HHSM_HASH_NONE; break;
+    case HX509_SIGNATURE_ALGORITHM_HSS_LMS:
+        m=HHSM_MECH_HSS; h=HHSM_HASH_NONE; break;
     default:
         return HHSM_ERR_NOT_SUPPORTED;
     }
@@ -115,6 +134,31 @@ hhsm_error_t hhsm_mechanism_params_from_signature_algorithm(hx509_signature_algo
     else if(mechanism==HHSM_MECH_GOST_R3410_2012)
     {
         params->curve=(algorithm==HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_512)?HHSM_CURVE_GC512B:HHSM_CURVE_GC256B;
+    }
+    else if(mechanism==HHSM_MECH_ML_DSA)
+    {
+        if(algorithm==HX509_SIGNATURE_ALGORITHM_ML_DSA_44) params->variant=HHSM_MLDSA_44;
+        else if(algorithm==HX509_SIGNATURE_ALGORITHM_ML_DSA_65) params->variant=HHSM_MLDSA_65;
+        else params->variant=HHSM_MLDSA_87;
+    }
+    else if(mechanism==HHSM_MECH_SLH_DSA)
+    {
+        switch(algorithm)
+        {
+        case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_128S: params->variant=HHSM_SLHDSA_SHA2_128S; break;
+        case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_128F: params->variant=HHSM_SLHDSA_SHA2_128F; break;
+        case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_192S: params->variant=HHSM_SLHDSA_SHA2_192S; break;
+        case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_192F: params->variant=HHSM_SLHDSA_SHA2_192F; break;
+        case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_256S: params->variant=HHSM_SLHDSA_SHA2_256S; break;
+        case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_256F: params->variant=HHSM_SLHDSA_SHA2_256F; break;
+        case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_128S: params->variant=HHSM_SLHDSA_SHAKE_128S; break;
+        case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_128F: params->variant=HHSM_SLHDSA_SHAKE_128F; break;
+        case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_192S: params->variant=HHSM_SLHDSA_SHAKE_192S; break;
+        case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_192F: params->variant=HHSM_SLHDSA_SHAKE_192F; break;
+        case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256S: params->variant=HHSM_SLHDSA_SHAKE_256S; break;
+        case HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256F: params->variant=HHSM_SLHDSA_SHAKE_256F; break;
+        default: break;
+        }
     }
     return HHSM_OK;
 }
@@ -196,6 +240,35 @@ hhsm_error_t hhsm_mechanism_to_signature_algorithm(const hhsm_mechanism_params_t
         {
             out=HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_256;
         }
+        break;
+    case HHSM_MECH_ML_DSA:
+        if(params->variant==HHSM_MLDSA_44) out=HX509_SIGNATURE_ALGORITHM_ML_DSA_44;
+        else if(params->variant==HHSM_MLDSA_65) out=HX509_SIGNATURE_ALGORITHM_ML_DSA_65;
+        else if(params->variant==HHSM_MLDSA_87) out=HX509_SIGNATURE_ALGORITHM_ML_DSA_87;
+        else out=HX509_SIGNATURE_ALGORITHM_ML_DSA_65;
+        break;
+    case HHSM_MECH_SLH_DSA:
+        switch(params->variant)
+        {
+        case HHSM_SLHDSA_SHA2_128S: out=HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_128S; break;
+        case HHSM_SLHDSA_SHA2_128F: out=HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_128F; break;
+        case HHSM_SLHDSA_SHA2_192S: out=HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_192S; break;
+        case HHSM_SLHDSA_SHA2_192F: out=HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_192F; break;
+        case HHSM_SLHDSA_SHA2_256S: out=HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_256S; break;
+        case HHSM_SLHDSA_SHA2_256F: out=HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_256F; break;
+        case HHSM_SLHDSA_SHAKE_128S: out=HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_128S; break;
+        case HHSM_SLHDSA_SHAKE_128F: out=HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_128F; break;
+        case HHSM_SLHDSA_SHAKE_192S: out=HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_192S; break;
+        case HHSM_SLHDSA_SHAKE_192F: out=HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_192F; break;
+        case HHSM_SLHDSA_SHAKE_256S: out=HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256S; break;
+        case HHSM_SLHDSA_SHAKE_256F: out=HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256F; break;
+        case HHSM_SLHDSA_DEFAULT: out=HX509_SIGNATURE_ALGORITHM_SLH_DSA_SHA2_128S; break;
+        default: break;
+        }
+        break;
+    case HHSM_MECH_LMS:
+    case HHSM_MECH_HSS:
+        out=HX509_SIGNATURE_ALGORITHM_HSS_LMS;
         break;
     default:
         break;

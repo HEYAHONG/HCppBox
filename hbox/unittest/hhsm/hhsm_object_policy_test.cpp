@@ -268,12 +268,12 @@ static bool test_soft_object_lifecycle_and_policy()
     hhsm_provider_info_t provider_info;
     CHECK(hhsm_provider_get_info(provider,&provider_info)==HHSM_OK);
     CHECK((provider_info.capabilities&HHSM_CAP_OBJECT_STORE)!=0U);
-    CHECK((provider_info.capabilities&HHSM_CAP_STATEFUL_SIGNATURE)==0U);
+    CHECK((provider_info.capabilities&HHSM_CAP_STATEFUL_SIGNATURE)!=0U);
     bool mechanism_supported=true;
     CHECK(hhsm_provider_has_mechanism(provider,HHSM_MECH_AES_GCM,&mechanism_supported)==HHSM_OK);
     CHECK(mechanism_supported);
     CHECK(hhsm_provider_has_mechanism(provider,HHSM_MECH_LMS,&mechanism_supported)==HHSM_OK);
-    CHECK(!mechanism_supported);
+    CHECK(mechanism_supported);
 
     const uint8_t so_pin[]={'S','O','P','I','N','1'};
     const uint8_t user_pin[]={'U','S','E','R','1'};
@@ -749,7 +749,7 @@ static bool test_mock_object_policy_and_faults()
     hhsm_provider_info_t provider_info;
     CHECK(hhsm_provider_get_info(provider,&provider_info)==HHSM_OK);
     CHECK((provider_info.capabilities&HHSM_CAP_OBJECT_STORE)!=0U);
-    CHECK((provider_info.capabilities&HHSM_CAP_STATEFUL_SIGNATURE)==0U);
+    CHECK((provider_info.capabilities&HHSM_CAP_STATEFUL_SIGNATURE)!=0U);
 
     hhsm_session_open_params_t open_params;
     hhsm_session_open_params_init(&open_params);
@@ -780,9 +780,10 @@ static bool test_mock_object_policy_and_faults()
     request.mechanism=HHSM_MECH_AES_GCM;
     CHECK(hhsm_object_use(object,&request)==HHSM_ERR_INVALID_ARGUMENT);
 
-    /* mock未实现状态/备份/生成回调时返回NOT_SUPPORTED。 */
+    /* mock提供原子状态回调，但未实现备份回调时返回NOT_SUPPORTED。 */
     hhsm_atomic_state_t *state=NULL;
-    CHECK(hhsm_atomic_state_open(object,&state)==HHSM_ERR_NOT_SUPPORTED);
+    CHECK(hhsm_atomic_state_open(object,&state)==HHSM_OK);
+    CHECK(hhsm_atomic_state_close(state)==HHSM_OK);
     uint8_t backup_buffer[64];
     size_t backup_length=0U;
     hhsm_backup_params_t backup_params;

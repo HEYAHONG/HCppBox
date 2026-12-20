@@ -37,6 +37,8 @@ extern "C"
 #define HHSM_MECH_FLAG_AGREEMENT               (1U << 14)
 #define HHSM_MECH_FLAG_KEM                     (1U << 15)
 #define HHSM_MECH_FLAG_HPKE                    (1U << 16)
+#define HHSM_MECH_FLAG_STATEFUL                (1U << 17)
+#define HHSM_MECH_FLAG_POST_QUANTUM            (1U << 18)
 
 /* provider机制策略标志（hhsm_soft_config_t/hhsm_mock_config_t追加字段）。 */
 #define HHSM_MECHANISM_POLICY_DEFAULT          (0U)
@@ -49,8 +51,10 @@ extern "C"
 #define HHSM_PARAM_FLAG_NONE                   (0U)
 #define HHSM_PARAM_FLAG_RAW_SIGNATURE          (1U << 0)
 #define HHSM_PARAM_FLAG_PSS_EXPLICIT_SALT      (1U << 1)
+#define HHSM_PARAM_FLAG_DETERMINISTIC          (1U << 2)
 #define HHSM_PARAM_FLAG_MASK                   (HHSM_PARAM_FLAG_RAW_SIGNATURE | \
-                                                 HHSM_PARAM_FLAG_PSS_EXPLICIT_SALT)
+                                                 HHSM_PARAM_FLAG_PSS_EXPLICIT_SALT | \
+                                                 HHSM_PARAM_FLAG_DETERMINISTIC)
 
 /* 机制允许的操作类型位图：bit(kind)。 */
 #define HHSM_MECH_KIND_BIT(kind)               (UINT64_C(1) << (uint32_t)(kind))
@@ -187,6 +191,86 @@ typedef enum hhsm_eddsa_algorithm
     HHSM_EDDSA_ED448 = 1
 } hhsm_eddsa_algorithm_t;
 
+/* 后量子KEM参数集（params.variant，0使用各机制默认参数集）。 */
+typedef enum hhsm_mlkem_variant
+{
+    HHSM_MLKEM_DEFAULT = 0,
+    HHSM_MLKEM_512 = 1,
+    HHSM_MLKEM_768 = 2,
+    HHSM_MLKEM_1024 = 3
+} hhsm_mlkem_variant_t;
+
+typedef enum hhsm_frodokem_variant
+{
+    HHSM_FRODOKEM_DEFAULT = 0,
+    HHSM_FRODOKEM_640_AES = 1,
+    HHSM_FRODOKEM_640_SHAKE = 2,
+    HHSM_FRODOKEM_976_AES = 3,
+    HHSM_FRODOKEM_976_SHAKE = 4,
+    HHSM_FRODOKEM_1344_AES = 5,
+    HHSM_FRODOKEM_1344_SHAKE = 6
+} hhsm_frodokem_variant_t;
+
+typedef enum hhsm_sntrup_variant
+{
+    HHSM_SNTRUP_DEFAULT = 0,
+    HHSM_SNTRUP_761 = 1,
+    HHSM_SNTRUP_857 = 2
+} hhsm_sntrup_variant_t;
+
+typedef enum hhsm_hybrid_kem_variant
+{
+    HHSM_HYBRID_DEFAULT = 0,
+    HHSM_HYBRID_SECP256R1_MLKEM512 = 1,
+    HHSM_HYBRID_SECP256R1_MLKEM768 = 2,
+    HHSM_HYBRID_SECP384R1_MLKEM1024 = 3,
+    HHSM_HYBRID_MLKEM1024_X448 = 4,
+    HHSM_HYBRID_CURVESM2_MLKEM768 = 5,
+    HHSM_HYBRID_X25519_MLKEM768 = 6,
+    HHSM_HYBRID_MLKEM512_X25519 = 7
+} hhsm_hybrid_kem_variant_t;
+
+/* 后量子签名参数集（params.variant）。 */
+typedef enum hhsm_mldsa_variant
+{
+    HHSM_MLDSA_DEFAULT = 0,
+    HHSM_MLDSA_44 = 1,
+    HHSM_MLDSA_65 = 2,
+    HHSM_MLDSA_87 = 3
+} hhsm_mldsa_variant_t;
+
+typedef enum hhsm_slhdsa_variant
+{
+    HHSM_SLHDSA_DEFAULT = 0,
+    HHSM_SLHDSA_SHA2_128S = 1,
+    HHSM_SLHDSA_SHA2_128F = 2,
+    HHSM_SLHDSA_SHA2_192S = 3,
+    HHSM_SLHDSA_SHA2_192F = 4,
+    HHSM_SLHDSA_SHA2_256S = 5,
+    HHSM_SLHDSA_SHA2_256F = 6,
+    HHSM_SLHDSA_SHAKE_128S = 7,
+    HHSM_SLHDSA_SHAKE_128F = 8,
+    HHSM_SLHDSA_SHAKE_192S = 9,
+    HHSM_SLHDSA_SHAKE_192F = 10,
+    HHSM_SLHDSA_SHAKE_256S = 11,
+    HHSM_SLHDSA_SHAKE_256F = 12
+} hhsm_slhdsa_variant_t;
+
+typedef enum hhsm_falcon_variant
+{
+    HHSM_FALCON_DEFAULT = 0,
+    HHSM_FALCON_512 = 1,
+    HHSM_FALCON_1024 = 2
+} hhsm_falcon_variant_t;
+
+/* ML-DSA签名模式（params.mode）。 */
+#define HHSM_SIGNATURE_MODE_PURE               (0U)
+#define HHSM_SIGNATURE_MODE_PREHASH            (1U)
+#define HHSM_SIGNATURE_MODE_EXTERNAL_MU        (2U)
+
+/* 有状态签名最大HSS层数（与hlms.h一致）。 */
+#define HHSM_HSS_MAX_LEVELS                    (8U)
+
 /*
  * 机制参数（所有可外部提供的数据均在本结构调用期间有效）。
  * 机制类型/操作类型在params中必须显式指定（hhsm_object_use中kind可取自request）。
@@ -278,6 +362,18 @@ struct hhsm_mechanism_params
     uint32_t hpke_kdf;                          /**< HPKE KDF标识，0跟随hash */
     uint32_t hpke_aead;                         /**< HPKE AEAD标识 */
     uint32_t hpke_mode;                         /**< HPKE模式，0为base */
+    /* 以下为后量子/有状态签名追加字段。 */
+    const uint8_t *seed;                        /**< 确定性密钥生成种子/coins */
+    size_t seed_length;
+    const uint8_t *randomizer;                  /**< 确定性签名/封装随机数/coins */
+    size_t randomizer_length;
+    const uint8_t *mu;                          /**< ML-DSA外部mu值(64字节) */
+    size_t mu_length;
+    uint32_t lms_type;                          /**< LMS类型(0默认) */
+    uint32_t ots_type;                          /**< LM-OTS类型(0默认) */
+    uint32_t hss_levels;                        /**< HSS层数(0默认) */
+    uint32_t hss_lms_types[HHSM_HSS_MAX_LEVELS]; /**< HSS各级LMS类型 */
+    uint32_t hss_ots_types[HHSM_HSS_MAX_LEVELS]; /**< HSS各级LM-OTS类型 */
 };
 
 typedef struct hhsm_mechanism_info
@@ -376,6 +472,30 @@ hhsm_error_t hhsm_hpke_export(hhsm_hpke_context_t *context,
         const uint8_t *exporter_context,size_t exporter_context_length,
         uint8_t *output,size_t output_capacity,size_t *output_length);
 hhsm_error_t hhsm_hpke_close(hhsm_hpke_context_t *context);
+
+/*
+ * 有状态签名（LMS/HSS/XMSS）能力与状态查询：
+ * 签名状态通过HSM-05原子状态/持久化/CAS接口推进，旧接口不得伪造无状态签名。
+ * leaf_index为下一次签名使用的叶序号，max_leaves为总叶数，exhausted表示耗尽。
+ */
+struct hhsm_stateful_signature_info
+{
+    uint32_t struct_size;
+    hhsm_mechanism_t mechanism;
+    uint32_t variant;
+    uint32_t leaf_index;
+    uint32_t max_leaves;
+    uint64_t state_generation;
+    bool exhausted;
+    bool failed;
+};
+
+bool hhsm_mechanism_is_stateful(hhsm_mechanism_t mechanism);
+bool hhsm_mechanism_is_post_quantum(hhsm_mechanism_t mechanism);
+hhsm_error_t hhsm_object_stateful_sign(hhsm_object_t *object,
+        const hhsm_object_operation_request_t *request);
+hhsm_error_t hhsm_object_stateful_signature_info(hhsm_object_t *object,
+        hhsm_stateful_signature_info_t *info);
 
 #ifdef __cplusplus
 }

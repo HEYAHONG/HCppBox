@@ -182,9 +182,16 @@ static bool test_capabilities_and_policy()
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_X25519,&supported)==HHSM_OK && supported);
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_KEM,&supported)==HHSM_OK && supported);
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_HPKE,&supported)==HHSM_OK && supported);
-    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_ML_KEM,&supported)==HHSM_OK && !supported);
-    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_LMS,&supported)==HHSM_OK && !supported);
-    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_XMSS,&supported)==HHSM_OK && !supported);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_ML_KEM,&supported)==HHSM_OK && supported);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_FRODO_KEM,&supported)==HHSM_OK && supported);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_SNTRUP_KEM,&supported)==HHSM_OK && supported);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_HYBRID_KEM,&supported)==HHSM_OK && supported);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_ML_DSA,&supported)==HHSM_OK && supported);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_SLH_DSA,&supported)==HHSM_OK && supported);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_FALCON,&supported)==HHSM_OK && supported);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_LMS,&supported)==HHSM_OK && supported);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_HSS,&supported)==HHSM_OK && supported);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_XMSS,&supported)==HHSM_OK && supported);
 
     hhsm_mechanism_info_t info;
     CHECK(hhsm_provider_get_mechanism_info(env.provider,HHSM_MECH_AES_GCM,&info)==HHSM_OK);
@@ -195,7 +202,9 @@ static bool test_capabilities_and_policy()
     CHECK(info.block_size==16U && info.tag_length==16U);
     CHECK((info.supported_kinds&HHSM_MECH_KIND_BIT(HHSM_OPERATION_KIND_ENCRYPT))!=0U);
     CHECK((info.supported_kinds&HHSM_MECH_KIND_BIT(HHSM_OPERATION_KIND_DECRYPT))!=0U);
-    CHECK(hhsm_provider_get_mechanism_info(env.provider,HHSM_MECH_LMS,&info)==HHSM_ERR_NOT_SUPPORTED);
+    CHECK(hhsm_provider_get_mechanism_info(env.provider,HHSM_MECH_LMS,&info)==HHSM_OK);
+    CHECK((info.flags&HHSM_MECH_FLAG_STATEFUL)!=0U);
+    CHECK(hhsm_provider_get_mechanism_info(env.provider,(hhsm_mechanism_t)0x7FFE,&info)==HHSM_ERR_NOT_SUPPORTED);
     CHECK(hhsm_provider_get_mechanism_info(env.provider,HHSM_MECH_MD5,&info)==HHSM_OK);
     CHECK((info.flags&HHSM_MECH_FLAG_WEAK)!=0U);
 
@@ -216,7 +225,9 @@ static bool test_capabilities_and_policy()
     hhsm_hash_algorithm_t mapped_hash=HHSM_HASH_NONE;
     CHECK(hhsm_signature_algorithm_to_mechanism(HX509_SIGNATURE_ALGORITHM_ECDSA_SHA256,&mapped_mech,&mapped_hash)==HHSM_OK);
     CHECK(mapped_mech==HHSM_MECH_ECDSA && mapped_hash==HHSM_HASH_SHA256);
-    CHECK(hhsm_signature_algorithm_to_mechanism(HX509_SIGNATURE_ALGORITHM_ML_DSA_44,&mapped_mech,&mapped_hash)==HHSM_ERR_NOT_SUPPORTED);
+    CHECK(hhsm_signature_algorithm_to_mechanism(HX509_SIGNATURE_ALGORITHM_ML_DSA_44,&mapped_mech,&mapped_hash)==HHSM_OK);
+    CHECK(mapped_mech==HHSM_MECH_ML_DSA);
+    CHECK(hhsm_signature_algorithm_to_mechanism((hx509_signature_algorithm_t)0x7FFF,&mapped_mech,&mapped_hash)==HHSM_ERR_NOT_SUPPORTED);
     hhsm_mechanism_params_init(&params);
     CHECK(hhsm_mechanism_params_from_signature_algorithm(HX509_SIGNATURE_ALGORITHM_RSA_PSS,&params)==HHSM_OK);
     CHECK(params.mechanism==HHSM_MECH_RSA_PSS && params.hash==HHSM_HASH_SHA256);

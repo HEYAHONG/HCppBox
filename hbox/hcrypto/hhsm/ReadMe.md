@@ -1,6 +1,6 @@
 # 说明
 
-`hhsm` 提供纯 C 的 HSM 公共 API、provider 运行时、软件/mock 参考后端、对象与持久化能力以及对称、非对称、密钥协商、KEM、HPKE、派生与密钥包装机制，默认不依赖硬件、外部库或 pthread。公共接口统一使用 `HHSM_*` 前缀与不透明句柄，未实现机制返回 `HHSM_ERR_NOT_SUPPORTED`。
+`hhsm` 提供纯 C 的 HSM 公共 API、provider 运行时、软件/mock 参考后端、对象与持久化能力以及对称、非对称、密钥协商、KEM、HPKE、后量子签名/KEM、有状态签名、派生与密钥包装机制，默认不依赖硬件、外部库或 pthread。公共接口统一使用 `HHSM_*` 前缀与不透明句柄，未实现机制返回 `HHSM_ERR_NOT_SUPPORTED`。
 
 可外部配置的宏定义如下:
 
@@ -18,9 +18,9 @@
 | `HHSM_SOFT_MAX_SLOTS` | 软件后端最大槽位数 | 默认 `4` |
 | `HHSM_SOFT_MAX_SESSIONS` | 软件后端最大会话数 | 默认 `32` |
 | `HHSM_SOFT_MAX_OBJECTS` | 软件后端单令牌最大对象数 | 默认 `32` |
-| `HHSM_SOFT_MAX_OBJECT_BYTES` | 软件后端单对象材料字节上限 | 默认 `8192` |
+| `HHSM_SOFT_MAX_OBJECT_BYTES` | 软件后端单对象材料字节上限 | 默认 `65536` |
 | `HHSM_SOFT_MAX_STATES` | 软件后端单令牌最大原子状态数 | 默认 `16` |
-| `HHSM_SOFT_MAX_STATE_BYTES` | 软件后端原子状态blob字节上限 | 默认 `1024` |
+| `HHSM_SOFT_MAX_STATE_BYTES` | 软件后端原子状态blob字节上限 | 默认 `65536` |
 | `HHSM_SOFT_MAX_MECHANISM_OPERATIONS` | 软件后端并发机制操作上下文上限 | 默认 `16` |
 | `HHSM_MOCK_MAX_MECHANISM_OPERATIONS` | mock provider 并发机制操作上下文上限 | 默认 `16` |
 | `HHSM_SOFT_MAX_HPKE_CONTEXTS` | 软件后端并发HPKE上下文上限 | 默认 `8` |
@@ -50,5 +50,5 @@
 | `HHSM_MOCK_MAX_OPERATIONS` | mock provider 最大异步操作数 | 默认 `8` |
 | `HHSM_MOCK_MAX_OBJECTS` | mock provider 单槽位最大对象数 | 默认 `16` |
 | `HHSM_MEMORY_STORE_MAX_ENTRIES` | 内存存储默认最大条目数 | 默认 `16` |
-| `HHSM_MEMORY_STORE_MAX_VALUE_BYTES` | 内存存储默认单条目最大字节数 | 默认 `262144` |
+| `HHSM_MEMORY_STORE_MAX_VALUE_BYTES` | 内存存储默认单条目最大字节数 | 默认 `1048576` |
 | `HHSM_MEMORY_STORE_MAX_KEY_LENGTH` | 内存存储键最大长度 | 默认 `HHSM_STORAGE_KEY_MAX` |

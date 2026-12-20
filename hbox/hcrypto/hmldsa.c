@@ -82,6 +82,51 @@ static bool hmldsa_keypair_derive(uint8_t *public_key,uint8_t *secret_key,const 
     return result;
 }
 
+static bool hmldsa_public_key_from_secret_value(uint8_t *public_key,const uint8_t *secret_key,const hmldsa_params_t *params)
+{
+    uint8_t rho[HMLDSA_SEED_BYTES];
+    uint8_t key[HMLDSA_SEED_BYTES];
+    uint8_t tr[HMLDSA_TR_BYTES];
+    hmldsa_workspace_t *workspace=NULL;
+    bool result=false;
+
+    if((public_key==NULL) || (secret_key==NULL) || (params==NULL))
+    {
+        if(public_key!=NULL)
+        {
+            hsecure_zero(public_key,params->public_key_bytes);
+        }
+        return false;
+    }
+    workspace=hmldsa_workspace_create();
+    if(workspace==NULL)
+    {
+        hsecure_zero(public_key,params->public_key_bytes);
+        return false;
+    }
+    hmldsa_unpack_sk(rho,key,tr,&workspace->k[1],&workspace->l[0],&workspace->k[0],secret_key,params);
+    hmldsa_matrix_expand(workspace->matrix,rho,params);
+    workspace->l[1]=workspace->l[0];
+    hmldsa_polyvecl_ntt(&workspace->l[1],params->l);
+    hmldsa_matrix_pointwise_montgomery(&workspace->k[2],workspace->matrix,&workspace->l[1],params);
+    hmldsa_polyveck_invntt(&workspace->k[2],params->k);
+    hmldsa_polyveck_add(&workspace->k[2],&workspace->k[2],&workspace->k[0],params->k);
+    hmldsa_polyveck_reduce(&workspace->k[2],params->k);
+    hmldsa_polyveck_caddq(&workspace->k[2],params->k);
+    hmldsa_polyveck_power2round(&workspace->k[3],&workspace->k[1],&workspace->k[2],params->k);
+    hmldsa_pack_pk(public_key,rho,&workspace->k[3],params);
+    result=true;
+    hmldsa_workspace_clear(workspace);
+    hsecure_zero(rho,sizeof(rho));
+    hsecure_zero(key,sizeof(key));
+    hsecure_zero(tr,sizeof(tr));
+    if(!result)
+    {
+        hsecure_zero(public_key,params->public_key_bytes);
+    }
+    return result;
+}
+
 static bool hmldsa_message_arguments_valid(const uint8_t *message,size_t message_length,const uint8_t *context,size_t context_length)
 {
     if((message==NULL) && (message_length!=0))
@@ -689,4 +734,19 @@ bool hmldsa87_sign_mu_derand(uint8_t *signature,const uint8_t *mu,const uint8_t 
 bool hmldsa87_verify_mu(const uint8_t *signature,const uint8_t *mu,const uint8_t *public_key)
 {
     return hmldsa_verify_mu_value(signature,mu,public_key,&hmldsa_params_87);
+}
+
+bool hmldsa44_public_key_from_secret(uint8_t *public_key,const uint8_t *secret_key)
+{
+    return hmldsa_public_key_from_secret_value(public_key,secret_key,&hmldsa_params_44);
+}
+
+bool hmldsa65_public_key_from_secret(uint8_t *public_key,const uint8_t *secret_key)
+{
+    return hmldsa_public_key_from_secret_value(public_key,secret_key,&hmldsa_params_65);
+}
+
+bool hmldsa87_public_key_from_secret(uint8_t *public_key,const uint8_t *secret_key)
+{
+    return hmldsa_public_key_from_secret_value(public_key,secret_key,&hmldsa_params_87);
 }

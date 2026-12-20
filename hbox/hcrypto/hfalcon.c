@@ -262,6 +262,81 @@ bool hfalcon_keypair_derand(hfalcon_algorithm_t algorithm,uint8_t *public_key,ui
     return hfalcon_keypair_internal(params,public_key,secret_key,coins,true);
 }
 
+bool hfalcon_public_key_from_secret(hfalcon_algorithm_t algorithm,uint8_t *public_key,const uint8_t *secret_key)
+{
+    const hfalcon_params_t *params=hfalcon_params_get(algorithm);
+    bool ok=false;
+    const unsigned int logn=(params==NULL)?0:params->logn;
+    const size_t public_key_bytes=(params==NULL)?0:params->public_key_bytes;
+    const size_t secret_key_bytes=(params==NULL)?0:params->secret_key_bytes;
+    int8_t f[HFALCON_MAX_N];
+    int8_t g[HFALCON_MAX_N];
+    int8_t F[HFALCON_MAX_N];
+    uint16_t h[HFALCON_MAX_N];
+    uint64_t tmp[HFALCON_KEYGEN_TMP_BYTES/sizeof(uint64_t)];
+    size_t u,v;
+
+    hsecure_zero(f,sizeof(f));
+    hsecure_zero(g,sizeof(g));
+    hsecure_zero(F,sizeof(F));
+    hsecure_zero(h,sizeof(h));
+    hsecure_zero(tmp,sizeof(tmp));
+    if((params==NULL) || (public_key==NULL) || (secret_key==NULL))
+    {
+        goto end;
+    }
+    if(secret_key[0]!=(uint8_t)(0x50+logn))
+    {
+        goto end;
+    }
+    u=1;
+    v=hfalcon_trim_i8_decode(f,logn,hfalcon_max_fg_bits[logn],secret_key+u,secret_key_bytes-u);
+    if(v==0)
+    {
+        goto end;
+    }
+    u+=v;
+    v=hfalcon_trim_i8_decode(g,logn,hfalcon_max_fg_bits[logn],secret_key+u,secret_key_bytes-u);
+    if(v==0)
+    {
+        goto end;
+    }
+    u+=v;
+    v=hfalcon_trim_i8_decode(F,logn,hfalcon_max_FG_bits[logn],secret_key+u,secret_key_bytes-u);
+    if(v==0)
+    {
+        goto end;
+    }
+    u+=v;
+    if(u!=secret_key_bytes)
+    {
+        goto end;
+    }
+    if(!hfalcon_compute_public(h,f,g,logn,(uint8_t *)tmp))
+    {
+        goto end;
+    }
+    public_key[0]=(uint8_t)(0x00+logn);
+    v=hfalcon_modq_encode(public_key+1,public_key_bytes-1,h,logn);
+    if(v!=public_key_bytes-1)
+    {
+        goto end;
+    }
+    ok=true;
+
+end:
+    hsecure_zero(f,sizeof(f));
+    hsecure_zero(g,sizeof(g));
+    hsecure_zero(F,sizeof(F));
+    hsecure_zero(h,sizeof(h));
+    hsecure_zero(tmp,sizeof(tmp));
+    if(!ok && (public_key!=NULL) && (public_key_bytes>0))
+    {
+        hsecure_zero(public_key,public_key_bytes);
+    }
+    return ok;
+}
+
 static bool hfalcon_sign_internal(const hfalcon_params_t *params,uint8_t *signature,size_t *signature_length,const uint8_t *message,size_t message_length,const uint8_t *secret_key,const uint8_t *coins,bool derand)
 {
     bool ok=false;

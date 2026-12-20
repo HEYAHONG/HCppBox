@@ -93,6 +93,15 @@ bool hfalcon_keypair(hfalcon_algorithm_t algorithm,uint8_t *public_key,uint8_t *
  */
 bool hfalcon_keypair_derand(hfalcon_algorithm_t algorithm,uint8_t *public_key,uint8_t *secret_key,const uint8_t *coins);
 
+/** \brief 由Falcon私钥导出公钥
+ *
+ * \param algorithm hfalcon_algorithm_t 算法
+ * \param public_key uint8_t* 公钥(hfalcon_public_key_size)
+ * \param secret_key const uint8_t* 私钥(hfalcon_secret_key_size)
+ * \return bool 是否成功,失败时清零公钥输出
+ */
+bool hfalcon_public_key_from_secret(hfalcon_algorithm_t algorithm,uint8_t *public_key,const uint8_t *secret_key);
+
 /** \brief Falcon签名
  *
  * 签名采用标准压缩格式:头部字节(0x30+logn)||nonce(40字节)||压缩签名值。
