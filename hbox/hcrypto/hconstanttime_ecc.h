@@ -514,9 +514,9 @@ static inline void hct_ecc_curve_init(hct_curve_ctx_t *ctx,const uint64_t *p,con
     hsecure_zero(zero,sizeof(zero));
 }
 
-static inline void hct_mp_sub_small(uint64_t *result,const uint64_t *value,uint64_t small,size_t digits)
+static inline void hct_mp_sub_small(uint64_t *result,const uint64_t *value,uint64_t small_value,size_t digits)
 {
-    uint64_t borrow=small;
+    uint64_t borrow=small_value;
     for(size_t i=0;i<digits;i++)
     {
         uint64_t difference=value[i]-borrow;
@@ -848,7 +848,7 @@ static inline void hct_ed448_scalar_mul(const uint64_t *p,const uint64_t *scalar
     hct_curve_ctx_t ctx;
     uint64_t d_normal[HCRYPTO_CONSTANT_TIME_ECC_MAX_DIGITS];
     uint64_t d_mont[HCRYPTO_CONSTANT_TIME_ECC_MAX_DIGITS];
-    uint64_t small[HCRYPTO_CONSTANT_TIME_ECC_MAX_DIGITS];
+    uint64_t small_value[HCRYPTO_CONSTANT_TIME_ECC_MAX_DIGITS];
     uint64_t zero[HCRYPTO_CONSTANT_TIME_ECC_MAX_DIGITS];
     hct_ed_point_t base;
     hct_ed_point_t accumulator;
@@ -858,10 +858,10 @@ static inline void hct_ed448_scalar_mul(const uint64_t *p,const uint64_t *scalar
     memset(&ctx,0,sizeof(ctx));
     hct_mont_ctx_init(&ctx.p,p,digits);
     hct_mp_zero(zero,digits);
-    hct_mp_zero(small,digits);
-    small[0]=39081;
+    hct_mp_zero(small_value,digits);
+    small_value[0]=39081;
     /* d = -39081 mod p */
-    hct_mod_sub(d_normal,zero,small,p,digits);
+    hct_mod_sub(d_normal,zero,small_value,p,digits);
     hct_to_mont(d_mont,d_normal,&ctx.p);
 
     hct_to_mont(base.x,px,&ctx.p);
@@ -894,7 +894,7 @@ static inline void hct_ed448_scalar_mul(const uint64_t *p,const uint64_t *scalar
     hsecure_zero(&ctx,sizeof(ctx));
     hsecure_zero(d_normal,sizeof(d_normal));
     hsecure_zero(d_mont,sizeof(d_mont));
-    hsecure_zero(small,sizeof(small));
+    hsecure_zero(small_value,sizeof(small_value));
     hsecure_zero(zero,sizeof(zero));
     hsecure_zero(&base,sizeof(base));
     hsecure_zero(&accumulator,sizeof(accumulator));

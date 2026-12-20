@@ -19,12 +19,12 @@ void hmlkem768_kyber_shake256_rkprf(uint8_t out[KYBER_SSBYTES], const uint8_t ke
 
 #define XOF_BLOCKBYTES SHAKE128_RATE
 
-#define hash_h(OUT, IN, INBYTES) sha3_256(OUT, IN, INBYTES)
-#define hash_g(OUT, IN, INBYTES) sha3_512(OUT, IN, INBYTES)
-#define xof_absorb(STATE, SEED, X, Y) hmlkem768_kyber_shake128_absorb(STATE, SEED, X, Y)
-#define xof_squeezeblocks(OUT, OUTBLOCKS, STATE) shake128_squeezeblocks(OUT, OUTBLOCKS, STATE)
-#define xof_ctx_release(STATE) shake128_ctx_release(STATE)
-#define prf(OUT, OUTBYTES, KEY, NONCE) hmlkem768_kyber_shake256_prf(OUT, OUTBYTES, KEY, NONCE)
-#define rkprf(OUT, KEY, INPUT) hmlkem768_kyber_shake256_rkprf(OUT, KEY, INPUT)
+#define hash_h(out, in, inbytes) sha3_256(out, in, inbytes)
+#define hash_g(out, in, inbytes) sha3_512(out, in, inbytes)
+#define xof_absorb(state, seed, x, y) hmlkem768_kyber_shake128_absorb(state, seed, x, y)
+#define xof_squeezeblocks(out, outblocks, state) shake128_squeezeblocks(out, outblocks, state)
+#define xof_ctx_release(state) shake128_ctx_release(state)
+#define prf(out, outbytes, key, nonce) hmlkem768_kyber_shake256_prf(out, outbytes, key, nonce)
+#define rkprf(out, key, input) hmlkem768_kyber_shake256_rkprf(out, key, input)
 
 #endif /* SYMMETRIC_H */
