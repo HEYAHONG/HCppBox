@@ -161,6 +161,21 @@
 #ifndef HHSM_MOCK_MAX_OPERATIONS
 #define HHSM_MOCK_MAX_OPERATIONS                (8U)
 #endif
+#ifndef HHSM_PKCS11_ENABLE
+#define HHSM_PKCS11_ENABLE                      (0)
+#endif
+#ifndef HHSM_PKCS11_MAX_SLOTS
+#define HHSM_PKCS11_MAX_SLOTS                   (16U)
+#endif
+#ifndef HHSM_PKCS11_MAX_SESSIONS
+#define HHSM_PKCS11_MAX_SESSIONS                (32U)
+#endif
+#ifndef HHSM_PKCS11_MAX_OBJECTS
+#define HHSM_PKCS11_MAX_OBJECTS                 (128U)
+#endif
+#ifndef HHSM_PKCS11_MAX_MECHANISM_OPERATIONS
+#define HHSM_PKCS11_MAX_MECHANISM_OPERATIONS    (16U)
+#endif
 
 #ifdef __cplusplus
 extern "C"

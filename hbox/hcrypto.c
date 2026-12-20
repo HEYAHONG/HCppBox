@@ -132,4 +132,6 @@
 #include "hcrypto/hhsm/hhsm_store.c"
 #include "hcrypto/hhsm/hhsm_soft.c"
 #include "hcrypto/hhsm/hhsm_mock.c"
+#include "hcrypto/hhsm/hhsm_pkcs11.c"
+#include "hcrypto/hhsm/hhsm_pkcs11_mech.c"
 

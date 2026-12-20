@@ -29,6 +29,12 @@ int main(int argc,const char *argv[])
     hhsm_store_ops_t store_ops;
     hhsm_store_ops_init(&store_ops);
     ok=ok && (store_ops.abi_version==HHSM_STORE_ABI_VERSION);
+#if HHSM_PKCS11_ENABLE
+    hhsm_pkcs11_config_t pkcs11_config;
+    hhsm_pkcs11_config_init(&pkcs11_config);
+    ok=ok && (pkcs11_config.struct_size==(uint32_t)sizeof(pkcs11_config));
+    ok=ok && (hhsm_pkcs11_error_from_ckr(CKR_OK)==HHSM_OK);
+#endif
     hhsm_backup_params_t backup_params;
     hhsm_backup_params_init(&backup_params);
     ok=ok && (backup_params.struct_size==(uint32_t)sizeof(backup_params));

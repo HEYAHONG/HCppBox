@@ -1,6 +1,6 @@
 # 说明
 
-`hhsm` 提供纯 C 的 HSM 公共 API、provider 运行时、软件/mock 参考后端、对象与持久化能力以及对称、非对称、密钥协商、KEM、HPKE、后量子签名/KEM、有状态签名、派生与密钥包装机制，默认不依赖硬件、外部库或 pthread。公共接口统一使用 `HHSM_*` 前缀与不透明句柄，未实现机制返回 `HHSM_ERR_NOT_SUPPORTED`。
+`hhsm` 提供纯 C 的 HSM 公共 API、provider 运行时、软件/mock 参考后端、可选 PKCS#11 适配后端、对象与持久化能力以及对称、非对称、密钥协商、KEM、HPKE、后量子签名/KEM、有状态签名、派生与密钥包装机制，默认不依赖硬件、外部库或 pthread。公共接口统一使用 `HHSM_*` 前缀与不透明句柄，未实现机制返回 `HHSM_ERR_NOT_SUPPORTED`。
 
 可外部配置的宏定义如下:
 
@@ -48,6 +48,11 @@
 | `HHSM_MOCK_MAX_SLOTS` | mock provider 最大槽位数 | 默认 `8` |
 | `HHSM_MOCK_MAX_SESSIONS` | mock provider 最大会话数 | 默认 `16` |
 | `HHSM_MOCK_MAX_OPERATIONS` | mock provider 最大异步操作数 | 默认 `8` |
+| `HHSM_PKCS11_ENABLE` | 启用/禁用可选 PKCS#11 适配后端 | 默认 `0` |
+| `HHSM_PKCS11_MAX_SLOTS` | PKCS#11 provider 缓存最大槽位数 | 默认 `16` |
+| `HHSM_PKCS11_MAX_SESSIONS` | PKCS#11 provider 最大会话数 | 默认 `32` |
+| `HHSM_PKCS11_MAX_OBJECTS` | PKCS#11 provider 单上下文最大对象映射数 | 默认 `128` |
+| `HHSM_PKCS11_MAX_MECHANISM_OPERATIONS` | PKCS#11 provider 并发机制操作上下文上限 | 默认 `16` |
 | `HHSM_MOCK_MAX_OBJECTS` | mock provider 单槽位最大对象数 | 默认 `16` |
 | `HHSM_MEMORY_STORE_MAX_ENTRIES` | 内存存储默认最大条目数 | 默认 `16` |
 | `HHSM_MEMORY_STORE_MAX_VALUE_BYTES` | 内存存储默认单条目最大字节数 | 默认 `1048576` |

@@ -701,7 +701,7 @@ X.509证书解析、签名与验证，支持RFC 3779地址扩展与RSA/ECDSA/EdD
 
 # HSM
 
-`hhsm` 提供纯 C 的 HSM 公共 API、provider 运行时、软件/mock 参考后端、对象/持久化与对称、非对称、密钥协商、KEM、HPKE、派生及密钥包装能力，默认不依赖硬件、外部库或 pthread。详见 [hhsm/ReadMe.md](hhsm/ReadMe.md)。
+`hhsm` 提供纯 C 的 HSM 公共 API、provider 运行时、软件/mock 参考后端、可选 PKCS#11 适配后端、对象/持久化与对称、非对称、密钥协商、KEM、HPKE、派生及密钥包装能力，默认不依赖硬件、外部库或 pthread。详见 [hhsm/ReadMe.md](hhsm/ReadMe.md)。
 
 # 可外部配置的宏定义
 

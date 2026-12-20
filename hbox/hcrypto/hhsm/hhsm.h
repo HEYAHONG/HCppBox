@@ -16,5 +16,6 @@
 #include "hhsm_provider.h"
 #include "hhsm_soft.h"
 #include "hhsm_mock.h"
+#include "hhsm_pkcs11.h"
 
 #endif // __HHSM_PUBLIC_H__

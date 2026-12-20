@@ -8552,4 +8552,9 @@ static const hruntime_symbol_t hruntime_hbox_symbol[]=
     {hdefaults_str(hhsm_mechanism_is_post_quantum),(uintptr_t)&hhsm_mechanism_is_post_quantum},
     {hdefaults_str(hhsm_object_stateful_sign),(uintptr_t)&hhsm_object_stateful_sign},
     {hdefaults_str(hhsm_object_stateful_signature_info),(uintptr_t)&hhsm_object_stateful_signature_info},
+#if HHSM_PKCS11_ENABLE
+    {hdefaults_str(hhsm_pkcs11_config_init),(uintptr_t)&hhsm_pkcs11_config_init},
+    {hdefaults_str(hhsm_pkcs11_provider_create),(uintptr_t)&hhsm_pkcs11_provider_create},
+    {hdefaults_str(hhsm_pkcs11_error_from_ckr),(uintptr_t)&hhsm_pkcs11_error_from_ckr},
+#endif
 };

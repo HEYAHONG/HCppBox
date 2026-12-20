@@ -124,6 +124,11 @@ int hhsm_symbol_test(int argc,const char *argv[])
         {"hhsm_mechanism_is_post_quantum",(uintptr_t)&hhsm_mechanism_is_post_quantum},
         {"hhsm_object_stateful_sign",(uintptr_t)&hhsm_object_stateful_sign},
         {"hhsm_object_stateful_signature_info",(uintptr_t)&hhsm_object_stateful_signature_info},
+#if HHSM_PKCS11_ENABLE
+        {"hhsm_pkcs11_config_init",(uintptr_t)&hhsm_pkcs11_config_init},
+        {"hhsm_pkcs11_provider_create",(uintptr_t)&hhsm_pkcs11_provider_create},
+        {"hhsm_pkcs11_error_from_ckr",(uintptr_t)&hhsm_pkcs11_error_from_ckr},
+#endif
     };
     bool ok=true;
     for(size_t i=0;i<(sizeof(entries)/sizeof(entries[0]));i++)

@@ -19,6 +19,7 @@ set(HBOX_UNITTEST_COROUTINE_SUPPORT_FILES
 set(HBOX_UNITTEST_SUPPORT_FILES
     ${HBOX_UNITTEST_COROUTINE_SUPPORT_FILES}
     ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_test_wolfssl.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/hhsm/hhsm_pkcs11_mock.c
 )
 
 # 收集所有测试源文件
@@ -112,6 +113,26 @@ if(TARGET htls_lock_test)
         target_link_libraries(htls_lock_test Threads::Threads)
     endif()
     set_tests_properties(htls_lock_test PROPERTIES TIMEOUT 180)
+endif()
+
+# 可选PKCS#11适配层mock模块(共享库用于动态装载测试,同时编入测试可执行文件用于直接函数表测试)。
+set(HBOX_HHSM_PKCS11_MOCK_SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/hhsm/hhsm_pkcs11_mock.c)
+if(TARGET hhsm_pkcs11_test)
+    target_sources(hhsm_pkcs11_test PRIVATE ${HBOX_HHSM_PKCS11_MOCK_SOURCE})
+    if(NOT EMSCRIPTEN)
+        add_library(hhsm_pkcs11_mock_module SHARED EXCLUDE_FROM_ALL ${HBOX_HHSM_PKCS11_MOCK_SOURCE})
+        set_property(TARGET hhsm_pkcs11_mock_module PROPERTY C_STANDARD 11)
+        set_property(TARGET hhsm_pkcs11_mock_module PROPERTY POSITION_INDEPENDENT_CODE ON)
+        add_library(hhsm_pkcs11_mock_nosym_module SHARED EXCLUDE_FROM_ALL ${HBOX_HHSM_PKCS11_MOCK_SOURCE})
+        set_property(TARGET hhsm_pkcs11_mock_nosym_module PROPERTY C_STANDARD 11)
+        set_property(TARGET hhsm_pkcs11_mock_nosym_module PROPERTY POSITION_INDEPENDENT_CODE ON)
+        target_compile_definitions(hhsm_pkcs11_mock_nosym_module PRIVATE HHSM_PKCS11_MOCK_NO_ENTRY=1)
+        add_dependencies(hhsm_pkcs11_test hhsm_pkcs11_mock_module hhsm_pkcs11_mock_nosym_module)
+        target_compile_definitions(hhsm_pkcs11_test PRIVATE
+            HHSM_PKCS11_MOCK_MODULE_PATH="$<TARGET_FILE:hhsm_pkcs11_mock_module>"
+            HHSM_PKCS11_MOCK_NOSYM_PATH="$<TARGET_FILE:hhsm_pkcs11_mock_nosym_module>"
+        )
+    endif()
 endif()
 
 # hhsm回调/并发单元测试使用线程与标准互斥量。
