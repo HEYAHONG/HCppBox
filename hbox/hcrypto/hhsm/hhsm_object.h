@@ -210,6 +210,19 @@ hhsm_error_t hhsm_object_rotate(hhsm_object_t *object,const hhsm_object_rotate_p
 hhsm_error_t hhsm_object_export(hhsm_object_t *object,uint8_t *output,size_t output_capacity,size_t *output_length);
 hhsm_error_t hhsm_object_wrap_key(hhsm_object_t *wrapping_key,hhsm_object_t *target,uint8_t *output,size_t output_capacity,size_t *output_length);
 hhsm_error_t hhsm_object_unwrap_key(hhsm_object_t *wrapping_key,const hhsm_object_template_t *params,const uint8_t *wrapped,size_t wrapped_length,hhsm_object_t **out_object);
+/* 扩展包装入口：显式机制参数(AES Key Wrap/PAD、RSA OAEP/RSASVE、KEM混合包装)；旧入口保持HSM-05包装格式兼容。 */
+hhsm_error_t hhsm_object_wrap_key_ex(hhsm_object_t *wrapping_key,hhsm_object_t *target,
+        const hhsm_mechanism_params_t *mechanism_params,
+        uint8_t *output,size_t output_capacity,size_t *output_length);
+hhsm_error_t hhsm_object_unwrap_key_ex(hhsm_object_t *wrapping_key,
+        const hhsm_mechanism_params_t *mechanism_params,
+        const hhsm_object_template_t *params,const uint8_t *wrapped,size_t wrapped_length,
+        hhsm_object_t **out_object);
+/* 派生新密钥对象：默认敏感且不可导出，结果材料写入策略保护的新对象。 */
+hhsm_error_t hhsm_object_derive_key(hhsm_object_t *key,
+        const hhsm_object_operation_request_t *request,
+        const hhsm_object_template_t *derived_template,
+        hhsm_object_t **out_object);
 
 /* 机制调用扩展入口：策略校验先行，未实现机制返回HHSM_ERR_NOT_SUPPORTED。 */
 hhsm_error_t hhsm_object_check_operation(hhsm_object_t *object,hhsm_operation_kind_t kind,hhsm_mechanism_t mechanism);

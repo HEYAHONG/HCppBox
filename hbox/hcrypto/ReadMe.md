@@ -701,7 +701,7 @@ X.509证书解析、签名与验证，支持RFC 3779地址扩展与RSA/ECDSA/EdD
 
 # HSM
 
-`hhsm` 提供纯 C 的 HSM 公共 API、provider 运行时、软件/mock 参考后端、对象/持久化与密码机制能力，默认不依赖硬件、外部库或 pthread。详见 [hhsm/ReadMe.md](hhsm/ReadMe.md)。
+`hhsm` 提供纯 C 的 HSM 公共 API、provider 运行时、软件/mock 参考后端、对象/持久化与对称、非对称、密钥协商、KEM、HPKE、派生及密钥包装能力，默认不依赖硬件、外部库或 pthread。详见 [hhsm/ReadMe.md](hhsm/ReadMe.md)。
 
 # 可外部配置的宏定义
 
@@ -792,6 +792,9 @@ X.509证书解析、签名与验证，支持RFC 3779地址扩展与RSA/ECDSA/EdD
 | `HHSM_OBJECT_MAX_MECHANISMS` | 单对象允许机制数量上限 | 默认 `8` |
 | `HHSM_SOFT_MAX_MECHANISM_OPERATIONS` | 软件后端并发机制操作上下文上限 | 默认 `16` |
 | `HHSM_MOCK_MAX_MECHANISM_OPERATIONS` | mock provider 并发机制操作上下文上限 | 默认 `16` |
+| `HHSM_SOFT_MAX_HPKE_CONTEXTS` | 软件后端并发HPKE上下文上限 | 默认 `8` |
+| `HHSM_MOCK_MAX_HPKE_CONTEXTS` | mock provider并发HPKE上下文上限 | 默认 `8` |
+| `HHSM_MAX_DH_PARAM_BYTES` | 静态DH参数p/g/q字节上限 | 默认 `1024` |
 | `HHSM_MECHANISM_MAX_INPUT_LENGTH` | 单次机制输入/缓冲长度上限 | 默认 `1048576` |
 | `HHSM_MECHANISM_MAX_OUTPUT_LENGTH` | 单次机制输出长度上限 | 默认 `1048576` |
 | `HHSM_MECHANISM_MAX_AAD_LENGTH` | AEAD AAD 长度上限 | 默认 `1048576` |

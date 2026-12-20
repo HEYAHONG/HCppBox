@@ -129,6 +129,41 @@ typedef struct hhsm_provider_ops
             void *operation_usr,uint8_t *output,size_t output_capacity,size_t *output_length);
     hhsm_error_t (*mechanism_operation_abort)(void *usr,void *session_usr,hhsm_session_id_t session_id,
             void *operation_usr);
+    /* 密钥协商/派生/扩展包装与HPKE回调（追加字段，旧provider未实现时置NULL）。 */
+    hhsm_error_t (*object_derive)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+            uint64_t base_handle,const hhsm_object_operation_request_t *request,
+            const hhsm_object_template_t *derived_template,
+            uint64_t *out_handle,hhsm_object_attributes_t *out_attributes);
+    hhsm_error_t (*object_wrap_ex)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+            uint64_t wrapping_key_handle,uint64_t target_handle,
+            const hhsm_mechanism_params_t *mechanism_params,
+            uint8_t *output,size_t output_capacity,size_t *output_length);
+    hhsm_error_t (*object_unwrap_ex)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+            uint64_t wrapping_key_handle,const hhsm_mechanism_params_t *mechanism_params,
+            const hhsm_object_template_t *params,const uint8_t *wrapped,size_t wrapped_length,
+            uint64_t *out_handle,hhsm_object_attributes_t *out_attributes);
+    hhsm_error_t (*hpke_sender_setup)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+            uint64_t recipient_handle,uint64_t sender_handle,
+            const hhsm_hpke_params_t *params,
+            uint8_t *enc,size_t enc_capacity,size_t *enc_length,
+            void **out_context);
+    hhsm_error_t (*hpke_receiver_setup)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+            uint64_t recipient_handle,uint64_t sender_handle,
+            const hhsm_hpke_params_t *params,
+            const uint8_t *enc,size_t enc_length,
+            void **out_context);
+    hhsm_error_t (*hpke_seal)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+            void *context,const uint8_t *aad,size_t aad_length,
+            const uint8_t *plaintext,size_t plaintext_length,
+            uint8_t *ciphertext,size_t ciphertext_capacity,size_t *ciphertext_length);
+    hhsm_error_t (*hpke_open)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+            void *context,const uint8_t *aad,size_t aad_length,
+            const uint8_t *ciphertext,size_t ciphertext_length,
+            uint8_t *plaintext,size_t plaintext_capacity,size_t *plaintext_length);
+    hhsm_error_t (*hpke_export)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+            void *context,const uint8_t *exporter_context,size_t exporter_context_length,
+            uint8_t *output,size_t output_capacity,size_t *output_length);
+    hhsm_error_t (*hpke_release)(void *usr,void *context);
     /* 后续扩展回调只能追加在此行之后。 */
 } hhsm_provider_ops_t;
 

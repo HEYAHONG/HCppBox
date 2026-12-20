@@ -20,25 +20,7 @@
  *   SM2私钥32/公钥65）。
  */
 
-typedef struct hhsm_asym_field
-{
-    uint8_t tag;
-    const uint8_t *data;
-    size_t length;
-} hhsm_asym_field_t;
-
-typedef struct hhsm_asym_blob
-{
-    uint8_t kind;
-    uint16_t algorithm;
-    hhsm_asym_field_t fields[12];
-    size_t field_count;
-} hhsm_asym_blob_t;
-
-#define HHSM_ASYM_KIND_PUBLIC       (1U)
-#define HHSM_ASYM_KIND_PRIVATE      (2U)
-
-static void hhsm_asym_put_u32_le(uint8_t *out,uint32_t value)
+void hhsm_asym_put_u32_le(uint8_t *out,uint32_t value)
 {
     out[0]=(uint8_t)value;
     out[1]=(uint8_t)(value>>8);
@@ -46,12 +28,12 @@ static void hhsm_asym_put_u32_le(uint8_t *out,uint32_t value)
     out[3]=(uint8_t)(value>>24);
 }
 
-static uint32_t hhsm_asym_get_u32_le(const uint8_t *in)
+uint32_t hhsm_asym_get_u32_le(const uint8_t *in)
 {
     return (uint32_t)in[0]|((uint32_t)in[1]<<8)|((uint32_t)in[2]<<16)|((uint32_t)in[3]<<24);
 }
 
-static size_t hhsm_asym_blob_size(const hhsm_asym_field_t *fields,size_t count)
+size_t hhsm_asym_blob_size(const hhsm_asym_field_t *fields,size_t count)
 {
     size_t total=8U;
     for(size_t i=0;i<count;i++)
@@ -62,7 +44,7 @@ static size_t hhsm_asym_blob_size(const hhsm_asym_field_t *fields,size_t count)
     return total;
 }
 
-static bool hhsm_asym_blob_build(uint8_t kind,uint16_t algorithm,const hhsm_asym_field_t *fields,size_t count,
+bool hhsm_asym_blob_build(uint8_t kind,uint16_t algorithm,const hhsm_asym_field_t *fields,size_t count,
         uint8_t *output,size_t capacity,size_t *output_length)
 {
     if((fields==NULL)&&(count>0U)) return false;
@@ -92,7 +74,7 @@ static bool hhsm_asym_blob_build(uint8_t kind,uint16_t algorithm,const hhsm_asym
     return true;
 }
 
-static bool hhsm_asym_blob_parse(const uint8_t *data,size_t length,hhsm_asym_blob_t *blob)
+bool hhsm_asym_blob_parse(const uint8_t *data,size_t length,hhsm_asym_blob_t *blob)
 {
     if((data==NULL)||(length<8U)||(blob==NULL)) return false;
     if((data[0]!='H')||(data[1]!='H')||(data[2]!='S')||(data[3]!='K')||(data[4]!=1U)) return false;
@@ -118,7 +100,7 @@ static bool hhsm_asym_blob_parse(const uint8_t *data,size_t length,hhsm_asym_blo
     return true;
 }
 
-static const hhsm_asym_field_t *hhsm_asym_field_find(const hhsm_asym_blob_t *blob,uint8_t tag)
+const hhsm_asym_field_t *hhsm_asym_field_find(const hhsm_asym_blob_t *blob,uint8_t tag)
 {
     if(blob==NULL) return NULL;
     for(size_t i=0;i<blob->field_count;i++)
@@ -128,12 +110,12 @@ static const hhsm_asym_field_t *hhsm_asym_field_find(const hhsm_asym_blob_t *blo
     return NULL;
 }
 
-static bool hhsm_asym_is_blob(const uint8_t *data,size_t length)
+bool hhsm_asym_is_blob(const uint8_t *data,size_t length)
 {
     return (data!=NULL)&&(length>=8U)&&(data[0]=='H')&&(data[1]=='H')&&(data[2]=='S')&&(data[3]=='K')&&(data[4]==1U);
 }
 
-static void hhsm_asym_normalize_field(const uint8_t **data,size_t *length)
+void hhsm_asym_normalize_field(const uint8_t **data,size_t *length)
 {
     if((data==NULL)||(length==NULL)) return;
     const uint8_t *p=*data;
@@ -528,7 +510,7 @@ static const hecdsa_bin_curve_t *hhsm_ec_bin_curve(hhsm_curve_t curve)
 #undef HHSM_EC_BIN_MAP
 }
 
-static size_t hhsm_ec_curve_bytes(hhsm_curve_t curve)
+size_t hhsm_ec_curve_bytes(hhsm_curve_t curve)
 {
     const void *ptr=NULL;
     size_t bytes=hhsm_ec_prime_bytes(curve,&ptr);
@@ -538,7 +520,7 @@ static size_t hhsm_ec_curve_bytes(hhsm_curve_t curve)
     return 0U;
 }
 
-static bool hhsm_ec_prime_keygen(hhsm_curve_t curve,uint8_t *pub,size_t pub_cap,size_t *pub_len,
+bool hhsm_ec_prime_keygen(hhsm_curve_t curve,uint8_t *pub,size_t pub_cap,size_t *pub_len,
         uint8_t *priv,size_t priv_cap,size_t *priv_len)
 {
     const void *ptr=NULL;
@@ -606,7 +588,7 @@ static bool hhsm_ec_prime_keygen(hhsm_curve_t curve,uint8_t *pub,size_t pub_cap,
     return true;
 }
 
-static bool hhsm_ec_prime_pub_from_priv(hhsm_curve_t curve,uint8_t *pub,size_t pub_cap,size_t *pub_len,
+bool hhsm_ec_prime_pub_from_priv(hhsm_curve_t curve,uint8_t *pub,size_t pub_cap,size_t *pub_len,
         const uint8_t *priv,size_t priv_len)
 {
 #define HHSM_EC_PUB_CASE(name,bits,symbol) \
@@ -770,7 +752,7 @@ static bool hhsm_ec_prime_verify(hhsm_curve_t curve,const uint8_t *pub,size_t pu
     return hecdsa_bin_verify(bin,pub,hash,hash_len,sig);
 }
 
-static hgost_curve_id_t hhsm_gost_curve_id(hhsm_curve_t curve)
+hgost_curve_id_t hhsm_gost_curve_id(hhsm_curve_t curve)
 {
     switch(curve)
     {
@@ -1637,7 +1619,7 @@ static bool hhsm_eddsa_algorithm_from_params(const hhsm_mech_context_t *ctx,cons
     return true;
 }
 
-static bool hhsm_gost_curve_from_enum(hhsm_curve_t curve,const hgost_curve_t **out)
+bool hhsm_gost_curve_from_enum(hhsm_curve_t curve,const hgost_curve_t **out)
 {
     hgost_curve_id_t id=hhsm_gost_curve_id(curve);
     if(id==HGOST_CURVE_UNKNOWN) return false;
@@ -1645,6 +1627,133 @@ static bool hhsm_gost_curve_from_enum(hhsm_curve_t curve,const hgost_curve_t **o
     if(c==NULL) return false;
     *out=c;
     return true;
+}
+
+
+const void *hhsm_ec_bin_curve_raw(hhsm_curve_t curve)
+{
+    return (const void *)hhsm_ec_bin_curve(curve);
+}
+
+bool hhsm_ec_agree(hhsm_curve_t curve,const uint8_t *priv,size_t priv_len,
+        const uint8_t *peer_pub,size_t peer_pub_len,uint8_t *shared,size_t shared_cap,size_t *shared_len)
+{
+    if((priv==NULL)||(peer_pub==NULL)||(shared==NULL)||(shared_len==NULL)) return false;
+    *shared_len=0U;
+    size_t bytes=hhsm_ec_curve_bytes(curve);
+    if((bytes==0U)||(peer_pub_len!=bytes+1U)||(shared_cap<bytes)) return false;
+#define HHSM_EC_AGREE_CASE(name,bits,symbol) \
+    case name: { \
+        if(priv_len!=HECDSA##bits##_PRIVATE_KEY_SIZE) return false; \
+        hecdsa##bits##_shared_key_t secret; \
+        memset(secret,0,sizeof(secret)); \
+        if(!hecdsa##bits##_ecdh256_keygen(&symbol,peer_pub,priv,secret)) \
+        { \
+            hsecure_zero(secret,sizeof(secret)); \
+            return false; \
+        } \
+        memcpy(shared,secret,sizeof(secret)); \
+        *shared_len=sizeof(secret); \
+        hsecure_zero(secret,sizeof(secret)); \
+        return true; \
+    }
+    switch(curve)
+    {
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_SECP112R1,112,hecdsa112_curve_secp112r1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_SECP112R2,112,hecdsa112_curve_secp112r2);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_SECP128R1,128,hecdsa128_curve_secp128r1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_SECP128R2,128,hecdsa128_curve_secp128r2);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_SECP160K1,160,hecdsa160_curve_secp160k1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_SECP160R1,160,hecdsa160_curve_secp160r1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_SECP160R2,160,hecdsa160_curve_secp160r2);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_BRAINPOOL_P160R1,160,hecdsa160_curve_brainpoolP160r1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_SECP192K1,192,hecdsa192_curve_secp192k1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_SECP192R1,192,hecdsa192_curve_secp192r1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_PRIME192V1,192,hecdsa192_curve_prime192v1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_PRIME192V2,192,hecdsa192_curve_prime192v2);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_PRIME192V3,192,hecdsa192_curve_prime192v3);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_BRAINPOOL_P192R1,192,hecdsa192_curve_brainpoolP192r1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_SECP224K1,224,hecdsa224_curve_secp224k1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_SECP224R1,224,hecdsa224_curve_secp224r1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_BRAINPOOL_P224R1,224,hecdsa224_curve_brainpoolP224r1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_PRIME239V1,239,hecdsa239_curve_prime239v1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_PRIME239V2,239,hecdsa239_curve_prime239v2);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_PRIME239V3,239,hecdsa239_curve_prime239v3);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_SECP256K1,256,hecdsa256_curve_secp256k1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_P256,256,hecdsa256_curve_secp256r1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_BRAINPOOL_P256R1,256,hecdsa256_curve_brainpoolP256r1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_BRAINPOOL_P320R1,320,hecdsa320_curve_brainpoolP320r1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_SECP384R1,384,hecdsa384_curve_secp384r1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_BRAINPOOL_P384R1,384,hecdsa384_curve_brainpoolP384r1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_BRAINPOOL_P512R1,512,hecdsa512_curve_brainpoolP512r1);
+    HHSM_EC_AGREE_CASE(HHSM_CURVE_P521,521,hecdsa521_curve_secp521r1);
+    default: break;
+    }
+#undef HHSM_EC_AGREE_CASE
+    const hecdsa_bin_curve_t *bin=hhsm_ec_bin_curve(curve);
+    if(bin==NULL) return false;
+    if((priv_len!=hecdsa_bin_private_key_size(bin))||(shared_cap<bytes)) return false;
+    if(!hecdsa_bin_ecdh(bin,shared,peer_pub,priv))
+    {
+        hsecure_zero(shared,shared_cap);
+        return false;
+    }
+    *shared_len=bytes;
+    return true;
+}
+
+bool hhsm_ec_uncompress_public(hhsm_curve_t curve,const uint8_t *pub,size_t pub_len,
+        uint8_t *output,size_t output_capacity,size_t *output_length)
+{
+    if((pub==NULL)||(output==NULL)||(output_length==NULL)) return false;
+    *output_length=0U;
+    size_t bytes=hhsm_ec_curve_bytes(curve);
+    if((bytes==0U)||(pub_len!=bytes+1U)||(output_capacity<1U+2U*bytes)) return false;
+    if((pub[0]!=0x02U)&&(pub[0]!=0x03U)) return false;
+#define HHSM_EC_UNCOMPRESS_CASE(name,bits,symbol) \
+    case name: { \
+        hecdsa##bits##_public_decompress_key_t decompressed; \
+        if(!hecdsa##bits##_public_key_decompress(&symbol,pub,decompressed)) return false; \
+        output[0]=0x04U; \
+        memcpy(output+1U,decompressed,sizeof(decompressed)); \
+        *output_length=1U+sizeof(decompressed); \
+        hsecure_zero(decompressed,sizeof(decompressed)); \
+        return true; \
+    }
+    switch(curve)
+    {
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_SECP112R1,112,hecdsa112_curve_secp112r1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_SECP112R2,112,hecdsa112_curve_secp112r2);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_SECP128R1,128,hecdsa128_curve_secp128r1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_SECP128R2,128,hecdsa128_curve_secp128r2);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_SECP160K1,160,hecdsa160_curve_secp160k1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_SECP160R1,160,hecdsa160_curve_secp160r1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_SECP160R2,160,hecdsa160_curve_secp160r2);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_BRAINPOOL_P160R1,160,hecdsa160_curve_brainpoolP160r1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_SECP192K1,192,hecdsa192_curve_secp192k1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_SECP192R1,192,hecdsa192_curve_secp192r1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_PRIME192V1,192,hecdsa192_curve_prime192v1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_PRIME192V2,192,hecdsa192_curve_prime192v2);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_PRIME192V3,192,hecdsa192_curve_prime192v3);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_BRAINPOOL_P192R1,192,hecdsa192_curve_brainpoolP192r1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_SECP224K1,224,hecdsa224_curve_secp224k1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_SECP224R1,224,hecdsa224_curve_secp224r1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_BRAINPOOL_P224R1,224,hecdsa224_curve_brainpoolP224r1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_PRIME239V1,239,hecdsa239_curve_prime239v1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_PRIME239V2,239,hecdsa239_curve_prime239v2);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_PRIME239V3,239,hecdsa239_curve_prime239v3);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_SECP256K1,256,hecdsa256_curve_secp256k1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_P256,256,hecdsa256_curve_secp256r1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_BRAINPOOL_P256R1,256,hecdsa256_curve_brainpoolP256r1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_BRAINPOOL_P320R1,320,hecdsa320_curve_brainpoolP320r1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_SECP384R1,384,hecdsa384_curve_secp384r1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_BRAINPOOL_P384R1,384,hecdsa384_curve_brainpoolP384r1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_BRAINPOOL_P512R1,512,hecdsa512_curve_brainpoolP512r1);
+    HHSM_EC_UNCOMPRESS_CASE(HHSM_CURVE_P521,521,hecdsa521_curve_secp521r1);
+    default: break;
+    }
+#undef HHSM_EC_UNCOMPRESS_CASE
+    return false;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -1670,7 +1779,7 @@ bool hhsm_mech_asym_handles(hhsm_mechanism_t mechanism)
     }
 }
 
-static hhsm_curve_t hhsm_asym_curve_from_key_blob(const hhsm_asym_blob_t *blob)
+hhsm_curve_t hhsm_asym_curve_from_key_blob(const hhsm_asym_blob_t *blob)
 {
     const hhsm_asym_field_t *f=hhsm_asym_field_find(blob,3);
     if((f==NULL)||(f->length!=4U)) return HHSM_CURVE_NONE;

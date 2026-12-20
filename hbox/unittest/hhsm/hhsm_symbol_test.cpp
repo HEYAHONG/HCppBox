@@ -110,6 +110,16 @@ int hhsm_symbol_test(int argc,const char *argv[])
         {"hhsm_mechanism_operation_update",(uintptr_t)&hhsm_mechanism_operation_update},
         {"hhsm_mechanism_operation_final",(uintptr_t)&hhsm_mechanism_operation_final},
         {"hhsm_mechanism_operation_abort",(uintptr_t)&hhsm_mechanism_operation_abort},
+        {"hhsm_hpke_params_init",(uintptr_t)&hhsm_hpke_params_init},
+        {"hhsm_hpke_sender_setup",(uintptr_t)&hhsm_hpke_sender_setup},
+        {"hhsm_hpke_receiver_setup",(uintptr_t)&hhsm_hpke_receiver_setup},
+        {"hhsm_hpke_seal",(uintptr_t)&hhsm_hpke_seal},
+        {"hhsm_hpke_open",(uintptr_t)&hhsm_hpke_open},
+        {"hhsm_hpke_export",(uintptr_t)&hhsm_hpke_export},
+        {"hhsm_hpke_close",(uintptr_t)&hhsm_hpke_close},
+        {"hhsm_object_wrap_key_ex",(uintptr_t)&hhsm_object_wrap_key_ex},
+        {"hhsm_object_unwrap_key_ex",(uintptr_t)&hhsm_object_unwrap_key_ex},
+        {"hhsm_object_derive_key",(uintptr_t)&hhsm_object_derive_key},
     };
     bool ok=true;
     for(size_t i=0;i<(sizeof(entries)/sizeof(entries[0]));i++)

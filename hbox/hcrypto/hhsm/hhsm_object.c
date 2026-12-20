@@ -126,9 +126,11 @@ static bool hhsm_object_class_usage_allowed(hhsm_object_class_t object_class,uin
     switch(object_class)
     {
     case HHSM_OBJECT_CLASS_PRIVATE_KEY:
-        return (usage & ~(HHSM_OBJECT_USAGE_SIGN|HHSM_OBJECT_USAGE_DECRYPT|HHSM_OBJECT_USAGE_DERIVE))==0U;
+        return (usage & ~(HHSM_OBJECT_USAGE_SIGN|HHSM_OBJECT_USAGE_DECRYPT|HHSM_OBJECT_USAGE_DERIVE|
+                          HHSM_OBJECT_USAGE_WRAP|HHSM_OBJECT_USAGE_UNWRAP))==0U;
     case HHSM_OBJECT_CLASS_PUBLIC_KEY:
-        return (usage & ~(HHSM_OBJECT_USAGE_VERIFY|HHSM_OBJECT_USAGE_ENCRYPT))==0U;
+        return (usage & ~(HHSM_OBJECT_USAGE_VERIFY|HHSM_OBJECT_USAGE_ENCRYPT|
+                          HHSM_OBJECT_USAGE_WRAP))==0U;
     case HHSM_OBJECT_CLASS_SECRET_KEY:
         return true;
     case HHSM_OBJECT_CLASS_CERTIFICATE:
@@ -731,6 +733,597 @@ static size_t hhsm_object_wrap_plaintext_size(const hhsm_object_record_t *record
 static bool hhsm_object_wrap_key_material_valid(size_t length)
 {
     return (length==16U) || (length==24U) || (length==32U);
+}
+
+
+static hhsm_error_t hhsm_object_serialize_record_ex(const hhsm_object_record_t *record,
+        uint8_t *output,size_t capacity,size_t *output_length)
+{
+    if((record==NULL)||(output==NULL)||(output_length==NULL)) return HHSM_ERR_INVALID_ARGUMENT;
+    size_t needed=hhsm_object_wrap_plaintext_size(record);
+    if((needed>capacity)||(needed>HHSM_OBJECT_WRAP_PLAINTEXT_MAX)) return HHSM_ERR_BUFFER_TOO_SMALL;
+    size_t offset=0U;
+    hhsm_put_u32_le(output+offset,(uint32_t)record->object_class); offset+=4U;
+    hhsm_put_u32_le(output+offset,record->flags); offset+=4U;
+    hhsm_put_u32_le(output+offset,record->usage); offset+=4U;
+    hhsm_put_u32_le(output+offset,(uint32_t)record->algorithm); offset+=4U;
+    hhsm_put_u32_le(output+offset,record->generation); offset+=4U;
+    hhsm_put_u32_le(output+offset,record->allowed_mechanism_count); offset+=4U;
+    for(uint32_t i=0U;i<record->allowed_mechanism_count;i++)
+    {
+        hhsm_put_u32_le(output+offset,(uint32_t)record->allowed_mechanisms[i]);
+        offset+=4U;
+    }
+    hhsm_put_u32_le(output+offset,record->id_length); offset+=4U;
+    if(record->id_length>0U)
+    {
+        memcpy(output+offset,record->id,record->id_length);
+        offset+=record->id_length;
+    }
+    memcpy(output+offset,record->label,HHSM_OBJECT_LABEL_MAX);
+    offset+=HHSM_OBJECT_LABEL_MAX;
+    hhsm_put_u32_le(output+offset,(uint32_t)record->material_length); offset+=4U;
+    if(record->material_length>0U)
+    {
+        memcpy(output+offset,record->material,record->material_length);
+        offset+=record->material_length;
+    }
+    *output_length=offset;
+    return HHSM_OK;
+}
+
+static hhsm_error_t hhsm_object_deserialize_record_ex(const uint8_t *plaintext,size_t ciphertext_length,
+        hhsm_object_record_t *out_record)
+{
+    if((plaintext==NULL)||(out_record==NULL)) return HHSM_ERR_INVALID_ARGUMENT;
+    if(ciphertext_length<6U*4U) return HHSM_ERR_INTEGRITY;
+    hhsm_object_record_t candidate;
+    memset(&candidate,0,sizeof(candidate));
+    size_t offset=0U;
+    candidate.object_class=(hhsm_object_class_t)hhsm_get_u32_le(plaintext+offset); offset+=4U;
+    candidate.flags=hhsm_get_u32_le(plaintext+offset); offset+=4U;
+    candidate.usage=hhsm_get_u32_le(plaintext+offset); offset+=4U;
+    candidate.algorithm=(hhsm_mechanism_t)hhsm_get_u32_le(plaintext+offset); offset+=4U;
+    candidate.generation=hhsm_get_u32_le(plaintext+offset); offset+=4U;
+    uint32_t mechanism_count=hhsm_get_u32_le(plaintext+offset); offset+=4U;
+    if((mechanism_count>HHSM_OBJECT_MAX_MECHANISMS) ||
+            (offset+(size_t)mechanism_count*4U+4U+HHSM_OBJECT_LABEL_MAX+4U>ciphertext_length))
+    {
+        hsecure_zero(&candidate,sizeof(candidate));
+        return HHSM_ERR_INTEGRITY;
+    }
+    candidate.allowed_mechanism_count=mechanism_count;
+    for(uint32_t i=0U;i<mechanism_count;i++)
+    {
+        candidate.allowed_mechanisms[i]=(hhsm_mechanism_t)hhsm_get_u32_le(plaintext+offset);
+        offset+=4U;
+    }
+    candidate.id_length=hhsm_get_u32_le(plaintext+offset); offset+=4U;
+    if((candidate.id_length>HHSM_OBJECT_ID_MAX) ||
+            (offset+(size_t)candidate.id_length+HHSM_OBJECT_LABEL_MAX+4U>ciphertext_length))
+    {
+        hsecure_zero(&candidate,sizeof(candidate));
+        return HHSM_ERR_INTEGRITY;
+    }
+    if(candidate.id_length>0U)
+    {
+        memcpy(candidate.id,plaintext+offset,candidate.id_length);
+        offset+=candidate.id_length;
+    }
+    memcpy(candidate.label,plaintext+offset,HHSM_OBJECT_LABEL_MAX);
+    offset+=HHSM_OBJECT_LABEL_MAX;
+    candidate.label[HHSM_OBJECT_LABEL_MAX-1U]='\0';
+    uint32_t material_length=hhsm_get_u32_le(plaintext+offset); offset+=4U;
+    if((material_length>HHSM_SOFT_MAX_OBJECT_BYTES) ||
+            (offset+(size_t)material_length!=ciphertext_length))
+    {
+        hsecure_zero(&candidate,sizeof(candidate));
+        return HHSM_ERR_INTEGRITY;
+    }
+    candidate.material_length=material_length;
+    if(material_length>0U)
+    {
+        memcpy(candidate.material,plaintext+offset,material_length);
+    }
+    hhsm_error_t err=hhsm_object_normalize_record(&candidate,candidate.material,candidate.material_length,false,0U);
+    if(err!=HHSM_OK)
+    {
+        hsecure_zero(&candidate,sizeof(candidate));
+        return err;
+    }
+    candidate.created_ms=0U;
+    candidate.modified_ms=0U;
+    *out_record=candidate;
+    hsecure_zero(&candidate,sizeof(candidate));
+    return HHSM_OK;
+}
+
+hhsm_error_t hhsm_object_prepare_unwrapped_record(hhsm_object_record_t *unwrapped,
+        const hhsm_object_template_t *params,uint64_t now_ms)
+{
+    if(unwrapped==NULL) return HHSM_ERR_INVALID_ARGUMENT;
+    hhsm_error_t err=HHSM_OK;
+    if(params!=NULL)
+    {
+        if((params->object_class!=HHSM_OBJECT_CLASS_NONE) &&
+                (params->object_class!=unwrapped->object_class))
+        {
+            err=HHSM_ERR_INVALID_ARGUMENT;
+        }
+        if((err==HHSM_OK)&&(params->label[0]!='\0'))
+        {
+            memset(unwrapped->label,0,sizeof(unwrapped->label));
+            memcpy(unwrapped->label,params->label,sizeof(unwrapped->label));
+            unwrapped->label[HHSM_OBJECT_LABEL_MAX-1U]='\0';
+        }
+        if((err==HHSM_OK)&&(params->id_length>0U))
+        {
+            if(params->id_length>HHSM_OBJECT_ID_MAX)
+            {
+                err=HHSM_ERR_INVALID_ARGUMENT;
+            }
+            else
+            {
+                memset(unwrapped->id,0,sizeof(unwrapped->id));
+                memcpy(unwrapped->id,params->id,params->id_length);
+                unwrapped->id_length=params->id_length;
+            }
+        }
+        if((err==HHSM_OK)&&((params->flags&HHSM_OBJECT_FLAG_NEVER_EXTRACTABLE)!=0U))
+        {
+            unwrapped->flags|=HHSM_OBJECT_FLAG_NEVER_EXTRACTABLE;
+            unwrapped->flags&=(uint32_t)~HHSM_OBJECT_FLAG_EXTRACTABLE;
+        }
+    }
+    if(err==HHSM_OK)
+    {
+        unwrapped->generation=1U;
+        err=hhsm_object_normalize_record(unwrapped,unwrapped->material,
+                unwrapped->material_length,false,now_ms);
+    }
+    if(err==HHSM_OK)
+    {
+        if((unwrapped->object_class==HHSM_OBJECT_CLASS_SECRET_KEY)||
+                (unwrapped->object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY)||
+                (unwrapped->object_class==HHSM_OBJECT_CLASS_PUBLIC_KEY))
+        {
+            err=hhsm_mech_validate_key(unwrapped);
+        }
+    }
+    if(err!=HHSM_OK)
+    {
+        hsecure_zero(unwrapped,sizeof(*unwrapped));
+    }
+    return err;
+}
+
+static bool hhsm_object_wrap_ex_is_symmetric(hhsm_mechanism_t mechanism)
+{
+    return (mechanism==HHSM_MECH_AES_KEY_WRAP)||(mechanism==HHSM_MECH_AES_KEY_WRAP_PAD);
+}
+
+static bool hhsm_object_wrap_ex_is_hybrid(hhsm_mechanism_t mechanism)
+{
+    return (mechanism==HHSM_MECH_RSA_OAEP)||(mechanism==HHSM_MECH_RSA_RSASVE)||(mechanism==HHSM_MECH_KEM);
+}
+
+static hhsm_error_t hhsm_object_wrap_ex_exec(const hhsm_object_record_t *key,hhsm_mechanism_t mechanism,
+        hhsm_operation_kind_t kind,hhsm_mechanism_params_t *params,
+        const uint8_t *input,size_t input_length,
+        uint8_t *output,size_t output_capacity,size_t *output_length,const hhsm_services_t *services)
+{
+    hhsm_mechanism_params_t local_params;
+    if(params!=NULL) local_params=*params;
+    else hhsm_mechanism_params_init(&local_params);
+    local_params.struct_size=(uint32_t)sizeof(local_params);
+    local_params.mechanism=mechanism;
+    local_params.kind=kind;
+    hhsm_object_operation_request_t request;
+    hhsm_object_operation_request_init(&request);
+    request.kind=kind;
+    request.mechanism=mechanism;
+    request.parameters=&local_params;
+    request.input=input;
+    request.input_length=input_length;
+    request.output=output;
+    request.output_capacity=output_capacity;
+    request.output_length=output_length;
+    return hhsm_mech_execute_once(key,&request,services);
+}
+
+hhsm_error_t hhsm_object_wrap_record_ex(const hhsm_object_record_t *wrapping_key,
+        const hhsm_object_record_t *target,const hhsm_mechanism_params_t *params,
+        uint8_t *output,size_t output_capacity,size_t *output_length,
+        const hhsm_services_t *services,uint32_t policy_flags)
+{
+    if((wrapping_key==NULL)||(target==NULL)||(output_length==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    *output_length=0U;
+    hhsm_mechanism_t mechanism=(params!=NULL)?params->mechanism:HHSM_MECH_AES_KEY_WRAP;
+    if(mechanism==HHSM_MECH_NONE) mechanism=HHSM_MECH_AES_KEY_WRAP;
+    if((!hhsm_object_wrap_ex_is_symmetric(mechanism))&&(!hhsm_object_wrap_ex_is_hybrid(mechanism)))
+    {
+        return HHSM_ERR_NOT_SUPPORTED;
+    }
+    if(!hhsm_mech_policy_allows(mechanism,policy_flags)) return HHSM_ERR_POLICY;
+    if(params!=NULL)
+    {
+        if(!hhsm_struct_size_ok(params->struct_size,sizeof(hhsm_mechanism_params_t))) return HHSM_ERR_INVALID_ARGUMENT;
+        if(!hhsm_mech_hash_policy_allows(params->hash,policy_flags)) return HHSM_ERR_POLICY;
+    }
+    hhsm_error_t err=hhsm_object_check_usage(wrapping_key,HHSM_OPERATION_KIND_WRAP,mechanism);
+    if(err!=HHSM_OK) return err;
+    err=hhsm_object_check_wrap_export(target);
+    if(err!=HHSM_OK) return err;
+    uint8_t *plaintext=(uint8_t *)hhsm_mech_alloc(services,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+    if(plaintext==NULL) return HHSM_ERR_NO_MEMORY;
+    size_t plaintext_len=0U;
+    err=hhsm_object_serialize_record_ex(target,plaintext,HHSM_OBJECT_WRAP_PLAINTEXT_MAX,&plaintext_len);
+    if(err!=HHSM_OK)
+    {
+        hhsm_mech_free(services,plaintext,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+        return err;
+    }
+    const size_t header_size=32U;
+    if(hhsm_object_wrap_ex_is_symmetric(mechanism))
+    {
+        if(wrapping_key->object_class!=HHSM_OBJECT_CLASS_SECRET_KEY)
+        {
+            hhsm_mech_free(services,plaintext,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+            return HHSM_ERR_POLICY;
+        }
+        if((wrapping_key->material_length!=16U)&&(wrapping_key->material_length!=24U)&&
+                (wrapping_key->material_length!=32U))
+        {
+            hhsm_mech_free(services,plaintext,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
+        size_t wrapped_capacity=HHSM_OBJECT_WRAP_PLAINTEXT_MAX+32U;
+        uint8_t *wrapped=(uint8_t *)hhsm_mech_alloc(services,wrapped_capacity);
+        if(wrapped==NULL)
+        {
+            hhsm_mech_free(services,plaintext,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+            return HHSM_ERR_NO_MEMORY;
+        }
+        memset(wrapped,0,wrapped_capacity);
+        hhsm_mechanism_params_t local_params;
+        if(params!=NULL) local_params=*params;
+        else hhsm_mechanism_params_init(&local_params);
+        local_params.struct_size=(uint32_t)sizeof(local_params);
+        local_params.mechanism=mechanism;
+        local_params.kind=HHSM_OPERATION_KIND_WRAP;
+        const uint8_t *wrap_input=plaintext;
+        size_t wrap_input_len=plaintext_len;
+        uint8_t *padded=NULL;
+        size_t padded_len=0U;
+        if(mechanism==HHSM_MECH_AES_KEY_WRAP)
+        {
+            padded_len=((plaintext_len+7U)/8U)*8U;
+            if(padded_len<16U) padded_len=16U;
+            padded=(uint8_t *)hhsm_mech_alloc(services,padded_len+8U);
+            if(padded==NULL)
+            {
+                hhsm_mech_free(services,wrapped,wrapped_capacity);
+                hhsm_mech_free(services,plaintext,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+                return HHSM_ERR_NO_MEMORY;
+            }
+            memset(padded,0,padded_len+8U);
+            memcpy(padded,plaintext,plaintext_len);
+            wrap_input=padded;
+            wrap_input_len=padded_len;
+        }
+        size_t wrapped_len=0U;
+        err=hhsm_object_wrap_ex_exec(wrapping_key,mechanism,HHSM_OPERATION_KIND_WRAP,&local_params,
+                wrap_input,wrap_input_len,wrapped,wrapped_capacity,&wrapped_len,services);
+        if(padded!=NULL) hhsm_mech_free(services,padded,padded_len+8U);
+        if(err==HHSM_OK)
+        {
+            size_t total=header_size+wrapped_len;
+            if((output==NULL)||(output_capacity<total))
+            {
+                *output_length=total;
+                err=HHSM_ERR_BUFFER_TOO_SMALL;
+            }
+            else
+            {
+                memset(output,0,total);
+                memcpy(output,HHSM_OBJECT_WRAP_EX_MAGIC,8U);
+                hhsm_put_u32_le(output+8U,1U);
+                hhsm_put_u32_le(output+12U,(uint32_t)mechanism);
+                hhsm_put_u32_le(output+16U,0U);
+                hhsm_put_u32_le(output+20U,(uint32_t)plaintext_len);
+                hhsm_put_u32_le(output+24U,0U);
+                hhsm_put_u32_le(output+28U,(uint32_t)wrapped_len);
+                memcpy(output+header_size,wrapped,wrapped_len);
+                *output_length=total;
+                err=HHSM_OK;
+            }
+        }
+        hhsm_mech_free(services,wrapped,wrapped_capacity);
+    }
+    else
+    {
+        if(wrapping_key->object_class!=HHSM_OBJECT_CLASS_PUBLIC_KEY)
+        {
+            hhsm_mech_free(services,plaintext,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+            return HHSM_ERR_POLICY;
+        }
+        uint8_t kek[32];
+        uint8_t nonce[12];
+        bool rng_ok=(hgetrandom(kek,sizeof(kek),0)==(hgetrandom_ssize_t)sizeof(kek))&&
+                    (hgetrandom(nonce,sizeof(nonce),0)==(hgetrandom_ssize_t)sizeof(nonce));
+        if(!rng_ok)
+        {
+            hsecure_zero(kek,sizeof(kek));
+            hsecure_zero(nonce,sizeof(nonce));
+            hhsm_mech_free(services,plaintext,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+            return HHSM_ERR_INTERNAL;
+        }
+        uint8_t *aux=(uint8_t *)hhsm_mech_alloc(services,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+        uint8_t *shared=(uint8_t *)hhsm_mech_alloc(services,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+        if((aux==NULL)||(shared==NULL))
+        {
+            hsecure_zero(kek,sizeof(kek));
+            hsecure_zero(nonce,sizeof(nonce));
+            hhsm_mech_free(services,aux,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+            hhsm_mech_free(services,shared,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+            hhsm_mech_free(services,plaintext,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+            return HHSM_ERR_NO_MEMORY;
+        }
+        hhsm_mechanism_params_t local_params;
+        if(params!=NULL) local_params=*params;
+        else hhsm_mechanism_params_init(&local_params);
+        local_params.struct_size=(uint32_t)sizeof(local_params);
+        local_params.mechanism=mechanism;
+        local_params.kind=HHSM_OPERATION_KIND_ENCRYPT;
+        size_t shared_len=0U;
+        if((mechanism==HHSM_MECH_RSA_RSASVE)||(mechanism==HHSM_MECH_KEM))
+        {
+            local_params.shared_secret=shared;
+            local_params.shared_secret_capacity=HHSM_OBJECT_WRAP_PLAINTEXT_MAX;
+            local_params.shared_secret_length=&shared_len;
+        }
+        size_t aux_len=0U;
+        err=hhsm_object_wrap_ex_exec(wrapping_key,mechanism,HHSM_OPERATION_KIND_ENCRYPT,&local_params,
+                kek,sizeof(kek),aux,HHSM_OBJECT_WRAP_PLAINTEXT_MAX,&aux_len,services);
+        if(err==HHSM_OK)
+        {
+            if((aux_len==0U)||(aux_len>HHSM_OBJECT_WRAP_PLAINTEXT_MAX))
+            {
+                err=HHSM_ERR_INVALID_ARGUMENT;
+            }
+            if((mechanism==HHSM_MECH_RSA_RSASVE)||(mechanism==HHSM_MECH_KEM))
+            {
+                /* 通过共享秘密与密文派生KEK */
+                static const uint8_t info[]="HHSM-WRAP-KEK";
+                if((shared_len==0U)||(hhkdf(HHKDF_HASH_SHA256,aux,aux_len,shared,shared_len,
+                        info,sizeof(info)-1U,kek,sizeof(kek))!=0))
+                {
+                    err=HHSM_ERR_INTERNAL;
+                }
+            }
+        }
+        if(err==HHSM_OK)
+        {
+            size_t prefix_len=header_size+sizeof(nonce)+aux_len;
+            size_t total=prefix_len+plaintext_len+16U;
+            if((output==NULL)||(output_capacity<total))
+            {
+                *output_length=total;
+                err=HHSM_ERR_BUFFER_TOO_SMALL;
+            }
+            else
+            {
+                uint8_t *prefix=(uint8_t *)hhsm_mech_alloc(services,prefix_len);
+                uint8_t *cipher=(uint8_t *)hhsm_mech_alloc(services,plaintext_len+16U);
+                if((prefix==NULL)||(cipher==NULL))
+                {
+                    hhsm_mech_free(services,prefix,prefix_len);
+                    hhsm_mech_free(services,cipher,plaintext_len+16U);
+                    err=HHSM_ERR_NO_MEMORY;
+                }
+                else
+                {
+                    memset(prefix,0,prefix_len);
+                    memcpy(prefix,HHSM_OBJECT_WRAP_EX_MAGIC,8U);
+                    hhsm_put_u32_le(prefix+8U,1U);
+                    hhsm_put_u32_le(prefix+12U,(uint32_t)mechanism);
+                    hhsm_put_u32_le(prefix+16U,1U);
+                    hhsm_put_u32_le(prefix+20U,(uint32_t)plaintext_len);
+                    hhsm_put_u32_le(prefix+24U,sizeof(nonce));
+                    hhsm_put_u32_le(prefix+28U,(uint32_t)aux_len);
+                    memcpy(prefix+header_size,nonce,sizeof(nonce));
+                    memcpy(prefix+header_size+sizeof(nonce),aux,aux_len);
+                    uint8_t tag[16];
+                    haes_gcm_context_t gcm;
+                    memset(&gcm,0,sizeof(gcm));
+                    bool ok=(haes_gcm_set_key(&gcm,kek,256)==0)&&
+                            haes_gcm_encrypt(&gcm,nonce,sizeof(nonce),prefix,prefix_len,
+                                    plaintext,plaintext_len,cipher,tag);
+                    hsecure_zero(&gcm,sizeof(gcm));
+                    if(!ok)
+                    {
+                        hsecure_zero(tag,sizeof(tag));
+                        err=HHSM_ERR_INTERNAL;
+                    }
+                    else
+                    {
+                        memcpy(output,prefix,prefix_len);
+                        memcpy(output+prefix_len,cipher,plaintext_len);
+                        memcpy(output+prefix_len+plaintext_len,tag,sizeof(tag));
+                        *output_length=total;
+                        err=HHSM_OK;
+                        hsecure_zero(tag,sizeof(tag));
+                    }
+                    hhsm_mech_free(services,prefix,prefix_len);
+                    hhsm_mech_free(services,cipher,plaintext_len+16U);
+                }
+            }
+        }
+        hsecure_zero(kek,sizeof(kek));
+        hsecure_zero(nonce,sizeof(nonce));
+        hhsm_mech_free(services,aux,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+        hhsm_mech_free(services,shared,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+    }
+    hhsm_mech_free(services,plaintext,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+    if(err!=HHSM_OK)
+    {
+        if((output!=NULL)&&(output_capacity>0U)) hsecure_zero(output,output_capacity);
+        if(err!=HHSM_ERR_BUFFER_TOO_SMALL) *output_length=0U;
+    }
+    return err;
+}
+
+hhsm_error_t hhsm_object_unwrap_record_ex(const hhsm_object_record_t *wrapping_key,
+        const uint8_t *wrapped,size_t wrapped_length,const hhsm_mechanism_params_t *params,
+        hhsm_object_record_t *out_record,const hhsm_services_t *services,uint32_t policy_flags)
+{
+    if((wrapping_key==NULL)||(wrapped==NULL)||(out_record==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    memset(out_record,0,sizeof(*out_record));
+    if(params!=NULL)
+    {
+        if(!hhsm_struct_size_ok(params->struct_size,sizeof(hhsm_mechanism_params_t))) return HHSM_ERR_INVALID_ARGUMENT;
+        if(!hhsm_mech_hash_policy_allows(params->hash,policy_flags)) return HHSM_ERR_POLICY;
+    }
+    const size_t header_size=32U;
+    if(wrapped_length<header_size) return HHSM_ERR_INTEGRITY;
+    if(memcmp(wrapped,HHSM_OBJECT_WRAP_EX_MAGIC,8U)!=0) return HHSM_ERR_INTEGRITY;
+    uint32_t version=hhsm_get_u32_le(wrapped+8U);
+    if(version!=1U) return HHSM_ERR_VERSION;
+    hhsm_mechanism_t mechanism=(hhsm_mechanism_t)hhsm_get_u32_le(wrapped+12U);
+    uint32_t mode=hhsm_get_u32_le(wrapped+16U);
+    uint32_t plaintext_len_u32=hhsm_get_u32_le(wrapped+20U);
+    uint32_t nonce_len_u32=hhsm_get_u32_le(wrapped+24U);
+    uint32_t aux_len_u32=hhsm_get_u32_le(wrapped+28U);
+    if((params!=NULL)&&(params->mechanism!=HHSM_MECH_NONE)&&(params->mechanism!=mechanism))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    if((!hhsm_object_wrap_ex_is_symmetric(mechanism))&&(!hhsm_object_wrap_ex_is_hybrid(mechanism)))
+    {
+        return HHSM_ERR_NOT_SUPPORTED;
+    }
+    if(!hhsm_mech_policy_allows(mechanism,policy_flags)) return HHSM_ERR_POLICY;
+    hhsm_error_t err=hhsm_object_check_usage(wrapping_key,HHSM_OPERATION_KIND_UNWRAP,mechanism);
+    if(err!=HHSM_OK) return err;
+    if((plaintext_len_u32==0U)||(plaintext_len_u32>HHSM_OBJECT_WRAP_PLAINTEXT_MAX))
+    {
+        return HHSM_ERR_INTEGRITY;
+    }
+    size_t plaintext_len=plaintext_len_u32;
+    if(hhsm_object_wrap_ex_is_symmetric(mechanism))
+    {
+        if((mode!=0U)||(nonce_len_u32!=0U)) return HHSM_ERR_INTEGRITY;
+        size_t payload_len=(size_t)aux_len_u32;
+        if(header_size+payload_len!=wrapped_length) return HHSM_ERR_INTEGRITY;
+        if(wrapping_key->object_class!=HHSM_OBJECT_CLASS_SECRET_KEY) return HHSM_ERR_POLICY;
+        uint8_t *plain=(uint8_t *)hhsm_mech_alloc(services,HHSM_OBJECT_WRAP_PLAINTEXT_MAX+16U);
+        if(plain==NULL) return HHSM_ERR_NO_MEMORY;
+        memset(plain,0,HHSM_OBJECT_WRAP_PLAINTEXT_MAX+16U);
+        hhsm_mechanism_params_t local_params;
+        if(params!=NULL) local_params=*params;
+        else hhsm_mechanism_params_init(&local_params);
+        local_params.struct_size=(uint32_t)sizeof(local_params);
+        local_params.mechanism=mechanism;
+        local_params.kind=HHSM_OPERATION_KIND_UNWRAP;
+        size_t plain_len=0U;
+        err=hhsm_object_wrap_ex_exec(wrapping_key,mechanism,HHSM_OPERATION_KIND_UNWRAP,&local_params,
+                wrapped+header_size,payload_len,plain,HHSM_OBJECT_WRAP_PLAINTEXT_MAX+16U,&plain_len,services);
+        if((err==HHSM_OK)&&(plain_len<plaintext_len))
+        {
+            err=HHSM_ERR_INTEGRITY;
+        }
+        if(err==HHSM_OK)
+        {
+            err=hhsm_object_deserialize_record_ex(plain,plaintext_len,out_record);
+        }
+        hhsm_mech_free(services,plain,HHSM_OBJECT_WRAP_PLAINTEXT_MAX+16U);
+        return err;
+    }
+    /* hybrid asymmetric wrap/unwrap */
+    if((mode!=1U)||(nonce_len_u32!=12U)) return HHSM_ERR_INTEGRITY;
+    size_t aux_len=(size_t)aux_len_u32;
+    if((aux_len==0U)||(aux_len>HHSM_OBJECT_WRAP_PLAINTEXT_MAX)) return HHSM_ERR_INTEGRITY;
+    size_t prefix_len=header_size+12U+aux_len;
+    if((prefix_len+plaintext_len+16U)!=wrapped_length) return HHSM_ERR_INTEGRITY;
+    if(wrapping_key->object_class!=HHSM_OBJECT_CLASS_PRIVATE_KEY) return HHSM_ERR_POLICY;
+    uint8_t *aux=(uint8_t *)hhsm_mech_alloc(services,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+    uint8_t *shared=(uint8_t *)hhsm_mech_alloc(services,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+    uint8_t *plain=(uint8_t *)hhsm_mech_alloc(services,plaintext_len+16U);
+    if((aux==NULL)||(shared==NULL)||(plain==NULL))
+    {
+        hhsm_mech_free(services,aux,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+        hhsm_mech_free(services,shared,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+        hhsm_mech_free(services,plain,plaintext_len+16U);
+        return HHSM_ERR_NO_MEMORY;
+    }
+    memset(aux,0,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+    memset(shared,0,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+    memset(plain,0,plaintext_len+16U);
+    const uint8_t *nonce=wrapped+header_size;
+    const uint8_t *aux_in=wrapped+header_size+12U;
+    const uint8_t *cipher=wrapped+prefix_len;
+    const uint8_t *tag=wrapped+prefix_len+plaintext_len;
+    uint8_t kek[32];
+    memset(kek,0,sizeof(kek));
+    err=HHSM_OK;
+    hhsm_mechanism_params_t local_params;
+    if(params!=NULL) local_params=*params;
+    else hhsm_mechanism_params_init(&local_params);
+    local_params.struct_size=(uint32_t)sizeof(local_params);
+    local_params.mechanism=mechanism;
+    local_params.kind=HHSM_OPERATION_KIND_DECRYPT;
+    size_t aux_out_len=0U;
+    if(mechanism==HHSM_MECH_RSA_OAEP)
+    {
+        local_params.tag=NULL;
+        local_params.tag_length=0U;
+        err=hhsm_object_wrap_ex_exec(wrapping_key,mechanism,HHSM_OPERATION_KIND_DECRYPT,&local_params,
+                aux_in,aux_len,kek,sizeof(kek),&aux_out_len,services);
+        if((err==HHSM_OK)&&(aux_out_len!=sizeof(kek))) err=HHSM_ERR_AUTHENTICATION;
+    }
+    else
+    {
+        local_params.shared_secret=shared;
+        local_params.shared_secret_capacity=HHSM_OBJECT_WRAP_PLAINTEXT_MAX;
+        size_t shared_len=0U;
+        local_params.shared_secret_length=&shared_len;
+        err=hhsm_object_wrap_ex_exec(wrapping_key,mechanism,HHSM_OPERATION_KIND_DECRYPT,&local_params,
+                aux_in,aux_len,NULL,0U,&aux_out_len,services);
+        if(err==HHSM_OK)
+        {
+            static const uint8_t info[]="HHSM-WRAP-KEK";
+            if((shared_len==0U)||(hhkdf(HHKDF_HASH_SHA256,aux_in,aux_len,shared,shared_len,
+                    info,sizeof(info)-1U,kek,sizeof(kek))!=0))
+            {
+                err=HHSM_ERR_AUTHENTICATION;
+            }
+        }
+    }
+    if(err==HHSM_OK)
+    {
+        haes_gcm_context_t gcm;
+        memset(&gcm,0,sizeof(gcm));
+        bool ok=(haes_gcm_set_key(&gcm,kek,256)==0)&&
+                haes_gcm_decrypt(&gcm,nonce,12U,wrapped,prefix_len,cipher,plaintext_len,tag,plain);
+        hsecure_zero(&gcm,sizeof(gcm));
+        if(!ok) err=HHSM_ERR_AUTHENTICATION;
+    }
+    if(err==HHSM_OK)
+    {
+        err=hhsm_object_deserialize_record_ex(plain,plaintext_len,out_record);
+    }
+    hsecure_zero(kek,sizeof(kek));
+    hhsm_mech_free(services,aux,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+    hhsm_mech_free(services,shared,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+    hhsm_mech_free(services,plain,plaintext_len+16U);
+    if(err!=HHSM_OK) hsecure_zero(out_record,sizeof(*out_record));
+    return err;
 }
 
 hhsm_error_t hhsm_object_wrap_record(const hhsm_object_record_t *wrapping_key,

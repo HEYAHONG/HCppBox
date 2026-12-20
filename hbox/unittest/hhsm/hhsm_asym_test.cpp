@@ -791,13 +791,13 @@ static bool test_gost(Env *env)
 static bool test_policy_and_mapping(Env *env)
 {
     /* 保留机制/未实现生成返回NOT_SUPPORTED */
-    const hhsm_mechanism_t allowed[1]={HHSM_MECH_ECDH};
+    const hhsm_mechanism_t allowed[1]={HHSM_MECH_ML_KEM};
     hhsm_object_template_t tmpl;
     hhsm_object_template_init(&tmpl);
     tmpl.object_class=HHSM_OBJECT_CLASS_PRIVATE_KEY;
-    tmpl.algorithm=HHSM_MECH_ECDH;
+    tmpl.algorithm=HHSM_MECH_ML_KEM;
     tmpl.usage=HHSM_OBJECT_USAGE_DERIVE;
-    tmpl.allowed_mechanisms[0]=HHSM_MECH_ECDH;
+    tmpl.allowed_mechanisms[0]=HHSM_MECH_ML_KEM;
     tmpl.allowed_mechanism_count=1U;
     snprintf(tmpl.label,sizeof(tmpl.label),"Unsupported");
     hhsm_object_t *out=NULL;

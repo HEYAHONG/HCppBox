@@ -34,6 +34,9 @@ extern "C"
 #define HHSM_MECH_FLAG_SIGNATURE               (1U << 11)
 #define HHSM_MECH_FLAG_STREAMING               (1U << 12)
 #define HHSM_MECH_FLAG_RANDOM                  (1U << 13)
+#define HHSM_MECH_FLAG_AGREEMENT               (1U << 14)
+#define HHSM_MECH_FLAG_KEM                     (1U << 15)
+#define HHSM_MECH_FLAG_HPKE                    (1U << 16)
 
 /* provider机制策略标志（hhsm_soft_config_t/hhsm_mock_config_t追加字段）。 */
 #define HHSM_MECHANISM_POLICY_DEFAULT          (0U)
@@ -159,7 +162,15 @@ typedef enum hhsm_curve
     HHSM_CURVE_GC256D,
     HHSM_CURVE_GC512A,
     HHSM_CURVE_GC512B,
-    HHSM_CURVE_GC512C
+    HHSM_CURVE_GC512C,
+    /* 蒙哥马利曲线与FFDHE组 */
+    HHSM_CURVE_X25519 = 0x300,
+    HHSM_CURVE_X448,
+    HHSM_CURVE_FFDHE2048 = 0x400,
+    HHSM_CURVE_FFDHE3072,
+    HHSM_CURVE_FFDHE4096,
+    HHSM_CURVE_FFDHE6144,
+    HHSM_CURVE_FFDHE8192
 } hhsm_curve_t;
 
 typedef enum hhsm_eddsa_variant
@@ -255,6 +266,18 @@ struct hhsm_mechanism_params
     size_t spii_length;
     const uint8_t *spir;                        /**< IKEv2响应方SPI */
     size_t spir_length;
+    const uint8_t *dh_p;                        /**< DH素数p(静态DH参数) */
+    size_t dh_p_length;
+    const uint8_t *dh_g;                        /**< DH生成元g */
+    size_t dh_g_length;
+    const uint8_t *dh_q;                        /**< DH子群阶q(可选) */
+    size_t dh_q_length;
+    const uint8_t *ukm;                         /**< GOST VKO UKM */
+    size_t ukm_length;
+    uint32_t hpke_kem;                          /**< HPKE KEM标识，0跟随curve */
+    uint32_t hpke_kdf;                          /**< HPKE KDF标识，0跟随hash */
+    uint32_t hpke_aead;                         /**< HPKE AEAD标识 */
+    uint32_t hpke_mode;                         /**< HPKE模式，0为base */
 };
 
 typedef struct hhsm_mechanism_info
@@ -295,6 +318,64 @@ hhsm_error_t hhsm_mechanism_operation_update(hhsm_mechanism_operation_t *operati
 hhsm_error_t hhsm_mechanism_operation_final(hhsm_mechanism_operation_t *operation,
         uint8_t *output,size_t output_capacity,size_t *output_length);
 hhsm_error_t hhsm_mechanism_operation_abort(hhsm_mechanism_operation_t *operation);
+
+/*
+ * HPKE（RFC 9180）：复用hhpke的KEM/KDF/AEAD套件与base/psk/auth/auth_psk模式。
+ * 密钥对象可使用HHSM_MECH_HPKE或兼容的KEM/X25519/X448/P曲线密钥。
+ */
+#define HHSM_HPKE_MODE_BASE                    (0U)
+#define HHSM_HPKE_MODE_PSK                     (1U)
+#define HHSM_HPKE_MODE_AUTH                    (2U)
+#define HHSM_HPKE_MODE_AUTH_PSK                (3U)
+#define HHSM_HPKE_KEM_P256                     (0x0010U)
+#define HHSM_HPKE_KEM_P384                     (0x0011U)
+#define HHSM_HPKE_KEM_P521                     (0x0012U)
+#define HHSM_HPKE_KEM_X25519                   (0x0020U)
+#define HHSM_HPKE_KEM_X448                     (0x0021U)
+#define HHSM_HPKE_KDF_SHA256                   (0x0001U)
+#define HHSM_HPKE_KDF_SHA384                   (0x0002U)
+#define HHSM_HPKE_KDF_SHA512                   (0x0003U)
+#define HHSM_HPKE_AEAD_AES128_GCM              (0x0001U)
+#define HHSM_HPKE_AEAD_AES256_GCM              (0x0002U)
+#define HHSM_HPKE_AEAD_CHACHA20_POLY1305       (0x0003U)
+#define HHSM_HPKE_AEAD_EXPORT_ONLY             (0xFFFFU)
+
+typedef struct hhsm_hpke_params
+{
+    uint32_t struct_size;
+    uint32_t mode;
+    uint32_t kem_id;
+    uint32_t kdf_id;
+    uint32_t aead_id;
+    const uint8_t *info;
+    size_t info_length;
+    const uint8_t *psk;
+    size_t psk_length;
+    const uint8_t *psk_id;
+    size_t psk_id_length;
+} hhsm_hpke_params_t;
+
+void hhsm_hpke_params_init(hhsm_hpke_params_t *params);
+hhsm_error_t hhsm_hpke_sender_setup(hhsm_session_t *session,hhsm_object_t *recipient_public_key,
+        hhsm_object_t *sender_private_key,const hhsm_hpke_params_t *params,
+        uint8_t *enc,size_t enc_capacity,size_t *enc_length,
+        hhsm_hpke_context_t **out_context);
+hhsm_error_t hhsm_hpke_receiver_setup(hhsm_session_t *session,hhsm_object_t *recipient_private_key,
+        hhsm_object_t *sender_public_key,const hhsm_hpke_params_t *params,
+        const uint8_t *enc,size_t enc_length,hhsm_hpke_context_t **out_context);
+hhsm_error_t hhsm_hpke_seal(hhsm_hpke_context_t *context,
+        const uint8_t *aad,size_t aad_length,
+        const uint8_t *plaintext,size_t plaintext_length,
+        uint8_t *ciphertext,size_t ciphertext_capacity,size_t *ciphertext_length);
+hhsm_error_t hhsm_hpke_open(hhsm_hpke_context_t *context,
+        const uint8_t *aad,size_t aad_length,
+        const uint8_t *ciphertext,size_t ciphertext_length,
+        uint8_t *plaintext,size_t plaintext_capacity,size_t *plaintext_length);
+/* output_length入参为期望导出长度(0表示output_capacity)，成功时写入实际长度。 */
+hhsm_error_t hhsm_hpke_export(hhsm_hpke_context_t *context,
+        const uint8_t *exporter_context,size_t exporter_context_length,
+        uint8_t *output,size_t output_capacity,size_t *output_length);
+hhsm_error_t hhsm_hpke_close(hhsm_hpke_context_t *context);
 
 #ifdef __cplusplus
 }

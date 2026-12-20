@@ -840,6 +840,184 @@ hhsm_error_t hhsm_object_unwrap_key(hhsm_object_t *wrapping_key,const hhsm_objec
     return err;
 }
 
+hhsm_error_t hhsm_object_wrap_key_ex(hhsm_object_t *wrapping_key,hhsm_object_t *target,
+        const hhsm_mechanism_params_t *mechanism_params,
+        uint8_t *output,size_t output_capacity,size_t *output_length)
+{
+    if(output_length==NULL) return HHSM_ERR_INVALID_ARGUMENT;
+    *output_length=0U;
+    if((wrapping_key==NULL)||(target==NULL)) return HHSM_ERR_INVALID_ARGUMENT;
+    if((!hhsm_object_valid(wrapping_key))||(!hhsm_object_valid(target))) return HHSM_ERR_INVALID_HANDLE;
+    if((wrapping_key->provider!=target->provider)||(wrapping_key->session!=target->session))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    if((mechanism_params!=NULL)&&
+            (!hhsm_struct_size_ok(mechanism_params->struct_size,sizeof(hhsm_mechanism_params_t))))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_session_call_t call;
+    hhsm_error_t err=hhsm_object_call_begin(wrapping_key,HHSM_PERM_CRYPTO_USE,&call);
+    if(err!=HHSM_OK) return err;
+    hhsm_provider_t *provider=call.provider;
+    if(provider->ops.object_wrap_ex==NULL)
+    {
+        err=HHSM_ERR_NOT_SUPPORTED;
+    }
+    else
+    {
+        err=provider->ops.object_wrap_ex(provider->usr,call.backend_session,call.session_id,
+                wrapping_key->backend_handle,target->backend_handle,mechanism_params,
+                output,output_capacity,output_length);
+        if(err!=HHSM_OK)
+        {
+            if((output!=NULL)&&(output_capacity>0U)) hsecure_zero(output,output_capacity);
+            if(err!=HHSM_ERR_BUFFER_TOO_SMALL) *output_length=0U;
+        }
+    }
+    hhsm_session_admin_end(&call);
+    return err;
+}
+
+hhsm_error_t hhsm_object_unwrap_key_ex(hhsm_object_t *wrapping_key,
+        const hhsm_mechanism_params_t *mechanism_params,
+        const hhsm_object_template_t *params,const uint8_t *wrapped,size_t wrapped_length,
+        hhsm_object_t **out_object)
+{
+    if(out_object==NULL) return HHSM_ERR_INVALID_ARGUMENT;
+    *out_object=NULL;
+    if((wrapping_key==NULL)||(wrapped==NULL)||(wrapped_length==0U)) return HHSM_ERR_INVALID_ARGUMENT;
+    if((mechanism_params!=NULL)&&
+            (!hhsm_struct_size_ok(mechanism_params->struct_size,sizeof(hhsm_mechanism_params_t))))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_object_template_t local;
+    hhsm_object_template_init(&local);
+    if(params!=NULL)
+    {
+        if(!hhsm_struct_size_ok(params->struct_size,offsetof(hhsm_object_template_t,parameters)))
+        {
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
+        size_t copy_size=sizeof(local);
+        if((params->struct_size!=0U)&&((size_t)params->struct_size<copy_size))
+        {
+            copy_size=params->struct_size;
+        }
+        memcpy(&local,params,copy_size);
+        local.struct_size=(uint32_t)sizeof(local);
+        local.material=NULL;
+        local.material_length=0U;
+    }
+    hhsm_session_call_t call;
+    hhsm_error_t err=hhsm_object_call_begin(wrapping_key,HHSM_PERM_CRYPTO_USE,&call);
+    if(err!=HHSM_OK) return err;
+    hhsm_provider_t *provider=call.provider;
+    if(provider->ops.object_unwrap_ex==NULL)
+    {
+        err=HHSM_ERR_NOT_SUPPORTED;
+    }
+    else
+    {
+        uint64_t backend_handle=0U;
+        hhsm_object_attributes_t attributes;
+        memset(&attributes,0,sizeof(attributes));
+        err=provider->ops.object_unwrap_ex(provider->usr,call.backend_session,call.session_id,
+                wrapping_key->backend_handle,mechanism_params,&local,wrapped,wrapped_length,
+                &backend_handle,&attributes);
+        if((err==HHSM_OK)&&((backend_handle==0U)||(attributes.object_id==0U)))
+        {
+            if((backend_handle!=0U)&&(provider->ops.object_release!=NULL))
+            {
+                (void)provider->ops.object_release(provider->usr,backend_handle);
+            }
+            err=HHSM_ERR_PROVIDER_FAILURE;
+        }
+        if(err==HHSM_OK)
+        {
+            hhsm_object_t *new_object=NULL;
+            err=hhsm_object_wrapper_alloc(&call,wrapping_key->session,wrapping_key->slot_id,
+                    backend_handle,attributes.object_id,&new_object);
+            if(err!=HHSM_OK)
+            {
+                if(provider->ops.object_release!=NULL)
+                {
+                    (void)provider->ops.object_release(provider->usr,backend_handle);
+                }
+            }
+            else
+            {
+                *out_object=new_object;
+            }
+        }
+    }
+    hhsm_session_admin_end(&call);
+    return err;
+}
+
+hhsm_error_t hhsm_object_derive_key(hhsm_object_t *key,
+        const hhsm_object_operation_request_t *request,
+        const hhsm_object_template_t *derived_template,
+        hhsm_object_t **out_object)
+{
+    if(out_object==NULL) return HHSM_ERR_INVALID_ARGUMENT;
+    *out_object=NULL;
+    if((key==NULL)||(request==NULL)||(derived_template==NULL)) return HHSM_ERR_INVALID_ARGUMENT;
+    if(!hhsm_struct_size_ok(request->struct_size,offsetof(hhsm_object_operation_request_t,parameters)))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    if(!hhsm_struct_size_ok(derived_template->struct_size,sizeof(hhsm_object_template_t)))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_session_call_t call;
+    hhsm_error_t err=hhsm_object_call_begin(key,HHSM_PERM_CRYPTO_USE,&call);
+    if(err!=HHSM_OK) return err;
+    hhsm_provider_t *provider=call.provider;
+    if(provider->ops.object_derive==NULL)
+    {
+        err=HHSM_ERR_NOT_SUPPORTED;
+    }
+    else
+    {
+        uint64_t backend_handle=0U;
+        hhsm_object_attributes_t attributes;
+        memset(&attributes,0,sizeof(attributes));
+        err=provider->ops.object_derive(provider->usr,call.backend_session,call.session_id,
+                key->backend_handle,request,derived_template,&backend_handle,&attributes);
+        if((err==HHSM_OK)&&((backend_handle==0U)||(attributes.object_id==0U)))
+        {
+            if((backend_handle!=0U)&&(provider->ops.object_release!=NULL))
+            {
+                (void)provider->ops.object_release(provider->usr,backend_handle);
+            }
+            err=HHSM_ERR_PROVIDER_FAILURE;
+        }
+        if(err==HHSM_OK)
+        {
+            hhsm_object_t *new_object=NULL;
+            err=hhsm_object_wrapper_alloc(&call,key->session,key->slot_id,
+                    backend_handle,attributes.object_id,&new_object);
+            if(err!=HHSM_OK)
+            {
+                if(provider->ops.object_release!=NULL)
+                {
+                    (void)provider->ops.object_release(provider->usr,backend_handle);
+                }
+            }
+            else
+            {
+                *out_object=new_object;
+            }
+        }
+    }
+    hhsm_session_admin_end(&call);
+    return err;
+}
+
 hhsm_error_t hhsm_object_check_operation(hhsm_object_t *object,hhsm_operation_kind_t kind,hhsm_mechanism_t mechanism)
 {
     hhsm_session_call_t call;

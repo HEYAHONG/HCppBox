@@ -95,6 +95,15 @@
 #ifndef HHSM_MOCK_MAX_MECHANISM_OPERATIONS
 #define HHSM_MOCK_MAX_MECHANISM_OPERATIONS      (16U)
 #endif
+#ifndef HHSM_SOFT_MAX_HPKE_CONTEXTS
+#define HHSM_SOFT_MAX_HPKE_CONTEXTS             (8U)
+#endif
+#ifndef HHSM_MOCK_MAX_HPKE_CONTEXTS
+#define HHSM_MOCK_MAX_HPKE_CONTEXTS             (8U)
+#endif
+#ifndef HHSM_MAX_DH_PARAM_BYTES
+#define HHSM_MAX_DH_PARAM_BYTES                 (1024U)
+#endif
 #ifndef HHSM_MECHANISM_MAX_INPUT_LENGTH
 #define HHSM_MECHANISM_MAX_INPUT_LENGTH         (1024U*1024U)
 #endif
@@ -172,6 +181,7 @@ typedef struct hhsm_object hhsm_object_t;
 typedef struct hhsm_atomic_state hhsm_atomic_state_t;
 typedef struct hhsm_mechanism_operation hhsm_mechanism_operation_t;
 typedef struct hhsm_mechanism_params hhsm_mechanism_params_t;
+typedef struct hhsm_hpke_context hhsm_hpke_context_t;
 
 /* 统一错误码。所有失败路径均为失败关闭，未知错误值按失败处理。 */
 typedef enum hhsm_error
@@ -250,12 +260,13 @@ typedef enum hhsm_role
 #define HHSM_CAP_POST_QUANTUM           (UINT64_C(1) << 20)
 #define HHSM_CAP_STATEFUL_SIGNATURE     (UINT64_C(1) << 21)
 #define HHSM_CAP_RANDOM                 (UINT64_C(1) << 22)
+#define HHSM_CAP_KEM                    (UINT64_C(1) << 23)
+#define HHSM_CAP_HPKE                   (UINT64_C(1) << 24)
 
 /*
  * 机制标识。按算法族分组，已发布值保持不变。
- * HSM-06/07 覆盖对称/AEAD/摘要/MAC/KDF/RNG 与传统非对称机制；
- * 密钥协商/KEM/HPKE/后量子/有状态签名标识保留给后续批次，软件与mock后端
- * 在未实现时不会声明支持。
+ * 对称/AEAD/摘要/MAC/KDF/RNG、传统非对称、密钥协商/KEM/HPKE均已实现；
+ * 后量子/有状态签名标识保留给后续批次，软件与mock后端在未实现时不会声明支持。
  */
 typedef enum hhsm_mechanism
 {
@@ -448,10 +459,15 @@ typedef enum hhsm_mechanism
     HHSM_MECH_DH = 0x0605,
     HHSM_MECH_DSA = 0x0606,
     HHSM_MECH_GOST_R3410_2012 = 0x0607,
+    HHSM_MECH_X25519 = 0x0608,
+    HHSM_MECH_X448 = 0x0609,
+    HHSM_MECH_SM2_ECDH = 0x060A,
+    HHSM_MECH_GOST_VKO = 0x060B,
 
-    /* 后续批次保留：KEM/后量子/有状态签名 */
+    /* KEM/HPKE与后续批次保留：后量子/有状态签名 */
     HHSM_MECH_KEM = 0x0701,
     HHSM_MECH_ML_KEM = 0x0702,
+    HHSM_MECH_HPKE = 0x0703,
     HHSM_MECH_ML_DSA = 0x0801,
     HHSM_MECH_SLH_DSA = 0x0802,
     HHSM_MECH_LMS = 0x0803,

@@ -177,7 +177,11 @@ static bool test_capabilities_and_policy()
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_DES_CBC,&supported)==HHSM_OK && !supported);
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_RC4,&supported)==HHSM_OK && !supported);
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_BLOWFISH_CBC,&supported)==HHSM_OK && !supported);
-    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_ECDH,&supported)==HHSM_OK && !supported);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_ECDH,&supported)==HHSM_OK && supported);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_DH,&supported)==HHSM_OK && supported);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_X25519,&supported)==HHSM_OK && supported);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_KEM,&supported)==HHSM_OK && supported);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_HPKE,&supported)==HHSM_OK && supported);
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_ML_KEM,&supported)==HHSM_OK && !supported);
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_LMS,&supported)==HHSM_OK && !supported);
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_XMSS,&supported)==HHSM_OK && !supported);
@@ -248,7 +252,7 @@ static bool test_capabilities_and_policy()
     hhsm_mechanism_params_init(&params);
     params.mechanism=HHSM_MECH_ECDH;
     params.kind=HHSM_OPERATION_KIND_DERIVE;
-    CHECK(hhsm_mechanism_operation_open(env.session,NULL,&params,&op)==HHSM_ERR_NOT_SUPPORTED);
+    CHECK(hhsm_mechanism_operation_open(env.session,NULL,&params,&op)==HHSM_ERR_INVALID_ARGUMENT);
     hhsm_object_template_t weak_tmpl;
     hhsm_object_template_init(&weak_tmpl);
     weak_tmpl.object_class=HHSM_OBJECT_CLASS_SECRET_KEY;

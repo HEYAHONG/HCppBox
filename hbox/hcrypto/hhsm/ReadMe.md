@@ -1,6 +1,6 @@
 # 说明
 
-`hhsm` 提供纯 C 的 HSM 公共 API、provider 运行时、软件/mock 参考后端、对象与持久化能力以及对称/非对称密码机制，默认不依赖硬件、外部库或 pthread。公共接口统一使用 `HHSM_*` 前缀与不透明句柄，未实现机制返回 `HHSM_ERR_NOT_SUPPORTED`。
+`hhsm` 提供纯 C 的 HSM 公共 API、provider 运行时、软件/mock 参考后端、对象与持久化能力以及对称、非对称、密钥协商、KEM、HPKE、派生与密钥包装机制，默认不依赖硬件、外部库或 pthread。公共接口统一使用 `HHSM_*` 前缀与不透明句柄，未实现机制返回 `HHSM_ERR_NOT_SUPPORTED`。
 
 可外部配置的宏定义如下:
 
@@ -23,6 +23,9 @@
 | `HHSM_SOFT_MAX_STATE_BYTES` | 软件后端原子状态blob字节上限 | 默认 `1024` |
 | `HHSM_SOFT_MAX_MECHANISM_OPERATIONS` | 软件后端并发机制操作上下文上限 | 默认 `16` |
 | `HHSM_MOCK_MAX_MECHANISM_OPERATIONS` | mock provider 并发机制操作上下文上限 | 默认 `16` |
+| `HHSM_SOFT_MAX_HPKE_CONTEXTS` | 软件后端并发HPKE上下文上限 | 默认 `8` |
+| `HHSM_MOCK_MAX_HPKE_CONTEXTS` | mock provider并发HPKE上下文上限 | 默认 `8` |
+| `HHSM_MAX_DH_PARAM_BYTES` | 静态DH参数p/g/q字节上限 | 默认 `1024` |
 | `HHSM_MECHANISM_MAX_INPUT_LENGTH` | 单次机制输入/缓冲长度上限 | 默认 `1048576` |
 | `HHSM_MECHANISM_MAX_OUTPUT_LENGTH` | 单次机制输出长度上限 | 默认 `1048576` |
 | `HHSM_MECHANISM_MAX_AAD_LENGTH` | AEAD AAD 长度上限 | 默认 `1048576` |

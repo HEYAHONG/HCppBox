@@ -31,6 +31,7 @@ struct hhsm_provider
     struct hhsm_object *object_handles;
     struct hhsm_atomic_state *state_handles;
     struct hhsm_mechanism_operation *mechanism_handles;
+    struct hhsm_hpke_context *hpke_handles;
 };
 
 struct hhsm_session
@@ -80,6 +81,21 @@ struct hhsm_mechanism_operation
     bool closed;
     bool finished;
     struct hhsm_mechanism_operation *next;
+};
+
+#define HHSM_HPKE_CONTEXT_MAGIC (0x48485348UL) /* "HHSH" */
+struct hhsm_hpke_context
+{
+    uint32_t magic;
+    hhsm_context_t *context;
+    hhsm_provider_t *provider;
+    hhsm_session_t *session;
+    void *backend_session;
+    hhsm_session_id_t session_id;
+    void *backend_context;
+    bool sender;
+    bool closed;
+    struct hhsm_hpke_context *next;
 };
 
 struct hhsm_atomic_state
@@ -261,7 +277,7 @@ static void hhsm_free_session_wrappers(hhsm_context_t *context,hhsm_session_t *s
 }
 
 static void hhsm_runtime_free_handle_wrappers(hhsm_context_t *context,hhsm_object_t *object_handles,hhsm_atomic_state_t *state_handles,
-        struct hhsm_mechanism_operation *mechanism_handles)
+        struct hhsm_mechanism_operation *mechanism_handles,struct hhsm_hpke_context *hpke_handles)
 {
     while(object_handles!=NULL)
     {
@@ -287,6 +303,14 @@ static void hhsm_runtime_free_handle_wrappers(hhsm_context_t *context,hhsm_objec
         context->services.free(mechanism_handles,context->services.mem_usr);
         mechanism_handles=next;
     }
+    while(hpke_handles!=NULL)
+    {
+        struct hhsm_hpke_context *next=hpke_handles->next;
+        hpke_handles->magic=0U;
+        hhsm_secure_zero(hpke_handles,sizeof(*hpke_handles));
+        context->services.free(hpke_handles,context->services.mem_usr);
+        hpke_handles=next;
+    }
 }
 
 static void hhsm_destroy_provider_internal(hhsm_context_t *context,hhsm_provider_t *provider)
@@ -299,11 +323,13 @@ static void hhsm_destroy_provider_internal(hhsm_context_t *context,hhsm_provider
     provider->state_handles=NULL;
     struct hhsm_mechanism_operation *mechanism_handles=provider->mechanism_handles;
     provider->mechanism_handles=NULL;
+    struct hhsm_hpke_context *hpke_handles=provider->hpke_handles;
+    provider->hpke_handles=NULL;
     if(provider->ops.destroy!=NULL)
     {
         provider->ops.destroy(provider->usr);
     }
-    hhsm_runtime_free_handle_wrappers(context,object_handles,state_handles,mechanism_handles);
+    hhsm_runtime_free_handle_wrappers(context,object_handles,state_handles,mechanism_handles,hpke_handles);
     hhsm_free_session_wrappers(context,sessions);
     provider->magic=0U;
     hhsm_secure_zero(provider,sizeof(*provider));
