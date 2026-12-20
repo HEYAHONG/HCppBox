@@ -17,6 +17,7 @@
 #include "hx509_ocsp.h"
 #include "hx509_hostname.h"
 #include "hx509_sign.h"
+#include "hx509_hsm.h"
 #include "hx509_path.h"
 
 #endif // __HX509_API_H__

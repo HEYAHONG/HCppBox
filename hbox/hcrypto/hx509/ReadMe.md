@@ -3,6 +3,7 @@
 本组件实现 X.509 证书签名验证、证书路径验证、证书策略树、吊销检查、主机名校验、证书 TBS 签名、名称约束、CRL 与 OCSP。
 
 支持 RSA、RSA-PSS、ECDSA（含 `c2pnb*`/`c2tnb*` 二进制域曲线）、Ed25519、Ed448、DSA、SM2。
+支持通过 [hx509_hsm.h](hx509_hsm.h) 将 `hx509_private_key_t` 绑定到 HSM 密钥句柄执行签名、加解密与密钥协商，并提供受策略保护的密钥/证书/CSR 导入导出。
 
 NameConstraints/SAN扩展严格解析：重复、尾随、畸形或空值扩展拒绝验证；URI/email/DNS IA5String
 中嵌入NUL拒绝匹配；BasicConstraints `pathLenConstraint` 范围为0..255，超出范围拒绝；
@@ -64,6 +65,7 @@ RSA 私钥字段（n/e/d/p/q/dp/dq/qinv）统一允许前导 0x00（跳过前导
 - [hx509_ocsp.h](hx509_ocsp.h)：OCSP
 - [hx509_hostname.h](hx509_hostname.h)：主机名校验
 - [hx509_sign.h](hx509_sign.h)：证书 TBS 签名
+- [hx509_hsm.h](hx509_hsm.h)：HSM 密钥句柄绑定与导入导出
 - [hx509_path.h](hx509_path.h)：路径验证与策略树
 
 ## 实现文件
@@ -76,4 +78,5 @@ RSA 私钥字段（n/e/d/p/q/dp/dq/qinv）统一允许前导 0x00（跳过前导
 - [hx509_policy_tree.c](hx509_policy_tree.c)
 - [hx509_hostname.c](hx509_hostname.c)
 - [hx509_sign.c](hx509_sign.c)
+- [hx509_hsm.c](hx509_hsm.c)
 - [hx509_ocsp.c](hx509_ocsp.c)

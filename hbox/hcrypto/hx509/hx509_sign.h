@@ -58,6 +58,10 @@ typedef struct
     hgost_curve_id_t gost_curve;                /**< GOST R 34.10-2012曲线 */
     const uint8_t *gost_private_key;            /**< GOST R 34.10-2012私钥（大端字节串） */
     size_t gost_private_key_length;
+    /* ABI追加字段：可选HSM密钥绑定。为NULL时保持原有软件私钥路径；
+       非NULL时所有私钥运算仅通过HSM对象句柄执行，失败时不得回落软件私钥。
+       调用方应先memset或置NULL，再使用hx509_private_key_bind_hsm设置。 */
+    const struct hx509_hsm_key_binding *hsm_key;
 }   hx509_private_key_t;
 
 /** \brief 对证书TBS签名

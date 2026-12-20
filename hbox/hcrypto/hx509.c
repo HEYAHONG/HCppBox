@@ -14,6 +14,7 @@
 #include "hx509/hx509_addr.c"
 #include "hx509/hx509_hostname.c"
 #include "hx509/hx509_sign.c"
+#include "hx509/hx509_hsm.c"
 #include "hx509/hx509_ocsp.c"
 #include "hx509/hx509_path.c"
 #include "hx509/hx509_policy_tree.c"

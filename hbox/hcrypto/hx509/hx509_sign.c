@@ -493,6 +493,10 @@ bool hx509_tbs_sign_pss_ex(hx509_signature_algorithm_t algorithm,const uint8_t *
     {
         return false;
     }
+    if((key!=NULL) && (key->hsm_key!=NULL))
+    {
+        return hx509_hsm_tbs_sign_pss_ex(algorithm,tbs,tbs_length,key,salt,salt_length,signature,signature_length)==HHSM_OK;
+    }
     if(algorithm!=HX509_SIGNATURE_ALGORITHM_RSA_PSS)
     {
         *signature_length=0;
@@ -1061,6 +1065,10 @@ bool hx509_tbs_sign(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,siz
     {
         return false;
     }
+    if(key->hsm_key!=NULL)
+    {
+        return hx509_hsm_tbs_sign(algorithm,tbs,tbs_length,key,signature,signature_length)==HHSM_OK;
+    }
     if(tbs==NULL)
     {
         if(tbs_length!=0)
@@ -1145,6 +1153,10 @@ bool hx509_tbs_sign_stateful(hx509_signature_algorithm_t algorithm,const uint8_t
     if((key==NULL) || (signature==NULL) || (signature_length==NULL))
     {
         return false;
+    }
+    if(key->hsm_key!=NULL)
+    {
+        return hx509_hsm_tbs_sign_stateful(algorithm,tbs,tbs_length,key,signature,signature_length)==HHSM_OK;
     }
     if(tbs==NULL)
     {
