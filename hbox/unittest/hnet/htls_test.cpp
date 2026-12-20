@@ -17,6 +17,7 @@
 #include <atomic>
 #include <mutex>
 #include <functional>
+#include <map>
 #include <string>
 #include <cstdarg>
 #include <exception>
@@ -6774,6 +6775,1469 @@ static bool htls_test_memory_zero_rtt(const htls_test_certificate_t *certificate
         htls_context_free(cache_keeper);
     }
     htls_session_cache_free(cache);
+    return ok;
+}
+
+
+/* ===== 0-RTT持久化测试辅助 ===== */
+struct htls_test_persist_env_t
+{
+    std::mutex mutex;
+    std::vector<uint8_t> blobs[4];
+    bool present[4]={false,false,false,false};
+    uint8_t key[16]={0};
+    uint8_t nonce[12]={0};
+    bool store_fail=false;
+    bool remove_fail=false;
+    bool load_fail=false;
+    bool consume_fail=false;
+    bool guard_enabled=false;
+    bool ignore_aad=false;
+    uint64_t consume_calls=0;
+    uint64_t store_calls=0;
+    uint64_t load_calls=0;
+    uint64_t remove_calls=0;
+    uint64_t max_generation[4]={0,0,0,0};
+    std::map<std::vector<uint8_t>,uint64_t> consumed;
+};
+
+static void htls_test_persist_env_init(htls_test_persist_env_t *env,uint8_t seed)
+{
+    memset(env->key,0,sizeof(env->key));
+    memset(env->nonce,0,sizeof(env->nonce));
+    for(size_t i=0; i<sizeof(env->key); i++)
+    {
+        env->key[i]=(uint8_t)(seed+i*7+1);
+    }
+}
+
+static bool htls_test_persist_blob_contains(htls_test_persist_env_t *env,uint8_t kind,const uint8_t *needle,size_t needle_length)
+{
+    if((env==NULL) || (kind>=4) || (needle==NULL) || (needle_length==0))
+    {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(env->mutex);
+    if(!env->present[kind])
+    {
+        return false;
+    }
+    const std::vector<uint8_t> &blob=env->blobs[kind];
+    return std::search(blob.begin(),blob.end(),needle,needle+needle_length)!=blob.end();
+}
+
+static bool htls_test_persist_protect_cb(void *usr,uint8_t kind,const uint8_t *aad,size_t aad_length,
+        const uint8_t *plain,size_t plain_length,uint8_t **protected_data,size_t *protected_length)
+{
+    (void)kind;
+    htls_test_persist_env_t *env=(htls_test_persist_env_t *)usr;
+    if((env==NULL) || (protected_data==NULL) || (protected_length==NULL)
+            || ((plain==NULL) && (plain_length>0)) || (plain_length>(HTLS_PERSIST_MAX_BLOB_SIZE-64)))
+    {
+        return false;
+    }
+    uint8_t *out=(uint8_t *)hmalloc(12+plain_length+16);
+    if(out==NULL)
+    {
+        return false;
+    }
+    uint8_t nonce[12];
+    {
+        std::lock_guard<std::mutex> lock(env->mutex);
+        memcpy(nonce,env->nonce,sizeof(nonce));
+        for(int i=11; i>=0; i--)
+        {
+            env->nonce[i]=(uint8_t)(env->nonce[i]+1);
+            if(env->nonce[i]!=0)
+            {
+                break;
+            }
+        }
+    }
+    const uint8_t *use_aad=env->ignore_aad?NULL:aad;
+    size_t use_aad_length=env->ignore_aad?0:aad_length;
+    haes_gcm_context_t gcm;
+    if((haes_gcm_set_key(&gcm,env->key,128)!=0)
+            || !haes_gcm_encrypt(&gcm,nonce,sizeof(nonce),use_aad,use_aad_length,plain,plain_length,
+                                 out+12,out+12+plain_length))
+    {
+        memset(out,0,12+plain_length+16);
+        hfree(out);
+        return false;
+    }
+    memcpy(out,nonce,sizeof(nonce));
+    *protected_data=out;
+    *protected_length=12+plain_length+16;
+    return true;
+}
+
+static bool htls_test_persist_unprotect_cb(void *usr,uint8_t kind,const uint8_t *aad,size_t aad_length,
+        const uint8_t *protected_data,size_t protected_length,uint8_t **plain,size_t *plain_length)
+{
+    (void)kind;
+    htls_test_persist_env_t *env=(htls_test_persist_env_t *)usr;
+    if((env==NULL) || (plain==NULL) || (plain_length==NULL) || (protected_data==NULL)
+            || (protected_length<(12+16)))
+    {
+        return false;
+    }
+    size_t length=protected_length-12-16;
+    uint8_t *out=(uint8_t *)hmalloc(length>0?length:1);
+    if(out==NULL)
+    {
+        return false;
+    }
+    const uint8_t *use_aad=env->ignore_aad?NULL:aad;
+    size_t use_aad_length=env->ignore_aad?0:aad_length;
+    haes_gcm_context_t gcm;
+    if((haes_gcm_set_key(&gcm,env->key,128)!=0)
+            || !haes_gcm_decrypt(&gcm,protected_data,12,use_aad,use_aad_length,
+                                 protected_data+12,length,protected_data+protected_length-16,out))
+    {
+        memset(out,0,length>0?length:1);
+        hfree(out);
+        return false;
+    }
+    *plain=out;
+    *plain_length=length;
+    return true;
+}
+
+static bool htls_test_persist_store_cb(void *usr,uint8_t kind,const uint8_t *data,size_t length)
+{
+    htls_test_persist_env_t *env=(htls_test_persist_env_t *)usr;
+    if((env==NULL) || (kind>=4) || (data==NULL) || (length==0))
+    {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(env->mutex);
+    env->store_calls++;
+    if(env->store_fail)
+    {
+        return false;
+    }
+    env->blobs[kind].assign(data,data+length);
+    env->present[kind]=true;
+    return true;
+}
+
+static int htls_test_persist_load_cb(void *usr,uint8_t kind,uint8_t *data,size_t capacity,size_t *length)
+{
+    htls_test_persist_env_t *env=(htls_test_persist_env_t *)usr;
+    if((env==NULL) || (length==NULL))
+    {
+        return -1;
+    }
+    std::lock_guard<std::mutex> lock(env->mutex);
+    env->load_calls++;
+    if(env->load_fail)
+    {
+        return -1;
+    }
+    if((kind>=4) || !env->present[kind])
+    {
+        return 0;
+    }
+    size_t size=env->blobs[kind].size();
+    if(data==NULL)
+    {
+        if(capacity!=0)
+        {
+            return -1;
+        }
+        *length=size;
+        return 1;
+    }
+    if(capacity<size)
+    {
+        *length=size;
+        return -1;
+    }
+    if(size>0)
+    {
+        memcpy(data,env->blobs[kind].data(),size);
+    }
+    *length=size;
+    return 1;
+}
+
+static bool htls_test_persist_remove_cb(void *usr,uint8_t kind)
+{
+    htls_test_persist_env_t *env=(htls_test_persist_env_t *)usr;
+    if((env==NULL) || (kind>=4))
+    {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(env->mutex);
+    env->remove_calls++;
+    if(env->remove_fail)
+    {
+        return false;
+    }
+    env->present[kind]=false;
+    env->blobs[kind].clear();
+    return true;
+}
+
+static bool htls_test_persist_replay_consume_cb(void *usr,const uint8_t *ticket_nonce,size_t ticket_nonce_length,
+        uint64_t now_ms,uint64_t window_ms)
+{
+    htls_test_persist_env_t *env=(htls_test_persist_env_t *)usr;
+    if((env==NULL) || (ticket_nonce==NULL) || (ticket_nonce_length==0))
+    {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(env->mutex);
+    env->consume_calls++;
+    if(env->consume_fail)
+    {
+        return false;
+    }
+    std::vector<uint8_t> nonce(ticket_nonce,ticket_nonce+ticket_nonce_length);
+    std::map<std::vector<uint8_t>,uint64_t>::iterator it=env->consumed.find(nonce);
+    if(it!=env->consumed.end())
+    {
+        if(now_ms<it->second)
+        {
+            return false;
+        }
+        if((now_ms-it->second)<=window_ms)
+        {
+            return false;
+        }
+    }
+    env->consumed[nonce]=now_ms;
+    return true;
+}
+
+static bool htls_test_persist_generation_cb(void *usr,uint8_t kind,uint64_t generation)
+{
+    htls_test_persist_env_t *env=(htls_test_persist_env_t *)usr;
+    if((env==NULL) || (kind>=4))
+    {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(env->mutex);
+    if(!env->guard_enabled)
+    {
+        return true;
+    }
+    if(generation<env->max_generation[kind])
+    {
+        return false;
+    }
+    if(generation>env->max_generation[kind])
+    {
+        env->max_generation[kind]=generation;
+    }
+    return true;
+}
+
+static htls_persist_config_t htls_test_persist_make(htls_test_persist_env_t *env,bool guard_enabled,bool with_consume=true)
+{
+    htls_persist_config_t config;
+    htls_persist_config_init(&config);
+    config.usr=env;
+    config.store=htls_test_persist_store_cb;
+    config.load=htls_test_persist_load_cb;
+    config.remove=htls_test_persist_remove_cb;
+    config.protect=htls_test_persist_protect_cb;
+    config.unprotect=htls_test_persist_unprotect_cb;
+    config.replay_consume=with_consume?htls_test_persist_replay_consume_cb:NULL;
+    config.generation_check=htls_test_persist_generation_cb;
+    env->guard_enabled=guard_enabled;
+    return config;
+}
+
+static bool htls_test_persist_allow_replay_cb(htls_context_t *context,const uint8_t *ticket_nonce,size_t ticket_nonce_length,void *usr);
+
+struct htls_test_persist_pair_options_t
+{
+    const htls_test_certificate_t *certificate=NULL;
+    htls_session_cache_t *client_cache=NULL;
+    htls_ticket_key_ring_t *server_ring=NULL;
+    const uint8_t *server_key=NULL;
+    size_t server_key_length=0;
+    const htls_persist_config_t *replay_persist=NULL;
+    bool use_replay_cache=false;
+    const char *server_name="localhost";
+    bool verify_none=false;
+    const char * const *client_alpn=NULL;
+    size_t client_alpn_count=0;
+    const char * const *server_alpn=NULL;
+    size_t server_alpn_count=0;
+    htls_lock_callback_t client_lock=NULL;
+    htls_unlock_callback_t client_unlock=NULL;
+    void *client_lock_usr=NULL;
+    htls_lock_callback_t server_lock=NULL;
+    htls_unlock_callback_t server_unlock=NULL;
+    void *server_lock_usr=NULL;
+};
+
+static bool htls_test_persist_pair_create(htls_test_memory_session_t *session,const htls_test_persist_pair_options_t &options)
+{
+    if((session==NULL) || (options.certificate==NULL)
+            || ((options.server_ring==NULL) && ((options.server_key==NULL) || (options.server_key_length==0))))
+    {
+        return false;
+    }
+    *session=htls_test_memory_session_t();
+    session->client_endpoint.link=&session->link;
+    session->client_endpoint.from_a=true;
+    session->server_endpoint.link=&session->link;
+    session->server_endpoint.from_a=false;
+
+    htls_tls_config_t client_config;
+    htls_tls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    client_config.min_version=HTLS_VERSION_TLS13;
+    client_config.max_version=HTLS_VERSION_TLS13;
+    client_config.trust_anchor=options.certificate->certificate.data();
+    client_config.trust_anchor_length=options.certificate->certificate.size();
+    client_config.server_name=options.server_name;
+    client_config.verify_mode=options.verify_none?HTLS_VERIFY_NONE:HTLS_VERIFY_PEER;
+    client_config.flags.early_data=true;
+    htls_tls_config_set_session_cache(&client_config,options.client_cache);
+    htls_tls_config_set_session_ticket(&client_config,true,NULL,0);
+    if((options.client_alpn!=NULL) && (options.client_alpn_count>0))
+    {
+        htls_tls_config_set_alpn(&client_config,options.client_alpn,options.client_alpn_count);
+    }
+    if((options.client_lock!=NULL) && (options.client_unlock!=NULL))
+    {
+        htls_tls_config_set_lock(&client_config,options.client_lock,options.client_unlock,options.client_lock_usr);
+    }
+    client_config.net.read_callback=htls_test_memory_read;
+    client_config.net.write_callback=htls_test_memory_write;
+    client_config.net.user=&session->client_endpoint;
+
+    htls_tls_config_t server_config;
+    htls_tls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+    server_config.min_version=HTLS_VERSION_TLS13;
+    server_config.max_version=HTLS_VERSION_TLS13;
+    server_config.certificate=options.certificate->certificate.data();
+    server_config.certificate_length=options.certificate->certificate.size();
+    server_config.rsa_n=options.certificate->rsa_n.data();
+    server_config.rsa_n_length=options.certificate->rsa_n.size();
+    server_config.rsa_e=options.certificate->rsa_e.data();
+    server_config.rsa_e_length=options.certificate->rsa_e.size();
+    server_config.rsa_d=options.certificate->rsa_d.data();
+    server_config.rsa_d_length=options.certificate->rsa_d.size();
+    HTLS_TEST_SET_RSA_CRT(server_config,*options.certificate);
+    server_config.max_early_data_size=16384;
+    if(options.server_ring!=NULL)
+    {
+        htls_tls_config_set_session_ticket_key_ring(&server_config,options.server_ring);
+    }
+    else
+    {
+        htls_tls_config_set_session_ticket(&server_config,false,options.server_key,options.server_key_length);
+    }
+    if((options.server_alpn!=NULL) && (options.server_alpn_count>0))
+    {
+        htls_tls_config_set_alpn(&server_config,options.server_alpn,options.server_alpn_count);
+    }
+    if(options.use_replay_cache)
+    {
+        htls_tls_config_set_early_data_replay_cache(&server_config,true,600000,256);
+        if(options.replay_persist!=NULL)
+        {
+            htls_tls_config_set_early_data_replay_persistence(&server_config,options.replay_persist);
+        }
+    }
+    else
+    {
+        htls_tls_config_set_early_data_replay_check(&server_config,htls_test_persist_allow_replay_cb,NULL);
+    }
+    if((options.server_lock!=NULL) && (options.server_unlock!=NULL))
+    {
+        htls_tls_config_set_lock(&server_config,options.server_lock,options.server_unlock,options.server_lock_usr);
+    }
+    server_config.net.read_callback=htls_test_memory_read;
+    server_config.net.write_callback=htls_test_memory_write;
+    server_config.net.user=&session->server_endpoint;
+
+    session->client=htls_context_create(&client_config);
+    session->server=htls_context_create(&server_config);
+    if((session->client==NULL) || (session->server==NULL))
+    {
+        htls_test_memory_session_free(session);
+        return false;
+    }
+    return true;
+}
+
+static bool htls_test_persist_allow_replay_cb(htls_context_t *context,const uint8_t *ticket_nonce,size_t ticket_nonce_length,void *usr)
+{
+    (void)context;
+    (void)ticket_nonce;
+    (void)ticket_nonce_length;
+    (void)usr;
+    return true;
+}
+
+static bool htls_test_persist_full_handshake(htls_test_memory_session_t *session)
+{
+    if(!htls_test_memory_session_connect(session))
+    {
+        return false;
+    }
+    uint8_t buffer[16];
+    bool ok=htls_test_write_all(session->client,(const uint8_t *)"tick",4);
+    ok=ok && htls_test_read_all(session->server,buffer,4) && (memcmp(buffer,"tick",4)==0);
+    ok=ok && htls_test_write_all(session->server,(const uint8_t *)"ok",2);
+    ok=ok && htls_test_read_all(session->client,buffer,2) && (memcmp(buffer,"ok",2)==0);
+    for(size_t i=0; (i<200) && ok; i++)
+    {
+        size_t probe_length=0;
+        (void)htls_read(session->client,buffer,sizeof(buffer),&probe_length);
+    }
+    return ok;
+}
+
+static bool htls_test_persist_resume(htls_test_memory_session_t *session,bool expect_accepted,
+        const uint8_t *early_data,size_t early_data_length)
+{
+    bool ok=true;
+    size_t written=0;
+    htls_result_t result=htls_connect(session->client);
+    ok=ok && ((result==HTLS_WANT_READ) || (result==HTLS_WANT_WRITE) || (result==HTLS_OK));
+    if(ok)
+    {
+        result=htls_write_early_data(session->client,early_data,early_data_length,&written);
+        if(expect_accepted)
+        {
+            ok=ok && (result==HTLS_OK) && (written==early_data_length);
+        }
+        else if(result==HTLS_OK)
+        {
+            ok=ok && (written==early_data_length);
+        }
+    }
+    bool client_connected=false;
+    bool server_connected=false;
+    for(size_t i=0; ok && (i<200000) && !(client_connected && server_connected); i++)
+    {
+        htls_result_t client_result=htls_connect(session->client);
+        if(client_result==HTLS_OK)
+        {
+            client_connected=true;
+        }
+        else if((client_result!=HTLS_WANT_READ) && (client_result!=HTLS_WANT_WRITE))
+        {
+            ok=false;
+            break;
+        }
+        htls_result_t server_result=htls_connect(session->server);
+        if(server_result==HTLS_OK)
+        {
+            server_connected=true;
+        }
+        else if((server_result!=HTLS_WANT_READ) && (server_result!=HTLS_WANT_WRITE))
+        {
+            ok=false;
+            break;
+        }
+        if(ok && !(client_connected && server_connected))
+        {
+            htls_test_poll_backoff();
+        }
+    }
+    ok=ok && client_connected && server_connected;
+    if(ok && expect_accepted)
+    {
+        uint8_t received[32];
+        memset(received,0,sizeof(received));
+        ok=(early_data_length<=sizeof(received));
+        if(ok)
+        {
+            ok=htls_test_read_all(session->server,received,early_data_length);
+            ok=ok && (memcmp(received,early_data,early_data_length)==0);
+        }
+    }
+    else if(ok)
+    {
+        uint8_t received[16];
+        size_t read_length=0;
+        htls_result_t read_result=htls_read(session->server,received,sizeof(received),&read_length);
+        ok=((read_result==HTLS_OK) || (read_result==HTLS_WANT_READ) || (read_result==HTLS_WANT_WRITE))
+           && (read_length==0);
+        bool ws=ok && htls_test_write_all(session->client,(const uint8_t *)"safe",4);
+        bool rs=ws && htls_test_read_all(session->server,received,4) && (memcmp(received,"safe",4)==0);
+        ok=ok && ws && rs;
+    }
+    bool acc_ok=(htls_is_early_data_accepted(session->server)==expect_accepted) && (htls_is_early_data_accepted(session->client)==expect_accepted);
+    ok=ok && acc_ok;
+    if(ok)
+    {
+        uint8_t reply[4];
+        bool pong_w=htls_test_write_all(session->server,(const uint8_t *)"pong",4);
+        bool pong_r=pong_w && htls_test_read_all(session->client,reply,4) && (memcmp(reply,"pong",4)==0);
+        ok=ok && pong_w && pong_r;
+    }
+    return ok;
+}
+
+static bool htls_test_persist_client_restart(const htls_test_certificate_t *certificate)
+{
+    static const uint8_t ticket_key[16]={0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88,0x99,0xaa,0xbb,0xcc,0xdd,0xee,0xff,0x01};
+    htls_test_persist_env_t env;
+    htls_test_persist_env_init(&env,0x21);
+    htls_persist_config_t persist=htls_test_persist_make(&env,false);
+    htls_session_cache_t *cache1=htls_session_cache_create(4);
+    if(cache1==NULL)
+    {
+        return false;
+    }
+    htls_session_cache_set_persistence(cache1,&persist);
+    bool ok=true;
+    {
+        htls_test_memory_session_t session=htls_test_memory_session_t();
+        htls_test_persist_pair_options_t options;
+        options.certificate=certificate;
+        options.client_cache=cache1;
+        options.server_key=ticket_key;
+        options.server_key_length=sizeof(ticket_key);
+        ok=htls_test_persist_pair_create(&session,options);
+        ok=ok && htls_test_persist_full_handshake(&session);
+        ok=ok && (htls_session_cache_count(cache1)>0);
+        ok=ok && env.present[HTLS_PERSIST_KIND_SESSION_CACHE];
+        ok=ok && !htls_test_persist_blob_contains(&env,HTLS_PERSIST_KIND_SESSION_CACHE,(const uint8_t *)"localhost",9);
+        htls_test_memory_session_free(&session);
+    }
+    htls_session_cache_free(cache1);
+    ok=ok && env.present[HTLS_PERSIST_KIND_SESSION_CACHE];
+    htls_session_cache_t *cache2=htls_session_cache_create(4);
+    ok=ok && (cache2!=NULL);
+    if(cache2!=NULL)
+    {
+        htls_session_cache_set_persistence(cache2,&persist);
+        htls_test_memory_session_t session=htls_test_memory_session_t();
+        htls_test_persist_pair_options_t options;
+        options.certificate=certificate;
+        options.client_cache=cache2;
+        options.server_key=ticket_key;
+        options.server_key_length=sizeof(ticket_key);
+        ok=ok && htls_test_persist_pair_create(&session,options);
+        ok=ok && (htls_session_cache_count(cache2)>0);
+        static const uint8_t early[8]={'p','e','r','s','i','s','t','1'};
+        ok=ok && htls_test_persist_resume(&session,true,early,sizeof(early));
+        htls_test_memory_session_free(&session);
+        htls_session_cache_free(cache2);
+    }
+    /* 未配置持久化时导出/保存失败，旧纯内存行为不变。 */
+    htls_session_cache_t *plain_cache=htls_session_cache_create(2);
+    ok=ok && (plain_cache!=NULL);
+    if(plain_cache!=NULL)
+    {
+        uint8_t *blob=NULL;
+        size_t blob_length=0;
+        ok=ok && !htls_session_cache_save_persistent(plain_cache);
+        ok=ok && !htls_session_cache_load_persistent(plain_cache);
+        ok=ok && !htls_session_cache_export(plain_cache,NULL,&blob,&blob_length);
+        htls_session_cache_free(plain_cache);
+    }
+    return ok;
+}
+
+static bool htls_test_persist_client_expiry(const htls_test_certificate_t *certificate)
+{
+    static const uint8_t ticket_key[16]={0x41,0x42,0x43,0x44,0x45,0x46,0x47,0x48,0x49,0x4a,0x4b,0x4c,0x4d,0x4e,0x4f,0x50};
+    htls_test_persist_env_t env;
+    htls_test_persist_env_init(&env,0x35);
+    htls_persist_config_t persist=htls_test_persist_make(&env,false);
+    htls_session_cache_t *cache=htls_session_cache_create(4);
+    if(cache==NULL)
+    {
+        return false;
+    }
+    htls_session_cache_set_persistence(cache,&persist);
+    bool ok=true;
+    {
+        htls_test_memory_session_t session=htls_test_memory_session_t();
+        htls_test_persist_pair_options_t options;
+        options.certificate=certificate;
+        options.client_cache=cache;
+        options.server_key=ticket_key;
+        options.server_key_length=sizeof(ticket_key);
+        ok=htls_test_persist_pair_create(&session,options);
+        ok=ok && htls_test_persist_full_handshake(&session);
+        htls_test_memory_session_free(&session);
+    }
+    ok=ok && env.present[HTLS_PERSIST_KIND_SESSION_CACHE];
+    /* 使缓存条目过期，保存时应清理并删除持久化数据。 */
+    int64_t old_timestamp=(int64_t)time(NULL)-200000;
+    for(size_t i=0; i<cache->htls_tls_capacity; i++)
+    {
+        if(cache->htls_tls_entries[i].flags.valid)
+        {
+            cache->htls_tls_entries[i].htls_tls_timestamp=old_timestamp;
+        }
+    }
+    uint64_t removes_before=env.remove_calls;
+    bool save_ok=htls_session_cache_save_persistent(cache);
+    ok=ok && save_ok;
+    ok=ok && (htls_session_cache_count(cache)==0);
+    ok=ok && !env.present[HTLS_PERSIST_KIND_SESSION_CACHE] && (env.remove_calls>removes_before);
+    htls_session_cache_free(cache);
+    htls_session_cache_t *restart=htls_session_cache_create(4);
+    ok=ok && (restart!=NULL);
+    if(restart!=NULL)
+    {
+        htls_session_cache_set_persistence(restart,&persist);
+        ok=ok && htls_session_cache_load_persistent(restart);
+        ok=ok && (htls_session_cache_count(restart)==0);
+        htls_test_memory_session_t session=htls_test_memory_session_t();
+        htls_test_persist_pair_options_t options;
+        options.certificate=certificate;
+        options.client_cache=restart;
+        options.server_key=ticket_key;
+        options.server_key_length=sizeof(ticket_key);
+        ok=ok && htls_test_persist_pair_create(&session,options);
+        static const uint8_t early[4]={'e','x','p','1'};
+        bool r=htls_test_persist_resume(&session,false,early,sizeof(early));
+        ok=ok && r;
+        htls_test_memory_session_free(&session);
+        htls_session_cache_free(restart);
+    }
+    return ok;
+}
+
+static bool htls_test_persist_client_binding(const htls_test_certificate_t *certificate)
+{
+    static const uint8_t ticket_key[16]={0x51,0x52,0x53,0x54,0x55,0x56,0x57,0x58,0x59,0x5a,0x5b,0x5c,0x5d,0x5e,0x5f,0x60};
+    static const char *h2_only[]={"h2"};
+    static const char *http1_only[]={"http/1.1"};
+    static const char *both[]={"h2","http/1.1"};
+    htls_test_persist_env_t env;
+    htls_test_persist_env_init(&env,0x47);
+    htls_persist_config_t persist=htls_test_persist_make(&env,false);
+    htls_session_cache_t *cache=htls_session_cache_create(4);
+    if(cache==NULL)
+    {
+        return false;
+    }
+    htls_session_cache_set_persistence(cache,&persist);
+    bool ok=true;
+    {
+        htls_test_memory_session_t session=htls_test_memory_session_t();
+        htls_test_persist_pair_options_t options;
+        options.certificate=certificate;
+        options.client_cache=cache;
+        options.server_key=ticket_key;
+        options.server_key_length=sizeof(ticket_key);
+        options.client_alpn=h2_only;
+        options.client_alpn_count=1;
+        options.server_alpn=h2_only;
+        options.server_alpn_count=1;
+        ok=htls_test_persist_pair_create(&session,options);
+        ok=ok && htls_test_persist_full_handshake(&session);
+        htls_test_memory_session_free(&session);
+    }
+    ok=ok && env.present[HTLS_PERSIST_KIND_SESSION_CACHE];
+    /* 新客户端只支持http/1.1，ALPN绑定不匹配时抑制0-RTT并回退完整握手。 */
+    htls_session_cache_t *cache_alpn=htls_session_cache_create(4);
+    ok=ok && (cache_alpn!=NULL);
+    if(cache_alpn!=NULL)
+    {
+        htls_session_cache_set_persistence(cache_alpn,&persist);
+        htls_test_memory_session_t session=htls_test_memory_session_t();
+        htls_test_persist_pair_options_t options;
+        options.certificate=certificate;
+        options.client_cache=cache_alpn;
+        options.server_key=ticket_key;
+        options.server_key_length=sizeof(ticket_key);
+        options.client_alpn=http1_only;
+        options.client_alpn_count=1;
+        options.server_alpn=both;
+        options.server_alpn_count=2;
+        ok=ok && htls_test_persist_pair_create(&session,options);
+        static const uint8_t early[4]={'a','l','p','n'};
+        bool r=htls_test_persist_resume(&session,false,early,sizeof(early));
+        ok=ok && r;
+        htls_test_memory_session_free(&session);
+        htls_session_cache_free(cache_alpn);
+    }
+    /* SNI绑定不匹配时同样抑制0-RTT。 */
+    htls_session_cache_t *cache_sni=htls_session_cache_create(4);
+    ok=ok && (cache_sni!=NULL);
+    if(cache_sni!=NULL)
+    {
+        htls_session_cache_set_persistence(cache_sni,&persist);
+        htls_test_memory_session_t session=htls_test_memory_session_t();
+        htls_test_persist_pair_options_t options;
+        options.certificate=certificate;
+        options.client_cache=cache_sni;
+        options.server_key=ticket_key;
+        options.server_key_length=sizeof(ticket_key);
+        options.client_alpn=h2_only;
+        options.client_alpn_count=1;
+        options.server_alpn=h2_only;
+        options.server_alpn_count=1;
+        options.server_name="other.example";
+        options.verify_none=true;
+        ok=ok && htls_test_persist_pair_create(&session,options);
+        static const uint8_t early[4]={'s','n','i','1'};
+        bool r=htls_test_persist_resume(&session,false,early,sizeof(early));
+        ok=ok && r;
+        htls_test_memory_session_free(&session);
+        htls_session_cache_free(cache_sni);
+    }
+    htls_session_cache_free(cache);
+    return ok;
+}
+
+static bool htls_test_persist_client_tamper(const htls_test_certificate_t *certificate)
+{
+    static const uint8_t ticket_key[16]={0x61,0x62,0x63,0x64,0x65,0x66,0x67,0x68,0x69,0x6a,0x6b,0x6c,0x6d,0x6e,0x6f,0x70};
+    htls_test_persist_env_t env;
+    htls_test_persist_env_init(&env,0x59);
+    htls_persist_config_t persist=htls_test_persist_make(&env,false);
+    htls_session_cache_t *cache=htls_session_cache_create(4);
+    if(cache==NULL)
+    {
+        return false;
+    }
+    htls_session_cache_set_persistence(cache,&persist);
+    bool ok=true;
+    {
+        htls_test_memory_session_t session=htls_test_memory_session_t();
+        htls_test_persist_pair_options_t options;
+        options.certificate=certificate;
+        options.client_cache=cache;
+        options.server_key=ticket_key;
+        options.server_key_length=sizeof(ticket_key);
+        ok=htls_test_persist_pair_create(&session,options);
+        ok=ok && htls_test_persist_full_handshake(&session);
+        htls_test_memory_session_free(&session);
+    }
+    uint8_t *blob=NULL;
+    size_t blob_length=0;
+    ok=ok && htls_session_cache_export(cache,&persist,&blob,&blob_length) && (blob_length>64);
+    if(!ok)
+    {
+        htls_session_cache_free(cache);
+        return false;
+    }
+    std::vector<uint8_t> valid(blob,blob+blob_length);
+    htls_persist_free(blob,blob_length);
+    /* 截断/破坏摘要/错误版本/错误密钥均被拒绝且不导入票据。 */
+    for(int mode=0; mode<4 && ok; mode++)
+    {
+        std::vector<uint8_t> bad=valid;
+        if(mode==0)
+        {
+            bad.resize(bad.size()-1);
+        }
+        else if(mode==1)
+        {
+            bad[bad.size()/2]^=0x5a;
+        }
+        else if(mode==2)
+        {
+            bad[5]=2;
+        }
+        else
+        {
+            env.key[0]^=0xff;
+        }
+        htls_session_cache_t *fresh=htls_session_cache_create(4);
+        ok=ok && (fresh!=NULL);
+        if(fresh!=NULL)
+        {
+            bool imp=htls_session_cache_import(fresh,&persist,bad.data(),bad.size());
+            ok=ok && !imp;
+            ok=ok && (htls_session_cache_count(fresh)==0);
+            htls_session_cache_free(fresh);
+        }
+        if(mode==3)
+        {
+            env.key[0]^=0xff;
+        }
+    }
+    /* 保护回调不绑定AAD时，库自身的版本与摘要校验仍拒绝版本篡改。 */
+    env.ignore_aad=true;
+    ok=ok && htls_session_cache_export(cache,&persist,&blob,&blob_length);
+    if(ok)
+    {
+        std::vector<uint8_t> noaad(blob,blob+blob_length);
+        htls_persist_free(blob,blob_length);
+        blob=NULL;
+        noaad[5]=2;
+        htls_session_cache_t *fresh=htls_session_cache_create(4);
+        ok=ok && (fresh!=NULL);
+        if(fresh!=NULL)
+        {
+            ok=ok && !htls_session_cache_import(fresh,&persist,noaad.data(),noaad.size());
+            ok=ok && (htls_session_cache_count(fresh)==0);
+            htls_session_cache_free(fresh);
+        }
+    }
+    env.ignore_aad=false;
+    /* 回滚（旧generation）拒绝。 */
+    ok=ok && htls_session_cache_export(cache,&persist,&blob,&blob_length);
+    std::vector<uint8_t> older;
+    if(ok)
+    {
+        older.assign(blob,blob+blob_length);
+        htls_persist_free(blob,blob_length);
+        blob=NULL;
+    }
+    ok=ok && htls_session_cache_export(cache,&persist,&blob,&blob_length);
+    std::vector<uint8_t> newer;
+    if(ok)
+    {
+        newer.assign(blob,blob+blob_length);
+        htls_persist_free(blob,blob_length);
+        blob=NULL;
+    }
+    env.guard_enabled=true;
+    env.max_generation[HTLS_PERSIST_KIND_SESSION_CACHE]=0;
+    htls_session_cache_t *rollback_cache=htls_session_cache_create(4);
+    ok=ok && (rollback_cache!=NULL);
+    if((rollback_cache!=NULL) && ok)
+    {
+        ok=ok && htls_session_cache_import(rollback_cache,&persist,newer.data(),newer.size());
+        ok=ok && (htls_session_cache_count(rollback_cache)>0);
+        ok=ok && !htls_session_cache_import(rollback_cache,&persist,older.data(),older.size());
+        htls_session_cache_free(rollback_cache);
+        htls_session_cache_t *rollback_restart=htls_session_cache_create(4);
+        ok=ok && (rollback_restart!=NULL);
+        if(rollback_restart!=NULL)
+        {
+            ok=ok && !htls_session_cache_import(rollback_restart,&persist,older.data(),older.size());
+            ok=ok && (htls_session_cache_count(rollback_restart)==0);
+            htls_session_cache_free(rollback_restart);
+        }
+    }
+    env.guard_enabled=false;
+    htls_session_cache_free(cache);
+    /* 损坏持久化数据/加载失败时客户端回退完整握手。 */
+    for(int mode=0; mode<2 && ok; mode++)
+    {
+        htls_test_persist_env_t bad_env;
+        htls_test_persist_env_init(&bad_env,0x71+mode);
+        bad_env.present[HTLS_PERSIST_KIND_SESSION_CACHE]=true;
+        bad_env.blobs[HTLS_PERSIST_KIND_SESSION_CACHE]=valid;
+        if(mode==0)
+        {
+            bad_env.blobs[HTLS_PERSIST_KIND_SESSION_CACHE][bad_env.blobs[HTLS_PERSIST_KIND_SESSION_CACHE].size()/2]^=0x01;
+        }
+        else
+        {
+            bad_env.load_fail=true;
+        }
+        htls_persist_config_t bad_persist=htls_test_persist_make(&bad_env,false);
+        htls_session_cache_t *bad_cache=htls_session_cache_create(4);
+        ok=ok && (bad_cache!=NULL);
+        if(bad_cache!=NULL)
+        {
+            htls_session_cache_set_persistence(bad_cache,&bad_persist);
+            htls_test_memory_session_t session=htls_test_memory_session_t();
+            htls_test_persist_pair_options_t options;
+            options.certificate=certificate;
+            options.client_cache=bad_cache;
+            options.server_key=ticket_key;
+            options.server_key_length=sizeof(ticket_key);
+            ok=ok && htls_test_persist_pair_create(&session,options);
+            ok=ok && (htls_session_cache_count(bad_cache)==0);
+            static const uint8_t early[4]={'b','a','d','1'};
+            bool r=htls_test_persist_resume(&session,false,early,sizeof(early));
+            ok=ok && r;
+            htls_test_memory_session_free(&session);
+            htls_session_cache_free(bad_cache);
+        }
+    }
+    /* 保存失败不破坏连接，暂停自动保存并可显式重试恢复。 */
+    htls_test_persist_env_t fail_env;
+    htls_test_persist_env_init(&fail_env,0x7d);
+    fail_env.store_fail=true;
+    htls_persist_config_t fail_persist=htls_test_persist_make(&fail_env,false);
+    htls_session_cache_t *fail_cache=htls_session_cache_create(4);
+    ok=ok && (fail_cache!=NULL);
+    if(fail_cache!=NULL)
+    {
+        htls_session_cache_set_persistence(fail_cache,&fail_persist);
+        htls_test_memory_session_t session=htls_test_memory_session_t();
+        htls_test_persist_pair_options_t options;
+        options.certificate=certificate;
+        options.client_cache=fail_cache;
+        options.server_key=ticket_key;
+        options.server_key_length=sizeof(ticket_key);
+        ok=ok && htls_test_persist_pair_create(&session,options);
+        bool fh=htls_test_persist_full_handshake(&session);
+        ok=ok && fh;
+        ok=ok && (htls_session_cache_count(fail_cache)>0);
+        ok=ok && htls_session_cache_persistence_failed(fail_cache);
+        uint64_t store_calls_before=fail_env.store_calls;
+        (void)htls_session_cache_save_persistent(fail_cache);
+        fail_env.store_fail=false;
+        ok=ok && htls_session_cache_save_persistent(fail_cache);
+        ok=ok && !htls_session_cache_persistence_failed(fail_cache);
+        ok=ok && (fail_env.store_calls>store_calls_before);
+        htls_test_memory_session_free(&session);
+        htls_session_cache_free(fail_cache);
+    }
+    return ok;
+}
+
+static bool htls_test_persist_ticket_key_ring(const htls_test_certificate_t *certificate)
+{
+    static const uint8_t key_a[16]={0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0a,0x0b,0x0c,0x0d,0x0e,0x0f};
+    static const uint8_t key_b[16]={0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,0x18,0x19,0x1a,0x1b,0x1c,0x1d,0x1e,0x1f};
+    static const uint8_t key_c[16]={0x20,0x21,0x22,0x23,0x24,0x25,0x26,0x27,0x28,0x29,0x2a,0x2b,0x2c,0x2d,0x2e,0x2f};
+    static const uint8_t key_d[16]={0x30,0x31,0x32,0x33,0x34,0x35,0x36,0x37,0x38,0x39,0x3a,0x3b,0x3c,0x3d,0x3e,0x3f};
+    static const uint8_t key_e[16]={0x40,0x41,0x42,0x43,0x44,0x45,0x46,0x47,0x48,0x49,0x4a,0x4b,0x4c,0x4d,0x4e,0x4f};
+    static const uint8_t key_f[16]={0x50,0x51,0x52,0x53,0x54,0x55,0x56,0x57,0x58,0x59,0x5a,0x5b,0x5c,0x5d,0x5e,0x5f};
+    htls_test_persist_env_t env;
+    htls_test_persist_env_init(&env,0x69);
+    htls_persist_config_t persist=htls_test_persist_make(&env,false);
+    htls_ticket_key_ring_t *ring=htls_ticket_key_ring_create(16,4);
+    if(ring==NULL)
+    {
+        return false;
+    }
+    htls_ticket_key_ring_set_persistence(ring,&persist);
+    uint8_t keys[32];
+    memcpy(keys,key_a,16);
+    memcpy(keys+16,key_b,16);
+    bool ok=htls_ticket_key_ring_set_keys(ring,keys,16,2);
+    ok=ok && (htls_ticket_key_ring_count(ring)==2);
+    bool sv=htls_ticket_key_ring_save_persistent(ring);
+    ok=ok && sv;
+    ok=ok && env.present[HTLS_PERSIST_KIND_TICKET_KEYS];
+    ok=ok && !htls_test_persist_blob_contains(&env,HTLS_PERSIST_KIND_TICKET_KEYS,key_a,sizeof(key_a));
+    htls_ticket_key_ring_free(ring);
+
+    /* 重启后加载密钥环并解密旧票据。 */
+    htls_ticket_key_ring_t *loaded=htls_ticket_key_ring_create(16,4);
+    ok=ok && (loaded!=NULL);
+    if(loaded!=NULL)
+    {
+        htls_ticket_key_ring_set_persistence(loaded,&persist);
+        bool lr=htls_ticket_key_ring_load_persistent(loaded);
+        ok=ok && lr;
+        ok=ok && (htls_ticket_key_ring_count(loaded)==2);
+    }
+    htls_session_cache_t *client_cache=htls_session_cache_create(4);
+    ok=ok && (client_cache!=NULL) && (loaded!=NULL);
+    if(!ok)
+    {
+        if(client_cache!=NULL) htls_session_cache_free(client_cache);
+        if(loaded!=NULL) htls_ticket_key_ring_free(loaded);
+        return false;
+    }
+    std::vector<uint8_t> old_client_blob;
+    {
+        htls_test_memory_session_t session=htls_test_memory_session_t();
+        htls_test_persist_pair_options_t options;
+        options.certificate=certificate;
+        options.client_cache=client_cache;
+        options.server_ring=loaded;
+        bool pc=htls_test_persist_pair_create(&session,options);
+        ok=ok && pc;
+        bool fh=ok && htls_test_persist_full_handshake(&session);
+        ok=ok && fh;
+        htls_test_memory_session_free(&session);
+    }
+    htls_persist_config_t client_persist=htls_test_persist_make(&env,false);
+    {
+        uint8_t *blob=NULL;
+        size_t blob_length=0;
+        ok=ok && htls_session_cache_export(client_cache,&client_persist,&blob,&blob_length);
+        if(ok)
+        {
+            old_client_blob.assign(blob,blob+blob_length);
+            htls_persist_free(blob,blob_length);
+        }
+    }
+    htls_session_cache_free(client_cache);
+    /* 轮换后旧key仍在环内，旧票据仍可恢复。 */
+    ok=ok && htls_ticket_key_ring_rotate(loaded,key_c,16);
+    ok=ok && (htls_ticket_key_ring_count(loaded)==3);
+    ok=ok && env.present[HTLS_PERSIST_KIND_TICKET_KEYS];
+    htls_session_cache_t *legacy_cache=htls_session_cache_create(4);
+    ok=ok && (legacy_cache!=NULL);
+    if(legacy_cache!=NULL)
+    {
+        htls_session_cache_set_persistence(legacy_cache,&client_persist);
+        /* 用旧票据blob重新导入持久化缓存。 */
+        ok=ok && htls_session_cache_import(legacy_cache,&client_persist,old_client_blob.data(),old_client_blob.size());
+        htls_test_memory_session_t session=htls_test_memory_session_t();
+        htls_test_persist_pair_options_t options;
+        options.certificate=certificate;
+        options.client_cache=legacy_cache;
+        options.server_ring=loaded;
+        ok=ok && htls_test_persist_pair_create(&session,options);
+        static const uint8_t early[4]={'r','o','t','1'};
+        bool r=htls_test_persist_resume(&session,true,early,sizeof(early));
+        ok=ok && r;
+        htls_test_memory_session_free(&session);
+        htls_session_cache_free(legacy_cache);
+    }
+    /* 持续轮换淘汰key_a后旧票据无法解密，0-RTT回退完整握手。 */
+    ok=ok && htls_ticket_key_ring_rotate(loaded,key_d,16);
+    ok=ok && htls_ticket_key_ring_rotate(loaded,key_e,16);
+    ok=ok && htls_ticket_key_ring_rotate(loaded,key_f,16);
+    ok=ok && (htls_ticket_key_ring_count(loaded)==4);
+    htls_session_cache_t *expired_cache=htls_session_cache_create(4);
+    ok=ok && (expired_cache!=NULL);
+    if(expired_cache!=NULL)
+    {
+        htls_session_cache_set_persistence(expired_cache,&client_persist);
+        ok=ok && htls_session_cache_import(expired_cache,&client_persist,old_client_blob.data(),old_client_blob.size());
+        htls_test_memory_session_t session=htls_test_memory_session_t();
+        htls_test_persist_pair_options_t options;
+        options.certificate=certificate;
+        options.client_cache=expired_cache;
+        options.server_ring=loaded;
+        ok=ok && htls_test_persist_pair_create(&session,options);
+        static const uint8_t early[4]={'o','l','d','1'};
+        bool r=htls_test_persist_resume(&session,false,early,sizeof(early));
+        ok=ok && r;
+        htls_test_memory_session_free(&session);
+        htls_session_cache_free(expired_cache);
+    }
+    /* 轮换保存失败回滚内存密钥。 */
+    {
+        size_t count_before=htls_ticket_key_ring_count(loaded);
+        env.store_fail=true;
+        ok=ok && !htls_ticket_key_ring_rotate(loaded,key_a,16);
+        ok=ok && (htls_ticket_key_ring_count(loaded)==count_before);
+        env.store_fail=false;
+    }
+    /* 导出/导入、损坏与回滚检查。 */
+    uint8_t *ring_blob=NULL;
+    size_t ring_blob_length=0;
+    ok=ok && htls_ticket_key_ring_export(loaded,&persist,&ring_blob,&ring_blob_length) && (ring_blob_length>64);
+    if(ok)
+    {
+        std::vector<uint8_t> valid(ring_blob,ring_blob+ring_blob_length);
+        htls_persist_free(ring_blob,ring_blob_length);
+        std::vector<uint8_t> bad=valid;
+        bad[bad.size()/2]^=0x33;
+        htls_ticket_key_ring_t *fresh=htls_ticket_key_ring_create(16,4);
+        ok=ok && (fresh!=NULL);
+        if(fresh!=NULL)
+        {
+            ok=ok && htls_ticket_key_ring_import(fresh,&persist,valid.data(),valid.size());
+            ok=ok && (htls_ticket_key_ring_count(fresh)==4);
+            ok=ok && !htls_ticket_key_ring_import(fresh,&persist,bad.data(),bad.size());
+            htls_ticket_key_ring_free(fresh);
+        }
+        env.guard_enabled=true;
+        env.max_generation[HTLS_PERSIST_KIND_TICKET_KEYS]=0;
+        htls_persist_config_t guard_persist=persist;
+        htls_ticket_key_ring_t *guard_ring=htls_ticket_key_ring_create(16,4);
+        ok=ok && (guard_ring!=NULL);
+        if(guard_ring!=NULL)
+        {
+            ok=ok && htls_ticket_key_ring_import(guard_ring,&guard_persist,valid.data(),valid.size());
+            htls_ticket_key_ring_t *guard_restart=htls_ticket_key_ring_create(16,4);
+            ok=ok && (guard_restart!=NULL);
+            if(guard_restart!=NULL)
+            {
+                uint8_t *old_blob=NULL;
+                size_t old_len=0;
+                /* 用guard环境导出另一个更新generation的blob后尝试回滚旧blob。 */
+                ok=ok && htls_ticket_key_ring_import(guard_restart,&guard_persist,valid.data(),valid.size());
+                ok=ok && htls_ticket_key_ring_export(guard_restart,&guard_persist,&old_blob,&old_len);
+                if(ok && (old_blob!=NULL))
+                {
+                    std::vector<uint8_t> newer(old_blob,old_blob+old_len);
+                    htls_persist_free(old_blob,old_len);
+                    ok=ok && htls_ticket_key_ring_import(guard_restart,&guard_persist,newer.data(),newer.size());
+                    htls_ticket_key_ring_t *guard_third=htls_ticket_key_ring_create(16,4);
+                    ok=ok && (guard_third!=NULL) && (guard_restart!=NULL);
+                    if((guard_third!=NULL) && (guard_restart!=NULL))
+                    {
+                        ok=ok && htls_ticket_key_ring_import(guard_third,&guard_persist,newer.data(),newer.size());
+                        /* 构造更旧的generation：直接篡改header generation并重算摘要不可行，改为同一guard环境导入旧blob应被拒绝。 */
+                        ok=ok && !htls_ticket_key_ring_import(guard_third,&guard_persist,valid.data(),valid.size());
+                        htls_ticket_key_ring_free(guard_third);
+                    }
+                }
+                htls_ticket_key_ring_free(guard_restart);
+            }
+            htls_ticket_key_ring_free(guard_ring);
+        }
+        env.guard_enabled=false;
+    }
+    else if(ring_blob!=NULL)
+    {
+        htls_persist_free(ring_blob,ring_blob_length);
+    }
+    htls_ticket_key_ring_free(loaded);
+    /* 损坏持久化密钥环自动加载失败后拒绝恢复/0-RTT，完整握手仍可用。 */
+    htls_test_persist_env_t corrupt_env;
+    htls_test_persist_env_init(&corrupt_env,0x6f);
+    corrupt_env.present[HTLS_PERSIST_KIND_TICKET_KEYS]=true;
+    corrupt_env.blobs[HTLS_PERSIST_KIND_TICKET_KEYS]={0x48,0x54,0x4c,0x50,0x00,0x01,0x02,0x00};
+    htls_persist_config_t corrupt_persist=htls_test_persist_make(&corrupt_env,false);
+    htls_ticket_key_ring_t *corrupt_ring=htls_ticket_key_ring_create(16,4);
+    ok=ok && (corrupt_ring!=NULL);
+    if(corrupt_ring!=NULL)
+    {
+        htls_ticket_key_ring_set_persistence(corrupt_ring,&corrupt_persist);
+        htls_ticket_key_ring_set_keys(corrupt_ring,key_a,16,1);
+        bool lr=htls_ticket_key_ring_load_persistent(corrupt_ring);
+        ok=ok && !lr;
+        ok=ok && (htls_ticket_key_ring_count(corrupt_ring)==0);
+        htls_ticket_key_ring_free(corrupt_ring);
+    }
+    return ok;
+}
+
+static bool htls_test_persist_replay_restart(const htls_test_certificate_t *certificate)
+{
+    static const uint8_t ticket_key[16]={0x71,0x72,0x73,0x74,0x75,0x76,0x77,0x78,0x79,0x7a,0x7b,0x7c,0x7d,0x7e,0x7f,0x80};
+    htls_test_persist_env_t env;
+    htls_test_persist_env_init(&env,0x13);
+    htls_persist_config_t replay_persist=htls_test_persist_make(&env,true);
+    htls_session_cache_t *client_cache=htls_session_cache_create(4);
+    if(client_cache==NULL)
+    {
+        return false;
+    }
+    htls_persist_config_t client_persist=htls_test_persist_make(&env,false);
+    htls_session_cache_set_persistence(client_cache,&client_persist);
+    bool ok=true;
+    {
+        htls_test_memory_session_t session=htls_test_memory_session_t();
+        htls_test_persist_pair_options_t options;
+        options.certificate=certificate;
+        options.client_cache=client_cache;
+        options.server_key=ticket_key;
+        options.server_key_length=sizeof(ticket_key);
+        options.use_replay_cache=true;
+        options.replay_persist=&replay_persist;
+        ok=htls_test_persist_pair_create(&session,options);
+        ok=ok && htls_test_persist_full_handshake(&session);
+        htls_test_memory_session_free(&session);
+    }
+    uint8_t *client_blob_ptr=NULL;
+    size_t client_blob_length=0;
+    ok=ok && htls_session_cache_export(client_cache,&client_persist,&client_blob_ptr,&client_blob_length);
+    std::vector<uint8_t> client_blob;
+    if(ok)
+    {
+        client_blob.assign(client_blob_ptr,client_blob_ptr+client_blob_length);
+        htls_persist_free(client_blob_ptr,client_blob_length);
+    }
+    htls_session_cache_free(client_cache);
+    ok=ok && env.present[HTLS_PERSIST_KIND_REPLAY_CACHE]==false; /* 首个完整握手未消费0-RTT */
+    static const uint8_t early[8]={'r','e','p','l','a','y','0','1'};
+    /* 首次0-RTT接受并原子消费、保存重放缓存。 */
+    {
+        htls_session_cache_t *c=htls_session_cache_create(4);
+        ok=ok && (c!=NULL);
+        if(c!=NULL)
+        {
+            htls_session_cache_set_persistence(c,&client_persist);
+            ok=ok && htls_session_cache_import(c,&client_persist,client_blob.data(),client_blob.size());
+            htls_test_memory_session_t session=htls_test_memory_session_t();
+            htls_test_persist_pair_options_t options;
+            options.certificate=certificate;
+            options.client_cache=c;
+            options.server_key=ticket_key;
+            options.server_key_length=sizeof(ticket_key);
+            options.use_replay_cache=true;
+            options.replay_persist=&replay_persist;
+            ok=ok && htls_test_persist_pair_create(&session,options);
+            ok=ok && htls_test_persist_resume(&session,true,early,sizeof(early));
+            ok=ok && (env.consume_calls>=1);
+            ok=ok && env.present[HTLS_PERSIST_KIND_REPLAY_CACHE];
+            htls_test_memory_session_free(&session);
+            htls_session_cache_free(c);
+        }
+    }
+    /* 重放缓存持久化后重启（销毁全部上下文/重建缓存对象），同一票据重放被拒绝。 */
+    {
+        htls_session_cache_t *c=htls_session_cache_create(4);
+        ok=ok && (c!=NULL);
+        if(c!=NULL)
+        {
+            htls_session_cache_set_persistence(c,&client_persist);
+            ok=ok && htls_session_cache_import(c,&client_persist,client_blob.data(),client_blob.size());
+            htls_test_memory_session_t session=htls_test_memory_session_t();
+            htls_test_persist_pair_options_t options;
+            options.certificate=certificate;
+            options.client_cache=c;
+            options.server_key=ticket_key;
+            options.server_key_length=sizeof(ticket_key);
+            options.use_replay_cache=true;
+            options.replay_persist=&replay_persist;
+            ok=ok && htls_test_persist_pair_create(&session,options);
+            ok=ok && htls_test_persist_resume(&session,false,early,sizeof(early));
+            htls_test_memory_session_free(&session);
+            htls_session_cache_free(c);
+        }
+    }
+    /* 并发/重复原子消费只允许一次。 */
+    {
+        htls_internal_test_reset_replay_cache();
+        htls_replay_cache_configure(600000,64);
+        ok=ok && htls_replay_cache_acquire();
+        htls_context_t fake;
+        memset(&fake,0,sizeof(fake));
+        fake.htls_tls_config.flags.early_data_replay_cache=1;
+        fake.htls_tls_config.early_data_replay_persist=replay_persist;
+        uint8_t nonce[8]={'c','o','n','c','u','r','1'};
+        std::atomic<int> accepted(0);
+        std::vector<std::thread> workers;
+        for(int i=0; i<8; i++)
+        {
+            workers.emplace_back([&]()
+            {
+                if(htls_early_data_replay_check(&fake,nonce,sizeof(nonce)))
+                {
+                    accepted.fetch_add(1,std::memory_order_relaxed);
+                }
+            });
+        }
+        for(size_t i=0; i<workers.size(); i++)
+        {
+            workers[i].join();
+        }
+        ok=ok && (accepted.load()==1);
+        htls_replay_cache_release();
+        htls_internal_test_reset_replay_cache();
+    }
+    /* 损坏重放缓存持久化数据在启动加载失败时拒绝0-RTT。 */
+    {
+        htls_test_persist_env_t corrupt_env;
+        htls_test_persist_env_init(&corrupt_env,0x13);
+        corrupt_env.blobs[HTLS_PERSIST_KIND_REPLAY_CACHE]=env.blobs[HTLS_PERSIST_KIND_REPLAY_CACHE];
+        corrupt_env.present[HTLS_PERSIST_KIND_REPLAY_CACHE]=env.present[HTLS_PERSIST_KIND_REPLAY_CACHE];
+        if(corrupt_env.blobs[HTLS_PERSIST_KIND_REPLAY_CACHE].size()>20)
+        {
+            corrupt_env.blobs[HTLS_PERSIST_KIND_REPLAY_CACHE][corrupt_env.blobs[HTLS_PERSIST_KIND_REPLAY_CACHE].size()/2]^=0x44;
+        }
+        htls_persist_config_t corrupt_persist=htls_test_persist_make(&corrupt_env,true);
+        htls_internal_test_reset_replay_cache();
+        htls_session_cache_t *c=htls_session_cache_create(4);
+        ok=ok && (c!=NULL);
+        if(c!=NULL)
+        {
+            htls_session_cache_set_persistence(c,&corrupt_persist);
+            ok=ok && htls_session_cache_import(c,&corrupt_persist,client_blob.data(),client_blob.size());
+            htls_test_memory_session_t session=htls_test_memory_session_t();
+            htls_test_persist_pair_options_t options;
+            options.certificate=certificate;
+            options.client_cache=c;
+            options.server_key=ticket_key;
+            options.server_key_length=sizeof(ticket_key);
+            options.use_replay_cache=true;
+            options.replay_persist=&corrupt_persist;
+            ok=ok && htls_test_persist_pair_create(&session,options);
+            ok=ok && htls_test_persist_resume(&session,false,early,sizeof(early));
+            htls_test_memory_session_free(&session);
+            htls_session_cache_free(c);
+        }
+        htls_internal_test_reset_replay_cache();
+    }
+    return ok;
+}
+
+static bool htls_test_persist_replay_failures(const htls_test_certificate_t *certificate)
+{
+    static const uint8_t ticket_key[16]={0x81,0x82,0x83,0x84,0x85,0x86,0x87,0x88,0x89,0x8a,0x8b,0x8c,0x8d,0x8e,0x8f,0x90};
+    htls_test_persist_env_t env;
+    htls_test_persist_env_init(&env,0x2b);
+    htls_persist_config_t replay_persist=htls_test_persist_make(&env,true);
+    htls_persist_config_t client_persist=htls_test_persist_make(&env,false);
+    htls_session_cache_t *client_cache=htls_session_cache_create(4);
+    if(client_cache==NULL)
+    {
+        return false;
+    }
+    htls_session_cache_set_persistence(client_cache,&client_persist);
+    bool ok=true;
+    {
+        htls_test_memory_session_t session=htls_test_memory_session_t();
+        htls_test_persist_pair_options_t options;
+        options.certificate=certificate;
+        options.client_cache=client_cache;
+        options.server_key=ticket_key;
+        options.server_key_length=sizeof(ticket_key);
+        options.use_replay_cache=true;
+        options.replay_persist=&replay_persist;
+        ok=htls_test_persist_pair_create(&session,options);
+        ok=ok && htls_test_persist_full_handshake(&session);
+        htls_test_memory_session_free(&session);
+    }
+    htls_internal_test_reset_replay_cache();
+    uint8_t *client_blob_ptr=NULL;
+    size_t client_blob_length=0;
+    ok=ok && htls_session_cache_export(client_cache,&client_persist,&client_blob_ptr,&client_blob_length);
+    std::vector<uint8_t> client_blob;
+    if(ok)
+    {
+        client_blob.assign(client_blob_ptr,client_blob_ptr+client_blob_length);
+        htls_persist_free(client_blob_ptr,client_blob_length);
+    }
+    htls_session_cache_free(client_cache);
+    /* 原子消费回调失败：拒绝0-RTT但继续完整1-RTT握手。 */
+    env.consume_fail=true;
+    env.store_fail=false;
+    {
+        htls_internal_test_reset_replay_cache();
+        htls_session_cache_t *c=htls_session_cache_create(4);
+        ok=ok && (c!=NULL);
+        if(c!=NULL)
+        {
+            htls_session_cache_set_persistence(c,&client_persist);
+            ok=ok && htls_session_cache_import(c,&client_persist,client_blob.data(),client_blob.size());
+            htls_test_memory_session_t session=htls_test_memory_session_t();
+            htls_test_persist_pair_options_t options;
+            options.certificate=certificate;
+            options.client_cache=c;
+            options.server_key=ticket_key;
+            options.server_key_length=sizeof(ticket_key);
+            options.use_replay_cache=true;
+            options.replay_persist=&replay_persist;
+            ok=ok && htls_test_persist_pair_create(&session,options);
+            static const uint8_t early[4]={'f','a','i','l'};
+            ok=ok && htls_test_persist_resume(&session,false,early,sizeof(early));
+            ok=ok && (env.consume_calls>=1);
+            htls_test_memory_session_free(&session);
+            htls_session_cache_free(c);
+        }
+    }
+    /* 原子消费成功但缓存保存失败：同样拒绝0-RTT并回退完整握手。 */
+    env.consume_fail=false;
+    env.store_fail=true;
+    env.consumed.clear();
+    {
+        htls_internal_test_reset_replay_cache();
+        htls_session_cache_t *c=htls_session_cache_create(4);
+        ok=ok && (c!=NULL);
+        if(c!=NULL)
+        {
+            htls_session_cache_set_persistence(c,&client_persist);
+            ok=ok && htls_session_cache_import(c,&client_persist,client_blob.data(),client_blob.size());
+            htls_test_memory_session_t session=htls_test_memory_session_t();
+            htls_test_persist_pair_options_t options;
+            options.certificate=certificate;
+            options.client_cache=c;
+            options.server_key=ticket_key;
+            options.server_key_length=sizeof(ticket_key);
+            options.use_replay_cache=true;
+            options.replay_persist=&replay_persist;
+            ok=ok && htls_test_persist_pair_create(&session,options);
+            static const uint8_t early[4]={'s','t','o','r'};
+            ok=ok && htls_test_persist_resume(&session,false,early,sizeof(early));
+            htls_test_memory_session_free(&session);
+            htls_session_cache_free(c);
+        }
+    }
+    env.store_fail=false;
+    /* 缺少原子消费回调时拒绝0-RTT。 */
+    {
+        htls_persist_config_t missing=htls_test_persist_make(&env,false,false);
+        htls_internal_test_reset_replay_cache();
+        htls_replay_cache_configure(600000,64);
+        ok=ok && htls_replay_cache_acquire();
+        htls_context_t fake;
+        memset(&fake,0,sizeof(fake));
+        fake.htls_tls_config.flags.early_data_replay_cache=1;
+        fake.htls_tls_config.early_data_replay_persist=missing;
+        uint8_t nonce[4]={'n','o','c','b'};
+        ok=ok && !htls_early_data_replay_check(&fake,nonce,sizeof(nonce));
+        htls_replay_cache_release();
+        htls_internal_test_reset_replay_cache();
+    }
+    /* 重放缓存过期清理并删除持久化数据。 */
+    {
+        env.present[HTLS_PERSIST_KIND_REPLAY_CACHE]=false;
+        env.blobs[HTLS_PERSIST_KIND_REPLAY_CACHE].clear();
+        htls_internal_test_reset_replay_cache();
+        htls_replay_cache_configure(1000,4);
+        ok=ok && htls_replay_cache_acquire();
+        htls_context_t fake;
+        memset(&fake,0,sizeof(fake));
+        fake.htls_tls_config.flags.early_data_replay_cache=1;
+        fake.htls_tls_config.early_data_replay_persist=replay_persist;
+        uint8_t nonce[4]={'e','x','p','c'};
+        ok=ok && htls_early_data_replay_check(&fake,nonce,sizeof(nonce));
+        ok=ok && env.present[HTLS_PERSIST_KIND_REPLAY_CACHE];
+        htls_internal_test_advance_replay_cache_time(1500);
+        uint64_t removes_before=env.remove_calls;
+        ok=ok && htls_replay_cache_save_persistent(&replay_persist);
+        ok=ok && !env.present[HTLS_PERSIST_KIND_REPLAY_CACHE] && (env.remove_calls>removes_before);
+        htls_replay_cache_release();
+        htls_internal_test_reset_replay_cache();
+    }
+    return ok;
+}
+
+struct htls_test_persist_lock_state_t
+{
+    std::recursive_mutex mutex;
+    std::atomic<long> locks{0};
+    std::atomic<long> unlocks{0};
+};
+
+static void htls_test_persist_lock_cb(void *usr)
+{
+    htls_test_persist_lock_state_t *state=(htls_test_persist_lock_state_t *)usr;
+    state->mutex.lock();
+    state->locks.fetch_add(1,std::memory_order_relaxed);
+}
+
+static void htls_test_persist_unlock_cb(void *usr)
+{
+    htls_test_persist_lock_state_t *state=(htls_test_persist_lock_state_t *)usr;
+    state->unlocks.fetch_add(1,std::memory_order_relaxed);
+    state->mutex.unlock();
+}
+
+static bool htls_test_persist_lock_pairing(const htls_test_certificate_t *certificate)
+{
+    static const uint8_t ticket_key[16]={0x91,0x92,0x93,0x94,0x95,0x96,0x97,0x98,0x99,0x9a,0x9b,0x9c,0x9d,0x9e,0x9f,0xa0};
+    htls_test_persist_env_t env;
+    htls_test_persist_env_init(&env,0x3d);
+    htls_persist_config_t persist=htls_test_persist_make(&env,false);
+    htls_test_persist_lock_state_t client_state;
+    htls_test_persist_lock_state_t server_state;
+    htls_test_persist_lock_state_t ring_state;
+    htls_session_cache_t *cache=htls_session_cache_create(4);
+    htls_ticket_key_ring_t *ring=htls_ticket_key_ring_create(16,4);
+    bool ok=(cache!=NULL) && (ring!=NULL);
+    if(!ok)
+    {
+        if(cache!=NULL) htls_session_cache_free(cache);
+        if(ring!=NULL) htls_ticket_key_ring_free(ring);
+        return false;
+    }
+    htls_session_cache_set_persistence(cache,&persist);
+    htls_ticket_key_ring_set_persistence(ring,&persist);
+    htls_ticket_key_ring_set_lock(ring,htls_test_persist_lock_cb,htls_test_persist_unlock_cb,&ring_state);
+    ok=ok && htls_ticket_key_ring_set_keys(ring,ticket_key,16,1);
+    ok=ok && htls_ticket_key_ring_save_persistent(ring);
+    ok=ok && (ring_state.locks.load()==ring_state.unlocks.load()) && (ring_state.locks.load()>0);
+    htls_test_memory_session_t session=htls_test_memory_session_t();
+    htls_test_persist_pair_options_t options;
+    options.certificate=certificate;
+    options.client_cache=cache;
+    options.server_ring=ring;
+    options.use_replay_cache=true;
+    options.replay_persist=&persist;
+    options.client_lock=htls_test_persist_lock_cb;
+    options.client_unlock=htls_test_persist_unlock_cb;
+    options.client_lock_usr=&client_state;
+    options.server_lock=htls_test_persist_lock_cb;
+    options.server_unlock=htls_test_persist_unlock_cb;
+    options.server_lock_usr=&server_state;
+    htls_internal_test_reset_replay_cache();
+    ok=ok && htls_test_persist_pair_create(&session,options);
+    ok=ok && htls_test_persist_full_handshake(&session);
+    ok=ok && (client_state.locks.load()==client_state.unlocks.load()) && (client_state.locks.load()>0);
+    ok=ok && (server_state.locks.load()==server_state.unlocks.load()) && (server_state.locks.load()>0);
+    htls_test_memory_session_free(&session);
+    htls_ticket_key_ring_free(ring);
+    ok=ok && (ring_state.locks.load()==ring_state.unlocks.load());
+    htls_session_cache_free(cache);
+    htls_internal_test_reset_replay_cache();
     return ok;
 }
 
@@ -22166,7 +23630,32 @@ static bool htls_test_public_symbols(void)
         "htls_ech_server_config_add_ex",
         "htls_tls_config_set_server_certificate_types",
         "htls_tls_config_set_client_certificate_types",
-        "htls_send_fatal_alert"
+        "htls_send_fatal_alert",
+        "htls_persist_config_init",
+        "htls_persist_free",
+        "htls_session_cache_set_persistence",
+        "htls_session_cache_load_persistent",
+        "htls_session_cache_save_persistent",
+        "htls_session_cache_persistence_failed",
+        "htls_session_cache_export",
+        "htls_session_cache_import",
+        "htls_replay_cache_export",
+        "htls_replay_cache_import",
+        "htls_replay_cache_save_persistent",
+        "htls_replay_cache_load_persistent",
+        "htls_tls_config_set_session_ticket_key_ring",
+        "htls_tls_config_set_early_data_replay_persistence",
+        "htls_ticket_key_ring_create",
+        "htls_ticket_key_ring_free",
+        "htls_ticket_key_ring_set_lock",
+        "htls_ticket_key_ring_set_persistence",
+        "htls_ticket_key_ring_set_keys",
+        "htls_ticket_key_ring_rotate",
+        "htls_ticket_key_ring_count",
+        "htls_ticket_key_ring_load_persistent",
+        "htls_ticket_key_ring_save_persistent",
+        "htls_ticket_key_ring_export",
+        "htls_ticket_key_ring_import"
     };
     for(size_t i=0; i<sizeof(symbols)/sizeof(symbols[0]); i++)
     {
@@ -44432,6 +45921,14 @@ int main(int argc,const char *argv[])
     tests.push_back({"tls1.3 PSK availability gating",[&certificate](){ return htls_test_tls13_psk_availability_gating(&certificate); }});
     tests.push_back({"TLS1.3 client psk_key_exchange_modes",[&certificate](){ return htls_test_tls13_client_psk_key_exchange_modes(&certificate); }});
     tests.push_back({"TLS1.3 server NST requires psk_key_exchange_modes",[&certificate](){ return htls_test_tls13_server_nst_requires_psk_modes(&certificate); }});
+    tests.push_back({"0-RTT persist client restart",[&certificate](){ return htls_test_persist_client_restart(&certificate); }});
+    tests.push_back({"0-RTT persist client expiry",[&certificate](){ return htls_test_persist_client_expiry(&certificate); }});
+    tests.push_back({"0-RTT persist client binding",[&certificate](){ return htls_test_persist_client_binding(&certificate); }});
+    tests.push_back({"0-RTT persist client tamper rollback",[&certificate](){ return htls_test_persist_client_tamper(&certificate); }});
+    tests.push_back({"0-RTT persist ticket key ring",[&certificate](){ return htls_test_persist_ticket_key_ring(&certificate); }});
+    tests.push_back({"0-RTT persist replay restart",[&certificate](){ return htls_test_with_builtin_replay_cache([&](){ return htls_test_persist_replay_restart(&certificate); }); }});
+    tests.push_back({"0-RTT persist replay failures",[&certificate](){ return htls_test_with_builtin_replay_cache([&](){ return htls_test_persist_replay_failures(&certificate); }); }});
+    tests.push_back({"0-RTT persist lock pairing",[&certificate](){ return htls_test_with_builtin_replay_cache([&](){ return htls_test_persist_lock_pairing(&certificate); }); }});
     tests.push_back({"replay cache semantics",[&certificate](){(void)certificate; return htls_test_with_builtin_replay_cache([](){ return htls_test_replay_cache_semantics(); }); }});
     tests.push_back({"replay cache concurrency",[&certificate](){(void)certificate; return htls_test_with_builtin_replay_cache([](){ return htls_test_replay_cache_concurrency(); }); }});
     tests.push_back({"ech config",[&certificate](){(void)certificate; return htls_test_ech_config(); }});

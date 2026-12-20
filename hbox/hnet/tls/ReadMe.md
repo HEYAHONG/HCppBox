@@ -94,6 +94,61 @@ TLS/DTLS 使用当前写密钥保护告警；DTLS 发送后停止重传定时器
 内部致命错误路径复用同一告警排队/flush/DTLS 清理状态机。本接口仅新增公共函数，未改变公共结构布局
 与 `htls_context_size()`/`htls_context_buffer_size()` 返回值。
 
+## 0-RTT持久化
+
+htls 提供可选的 TLS1.3 0-RTT 持久化框架，库本身不访问文件系统、数据库或平台存储，
+存储、加载、删除与重放原子消费全部由用户回调实现；库负责版本化序列化/反序列化、
+格式合法性检查、SHA-256 摘要校验以及强制密钥保护回调。未配置回调时保持原有的纯内存
+会话缓存/票据密钥/重放缓存行为，不调用任何持久化回调，也不增加锁回调调用。
+
+- 公共类型与配置：`htls_persist_config_t`（`usr`、`store`、`load`、`remove`、`protect`、
+  `unprotect`、`replay_consume`、可选的 `generation_check` 与 `initial_generation`）、
+  `htls_persist_config_init()`、`htls_persist_free()`。数据类型为
+  `HTLS_PERSIST_KIND_SESSION_CACHE`(1)、`HTLS_PERSIST_KIND_TICKET_KEYS`(2)、
+  `HTLS_PERSIST_KIND_REPLAY_CACHE`(3)。`store/load/remove/protect/unprotect` 必须全部提供
+  才启用存储持久化；`protect/unprotect` 必须对明文负载做加密/完整性保护（回调可通过
+  `hmalloc` 返回输出并由 htls 安全清零后 `hfree`），禁止明文落盘。`load` 返回 1 成功、
+  0 不存在、-1 失败，查询时 `data==NULL/capacity==0`。序列化格式含魔数、版本、类型、
+  64 位单调 generation、长度与 SHA-256 摘要，头部（含版本/类型/generation）作为 AAD
+  传给保护回调；截断、损坏、错误版本、错误密钥、未保护或旧 generation 数据均被拒绝。
+- 客户端会话票据：`htls_session_cache_set_persistence()` 为会话缓存配置回调；
+  客户端上下文首次创建时自动加载已存票据，NST/会话缓存更新后自动保存，过期条目在加载、
+  保存与查找过期清理时安全擦除并同步更新/删除持久化数据。持久化字段覆盖现有
+  `htls_session_entry_t`（包括 TLS1.3 resumption secret、ticket/nonce、age_add、
+  lifetime、timestamp、cipher suite、ALPN/SNI 绑定、max_early_data、撤销检查与序列，
+  以及 TLS1.2 会话字段）。保存失败不破坏当前连接，`htls_session_cache_persistence_failed()`
+  可查询，失败后自动保存暂停，可通过 `htls_session_cache_save_persistent()` 显式重试。
+  提供 `htls_session_cache_load_persistent()`、`save_persistent()`、`export()`、
+  `import()` 与 `persistence_failed()`；导入/加载失败保持原缓存不变，客户端因此回退
+  完整 1-RTT 握手。
+- 服务端票据密钥环：`htls_ticket_key_ring_t` 提供 `create/free/set_lock/set_persistence/
+  set_keys/rotate/count/load_persistent/save_persistent/export/import`。密钥长度16/24/32，
+  容量1~`HTLS_TICKET_KEY_RING_MAX_KEYS`(8)，索引0用于签发新票据、其余用于解密旧票据。
+  `htls_tls_config_set_session_ticket_key_ring()` 将密钥环绑定到服务端配置（与显式票据
+  密钥互斥）；服务端上下文首次创建时自动加载持久化密钥环，加载失败时按无可用票据密钥
+  处理（拒绝恢复/0-RTT 并回退完整握手）。`htls_ticket_key_ring_rotate()` 将新密钥插入
+  索引0并保存持久化数据，保存失败时回滚内存密钥并返回 false；持续轮换淘汰旧密钥后旧
+  票据自然失效。密钥环操作使用可选对象锁回调（`htls_ticket_key_ring_set_lock()`），
+  `htls_tls_config_t` 新增 `ticket_key_ring` 字段。
+- 服务端0-RTT重放缓存：`htls_tls_config_set_early_data_replay_persistence()` 为内置
+  重放缓存配置持久化（外部 `early_data_replay_check` 回调仍优先，持久化由应用自行实现）。
+  服务端上下文首次创建时自动加载重放缓存；每次接受 0-RTT 前必须调用
+  `replay_consume` 原子回调检查并持久化使用标记，成功后更新内存缓存并保存快照；回调
+  缺失、返回失败、存储保存失败、已加载数据损坏/回滚或旧数据回放时拒绝 0-RTT 并继续
+  完整1-RTT握手。`replay_consume` 必须由应用保证并发/多进程原子性（CAS/事务/唯一约束）。
+  提供 `htls_replay_cache_export()`、`import()`、`save_persistent()`、
+  `load_persistent()`；过期条目安全清理，无有效条目时删除持久化数据。
+- 锁回调交互：持久化快照在会话缓存锁/密钥环锁内完成后先释放对象锁，再调用用户保护/
+  存储回调；重放缓存使用独立进程级持久化串行锁且不在重放数据锁内调用用户回调。
+  持久化回调在上下文锁持有期间执行（与其他用户回调一致），用户需提供递归锁或避免在
+  回调中重入同一上下文；持久化回调不得重入同一对象的持久化接口。锁层次为
+  “上下文锁 -> 会话缓存/密钥环锁”及“重放持久化串行锁 -> 重放数据锁”，无反向嵌套。
+- ABI/迁移：`htls_tls_config_t` 末尾追加 `early_data_replay_persist` 与 `ticket_key_ring`
+  字段，内嵌该配置的 DTLS/QUIC 配置及上下文大小相应增大（`htls_context_size()`/
+  `htls_context_buffer_size()` 等返回值变化），`htls_session_cache_t`/`htls_ticket_key_ring_t`
+  不透明结构布局与上下文尺寸变化；依赖旧结构大小的下游需按新头文件重新编译并按返回值
+  重新分配缓冲区。公共 API 仅新增，已同步 `hbox_symbol.c`、符号测试与单元测试。
+
 ## 上下文锁定/解锁回调
 
 htls 为 TLS `htls_context_t`、DTLS `htls_dtls_context_t`、QUIC `htls_quic_context_t`
@@ -156,7 +211,8 @@ htls 为 TLS `htls_context_t`、DTLS `htls_dtls_context_t`、QUIC `htls_quic_con
 - [htls_gost.c](htls_gost.c)：GOST TLS 辅助算法与密钥传输编码（由 htls_tls.c 包含）
 - [htls_handshake.c](htls_handshake.c)：握手
 - [htls_credentials.c](htls_credentials.c)：PEM 凭据
-- [htls_session.c](htls_session.c)：会话缓存与票据
+- [htls_session.c](htls_session.c)：会话缓存、票据密钥环与0-RTT重放缓存
+- [htls_persist.c](htls_persist.c)：0-RTT持久化序列化、摘要与保护框架（由 htls_tls.c 包含）
 - [htls_ech.h](htls_ech.h)：ECH 配置与 HPKE 载荷声明
 - [htls_ech.c](htls_ech.c)：ECH 配置与 HPKE 载荷实现（由 htls_tls.c 包含）
 - [htls_dtls.h](htls_dtls.h)：DTLS 公共接口声明

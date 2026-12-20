@@ -19,6 +19,10 @@ extern "C"
 
 typedef struct htls_session_cache htls_session_cache_t;
 typedef struct htls_certificate_store htls_certificate_store_t;
+typedef struct htls_ticket_key_ring htls_ticket_key_ring_t;
+
+/** \brief 会话票据密钥环最大密钥数量 */
+#define HTLS_TICKET_KEY_RING_MAX_KEYS 8
 
 /** \brief 外部PSK条目（多identity） */
 typedef struct
@@ -317,6 +321,8 @@ typedef struct
     size_t server_certificate_type_count;   /**< 服务器证书类型列表长度 */
     uint8_t client_certificate_types[HTLS_MAX_CERTIFICATE_TYPES]; /**< 可接受的客户端证书类型(RFC7250)，空表示默认{X.509} */
     size_t client_certificate_type_count;   /**< 客户端证书类型列表长度 */
+    htls_persist_config_t early_data_replay_persist; /**< 0-RTT重放缓存/票据密钥持久化回调配置，默认禁用 */
+    htls_ticket_key_ring_t *ticket_key_ring; /**< 服务端会话票据密钥环，可为空；与显式票据密钥互斥 */
 }   htls_tls_config_t;
 
 /** \brief 初始化配置
@@ -474,6 +480,16 @@ void htls_tls_config_set_quic_transport_parameters(htls_tls_config_t *config,con
  */
 void htls_tls_config_set_early_data_replay_check(htls_tls_config_t *config,htls_early_data_replay_check_t callback,void *usr);
 
+/** \brief 设置0-RTT重放缓存持久化回调
+ *
+ * 仅在内置重放缓存模式（htls_tls_config_set_early_data_replay_cache）下生效；
+ * 外部early_data_replay_check回调仍优先并由应用自行持久化。
+ * 配置后服务端上下文首次创建时自动加载已存重放缓存；接受0-RTT前必须调用
+ * persist->replay_consume原子消费回调并保存更新后的缓存。回调缺失/失败/数据损坏/
+ * 回滚时拒绝0-RTT并回退完整1-RTT握手。persist为NULL或全零禁用持久化。
+ */
+void htls_tls_config_set_early_data_replay_persistence(htls_tls_config_t *config,const htls_persist_config_t *persist);
+
 /** \brief 启用/禁用内置0-RTT重放缓存（服务端）
  *
  * 未设置外部回调时，启用后使用进程级共享的内存缓存；外部回调存在时回调优先。
@@ -613,6 +629,56 @@ void htls_tls_config_set_session_ticket(htls_tls_config_t *config,bool request_s
  */
 void htls_tls_config_set_session_ticket_keys(htls_tls_config_t *config,const uint8_t *session_ticket_keys,size_t session_ticket_key_length,size_t session_ticket_key_count);
 
+/** \brief 设置服务端会话票据密钥环
+ *
+ * ring由应用创建并保持生命周期覆盖所有引用它的上下文；清除显式票据密钥设置。
+ * 若密钥环配置了持久化，服务端上下文首次创建时会自动加载已存密钥环；
+ * 加载失败时该上下文按无票据密钥处理（拒绝恢复/0-RTT并回退完整握手）。
+ * ring为NULL时清除密钥环设置。
+ */
+void htls_tls_config_set_session_ticket_key_ring(htls_tls_config_t *config,htls_ticket_key_ring_t *ring);
+
+/** \brief 创建会话票据密钥环
+ *
+ * key_length仅支持16/24/32字节；capacity为可保存密钥代数，1~HTLS_TICKET_KEY_RING_MAX_KEYS，
+ * 0使用默认4。新密钥位于索引0，用于签发票据；其余旧密钥用于解密旧票据。
+ */
+htls_ticket_key_ring_t *htls_ticket_key_ring_create(size_t key_length,size_t capacity);
+
+/** \brief 释放会话票据密钥环并清零密钥 */
+void htls_ticket_key_ring_free(htls_ticket_key_ring_t *ring);
+
+/** \brief 设置会话票据密钥环锁回调（仅两者同时非空时启用） */
+void htls_ticket_key_ring_set_lock(htls_ticket_key_ring_t *ring,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr);
+
+/** \brief 设置会话票据密钥环持久化回调配置（NULL或全零禁用） */
+void htls_ticket_key_ring_set_persistence(htls_ticket_key_ring_t *ring,const htls_persist_config_t *persist);
+
+/** \brief 设置密钥环中的密钥列表（索引0用于签发，后续用于解密） */
+bool htls_ticket_key_ring_set_keys(htls_ticket_key_ring_t *ring,const uint8_t *keys,size_t key_length,size_t key_count);
+
+/** \brief 轮换会话票据密钥
+ *
+ * new_key插入索引0，旧密钥依次后移，超出capacity的最旧密钥丢弃并安全清零。
+ * 配置持久化时自动调用保存回调；保存失败时回滚内存密钥并返回false。
+ */
+bool htls_ticket_key_ring_rotate(htls_ticket_key_ring_t *ring,const uint8_t *new_key,size_t key_length);
+
+/** \brief 获取密钥环密钥数量 */
+size_t htls_ticket_key_ring_count(const htls_ticket_key_ring_t *ring);
+
+/** \brief 从持久化存储加载密钥环（不存在视为成功并保持原状；损坏/错误密钥/回滚返回false） */
+bool htls_ticket_key_ring_load_persistent(htls_ticket_key_ring_t *ring);
+
+/** \brief 保存密钥环到持久化存储 */
+bool htls_ticket_key_ring_save_persistent(htls_ticket_key_ring_t *ring);
+
+/** \brief 导出受保护的密钥环序列化数据（data通过hmalloc分配，使用htls_persist_free释放） */
+bool htls_ticket_key_ring_export(htls_ticket_key_ring_t *ring,const htls_persist_config_t *persist,uint8_t **data,size_t *length);
+
+/** \brief 导入受保护的密钥环序列化数据（校验失败/回滚时保持原状并返回false） */
+bool htls_ticket_key_ring_import(htls_ticket_key_ring_t *ring,const htls_persist_config_t *persist,const uint8_t *data,size_t length);
+
 /** \brief 设置缓冲区大小
  */
 void htls_tls_config_set_buffer_sizes(htls_tls_config_t *config,uint16_t max_record_size,uint16_t max_handshake_size);
@@ -667,6 +733,42 @@ bool htls_session_cache_remove_by_id(htls_session_cache_t *cache,const uint8_t *
 /** \brief 按服务器名称移除缓存条目
  */
 bool htls_session_cache_remove_by_host(htls_session_cache_t *cache,const char *host);
+
+/** \brief 设置会话缓存持久化回调
+ *
+ * 客户端首次创建引用该缓存的上下文时自动加载已存票据；NST/会话缓存更新后自动保存，
+ * 过期清理/删除/清空同步更新或删除持久化数据。保存失败不破坏当前连接，
+ * 标记持久化失败并停止自动保存（可通过htls_session_cache_save_persistent显式重试）。
+ * 损坏/截断/错误密钥/错误版本/回滚数据被拒绝且不导入任何票据。
+ */
+void htls_session_cache_set_persistence(htls_session_cache_t *cache,const htls_persist_config_t *persist);
+
+/** \brief 从持久化存储加载会话票据（不存在视为成功；损坏/回滚返回false） */
+bool htls_session_cache_load_persistent(htls_session_cache_t *cache);
+
+/** \brief 保存会话票据到持久化存储（无有效条目时调用删除回调） */
+bool htls_session_cache_save_persistent(htls_session_cache_t *cache);
+
+/** \brief 查询会话缓存是否处于保存失败状态（失败后自动保存暂停） */
+bool htls_session_cache_persistence_failed(const htls_session_cache_t *cache);
+
+/** \brief 导出受保护的会话缓存序列化数据（data通过hmalloc分配，使用htls_persist_free释放） */
+bool htls_session_cache_export(htls_session_cache_t *cache,const htls_persist_config_t *persist,uint8_t **data,size_t *length);
+
+/** \brief 导入受保护的会话缓存序列化数据（校验失败/回滚时保持原状并返回false） */
+bool htls_session_cache_import(htls_session_cache_t *cache,const htls_persist_config_t *persist,const uint8_t *data,size_t length);
+
+/** \brief 导出内置0-RTT重放缓存（受保护序列化数据，使用htls_persist_free释放） */
+bool htls_replay_cache_export(const htls_persist_config_t *persist,uint8_t **data,size_t *length);
+
+/** \brief 导入内置0-RTT重放缓存（损坏/回滚时保持原状并返回false） */
+bool htls_replay_cache_import(const htls_persist_config_t *persist,const uint8_t *data,size_t length);
+
+/** \brief 保存内置0-RTT重放缓存到持久化存储（无有效条目时调用删除回调） */
+bool htls_replay_cache_save_persistent(const htls_persist_config_t *persist);
+
+/** \brief 从持久化存储加载内置0-RTT重放缓存（不存在视为成功；损坏/回滚返回false） */
+bool htls_replay_cache_load_persistent(const htls_persist_config_t *persist);
 
 /** \brief 设置角色
  */

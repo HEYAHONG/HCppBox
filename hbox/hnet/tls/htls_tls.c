@@ -16,6 +16,7 @@
 #include "htls_util.c"
 #include "htls_gost.c"
 #include "htls_crypto.c"
+#include "htls_persist.c"
 #include "htls_srp.c"
 #include "htls_ech.c"
 #include "htls_session.c"
@@ -773,6 +774,15 @@ bool htls_tls_config_check(const htls_tls_config_t *config)
             return false;
         }
     }
+    if(config->ticket_key_ring!=NULL)
+    {
+        size_t ring_key_length=htls_ticket_key_ring_key_length(config->ticket_key_ring);
+        if(((ring_key_length!=16) && (ring_key_length!=24) && (ring_key_length!=32))
+                || (config->session_ticket_key!=NULL) || (config->session_ticket_keys!=NULL))
+        {
+            return false;
+        }
+    }
     if((config->max_record_size!=0) && ((config->max_record_size<512) || (config->max_record_size>16384)))
     {
         return false;
@@ -968,6 +978,7 @@ static bool htls_context_layout(const htls_tls_config_t *config,size_t *rx_capac
                            || config->flags.request_session_ticket
                            || (config->session_ticket_key!=NULL)
                            || (config->session_ticket_keys!=NULL)
+                           || (config->ticket_key_ring!=NULL)
                            || htls_tls_config_has_psk(config));
     if(tls13_state_enabled!=NULL)
     {
@@ -976,7 +987,8 @@ static bool htls_context_layout(const htls_tls_config_t *config,size_t *rx_capac
     bool has_ticket_state=(config->session_cache!=NULL)
                            || config->flags.request_session_ticket
                            || (config->session_ticket_key!=NULL)
-                           || (config->session_ticket_keys!=NULL);
+                           || (config->session_ticket_keys!=NULL)
+                           || (config->ticket_key_ring!=NULL);
     if(psk_state_enabled!=NULL)
     {
         *psk_state_enabled=has_psk_state;
@@ -1218,8 +1230,22 @@ htls_context_t *htls_context_init(void *buffer,size_t buffer_size,const htls_tls
     context->certificate_pss=certificate_pss;
     context->certificate_pq_algorithm=certificate_pq_algorithm;
     context->flags.heap_allocated=false;
+    if((config->role==HTLS_ROLE_SERVER) && (context->htls_tls_config.ticket_key_ring!=NULL))
+    {
+        (void)htls_ticket_key_ring_prepare_server(context->htls_tls_config.ticket_key_ring);
+    }
     if(config->role==HTLS_ROLE_CLIENT)
     {
+        if((config->session_cache!=NULL) && htls_persist_config_any(&config->session_cache->persist))
+        {
+            int cache_lock_token=htls_session_cache_lock(config->session_cache);
+            bool need_load=!config->session_cache->persist_loaded;
+            htls_session_cache_unlock(config->session_cache,cache_lock_token);
+            if(need_load)
+            {
+                (void)htls_session_cache_load_persistent(config->session_cache);
+            }
+        }
         if((config->session_cache!=NULL) && (config->server_name!=NULL))
         {
             htls_session_entry_t entry;
@@ -1304,6 +1330,10 @@ htls_context_t *htls_context_init(void *buffer,size_t buffer_size,const htls_tls
         if(!htls_replay_cache_acquire())
         {
             return NULL;
+        }
+        if(htls_persist_config_any(&context->htls_tls_config.early_data_replay_persist))
+        {
+            (void)htls_replay_cache_load_auto(&context->htls_tls_config.early_data_replay_persist);
         }
     }
     return context;

@@ -373,6 +373,20 @@ void htls_tls_config_set_session_ticket_keys(htls_tls_config_t *config,const uin
     config->session_ticket_key_length=session_ticket_key_length;
     config->session_ticket_key_count=session_ticket_key_count;
     config->session_ticket_key=NULL;
+    config->ticket_key_ring=NULL;
+}
+
+void htls_tls_config_set_session_ticket_key_ring(htls_tls_config_t *config,htls_ticket_key_ring_t *ring)
+{
+    if(config==NULL) return;
+    config->ticket_key_ring=ring;
+    if(ring!=NULL)
+    {
+        config->session_ticket_key=NULL;
+        config->session_ticket_key_length=0;
+        config->session_ticket_keys=NULL;
+        config->session_ticket_key_count=0;
+    }
 }
 
 void htls_tls_config_set_revocation_fetch(htls_tls_config_t *config,htls_revocation_fetch_callback_t revocation_fetch_callback,void *usr)
@@ -423,6 +437,22 @@ void htls_tls_config_set_early_data_replay_cache(htls_tls_config_t *config,bool 
     if(enable)
     {
         htls_replay_cache_configure(window_ms,capacity);
+    }
+}
+
+void htls_tls_config_set_early_data_replay_persistence(htls_tls_config_t *config,const htls_persist_config_t *persist)
+{
+    if(config==NULL)
+    {
+        return;
+    }
+    if(persist==NULL)
+    {
+        memset(&config->early_data_replay_persist,0,sizeof(config->early_data_replay_persist));
+    }
+    else
+    {
+        config->early_data_replay_persist=*persist;
     }
 }
 
@@ -716,6 +746,7 @@ void htls_tls_config_set_session_ticket(htls_tls_config_t *config,bool request_s
     config->session_ticket_key_length=session_ticket_key_length;
     config->session_ticket_keys=NULL;
     config->session_ticket_key_count=0;
+    config->ticket_key_ring=NULL;
 }
 
 void htls_tls_config_set_buffer_sizes(htls_tls_config_t *config,uint16_t max_record_size,uint16_t max_handshake_size)

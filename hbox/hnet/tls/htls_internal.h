@@ -1290,7 +1290,36 @@ struct htls_session_cache
     htls_lock_callback_t lock_callback;
     htls_unlock_callback_t unlock_callback;
     void *lock_usr;
+    htls_persist_config_t persist;
+    uint64_t persist_generation;
+    bool persist_loaded;
+    bool persist_save_failed;
+    bool persist_saving;
 };
+
+struct htls_ticket_key_ring
+{
+    uint8_t keys[HTLS_TICKET_KEY_RING_MAX_KEYS][32];
+    size_t key_count;
+    size_t capacity;
+    size_t key_length;
+    htls_persist_config_t persist;
+    uint64_t persist_generation;
+    bool persist_loaded;
+    bool persist_save_failed;
+    bool persist_unavailable;
+    bool persist_load_failed;
+    bool persist_saving;
+    htls_lock_callback_t lock_callback;
+    htls_unlock_callback_t unlock_callback;
+    void *lock_usr;
+};
+
+/* 会话票据密钥环内部辅助（htls_session.c实现）。 */
+size_t htls_ticket_key_ring_key_count(const htls_ticket_key_ring_t *ring);
+size_t htls_ticket_key_ring_key_length(const htls_ticket_key_ring_t *ring);
+bool htls_ticket_key_ring_copy_key(const htls_ticket_key_ring_t *ring,size_t index,uint8_t *key,size_t *key_length);
+bool htls_ticket_key_ring_prepare_server(const htls_ticket_key_ring_t *ring);
 
 static inline bool htls_tls_config_has_server_trust_anchor(const htls_tls_config_t *config)
 {
@@ -2250,6 +2279,8 @@ void htls_replay_cache_release(void);
 void htls_replay_cache_reset(void);
 bool htls_replay_cache_check(const uint8_t *ticket_nonce,size_t ticket_nonce_length);
 bool htls_early_data_replay_check(htls_context_t *context,const uint8_t *ticket_nonce,size_t ticket_nonce_length);
+bool htls_replay_cache_load_auto(const htls_persist_config_t *persist);
+bool htls_replay_cache_check_persistent(const htls_persist_config_t *persist,const uint8_t *ticket_nonce,size_t ticket_nonce_length);
 void htls_ech_context_cleanup(htls_context_t *context);
 bool htls_ech_get_retry_configs(const htls_context_t *context,const uint8_t **retry_configs,size_t *retry_configs_length);
 bool htls_ech_hpke_sender_init(hhpke_context_ex_t *context,const htls_ech_config_t *config,

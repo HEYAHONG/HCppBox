@@ -477,6 +477,100 @@ typedef bool (*htls_sni_callback_t)(htls_context_t *context,const char *server_n
  * \return true表示允许（未重放），false表示拒绝早期数据（仍继续完整握手）。
  */
 typedef bool (*htls_early_data_replay_check_t)(htls_context_t *context,const uint8_t *ticket_nonce,size_t ticket_nonce_length,void *usr);
+
+/** \brief 0-RTT持久化数据类型 */
+#define HTLS_PERSIST_KIND_SESSION_CACHE 1   /**< 客户端会话票据缓存 */
+#define HTLS_PERSIST_KIND_TICKET_KEYS   2   /**< 服务端会话票据密钥环 */
+#define HTLS_PERSIST_KIND_REPLAY_CACHE  3   /**< 服务端0-RTT重放缓存 */
+
+/** \brief 0-RTT持久化序列化数据大小上限 */
+#define HTLS_PERSIST_MAX_BLOB_SIZE      (1024U*1024U)
+
+/** \brief 0-RTT持久化存储回调
+ *
+ * 将已保护序列化数据写入用户存储。data/len仅在回调期间有效。
+ * 返回true表示成功，false表示失败（失败时0-RTT继续握手但拒绝早期数据）。
+ */
+typedef bool (*htls_persist_store_callback_t)(void *usr,uint8_t kind,const uint8_t *data,size_t length);
+
+/** \brief 0-RTT持久化加载回调
+ *
+ * data为NULL且capacity为0时查询所需长度，此时成功返回1并将长度写入*length。
+ * 否则将存储数据复制到data（容量capacity），成功返回1并设置实际长度；
+ * 返回0表示不存在，返回-1表示失败或容量不足。长度超过HTLS_PERSIST_MAX_BLOB_SIZE视为失败。
+ */
+typedef int (*htls_persist_load_callback_t)(void *usr,uint8_t kind,uint8_t *data,size_t capacity,size_t *length);
+
+/** \brief 0-RTT持久化删除回调
+ *
+ * 删除指定类型的持久化数据（如过期清理或会话缓存清空）。
+ * 返回true表示成功或数据本来不存在。
+ */
+typedef bool (*htls_persist_remove_callback_t)(void *usr,uint8_t kind);
+
+/** \brief 0-RTT持久化原子消费回调（服务端重放保护）
+ *
+ * 在允许0-RTT前由服务端调用，应用必须以原子事务/CAS语义检查ticket_nonce在
+ * now_ms与window_ms定义的时间窗内是否已使用，并在未使用时原子写入使用标记。
+ * 返回true表示未重放且使用标记已持久化；返回false表示重放、失败或缺少原子保证，
+ * htls将拒绝0-RTT并回退完整握手。回调必须自身保证并发/多进程原子性。
+ */
+typedef bool (*htls_persist_replay_consume_callback_t)(void *usr,const uint8_t *ticket_nonce,size_t ticket_nonce_length,uint64_t now_ms,uint64_t window_ms);
+
+/** \brief 0-RTT持久化密钥保护回调
+ *
+ * 对明文序列化负载进行加密/完整性保护。aad为格式头（含版本/类型/generation），
+ * 必须作为AEAD关联数据或MAC输入。输出缓冲由回调通过hmalloc分配并由htls使用hfree释放；
+ * 返回false表示失败。
+ */
+typedef bool (*htls_persist_protect_callback_t)(void *usr,uint8_t kind,const uint8_t *aad,size_t aad_length,
+        const uint8_t *plain,size_t plain_length,uint8_t **protected_data,size_t *protected_length);
+
+/** \brief 0-RTT持久化密钥解保护回调
+ *
+ * 校验并解密protect生成的数据，aad必须与保护时一致。明文缓冲由回调通过hmalloc分配，
+ * htls使用后安全清零并hfree。返回false表示密钥错误/认证失败/格式损坏。
+ */
+typedef bool (*htls_persist_unprotect_callback_t)(void *usr,uint8_t kind,const uint8_t *aad,size_t aad_length,
+        const uint8_t *protected_data,size_t protected_length,uint8_t **plain,size_t *plain_length);
+
+/** \brief 0-RTT持久化回滚检查回调
+ *
+ * 在导入/加载数据前调用，应用可结合自身原子状态验证generation不小于已见最新值。
+ * 返回true表示接受，false表示拒绝（回滚或更旧generation）。
+ */
+typedef bool (*htls_persist_generation_check_callback_t)(void *usr,uint8_t kind,uint64_t generation);
+
+/** \brief 0-RTT持久化回调配置
+ *
+ * 所有回调默认NULL，未配置时htls保持纯内存行为且不调用任何持久化回调。
+ * store/load/remove/protect/unprotect均需提供方可启用持久化存储；
+ * 服务端重放缓存额外要求replay_consume，缺失时拒绝0-RTT。
+ * 持久化回调执行时不得重入同一对象的持久化接口。
+ */
+typedef struct
+{
+    void *usr;                                                          /**< 回调用户参数 */
+    htls_persist_store_callback_t store;                                /**< 存储回调 */
+    htls_persist_load_callback_t load;                                  /**< 加载回调 */
+    htls_persist_remove_callback_t remove;                              /**< 删除回调 */
+    htls_persist_protect_callback_t protect;                            /**< 保护回调 */
+    htls_persist_unprotect_callback_t unprotect;                        /**< 解保护回调 */
+    htls_persist_replay_consume_callback_t replay_consume;              /**< 重放原子消费回调 */
+    htls_persist_generation_check_callback_t generation_check;          /**< 可选回滚检查回调 */
+    uint64_t initial_generation;                                        /**< 导出起始generation基线，0使用默认值 */
+}   htls_persist_config_t;
+
+/** \brief 初始化0-RTT持久化回调配置为零（禁用持久化）
+ */
+void htls_persist_config_init(htls_persist_config_t *config);
+
+/** \brief 释放htls分配的持久化数据缓冲
+ *
+ * 先安全清零再hfree；data为NULL时安全返回。length为分配时长度。
+ */
+void htls_persist_free(void *data,size_t length);
+
 /** \brief SRP服务端用户校验器查询回调
  *
  * 按用户名返回salt与verifier（均为大端字节串）。返回false表示用户不存在。
