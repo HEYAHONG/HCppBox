@@ -625,6 +625,26 @@ static bool tls_context_lock_test(void)
     CHECK(client_stats.locks.load()==getter_locks_before+1);
     CHECK(htls_lock_test_balanced(client_stats));
 
+    /* fatal告警公共API在失败、重试与成功路径均成对加解锁。 */
+    long fatal_locks_before=client_stats.locks.load();
+    CHECK(htls_send_fatal_alert(pair.client,0)==HTLS_ERROR);
+    CHECK(client_stats.locks.load()==fatal_locks_before+1);
+    CHECK(htls_lock_test_balanced(client_stats));
+    pair.link.block_client.store(true);
+    fatal_locks_before=client_stats.locks.load();
+    CHECK(htls_send_fatal_alert(pair.client,49)==HTLS_WANT_WRITE);
+    CHECK(client_stats.locks.load()==fatal_locks_before+1);
+    CHECK(htls_lock_test_balanced(client_stats));
+    fatal_locks_before=client_stats.locks.load();
+    CHECK(htls_send_fatal_alert(pair.client,80)==HTLS_ERROR);
+    CHECK(client_stats.locks.load()==fatal_locks_before+1);
+    CHECK(htls_lock_test_balanced(client_stats));
+    pair.link.block_client.store(false);
+    fatal_locks_before=client_stats.locks.load();
+    CHECK(htls_send_fatal_alert(pair.client,49)==HTLS_OK);
+    CHECK(client_stats.locks.load()==fatal_locks_before+1);
+    CHECK(htls_lock_test_balanced(client_stats));
+
     tls_pair_free(pair);
 
     /* 回调失败路径仍需成对加解锁。 */

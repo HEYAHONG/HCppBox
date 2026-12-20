@@ -1852,6 +1852,77 @@ static htls_result_t h_htls_write(htls_context_t *context,const uint8_t *buffer,
     return HTLS_OK;
 }
 
+static htls_result_t h_htls_send_fatal_alert(htls_context_t *context,uint8_t alert)
+{
+    if(context==NULL)
+    {
+        return HTLS_ERROR;
+    }
+    if(context->flags.quic)
+    {
+        htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
+        return HTLS_ERROR;
+    }
+    uint8_t description=0;
+    if(!htls_fatal_alert_wire_description(context,alert,&description))
+    {
+        htls_set_error(context,HTLS_ERROR_INVALID_ARGUMENT);
+        return HTLS_ERROR;
+    }
+    if(context->flags.app_fatal_alert)
+    {
+        if(description!=(uint8_t)context->flags.fatal_alert_description)
+        {
+            htls_set_error(context,HTLS_ERROR_INVALID_STATE);
+            return HTLS_ERROR;
+        }
+    }
+    else
+    {
+        if(context->flags.alert_sent || context->flags.peer_fatal_alert
+                || context->flags.closed
+                || (context->htls_tls_state==HTLS_STATE_CLOSED)
+                || (context->htls_tls_state==HTLS_STATE_ERROR))
+        {
+            htls_set_error(context,HTLS_ERROR_INVALID_STATE);
+            return HTLS_ERROR;
+        }
+        context->flags.alert_sent=true;
+        context->flags.app_fatal_alert=true;
+        context->flags.fatal_alert_queued=false;
+        context->flags.fatal_alert_description=description;
+        htls_session_cache_invalidate_context(context);
+        htls_dtls_stop_timer(context);
+        context->htls_tls_state=HTLS_STATE_ERROR;
+    }
+    htls_result_t result=htls_fatal_alert_dispatch(context);
+    if(result==HTLS_OK)
+    {
+        context->flags.app_fatal_alert=false;
+        context->flags.fatal_alert_queued=false;
+        context->htls_tls_state=HTLS_STATE_ERROR;
+        htls_set_error(context,HTLS_ERROR_INVALID_STATE);
+        htls_net_close(&context->htls_tls_net);
+    }
+    else if(result!=HTLS_WANT_WRITE)
+    {
+        context->flags.app_fatal_alert=false;
+        context->flags.fatal_alert_queued=false;
+        context->htls_tls_state=HTLS_STATE_ERROR;
+        if(context->htls_tls_error==HTLS_ERROR_NONE)
+        {
+            htls_set_error(context,HTLS_ERROR_INVALID_STATE);
+        }
+        htls_net_close(&context->htls_tls_net);
+    }
+    else
+    {
+        context->htls_tls_state=HTLS_STATE_ERROR;
+        htls_set_error(context,HTLS_ERROR_INVALID_STATE);
+    }
+    return result;
+}
+
 static htls_result_t h_htls_shutdown(htls_context_t *context)
 {
     if(context==NULL)
@@ -1861,6 +1932,11 @@ static htls_result_t h_htls_shutdown(htls_context_t *context)
     if(context->htls_tls_state==HTLS_STATE_CLOSED)
     {
         return HTLS_OK;
+    }
+    if((context->htls_tls_state==HTLS_STATE_ERROR) || context->flags.alert_sent || context->flags.peer_fatal_alert)
+    {
+        htls_set_error(context,HTLS_ERROR_INVALID_STATE);
+        return HTLS_ERROR;
     }
     if(context->htls_tls_state==HTLS_STATE_CONNECTED)
     {
@@ -2300,6 +2376,13 @@ htls_result_t htls_shutdown(htls_context_t *context)
 {
     int lock_token=h_tls_lock(context);
     htls_result_t result=h_htls_shutdown(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+htls_result_t htls_send_fatal_alert(htls_context_t *context,uint8_t alert)
+{
+    int lock_token=h_tls_lock(context);
+    htls_result_t result=h_htls_send_fatal_alert(context,alert);
     h_tls_unlock(lock_token,context);
     return result;
 }

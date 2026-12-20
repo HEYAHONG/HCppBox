@@ -1918,6 +1918,9 @@ struct htls_context
         unsigned encrypt_then_mac:1;
         unsigned alert_sent:1;
         unsigned peer_fatal_alert:1;
+        unsigned app_fatal_alert:1; /**< 公共API待重试的致命告警 */
+        unsigned fatal_alert_queued:1; /**< 致命告警记录已写入发送缓冲 */
+        unsigned fatal_alert_description:8; /**< 当前致命告警描述 */
         unsigned record_bad_mac:1; /**< 记录层AEAD/CBC校验失败，致命告警应为bad_record_mac(20) */
         unsigned certificate_is_ec:1;
         unsigned client_certificate_requested:1;

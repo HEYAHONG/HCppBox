@@ -76,6 +76,24 @@ decode_error/illegal_parameter 拒绝。无共同类型时仅在真正交换证�
 类型列表字段，内嵌该配置的 DTLS/QUIC 配置及上下文尺寸变化，`htls_context_size()`/
 `htls_context_buffer_size()` 返回值相应增大，下游需重新编译并按新大小分配上下文缓冲区。
 
+## fatal告警主动中止
+
+提供公共接口 `htls_result_t htls_send_fatal_alert(htls_context_t *context,uint8_t alert)`，
+供应用在发现自身错误（如完整性校验、证书固定校验失败）时向对端发送指定描述（RFC 5246/8446
+`alert_description`，如 49 `access_denied`、80 `internal_error`）的 fatal 告警并中止连接。
+返回 `HTLS_OK` 表示告警已写入并刷新；连接进入失败状态，后续读写/握手返回错误，`htls_shutdown()`
+返回错误且不再发送 `close_notify`，会话缓存中的对应会话失效；此前无错误码时 `htls_get_error()`
+记录 `HTLS_ERROR_INVALID_STATE`（写失败保留 `HTLS_ERROR_IO`）。写回调暂不可写（返回0）时返回
+`HTLS_WANT_WRITE`，连接已处于失败状态且待发记录/告警保留，可写后以相同 `alert` 重试；重试不同
+`alert` 或非法参数失败。`close_notify`(0)、`user_canceled`(90)、`no_certificate`(41)及未知描述被拒绝；
+TLS1.2 及更早版本将 `missing_extension`(109)/`certificate_required`(116) 映射为 `handshake_failure`(40)。
+此前未写完的记录会先写出再发送告警；握手开始前、握手过程中两次调用之间及握手完成后均可调用。
+TLS/DTLS 使用当前写密钥保护告警；DTLS 发送后停止重传定时器并清理待重传 flight/分片状态，
+`htls_dtls_check_timers()` 不再重传旧 flight 或重复告警。QUIC 不支持该接口（以 CONNECTION_CLOSE
+报告错误），调用返回 `HTLS_ERROR` 且 `htls_get_error()` 为 `HTLS_ERROR_UNSUPPORTED`，连接状态不变。
+内部致命错误路径复用同一告警排队/flush/DTLS 清理状态机。本接口仅新增公共函数，未改变公共结构布局
+与 `htls_context_size()`/`htls_context_buffer_size()` 返回值。
+
 ## 上下文锁定/解锁回调
 
 htls 为 TLS `htls_context_t`、DTLS `htls_dtls_context_t`、QUIC `htls_quic_context_t`

@@ -3514,6 +3514,7 @@ static const hruntime_symbol_t hruntime_hbox_symbol[]=
     {hdefaults_str(htls_read),(uintptr_t)&htls_read},
     {hdefaults_str(htls_write),(uintptr_t)&htls_write},
     {hdefaults_str(htls_shutdown),(uintptr_t)&htls_shutdown},
+    {hdefaults_str(htls_send_fatal_alert),(uintptr_t)&htls_send_fatal_alert},
     {hdefaults_str(htls_export_keying_material),(uintptr_t)&htls_export_keying_material},
     {hdefaults_str(htls_key_update),(uintptr_t)&htls_key_update},
     {hdefaults_str(htls_get_version),(uintptr_t)&htls_get_version},

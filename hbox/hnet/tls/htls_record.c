@@ -2473,6 +2473,27 @@ static void htls_dtls13_abandon_flight(htls_context_t *context)
     htls_dtls_flight_reset(context);
 }
 
+static void htls_dtls_stop_timer(htls_context_t *context)
+{
+    if((context==NULL) || !context->flags.dtls)
+    {
+        return;
+    }
+    htls_dtls_state_t *state=context->dtls_state;
+    if(state==NULL)
+    {
+        return;
+    }
+    htls_dtls13_abandon_flight(context);
+    state->flags.handshake_tx_pending=false;
+    state->flags.handshake_tx_encrypted=false;
+    state->handshake_tx_body_length=0;
+    state->handshake_tx_offset=0;
+    state->handshake_tx_message_seq=0;
+    state->handshake_tx_epoch=0;
+    state->handshake_tx_type=0;
+}
+
 #define HTLS_DTLS_FLIGHT_RECORD_HEADER 6
 
 static void htls_dtls_flight_capture_record(htls_context_t *context,uint8_t type,uint16_t epoch,bool encrypted,const uint8_t *data,size_t length)
@@ -3310,12 +3331,8 @@ static uint8_t htls_alert_from_error(htls_error_t error)
     return 80; /* internal_error */
 }
 
-static htls_result_t htls_send_alert(htls_context_t *context,uint8_t level,uint8_t description)
+static bool htls_alert_record_append(htls_context_t *context,uint8_t level,uint8_t description)
 {
-    if(context->flags.quic)
-    {
-        return HTLS_OK;
-    }
     uint8_t alert[2]= {level,description};
 #if HTLS_ENABLE_INTERNAL_TEST_API
     context->last_alert_level=level;
@@ -3325,9 +3342,113 @@ static htls_result_t htls_send_alert(htls_context_t *context,uint8_t level,uint8
     if(!htls_record_append(context,HTLS_CONTENT_ALERT,alert,sizeof(alert)))
     {
         htls_set_error(context,HTLS_ERROR_INTERNAL);
+        return false;
+    }
+    return true;
+}
+
+static htls_result_t htls_send_alert(htls_context_t *context,uint8_t level,uint8_t description)
+{
+    if(context->flags.quic)
+    {
+        return HTLS_OK;
+    }
+    if(!htls_alert_record_append(context,level,description))
+    {
         return HTLS_ERROR;
     }
     return htls_flush(context);
+}
+
+static bool htls_fatal_alert_wire_description(const htls_context_t *context,uint8_t alert,uint8_t *description)
+{
+    if((context==NULL) || (description==NULL))
+    {
+        return false;
+    }
+    switch(alert)
+    {
+    case 10: /* unexpected_message */
+    case 20: /* bad_record_mac */
+    case 21: /* decryption_failed */
+    case 22: /* record_overflow */
+    case 30: /* decompression_failure */
+    case 40: /* handshake_failure */
+    case 42: /* bad_certificate */
+    case 43: /* unsupported_certificate */
+    case 44: /* certificate_revoked */
+    case 45: /* certificate_expired */
+    case 46: /* certificate_unknown */
+    case 47: /* illegal_parameter */
+    case 48: /* unknown_ca */
+    case 49: /* access_denied */
+    case 50: /* decode_error */
+    case 51: /* decrypt_error */
+    case 60: /* export_restriction */
+    case 70: /* protocol_version */
+    case 71: /* insufficient_security */
+    case 80: /* internal_error */
+    case 86: /* inappropriate_fallback */
+    case 100: /* no_renegotiation */
+    case 110: /* unsupported_extension */
+    case 111: /* certificate_unobtainable */
+    case 112: /* unrecognized_name */
+    case 113: /* bad_certificate_status_response */
+    case 114: /* bad_certificate_hash_value */
+    case 115: /* unknown_psk_identity */
+    case 120: /* no_application_protocol */
+    case 121: /* ech_required */
+        *description=alert;
+        return true;
+    case 109: /* missing_extension */
+    case 116: /* certificate_required */
+        if(context->flags.tls13 || context->flags.dtls13
+                || (context->negotiated_version>=HTLS_VERSION_TLS13)
+                || (!context->flags.dtls && (context->min_version>=HTLS_VERSION_TLS13)))
+        {
+            *description=alert;
+        }
+        else
+        {
+            /* TLS1.2及更早版本不支持这两个描述，映射为handshake_failure。 */
+            *description=40;
+        }
+        return true;
+    default:
+        /* close_notify、user_canceled及未知描述不是可主动发送的fatal告警。 */
+        return false;
+    }
+}
+
+static htls_result_t htls_fatal_alert_dispatch(htls_context_t *context)
+{
+    if(context==NULL)
+    {
+        return HTLS_ERROR;
+    }
+    if(!context->flags.fatal_alert_queued)
+    {
+        if(context->tx_length > context->tx_offset)
+        {
+            /* 先写完此前未完成的记录，再排队fatal告警。 */
+            htls_result_t flush_result=htls_flush(context);
+            if(flush_result!=HTLS_OK)
+            {
+                return flush_result;
+            }
+        }
+        if(!htls_alert_record_append(context,2,(uint8_t)context->flags.fatal_alert_description))
+        {
+            return HTLS_ERROR;
+        }
+        context->flags.fatal_alert_queued=true;
+    }
+    htls_result_t result=htls_flush(context);
+    if(result!=HTLS_WANT_WRITE)
+    {
+        context->flags.fatal_alert_queued=false;
+    }
+    return result;
 }
 
 #if HTLS_ENABLE_INTERNAL_TEST_API
@@ -3368,7 +3489,20 @@ static void htls_try_send_fatal_alert(htls_context_t *context)
         return;
     }
     context->flags.alert_sent=true;
-    (void)htls_send_alert(context,2,description);
+    context->flags.app_fatal_alert=false;
+    context->flags.fatal_alert_queued=false;
+    context->flags.fatal_alert_description=description;
+    if(context->flags.quic)
+    {
+        return;
+    }
+    htls_session_cache_invalidate_context(context);
+    htls_dtls_stop_timer(context);
+    if(context->htls_tls_state!=HTLS_STATE_CLOSED)
+    {
+        context->htls_tls_state=HTLS_STATE_ERROR;
+    }
+    (void)htls_fatal_alert_dispatch(context);
 }
 
 

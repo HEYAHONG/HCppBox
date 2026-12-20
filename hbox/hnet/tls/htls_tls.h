@@ -147,6 +147,24 @@ htls_result_t htls_write(htls_context_t *context,const uint8_t *buffer,size_t le
  */
 htls_result_t htls_shutdown(htls_context_t *context);
 
+/** \brief 发送fatal告警并中止连接
+ *
+ * 发送指定description(RFC 5246/8446告警描述，如49 access_denied、80 internal_error)
+ * 的fatal告警，写出并刷新待发送记录，然后将连接置为失败状态。返回HTLS_OK表示告警
+ * 已完整写出；连接随后不可再读写或握手，htls_shutdown()返回错误且不发送close_notify。
+ * 若写回调暂时不可写(返回0)，返回HTLS_WANT_WRITE，此时连接已处于失败状态且告警保留，
+ * 可在可写后使用同一alert重试完成发送；重试不同alert或其他调用失败。close_notify(0)、
+ * user_canceled(90)及无效描述被拒绝且不改变连接状态。握手开始前、握手过程中两次调用之间
+ * 或握手完成后均可调用；QUIC连接不支持，返回HTLS_ERROR且htls_get_error()为
+ * HTLS_ERROR_UNSUPPORTED。DTLS发送后停止重传定时器并清理待重传flight。成功或等待重试时
+ * 若此前无错误码，htls_get_error()置为HTLS_ERROR_INVALID_STATE；写失败保留IO错误。
+ *
+ * \param context htls_context_t* 上下文
+ * \param alert uint8_t 告警描述
+ * \return htls_result_t 结果(HTLS_OK/HTLS_WANT_WRITE/HTLS_ERROR)
+ */
+htls_result_t htls_send_fatal_alert(htls_context_t *context,uint8_t alert);
+
 /** \brief 获取协商的加密套件
  */
 uint16_t htls_get_cipher_suite(const htls_context_t *context);
