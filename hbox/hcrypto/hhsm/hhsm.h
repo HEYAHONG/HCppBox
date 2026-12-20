@@ -8,7 +8,7 @@
  **************************************************************/
 #ifndef __HHSM_PUBLIC_H__
 #define __HHSM_PUBLIC_H__
-#include "../hdefaults.h"
+#include "../../hdefaults.h"
 #include "hhsm_types.h"
 #include "hhsm_provider.h"
 #include "hhsm_soft.h"

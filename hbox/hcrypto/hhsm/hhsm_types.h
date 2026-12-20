@@ -8,7 +8,7 @@
  **************************************************************/
 #ifndef __HHSM_TYPES_H__
 #define __HHSM_TYPES_H__
-#include "../hdefaults.h"
+#include "../../hdefaults.h"
 #include "stdint.h"
 #include "stddef.h"
 #include "stdbool.h"

@@ -103,5 +103,6 @@
 #include "hcrypto/hrsa.h"
 #include "hcrypto/hx509.h"
 #include "hcrypto/hrng.h"
+#include "hcrypto/hhsm/hhsm.h"
 
 #endif // __HCRYPTO_H__

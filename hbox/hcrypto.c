@@ -118,3 +118,7 @@
 #include "hcrypto/hx509.c"
 #include "hcrypto/hrng.c"
 
+#include "hcrypto/hhsm/hhsm_runtime.c"
+#include "hcrypto/hhsm/hhsm_soft.c"
+#include "hcrypto/hhsm/hhsm_mock.c"
+

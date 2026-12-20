@@ -8,6 +8,6 @@
  **************************************************************/
 #ifndef __HHSM_H__
 #define __HHSM_H__
-#include "hhsm/hhsm.h"
+#include "hcrypto/hhsm/hhsm.h"
 
 #endif // __HHSM_H__
