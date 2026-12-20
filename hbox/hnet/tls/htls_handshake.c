@@ -10288,6 +10288,7 @@ typedef struct
     uint16_t hpke_aead_id;
     uint8_t hpke_config_id;
     uint8_t inner_random[32];
+    uint8_t outer_random[32];
     uint8_t outer_session_id[32];
     uint8_t outer_session_id_length;
     bool hrr_accepted;
@@ -10389,6 +10390,20 @@ static bool h_htls_ech_get_retry_configs(const htls_context_t *context,const uin
     *retry_configs=state->retry_configs;
     *retry_configs_length=state->retry_configs_length;
     return true;
+}
+
+/* ECH被拒切换到outer握手后，后续keylog与导出使用outer ClientHello random。 */
+static void htls_ech_client_switch_outer_random(htls_context_t *context)
+{
+    if(context==NULL)
+    {
+        return;
+    }
+    htls_ech_handshake_state_t *ech_state=htls_ech_state_get(context,false);
+    if(ech_state!=NULL)
+    {
+        memcpy(context->client_random,ech_state->outer_random,sizeof(context->client_random));
+    }
 }
 
 /* ECH被拒后切换到outer：丢弃inner PSK与0-RTT早期密钥，后续以1-RTT重发。 */
@@ -10708,6 +10723,7 @@ static htls_result_t htls_ech_client_send_hello(htls_context_t *context,bool sec
     uint8_t outer_random[32];
     htls_random(context,outer_random,sizeof(outer_random));
     memcpy(outer+2,outer_random,sizeof(outer_random));
+    memcpy(ech_state->outer_random,outer_random,sizeof(ech_state->outer_random));
     uint16_t kdf_id=ech_state->hpke_kdf_id;
     uint16_t aead_id=ech_state->hpke_aead_id;
     uint8_t config_id=ech_state->hpke_config_id;
@@ -11744,6 +11760,7 @@ static htls_result_t htls_client_step(htls_context_t *context)
                 {
                     return HTLS_ERROR;
                 }
+                htls_ech_client_switch_outer_random(context);
                 context->tls13_state->ech_rejected=true;
                 context->tls13_state->ech_accepted=false;
                 ech_state->hrr_accepted=false;
@@ -11907,6 +11924,7 @@ static htls_result_t htls_client_step(htls_context_t *context)
                         return HTLS_ERROR;
                     }
                     htls_ech_client_discard_early_state(context);
+                    htls_ech_client_switch_outer_random(context);
                     context->tls13_state->ech_rejected=true;
                     context->tls13_state->ech_accepted=false;
                     ech_transcript_updated=true;

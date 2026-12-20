@@ -3311,6 +3311,30 @@ static bool htls_quic_acknowledge_packet(htls_quic_context_t *context,uint64_t p
     return false;
 }
 
+static void htls_quic_sent_packet_release(htls_quic_context_t *context,size_t index,uint8_t level,uint64_t packet_number)
+{
+    if((context==NULL) || (index>=HTLS_QUIC_MAX_SENT_PACKETS))
+    {
+        return;
+    }
+    htls_quic_sent_packet_t *packet=&context->sent_packets[index];
+    if(!packet->flags.used || !packet->flags.in_flight
+            || (packet->htls_quic_level!=level) || (packet->packet_number!=packet_number))
+    {
+        /* 原槽位已被新的在途记录复用，字节统计已由分配逻辑更新。 */
+        return;
+    }
+    if(context->bytes_in_flight>=packet->packet_size)
+    {
+        context->bytes_in_flight-=packet->packet_size;
+    }
+    else
+    {
+        context->bytes_in_flight=0;
+    }
+    memset(packet,0,sizeof(*packet));
+}
+
 static void htls_quic_detect_lost(htls_quic_context_t *context,uint64_t largest_acked,uint64_t now_us,uint8_t level)
 {
     uint64_t base=context->smoothed_rtt_us;
@@ -3325,9 +3349,10 @@ static void htls_quic_detect_lost(htls_quic_context_t *context,uint64_t largest_
     }
     uint8_t payloads[HTLS_QUIC_MAX_SENT_PACKETS][HTLS_QUIC_MAX_RETRANSMIT_PAYLOAD];
     size_t payload_lengths[HTLS_QUIC_MAX_SENT_PACKETS];
-    uint8_t payload_levels[HTLS_QUIC_MAX_SENT_PACKETS];
-    size_t retransmit_count=0;
-    bool any_lost=false;
+    size_t lost_indices[HTLS_QUIC_MAX_SENT_PACKETS];
+    uint8_t lost_levels[HTLS_QUIC_MAX_SENT_PACKETS];
+    uint64_t lost_numbers[HTLS_QUIC_MAX_SENT_PACKETS];
+    size_t lost_count=0;
     for(size_t i=0; i<HTLS_QUIC_MAX_SENT_PACKETS; i++)
     {
         htls_quic_sent_packet_t *packet=&context->sent_packets[i];
@@ -3341,30 +3366,22 @@ static void htls_quic_detect_lost(htls_quic_context_t *context,uint64_t largest_
         }
         bool lost=((largest_acked-packet->packet_number)>=HTLS_QUIC_PACKET_THRESHOLD)
                   || ((now_us>=packet->sent_time_us) && ((now_us-packet->sent_time_us)>=loss_delay));
-        if(!lost)
+        if(!lost || (lost_count>=HTLS_QUIC_MAX_SENT_PACKETS))
         {
             continue;
         }
-        if(packet->flags.retransmittable && (packet->payload_length>0) && (retransmit_count<HTLS_QUIC_MAX_SENT_PACKETS))
+        lost_indices[lost_count]=i;
+        lost_levels[lost_count]=packet->htls_quic_level;
+        lost_numbers[lost_count]=packet->packet_number;
+        payload_lengths[lost_count]=0;
+        if(packet->flags.retransmittable && (packet->payload_length>0))
         {
-            memcpy(payloads[retransmit_count],packet->htls_quic_payload,packet->payload_length);
-            payload_lengths[retransmit_count]=packet->payload_length;
-            payload_levels[retransmit_count]=packet->htls_quic_level;
-            retransmit_count++;
+            memcpy(payloads[lost_count],packet->htls_quic_payload,packet->payload_length);
+            payload_lengths[lost_count]=packet->payload_length;
         }
-        if(context->bytes_in_flight>=packet->packet_size)
-        {
-            context->bytes_in_flight-=packet->packet_size;
-        }
-        else
-        {
-            context->bytes_in_flight=0;
-        }
-        packet->flags.used=false;
-        context->lost_packets++;
-        any_lost=true;
+        lost_count++;
     }
-    if(any_lost && !context->flags.in_recovery)
+    if((lost_count>0) && !context->flags.in_recovery)
     {
         uint64_t minimum=2*htls_quic_effective_max_datagram_size(context);
         context->congestion_window/=2;
@@ -3376,16 +3393,23 @@ static void htls_quic_detect_lost(htls_quic_context_t *context,uint64_t largest_
         context->flags.in_recovery=true;
         context->recovery_start_us=now_us;
     }
-    for(size_t i=0; i<retransmit_count; i++)
+    for(size_t i=0; i<lost_count; i++)
     {
-        uint8_t retransmit_level=htls_quic_retransmit_level(context,payload_levels[i]);
-        uint8_t retransmit_type=htls_quic_level_packet_type(retransmit_level);
-        htls_quic_packet_number_space_t retransmit_space=htls_quic_level_pn_space(retransmit_level);
-        htls_result_t result=htls_quic_send_packet(context,retransmit_type,retransmit_space,payloads[i],payload_lengths[i],true);
-        if(result==HTLS_OK)
+        if(payload_lengths[i]>0)
         {
+            uint8_t retransmit_level=htls_quic_retransmit_level(context,lost_levels[i]);
+            uint8_t retransmit_type=htls_quic_level_packet_type(retransmit_level);
+            htls_quic_packet_number_space_t retransmit_space=htls_quic_level_pn_space(retransmit_level);
+            htls_result_t result=htls_quic_send_packet(context,retransmit_type,retransmit_space,payloads[i],payload_lengths[i],true);
+            if(result!=HTLS_OK)
+            {
+                /* 发送未成功：保留原包在途状态与payload，等待后续重试。 */
+                continue;
+            }
             context->retransmitted_packets++;
         }
+        htls_quic_sent_packet_release(context,lost_indices[i],lost_levels[i],lost_numbers[i]);
+        context->lost_packets++;
     }
     htls_quic_update_pto_deadline(context);
 }
@@ -3498,10 +3522,42 @@ static void htls_quic_discard_handshake_packets(htls_quic_context_t *context)
     htls_quic_update_pto_deadline(context);
 }
 
+static bool htls_quic_retransmit_saved(htls_quic_context_t *context,size_t index,uint8_t level,
+                                       uint64_t packet_number,uint8_t *payload,size_t payload_length)
+{
+    uint8_t retransmit_level=htls_quic_retransmit_level(context,level);
+    uint8_t retransmit_type=htls_quic_level_packet_type(retransmit_level);
+    htls_quic_packet_number_space_t retransmit_space=htls_quic_level_pn_space(retransmit_level);
+    htls_result_t result=HTLS_ERROR;
+    if(payload_length>0)
+    {
+        result=htls_quic_send_packet(context,retransmit_type,retransmit_space,payload,payload_length,true);
+    }
+    else
+    {
+        htls_quic_frame_t frame;
+        memset(&frame,0,sizeof(frame));
+        frame.type=HTLS_QUIC_FRAME_PING;
+        result=htls_quic_send_frame(context,retransmit_type,retransmit_space,&frame);
+    }
+    if(result!=HTLS_OK)
+    {
+        /* 发送未成功时保留原包在途状态与payload，交由后续重试。 */
+        return false;
+    }
+    htls_quic_sent_packet_release(context,index,level,packet_number);
+    context->retransmitted_packets++;
+    return true;
+}
+
 static bool htls_quic_retransmit_oldest(htls_quic_context_t *context,uint64_t now_us)
 {
     (void)now_us;
-    htls_quic_sent_packet_t *oldest=NULL;
+    if(context==NULL)
+    {
+        return false;
+    }
+    size_t oldest=HTLS_QUIC_MAX_SENT_PACKETS;
     for(size_t i=0; i<HTLS_QUIC_MAX_SENT_PACKETS; i++)
     {
         htls_quic_sent_packet_t *packet=&context->sent_packets[i];
@@ -3509,55 +3565,84 @@ static bool htls_quic_retransmit_oldest(htls_quic_context_t *context,uint64_t no
         {
             continue;
         }
-        if((oldest==NULL) || (packet->sent_time_us<oldest->sent_time_us))
+        if((oldest>=HTLS_QUIC_MAX_SENT_PACKETS) || (packet->sent_time_us<context->sent_packets[oldest].sent_time_us))
         {
-            oldest=packet;
+            oldest=i;
         }
     }
-    if(oldest==NULL)
+    if(oldest>=HTLS_QUIC_MAX_SENT_PACKETS)
     {
         return false;
     }
-    uint8_t payload[HTLS_QUIC_MAX_RETRANSMIT_PAYLOAD];
-    size_t payload_length=0;
-    if(oldest->flags.retransmittable && (oldest->payload_length>0))
+    /*
+     * RFC 9002 6.2.4：Initial空间的一次PTO最多发送两个探测包，
+     * 用于重发未确认的CRYPTO数据（如跨多个Initial包的ClientHello）。
+     */
+    size_t max_probes=(htls_quic_level_pn_space(context->sent_packets[oldest].htls_quic_level)==HTLS_QUIC_PN_SPACE_INITIAL)?2:1;
+    htls_quic_packet_number_space_t target_space=htls_quic_level_pn_space(context->sent_packets[oldest].htls_quic_level);
+    size_t probe_indices[2];
+    uint8_t probe_levels[2];
+    uint64_t probe_numbers[2];
+    uint8_t probe_payloads[2][HTLS_QUIC_MAX_RETRANSMIT_PAYLOAD];
+    size_t probe_payload_lengths[2];
+    size_t probe_count=0;
+    for(size_t round=0; round<max_probes; round++)
     {
-        memcpy(payload,oldest->htls_quic_payload,oldest->payload_length);
-        payload_length=oldest->payload_length;
-    }
-    /* 该包按丢失处理，避免后续PTO反复重传同一包。 */
-    if(context->bytes_in_flight>=oldest->packet_size)
-    {
-        context->bytes_in_flight-=oldest->packet_size;
-    }
-    else
-    {
-        context->bytes_in_flight=0;
-    }
-    oldest->flags.in_flight=false;
-    uint8_t retransmit_level=htls_quic_retransmit_level(context,oldest->htls_quic_level);
-    uint8_t retransmit_type=htls_quic_level_packet_type(retransmit_level);
-    htls_quic_packet_number_space_t retransmit_space=htls_quic_level_pn_space(retransmit_level);
-    if(payload_length>0)
-    {
-        htls_result_t result=htls_quic_send_packet(context,retransmit_type,retransmit_space,payload,payload_length,true);
-        if(result==HTLS_OK)
+        size_t candidate=HTLS_QUIC_MAX_SENT_PACKETS;
+        for(size_t i=0; i<HTLS_QUIC_MAX_SENT_PACKETS; i++)
         {
-            context->retransmitted_packets++;
-            return true;
+            htls_quic_sent_packet_t *packet=&context->sent_packets[i];
+            if(!packet->flags.used || !packet->flags.in_flight
+                    || (htls_quic_level_pn_space(packet->htls_quic_level)!=target_space))
+            {
+                continue;
+            }
+            bool already_chosen=false;
+            for(size_t j=0; j<probe_count; j++)
+            {
+                if(probe_indices[j]==i)
+                {
+                    already_chosen=true;
+                    break;
+                }
+            }
+            if(already_chosen)
+            {
+                continue;
+            }
+            if((candidate>=HTLS_QUIC_MAX_SENT_PACKETS)
+                    || (packet->sent_time_us<context->sent_packets[candidate].sent_time_us))
+            {
+                candidate=i;
+            }
         }
-        return false;
+        if(candidate>=HTLS_QUIC_MAX_SENT_PACKETS)
+        {
+            break;
+        }
+        htls_quic_sent_packet_t *source=&context->sent_packets[candidate];
+        probe_indices[probe_count]=candidate;
+        probe_levels[probe_count]=source->htls_quic_level;
+        probe_numbers[probe_count]=source->packet_number;
+        probe_payload_lengths[probe_count]=0;
+        if(source->flags.retransmittable && (source->payload_length>0))
+        {
+            memcpy(probe_payloads[probe_count],source->htls_quic_payload,source->payload_length);
+            probe_payload_lengths[probe_count]=source->payload_length;
+        }
+        probe_count++;
     }
-    htls_quic_frame_t frame;
-    memset(&frame,0,sizeof(frame));
-    frame.type=HTLS_QUIC_FRAME_PING;
-    htls_result_t result=htls_quic_send_frame(context,retransmit_type,retransmit_space,&frame);
-    if(result==HTLS_OK)
+    bool sent=false;
+    for(size_t i=0; i<probe_count; i++)
     {
-        context->retransmitted_packets++;
-        return true;
+        if(!htls_quic_retransmit_saved(context,probe_indices[i],probe_levels[i],probe_numbers[i],
+                                       probe_payloads[i],probe_payload_lengths[i]))
+        {
+            break;
+        }
+        sent=true;
     }
-    return false;
+    return sent;
 }
 
 static htls_result_t htls_quic_process_timers_internal(htls_quic_context_t *context)
