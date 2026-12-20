@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HTLS_QUIC_CONFIG_H__
 #define __HTLS_QUIC_CONFIG_H__
+#include "../../hdefaults.h"
 #include "htls_tls_config.h"
 
 #ifdef __cplusplus

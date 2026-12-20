@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HTLS_NET_H__
 #define __HTLS_NET_H__
+#include "../../hdefaults.h"
 #include "stdint.h"
 #include "stdbool.h"
 #include "stdlib.h"
