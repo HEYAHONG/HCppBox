@@ -245,6 +245,7 @@ struct haes_gcm_context
 {
     haes_key_t key;                         /**< AES加密密钥 */
     uint8_t h[HAES_BLOCK_SIZE];             /**< GHASH子密钥 */
+    int bits;                               /**< 有效密钥长度，0表示未设置密钥 */
 };
 
 /** \brief AES-GCM初始化密钥
@@ -297,6 +298,7 @@ struct haes_ocb_context
     uint8_t l_star[HAES_BLOCK_SIZE];        /**< L_* */
     uint8_t l_dollar[HAES_BLOCK_SIZE];      /**< L_$ */
     uint8_t l_zero[HAES_BLOCK_SIZE];        /**< L_0 */
+    int bits;                               /**< 有效密钥长度，0表示未设置密钥 */
 };
 
 /** \brief AES-OCB初始化密钥（RFC 7253）
@@ -377,7 +379,7 @@ int haes_siv_set_key(haes_siv_context_t *ctx,const uint8_t *userKey,const int bi
 
 /** \brief AES-SIV加密
  *
- * 支持多个附加认证数据（最多126个组件，RFC 5297 §7），SIV（标签）同时作为CTR随机数。
+ * 支持多个附加认证数据（最多125个AAD组件，加上明文共126个组件，RFC 5297 §7），SIV（标签）同时作为CTR随机数。
  *
  * \param ctx const haes_siv_context_t* SIV上下文
  * \param aad const haes_siv_aad_t* 附加认证数据数组

@@ -680,11 +680,13 @@ static bool hasn1_file_pem_encode_flush_pending(hasn1_file_pem_encode_context_t 
     size_t line_length = hbase64_encode(line,sizeof(line),encoder->pending,encoder->pending_length);
     if(line_length == 0)
     {
+        hsecure_zero(line,sizeof(line));
         encoder->flags.error = true;
         return false;
     }
     line[line_length++] = '\n';
     bool ret = hasn1_file_pem_encode_emit(encoder,HASN1_FILE_PEM_EVENT_DATA,(const uint8_t *)line,line_length);
+    hsecure_zero(line,sizeof(line));
     encoder->pending_length = 0;
     return ret;
 }
@@ -2742,7 +2744,9 @@ static bool hasn1_file_pem_encode_binary(hasn1_file_pem_callback_t callback,void
 {
     hasn1_file_pem_encode_context_t encoder;
     hasn1_file_pem_encode_init(&encoder,label,NULL,callback,usr);
-    return hasn1_file_pem_encode_update(&encoder,data,data_length) && hasn1_file_pem_encode_finish(&encoder);
+    bool ok=hasn1_file_pem_encode_update(&encoder,data,data_length) && hasn1_file_pem_encode_finish(&encoder);
+    hsecure_zero(&encoder,sizeof(encoder));
+    return ok;
 }
 
 static bool hasn1_file_pem_build_rsa_public(const uint8_t *modulus,size_t modulus_length,const uint8_t *exponent,size_t exponent_length,uint8_t *der,size_t der_capacity,size_t *der_length)
@@ -2801,26 +2805,27 @@ static bool hasn1_file_pem_build_rsa_private(const uint8_t *modulus,size_t modul
 {
     uint8_t zero[] = {0};
     uint8_t content[8+HASN1_FILE_PEM_RSA_MAX_BYTES*4];
+    bool ok=false;
     hasn1_file_pem_der_writer_t content_writer = {content,0,sizeof(content)};
-    if(!hasn1_file_pem_der_writer_append_integer(&content_writer,zero,sizeof(zero))
-            || !hasn1_file_pem_der_writer_append_integer(&content_writer,modulus,modulus_length)
-            || !hasn1_file_pem_der_writer_append_integer(&content_writer,public_exponent,public_exponent_length)
-            || !hasn1_file_pem_der_writer_append_integer(&content_writer,private_exponent,private_exponent_length)
-            || !hasn1_file_pem_der_writer_append_integer(&content_writer,zero,sizeof(zero))
-            || !hasn1_file_pem_der_writer_append_integer(&content_writer,zero,sizeof(zero))
-            || !hasn1_file_pem_der_writer_append_integer(&content_writer,zero,sizeof(zero))
-            || !hasn1_file_pem_der_writer_append_integer(&content_writer,zero,sizeof(zero))
-            || !hasn1_file_pem_der_writer_append_integer(&content_writer,zero,sizeof(zero)))
+    if(hasn1_file_pem_der_writer_append_integer(&content_writer,zero,sizeof(zero))
+            && hasn1_file_pem_der_writer_append_integer(&content_writer,modulus,modulus_length)
+            && hasn1_file_pem_der_writer_append_integer(&content_writer,public_exponent,public_exponent_length)
+            && hasn1_file_pem_der_writer_append_integer(&content_writer,private_exponent,private_exponent_length)
+            && hasn1_file_pem_der_writer_append_integer(&content_writer,zero,sizeof(zero))
+            && hasn1_file_pem_der_writer_append_integer(&content_writer,zero,sizeof(zero))
+            && hasn1_file_pem_der_writer_append_integer(&content_writer,zero,sizeof(zero))
+            && hasn1_file_pem_der_writer_append_integer(&content_writer,zero,sizeof(zero))
+            && hasn1_file_pem_der_writer_append_integer(&content_writer,zero,sizeof(zero)))
     {
-        return false;
+        hasn1_file_pem_der_writer_t der_writer = {der,0,der_capacity};
+        if(hasn1_file_pem_der_writer_append_sequence(&der_writer,content_writer.data,content_writer.length))
+        {
+            *der_length = der_writer.length;
+            ok=true;
+        }
     }
-    hasn1_file_pem_der_writer_t der_writer = {der,0,der_capacity};
-    if(!hasn1_file_pem_der_writer_append_sequence(&der_writer,content_writer.data,content_writer.length))
-    {
-        return false;
-    }
-    *der_length = der_writer.length;
-    return true;
+    hsecure_zero(content,sizeof(content));
+    return ok;
 }
 
 #define HASN1_FILE_PEM_RSA_READ_FUNCS(size) \
@@ -2886,8 +2891,11 @@ bool hasn1_file_pem_hrsa##size##_private_key_write(hasn1_file_pem_callback_t cal
     uint8_t modulus[HASN1_FILE_PEM_RSA_MAX_BYTES]; \
     uint8_t private_exponent[HASN1_FILE_PEM_RSA_MAX_BYTES]; \
     uint8_t public_exponent[3] = {0x01,0x00,0x01}; \
+    uint8_t der[HASN1_FILE_PEM_BLOCK_MAX_LENGTH]; \
+    size_t der_length = 0; \
     hrsa##size##_private_key_store_n(modulus,sizeof(key->n),key); \
     hrsa##size##_private_key_store_d(private_exponent,sizeof(key->d),key); \
+    bool ok = true; \
     if(public_key != NULL) \
     { \
         uint8_t exponent[HASN1_FILE_PEM_RSA_MAX_BYTES]; \
@@ -2901,14 +2909,24 @@ bool hasn1_file_pem_hrsa##size##_private_key_write(hasn1_file_pem_callback_t cal
         size_t exponent_length = sizeof(public_key->e)-offset; \
         if(exponent_length > sizeof(public_exponent)) \
         { \
-            return false; \
+            ok = false; \
         } \
-        memcpy(public_exponent,&exponent[offset],exponent_length); \
+        else \
+        { \
+            memcpy(public_exponent,&exponent[offset],exponent_length); \
+        } \
+        hsecure_zero(exponent,sizeof(exponent)); \
     } \
-    uint8_t der[HASN1_FILE_PEM_BLOCK_MAX_LENGTH]; \
-    size_t der_length = 0; \
-    return hasn1_file_pem_build_rsa_private(modulus,sizeof(key->n),public_exponent,3,private_exponent,sizeof(key->d),der,sizeof(der),&der_length) \
-           && hasn1_file_pem_encode_binary(callback,usr,"RSA PRIVATE KEY",der,der_length); \
+    if(ok) \
+    { \
+        ok = hasn1_file_pem_build_rsa_private(modulus,sizeof(key->n),public_exponent,3,private_exponent,sizeof(key->d),der,sizeof(der),&der_length) \
+             && hasn1_file_pem_encode_binary(callback,usr,"RSA PRIVATE KEY",der,der_length); \
+    } \
+    hsecure_zero(der,sizeof(der)); \
+    hsecure_zero(private_exponent,sizeof(private_exponent)); \
+    hsecure_zero(public_exponent,sizeof(public_exponent)); \
+    hsecure_zero(modulus,sizeof(modulus)); \
+    return ok; \
 }
 
 HASN1_FILE_PEM_RSA_READ_FUNCS(1024)
@@ -3087,26 +3105,26 @@ static bool hasn1_file_pem_build_ec_private(const uint8_t *private_key,size_t pr
     static const uint8_t p256_oid[] = {0x2A,0x86,0x48,0xCE,0x3D,0x03,0x01,0x07};
     uint8_t version[] = {1};
     uint8_t parameters[16];
-    hasn1_file_pem_der_writer_t parameters_writer = {parameters,0,sizeof(parameters)};
-    if(!hasn1_file_pem_der_writer_append_oid(&parameters_writer,p256_oid,sizeof(p256_oid)))
-    {
-        return false;
-    }
     uint8_t content[128];
-    hasn1_file_pem_der_writer_t content_writer = {content,0,sizeof(content)};
-    if(!hasn1_file_pem_der_writer_append_integer(&content_writer,version,sizeof(version))
-            || !hasn1_file_pem_der_writer_append_octet_string(&content_writer,private_key,private_key_length)
-            || !hasn1_file_pem_der_writer_append_context(&content_writer,0,true,parameters_writer.data,parameters_writer.length))
+    bool ok=false;
+    hasn1_file_pem_der_writer_t parameters_writer = {parameters,0,sizeof(parameters)};
+    if(hasn1_file_pem_der_writer_append_oid(&parameters_writer,p256_oid,sizeof(p256_oid)))
     {
-        return false;
+        hasn1_file_pem_der_writer_t content_writer = {content,0,sizeof(content)};
+        if(hasn1_file_pem_der_writer_append_integer(&content_writer,version,sizeof(version))
+                && hasn1_file_pem_der_writer_append_octet_string(&content_writer,private_key,private_key_length)
+                && hasn1_file_pem_der_writer_append_context(&content_writer,0,true,parameters_writer.data,parameters_writer.length))
+        {
+            hasn1_file_pem_der_writer_t der_writer = {der,0,der_capacity};
+            if(hasn1_file_pem_der_writer_append_sequence(&der_writer,content_writer.data,content_writer.length))
+            {
+                *der_length = der_writer.length;
+                ok=true;
+            }
+        }
     }
-    hasn1_file_pem_der_writer_t der_writer = {der,0,der_capacity};
-    if(!hasn1_file_pem_der_writer_append_sequence(&der_writer,content_writer.data,content_writer.length))
-    {
-        return false;
-    }
-    *der_length = der_writer.length;
-    return true;
+    hsecure_zero(content,sizeof(content));
+    return ok;
 }
 
 static bool hasn1_file_pem_build_ec_public(const uint8_t *public_key,size_t public_key_length,uint8_t *der,size_t der_capacity,size_t *der_length)
@@ -3195,8 +3213,10 @@ bool hasn1_file_pem_hecdsa256_private_key_write(hasn1_file_pem_callback_t callba
     }
     uint8_t der[128];
     size_t der_length = 0;
-    return hasn1_file_pem_build_ec_private(key,HECDSA256_PRIVATE_KEY_SIZE,der,sizeof(der),&der_length)
-           && hasn1_file_pem_encode_binary(callback,usr,"EC PRIVATE KEY",der,der_length);
+    bool ok=hasn1_file_pem_build_ec_private(key,HECDSA256_PRIVATE_KEY_SIZE,der,sizeof(der),&der_length)
+            && hasn1_file_pem_encode_binary(callback,usr,"EC PRIVATE KEY",der,der_length);
+    hsecure_zero(der,sizeof(der));
+    return ok;
 }
 
 typedef struct
@@ -3362,27 +3382,27 @@ static bool hasn1_file_pem_read_ec_any(const uint8_t *pem,size_t pem_length,bool
 static bool hasn1_file_pem_build_ec_private_any(const uint8_t *private_key,size_t private_key_length,const uint8_t *curve_oid,size_t curve_oid_length,uint8_t *der,size_t der_capacity,size_t *der_length)
 {
     uint8_t parameters[32];
-    hasn1_file_pem_der_writer_t parameters_writer = {parameters,0,sizeof(parameters)};
-    if(!hasn1_file_pem_der_writer_append_oid(&parameters_writer,curve_oid,curve_oid_length))
-    {
-        return false;
-    }
     uint8_t version[] = {1};
     uint8_t content[192];
-    hasn1_file_pem_der_writer_t content_writer = {content,0,sizeof(content)};
-    if(!hasn1_file_pem_der_writer_append_integer(&content_writer,version,sizeof(version))
-            || !hasn1_file_pem_der_writer_append_octet_string(&content_writer,private_key,private_key_length)
-            || !hasn1_file_pem_der_writer_append_context(&content_writer,0,true,parameters_writer.data,parameters_writer.length))
+    bool ok=false;
+    hasn1_file_pem_der_writer_t parameters_writer = {parameters,0,sizeof(parameters)};
+    if(hasn1_file_pem_der_writer_append_oid(&parameters_writer,curve_oid,curve_oid_length))
     {
-        return false;
+        hasn1_file_pem_der_writer_t content_writer = {content,0,sizeof(content)};
+        if(hasn1_file_pem_der_writer_append_integer(&content_writer,version,sizeof(version))
+                && hasn1_file_pem_der_writer_append_octet_string(&content_writer,private_key,private_key_length)
+                && hasn1_file_pem_der_writer_append_context(&content_writer,0,true,parameters_writer.data,parameters_writer.length))
+        {
+            hasn1_file_pem_der_writer_t der_writer = {der,0,der_capacity};
+            if(hasn1_file_pem_der_writer_append_sequence(&der_writer,content_writer.data,content_writer.length))
+            {
+                *der_length = der_writer.length;
+                ok=true;
+            }
+        }
     }
-    hasn1_file_pem_der_writer_t der_writer = {der,0,der_capacity};
-    if(!hasn1_file_pem_der_writer_append_sequence(&der_writer,content_writer.data,content_writer.length))
-    {
-        return false;
-    }
-    *der_length = der_writer.length;
-    return true;
+    hsecure_zero(content,sizeof(content));
+    return ok;
 }
 
 static bool hasn1_file_pem_build_ec_public_any(const uint8_t *public_key,size_t public_key_length,const uint8_t *curve_oid,size_t curve_oid_length,uint8_t *der,size_t der_capacity,size_t *der_length)
@@ -3452,8 +3472,10 @@ bool hasn1_file_pem_##prefix##_private_key_write(hasn1_file_pem_callback_t callb
 { \
     if(key == NULL) return false; \
     uint8_t der[192]; size_t der_length = 0; \
-    return hasn1_file_pem_build_ec_private_any(key,bytes,oid_name,sizeof(oid_name),der,sizeof(der),&der_length) \
-           && hasn1_file_pem_encode_binary(callback,usr,"EC PRIVATE KEY",der,der_length); \
+    bool ok=hasn1_file_pem_build_ec_private_any(key,bytes,oid_name,sizeof(oid_name),der,sizeof(der),&der_length) \
+            && hasn1_file_pem_encode_binary(callback,usr,"EC PRIVATE KEY",der,der_length); \
+    hsecure_zero(der,sizeof(der)); \
+    return ok; \
 }
 
 HASN1_FILE_PEM_ECDSA_ANY_IMPL(hecdsa224,224,28,hasn1_file_pem_oid_secp224r1)
@@ -3583,40 +3605,40 @@ static bool hasn1_file_pem_build_sm2_private(const uint8_t *private_key,size_t p
     uint8_t public_key[HSM2_PUBLIC_KEY_SIZE];
     uint8_t version[] = {1};
     uint8_t parameters[16];
-    hasn1_file_pem_der_writer_t parameters_writer = {parameters,0,sizeof(parameters)};
-    if(!hasn1_file_pem_der_writer_append_oid(&parameters_writer,sm2_oid,sizeof(sm2_oid)))
-    {
-        return false;
-    }
-    if(!hsm2_public_key_from_private(&hsm2_curve_sm2,public_key,private_key))
-    {
-        return false;
-    }
     uint8_t bit_string_value[1+HSM2_PUBLIC_KEY_SIZE];
-    bit_string_value[0] = 0;
-    memcpy(&bit_string_value[1],public_key,HSM2_PUBLIC_KEY_SIZE);
     uint8_t bit_string[96];
-    hasn1_file_pem_der_writer_t bit_string_writer = {bit_string,0,sizeof(bit_string)};
-    if(!hasn1_file_pem_der_writer_append_bit_string(&bit_string_writer,bit_string_value,sizeof(bit_string_value)))
-    {
-        return false;
-    }
     uint8_t content[192];
-    hasn1_file_pem_der_writer_t content_writer = {content,0,sizeof(content)};
-    if(!hasn1_file_pem_der_writer_append_integer(&content_writer,version,sizeof(version))
-            || !hasn1_file_pem_der_writer_append_octet_string(&content_writer,private_key,private_key_length)
-            || !hasn1_file_pem_der_writer_append_context(&content_writer,0,true,parameters_writer.data,parameters_writer.length)
-            || !hasn1_file_pem_der_writer_append_context(&content_writer,1,true,bit_string_writer.data,bit_string_writer.length))
+    bool ok=false;
+    hasn1_file_pem_der_writer_t parameters_writer = {parameters,0,sizeof(parameters)};
+    if(hasn1_file_pem_der_writer_append_oid(&parameters_writer,sm2_oid,sizeof(sm2_oid))
+            && hsm2_public_key_from_private(&hsm2_curve_sm2,public_key,private_key))
     {
-        return false;
+        bit_string_value[0] = 0;
+        memcpy(&bit_string_value[1],public_key,HSM2_PUBLIC_KEY_SIZE);
+        hasn1_file_pem_der_writer_t bit_string_writer = {bit_string,0,sizeof(bit_string)};
+        if(hasn1_file_pem_der_writer_append_bit_string(&bit_string_writer,bit_string_value,sizeof(bit_string_value)))
+        {
+            hasn1_file_pem_der_writer_t content_writer = {content,0,sizeof(content)};
+            if(hasn1_file_pem_der_writer_append_integer(&content_writer,version,sizeof(version))
+                    && hasn1_file_pem_der_writer_append_octet_string(&content_writer,private_key,private_key_length)
+                    && hasn1_file_pem_der_writer_append_context(&content_writer,0,true,parameters_writer.data,parameters_writer.length)
+                    && hasn1_file_pem_der_writer_append_context(&content_writer,1,true,bit_string_writer.data,bit_string_writer.length))
+            {
+                hasn1_file_pem_der_writer_t der_writer = {der,0,der_capacity};
+                if(hasn1_file_pem_der_writer_append_sequence(&der_writer,content_writer.data,content_writer.length))
+                {
+                    *der_length = der_writer.length;
+                    ok=true;
+                }
+            }
+        }
+        hsecure_zero(bit_string_value,sizeof(bit_string_value));
+        hsecure_zero(bit_string,sizeof(bit_string));
     }
-    hasn1_file_pem_der_writer_t der_writer = {der,0,der_capacity};
-    if(!hasn1_file_pem_der_writer_append_sequence(&der_writer,content_writer.data,content_writer.length))
-    {
-        return false;
-    }
-    *der_length = der_writer.length;
-    return true;
+    hsecure_zero(content,sizeof(content));
+    hsecure_zero(parameters,sizeof(parameters));
+    hsecure_zero(public_key,sizeof(public_key));
+    return ok;
 }
 
 static bool hasn1_file_pem_build_sm2_public(const uint8_t *public_key,size_t public_key_length,uint8_t *der,size_t der_capacity,size_t *der_length)
@@ -3705,8 +3727,10 @@ bool hasn1_file_pem_hsm2_private_key_write(hasn1_file_pem_callback_t callback,vo
     }
     uint8_t der[192];
     size_t der_length = 0;
-    return hasn1_file_pem_build_sm2_private(key,HSM2_PRIVATE_KEY_SIZE,der,sizeof(der),&der_length)
-           && hasn1_file_pem_encode_binary(callback,usr,"EC PRIVATE KEY",der,der_length);
+    bool ok=hasn1_file_pem_build_sm2_private(key,HSM2_PRIVATE_KEY_SIZE,der,sizeof(der),&der_length)
+            && hasn1_file_pem_encode_binary(callback,usr,"EC PRIVATE KEY",der,der_length);
+    hsecure_zero(der,sizeof(der));
+    return ok;
 }
 
 typedef struct

@@ -95,10 +95,20 @@ static void haes_siv_s2v(const haes_siv_context_t *ctx,const haes_siv_aad_t *aad
     hsecure_zero(d,sizeof(d));
 }
 
+static bool haes_siv_context_valid(const haes_siv_context_t *ctx)
+{
+    return (ctx!=NULL) && ((ctx->bits==128) || (ctx->bits==192) || (ctx->bits==256));
+}
+
 int haes_siv_set_key(haes_siv_context_t *ctx,const uint8_t *userKey,const int bits)
 {
-    if((ctx==NULL) || (userKey==NULL) || ((bits!=128) && (bits!=192) && (bits!=256)))
+    if(ctx==NULL)
     {
+        return -1;
+    }
+    if((userKey==NULL) || ((bits!=128) && (bits!=192) && (bits!=256)))
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     size_t half_length=(size_t)bits/8;
@@ -118,19 +128,37 @@ int haes_siv_set_key(haes_siv_context_t *ctx,const uint8_t *userKey,const int bi
 
 bool haes_siv_encrypt(const haes_siv_context_t *ctx,const haes_siv_aad_t *aad,size_t aad_count,const uint8_t *in,size_t length,uint8_t *out,uint8_t tag[HAES_SIV_TAG_SIZE])
 {
-    if((ctx==NULL) || (tag==NULL) || (aad_count>126) || ((aad_count>0) && (aad==NULL)))
+    if((tag==NULL) || !haes_siv_context_valid(ctx) || (aad_count>125) || ((aad_count>0) && (aad==NULL)))
     {
+        if(tag!=NULL)
+        {
+            hsecure_zero(tag,HAES_SIV_TAG_SIZE);
+        }
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
     for(size_t i=0; i<aad_count; i++)
     {
         if((aad[i].length>0) && (aad[i].data==NULL))
         {
+            hsecure_zero(tag,HAES_SIV_TAG_SIZE);
+            if((out!=NULL) && (length>0))
+            {
+                memset(out,0,length);
+            }
             return false;
         }
     }
     if((length>0) && ((in==NULL) || (out==NULL)))
     {
+        hsecure_zero(tag,HAES_SIV_TAG_SIZE);
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
 
@@ -147,19 +175,31 @@ bool haes_siv_encrypt(const haes_siv_context_t *ctx,const haes_siv_aad_t *aad,si
 
 bool haes_siv_decrypt(const haes_siv_context_t *ctx,const haes_siv_aad_t *aad,size_t aad_count,const uint8_t *in,size_t length,const uint8_t tag[HAES_SIV_TAG_SIZE],uint8_t *out)
 {
-    if((ctx==NULL) || (tag==NULL) || (aad_count>126) || ((aad_count>0) && (aad==NULL)))
+    if(!haes_siv_context_valid(ctx) || (tag==NULL) || (aad_count>125) || ((aad_count>0) && (aad==NULL)))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
     for(size_t i=0; i<aad_count; i++)
     {
         if((aad[i].length>0) && (aad[i].data==NULL))
         {
+            if((out!=NULL) && (length>0))
+            {
+                memset(out,0,length);
+            }
             return false;
         }
     }
     if((length>0) && ((in==NULL) || (out==NULL)))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
 

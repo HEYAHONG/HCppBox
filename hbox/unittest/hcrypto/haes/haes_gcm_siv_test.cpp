@@ -158,6 +158,7 @@ static bool haes_gcm_siv_negative(void)
     ok=ok && !haes_gcm_siv_encrypt(&context,nonce,aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,NULL);
     ok=ok && !haes_gcm_siv_encrypt(NULL,nonce,aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag);
     ok=ok && (haes_gcm_siv_set_key(&context,key,100)!=0);
+    ok=ok && (haes_gcm_siv_set_key(&context,key,128)==0);
 
     /* 任意长度回原文 */
     for(size_t length=0; length<=48; length++)
@@ -177,6 +178,64 @@ static bool haes_gcm_siv_negative(void)
     return ok;
 }
 
+static bool haes_gcm_siv_test_zero(const void *buffer,size_t length)
+{
+    const uint8_t *data=(const uint8_t *)buffer;
+    for(size_t i=0; i<length; i++)
+    {
+        if(data[i]!=0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool haes_gcm_siv_key_state(void)
+{
+    uint8_t key[16],nonce[12]= {0},aad[8]= {0},plaintext[16],ciphertext[16],tag[16],output[16];
+    for(size_t i=0; i<sizeof(key); i++) key[i]=(uint8_t)(i*7+1);
+    for(size_t i=0; i<sizeof(plaintext); i++) plaintext[i]=(uint8_t)(i*3+5);
+    bool ok=true;
+
+    haes_gcm_siv_context_t zero_ctx;
+    memset(&zero_ctx,0,sizeof(zero_ctx));
+    memset(ciphertext,0xAA,sizeof(ciphertext));
+    memset(tag,0xAA,sizeof(tag));
+    ok=ok && !haes_gcm_siv_encrypt(&zero_ctx,nonce,aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && haes_gcm_siv_test_zero(ciphertext,sizeof(ciphertext))
+         && haes_gcm_siv_test_zero(tag,sizeof(tag));
+    memset(output,0xAA,sizeof(output));
+    ok=ok && !haes_gcm_siv_decrypt(&zero_ctx,nonce,aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,output)
+         && haes_gcm_siv_test_zero(output,sizeof(output));
+
+    haes_gcm_siv_context_t bad;
+    memset(&bad,0xAA,sizeof(bad));
+    ok=ok && (haes_gcm_siv_set_key(&bad,key,100)!=0)
+         && haes_gcm_siv_test_zero(&bad,sizeof(bad));
+    memset(ciphertext,0xAA,sizeof(ciphertext));
+    memset(tag,0xAA,sizeof(tag));
+    ok=ok && !haes_gcm_siv_encrypt(&bad,nonce,aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && haes_gcm_siv_test_zero(ciphertext,sizeof(ciphertext))
+         && haes_gcm_siv_test_zero(tag,sizeof(tag));
+    memset(output,0xAA,sizeof(output));
+    ok=ok && !haes_gcm_siv_decrypt(&bad,nonce,aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,output)
+         && haes_gcm_siv_test_zero(output,sizeof(output));
+    memset(&bad,0xAA,sizeof(bad));
+    ok=ok && (haes_gcm_siv_set_key(&bad,NULL,128)!=0)
+         && haes_gcm_siv_test_zero(&bad,sizeof(bad));
+    memset(&bad,0xAA,sizeof(bad));
+    ok=ok && (haes_gcm_siv_set_key(&bad,key,0)!=0)
+         && haes_gcm_siv_test_zero(&bad,sizeof(bad));
+
+    ok=ok && (haes_gcm_siv_set_key(&bad,key,128)==0)
+         && haes_gcm_siv_encrypt(&bad,nonce,aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && haes_gcm_siv_decrypt(&bad,nonce,aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,output)
+         && (memcmp(output,plaintext,sizeof(plaintext))==0);
+    printf("hcrypto aes-gcm-siv key state: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int main(int argc,const char *argv[])
 {
     (void)argc;
@@ -185,5 +244,6 @@ int main(int argc,const char *argv[])
     printf("hcrypto aes-gcm-siv kat %s\r\n",kat?"ok":"failed");
     bool negative=haes_gcm_siv_negative();
     printf("hcrypto aes-gcm-siv negative %s\r\n",negative?"ok":"failed");
-    return (kat && negative)?0:1;
+    bool key_state=haes_gcm_siv_key_state();
+    return (kat && negative && key_state)?0:1;
 }

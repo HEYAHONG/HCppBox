@@ -497,6 +497,63 @@ static bool haes_test_xts(void)
     return ok;
 }
 
+static bool haes_gcm_key_state(void)
+{
+    uint8_t key[16],iv[12]= {1,2,3,4,5,6,7,8,9,10,11,12},aad[8]= {0},plaintext[16],ciphertext[16],tag[16],output[16];
+    for(size_t i=0; i<sizeof(key); i++) key[i]=(uint8_t)(i*3+1);
+    for(size_t i=0; i<sizeof(plaintext); i++) plaintext[i]=(uint8_t)(i*9+2);
+    bool ok=true;
+    haes_gcm_context_t zero_ctx;
+    memset(&zero_ctx,0,sizeof(zero_ctx));
+    memset(ciphertext,0xAA,sizeof(ciphertext));
+    memset(tag,0xAA,sizeof(tag));
+    ok=ok && !haes_gcm_encrypt(&zero_ctx,iv,sizeof(iv),aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag);
+    for(size_t i=0; i<sizeof(ciphertext); i++)
+    {
+        ok=ok && (ciphertext[i]==0) && (tag[i]==0);
+    }
+    memset(output,0xAA,sizeof(output));
+    ok=ok && !haes_gcm_decrypt(&zero_ctx,iv,sizeof(iv),aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,output);
+    for(size_t i=0; i<sizeof(output); i++)
+    {
+        ok=ok && (output[i]==0);
+    }
+    haes_gcm_context_t bad;
+    memset(&bad,0xAA,sizeof(bad));
+    ok=ok && (haes_gcm_set_key(&bad,key,100)!=0);
+    for(size_t i=0; i<sizeof(bad); i++)
+    {
+        ok=ok && (((const uint8_t *)&bad)[i]==0);
+    }
+    memset(ciphertext,0xAA,sizeof(ciphertext));
+    memset(tag,0xAA,sizeof(tag));
+    ok=ok && !haes_gcm_encrypt(&bad,iv,sizeof(iv),aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag);
+    for(size_t i=0; i<sizeof(ciphertext); i++)
+    {
+        ok=ok && (ciphertext[i]==0) && (tag[i]==0);
+    }
+    memset(output,0xAA,sizeof(output));
+    ok=ok && !haes_gcm_decrypt(&bad,iv,sizeof(iv),aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,output);
+    for(size_t i=0; i<sizeof(output); i++)
+    {
+        ok=ok && (output[i]==0);
+    }
+    memset(&bad,0xAA,sizeof(bad));
+    ok=ok && (haes_gcm_set_key(&bad,NULL,128)!=0);
+    for(size_t i=0; i<sizeof(bad); i++)
+    {
+        ok=ok && (((const uint8_t *)&bad)[i]==0);
+    }
+    memset(&bad,0xAA,sizeof(bad));
+    ok=ok && (haes_gcm_set_key(&bad,key,0)!=0);
+    ok=ok && (haes_gcm_set_key(&bad,key,128)==0)
+         && haes_gcm_encrypt(&bad,iv,sizeof(iv),aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && haes_gcm_decrypt(&bad,iv,sizeof(iv),aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,output)
+         && (memcmp(output,plaintext,sizeof(plaintext))==0);
+    printf("hcrypto aes-gcm key state: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 static bool haes_test_cbc_inplace(void);
 
 int haes_test(int argc,const char *argv[])
@@ -849,6 +906,7 @@ int haes_test(int argc,const char *argv[])
         }
     }
 
+    ok=(ok && haes_gcm_key_state());
     ok=(ok && haes_test_cbc_inplace());
 
     return ok?0:1;

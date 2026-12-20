@@ -1595,7 +1595,10 @@ static bool hp_parse_safe_bag(hp_reader_t *bag,const uint8_t *password,size_t pa
         memcpy(copy,inner_raw,inner_raw_length);
         if(result->key_der!=NULL)
         {
+            memset(result->key_der,0,result->key_length);
             hfree(result->key_der);
+            result->key_der=NULL;
+            result->key_length=0;
         }
         result->key_der=copy;
         result->key_length=inner_raw_length;
@@ -1611,7 +1614,10 @@ static bool hp_parse_safe_bag(hp_reader_t *bag,const uint8_t *password,size_t pa
         }
         if(result->key_der!=NULL)
         {
+            memset(result->key_der,0,result->key_length);
             hfree(result->key_der);
+            result->key_der=NULL;
+            result->key_length=0;
         }
         result->key_der=plain;
         result->key_length=plain_length;
@@ -1762,7 +1768,14 @@ bool hpkcs12_parse_ex(const uint8_t *pfx,size_t pfx_length,const uint8_t *passwo
     {
         return false;
     }
-    (void)version;
+    if(version!=3)
+    {
+        if(status!=NULL)
+        {
+            *status=HPKCS12_PARSE_STATUS_UNSUPPORTED_VERSION;
+        }
+        return false;
+    }
     uint8_t *auth_safe_der=NULL;
     size_t auth_safe_length=0;
     if(!hp_parse_content_info(&sequence,password,password_length,&auth_safe_der,&auth_safe_length))

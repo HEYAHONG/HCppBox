@@ -30,6 +30,7 @@ extern "C"
 typedef struct
 {
     uint64_t key[2];
+    bool key_set;
 }   hascon_aead128_context_t;
 
 /** \brief 设置ASCON-AEAD128密钥

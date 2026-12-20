@@ -169,27 +169,51 @@ static void hascon_finalize(const hascon_aead128_context_t *ctx,uint64_t state[H
 
 int hascon_aead128_set_key(hascon_aead128_context_t *ctx,const uint8_t key[HASCON_AEAD128_KEY_SIZE])
 {
-    if((ctx==NULL) || (key==NULL))
+    if(ctx==NULL)
     {
+        return -1;
+    }
+    if(key==NULL)
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     ctx->key[0]=hascon_load64_le(key);
     ctx->key[1]=hascon_load64_le(key+8);
+    ctx->key_set=true;
     return 0;
 }
 
 bool hascon_aead128_encrypt(const hascon_aead128_context_t *ctx,const uint8_t nonce[HASCON_AEAD128_NONCE_SIZE],const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t tag[HASCON_AEAD128_TAG_SIZE])
 {
-    if((ctx==NULL) || (nonce==NULL) || (tag==NULL))
+    if((ctx==NULL) || (nonce==NULL) || (tag==NULL) || (!ctx->key_set))
     {
+        if(tag!=NULL)
+        {
+            hsecure_zero(tag,HASCON_AEAD128_TAG_SIZE);
+        }
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
     if((aad_length>0) && (aad==NULL))
     {
+        hsecure_zero(tag,HASCON_AEAD128_TAG_SIZE);
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
     if((length>0) && ((in==NULL) || (out==NULL)))
     {
+        hsecure_zero(tag,HASCON_AEAD128_TAG_SIZE);
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
     uint64_t state[HASCON_STATE_WORDS];
@@ -232,16 +256,28 @@ bool hascon_aead128_encrypt(const hascon_aead128_context_t *ctx,const uint8_t no
 
 bool hascon_aead128_decrypt(const hascon_aead128_context_t *ctx,const uint8_t nonce[HASCON_AEAD128_NONCE_SIZE],const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t tag[HASCON_AEAD128_TAG_SIZE],uint8_t *out)
 {
-    if((ctx==NULL) || (nonce==NULL) || (tag==NULL))
+    if((ctx==NULL) || (nonce==NULL) || (tag==NULL) || (!ctx->key_set))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
     if((aad_length>0) && (aad==NULL))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
     if((length>0) && ((in==NULL) || (out==NULL)))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
     uint64_t state[HASCON_STATE_WORDS];

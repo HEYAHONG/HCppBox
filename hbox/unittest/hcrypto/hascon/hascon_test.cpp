@@ -296,6 +296,49 @@ static bool hascon_test_hash256_lifecycle(void)
     return result;
 }
 
+static bool hascon_test_zero(const void *buffer,size_t length)
+{
+    const uint8_t *data=(const uint8_t *)buffer;
+    for(size_t i=0; i<length; i++)
+    {
+        if(data[i]!=0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool hascon_test_key_state(void)
+{
+    uint8_t key[HASCON_AEAD128_KEY_SIZE]= {0};
+    uint8_t nonce[HASCON_AEAD128_NONCE_SIZE]= {0};
+    uint8_t aad[8]= {0};
+    uint8_t input[16],output[16],tag[HASCON_AEAD128_TAG_SIZE];
+    for(size_t i=0; i<sizeof(input); i++) input[i]=(uint8_t)(i*5+1);
+    bool ok=true;
+    hascon_aead128_context_t zero_ctx;
+    memset(&zero_ctx,0,sizeof(zero_ctx));
+    memset(output,0xAA,sizeof(output));
+    memset(tag,0xAA,sizeof(tag));
+    ok=ok && !hascon_aead128_encrypt(&zero_ctx,nonce,aad,sizeof(aad),input,sizeof(input),output,tag)
+         && hascon_test_zero(output,sizeof(output))
+         && hascon_test_zero(tag,sizeof(tag));
+    memset(output,0xAA,sizeof(output));
+    ok=ok && !hascon_aead128_decrypt(&zero_ctx,nonce,aad,sizeof(aad),input,sizeof(input),tag,output)
+         && hascon_test_zero(output,sizeof(output));
+    hascon_aead128_context_t bad;
+    memset(&bad,0xAA,sizeof(bad));
+    ok=ok && (hascon_aead128_set_key(&bad,NULL)!=0)
+         && hascon_test_zero(&bad,sizeof(bad));
+    /* 全零密钥本身合法，但必须通过set_key设置后才可使用。 */
+    ok=ok && (hascon_aead128_set_key(&bad,key)==0)
+         && hascon_aead128_encrypt(&bad,nonce,aad,sizeof(aad),input,sizeof(input),output,tag)
+         && hascon_aead128_decrypt(&bad,nonce,aad,sizeof(aad),output,sizeof(output),tag,output);
+    printf("hcrypto ascon aead128 key state: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int hascon_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -311,6 +354,7 @@ int hascon_test(int argc,const char *argv[])
     ok=(ok && hascon_test_tamper());
     ok=(ok && hascon_test_in_place());
     ok=(ok && hascon_test_parameters());
+    ok=(ok && hascon_test_key_state());
     ok=(ok && hascon_test_hash256_kat(0,"0B3BE5850F2F6B98CAF29F8FDEA89B64A1FA70AA249B8F839BD53BAA304D92B2"));
     ok=(ok && hascon_test_hash256_kat(1,"0728621035AF3ED2BCA03BF6FDE900F9456F5330E4B5EE23E7F6A1E70291BC80"));
     ok=(ok && hascon_test_hash256_kat(8,"B88E497AE8E6FB641B87EF622EB8F2FCA0ED95383F7FFEBE167ACF1099BA764F"));

@@ -366,6 +366,37 @@ static bool cert_add_extension(const std::vector<uint8_t> &cert,const std::vecto
     return cert_rebuild_with_extensions(cert,extensions,out);
 }
 
+static bool cert_replace_extension(const std::vector<uint8_t> &cert,const std::vector<uint8_t> &oid_value,const std::vector<uint8_t> &extension,std::vector<uint8_t> &out)
+{
+    std::vector<std::vector<uint8_t> > extensions;
+    if(!cert_ext_list(cert,extensions))
+    {
+        return false;
+    }
+    bool found=false;
+    std::vector<std::vector<uint8_t> > updated;
+    for(size_t i=0; i<extensions.size(); i++)
+    {
+        if(extension_has_oid_value(extensions[i],oid_value))
+        {
+            if(!found)
+            {
+                found=true;
+                updated.push_back(extension);
+            }
+        }
+        else
+        {
+            updated.push_back(extensions[i]);
+        }
+    }
+    if(!found)
+    {
+        return false;
+    }
+    return cert_rebuild_with_extensions(cert,updated,out);
+}
+
 static bool cert_duplicate_extension(const std::vector<uint8_t> &cert,const std::vector<uint8_t> &oid_value,std::vector<uint8_t> &out)
 {
     std::vector<std::vector<uint8_t> > extensions;
@@ -892,9 +923,164 @@ static bool test_purpose_vectors(void)
     return true;
 }
 
+static bool test_name_constraints_extension_strict(void)
+{
+    const int64_t when=INT64_C(1767225600);
+    static const std::vector<uint8_t> oid_name_constraints={0x55,0x1D,0x1E};
+    static const std::vector<uint8_t> oid_san={0x55,0x1D,0x11};
+    std::vector<uint8_t> ca;
+    std::vector<uint8_t> leaf;
+    if(!hex_decode(x509_ku_ca_hex,ca) || !hex_decode(x509_ku_leaf_hex,leaf))
+    {
+        return false;
+    }
+    std::vector<uint8_t> ca_nc;
+    expect("nc build issuer",cert_add_extension(ca,make_extension(oid_name_constraints,true,{0x30,0x00}),ca_nc));
+    expect("nc baseline check",hx509_certificate_name_constraints_check(leaf.data(),leaf.size(),ca_nc.data(),ca_nc.size()));
+    expect("nc baseline path",validate_leaf_with_anchor(leaf,ca_nc,when)==HX509_PATH_VALIDATION_OK);
+
+    // issuer: 重复NameConstraints扩展必须拒绝。
+    {
+        std::vector<uint8_t> dup;
+        expect("nc dup build",cert_duplicate_extension(ca_nc,oid_name_constraints,dup));
+        expect("nc dup unit reject",!hx509_certificate_name_constraints_check(leaf.data(),leaf.size(),dup.data(),dup.size()));
+        expect("nc dup path reject",validate_leaf_with_anchor(leaf,dup,when)!=HX509_PATH_VALIDATION_OK);
+    }
+    // issuer: 畸形外层(尾随字段/尾随包装)必须拒绝。
+    {
+        std::vector<uint8_t> bad_field;
+        expect("nc field tail build",cert_append_extension_field(ca_nc,oid_name_constraints,bad_field));
+        expect("nc field tail unit reject",!hx509_certificate_name_constraints_check(leaf.data(),leaf.size(),bad_field.data(),bad_field.size()));
+        expect("nc field tail path reject",validate_leaf_with_anchor(leaf,bad_field,when)!=HX509_PATH_VALIDATION_OK);
+        std::vector<uint8_t> bad_wrapper;
+        expect("nc wrapper tail build",cert_mutate_extension_wrapper(ca_nc,true,false,bad_wrapper));
+        expect("nc wrapper tail unit reject",!hx509_certificate_name_constraints_check(leaf.data(),leaf.size(),bad_wrapper.data(),bad_wrapper.size()));
+        expect("nc wrapper tail path reject",validate_leaf_with_anchor(leaf,bad_wrapper,when)!=HX509_PATH_VALIDATION_OK);
+        std::vector<uint8_t> bad_sequence;
+        expect("nc sequence tail build",cert_mutate_extension_wrapper(ca_nc,false,true,bad_sequence));
+        expect("nc sequence tail unit reject",!hx509_certificate_name_constraints_check(leaf.data(),leaf.size(),bad_sequence.data(),bad_sequence.size()));
+        expect("nc sequence tail path reject",validate_leaf_with_anchor(leaf,bad_sequence,when)!=HX509_PATH_VALIDATION_OK);
+    }
+    // issuer: 空OCTET STRING或畸形NameConstraints值必须拒绝。
+    {
+        std::vector<uint8_t> ca_empty;
+        expect("nc empty build",cert_add_extension(ca,make_extension(oid_name_constraints,true,{}),ca_empty));
+        expect("nc empty unit reject",!hx509_certificate_name_constraints_check(leaf.data(),leaf.size(),ca_empty.data(),ca_empty.size()));
+        expect("nc empty path reject",validate_leaf_with_anchor(leaf,ca_empty,when)==HX509_PATH_VALIDATION_ERROR_NAME_CONSTRAINTS);
+        std::vector<uint8_t> ca_bad;
+        expect("nc malformed build",cert_add_extension(ca,make_extension(oid_name_constraints,true,{0x30,0x00,0x00}),ca_bad));
+        expect("nc malformed unit reject",!hx509_certificate_name_constraints_check(leaf.data(),leaf.size(),ca_bad.data(),ca_bad.size()));
+        expect("nc malformed path reject",validate_leaf_with_anchor(leaf,ca_bad,when)==HX509_PATH_VALIDATION_ERROR_NAME_CONSTRAINTS);
+    }
+    // leaf: 重复SAN扩展必须拒绝。
+    {
+        std::vector<uint8_t> leaf_dup;
+        expect("san dup build",cert_duplicate_extension(leaf,oid_san,leaf_dup));
+        expect("san dup unit reject",!hx509_certificate_name_constraints_check(leaf_dup.data(),leaf_dup.size(),ca_nc.data(),ca_nc.size()));
+        expect("san dup path reject",validate_self_anchor(leaf_dup,when)==HX509_PATH_VALIDATION_ERROR_CRITICAL_EXTENSION);
+    }
+    // leaf: 损坏/空SAN值必须拒绝。
+    {
+        std::vector<uint8_t> cert_empty_san;
+        expect("san empty build",cert_add_extension(ca,make_extension(oid_san,false,{}),cert_empty_san));
+        expect("san empty unit with nc reject",!hx509_certificate_name_constraints_check(cert_empty_san.data(),cert_empty_san.size(),ca_nc.data(),ca_nc.size()));
+        expect("san empty unit no nc reject",!hx509_certificate_name_constraints_check(cert_empty_san.data(),cert_empty_san.size(),ca.data(),ca.size()));
+        expect("san empty path reject",validate_self_anchor(cert_empty_san,when)!=HX509_PATH_VALIDATION_OK);
+        std::vector<uint8_t> cert_bad_san;
+        expect("san malformed build",cert_add_extension(ca,make_extension(oid_san,false,{0x04,0x00}),cert_bad_san));
+        expect("san malformed unit reject",!hx509_certificate_name_constraints_check(cert_bad_san.data(),cert_bad_san.size(),ca_nc.data(),ca_nc.size()));
+        expect("san malformed path reject",validate_self_anchor(cert_bad_san,when)!=HX509_PATH_VALIDATION_OK);
+        std::vector<uint8_t> cert_trailing_san;
+        std::vector<uint8_t> san_payload=der_build_tlv(0x30,der_build_tlv(0x82,{0x61}));
+        san_payload.push_back(0x00);
+        expect("san trailing build",cert_add_extension(ca,make_extension(oid_san,false,san_payload),cert_trailing_san));
+        expect("san trailing unit reject",!hx509_certificate_name_constraints_check(cert_trailing_san.data(),cert_trailing_san.size(),ca_nc.data(),ca_nc.size()));
+        expect("san trailing path reject",validate_self_anchor(cert_trailing_san,when)!=HX509_PATH_VALIDATION_OK);
+    }
+    // 证书级与路径校验: URI SAN/约束中的NUL必须拒绝，合法URI保持通过。
+    {
+        std::vector<uint8_t> uri_nul={'h','t','t','p','s',':','/','/','e','v','i','l','.','c','o','m',0,'.','e','x','a','m','p','l','e','.','c','o','m','/'};
+        std::vector<uint8_t> uri_ok={'h','t','t','p','s',':','/','/','e','v','i','l','.','e','x','a','m','p','l','e','.','c','o','m','/'};
+        std::vector<uint8_t> nc_base={'.','e','x','a','m','p','l','e','.','c','o','m'};
+        auto make_uri_nc=[&](const std::vector<uint8_t> &base)
+        {
+            std::vector<uint8_t> gn=der_build_tlv(0x86,base);
+            std::vector<uint8_t> subtree=der_build_tlv(0x30,gn);
+            std::vector<uint8_t> list=der_build_tlv(0xA0,subtree);
+            return der_build_tlv(0x30,list);
+        };
+        std::vector<uint8_t> ca_uri_nc;
+        expect("uri nc issuer build",cert_add_extension(ca,make_extension(oid_name_constraints,true,make_uri_nc(nc_base)),ca_uri_nc));
+        std::vector<uint8_t> leaf_uri_nul;
+        std::vector<uint8_t> leaf_uri_ok;
+        expect("uri san nul build",cert_add_extension(ca,make_extension(oid_san,false,der_build_tlv(0x30,der_build_tlv(0x86,uri_nul))),leaf_uri_nul));
+        expect("uri san ok build",cert_add_extension(ca,make_extension(oid_san,false,der_build_tlv(0x30,der_build_tlv(0x86,uri_ok))),leaf_uri_ok));
+        expect("uri nul unit reject",!hx509_certificate_name_constraints_check(leaf_uri_nul.data(),leaf_uri_nul.size(),ca_uri_nc.data(),ca_uri_nc.size()));
+        expect("uri nul path reject",validate_self_anchor(leaf_uri_nul,when)!=HX509_PATH_VALIDATION_OK);
+        expect("uri ok unit",hx509_certificate_name_constraints_check(leaf_uri_ok.data(),leaf_uri_ok.size(),ca_uri_nc.data(),ca_uri_nc.size()));
+        expect("uri ok path",validate_self_anchor(leaf_uri_ok,when)==HX509_PATH_VALIDATION_OK);
+    }
+    return true;
+}
+
+static std::vector<uint8_t> make_basic_constraints_payload(const std::vector<uint8_t> &path_length_integer)
+{
+    std::vector<uint8_t> fields=der_build_tlv(0x01,{0xFF});
+    if(!path_length_integer.empty())
+    {
+        std::vector<uint8_t> integer=der_build_tlv(0x02,path_length_integer);
+        fields.insert(fields.end(),integer.begin(),integer.end());
+    }
+    return der_build_tlv(0x30,fields);
+}
+
+static bool test_basic_constraints_pathlen(void)
+{
+    const int64_t when=INT64_C(1767225600);
+    static const std::vector<uint8_t> oid_basic={0x55,0x1D,0x13};
+    std::vector<uint8_t> ca;
+    std::vector<uint8_t> leaf;
+    if(!hex_decode(x509_ku_ca_hex,ca) || !hex_decode(x509_ku_leaf_hex,leaf))
+    {
+        return false;
+    }
+    bool is_ca=false;
+    int path_length=-1;
+    {
+        std::vector<uint8_t> cert;
+        expect("bc pathlen 0 build",cert_replace_extension(ca,oid_basic,make_extension(oid_basic,true,make_basic_constraints_payload({0x00})),cert));
+        expect("bc pathlen 0 get",hx509_certificate_basic_constraints_get(cert.data(),cert.size(),&is_ca,&path_length) && is_ca && (path_length==0));
+        expect("bc pathlen 0 path",validate_leaf_with_anchor(leaf,cert,when)==HX509_PATH_VALIDATION_OK);
+    }
+    {
+        std::vector<uint8_t> cert;
+        expect("bc pathlen 255 build",cert_replace_extension(ca,oid_basic,make_extension(oid_basic,true,make_basic_constraints_payload({0x00,0xFF})),cert));
+        expect("bc pathlen 255 get",hx509_certificate_basic_constraints_get(cert.data(),cert.size(),&is_ca,&path_length) && is_ca && (path_length==255));
+        expect("bc pathlen 255 path",validate_leaf_with_anchor(leaf,cert,when)==HX509_PATH_VALIDATION_OK);
+    }
+    {
+        std::vector<uint8_t> cert;
+        expect("bc pathlen 256 build",cert_replace_extension(ca,oid_basic,make_extension(oid_basic,true,make_basic_constraints_payload({0x01,0x00})),cert));
+        expect("bc pathlen 256 get reject",!hx509_certificate_basic_constraints_get(cert.data(),cert.size(),&is_ca,&path_length));
+        expect("bc pathlen 256 path reject",validate_leaf_with_anchor(leaf,cert,when)!=HX509_PATH_VALIDATION_OK);
+    }
+    {
+        std::vector<uint8_t> cert;
+        expect("bc pathlen intmax build",cert_replace_extension(ca,oid_basic,make_extension(oid_basic,true,make_basic_constraints_payload({0x7F,0xFF,0xFF,0xFF})),cert));
+        expect("bc pathlen intmax get reject",!hx509_certificate_basic_constraints_get(cert.data(),cert.size(),&is_ca,&path_length));
+        expect("bc pathlen intmax path reject",validate_leaf_with_anchor(leaf,cert,when)!=HX509_PATH_VALIDATION_OK);
+    }
+    {
+        std::vector<uint8_t> cert;
+        expect("bc pathlen 65535 build",cert_replace_extension(ca,oid_basic,make_extension(oid_basic,true,make_basic_constraints_payload({0x00,0xFF,0xFF})),cert));
+        expect("bc pathlen 65535 get reject",!hx509_certificate_basic_constraints_get(cert.data(),cert.size(),&is_ca,&path_length));
+    }
+    return true;
+}
+
 int main(void)
 {
-    int ret=(test_key_usage_vectors() && test_extension_strict_vectors() && test_purpose_vectors() && (g_fails==0))?0:1;
+    int ret=(test_key_usage_vectors() && test_extension_strict_vectors() && test_purpose_vectors() && test_name_constraints_extension_strict() && test_basic_constraints_pathlen() && (g_fails==0))?0:1;
     printf("hx509_key_usage_test: %s\n",ret==0?"ok":"failed");
     return ret;
 }

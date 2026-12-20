@@ -360,25 +360,55 @@ int haria_gcm_set_key(haria_gcm_context_t *ctx,const uint8_t *userKey,const size
         hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
+    ctx->key_set=true;
     return 0;
 }
 
 bool haria_gcm_encrypt(const haria_gcm_context_t *ctx,const uint8_t *iv,size_t iv_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t tag[16])
 {
-    if(ctx==NULL)
+    if((ctx==NULL) || (!ctx->key_set))
     {
+        if(tag!=NULL)
+        {
+            hsecure_zero(tag,16);
+        }
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
-    return haead_gcm_encrypt(haria_aead_encrypt_block,&ctx->key,ctx->h,iv,iv_length,aad,aad_length,in,length,out,tag);
+    bool ok=haead_gcm_encrypt(haria_aead_encrypt_block,&ctx->key,ctx->h,iv,iv_length,aad,aad_length,in,length,out,tag);
+    if(!ok)
+    {
+        if(tag!=NULL)
+        {
+            hsecure_zero(tag,16);
+        }
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
+    }
+    return ok;
 }
 
 bool haria_gcm_decrypt(const haria_gcm_context_t *ctx,const uint8_t *iv,size_t iv_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t tag[16],uint8_t *out)
 {
-    if(ctx==NULL)
+    if((ctx==NULL) || (!ctx->key_set))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
-    return haead_gcm_decrypt(haria_aead_encrypt_block,&ctx->key,ctx->h,iv,iv_length,aad,aad_length,in,length,tag,out);
+    bool ok=haead_gcm_decrypt(haria_aead_encrypt_block,&ctx->key,ctx->h,iv,iv_length,aad,aad_length,in,length,tag,out);
+    if(!ok && (out!=NULL) && (length>0))
+    {
+        memset(out,0,length);
+    }
+    return ok;
 }
 
 int haria_ccm_set_key(haria_ccm_context_t *ctx,const uint8_t *userKey,const size_t key_length,const size_t tag_length)
@@ -403,23 +433,53 @@ int haria_ccm_set_key(haria_ccm_context_t *ctx,const uint8_t *userKey,const size
         return -1;
     }
     ctx->tag_length=tag_length;
+    ctx->key_set=true;
     return 0;
 }
 
 bool haria_ccm_encrypt(const haria_ccm_context_t *ctx,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t *tag)
 {
-    if(ctx==NULL)
+    if((ctx==NULL) || (!ctx->key_set))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
+        if((tag!=NULL) && (ctx!=NULL) && (ctx->tag_length>=4) && (ctx->tag_length<=16))
+        {
+            hsecure_zero(tag,ctx->tag_length);
+        }
         return false;
     }
-    return haead_ccm_encrypt(haria_aead_encrypt_block,&ctx->key,ctx->tag_length,nonce,nonce_length,aad,aad_length,in,length,out,tag);
+    bool ok=haead_ccm_encrypt(haria_aead_encrypt_block,&ctx->key,ctx->tag_length,nonce,nonce_length,aad,aad_length,in,length,out,tag);
+    if(!ok)
+    {
+        if(tag!=NULL)
+        {
+            hsecure_zero(tag,ctx->tag_length);
+        }
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
+    }
+    return ok;
 }
 
 bool haria_ccm_decrypt(const haria_ccm_context_t *ctx,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t *tag,uint8_t *out)
 {
-    if(ctx==NULL)
+    if((ctx==NULL) || (!ctx->key_set))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
-    return haead_ccm_decrypt(haria_aead_encrypt_block,&ctx->key,ctx->tag_length,nonce,nonce_length,aad,aad_length,in,length,tag,out);
+    bool ok=haead_ccm_decrypt(haria_aead_encrypt_block,&ctx->key,ctx->tag_length,nonce,nonce_length,aad,aad_length,in,length,tag,out);
+    if(!ok && (out!=NULL) && (length>0))
+    {
+        memset(out,0,length);
+    }
+    return ok;
 }

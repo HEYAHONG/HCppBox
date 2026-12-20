@@ -20,6 +20,7 @@ typedef struct
 
 static int hx509_policy_process_path(const hx509_path_node_t *chain,size_t count,const hx509_path_validation_params_t *params);
 static bool hx509_path_extension_get(const uint8_t *der,size_t length,const uint8_t *oid,size_t oid_length,const uint8_t **value,size_t *value_length);
+static bool hx509_path_extension_get_ex(const uint8_t *der,size_t length,const uint8_t *oid,size_t oid_length,const uint8_t **value,size_t *value_length,bool *found);
 
 static bool hx509_path_der_equal(const uint8_t *left,size_t left_length,const uint8_t *right,size_t right_length)
 {
@@ -45,15 +46,29 @@ static bool hx509_path_certificate_get(const uint8_t *der,size_t length,hasn1_fi
            && (object->type==HASN1_FILE_PEM_OBJECT_TYPE_CERTIFICATE);
 }
 
-static bool hx509_path_extension_get(const uint8_t *der,size_t length,const uint8_t *oid,size_t oid_length,const uint8_t **value,size_t *value_length)
+static bool hx509_path_extension_get_ex(const uint8_t *der,size_t length,const uint8_t *oid,size_t oid_length,const uint8_t **value,size_t *value_length,bool *found)
 {
+    if(found!=NULL)
+    {
+        *found=false;
+    }
     hasn1_file_pem_object_t object;
     if(!hx509_path_certificate_get(der,length,&object))
     {
         return false;
     }
     bool critical=false;
-    return hx509_extension_get(&object.data.certificate.extensions,oid,oid_length,value,value_length,&critical);
+    return hx509_extension_get_ex(&object.data.certificate.extensions,oid,oid_length,value,value_length,&critical,found);
+}
+
+static bool hx509_path_extension_get(const uint8_t *der,size_t length,const uint8_t *oid,size_t oid_length,const uint8_t **value,size_t *value_length)
+{
+    bool found=false;
+    if(!hx509_path_extension_get_ex(der,length,oid,oid_length,value,value_length,&found))
+    {
+        return false;
+    }
+    return found;
 }
 
 static bool hx509_path_get_aki(const uint8_t *der,size_t length,const uint8_t **key_identifier,size_t *key_identifier_length)
@@ -276,6 +291,23 @@ static int hx509_path_validate_nodes(hx509_path_node_t *chain,size_t count,int64
         {
             return HX509_PATH_VALIDATION_ERROR_CRITICAL_EXTENSION;
         }
+        {
+            const uint8_t *san=NULL;
+            size_t san_length=0;
+            bool has_san=false;
+            if(!hx509_path_extension_get_ex(chain[i].der,chain[i].length,oid_subject_alt_name,sizeof(oid_subject_alt_name),&san,&san_length,&has_san))
+            {
+                return HX509_PATH_VALIDATION_ERROR_NAME_CONSTRAINTS;
+            }
+            if(has_san)
+            {
+                static const uint8_t empty_constraints[]={0x30,0x00};
+                if(!hasn1_x509_name_constraints_check_ex(empty_constraints,sizeof(empty_constraints),san,san_length,NULL,0))
+                {
+                    return HX509_PATH_VALIDATION_ERROR_NAME_CONSTRAINTS;
+                }
+            }
+        }
         if(params->purpose!=HX509_PURPOSE_ANY)
         {
             int purpose_status=hx509_path_check_purpose(chain[i].der,chain[i].length,(i==0),params->purpose);
@@ -288,10 +320,27 @@ static int hx509_path_validate_nodes(hx509_path_node_t *chain,size_t count,int64
         {
             continue;
         }
+        static const uint8_t oid_basic_constraints[] = {0x55,0x1D,0x13};
         bool is_ca=false;
         int path_length=-1;
         bool is_anchor=chain[i].anchor || hx509_path_is_anchor(chain[i].der,chain[i].length,params);
-        if((!is_anchor) && (!hx509_certificate_basic_constraints_get(chain[i].der,chain[i].length,&is_ca,&path_length) || !is_ca))
+        if(is_anchor)
+        {
+            const uint8_t *basic_constraints=NULL;
+            size_t basic_constraints_length=0;
+            bool has_basic_constraints=false;
+            if(!hx509_path_extension_get_ex(chain[i].der,chain[i].length,oid_basic_constraints,sizeof(oid_basic_constraints),
+                                            &basic_constraints,&basic_constraints_length,&has_basic_constraints))
+            {
+                return HX509_PATH_VALIDATION_ERROR_INVALID;
+            }
+            if(has_basic_constraints
+                    && !hx509_certificate_basic_constraints_get(chain[i].der,chain[i].length,&is_ca,&path_length))
+            {
+                return HX509_PATH_VALIDATION_ERROR_INVALID;
+            }
+        }
+        else if(!hx509_certificate_basic_constraints_get(chain[i].der,chain[i].length,&is_ca,&path_length) || !is_ca)
         {
             return HX509_PATH_VALIDATION_ERROR_NOT_CA;
         }
@@ -309,15 +358,32 @@ static int hx509_path_validate_nodes(hx509_path_node_t *chain,size_t count,int64
         }
         const uint8_t *constraints=NULL;
         size_t constraints_length=0;
-        if(!hx509_path_extension_get(chain[i].der,chain[i].length,oid_name_constraints,sizeof(oid_name_constraints),&constraints,&constraints_length))
+        bool has_constraints=false;
+        if(!hx509_path_extension_get_ex(chain[i].der,chain[i].length,oid_name_constraints,sizeof(oid_name_constraints),&constraints,&constraints_length,&has_constraints))
+        {
+            return HX509_PATH_VALIDATION_ERROR_NAME_CONSTRAINTS;
+        }
+        if(!has_constraints)
         {
             continue;
+        }
+        if(constraints_length==0)
+        {
+            return HX509_PATH_VALIDATION_ERROR_NAME_CONSTRAINTS;
         }
         for(size_t j=0; j<i; j++)
         {
             const uint8_t *alt_names=NULL;
             size_t alt_names_length=0;
-            bool has_alt_names=hx509_path_extension_get(chain[j].der,chain[j].length,oid_subject_alt_name,sizeof(oid_subject_alt_name),&alt_names,&alt_names_length);
+            bool has_alt_names=false;
+            if(!hx509_path_extension_get_ex(chain[j].der,chain[j].length,oid_subject_alt_name,sizeof(oid_subject_alt_name),&alt_names,&alt_names_length,&has_alt_names))
+            {
+                return HX509_PATH_VALIDATION_ERROR_NAME_CONSTRAINTS;
+            }
+            if(has_alt_names && (alt_names_length==0))
+            {
+                return HX509_PATH_VALIDATION_ERROR_NAME_CONSTRAINTS;
+            }
             hasn1_file_pem_object_t subject_object;
             if(!hx509_path_certificate_get(chain[j].der,chain[j].length,&subject_object))
             {

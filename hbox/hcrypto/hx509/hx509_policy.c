@@ -305,12 +305,19 @@ static bool hx509_extensions_parse_strict(const hasn1_file_pem_slice_t *extensio
     return extension_cursor.length==0;
 }
 
-static bool hx509_extension_get(const hasn1_file_pem_slice_t *extensions,const uint8_t *oid,size_t oid_length,const uint8_t **value,size_t *value_length,bool *critical)
+static bool hx509_extension_get_ex(const hasn1_file_pem_slice_t *extensions,const uint8_t *oid,size_t oid_length,const uint8_t **value,size_t *value_length,bool *critical,bool *found_out)
 {
-    if((extensions==NULL) || (extensions->data==NULL) || (extensions->length==0)
-            || (value==NULL) || (value_length==NULL) || (critical==NULL))
+    if(found_out!=NULL)
+    {
+        *found_out=false;
+    }
+    if((extensions==NULL) || (value==NULL) || (value_length==NULL) || (critical==NULL))
     {
         return false;
+    }
+    if((extensions->data==NULL) || (extensions->length==0))
+    {
+        return true;
     }
     const uint8_t *found_value=NULL;
     size_t found_value_length=0;
@@ -320,14 +327,28 @@ static bool hx509_extension_get(const hasn1_file_pem_slice_t *extensions,const u
     {
         return false;
     }
+    if(found_out!=NULL)
+    {
+        *found_out=found;
+    }
     if(!found)
     {
-        return false;
+        return true;
     }
     *value=found_value;
     *value_length=found_value_length;
     *critical=found_critical;
     return true;
+}
+
+static bool hx509_extension_get(const hasn1_file_pem_slice_t *extensions,const uint8_t *oid,size_t oid_length,const uint8_t **value,size_t *value_length,bool *critical)
+{
+    bool found=false;
+    if(!hx509_extension_get_ex(extensions,oid,oid_length,value,value_length,critical,&found))
+    {
+        return false;
+    }
+    return found;
 }
 
 bool hx509_certificate_basic_constraints_get(const uint8_t *cert_der,size_t cert_length,bool *is_ca,int *path_length)
@@ -391,6 +412,10 @@ bool hx509_certificate_basic_constraints_get(const uint8_t *cert_der,size_t cert
             for(size_t i=0; i<integer_length; i++)
             {
                 length=(length<<8)|integer_value[i];
+            }
+            if(length>255)
+            {
+                return false;
             }
             *path_length=length;
         }
@@ -694,14 +719,6 @@ bool hx509_certificate_name_constraints_check(const uint8_t *cert_der,size_t cer
     {
         return false;
     }
-    const uint8_t *constraints=NULL;
-    size_t constraints_length=0;
-    bool critical=false;
-    if(!hx509_extension_get(&issuer.data.certificate.extensions,hx509_oid_name_constraints,sizeof(hx509_oid_name_constraints),&constraints,&constraints_length,&critical))
-    {
-        return true;
-    }
-
     hasn1_file_pem_object_t certificate;
     if(!hasn1_file_pem_parse_object(cert_der,cert_length,"CERTIFICATE",&certificate,NULL,NULL)
             || (certificate.type!=HASN1_FILE_PEM_OBJECT_TYPE_CERTIFICATE))
@@ -710,7 +727,29 @@ bool hx509_certificate_name_constraints_check(const uint8_t *cert_der,size_t cer
     }
     const uint8_t *alt_names=NULL;
     size_t alt_names_length=0;
-    bool has_alt_names=hx509_extension_get(&certificate.data.certificate.extensions,hx509_oid_subject_alt_name,sizeof(hx509_oid_subject_alt_name),&alt_names,&alt_names_length,&critical);
+    bool critical=false;
+    bool has_alt_names=false;
+    if(!hx509_extension_get_ex(&certificate.data.certificate.extensions,hx509_oid_subject_alt_name,sizeof(hx509_oid_subject_alt_name),&alt_names,&alt_names_length,&critical,&has_alt_names))
+    {
+        return false;
+    }
+    const uint8_t *constraints=NULL;
+    size_t constraints_length=0;
+    bool has_constraints=false;
+    if(!hx509_extension_get_ex(&issuer.data.certificate.extensions,hx509_oid_name_constraints,sizeof(hx509_oid_name_constraints),&constraints,&constraints_length,&critical,&has_constraints))
+    {
+        return false;
+    }
+    if(!has_constraints)
+    {
+        if(has_alt_names)
+        {
+            static const uint8_t empty_constraints[]={0x30,0x00};
+            return hasn1_x509_name_constraints_check_ex(empty_constraints,sizeof(empty_constraints),
+                    alt_names,alt_names_length,NULL,0);
+        }
+        return true;
+    }
     return hasn1_x509_name_constraints_check_ex(constraints,constraints_length,
             has_alt_names?alt_names:NULL,has_alt_names?alt_names_length:0,
             certificate.data.certificate.subject.data,certificate.data.certificate.subject.length);

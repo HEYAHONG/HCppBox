@@ -29,6 +29,7 @@ struct hcamellia_gcm_context
 {
     hcamellia_context_t key;                /**< Camellia加密密钥 */
     uint8_t h[16];                          /**< GHASH子密钥 */
+    bool key_set;                           /**< 是否已成功设置密钥 */
 };
 
 /** \brief Camellia-GCM初始化密钥

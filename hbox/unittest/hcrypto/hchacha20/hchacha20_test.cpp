@@ -306,6 +306,10 @@ int hchacha20_test(int argc,const char *argv[])
         edge_ok=edge_ok && hchacha20_poly1305_decrypt(key,nonce,aad,sizeof(aad),NULL,0,tag,NULL);
         edge_ok=edge_ok && hchacha20_poly1305_decrypt(key,nonce,aad,sizeof(aad),&dummy,0,tag,&dummy);
         edge_ok=edge_ok && !hchacha20_poly1305_encrypt(key,nonce,NULL,1,NULL,0,NULL,tag);
+        edge_ok=edge_ok && !hchacha20_poly1305_encrypt(NULL,nonce,aad,sizeof(aad),input,sizeof(input),ciphertext,tag);
+        edge_ok=edge_ok && !hchacha20_poly1305_decrypt(NULL,nonce,aad,sizeof(aad),input,sizeof(input),tag,plaintext);
+        edge_ok=edge_ok && !hchacha20_poly1305_encrypt(key,NULL,aad,sizeof(aad),input,sizeof(input),ciphertext,tag);
+        edge_ok=edge_ok && !hchacha20_poly1305_decrypt(key,NULL,aad,sizeof(aad),input,sizeof(input),tag,plaintext);
         edge_ok=edge_ok && !hchacha20_poly1305_encrypt(key,nonce,NULL,1,input,sizeof(input),ciphertext,tag);
         edge_ok=edge_ok && !hchacha20_poly1305_decrypt(key,nonce,NULL,1,NULL,0,tag,NULL);
         edge_ok=edge_ok && hchacha20_poly1305_encrypt(key,nonce,NULL,0,NULL,0,NULL,tag);

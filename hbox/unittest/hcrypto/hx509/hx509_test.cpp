@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <vector>
 #include "hbox.h"
 
 static bool hx509_test_hex(const char *hex,uint8_t *value,size_t value_length)
@@ -1761,6 +1762,174 @@ static bool hx509_test_strict_signatures(void)
     return ok;
 }
 
+static bool hx509_test_ocsp_make_response(const uint8_t *cert_der,size_t cert_length,bool has_next,const char *next_time,std::vector<uint8_t> &response)
+{
+    hasn1_file_pem_object_t cert;
+    if(!hasn1_file_pem_parse_object(cert_der,cert_length,"CERTIFICATE",&cert,NULL,NULL)
+            || (cert.type!=HASN1_FILE_PEM_OBJECT_TYPE_CERTIFICATE))
+    {
+        return false;
+    }
+    hasn1_file_pem_object_t issuer_key;
+    if(!hasn1_file_pem_parse_object(cert.data.certificate.subject_public_key_info.data,cert.data.certificate.subject_public_key_info.length,"PUBLIC KEY",&issuer_key,NULL,NULL)
+            || (issuer_key.type!=HASN1_FILE_PEM_OBJECT_TYPE_PUBLIC_KEY))
+    {
+        return false;
+    }
+    const uint8_t *public_key=NULL;
+    size_t public_key_length=0;
+    if(!hx509_test_bit_string_value(&issuer_key.data.pkey.public_key,&public_key,&public_key_length))
+    {
+        return false;
+    }
+    uint8_t name_hash[20];
+    uint8_t key_hash[20];
+    if((hsha1_sha(cert.data.certificate.subject.data,cert.data.certificate.subject.length,name_hash)!=0)
+            || (hsha1_sha(public_key,public_key_length,key_hash)!=0))
+    {
+        return false;
+    }
+    auto make_tlv=[](uint8_t tag,const std::vector<uint8_t> &value)
+    {
+        std::vector<uint8_t> out;
+        out.push_back(tag);
+        size_t length=value.size();
+        if(length<128)
+        {
+            out.push_back((uint8_t)length);
+        }
+        else if(length<256)
+        {
+            out.push_back(0x81);
+            out.push_back((uint8_t)length);
+        }
+        else
+        {
+            out.push_back(0x82);
+            out.push_back((uint8_t)(length>>8));
+            out.push_back((uint8_t)length);
+        }
+        out.insert(out.end(),value.begin(),value.end());
+        return out;
+    };
+    auto append=[](std::vector<uint8_t> &left,const std::vector<uint8_t> &right)
+    {
+        left.insert(left.end(),right.begin(),right.end());
+    };
+    auto make_time=[](const char *text)
+    {
+        std::vector<uint8_t> value((const uint8_t *)text,(const uint8_t *)text+15);
+        return value;
+    };
+    const char *this_time="20261203140000Z";
+    std::vector<uint8_t> empty;
+    std::vector<uint8_t> sha1_alg_content=make_tlv(0x06,{0x2B,0x0E,0x03,0x02,0x1A});
+    append(sha1_alg_content,make_tlv(0x05,empty));
+    std::vector<uint8_t> sha1_alg=make_tlv(0x30,sha1_alg_content);
+    std::vector<uint8_t> name_hash_tlv=make_tlv(0x04,std::vector<uint8_t>(name_hash,name_hash+sizeof(name_hash)));
+    std::vector<uint8_t> key_hash_tlv=make_tlv(0x04,std::vector<uint8_t>(key_hash,key_hash+sizeof(key_hash)));
+    std::vector<uint8_t> serial_tlv(cert.data.certificate.serial_number.data,
+            cert.data.certificate.serial_number.data+cert.data.certificate.serial_number.length);
+    std::vector<uint8_t> cert_id_content;
+    append(cert_id_content,sha1_alg);
+    append(cert_id_content,name_hash_tlv);
+    append(cert_id_content,key_hash_tlv);
+    append(cert_id_content,serial_tlv);
+    std::vector<uint8_t> cert_id=make_tlv(0x30,cert_id_content);
+    std::vector<uint8_t> single_content=cert_id;
+    append(single_content,std::vector<uint8_t>{0x80,0x00});
+    append(single_content,make_tlv(0x18,make_time(this_time)));
+    if(has_next)
+    {
+        append(single_content,make_tlv(0xA0,make_tlv(0x18,make_time(next_time))));
+    }
+    std::vector<uint8_t> single=make_tlv(0x30,single_content);
+    std::vector<uint8_t> responses=make_tlv(0x30,single);
+    std::vector<uint8_t> subject_tlv(cert.data.certificate.subject.data,
+            cert.data.certificate.subject.data+cert.data.certificate.subject.length);
+    std::vector<uint8_t> tbs_content=make_tlv(0xA1,subject_tlv);
+    append(tbs_content,make_tlv(0x18,make_time(this_time)));
+    append(tbs_content,responses);
+    std::vector<uint8_t> tbs=make_tlv(0x30,tbs_content);
+
+    uint8_t n[256];
+    uint8_t d[256];
+    size_t n_length=strlen(hx509_test_sign_n)/2;
+    size_t d_length=strlen(hx509_test_sign_d)/2;
+    if((n_length>sizeof(n)) || (d_length>sizeof(d))
+            || !hx509_test_hex(hx509_test_sign_n,n,n_length)
+            || !hx509_test_hex(hx509_test_sign_d,d,d_length))
+    {
+        return false;
+    }
+    hx509_private_key_t key;
+    memset(&key,0,sizeof(key));
+    key.rsa_n=n;
+    key.rsa_n_length=n_length;
+    key.rsa_d=d;
+    key.rsa_d_length=d_length;
+    uint8_t signature[256];
+    size_t signature_length=sizeof(signature);
+    if(!hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_SHA256,tbs.data(),tbs.size(),&key,signature,&signature_length))
+    {
+        return false;
+    }
+    std::vector<uint8_t> rsa_alg_content=make_tlv(0x06,{0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0B});
+    append(rsa_alg_content,make_tlv(0x05,empty));
+    std::vector<uint8_t> rsa_alg=make_tlv(0x30,rsa_alg_content);
+    std::vector<uint8_t> signature_bit_content(1,0);
+    signature_bit_content.insert(signature_bit_content.end(),signature,signature+signature_length);
+    std::vector<uint8_t> signature_bit=make_tlv(0x03,signature_bit_content);
+    std::vector<uint8_t> basic_content=tbs;
+    append(basic_content,rsa_alg);
+    append(basic_content,signature_bit);
+    std::vector<uint8_t> basic=make_tlv(0x30,basic_content);
+    std::vector<uint8_t> oid_basic=make_tlv(0x06,{0x2B,0x06,0x01,0x05,0x05,0x07,0x30,0x01,0x01});
+    std::vector<uint8_t> response_bytes_content=oid_basic;
+    append(response_bytes_content,make_tlv(0x04,basic));
+    std::vector<uint8_t> response_bytes=make_tlv(0x30,response_bytes_content);
+    std::vector<uint8_t> response_content{0x0A,0x01,0x00};
+    append(response_content,make_tlv(0xA0,response_bytes));
+    response=make_tlv(0x30,response_content);
+    return true;
+}
+
+static bool hx509_test_ocsp_time_order(void)
+{
+    bool ok=true;
+    size_t tbs_length=strlen(hx509_test_sign_tbs)/2;
+    size_t sig_length=strlen(hx509_test_sign_sig)/2;
+    uint8_t tbs[512];
+    uint8_t sig[256];
+    uint8_t cert[1024];
+    size_t cert_length=0;
+    ok=ok && (tbs_length<=sizeof(tbs)) && (sig_length<=sizeof(sig))
+         && hx509_test_hex(hx509_test_sign_tbs,tbs,tbs_length)
+         && hx509_test_hex(hx509_test_sign_sig,sig,sig_length)
+         && hx509_test_build_certificate(cert,sizeof(cert),&cert_length,tbs,tbs_length,sig,sig_length);
+    if(!ok)
+    {
+        printf("hcrypto hx509: ocsp time order setup failed\r\n");
+        return false;
+    }
+    const int64_t validation_time=INT64_C(1796306400);
+    auto check=[&](const char *label,bool has_next,const char *next_time,bool expected)
+    {
+        std::vector<uint8_t> response;
+        hx509_ocsp_cert_status_t status=HX509_OCSP_STATUS_UNKNOWN;
+        bool built=hx509_test_ocsp_make_response(cert,cert_length,has_next,next_time,response);
+        bool result=built && hx509_certificate_check_ocsp_at(cert,cert_length,cert,cert_length,
+                response.data(),response.size(),validation_time,&status) && (status==HX509_OCSP_STATUS_GOOD);
+        printf("hcrypto hx509: ocsp time %s=%d\r\n",label,(int)result);
+        return built && (result==expected);
+    };
+    ok=ok && check("later",true,"20261203150000Z",true);
+    ok=ok && check("equal",true,"20261203140000Z",true);
+    ok=ok && check("earlier",true,"20261203135959Z",false);
+    ok=ok && check("missing",false,NULL,true);
+    return ok;
+}
+
 int hx509_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -2066,6 +2235,11 @@ int hx509_test(int argc,const char *argv[])
         if(ee!=NULL) hfree(ee);
         printf("hcrypto hx509: hostname/EKU %s\r\n",(host_ok&&eku_ok)?"ok":"failed");
         ok = host_ok && eku_ok && ok;
+    }
+    {
+        bool ocsp_time_ok=hx509_test_ocsp_time_order();
+        printf("hcrypto hx509: OCSP time order %s\r\n",ocsp_time_ok?"ok":"failed");
+        ok = ocsp_time_ok && ok;
     }
     return ok?0:1;
 }

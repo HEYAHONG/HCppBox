@@ -267,6 +267,69 @@ static bool hsm4_negative(void)
     return ok;
 }
 
+static bool hsm4_buffer_zero(const void *buffer,size_t length)
+{
+    const uint8_t *data=(const uint8_t *)buffer;
+    for(size_t i=0; i<length; i++)
+    {
+        if(data[i]!=0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool hsm4_key_state(void)
+{
+    uint8_t key[16],iv[12],aad[8]= {0},plaintext[16],ciphertext[16],tag[16],output[16];
+    for(size_t i=0; i<sizeof(key); i++) key[i]=(uint8_t)(i*7+1);
+    for(size_t i=0; i<sizeof(iv); i++) iv[i]=(uint8_t)(i*3+2);
+    for(size_t i=0; i<sizeof(plaintext); i++) plaintext[i]=(uint8_t)(i*5+3);
+    bool ok=true;
+    hsm4_gcm_context_t zero_gcm;
+    memset(&zero_gcm,0,sizeof(zero_gcm));
+    memset(ciphertext,0xAA,sizeof(ciphertext));
+    memset(tag,0xAA,sizeof(tag));
+    ok=ok && !hsm4_gcm_encrypt(&zero_gcm,iv,sizeof(iv),aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && hsm4_buffer_zero(ciphertext,sizeof(ciphertext)) && hsm4_buffer_zero(tag,sizeof(tag));
+    memset(output,0xAA,sizeof(output));
+    ok=ok && !hsm4_gcm_decrypt(&zero_gcm,iv,sizeof(iv),aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,output)
+         && hsm4_buffer_zero(output,sizeof(output));
+    hsm4_gcm_context_t gcm;
+    memset(&gcm,0xAA,sizeof(gcm));
+    ok=ok && (hsm4_gcm_set_key(&gcm,NULL)!=0) && hsm4_buffer_zero(&gcm,sizeof(gcm));
+    memset(tag,0xAA,sizeof(tag));
+    memset(ciphertext,0xAA,sizeof(ciphertext));
+    ok=ok && !hsm4_gcm_encrypt(&gcm,iv,sizeof(iv),aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && hsm4_buffer_zero(ciphertext,sizeof(ciphertext)) && hsm4_buffer_zero(tag,sizeof(tag));
+    ok=ok && (hsm4_gcm_set_key(&gcm,key)==0)
+         && hsm4_gcm_encrypt(&gcm,iv,sizeof(iv),aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && hsm4_gcm_decrypt(&gcm,iv,sizeof(iv),aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,output)
+         && (memcmp(output,plaintext,sizeof(plaintext))==0);
+
+    hsm4_ccm_context_t zero_ccm;
+    memset(&zero_ccm,0,sizeof(zero_ccm));
+    memset(ciphertext,0xAA,sizeof(ciphertext));
+    memset(output,0xAA,sizeof(output));
+    ok=ok && !hsm4_ccm_encrypt(&zero_ccm,iv,12,aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && hsm4_buffer_zero(ciphertext,sizeof(ciphertext));
+    ok=ok && !hsm4_ccm_decrypt(&zero_ccm,iv,12,aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,output)
+         && hsm4_buffer_zero(output,sizeof(output));
+    hsm4_ccm_context_t ccm;
+    memset(&ccm,0xAA,sizeof(ccm));
+    ok=ok && (hsm4_ccm_set_key(&ccm,key,3)!=0) && hsm4_buffer_zero(&ccm,sizeof(ccm));
+    memset(ciphertext,0xAA,sizeof(ciphertext));
+    ok=ok && !hsm4_ccm_encrypt(&ccm,iv,12,aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && hsm4_buffer_zero(ciphertext,sizeof(ciphertext));
+    ok=ok && (hsm4_ccm_set_key(&ccm,key,16)==0)
+         && hsm4_ccm_encrypt(&ccm,iv,12,aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && hsm4_ccm_decrypt(&ccm,iv,12,aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,output)
+         && (memcmp(output,plaintext,sizeof(plaintext))==0);
+    printf("hcrypto sm4 aead key state: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int main(int argc,const char *argv[])
 {
     (void)argc;
@@ -279,5 +342,6 @@ int main(int argc,const char *argv[])
     printf("hcrypto sm4-xts kat %s\r\n",xts?"ok":"failed");
     bool negative=hsm4_negative();
     printf("hcrypto sm4 negative %s\r\n",negative?"ok":"failed");
-    return (gcm && ccm && xts && negative)?0:1;
+    bool state=hsm4_key_state();
+    return (gcm && ccm && xts && negative && state)?0:1;
 }

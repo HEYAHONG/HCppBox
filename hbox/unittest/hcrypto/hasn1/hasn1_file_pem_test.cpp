@@ -1119,6 +1119,132 @@ static bool hasn1_file_pem_test_crypto_api(void)
     return ok;
 }
 
+typedef struct
+{
+    std::string *text;
+    size_t fail_index;
+    size_t calls;
+    bool failed;
+} hasn1_file_pem_test_fail_context_t;
+
+static bool hasn1_file_pem_test_fail_callback(void *usr,hasn1_file_pem_event_t event,const char *label,const uint8_t *data,size_t length)
+{
+    (void)event;
+    (void)label;
+    hasn1_file_pem_test_fail_context_t *context=(hasn1_file_pem_test_fail_context_t *)usr;
+    size_t call=context->calls++;
+    if((context->fail_index!=SIZE_MAX) && (call==context->fail_index))
+    {
+        context->failed=true;
+        return false;
+    }
+    if(data!=NULL)
+    {
+        context->text->append((const char *)data,length);
+    }
+    return true;
+}
+
+static bool hasn1_file_pem_test_private_write_failure(void)
+{
+    bool ok=true;
+    auto check_write=[&](const char *name,auto &&write_call)->bool
+    {
+        std::string baseline;
+        bool baseline_ok=write_call(hasn1_file_pem_test_text_callback,&baseline);
+        bool same=baseline_ok && !baseline.empty();
+        for(size_t fail_index=0; fail_index<3 && same; fail_index++)
+        {
+            std::string partial;
+            hasn1_file_pem_test_fail_context_t context={&partial,fail_index,0,false};
+            bool result=write_call(hasn1_file_pem_test_fail_callback,&context);
+            if(context.failed)
+            {
+                same=same && !result;
+            }
+            else
+            {
+                same=same && result && (partial==baseline);
+            }
+        }
+        std::string again;
+        bool again_ok=write_call(hasn1_file_pem_test_text_callback,&again);
+        same=same && again_ok && (again==baseline);
+        printf("hcrypto asn1 pem private write callback %s: %s\r\n",name,same?"ok":"failed");
+        return same;
+    };
+
+    {
+        const uint8_t *pem=hbox_unittest_resource_get("pem/rsa1024-private.pem");
+        size_t pem_length=hbox_unittest_resource_size("pem/rsa1024-private.pem");
+        hrsa1024_private_key_t key;
+        memset(&key,0,sizeof(key));
+        if((pem==NULL) || (pem_length==0) || !hasn1_file_pem_hrsa1024_private_key_read(pem,pem_length,&key))
+        {
+            printf("hcrypto asn1 pem private write callback rsa1024: skipped(no resource)\r\n");
+        }
+        else
+        {
+            ok=check_write("rsa1024",[&](hasn1_file_pem_callback_t callback,void *usr)
+            {
+                return hasn1_file_pem_hrsa1024_private_key_write(callback,usr,&key,NULL);
+            }) && ok;
+        }
+    }
+    {
+        const uint8_t *pem=hbox_unittest_resource_get("pem/ec-private.pem");
+        size_t pem_length=hbox_unittest_resource_size("pem/ec-private.pem");
+        hecdsa256_private_key_t key;
+        memset(key,0,sizeof(key));
+        if((pem==NULL) || (pem_length==0) || !hasn1_file_pem_hecdsa256_private_key_read(pem,pem_length,key))
+        {
+            printf("hcrypto asn1 pem private write callback ec256: skipped(no resource)\r\n");
+        }
+        else
+        {
+            ok=check_write("ec256",[&](hasn1_file_pem_callback_t callback,void *usr)
+            {
+                return hasn1_file_pem_hecdsa256_private_key_write(callback,usr,key);
+            }) && ok;
+        }
+    }
+    {
+        const uint8_t *pem=hbox_unittest_resource_get("pem/ec-p224-private.pem");
+        size_t pem_length=hbox_unittest_resource_size("pem/ec-p224-private.pem");
+        hecdsa224_private_key_t key;
+        memset(key,0,sizeof(key));
+        if((pem==NULL) || (pem_length==0) || !hasn1_file_pem_hecdsa224_private_key_read(pem,pem_length,key))
+        {
+            printf("hcrypto asn1 pem private write callback ec224: skipped(no resource)\r\n");
+        }
+        else
+        {
+            ok=check_write("ec224",[&](hasn1_file_pem_callback_t callback,void *usr)
+            {
+                return hasn1_file_pem_hecdsa224_private_key_write(callback,usr,key);
+            }) && ok;
+        }
+    }
+    {
+        const uint8_t *pem=hbox_unittest_resource_get("pem/sm2-legacy-private.pem");
+        size_t pem_length=hbox_unittest_resource_size("pem/sm2-legacy-private.pem");
+        hsm2_private_key_t key;
+        memset(key,0,sizeof(key));
+        if((pem==NULL) || (pem_length==0) || !hasn1_file_pem_hsm2_private_key_read(pem,pem_length,key))
+        {
+            printf("hcrypto asn1 pem private write callback sm2: skipped(no resource)\r\n");
+        }
+        else
+        {
+            ok=check_write("sm2",[&](hasn1_file_pem_callback_t callback,void *usr)
+            {
+                return hasn1_file_pem_hsm2_private_key_write(callback,usr,key);
+            }) && ok;
+        }
+    }
+    return ok;
+}
+
 int hasn1_file_pem_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -1134,6 +1260,7 @@ int hasn1_file_pem_test(int argc,const char *argv[])
     ok=(ok && hasn1_file_pem_test_crlf_bom());
     ok=(ok && hasn1_file_pem_test_objects());
     ok=(ok && hasn1_file_pem_test_crypto_api());
+    ok=(ok && hasn1_file_pem_test_private_write_failure());
     return ok?0:1;
 }
 

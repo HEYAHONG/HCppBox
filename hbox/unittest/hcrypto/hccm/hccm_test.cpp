@@ -209,7 +209,7 @@ static bool hccm_test_limits(void)
     memset(tag,0,sizeof(tag));
     ok=(ok && (hccm_set_key(&ctx,hccm_test_key,128,16)==0));
 
-    /* 非法密钥参数后上下文被清零。 */
+    /* 非法密钥参数后上下文被清零，后续运算失败且输出清零。 */
     {
         hccm_context_t bad;
         memset(&bad,0xAA,sizeof(bad));
@@ -219,8 +219,28 @@ static bool hccm_test_limits(void)
         memset(&bad,0xAA,sizeof(bad));
         bool bad_key=(hccm_set_key(&bad,NULL,128,16)!=0) && hccm_test_buffer_is_zero(&bad,sizeof(bad));
         bool set_key_ok=bad_bits && bad_tag && bad_key;
-        printf("hcrypto ccm set_key failure clears context: %s\r\n",set_key_ok?"ok":"failed");
-        ok=(ok && set_key_ok);
+        hccm_context_t zero_ctx;
+        memset(&zero_ctx,0,sizeof(zero_ctx));
+        memset(out,0xAA,sizeof(out));
+        bool zero_encrypt=!hccm_encrypt(&zero_ctx,nonce,sizeof(nonce),NULL,0,pt,sizeof(pt),out,tag)
+                          && hccm_test_buffer_is_zero(out,sizeof(out));
+        memset(out,0xAA,sizeof(out));
+        bool zero_decrypt=!hccm_decrypt(&zero_ctx,nonce,sizeof(nonce),NULL,0,out,sizeof(out),tag,out)
+                          && hccm_test_buffer_is_zero(out,sizeof(out));
+        memset(&bad,0xAA,sizeof(bad));
+        bool cleared_bits=(hccm_set_key(&bad,hccm_test_key,100,16)!=0);
+        memset(out,0xAA,sizeof(out));
+        bool after_encrypt=cleared_bits && !hccm_encrypt(&bad,nonce,sizeof(nonce),NULL,0,pt,sizeof(pt),out,tag)
+                           && hccm_test_buffer_is_zero(out,sizeof(out));
+        memset(out,0xAA,sizeof(out));
+        bool after_decrypt=cleared_bits && !hccm_decrypt(&bad,nonce,sizeof(nonce),NULL,0,out,sizeof(out),tag,out)
+                           && hccm_test_buffer_is_zero(out,sizeof(out));
+        bool rekey=cleared_bits && (hccm_set_key(&bad,hccm_test_key,128,16)==0)
+                   && hccm_encrypt(&bad,nonce,sizeof(nonce),NULL,0,pt,sizeof(pt),out,tag)
+                   && hccm_decrypt(&bad,nonce,sizeof(nonce),NULL,0,out,sizeof(out),tag,out);
+        bool state_ok=zero_encrypt && zero_decrypt && after_encrypt && after_decrypt && rekey;
+        printf("hcrypto ccm set_key failure clears context: %s state=%s\r\n",set_key_ok?"ok":"failed",state_ok?"ok":"failed");
+        ok=(ok && set_key_ok && state_ok);
     }
 
     std::vector<uint8_t> aad_ok(65535);

@@ -741,26 +741,39 @@ size_t hgost_block_size(hgost_cipher_t cipher)
 
 bool hgost_block_set_key(hgost_block_context_t *ctx,hgost_cipher_t cipher,const uint8_t key[HGOST_KEY_SIZE])
 {
-    if((ctx==NULL)||(key==NULL))
+    if(ctx==NULL)
     {
+        return false;
+    }
+    if(key==NULL)
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
         return false;
     }
     memset(ctx,0,sizeof(*ctx));
     ctx->cipher=cipher;
     ctx->block_size=hgost_block_size(cipher);
+    bool ok=false;
     switch(cipher)
     {
     case HGOST_CIPHER_MAGMA:
-        return hmagma_set_key(&ctx->ctx.magma,key);
+        ok=hmagma_set_key(&ctx->ctx.magma,key);
+        break;
     case HGOST_CIPHER_KUZNYECHIK:
-        return hkuznyechik_set_key(&ctx->ctx.kuznyechik,key);
+        ok=hkuznyechik_set_key(&ctx->ctx.kuznyechik,key);
+        break;
     case HGOST_CIPHER_GOST28147:
-        return hgost28147_set_key(&ctx->ctx.gost28147,key);
+        ok=hgost28147_set_key(&ctx->ctx.gost28147,key);
+        break;
     default:
         break;
     }
-    ctx->block_size=0;
-    return false;
+    if(!ok)
+    {
+        ctx->block_size=0;
+        hsecure_zero(ctx,sizeof(*ctx));
+    }
+    return ok;
 }
 
 bool hgost_block_encrypt(const hgost_block_context_t *ctx,const uint8_t *in,uint8_t *out)

@@ -138,10 +138,23 @@ static void haes_ocb_hash_aad(const haes_ocb_context_t *ctx,const uint8_t *aad,s
     hsecure_zero(offset,sizeof(offset));
 }
 
+static bool haes_ocb_context_valid(const haes_ocb_context_t *ctx)
+{
+    return (ctx!=NULL) && ((ctx->bits==128) || (ctx->bits==192) || (ctx->bits==256));
+}
+
 bool haes_ocb_encrypt(const haes_ocb_context_t *ctx,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t *tag,size_t tag_length)
 {
-    if((ctx==NULL) || (nonce==NULL) || (tag==NULL) || (nonce_length==0) || (nonce_length>HAES_OCB_NONCE_SIZE_MAX) || (tag_length==0) || (tag_length>HAES_OCB_TAG_SIZE_MAX))
+    if(!haes_ocb_context_valid(ctx) || (nonce==NULL) || (tag==NULL) || (nonce_length==0) || (nonce_length>HAES_OCB_NONCE_SIZE_MAX) || (tag_length==0) || (tag_length>HAES_OCB_TAG_SIZE_MAX))
     {
+        if((tag!=NULL) && (tag_length>0) && (tag_length<=HAES_OCB_TAG_SIZE_MAX))
+        {
+            hsecure_zero(tag,tag_length);
+        }
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
     if((aad_length>0) && (aad==NULL))
@@ -217,8 +230,12 @@ bool haes_ocb_encrypt(const haes_ocb_context_t *ctx,const uint8_t *nonce,size_t 
 
 bool haes_ocb_decrypt(const haes_ocb_context_t *ctx,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t *tag,size_t tag_length,uint8_t *out)
 {
-    if((ctx==NULL) || (nonce==NULL) || (tag==NULL) || (nonce_length==0) || (nonce_length>HAES_OCB_NONCE_SIZE_MAX) || (tag_length==0) || (tag_length>HAES_OCB_TAG_SIZE_MAX))
+    if(!haes_ocb_context_valid(ctx) || (nonce==NULL) || (tag==NULL) || (nonce_length==0) || (nonce_length>HAES_OCB_NONCE_SIZE_MAX) || (tag_length==0) || (tag_length>HAES_OCB_TAG_SIZE_MAX))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
     if((aad_length>0) && (aad==NULL))
@@ -298,8 +315,13 @@ bool haes_ocb_decrypt(const haes_ocb_context_t *ctx,const uint8_t *nonce,size_t 
 
 int haes_ocb_set_key(haes_ocb_context_t *ctx,const uint8_t *userKey,const int bits)
 {
-    if((ctx==NULL) || (userKey==NULL))
+    if(ctx==NULL)
     {
+        return -1;
+    }
+    if((userKey==NULL) || ((bits!=128) && (bits!=192) && (bits!=256)))
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     int result=haes_set_encrypt_key(userKey,bits,&ctx->key);
@@ -316,5 +338,7 @@ int haes_ocb_set_key(haes_ocb_context_t *ctx,const uint8_t *userKey,const int bi
     haes_encrypt(zero,ctx->l_star,&ctx->key);
     haes_ocb_double(ctx->l_star,ctx->l_dollar);
     haes_ocb_double(ctx->l_dollar,ctx->l_zero);
+    ctx->bits=bits;
+    hsecure_zero(zero,sizeof(zero));
     return 0;
 }

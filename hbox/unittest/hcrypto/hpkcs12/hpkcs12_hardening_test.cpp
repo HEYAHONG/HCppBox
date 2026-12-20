@@ -295,7 +295,7 @@ static std::vector<uint8_t> hp_test_integer(uint32_t value)
     return hp_test_tlv(0x02,out);
 }
 
-static std::vector<uint8_t> hp_test_pfx(size_t cert_count,bool pbmac1,bool with_key=false,bool key_after_certs=false,uint32_t mac_iterations=0,int trailing_mode=0)
+static std::vector<uint8_t> hp_test_pfx(size_t cert_count,bool pbmac1,bool with_key=false,bool key_after_certs=false,uint32_t mac_iterations=0,int trailing_mode=0,const std::vector<std::vector<uint8_t> > *key_payloads=nullptr,uint32_t version=3)
 {
     static const std::vector<uint8_t> oid_data=hp_test_oid({0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x07,0x01});
     static const std::vector<uint8_t> oid_key_bag=hp_test_oid({0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x0C,0x0A,0x01,0x01});
@@ -318,6 +318,14 @@ static std::vector<uint8_t> hp_test_pfx(size_t cert_count,bool pbmac1,bool with_
     {
         safe_contents_content.insert(safe_contents_content.end(),key_bag.begin(),key_bag.end());
     }
+    if(key_payloads!=nullptr)
+    {
+        for(size_t i=0; i<key_payloads->size(); i++)
+        {
+            std::vector<uint8_t> custom_key_bag=hp_test_tlv(0x30,hp_test_concat(oid_key_bag,hp_test_tlv(0xA0,(*key_payloads)[i])));
+            safe_contents_content.insert(safe_contents_content.end(),custom_key_bag.begin(),custom_key_bag.end());
+        }
+    }
     if(trailing_mode==2)
     {
         safe_contents_content.push_back(0x00);
@@ -334,7 +342,7 @@ static std::vector<uint8_t> hp_test_pfx(size_t cert_count,bool pbmac1,bool with_
         authenticated_safe_content.push_back(0x00);
     }
     std::vector<uint8_t> authenticated_safe=hp_test_tlv(0x30,authenticated_safe_content);
-    std::vector<uint8_t> pfx_content=hp_test_concat(hp_test_tlv(0x02,{0x03}),
+    std::vector<uint8_t> pfx_content=hp_test_concat(hp_test_integer(version),
             hp_test_tlv(0x30,hp_test_concat(oid_data,hp_test_tlv(0xA0,hp_test_tlv(0x04,authenticated_safe)))));
     if(pbmac1)
     {
@@ -359,6 +367,9 @@ static std::vector<uint8_t> hp_test_pfx(size_t cert_count,bool pbmac1,bool with_
     }
     return hp_test_tlv(0x30,pfx_content);
 }
+
+static bool hp_test_version_check(void);
+static bool hp_test_key_bag_overwrite_cleanup(void);
 
 int hpkcs12_hardening_test(int argc,const char *argv[])
 {
@@ -643,8 +654,121 @@ int hpkcs12_hardening_test(int argc,const char *argv[])
         printf("hcrypto pkcs12 hardening: trailing top=%d nested=%d\r\n",(int)top_reject,(int)nested_reject);
         ok=top_reject && nested_reject && ok;
     }
+    ok=hp_test_version_check() && ok;
+    ok=hp_test_key_bag_overwrite_cleanup() && ok;
 
     return ok?0:1;
+}
+
+typedef struct
+{
+    void *ptr;
+    size_t size;
+} hp_test_alloc_entry_t;
+
+static const hdefaults_api_table_t *hp_test_saved_api=NULL;
+static hp_test_alloc_entry_t hp_test_alloc_entries[4096];
+static size_t hp_test_alloc_count=0;
+static bool hp_test_key_pattern_freed=false;
+static const uint8_t hp_test_old_key_pattern[]={0x30,0x03,0x02,0x01,0x11};
+
+static void *hp_test_tracked_alloc(size_t nBytes,void *usr)
+{
+    void *ptr=hp_test_saved_api->mem_alloc(nBytes,usr);
+    if((ptr!=NULL) && (hp_test_alloc_count<(sizeof(hp_test_alloc_entries)/sizeof(hp_test_alloc_entries[0]))))
+    {
+        hp_test_alloc_entries[hp_test_alloc_count].ptr=ptr;
+        hp_test_alloc_entries[hp_test_alloc_count].size=nBytes;
+        hp_test_alloc_count++;
+    }
+    return ptr;
+}
+
+static void hp_test_tracked_free(void *ptr,void *usr)
+{
+    if(ptr!=NULL)
+    {
+        for(size_t i=0; i<hp_test_alloc_count; i++)
+        {
+            if(hp_test_alloc_entries[i].ptr==ptr)
+            {
+                size_t size=hp_test_alloc_entries[i].size;
+                if((size==sizeof(hp_test_old_key_pattern)) && (memcmp(ptr,hp_test_old_key_pattern,sizeof(hp_test_old_key_pattern))==0))
+                {
+                    hp_test_key_pattern_freed=true;
+                }
+                for(size_t j=i+1; j<hp_test_alloc_count; j++)
+                {
+                    hp_test_alloc_entries[j-1]=hp_test_alloc_entries[j];
+                }
+                hp_test_alloc_count--;
+                break;
+            }
+        }
+    }
+    hp_test_saved_api->mem_free(ptr,usr);
+}
+
+static bool hp_test_version_check(void)
+{
+    bool ok=true;
+    hpkcs12_result_t result;
+    hpkcs12_parse_status_t status=HPKCS12_PARSE_STATUS_ERROR;
+    std::vector<uint8_t> good=hp_test_pfx(1,false,false,false,0,0,nullptr,3);
+    memset(&result,0,sizeof(result));
+    bool parsed=hpkcs12_parse_ex(good.data(),good.size(),NULL,0,&result,&status);
+    ok=ok && parsed && (status==HPKCS12_PARSE_STATUS_OK);
+    hpkcs12_result_free(&result);
+    static const uint32_t bad_versions[]={0,1,2,4,255};
+    for(size_t i=0; i<sizeof(bad_versions)/sizeof(bad_versions[0]); i++)
+    {
+        std::vector<uint8_t> bad=hp_test_pfx(1,false,false,false,0,0,nullptr,bad_versions[i]);
+        status=HPKCS12_PARSE_STATUS_OK;
+        memset(&result,0,sizeof(result));
+        bool rejected=!hpkcs12_parse_ex(bad.data(),bad.size(),NULL,0,&result,&status)
+                      && (status==HPKCS12_PARSE_STATUS_UNSUPPORTED_VERSION)
+                      && (result.key_der==NULL) && (result.certificate_count==0);
+        hpkcs12_result_free(&result);
+        memset(&result,0,sizeof(result));
+        status=HPKCS12_PARSE_STATUS_OK;
+        bool legacy_rejected=!hpkcs12_parse(bad.data(),bad.size(),NULL,0,&result)
+                             && (result.key_der==NULL) && (result.certificate_count==0);
+        hpkcs12_result_free(&result);
+        ok=ok && rejected && legacy_rejected;
+    }
+    printf("hcrypto pkcs12 hardening: version check=%d\r\n",(int)ok);
+    return ok;
+}
+
+static bool hp_test_key_bag_overwrite_cleanup(void)
+{
+    std::vector<std::vector<uint8_t> > keys;
+    keys.push_back(std::vector<uint8_t>(hp_test_old_key_pattern,hp_test_old_key_pattern+sizeof(hp_test_old_key_pattern)));
+    static const uint8_t second_key[]={0x30,0x03,0x02,0x01,0x22};
+    keys.push_back(std::vector<uint8_t>(second_key,second_key+sizeof(second_key)));
+    std::vector<uint8_t> pfx=hp_test_pfx(0,false,false,false,0,0,&keys,3);
+    hdefaults_api_table_t table;
+    hp_test_saved_api=hdefaults_get_api_table();
+    table=*hp_test_saved_api;
+    table.mem_alloc=hp_test_tracked_alloc;
+    table.mem_free=hp_test_tracked_free;
+    hp_test_alloc_count=0;
+    hp_test_key_pattern_freed=false;
+    hdefaults_set_api_table(&table);
+    hpkcs12_result_t result;
+    memset(&result,0,sizeof(result));
+    hpkcs12_parse_status_t status=HPKCS12_PARSE_STATUS_ERROR;
+    bool parsed=hpkcs12_parse_ex(pfx.data(),pfx.size(),NULL,0,&result,&status);
+    bool content=(result.key_der!=NULL) && (result.key_length==sizeof(second_key))
+                 && (memcmp(result.key_der,second_key,sizeof(second_key))==0)
+                 && (result.certificate_count==0);
+    hpkcs12_result_free(&result);
+    hdefaults_set_api_table(hp_test_saved_api);
+    bool ok=parsed && (status==HPKCS12_PARSE_STATUS_OK) && content
+            && (!hp_test_key_pattern_freed) && (hp_test_alloc_count==0);
+    hp_test_saved_api=NULL;
+    printf("hcrypto pkcs12 hardening: keybag overwrite cleanup=%d\r\n",(int)ok);
+    return ok;
 }
 
 int main(int argc,const char *argv[])

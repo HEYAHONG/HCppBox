@@ -65,7 +65,8 @@ typedef enum
     HPKCS12_PARSE_STATUS_OK                     = 0,    /**< 解析成功 */
     HPKCS12_PARSE_STATUS_ERROR                  = 1,    /**< 解析失败 */
     HPKCS12_PARSE_STATUS_UNSUPPORTED_PBMAC1     = 2,    /**< MAC使用id-PBMAC1,但KDF或MAC算法不受支持 */
-    HPKCS12_PARSE_STATUS_TOO_MANY_CERTS         = 3     /**< 证书数量超过HPKCS12_MAX_CERTIFICATES */
+    HPKCS12_PARSE_STATUS_TOO_MANY_CERTS         = 3,    /**< 证书数量超过HPKCS12_MAX_CERTIFICATES */
+    HPKCS12_PARSE_STATUS_UNSUPPORTED_VERSION    = 4     /**< PFX顶层版本不是RFC 7292规定的3 */
 }   hpkcs12_parse_status_t;
 
 /** \brief 解密PKCS#8 EncryptedPrivateKeyInfo
@@ -85,6 +86,7 @@ bool hpkcs8_decrypt(const uint8_t *encrypted_der,size_t encrypted_length,const u
 /** \brief 解析PKCS#12 PFX
  *
  * 支持data/encryptedData认证安全容器、keyBag、pkcs8ShroudedKeyBag、certBag。
+ * 顶层PFX版本必须为RFC 7292规定的3。
  * 存在MAC时校验MAC,包括id-PBMAC1(PBKDF2+HMAC-SHA1/SHA2/SHA3)。
  * 证书数量超过HPKCS12_MAX_CERTIFICATES时返回false并释放result。
  *
@@ -102,7 +104,7 @@ bool hpkcs12_parse(const uint8_t *pfx,size_t pfx_length,const uint8_t *password,
 
 /** \brief 解析PKCS#12 PFX并返回状态
  *
- * 额外通过status区分普通解析失败、PBMAC1算法不受支持与证书数量超限。
+ * 额外通过status区分普通解析失败、PBMAC1算法不受支持、证书数量超限与PFX版本不受支持。
  * 证书数量超限时返回false,status为HPKCS12_PARSE_STATUS_TOO_MANY_CERTS,
  * result保留已解析的密钥与前HPKCS12_MAX_CERTIFICATES张证书,调用者仍需hpkcs12_result_free释放。
  *

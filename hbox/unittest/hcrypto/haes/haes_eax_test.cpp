@@ -295,6 +295,18 @@ static bool haes_eax_test_invalid(void)
     uint8_t output[16];
     uint8_t tag[HAES_EAX_TAG_SIZE]= {0};
     bool ok=true;
+    {
+        haes_eax_context_t zero_context;
+        memset(&zero_context,0,sizeof(zero_context));
+        memset(output,0xAA,sizeof(output));
+        memset(tag,0xAA,sizeof(tag));
+        ok=ok && !haes_eax_encrypt(&zero_context,nonce,sizeof(nonce),aad,sizeof(aad),input,sizeof(input),output,tag)
+             && haes_eax_buffer_is_zero(output,sizeof(output))
+             && haes_eax_buffer_is_zero(tag,sizeof(tag));
+        memset(output,0xAA,sizeof(output));
+        ok=ok && !haes_eax_decrypt(&zero_context,nonce,sizeof(nonce),aad,sizeof(aad),input,sizeof(input),tag,output)
+             && haes_eax_buffer_is_zero(output,sizeof(output));
+    }
     ok=(ok && (haes_eax_set_key(&context,key,128)==0));
     ok=(ok && (haes_eax_set_key(NULL,key,128)!=0));
     /* 非法密钥参数后上下文被清零。 */
@@ -304,6 +316,20 @@ static bool haes_eax_test_invalid(void)
     memset(&context,0xAA,sizeof(context));
     ok=(ok && (haes_eax_set_key(&context,key,100)!=0));
     ok=(ok && haes_eax_buffer_is_zero(&context,sizeof(context)));
+    memset(output,0xAA,sizeof(output));
+    memset(tag,0xAA,sizeof(tag));
+    ok=(ok && !haes_eax_encrypt(&context,nonce,sizeof(nonce),aad,sizeof(aad),input,sizeof(input),output,tag));
+    ok=(ok && haes_eax_buffer_is_zero(output,sizeof(output)));
+    ok=(ok && haes_eax_buffer_is_zero(tag,sizeof(tag)));
+    memset(output,0xAA,sizeof(output));
+    ok=(ok && !haes_eax_decrypt(&context,nonce,sizeof(nonce),aad,sizeof(aad),input,sizeof(input),tag,output));
+    ok=(ok && haes_eax_buffer_is_zero(output,sizeof(output)));
+    memset(&context,0xAA,sizeof(context));
+    ok=(ok && (haes_eax_set_key(&context,key,0)!=0));
+    ok=(ok && haes_eax_buffer_is_zero(&context,sizeof(context)));
+    ok=(ok && (haes_eax_set_key(&context,key,128)==0));
+    ok=(ok && haes_eax_encrypt(&context,nonce,sizeof(nonce),aad,sizeof(aad),input,sizeof(input),output,tag));
+    ok=(ok && haes_eax_decrypt(&context,nonce,sizeof(nonce),aad,sizeof(aad),output,sizeof(output),tag,output));
     ok=(ok && !haes_eax_encrypt(NULL,nonce,sizeof(nonce),aad,sizeof(aad),input,sizeof(input),output,tag));
     ok=(ok && !haes_eax_encrypt(&context,NULL,sizeof(nonce),aad,sizeof(aad),input,sizeof(input),output,tag));
     ok=(ok && !haes_eax_encrypt(&context,nonce,sizeof(nonce),NULL,sizeof(aad),input,sizeof(input),output,tag));

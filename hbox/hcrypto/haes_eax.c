@@ -39,7 +39,7 @@ static void haes_eax_omac(const haes_eax_context_t *ctx,uint8_t tag,const uint8_
 
 static bool haes_eax_check_parameters(const haes_eax_context_t *ctx,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t *out)
 {
-    if(ctx==NULL)
+    if((ctx==NULL) || ((ctx->bits!=128) && (ctx->bits!=192) && (ctx->bits!=256)))
     {
         return false;
     }
@@ -82,6 +82,14 @@ bool haes_eax_encrypt(const haes_eax_context_t *ctx,const uint8_t *nonce,size_t 
 {
     if((tag==NULL) || !haes_eax_check_parameters(ctx,nonce,nonce_length,aad,aad_length,in,length,out))
     {
+        if(tag!=NULL)
+        {
+            hsecure_zero(tag,HAES_EAX_TAG_SIZE);
+        }
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
 
@@ -94,6 +102,10 @@ bool haes_eax_encrypt(const haes_eax_context_t *ctx,const uint8_t *nonce,size_t 
     memcpy(counter,nonce_mac,sizeof(counter));
     if((length>0) && (haes_ctr_crypt_ex(in,out,length,&ctx->key,counter)!=0))
     {
+        if(out!=NULL)
+        {
+            memset(out,0,length);
+        }
         hsecure_zero(nonce_mac,sizeof(nonce_mac));
         hsecure_zero(aad_mac,sizeof(aad_mac));
         hsecure_zero(counter,sizeof(counter));
@@ -116,6 +128,10 @@ bool haes_eax_decrypt(const haes_eax_context_t *ctx,const uint8_t *nonce,size_t 
 {
     if((tag==NULL) || !haes_eax_check_parameters(ctx,nonce,nonce_length,aad,aad_length,in,length,out))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
 
@@ -136,6 +152,10 @@ bool haes_eax_decrypt(const haes_eax_context_t *ctx,const uint8_t *nonce,size_t 
         memcpy(counter,nonce_mac,sizeof(counter));
         if(haes_ctr_crypt_ex(in,out,length,&ctx->key,counter)!=0)
         {
+            if((out!=NULL) && (length>0))
+            {
+                memset(out,0,length);
+            }
             hsecure_zero(nonce_mac,sizeof(nonce_mac));
             hsecure_zero(aad_mac,sizeof(aad_mac));
             hsecure_zero(message_mac,sizeof(message_mac));

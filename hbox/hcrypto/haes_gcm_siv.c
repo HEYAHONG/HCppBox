@@ -59,17 +59,28 @@ static void haes_gcm_siv_derive_key(const haes_gcm_siv_context_t *ctx,const uint
     hsecure_zero(out,sizeof(out));
 }
 
-static void haes_gcm_siv_ctr32(const haes_gcm_siv_context_t *ctx,const uint8_t *enc_key,const uint8_t init_counter[HAES_BLOCK_SIZE],const uint8_t *in,uint8_t *out,size_t length)
+static bool haes_gcm_siv_context_valid(const haes_gcm_siv_context_t *ctx)
+{
+    return (ctx!=NULL) && ((ctx->bits==128) || (ctx->bits==192) || (ctx->bits==256));
+}
+
+static bool haes_gcm_siv_ctr32(const haes_gcm_siv_context_t *ctx,const uint8_t *enc_key,const uint8_t init_counter[HAES_BLOCK_SIZE],const uint8_t *in,uint8_t *out,size_t length)
 {
     uint8_t key_ctx[32]= {0};
     memcpy(key_ctx,enc_key,(size_t)ctx->bits/8);
     haes_key_t key;
-    haes_set_encrypt_key(key_ctx,ctx->bits,&key);
+    memset(&key,0,sizeof(key));
+    int result=haes_set_encrypt_key(key_ctx,ctx->bits,&key);
     hsecure_zero(key_ctx,sizeof(key_ctx));
+    if(result!=0)
+    {
+        hsecure_zero(&key,sizeof(key));
+        return false;
+    }
 
     uint8_t counter[HAES_BLOCK_SIZE];
     memcpy(counter,init_counter,HAES_BLOCK_SIZE);
-    uint8_t keystream[HAES_BLOCK_SIZE];
+    uint8_t keystream[HAES_BLOCK_SIZE]= {0};
     size_t offset=0;
     while(offset<length)
     {
@@ -95,9 +106,10 @@ static void haes_gcm_siv_ctr32(const haes_gcm_siv_context_t *ctx,const uint8_t *
     hsecure_zero(&key,sizeof(key));
     hsecure_zero(counter,sizeof(counter));
     hsecure_zero(keystream,sizeof(keystream));
+    return true;
 }
 
-static void haes_gcm_siv_tag(const haes_gcm_siv_context_t *ctx,const uint8_t nonce[HAES_GCM_SIV_NONCE_SIZE],const uint8_t auth_key[HAES_BLOCK_SIZE],const uint8_t *enc_key,const uint8_t *aad,size_t aad_length,const uint8_t *text,size_t length,uint8_t tag[HAES_GCM_SIV_TAG_SIZE])
+static bool haes_gcm_siv_tag(const haes_gcm_siv_context_t *ctx,const uint8_t nonce[HAES_GCM_SIV_NONCE_SIZE],const uint8_t auth_key[HAES_BLOCK_SIZE],const uint8_t *enc_key,const uint8_t *aad,size_t aad_length,const uint8_t *text,size_t length,uint8_t tag[HAES_GCM_SIV_TAG_SIZE])
 {
     uint8_t h[HAES_BLOCK_SIZE];
     haead_polyval_init(h,auth_key);
@@ -117,24 +129,41 @@ static void haes_gcm_siv_tag(const haes_gcm_siv_context_t *ctx,const uint8_t non
     uint8_t key_ctx[32]= {0};
     memcpy(key_ctx,enc_key,(size_t)ctx->bits/8);
     haes_key_t key;
-    haes_set_encrypt_key(key_ctx,ctx->bits,&key);
+    memset(&key,0,sizeof(key));
+    int result=haes_set_encrypt_key(key_ctx,ctx->bits,&key);
+    hsecure_zero(key_ctx,sizeof(key_ctx));
+    if(result!=0)
+    {
+        hsecure_zero(&key,sizeof(key));
+        hsecure_zero(h,sizeof(h));
+        hsecure_zero(s,sizeof(s));
+        hsecure_zero(lengths,sizeof(lengths));
+        hsecure_zero(tag,HAES_GCM_SIV_TAG_SIZE);
+        return false;
+    }
     haes_encrypt(s,tag,&key);
     hsecure_zero(&key,sizeof(key));
-    hsecure_zero(key_ctx,sizeof(key_ctx));
     hsecure_zero(h,sizeof(h));
     hsecure_zero(s,sizeof(s));
     hsecure_zero(lengths,sizeof(lengths));
+    return true;
 }
 
 int haes_gcm_siv_set_key(haes_gcm_siv_context_t *ctx,const uint8_t *userKey,const int bits)
 {
-    if((ctx==NULL) || (userKey==NULL) || ((bits!=128) && (bits!=192) && (bits!=256)))
+    if(ctx==NULL)
     {
+        return -1;
+    }
+    if((userKey==NULL) || ((bits!=128) && (bits!=192) && (bits!=256)))
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     int result=haes_set_encrypt_key(userKey,bits,&ctx->key);
     if(result!=0)
     {
+        hsecure_zero(ctx,sizeof(*ctx));
         return result;
     }
     ctx->bits=bits;
@@ -143,47 +172,92 @@ int haes_gcm_siv_set_key(haes_gcm_siv_context_t *ctx,const uint8_t *userKey,cons
 
 bool haes_gcm_siv_encrypt(const haes_gcm_siv_context_t *ctx,const uint8_t nonce[HAES_GCM_SIV_NONCE_SIZE],const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t tag[HAES_GCM_SIV_TAG_SIZE])
 {
+    if((tag!=NULL) && ((ctx==NULL) || (nonce==NULL) || (!haes_gcm_siv_context_valid(ctx))))
+    {
+        hsecure_zero(tag,HAES_GCM_SIV_TAG_SIZE);
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
+        return false;
+    }
     if((ctx==NULL) || (nonce==NULL) || (tag==NULL))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
     if((aad_length>0) && (aad==NULL))
     {
+        hsecure_zero(tag,HAES_GCM_SIV_TAG_SIZE);
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
     if((length>0) && ((in==NULL) || (out==NULL)))
     {
+        hsecure_zero(tag,HAES_GCM_SIV_TAG_SIZE);
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
 
     uint8_t auth_key[HAES_BLOCK_SIZE];
     uint8_t enc_key[32]= {0};
     haes_gcm_siv_derive_key(ctx,nonce,auth_key,enc_key);
-    haes_gcm_siv_tag(ctx,nonce,auth_key,enc_key,aad,aad_length,in,length,tag);
-
     uint8_t counter[HAES_BLOCK_SIZE];
-    memcpy(counter,tag,HAES_GCM_SIV_TAG_SIZE);
-    counter[HAES_BLOCK_SIZE-1]|=0x80;
-    haes_gcm_siv_ctr32(ctx,enc_key,counter,in,out,length);
+    bool ok=haes_gcm_siv_tag(ctx,nonce,auth_key,enc_key,aad,aad_length,in,length,tag);
+    if(ok)
+    {
+        memcpy(counter,tag,HAES_GCM_SIV_TAG_SIZE);
+        counter[HAES_BLOCK_SIZE-1]|=0x80;
+        ok=haes_gcm_siv_ctr32(ctx,enc_key,counter,in,out,length);
+    }
+    if(!ok)
+    {
+        hsecure_zero(tag,HAES_GCM_SIV_TAG_SIZE);
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
+    }
 
     hsecure_zero(auth_key,sizeof(auth_key));
     hsecure_zero(enc_key,sizeof(enc_key));
     hsecure_zero(counter,sizeof(counter));
-    return true;
+    return ok;
 }
 
 bool haes_gcm_siv_decrypt(const haes_gcm_siv_context_t *ctx,const uint8_t nonce[HAES_GCM_SIV_NONCE_SIZE],const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t tag[HAES_GCM_SIV_TAG_SIZE],uint8_t *out)
 {
-    if((ctx==NULL) || (nonce==NULL) || (tag==NULL))
+    if(!haes_gcm_siv_context_valid(ctx) || (nonce==NULL) || (tag==NULL))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
     if((aad_length>0) && (aad==NULL))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
     if((length>0) && ((in==NULL) || (out==NULL)))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
 
@@ -194,11 +268,24 @@ bool haes_gcm_siv_decrypt(const haes_gcm_siv_context_t *ctx,const uint8_t nonce[
     uint8_t counter[HAES_BLOCK_SIZE];
     memcpy(counter,tag,HAES_GCM_SIV_TAG_SIZE);
     counter[HAES_BLOCK_SIZE-1]|=0x80;
-    haes_gcm_siv_ctr32(ctx,enc_key,counter,in,out,length);
+    if(!haes_gcm_siv_ctr32(ctx,enc_key,counter,in,out,length))
+    {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
+        hsecure_zero(auth_key,sizeof(auth_key));
+        hsecure_zero(enc_key,sizeof(enc_key));
+        hsecure_zero(counter,sizeof(counter));
+        return false;
+    }
 
-    uint8_t computed[HAES_GCM_SIV_TAG_SIZE];
-    haes_gcm_siv_tag(ctx,nonce,auth_key,enc_key,aad,aad_length,out,length,computed);
-    bool ok=(hconstant_time_memcmp(computed,tag,HAES_GCM_SIV_TAG_SIZE)==0);
+    uint8_t computed[HAES_GCM_SIV_TAG_SIZE]= {0};
+    bool ok=haes_gcm_siv_tag(ctx,nonce,auth_key,enc_key,aad,aad_length,out,length,computed);
+    if(ok)
+    {
+        ok=(hconstant_time_memcmp(computed,tag,HAES_GCM_SIV_TAG_SIZE)==0);
+    }
     if(!ok && (length>0))
     {
         memset(out,0,length);

@@ -424,6 +424,39 @@ static bool hcamellia_gcm_lengths(void)
     return ok;
 }
 
+static bool hcamellia_gcm_key_state(void)
+{
+    uint8_t key[16],iv[12],aad[8]= {0},plaintext[16],ciphertext[16],tag[16],output[16];
+    for(size_t i=0; i<sizeof(key); i++) key[i]=(uint8_t)(i*7+1);
+    for(size_t i=0; i<sizeof(iv); i++) iv[i]=(uint8_t)(i*3+2);
+    for(size_t i=0; i<sizeof(plaintext); i++) plaintext[i]=(uint8_t)(i*5+3);
+    bool ok=true;
+    hcamellia_gcm_context_t zero_ctx;
+    memset(&zero_ctx,0,sizeof(zero_ctx));
+    memset(ciphertext,0xAA,sizeof(ciphertext));
+    memset(tag,0xAA,sizeof(tag));
+    ok=ok && !hcamellia_gcm_encrypt(&zero_ctx,iv,sizeof(iv),aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && hcamellia_buffer_is_zero(ciphertext,sizeof(ciphertext))
+         && hcamellia_buffer_is_zero(tag,sizeof(tag));
+    memset(output,0xAA,sizeof(output));
+    ok=ok && !hcamellia_gcm_decrypt(&zero_ctx,iv,sizeof(iv),aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,output)
+         && hcamellia_buffer_is_zero(output,sizeof(output));
+    hcamellia_gcm_context_t ctx;
+    memset(&ctx,0xAA,sizeof(ctx));
+    ok=ok && (hcamellia_gcm_set_key(&ctx,key,15)!=0) && hcamellia_buffer_is_zero(&ctx,sizeof(ctx));
+    memset(ciphertext,0xAA,sizeof(ciphertext));
+    memset(tag,0xAA,sizeof(tag));
+    ok=ok && !hcamellia_gcm_encrypt(&ctx,iv,sizeof(iv),aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && hcamellia_buffer_is_zero(ciphertext,sizeof(ciphertext))
+         && hcamellia_buffer_is_zero(tag,sizeof(tag));
+    ok=ok && (hcamellia_gcm_set_key(&ctx,key,sizeof(key))==0)
+         && hcamellia_gcm_encrypt(&ctx,iv,sizeof(iv),aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && hcamellia_gcm_decrypt(&ctx,iv,sizeof(iv),aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,output)
+         && (memcmp(output,plaintext,sizeof(plaintext))==0);
+    printf("hcrypto camellia GCM: key state %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 static bool hcamellia_gcm_invalid(void)
 {
     uint8_t key[32]= {0};
@@ -462,6 +495,7 @@ int hcamellia_cbc_gcm_test(int argc,const char *argv[])
     ok=ok && hcamellia_gcm_kat();
     ok=ok && hcamellia_gcm_lengths();
     ok=ok && hcamellia_gcm_invalid();
+    ok=ok && hcamellia_gcm_key_state();
     return ok?0:1;
 }
 

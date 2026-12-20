@@ -313,6 +313,56 @@ static bool haria_negative(void)
     return ok;
 }
 
+static bool haria_key_state(void)
+{
+    uint8_t key[16],iv[12],aad[8]= {0},plaintext[16],ciphertext[16],tag[16],output[16];
+    for(size_t i=0; i<sizeof(key); i++) key[i]=(uint8_t)(i*7+1);
+    for(size_t i=0; i<sizeof(iv); i++) iv[i]=(uint8_t)(i*3+2);
+    for(size_t i=0; i<sizeof(plaintext); i++) plaintext[i]=(uint8_t)(i*5+3);
+    bool ok=true;
+    haria_gcm_context_t zero_gcm;
+    memset(&zero_gcm,0,sizeof(zero_gcm));
+    memset(ciphertext,0xAA,sizeof(ciphertext));
+    memset(tag,0xAA,sizeof(tag));
+    ok=ok && !haria_gcm_encrypt(&zero_gcm,iv,sizeof(iv),aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && haria_buffer_is_zero(ciphertext,sizeof(ciphertext)) && haria_buffer_is_zero(tag,sizeof(tag));
+    memset(output,0xAA,sizeof(output));
+    ok=ok && !haria_gcm_decrypt(&zero_gcm,iv,sizeof(iv),aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,output)
+         && haria_buffer_is_zero(output,sizeof(output));
+    haria_gcm_context_t gcm;
+    memset(&gcm,0xAA,sizeof(gcm));
+    ok=ok && (haria_gcm_set_key(&gcm,key,15)!=0) && haria_buffer_is_zero(&gcm,sizeof(gcm));
+    memset(tag,0xAA,sizeof(tag));
+    memset(ciphertext,0xAA,sizeof(ciphertext));
+    ok=ok && !haria_gcm_encrypt(&gcm,iv,sizeof(iv),aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && haria_buffer_is_zero(ciphertext,sizeof(ciphertext)) && haria_buffer_is_zero(tag,sizeof(tag));
+    ok=ok && (haria_gcm_set_key(&gcm,key,sizeof(key))==0)
+         && haria_gcm_encrypt(&gcm,iv,sizeof(iv),aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && haria_gcm_decrypt(&gcm,iv,sizeof(iv),aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,output)
+         && (memcmp(output,plaintext,sizeof(plaintext))==0);
+
+    haria_ccm_context_t zero_ccm;
+    memset(&zero_ccm,0,sizeof(zero_ccm));
+    memset(ciphertext,0xAA,sizeof(ciphertext));
+    memset(output,0xAA,sizeof(output));
+    ok=ok && !haria_ccm_encrypt(&zero_ccm,iv,12,aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && haria_buffer_is_zero(ciphertext,sizeof(ciphertext));
+    ok=ok && !haria_ccm_decrypt(&zero_ccm,iv,12,aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,output)
+         && haria_buffer_is_zero(output,sizeof(output));
+    haria_ccm_context_t ccm;
+    memset(&ccm,0xAA,sizeof(ccm));
+    ok=ok && (haria_ccm_set_key(&ccm,key,16,3)!=0) && haria_buffer_is_zero(&ccm,sizeof(ccm));
+    memset(ciphertext,0xAA,sizeof(ciphertext));
+    ok=ok && !haria_ccm_encrypt(&ccm,iv,12,aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && haria_buffer_is_zero(ciphertext,sizeof(ciphertext));
+    ok=ok && (haria_ccm_set_key(&ccm,key,16,16)==0)
+         && haria_ccm_encrypt(&ccm,iv,12,aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag)
+         && haria_ccm_decrypt(&ccm,iv,12,aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,output)
+         && (memcmp(output,plaintext,sizeof(plaintext))==0);
+    printf("hcrypto aria aead key state: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int main(int argc,const char *argv[])
 {
     (void)argc;
@@ -323,5 +373,6 @@ int main(int argc,const char *argv[])
     printf("hcrypto aria-ccm kat %s\r\n",ccm?"ok":"failed");
     bool negative=haria_negative();
     printf("hcrypto aria negative %s\r\n",negative?"ok":"failed");
-    return (gcm && ccm && negative)?0:1;
+    bool state=haria_key_state();
+    return (gcm && ccm && negative && state)?0:1;
 }

@@ -25,6 +25,19 @@ static bool hcrypto_hex2bin(const char *hex,uint8_t *out,size_t out_size)
     return true;
 }
 
+static bool haes_ocb_zero(const void *buffer,size_t length)
+{
+    const uint8_t *data=(const uint8_t *)buffer;
+    for(size_t i=0; i<length; i++)
+    {
+        if(data[i]!=0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 struct haes_ocb_vector
 {
     int bits;
@@ -143,6 +156,18 @@ static bool haes_ocb_negative(void)
     ok=ok && hcrypto_hex2bin("000102030405060708090A0B",nonce,sizeof(nonce));
     ok=ok && hcrypto_hex2bin("000102030405060708090A0B0C0D0E0F",aad,sizeof(aad));
     ok=ok && hcrypto_hex2bin("000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F",plaintext,sizeof(plaintext));
+    {
+        haes_ocb_context_t zero_context;
+        memset(&zero_context,0,sizeof(zero_context));
+        memset(output,0xAA,sizeof(output));
+        memset(tag,0xAA,sizeof(tag));
+        ok=ok && !haes_ocb_encrypt(&zero_context,nonce,sizeof(nonce),aad,sizeof(aad),plaintext,sizeof(plaintext),output,tag,sizeof(tag))
+             && haes_ocb_zero(output,sizeof(output))
+             && haes_ocb_zero(tag,sizeof(tag));
+        memset(output,0xAA,sizeof(output));
+        ok=ok && !haes_ocb_decrypt(&zero_context,nonce,sizeof(nonce),aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,sizeof(tag),output)
+             && haes_ocb_zero(output,sizeof(output));
+    }
     haes_ocb_context_t context;
     ok=ok && (haes_ocb_set_key(&context,key,128)==0);
     ok=ok && haes_ocb_encrypt(&context,nonce,sizeof(nonce),aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag,sizeof(tag));
@@ -169,7 +194,22 @@ static bool haes_ocb_negative(void)
     ok=ok && !haes_ocb_encrypt(&context,nonce,sizeof(nonce),aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag,0);
     ok=ok && !haes_ocb_encrypt(&context,nonce,sizeof(nonce),aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag,17);
     ok=ok && !haes_ocb_encrypt(NULL,nonce,sizeof(nonce),aad,sizeof(aad),plaintext,sizeof(plaintext),ciphertext,tag,sizeof(tag));
-    ok=ok && (haes_ocb_set_key(&context,key,100)!=0);
+    ok=ok && (haes_ocb_set_key(&context,key,100)!=0)
+         && haes_ocb_zero(&context,sizeof(context));
+    memset(output,0xAA,sizeof(output));
+    memset(tag,0xAA,sizeof(tag));
+    ok=ok && !haes_ocb_encrypt(&context,nonce,sizeof(nonce),aad,sizeof(aad),plaintext,sizeof(plaintext),output,tag,sizeof(tag))
+         && haes_ocb_zero(output,sizeof(output))
+         && haes_ocb_zero(tag,sizeof(tag));
+    memset(output,0xAA,sizeof(output));
+    ok=ok && !haes_ocb_decrypt(&context,nonce,sizeof(nonce),aad,sizeof(aad),ciphertext,sizeof(ciphertext),tag,sizeof(tag),output)
+         && haes_ocb_zero(output,sizeof(output));
+    memset(&context,0xAA,sizeof(context));
+    ok=ok && (haes_ocb_set_key(&context,NULL,128)!=0)
+         && haes_ocb_zero(&context,sizeof(context));
+    memset(&context,0xAA,sizeof(context));
+    ok=ok && (haes_ocb_set_key(&context,key,0)!=0)
+         && haes_ocb_zero(&context,sizeof(context));
     ok=ok && (haes_ocb_set_key(&context,key,128)==0);
 
     /* 任意长度回原文 */

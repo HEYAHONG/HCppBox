@@ -32,6 +32,7 @@ struct hccm_context
 {
     haes_key_t key;
     size_t tag_length;
+    int bits;
 };
 
 /** \brief 初始化AES-CCM密钥

@@ -165,7 +165,7 @@ bool hx509_certificate_check_ocsp_at(const uint8_t *cert_der,size_t cert_length,
     if(single.has_next_update)
     {
         int64_t next_update=hx509_ocsp_time_to_unix(&single.next_update);
-        if(next_update<(now-300))
+        if((next_update<this_update) || (next_update<(now-300)))
         {
             return false;
         }

@@ -248,9 +248,14 @@ static bool hasn1_x509_string_ends_with(const uint8_t *value,size_t value_length
     return hasn1_x509_string_equals(&value[value_length-suffix_length],suffix_length,suffix,suffix_length);
 }
 
+static bool hasn1_x509_contains_nul(const uint8_t *data,size_t length)
+{
+    return (length>0) && (data!=NULL) && (memchr(data,0,length)!=NULL);
+}
+
 static bool hasn1_x509_dns_match(const uint8_t *base,size_t base_length,const uint8_t *name,size_t name_length)
 {
-    if(base_length==0)
+    if((base_length==0) || hasn1_x509_contains_nul(base,base_length) || hasn1_x509_contains_nul(name,name_length))
     {
         return false;
     }
@@ -271,7 +276,7 @@ static bool hasn1_x509_dns_match(const uint8_t *base,size_t base_length,const ui
 
 static bool hasn1_x509_email_match(const uint8_t *base,size_t base_length,const uint8_t *name,size_t name_length)
 {
-    if(base_length==0)
+    if((base_length==0) || hasn1_x509_contains_nul(base,base_length) || hasn1_x509_contains_nul(name,name_length))
     {
         return false;
     }
@@ -353,6 +358,10 @@ static bool hasn1_x509_uri_port_valid(const uint8_t *port,size_t port_length)
 
 static bool hasn1_x509_uri_host(const uint8_t *name,size_t name_length,const uint8_t **host,size_t *host_length)
 {
+    if(hasn1_x509_contains_nul(name,name_length))
+    {
+        return false;
+    }
     size_t offset=0;
     bool has_authority=false;
     if((name_length>0) && (((name[0]>='A') && (name[0]<='Z')) || ((name[0]>='a') && (name[0]<='z'))))
@@ -444,7 +453,8 @@ static bool hasn1_x509_uri_host_match(const uint8_t *base,size_t base_length,con
 {
     const uint8_t *host=NULL;
     size_t host_length=0;
-    if((base_length==0) || !hasn1_x509_uri_host(name,name_length,&host,&host_length))
+    if((base_length==0) || hasn1_x509_contains_nul(base,base_length) || hasn1_x509_contains_nul(name,name_length)
+            || !hasn1_x509_uri_host(name,name_length,&host,&host_length))
     {
         return false;
     }
@@ -1040,7 +1050,8 @@ static bool hasn1_x509_subject_email_check(const hasn1_x509_tlv_t *permitted,con
             static const uint8_t oid_email[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x09,0x01};
             if((oid.value_length==sizeof(oid_email)) && (memcmp(oid.value,oid_email,sizeof(oid_email))==0))
             {
-                if(hasn1_x509_name_constraints_check_name(permitted,excluded,value.value,value.value_length,1)<=0)
+                if(hasn1_x509_contains_nul(value.value,value.value_length)
+                        || (hasn1_x509_name_constraints_check_name(permitted,excluded,value.value,value.value_length,1)<=0))
                 {
                     return false;
                 }
@@ -1127,6 +1138,11 @@ static bool hasn1_x509_general_name_list_validate(const hasn1_x509_tlv_t *tagged
     {
         hasn1_x509_general_subtree_t subtree;
         if(hasn1_x509_general_subtree_next(&cursor,&subtree)!=1)
+        {
+            return false;
+        }
+        if(((subtree.type==1) || (subtree.type==2) || (subtree.type==6))
+                && hasn1_x509_contains_nul(subtree.data,subtree.length))
         {
             return false;
         }
@@ -1270,9 +1286,13 @@ static int hasn1_x509_name_constraints_check_name(const hasn1_x509_tlv_t *permit
 
 bool hasn1_x509_name_constraints_check_ex(const uint8_t *name_constraints,size_t name_constraints_length,const uint8_t *subject_alt_names,size_t subject_alt_names_length,const uint8_t *subject_dn,size_t subject_dn_length)
 {
-    if((name_constraints==NULL) || (name_constraints_length==0))
+    if(name_constraints==NULL)
     {
         return true;
+    }
+    if(name_constraints_length==0)
+    {
+        return false;
     }
     hasn1_x509_cursor_t cursor={name_constraints,name_constraints_length};
     hasn1_x509_tlv_t sequence;
@@ -1323,11 +1343,6 @@ bool hasn1_x509_name_constraints_check_ex(const uint8_t *name_constraints,size_t
     {
         return false;
     }
-    if((permitted==NULL) && (excluded==NULL))
-    {
-        return true;
-    }
-
     bool has_subject=false;
     if((subject_dn!=NULL) && (subject_dn_length>0))
     {
@@ -1349,24 +1364,37 @@ bool hasn1_x509_name_constraints_check_ex(const uint8_t *name_constraints,size_t
     }
 
     bool has_san_name=false;
-    if((subject_alt_names!=NULL) && (subject_alt_names_length>0))
+    if(subject_alt_names!=NULL)
     {
+        if(subject_alt_names_length==0)
+        {
+            return false;
+        }
         hasn1_x509_cursor_t san_cursor={subject_alt_names,subject_alt_names_length};
         hasn1_x509_tlv_t san_sequence;
-        if(!hasn1_x509_cursor_next(&san_cursor,&san_sequence) || !hasn1_x509_is_sequence(&san_sequence))
+        if(!hasn1_x509_cursor_next(&san_cursor,&san_sequence) || !hasn1_x509_is_sequence(&san_sequence)
+                || (san_cursor.length!=0) || (san_sequence.value_length==0))
         {
             return false;
         }
         hasn1_x509_cursor_t names={san_sequence.value,san_sequence.value_length};
         hasn1_x509_tlv_t name;
-        while(hasn1_x509_cursor_next(&names,&name))
+        while(names.length>0)
         {
+            if(!hasn1_x509_cursor_next(&names,&name))
+            {
+                return false;
+            }
             if(name.type_class!=2)
             {
                 continue;
             }
             has_san_name=true;
             uint8_t type=(uint8_t)name.type_tag;
+            if(((type==1) || (type==2) || (type==6)) && hasn1_x509_contains_nul(name.value,name.value_length))
+            {
+                return false;
+            }
             if((type!=1) && (type!=2) && (type!=4) && (type!=6) && (type!=7))
             {
                 continue;

@@ -760,23 +760,53 @@ int hcamellia_gcm_set_key(hcamellia_gcm_context_t *ctx,const uint8_t *userKey,co
         hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
+    ctx->key_set=true;
     return 0;
 }
 
 bool hcamellia_gcm_encrypt(const hcamellia_gcm_context_t *ctx,const uint8_t *iv,size_t iv_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t tag[16])
 {
-    if(ctx==NULL)
+    if((ctx==NULL) || (!ctx->key_set))
     {
+        if(tag!=NULL)
+        {
+            hsecure_zero(tag,16);
+        }
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
-    return haead_gcm_encrypt(hcamellia_aead_encrypt_block,&ctx->key,ctx->h,iv,iv_length,aad,aad_length,in,length,out,tag);
+    bool ok=haead_gcm_encrypt(hcamellia_aead_encrypt_block,&ctx->key,ctx->h,iv,iv_length,aad,aad_length,in,length,out,tag);
+    if(!ok)
+    {
+        if(tag!=NULL)
+        {
+            hsecure_zero(tag,16);
+        }
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
+    }
+    return ok;
 }
 
 bool hcamellia_gcm_decrypt(const hcamellia_gcm_context_t *ctx,const uint8_t *iv,size_t iv_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t tag[16],uint8_t *out)
 {
-    if(ctx==NULL)
+    if((ctx==NULL) || (!ctx->key_set))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return false;
     }
-    return haead_gcm_decrypt(hcamellia_aead_encrypt_block,&ctx->key,ctx->h,iv,iv_length,aad,aad_length,in,length,tag,out);
+    bool ok=haead_gcm_decrypt(hcamellia_aead_encrypt_block,&ctx->key,ctx->h,iv,iv_length,aad,aad_length,in,length,tag,out);
+    if(!ok && (out!=NULL) && (length>0))
+    {
+        memset(out,0,length);
+    }
+    return ok;
 }

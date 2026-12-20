@@ -167,6 +167,7 @@ struct hsm4_gcm_context
 {
     hsm4_key_t key;                         /**< SM4加密密钥 */
     uint8_t h[16];                          /**< GHASH子密钥 */
+    bool key_set;                           /**< 是否已成功设置密钥 */
 };
 
 /** \brief SM4-GCM初始化密钥
@@ -215,6 +216,7 @@ struct hsm4_ccm_context
 {
     hsm4_key_t key;                         /**< SM4加密密钥 */
     size_t tag_length;                      /**< 标签长度 */
+    bool key_set;                           /**< 是否已成功设置密钥 */
 };
 
 /** \brief SM4-CCM初始化密钥

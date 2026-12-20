@@ -206,6 +206,59 @@ int x509_name_constraints_parse_test(int argc,const char *argv[])
         const std::vector<uint8_t> constraints=x509_nc_parse_tlv(0x31,list_permit_ok);
         ok=(x509_nc_parse_check("top-not-sequence-rejected",constraints,san_ok,false) && ok);
     }
+    {
+        std::string dns_nul="www.evil.com";
+        dns_nul.push_back('\0');
+        dns_nul+=".example.com";
+        const std::vector<uint8_t> san=x509_nc_parse_tlv(0x30,x509_nc_parse_dns(dns_nul));
+        const std::vector<uint8_t> constraints=x509_nc_parse_constraints(list_exclude_ok);
+        ok=(x509_nc_parse_check("san-dns-nul-excluded",constraints,san,false) && ok);
+    }
+    {
+        std::string email_nul="user@evil.com";
+        email_nul.push_back('\0');
+        email_nul+=".example.com";
+        const std::vector<uint8_t> san=x509_nc_parse_tlv(0x30,x509_nc_parse_tlv(0x81,x509_nc_parse_bytes(email_nul)));
+        const std::vector<uint8_t> constraints=x509_nc_parse_constraints(list_exclude_ok);
+        ok=(x509_nc_parse_check("san-email-nul-excluded",constraints,san,false) && ok);
+    }
+    {
+        std::string dns_base_nul="example.com";
+        dns_base_nul.push_back('\0');
+        const std::vector<uint8_t> base=x509_nc_parse_dns(dns_base_nul);
+        const std::vector<uint8_t> subtree=x509_nc_parse_subtree(base);
+        const std::vector<uint8_t> constraints=x509_nc_parse_constraints(x509_nc_parse_list(subtree,false));
+        ok=(x509_nc_parse_check("dns-base-nul-excluded",constraints,san_allowed,false) && ok);
+    }
+    {
+        std::string email_base_nul="example.com";
+        email_base_nul.push_back('\0');
+        const std::vector<uint8_t> base=x509_nc_parse_tlv(0x81,x509_nc_parse_bytes(email_base_nul));
+        const std::vector<uint8_t> subtree=x509_nc_parse_subtree(base);
+        const std::vector<uint8_t> constraints=x509_nc_parse_constraints(x509_nc_parse_list(subtree,false));
+        ok=(x509_nc_parse_check("email-base-nul-excluded",constraints,san_allowed,false) && ok);
+    }
+    {
+        const std::vector<uint8_t> constraints=x509_nc_parse_constraints(list_permit_ok);
+        static const uint8_t dummy=0;
+        bool rejected=!hasn1_x509_name_constraints_check_ex(constraints.data(),constraints.size(),&dummy,0,NULL,0);
+        printf("hcrypto x509 nc parse: san-empty-octet-rejected=%d\r\n",(int)rejected);
+        ok=rejected && ok;
+    }
+    {
+        static const uint8_t empty_nc=0;
+        bool rejected=!hasn1_x509_name_constraints_check_ex(&empty_nc,0,san_ok.data(),san_ok.size(),NULL,0);
+        /* name_constraints==NULL表示无扩展仍返回true；非NULL零长度为损坏的空OCTET STRING。 */
+        bool null_ok=hasn1_x509_name_constraints_check_ex(NULL,0,san_ok.data(),san_ok.size(),NULL,0);
+        printf("hcrypto x509 nc parse: empty-nc-rejected=%d null-nc-accepted=%d\r\n",(int)rejected,(int)null_ok);
+        ok=rejected && null_ok && ok;
+    }
+    {
+        std::vector<uint8_t> trailing=x509_nc_parse_san_dns("www.example.com");
+        trailing.push_back(0x00);
+        const std::vector<uint8_t> constraints=x509_nc_parse_constraints(list_permit_ok);
+        ok=(x509_nc_parse_check("san-trailing-rejected",constraints,trailing,false) && ok);
+    }
 
     printf("hcrypto x509 name constraints parse: %s\r\n",ok?"ok":"failed");
     return ok?0:1;

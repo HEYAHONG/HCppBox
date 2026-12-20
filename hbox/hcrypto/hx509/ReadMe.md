@@ -4,6 +4,10 @@
 
 支持 RSA、RSA-PSS、ECDSA（含 `c2pnb*`/`c2tnb*` 二进制域曲线）、Ed25519、Ed448、DSA、SM2。
 
+NameConstraints/SAN扩展严格解析：重复、尾随、畸形或空值扩展拒绝验证；URI/email/DNS IA5String
+中嵌入NUL拒绝匹配；BasicConstraints `pathLenConstraint` 范围为0..255，超出范围拒绝；
+OCSP响应要求 `nextUpdate >= thisUpdate`。
+
 ## 动态 RSA/PSS
 
 RSA 证书验签、公钥验签、CRL 验签以及 TBS 签名使用 `hrsa_` 动态接口与 `huintdynamic`，

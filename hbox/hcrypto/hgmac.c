@@ -46,8 +46,13 @@ static void hgmac_compute_j0(const uint8_t h[HGMAC_BLOCK_SIZE],const uint8_t *iv
 
 int hgmac_starts(hgmac_context_t *ctx,const uint8_t *key,size_t key_length,const uint8_t *iv,size_t iv_length)
 {
-    if((ctx==NULL) || (key==NULL) || (iv==NULL) || (iv_length==0))
+    if(ctx==NULL)
     {
+        return -1;
+    }
+    if((key==NULL) || (iv==NULL) || (iv_length==0))
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     int bits=0;
@@ -63,6 +68,7 @@ int hgmac_starts(hgmac_context_t *ctx,const uint8_t *key,size_t key_length,const
         bits=256;
         break;
     default:
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     memset(ctx,0,sizeof(*ctx));
@@ -124,6 +130,10 @@ int hgmac_finish(hgmac_context_t *ctx,hgmac_tag_t tag)
 {
     if((ctx==NULL) || (tag==NULL) || (!ctx->initialized))
     {
+        if(tag!=NULL)
+        {
+            hsecure_zero(tag,HGMAC_TAG_SIZE);
+        }
         return -1;
     }
     if(ctx->used>0)
@@ -162,6 +172,10 @@ int hgmac(const uint8_t *key,size_t key_length,const uint8_t *iv,size_t iv_lengt
     if(ret==0)
     {
         ret=hgmac_finish(&ctx,tag);
+    }
+    if(ret!=0)
+    {
+        hsecure_zero(tag,HGMAC_TAG_SIZE);
     }
     hsecure_zero(&ctx,sizeof(ctx));
     return ret;

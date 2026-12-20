@@ -143,6 +143,28 @@ int hgmac_test(int argc,const char *argv[])
         printf("hcrypto hgmac state handling: %s\r\n",same?"ok":"failed");
         ok=same && ok;
     }
+    {
+        uint8_t key[16]= {0};
+        uint8_t iv[12]= {0};
+        hgmac_context_t ctx;
+        memset(&ctx,0,sizeof(ctx));
+        uint8_t tag[16]= {0};
+        bool zero_state=(hgmac_update(&ctx,NULL,0)!=0) && (hgmac_finish(&ctx,tag)!=0);
+        bool init_ok=(hgmac_starts(&ctx,key,sizeof(key),iv,sizeof(iv))==0);
+        bool bad_reinit=init_ok && (hgmac_starts(&ctx,key,15,iv,sizeof(iv))!=0);
+        bool cleared=true;
+        for(size_t i=0; i<sizeof(ctx); i++)
+        {
+            cleared=cleared && (((const uint8_t *)&ctx)[i]==0);
+        }
+        memset(tag,0xAA,sizeof(tag));
+        bool rejected=bad_reinit && cleared && (hgmac_update(&ctx,NULL,0)!=0) && (hgmac_finish(&ctx,tag)!=0) && (tag[0]==0);
+        memset(tag,0xAA,sizeof(tag));
+        bool one_shot_fail=(hgmac(NULL,16,iv,sizeof(iv),NULL,0,tag)!=0) && (tag[0]==0);
+        bool state_ok=zero_state && rejected && one_shot_fail;
+        printf("hcrypto hgmac key state: %s\r\n",state_ok?"ok":"failed");
+        ok=state_ok && ok;
+    }
     return ok?0:1;
 }
 

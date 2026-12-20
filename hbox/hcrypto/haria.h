@@ -29,6 +29,7 @@ struct haria_gcm_context
 {
     haria_context_t key;                    /**< ARIA加密密钥 */
     uint8_t h[16];                          /**< GHASH子密钥 */
+    bool key_set;                           /**< 是否已成功设置密钥 */
 };
 
 /** \brief ARIA-GCM初始化密钥
@@ -78,6 +79,7 @@ struct haria_ccm_context
 {
     haria_context_t key;                    /**< ARIA加密密钥 */
     size_t tag_length;                      /**< 标签长度 */
+    bool key_set;                           /**< 是否已成功设置密钥 */
 };
 
 /** \brief ARIA-CCM初始化密钥

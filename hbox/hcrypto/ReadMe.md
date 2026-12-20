@@ -85,6 +85,14 @@ haes_cbc_hmac提供TLS CBC记录接口，仅支持Encrypt-then-MAC(EtM，RFC 736
 
 AES-EAX基于CTR与OMAC(0/1/2)，支持AES-128/192/256、任意长度nonce/AAD与16字节标签。
 
+AES-SIV最多支持125个附加认证数据组件（明文作为最后一个组件，总组件数不超过126，RFC 5297）。
+
+AEAD上下文必须先成功调用对应的密钥设置接口；未设置有效密钥或密钥设置失败后，加解密/标签操作
+返回失败并清零输出/标签。`haes_gcm_context_t`、`haes_ocb_context_t`、`hccm_context_t` 末尾追加
+`bits` 字段，`hascon_aead128_context_t`、`haria_gcm_context_t`、`haria_ccm_context_t`、
+`hsm4_gcm_context_t`、`hsm4_ccm_context_t`、`hcamellia_gcm_context_t` 末尾追加 `key_set` 字段
+（ABI变化，下游需重新编译）。
+
 - [haes.h](haes.h)
 - [haes.c](haes.c)
 - [hccm.h](hccm.h)
@@ -632,7 +640,11 @@ prime域曲线支持112/128/160/192/224/239/256/320/384/512/521位，包含legac
 
 `hpkcs12_kdf` 提供 RFC 7292 Appendix B.2 的 PKCS#12 KDF，摘要支持 SHA-1/SHA-256，可用于密钥、IV 与 MAC 派生（id=1/2/3）。
 
+顶层PFX版本必须为RFC 7292规定的3；非3版本解析失败，`hpkcs12_parse_ex` 返回
+`HPKCS12_PARSE_STATUS_UNSUPPORTED_VERSION`（新增枚举值）。
+
 PFX 存在 MAC 时进行校验；id-PBMAC1 支持 PBKDF2（PRF 为 HMAC-SHA1/SHA2/SHA3）与 HMAC-SHA1/SHA2/SHA3 的常见组合，其他 KDF/MAC OID 通过 `hpkcs12_parse_ex` 返回 `HPKCS12_PARSE_STATUS_UNSUPPORTED_PBMAC1`。证书数量超过 `HPKCS12_MAX_CERTIFICATES` 时解析失败。
+多keyBag/shroudedKeyBag覆盖旧私钥前清零并释放旧缓冲区；PEM私钥写出成功或失败（含回调失败）后清零栈上DER与私钥临时缓冲。
 
 ## DSA
 
