@@ -114,6 +114,18 @@ if(TARGET htls_lock_test)
     set_tests_properties(htls_lock_test PROPERTIES TIMEOUT 180)
 endif()
 
+# hhsm回调/并发单元测试使用线程与标准互斥量。
+if(TARGET hhsm_api_test)
+    if(TARGET Threads::Threads)
+        target_link_libraries(hhsm_api_test Threads::Threads)
+    endif()
+endif()
+if(TARGET hhsm_soft_test)
+    if(TARGET Threads::Threads)
+        target_link_libraries(hhsm_soft_test Threads::Threads)
+    endif()
+endif()
+
 # hcrypto常量时间内部测试接口:单独编译带统计钩子的hcrypto实现,不影响HBox库。
 if(TARGET hcrypto_constant_time_test)
     target_sources(hcrypto_constant_time_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../hcrypto.c)

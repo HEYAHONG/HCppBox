@@ -1,0 +1,46 @@
+/***************************************************************
+ * Name:      hhsm_soft.h
+ * Purpose:   声明HBox HSM软件参考后端接口
+ * Author:    HYH (hyhsystem.cn)
+ * Created:   2026-12-20
+ * Copyright: HYH (hyhsystem.cn)
+ * License:   MIT
+ **************************************************************/
+#ifndef __HHSM_SOFT_H__
+#define __HHSM_SOFT_H__
+#include "hhsm_provider.h"
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
+
+/*
+ * 软件参考后端配置。字段为0时使用默认值（sizeof宏或默认策略）。
+ * 软件后端仅提供令牌/角色/PIN/会话/审计基础能力，不声明密码机制或对象存储能力。
+ * extension_usr预留给后续对象存储/机制扩展，不改变默认行为。
+ */
+typedef struct hhsm_soft_config
+{
+    uint32_t struct_size;
+    uint32_t slot_count;
+    uint32_t max_sessions;
+    uint32_t pin_min_length;
+    uint32_t pin_max_length;
+    uint32_t pin_max_tries;
+    uint32_t pin_hash_iterations;
+    uint64_t pin_lockout_ms;
+    uint64_t pin_failure_delay_ms;
+    uint64_t session_timeout_ms;
+    void *extension_usr;
+    uint32_t reserved;
+} hhsm_soft_config_t;
+
+void hhsm_soft_config_init(hhsm_soft_config_t *config);
+hhsm_error_t hhsm_soft_provider_create(hhsm_context_t *context,const hhsm_soft_config_t *config,hhsm_provider_t **out_provider);
+
+#ifdef __cplusplus
+}
+#endif // __cplusplus
+
+#endif // __HHSM_SOFT_H__

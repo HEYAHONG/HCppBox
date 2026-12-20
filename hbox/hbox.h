@@ -26,6 +26,7 @@
 #include "hshell.h"
 #include "huuid.h"
 #include "hcrypto.h"
+#include "hhsm.h"
 #include "hruntime.h"
 
 /*
