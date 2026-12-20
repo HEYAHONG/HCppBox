@@ -63,7 +63,7 @@ typedef struct hhsm_provider_ops
     hhsm_error_t (*async_cancel)(void *usr,void *operation_usr);
     hhsm_error_t (*async_release)(void *usr,void *operation_usr);
     void (*destroy)(void *usr);
-    /* HSM-04对象模型回调（追加字段，旧provider未实现时置NULL）。 */
+    /* 对象模型回调（追加字段，旧provider未实现时置NULL）。 */
     hhsm_error_t (*object_create)(void *usr,void *session_usr,hhsm_session_id_t session_id,
                                   const hhsm_object_template_t *params,
                                   uint64_t *out_handle,hhsm_object_attributes_t *out_attributes);
@@ -102,7 +102,7 @@ typedef struct hhsm_provider_ops
                                   uint64_t wrapping_key_handle,const hhsm_object_template_t *params,
                                   const uint8_t *wrapped,size_t wrapped_length,
                                   uint64_t *out_handle,hhsm_object_attributes_t *out_attributes);
-    /* HSM-05原子状态与备份恢复回调。 */
+    /* 原子状态与备份恢复回调。 */
     hhsm_error_t (*state_open)(void *usr,void *session_usr,hhsm_session_id_t session_id,uint64_t object_handle);
     hhsm_error_t (*state_read)(void *usr,void *session_usr,hhsm_session_id_t session_id,
                                uint64_t object_handle,uint8_t *data,size_t *length,uint64_t *generation);
@@ -116,7 +116,7 @@ typedef struct hhsm_provider_ops
     hhsm_error_t (*backup_restore)(void *usr,hhsm_slot_id_t slot_id,
                                    const hhsm_backup_params_t *params,
                                    const uint8_t *input,size_t input_length);
-    /* HSM-06/07密码机制与公钥导出回调（追加字段，旧provider未实现时置NULL）。 */
+    /* 密码机制与公钥导出回调（追加字段，旧provider未实现时置NULL）。 */
     hhsm_error_t (*mechanism_get_info)(void *usr,hhsm_mechanism_t mechanism,hhsm_mechanism_info_t *info);
     hhsm_error_t (*object_export_public_key)(void *usr,void *session_usr,hhsm_session_id_t session_id,
             uint64_t handle,uint8_t *output,size_t output_capacity,size_t *output_length);

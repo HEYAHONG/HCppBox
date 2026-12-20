@@ -477,7 +477,7 @@ hhsm_error_t hhsm_hpke_close(hhsm_hpke_context_t *context);
 
 /*
  * 有状态签名（LMS/HSS/XMSS）能力与状态查询：
- * 签名状态通过HSM-05原子状态/持久化/CAS接口推进，旧接口不得伪造无状态签名。
+ * 签名状态通过HSM原子状态/持久化/CAS接口推进，旧接口不得伪造无状态签名。
  * leaf_index为下一次签名使用的叶序号，max_leaves为总叶数，exhausted表示耗尽。
  */
 struct hhsm_stateful_signature_info

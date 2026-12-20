@@ -238,7 +238,7 @@ static bool build_noncrt_rsa_private_blob(size_t bits,hhsm_mechanism_t algorithm
                     hrsa_public_key_store_n(n,key_bytes,pub);
                     hrsa_public_key_store_e(e,key_bytes,pub);
                     hrsa_private_key_store_d(d,key_bytes,priv);
-                    size_t nl=key_bytes,el=key_bytes,dl=key_bytes;
+                    size_t nl=key_bytes;
                     while(nl>0&&n[key_bytes-nl]==0) nl--;
                     const uint8_t *np=&n[key_bytes-nl];
                     size_t eo=0; while(eo<key_bytes&&e[eo]==0) eo++;

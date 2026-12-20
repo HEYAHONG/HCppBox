@@ -40,15 +40,6 @@ static bool hex_to_bytes(const char *hex,uint8_t *out,size_t out_capacity,size_t
     return true;
 }
 
-static bool bytes_equal_hex(const uint8_t *data,size_t length,const char *hex)
-{
-    uint8_t expected[256];
-    size_t expected_length=0U;
-    if(!hex_to_bytes(hex,expected,sizeof(expected),&expected_length)) return false;
-    if(expected_length!=length) return false;
-    return memcmp(data,expected,length)==0;
-}
-
 static bool is_all_zero(const uint8_t *data,size_t length)
 {
     uint8_t acc=0U;
@@ -1194,7 +1185,6 @@ static bool test_mock_fault(void)
     CHECK(hhsm_session_open(provider,&op,&session)==HHSM_OK);
     const uint8_t pin[]={'1','2','3','4'};
     CHECK(hhsm_session_login(session,HHSM_ROLE_USER,pin,sizeof(pin))==HHSM_OK);
-    const hhsm_mechanism_t allowed[1]={HHSM_MECH_X25519};
     hhsm_object_template_t tmpl;
     hhsm_object_template_init(&tmpl);
     tmpl.object_class=HHSM_OBJECT_CLASS_PRIVATE_KEY;

@@ -191,8 +191,14 @@ static hhsm_error_t fault_store_remove(void *usr,const char *key,uint64_t expect
 static bool fault_store_create(FaultStore *store,CallbackStats *stats,
                                uint32_t max_entries,uint32_t max_value_bytes)
 {
-    memset(store,0,sizeof(*store));
+    store->base_ops=hhsm_store_ops_t();
+    store->base_usr=NULL;
     store->stats=stats;
+    store->fail_store.store(0);
+    store->fail_load.store(0);
+    store->store_calls.store(0);
+    store->load_calls.store(0);
+    store->save_after_write.store(0);
     hhsm_memory_store_config_t memory_config;
     hhsm_memory_store_config_init(&memory_config);
     memory_config.max_entries=max_entries;

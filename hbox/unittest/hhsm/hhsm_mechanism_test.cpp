@@ -544,7 +544,7 @@ static bool test_cipher_and_aead()
 {
     Env env;
     CHECK(env_init(&env,false,0U));
-    uint8_t key[32],iv[12],pt[64],ct[128],dec[128],out[128],tag[16];
+    uint8_t key[32],iv[12],pt[64],ct[128],dec[128],tag[16];
     size_t len=0U;
     hhsm_mechanism_params_t params;
     hhsm_mechanism_params_init(&params);
@@ -1086,7 +1086,7 @@ static bool test_other_kdfs()
     Env env;
     CHECK(env_init(&env,false,0U));
     uint8_t out[256],ref[256];
-    size_t out_len=0U,ref_len=0U;
+    size_t out_len=0U;
     hhsm_mechanism_params_t params;
     uint8_t secret[48],salt[16],info[12],info2[10];
     for(size_t i=0;i<sizeof(secret);i++) secret[i]=(uint8_t)(i+11U);

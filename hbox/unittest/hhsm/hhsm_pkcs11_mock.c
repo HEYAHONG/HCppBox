@@ -472,19 +472,19 @@ static bool mock_oid_is_x448(const uint8_t *params,size_t length)
            (params[length-1U]==0x6FU);
 }
 
-static void mock_der_wrap(const uint8_t *data,size_t length,uint8_t *out,size_t *out_len)
+static void mock_der_wrap(const uint8_t *data,size_t length,uint8_t *out,CK_ULONG *out_len)
 {
     if(length<128U)
     {
         out[0]=0x04U; out[1]=(uint8_t)length;
         memcpy(out+2U,data,length);
-        *out_len=2U+length;
+        *out_len=(CK_ULONG)(2U+length);
     }
     else
     {
         out[0]=0x04U; out[1]=0x81U; out[2]=(uint8_t)length;
         memcpy(out+3U,data,length);
-        *out_len=3U+length;
+        *out_len=(CK_ULONG)(3U+length);
     }
 }
 

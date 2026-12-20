@@ -45,7 +45,7 @@ bool hx509_private_key_is_hsm(const hx509_private_key_t *key);
 hhsm_error_t hx509_hsm_tbs_sign(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,uint8_t *signature,size_t *signature_length);
 hhsm_error_t hx509_hsm_tbs_sign_pss_ex(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,const uint8_t *salt,size_t salt_length,uint8_t *signature,size_t *signature_length);
 hhsm_error_t hx509_hsm_tbs_sign_stateful(hx509_signature_algorithm_t algorithm,const uint8_t *tbs,size_t tbs_length,const hx509_private_key_t *key,uint8_t *signature,size_t *signature_length);
-/* 直接对HSM有状态签名对象(LMS/HSS/XMSS)签名，原子推进HSM-05状态。 */
+/* 直接对HSM有状态签名对象(LMS/HSS/XMSS)签名，原子推进HSM原子状态。 */
 hhsm_error_t hx509_hsm_stateful_sign(const hx509_hsm_key_binding_t *binding,hhsm_mechanism_t mechanism,const uint8_t *tbs,size_t tbs_length,const hhsm_mechanism_params_t *params,uint8_t *signature,size_t *signature_length);
 
 /* 通用HSM密钥操作入口与常用封装（均按对象策略校验，失败清零输出）。 */

@@ -1,6 +1,6 @@
 # 说明
 
-`hhsm` 提供纯 C 的 HSM 公共 API、provider 运行时、软件/mock 参考后端、可选 PKCS#11 适配后端、对象与持久化能力以及对称、非对称、密钥协商、KEM、HPKE、后量子签名/KEM、有状态签名、派生与密钥包装机制，并通过 `hx509_private_key_t` 支持 hx509 密钥句柄绑定、证书/CSR 签名及受策略保护的导入导出；默认不依赖硬件、外部库或 pthread。公共接口统一使用 `HHSM_*` 前缀与不透明句柄，未实现机制返回 `HHSM_ERR_NOT_SUPPORTED`。
+`hhsm` 提供纯 C 的 HSM 公共 API、provider 运行时、软件/mock 参考后端、可选 PKCS#11 适配后端，以及对象/持久化、对称/非对称、密钥协商/KEM/HPKE、后量子/有状态签名与密钥包装机制，并通过 `hx509_private_key_t` 支持 hx509 密钥句柄绑定、证书/CSR 签名及受策略保护的导入导出。默认不依赖硬件、外部库或 pthread，公共接口统一使用 `HHSM_*` 前缀与不透明句柄，未实现机制返回 `HHSM_ERR_NOT_SUPPORTED`。
 
 可外部配置的宏定义如下:
 
