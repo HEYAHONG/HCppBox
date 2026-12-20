@@ -471,6 +471,11 @@ bool hrsa_oaep_decrypt(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,const uint
     size_t db_length=key_bytes-hash_length-1;
     if(!hoaep_rsa_private(ctx,bits,key,ciphertext,em))
     {
+        if((message!=NULL) && (*message_length>0))
+        {
+            size_t zero_length=(*message_length<key_bytes)?(*message_length):key_bytes;
+            hsecure_zero(message,zero_length);
+        }
         goto done;
     }
 

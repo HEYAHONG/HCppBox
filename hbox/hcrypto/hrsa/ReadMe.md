@@ -32,6 +32,36 @@ CRT 上下文，属于兼容层；需要无堆运算时请改用 `hrsa_crt_conte
 `legacy_with_scratch` 的缓冲区大小/对齐要求与 `hrsa_crt_context_size_for_bits`/`hrsa_crt_context_alignment` 一致，
 调用结束后清零上下文中的敏感数据。
 
+## RSA 私钥盲化
+
+全部 RSA 私钥运算路径默认启用纯软件盲化，覆盖固定/动态非 CRT（`hrsa1024..4096_encipher`、`hrsa_encipher`）
+以及全部 CRT 入口（`hrsa1024..4096_encipher_crt`、`encipher_crt_legacy`、`encipher_crt_legacy_with_scratch`、
+`hrsa_crt_encipher`、`hrsa_crt_encipher_huintdynamic`、`hrsa_encipher_crt`），以及基于这些原语的
+PKCS#1 v1.5、PSS、OAEP 解密、RSASVE 解密和 TLS/X.509 私钥路径。盲化在底层原语统一实施，避免重复盲化或遗漏。
+
+- 非 CRT 私钥运算：从 `hgetrandom` 生成随机 `r`（范围 `2 <= r < n` 且与 `n` 互素），计算
+  `base = (data_block * r^{-1}) mod n`、`s = base^d mod n`、`t = r^d mod n`，最终
+  `result = (s * t) mod n = data_block^d mod n`。`r^{-1}` 使用纯软件扩展欧几里得/二进制求逆，
+  `r`、`r^{-1}`、`t` 与中间结果仅在本次运算中存在并清零。
+- CRT 私钥运算：为 `p`、`q` 分量分别生成非零 32 位随机因子 `kp`、`kq`，使用
+  `dp' = dp + kp*(p-1)`、`dq' = dq + kq*(q-1)` 进行指数盲化，结果与未盲化 CRT 运算等价。
+- 随机源失败或随机值无法形成合法盲化因子时返回失败并清零敏感临时数据，不回退到未盲化运算；
+  CRT 盲化要求 `p`、`q` 为大于 1 的有效素数分量（非法分量返回失败）。
+- 所有临时大数与私钥相关缓冲在成功和失败路径清零（`hsecure_zero`/动态大数块清零），不新增堆、VLA 或
+  `__int128` 依赖，适用于全部纯软件平台。
+
+编译期开关宏定义在 `hrsa_keygen.h`：
+
+| 宏 | 默认值 | 语义 |
+|---|---|---|
+| `HRSA_BLINDING` | `1` | `1` 启用上述盲化；`0` 禁用盲化，保留未盲化的兼容/性能回退路径 |
+
+该宏可由外部通过 `-DHRSA_BLINDING=0` 覆盖。启用时所有公共 RSA 私钥入口均进行盲化运算，随机源失败时
+安全失败；禁用时不访问盲化随机源，输出与启用时功能一致。性能取舍：非 CRT 私钥路径增加两次模幂与
+盲化因子求逆（约 2 倍以上开销），CRT 私钥路径仅增加两个 32 位因子对应的指数长度（约 5%~10% 开销）；
+对性能敏感且可接受未盲化风险的产品可在编译期关闭。固定宽度 `hrsaN.c` 中的盲化实现由 `hrsa1024.c`
+模板生成，修改后需运行本目录 `update.sh` 同步。
+
 ## RSA 动态大数接口
 
 `hrsa_dynamic.h` 提供按模数位数动态分配容量的 `hrsa_*` 接口，全部使用用户缓冲区、内部无堆分配：

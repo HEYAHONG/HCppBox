@@ -310,6 +310,77 @@ void hrsa_crt_context_destroy(hrsa_crt_context_t *ctx)
     }
 }
 
+#if HRSA_BLINDING
+#define HRSA_CRT_BLIND_RANDOM_ATTEMPTS ((size_t)16)
+
+static void hrsa_crt_context_clear_blocks(hrsa_crt_context_t *ctx)
+{
+    if(ctx==NULL)
+    {
+        return;
+    }
+    for(size_t i=0; i<HRSA_CRT_CONTEXT_BLOCK_COUNT; i++)
+    {
+        huintdynamic_t *block=hrsa_crt_context_block(ctx,i);
+        if(block!=NULL)
+        {
+            huintdynamic_load_uint32(block,0);
+        }
+    }
+}
+
+static bool hrsa_crt_blind_exponent_compute(huintdynamic_t *prime,const huintdynamic_t *exponent,huintdynamic_t *blinded,
+    huintdynamic_t *tmp_prime_minus_one,huintdynamic_t *tmp_scalar,huintdynamic_t *tmp_mul_state)
+{
+    if((prime==NULL) || (exponent==NULL) || (blinded==NULL) || (tmp_prime_minus_one==NULL)
+            || (tmp_scalar==NULL) || (tmp_mul_state==NULL))
+    {
+        return false;
+    }
+    if(huintdynamic_t_is_zero(prime) || huintdynamic_t_is_one(prime))
+    {
+        huintdynamic_load_uint32(blinded,0);
+        huintdynamic_load_uint32(tmp_prime_minus_one,0);
+        huintdynamic_load_uint32(tmp_scalar,0);
+        huintdynamic_load_uint32(tmp_mul_state,0);
+        return false;
+    }
+    huintdynamic_load_uint32(tmp_scalar,1);
+    huintdynamic_sub(tmp_prime_minus_one,prime,tmp_scalar);
+    uint32_t scalar=0;
+    bool got_scalar=false;
+    for(size_t attempt=0; attempt<HRSA_CRT_BLIND_RANDOM_ATTEMPTS; attempt++)
+    {
+        if(hgetrandom(&scalar,sizeof(scalar),0)!=(hgetrandom_ssize_t)sizeof(scalar))
+        {
+            scalar=0;
+            break;
+        }
+        if(scalar!=0)
+        {
+            got_scalar=true;
+            break;
+        }
+    }
+    if(!got_scalar)
+    {
+        huintdynamic_load_uint32(blinded,0);
+        huintdynamic_load_uint32(tmp_prime_minus_one,0);
+        huintdynamic_load_uint32(tmp_scalar,0);
+        huintdynamic_load_uint32(tmp_mul_state,0);
+        return false;
+    }
+    huintdynamic_load_uint32(tmp_scalar,scalar);
+    scalar=0;
+    huintdynamic_mul(tmp_mul_state,blinded,tmp_prime_minus_one,tmp_scalar);
+    huintdynamic_add(blinded,blinded,exponent);
+    huintdynamic_load_uint32(tmp_prime_minus_one,0);
+    huintdynamic_load_uint32(tmp_scalar,0);
+    huintdynamic_load_uint32(tmp_mul_state,0);
+    return true;
+}
+#endif
+
 static bool hrsa_crt_encipher_compute(hrsa_crt_context_t *ctx,uint8_t *output,size_t output_length)
 {
     huintdynamic_t *crt_p=hrsa_crt_context_block(ctx,0);
@@ -342,10 +413,23 @@ static bool hrsa_crt_encipher_compute(hrsa_crt_context_t *ctx,uint8_t *output,si
         return false;
     }
 
+#if HRSA_BLINDING
+    if(!hrsa_crt_blind_exponent_compute(crt_p,crt_dp,crt_diff,crt_remainder,crt_quotient,crt_div_state1)
+            || !hrsa_crt_blind_exponent_compute(crt_q,crt_dq,crt_temp,crt_remainder,crt_quotient,crt_div_state1))
+    {
+        hrsa_crt_context_clear_blocks(ctx);
+        return false;
+    }
+#endif
     huintdynamic_div(crt_message_p,crt_div_state1,crt_div_state2,crt_quotient,crt_message,crt_p);
     huintdynamic_div(crt_message_q,crt_div_state1,crt_div_state2,crt_quotient,crt_message,crt_q);
+#if HRSA_BLINDING
+    huintdynamic_power_mod(crt_state0,crt_state1,crt_state2,crt_state3,crt_m1,crt_message_p,crt_diff,crt_p);
+    huintdynamic_power_mod(crt_state0,crt_state1,crt_state2,crt_state3,crt_m2,crt_message_q,crt_temp,crt_q);
+#else
     huintdynamic_power_mod(crt_state0,crt_state1,crt_state2,crt_state3,crt_m1,crt_message_p,crt_dp,crt_p);
     huintdynamic_power_mod(crt_state0,crt_state1,crt_state2,crt_state3,crt_m2,crt_message_q,crt_dq,crt_q);
+#endif
 
     /* 复用crt_message_p作为m2 mod p */
     huintdynamic_div(crt_message_p,crt_div_state1,crt_div_state2,crt_quotient,crt_m2,crt_p);
@@ -364,6 +448,9 @@ static bool hrsa_crt_encipher_compute(hrsa_crt_context_t *ctx,uint8_t *output,si
     huintdynamic_mul(crt_div_state1,crt_diff,crt_remainder,crt_q);
     huintdynamic_add(crt_m1,crt_m2,crt_diff);
     huintdynamic_store_be(crt_m1,output,output_length);
+#if HRSA_BLINDING
+    hrsa_crt_context_clear_blocks(ctx);
+#endif
     return true;
 }
 

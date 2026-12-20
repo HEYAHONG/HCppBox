@@ -787,6 +787,17 @@ static const uint32_t *hrsa_dynamic_value_words_const(const huintdynamic_t *num)
     return (const uint32_t *)(const void *)(((const uint8_t *)num)+offsetof(huintdynamic_t,val));
 }
 
+#if HRSA_BLINDING
+static uint32_t *hrsa_dynamic_value_words_mut(huintdynamic_t *num)
+{
+    if(num==NULL)
+    {
+        return NULL;
+    }
+    return (uint32_t *)(void *)(((uint8_t *)num)+offsetof(huintdynamic_t,val));
+}
+#endif
+
 static size_t hrsa_dynamic_limbs_count(const uint32_t *words,size_t word_count)
 {
     if((words==NULL) || (word_count==0))
@@ -922,6 +933,381 @@ bool hrsa_private_key_crt_is_ok(const hrsa_private_key_crt_t *key)
         hrsa_dynamic_block_const(key,HRSA_DYNAMIC_CRT_INDEX_N));
 }
 
+#if HRSA_BLINDING
+#define HRSA_DYNAMIC_BLIND_RANDOM_ATTEMPTS ((size_t)128)
+
+static void hrsa_dynamic_clear_context_blocks(hrsa_context_t *ctx)
+{
+    if(ctx==NULL)
+    {
+        return;
+    }
+    for(size_t i=0; i<HRSA_DYNAMIC_CONTEXT_BLOCKS; i++)
+    {
+        huintdynamic_t *block=hrsa_dynamic_block_mut(ctx,i);
+        if(block!=NULL)
+        {
+            huintdynamic_load_uint32(block,0);
+        }
+    }
+}
+
+static bool hrsa_dynamic_random_candidate(huintdynamic_t *value,size_t modulus_bits)
+{
+    size_t words=huintdynamic_words_count(value);
+    if((words==0) || (words>(SIZE_MAX/sizeof(uint32_t))))
+    {
+        return false;
+    }
+    if((modulus_bits==0) || (modulus_bits>(words*32)))
+    {
+        return false;
+    }
+    uint32_t *values=hrsa_dynamic_value_words_mut(value);
+    if(values==NULL)
+    {
+        return false;
+    }
+    size_t random_bytes=words*sizeof(uint32_t);
+    if(hgetrandom(values,random_bytes,0)!=(hgetrandom_ssize_t)random_bytes)
+    {
+        return false;
+    }
+    size_t full_words=modulus_bits/32;
+    uint32_t rem_bits=(uint32_t)(modulus_bits%32);
+    if(rem_bits!=0)
+    {
+        if(full_words>=words)
+        {
+            return false;
+        }
+        values[full_words]&=(uint32_t)((1U<<rem_bits)-1U);
+        for(size_t i=full_words+1; i<words; i++)
+        {
+            values[i]=0;
+        }
+    }
+    else
+    {
+        for(size_t i=full_words; i<words; i++)
+        {
+            values[i]=0;
+        }
+    }
+    return true;
+}
+
+static void hrsa_dynamic_mod_add(huintdynamic_t *value,const huintdynamic_t *addend,const huintdynamic_t *modulus,huintdynamic_t *tmp)
+{
+    huintdynamic_sub(tmp,modulus,addend);
+    if(huintdynamic_compare(value,tmp)>=0)
+    {
+        huintdynamic_sub(value,value,tmp);
+    }
+    else
+    {
+        huintdynamic_add(value,value,addend);
+    }
+}
+
+static bool hrsa_dynamic_mod_mul(huintdynamic_t *dst,const huintdynamic_t *a,const huintdynamic_t *b,const huintdynamic_t *modulus,huintdynamic_t *tmp)
+{
+    if((dst==NULL) || (a==NULL) || (b==NULL) || (modulus==NULL) || (tmp==NULL))
+    {
+        return false;
+    }
+    if((dst==a) || (dst==b) || (dst==modulus) || (dst==tmp) || (tmp==a) || (tmp==b) || (tmp==modulus))
+    {
+        return false;
+    }
+    size_t bits=0;
+    if(!hrsa_dynamic_number_bit_length(b,&bits))
+    {
+        return false;
+    }
+    huintdynamic_load_uint32(dst,0);
+    for(size_t i=bits; i>0; i--)
+    {
+        hrsa_dynamic_mod_add(dst,dst,modulus,tmp);
+        if(huintdynamic_bit(b,i-1))
+        {
+            hrsa_dynamic_mod_add(dst,a,modulus,tmp);
+        }
+    }
+    return true;
+}
+
+static bool hrsa_dynamic_mod_inverse_odd(const huintdynamic_t *modulus,const huintdynamic_t *value,huintdynamic_t *result,
+    huintdynamic_t *u,huintdynamic_t *v,huintdynamic_t *x1,huintdynamic_t *x2,huintdynamic_t *tmp)
+{
+    if((modulus==NULL) || (value==NULL) || (result==NULL) || (u==NULL) || (v==NULL)
+            || (x1==NULL) || (x2==NULL) || (tmp==NULL))
+    {
+        return false;
+    }
+    if(huintdynamic_t_is_zero(value))
+    {
+        return false;
+    }
+    huintdynamic_copy(u,value);
+    huintdynamic_copy(v,modulus);
+    huintdynamic_load_uint32(x1,1);
+    huintdynamic_load_uint32(x2,0);
+    size_t bits=huintdynamic_bits_count(modulus);
+    if((bits==0) || (bits>(SIZE_MAX-128)/8))
+    {
+        return false;
+    }
+    const size_t limit=bits*8+128;
+    size_t steps=0;
+    while(!huintdynamic_t_is_one(u) && !huintdynamic_t_is_one(v))
+    {
+        while(!huintdynamic_bit(u,0))
+        {
+            if(huintdynamic_t_is_zero(u))
+            {
+                return false;
+            }
+            huintdynamic_right_shift(u,u,1);
+            if(!huintdynamic_bit(x1,0))
+            {
+                huintdynamic_right_shift(x1,x1,1);
+            }
+            else
+            {
+                huintdynamic_right_shift(tmp,modulus,1);
+                huintdynamic_right_shift(x1,x1,1);
+                huintdynamic_add(x1,x1,tmp);
+                huintdynamic_load_uint32(tmp,1);
+                huintdynamic_add(x1,x1,tmp);
+            }
+            if(++steps>limit)
+            {
+                return false;
+            }
+        }
+        while(!huintdynamic_bit(v,0))
+        {
+            if(huintdynamic_t_is_zero(v))
+            {
+                return false;
+            }
+            huintdynamic_right_shift(v,v,1);
+            if(!huintdynamic_bit(x2,0))
+            {
+                huintdynamic_right_shift(x2,x2,1);
+            }
+            else
+            {
+                huintdynamic_right_shift(tmp,modulus,1);
+                huintdynamic_right_shift(x2,x2,1);
+                huintdynamic_add(x2,x2,tmp);
+                huintdynamic_load_uint32(tmp,1);
+                huintdynamic_add(x2,x2,tmp);
+            }
+            if(++steps>limit)
+            {
+                return false;
+            }
+        }
+        if(huintdynamic_compare(u,v)>=0)
+        {
+            huintdynamic_sub(tmp,u,v);
+            huintdynamic_copy(u,tmp);
+            if(huintdynamic_compare(x1,x2)>=0)
+            {
+                huintdynamic_sub(tmp,x1,x2);
+                huintdynamic_copy(x1,tmp);
+            }
+            else
+            {
+                huintdynamic_sub(tmp,x2,x1);
+                huintdynamic_sub(x1,modulus,tmp);
+            }
+        }
+        else
+        {
+            huintdynamic_sub(tmp,v,u);
+            huintdynamic_copy(v,tmp);
+            if(huintdynamic_compare(x2,x1)>=0)
+            {
+                huintdynamic_sub(tmp,x2,x1);
+                huintdynamic_copy(x2,tmp);
+            }
+            else
+            {
+                huintdynamic_sub(tmp,x1,x2);
+                huintdynamic_sub(x2,modulus,tmp);
+            }
+        }
+        if(huintdynamic_t_is_zero(u) || huintdynamic_t_is_zero(v))
+        {
+            return false;
+        }
+        if(++steps>limit)
+        {
+            return false;
+        }
+    }
+    if(huintdynamic_t_is_one(u))
+    {
+        huintdynamic_copy(result,x1);
+    }
+    else if(huintdynamic_t_is_one(v))
+    {
+        huintdynamic_copy(result,x2);
+    }
+    else
+    {
+        return false;
+    }
+    return true;
+}
+
+static bool hrsa_dynamic_mod_inverse_general(const huintdynamic_t *modulus,const huintdynamic_t *value,huintdynamic_t *result,
+    huintdynamic_t *block_a,huintdynamic_t *block_b,huintdynamic_t *block_c,huintdynamic_t *block_d,
+    huintdynamic_t *block_e,huintdynamic_t *block_f,huintdynamic_t *block_g)
+{
+    if((modulus==NULL) || (value==NULL) || (result==NULL) || (block_a==NULL) || (block_b==NULL)
+            || (block_c==NULL) || (block_d==NULL) || (block_e==NULL) || (block_f==NULL) || (block_g==NULL))
+    {
+        return false;
+    }
+    if(huintdynamic_t_is_zero(value) || huintdynamic_t_is_zero(modulus) || huintdynamic_t_is_one(modulus))
+    {
+        return false;
+    }
+    huintdynamic_copy(block_a,modulus);
+    huintdynamic_copy(block_b,value);
+    huintdynamic_load_uint32(block_c,0);
+    huintdynamic_load_uint32(block_d,1);
+    huintdynamic_t *old_r=block_a;
+    huintdynamic_t *r=block_b;
+    size_t bits=huintdynamic_bits_count(modulus);
+    if((bits==0) || (bits>(SIZE_MAX-128)/8))
+    {
+        return false;
+    }
+    const size_t limit=bits*8+128;
+    size_t steps=0;
+    bool ret=false;
+    while(!huintdynamic_t_is_zero(r))
+    {
+        if(huintdynamic_t_is_one(old_r))
+        {
+            huintdynamic_copy(result,block_c);
+            ret=true;
+            break;
+        }
+        huintdynamic_div(old_r,block_f,block_g,block_e,old_r,r);
+        huintdynamic_t *swap=old_r;
+        old_r=r;
+        r=swap;
+        if(!hrsa_dynamic_mod_mul(block_g,block_e,block_d,modulus,block_f))
+        {
+            break;
+        }
+        if(huintdynamic_compare(block_c,block_g)>=0)
+        {
+            huintdynamic_sub(block_f,block_c,block_g);
+        }
+        else
+        {
+            huintdynamic_sub(block_e,block_g,block_c);
+            huintdynamic_sub(block_f,modulus,block_e);
+        }
+        huintdynamic_copy(block_c,block_d);
+        huintdynamic_copy(block_d,block_f);
+        if(++steps>limit)
+        {
+            break;
+        }
+    }
+    if(!ret && huintdynamic_t_is_zero(r) && huintdynamic_t_is_one(old_r))
+    {
+        huintdynamic_copy(result,block_c);
+        ret=true;
+    }
+    return ret;
+}
+
+static bool hrsa_encipher_blinded(hrsa_context_t *ctx,uint8_t *cipher_message,const uint8_t *data_block,
+    const hrsa_private_key_t *key,size_t key_bytes)
+{
+    huintdynamic_t *state0=hrsa_dynamic_block_mut(ctx,0);
+    huintdynamic_t *state1=hrsa_dynamic_block_mut(ctx,1);
+    huintdynamic_t *state2=hrsa_dynamic_block_mut(ctx,2);
+    huintdynamic_t *state3=hrsa_dynamic_block_mut(ctx,3);
+    huintdynamic_t *blk4=hrsa_dynamic_block_mut(ctx,4);
+    huintdynamic_t *blk5=hrsa_dynamic_block_mut(ctx,5);
+    huintdynamic_t *blk6=hrsa_dynamic_block_mut(ctx,6);
+    huintdynamic_t *blk7=hrsa_dynamic_block_mut(ctx,7);
+    const huintdynamic_t *key_n=hrsa_dynamic_block_const(key,0);
+    const huintdynamic_t *key_d=hrsa_dynamic_block_const(key,1);
+    if((state0==NULL) || (state1==NULL) || (state2==NULL) || (state3==NULL)
+            || (blk4==NULL) || (blk5==NULL) || (blk6==NULL) || (blk7==NULL))
+    {
+        return false;
+    }
+    size_t n_bits=0;
+    if(!hrsa_dynamic_number_bit_length(key_n,&n_bits) || (n_bits==0))
+    {
+        hrsa_dynamic_clear_context_blocks(ctx);
+        return false;
+    }
+    bool inv_ok=false;
+    for(size_t attempt=0; attempt<HRSA_DYNAMIC_BLIND_RANDOM_ATTEMPTS; attempt++)
+    {
+        if(!hrsa_dynamic_random_candidate(blk7,n_bits))
+        {
+            hrsa_dynamic_clear_context_blocks(ctx);
+            return false;
+        }
+        if(huintdynamic_t_is_zero(blk7) || huintdynamic_t_is_one(blk7)
+                || (huintdynamic_compare(blk7,key_n)>=0))
+        {
+            continue;
+        }
+        huintdynamic_power_mod(state0,state1,state2,state3,blk4,blk7,key_d,key_n);
+        if(huintdynamic_bit(key_n,0))
+        {
+            inv_ok=hrsa_dynamic_mod_inverse_odd(key_n,blk7,blk6,state0,state1,state2,state3,blk5);
+        }
+        else
+        {
+            inv_ok=hrsa_dynamic_mod_inverse_general(key_n,blk7,blk6,state0,state1,state2,state3,blk5,blk6,blk7);
+        }
+        if(inv_ok)
+        {
+            break;
+        }
+    }
+    if(!inv_ok)
+    {
+        hrsa_dynamic_clear_context_blocks(ctx);
+        return false;
+    }
+    huintdynamic_load_uint32(blk7,0);
+    huintdynamic_load_be(blk7,data_block,key_bytes);
+    huintdynamic_div(state0,state1,state2,state3,blk7,key_n);
+    huintdynamic_copy(blk7,state0);
+    if(!hrsa_dynamic_mod_mul(blk5,blk7,blk6,key_n,state0))
+    {
+        hrsa_dynamic_clear_context_blocks(ctx);
+        return false;
+    }
+    huintdynamic_power_mod(state0,state1,state2,state3,blk7,blk5,key_d,key_n);
+    if(!hrsa_dynamic_mod_mul(blk5,blk7,blk4,key_n,state0))
+    {
+        hrsa_dynamic_clear_context_blocks(ctx);
+        return false;
+    }
+    huintdynamic_store_be(blk5,cipher_message,key_bytes);
+    hrsa_dynamic_clear_context_blocks(ctx);
+    return true;
+}
+#endif
+
 bool hrsa_encipher(hrsa_context_t *ctx,uint8_t *cipher_message,const uint8_t *data_block,const hrsa_private_key_t *key)
 {
     if((ctx==NULL) || (cipher_message==NULL) || (data_block==NULL) || (key==NULL))
@@ -944,6 +1330,9 @@ bool hrsa_encipher(hrsa_context_t *ctx,uint8_t *cipher_message,const uint8_t *da
         return false;
     }
     size_t key_bytes=key_header->key_bytes;
+#if HRSA_BLINDING
+    return hrsa_encipher_blinded(ctx,cipher_message,data_block,key,key_bytes);
+#else
     huintdynamic_t *state0=hrsa_dynamic_block_mut(ctx,0);
     huintdynamic_t *state1=hrsa_dynamic_block_mut(ctx,1);
     huintdynamic_t *state2=hrsa_dynamic_block_mut(ctx,2);
@@ -958,6 +1347,7 @@ bool hrsa_encipher(hrsa_context_t *ctx,uint8_t *cipher_message,const uint8_t *da
     huintdynamic_power_mod(state0,state1,state2,state3,dst,src,exponent,modulus);
     huintdynamic_store_be(dst,cipher_message,key_bytes);
     return true;
+#endif
 }
 
 bool hrsa_decipher(hrsa_context_t *ctx,uint8_t *data_block,const uint8_t *cipher_message,const hrsa_public_key_t *key)

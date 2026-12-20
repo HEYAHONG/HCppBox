@@ -18,6 +18,19 @@ extern "C"
 {
 #endif // __cplusplus
 
+/*
+ * RSA私钥运算盲化开关(编译期可外部覆盖)。
+ * - 默认1:启用盲化。非CRT私钥运算使用随机基盲化(随机r、r^{-1}与r^d参与运算后去除盲化),
+ *   CRT私钥运算使用两个随机因子对p/q分量指数盲化(dp+kp*(p-1)、dq+kq*(q-1))。
+ *   随机源为hgetrandom,随机失败或无法获得合法盲化因子时返回失败并清零敏感临时数据,
+ *   不回退到未盲化运算。
+ * - 0:禁用盲化,保留未盲化的兼容/性能回退路径。
+ * 可通过-DHRSA_BLINDING=0在编译时关闭。
+ */
+#ifndef HRSA_BLINDING
+#define HRSA_BLINDING 1
+#endif
+
 #ifndef HRSA_KEYGEN_CONTEXT_TEMP_COUNT
 #define HRSA_KEYGEN_CONTEXT_TEMP_COUNT 16
 #endif // HRSA_KEYGEN_CONTEXT_TEMP_COUNT

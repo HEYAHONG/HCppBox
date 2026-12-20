@@ -331,6 +331,11 @@ static bool hx509_tbs_sign_rsa_pkcs1(hx509_digest_algorithm_t digest,const uint8
         *signature_length=key_bytes;
         ok=true;
     }
+    else
+    {
+        hsecure_zero(signature,key_bytes);
+        *signature_length=0;
+    }
     hsecure_zero(data_block,key_bytes);
     hfree(data_block);
     return ok;

@@ -748,6 +748,7 @@ static bool hpss_sign_with_salt_core(hpss_context_t *ctx,hpss_hash_algorithm_t h
     }
     if(!hpss_rsa_private(ctx,bits,&key_view,ctx->em,signature))
     {
+        hsecure_zero(signature,key_bytes);
         return false;
     }
     *signature_length=key_bytes;
@@ -1781,6 +1782,7 @@ static bool hpss_dynamic_sign_with_salt_core(hpss_dynamic_context_t *ctx,hpss_ha
     }
     if(!hpss_dynamic_rsa_private(ctx,key_bytes,&key_view,n,n_length,em,signature))
     {
+        hsecure_zero(signature,key_bytes);
         return false;
     }
     *signature_length=key_bytes;

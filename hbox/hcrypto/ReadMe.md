@@ -758,6 +758,8 @@ XMSS 为有状态签名算法，同一私钥叶节点只能使用一次；签名
 - [hrsa](hrsa)
 
 支持 PKCS#1 v1.5、PSS与OAEP填充，以及RSASVE（SP 800-56B Rev 2 7.2.1，无填充RSA-KEM）。
+RSA 私钥运算默认启用纯软件盲化，并支持通过编译期宏 `HRSA_BLINDING`（默认 `1`，`-DHRSA_BLINDING=0` 禁用）
+在安全加固与性能回退之间切换，详见 [hrsa/ReadMe.md](hrsa/ReadMe.md)。
 
 - [hpss.h](hrsa/hpss.h)
 - [hpss.c](hrsa/hpss.c)
