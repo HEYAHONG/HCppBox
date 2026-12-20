@@ -10,6 +10,7 @@
 #include "../hsm3.h"
 #include "../hsecurezero.h"
 #include "../hconstanttime.h"
+#include "../hconstanttime_ecc.h"
 
 #define HSM2_NUM_DIGITS        (HSM2_BYTES / sizeof(uint64_t))
 #define HSM2_MAX_RETRY         (16)
@@ -109,14 +110,14 @@ static void hsm2_vli_clear(uint64_t * vli)
 
 static int hsm2_vli_iszero(const uint64_t * vli)
 {
+    uint64_t aggregate = 0;
     int i;
 
     for(i = 0; i < HSM2_NUM_DIGITS; i++)
     {
-        if(vli[i])
-            return 0;
+        aggregate |= vli[i];
     }
-    return 1;
+    return (int)hconstant_time_is_zero_u64(aggregate);
 }
 
 static uint64_t hsm2_vli_testbit(uint64_t * vli, unsigned int bit)
@@ -156,16 +157,19 @@ static void hsm2_vli_set(uint64_t * dst, const uint64_t * src)
 
 static int hsm2_vli_cmp(const uint64_t * left,const uint64_t * right)
 {
+    uint64_t borrow = 0;
+    uint64_t aggregate = 0;
+    uint64_t word = 0;
     int i;
 
-    for(i = HSM2_NUM_DIGITS - 1; i >= 0; --i)
+    for(i = 0; i < HSM2_NUM_DIGITS; i++)
     {
-        if(left[i] > right[i])
-            return 1;
-        else if(left[i] < right[i])
-            return -1;
+        aggregate |= (left[i] ^ right[i]);
+        borrow = hct_sub_word(left[i], right[i], borrow, &word);
     }
-    return 0;
+    uint64_t is_equal = hconstant_time_is_zero_u64(aggregate);
+    int64_t sign = (int64_t)1 - (int64_t)(borrow << 1);
+    return (int)(sign * (int64_t)(is_equal ^ 1u));
 }
 
 static uint64_t hsm2_vli_lshift(uint64_t * result,const uint64_t * in, unsigned int shift)
@@ -203,10 +207,7 @@ static uint64_t hsm2_vli_add(uint64_t * result, const uint64_t * left,const uint
 
     for(i = 0; i < HSM2_NUM_DIGITS; i++)
     {
-        uint64_t sum = left[i] + right[i] + carry;
-        if(sum != left[i])
-            carry = (sum < left[i]);
-        result[i] = sum;
+        carry = hct_add_word(left[i], right[i], carry, &result[i]);
     }
     return carry;
 }
@@ -218,10 +219,7 @@ static uint64_t hsm2_vli_sub(uint64_t * result, const uint64_t * left, const uin
 
     for(i = 0; i < HSM2_NUM_DIGITS; i++)
     {
-        uint64_t diff = left[i] - right[i] - borrow;
-        if(diff != left[i])
-            borrow = (diff > left[i]);
-        result[i] = diff;
+        borrow = hct_sub_word(left[i], right[i], borrow, &result[i]);
     }
     return borrow;
 }
@@ -282,16 +280,26 @@ static void hsm2_vli_mult(uint64_t * result,const uint64_t * left, const uint64_
 
 static void hsm2_vli_modadd(uint64_t * result, const uint64_t * left,const uint64_t * right,const uint64_t * mod)
 {
-    uint64_t carry = hsm2_vli_add(result, left, right);
-    if(carry || hsm2_vli_cmp(result, mod) >= 0)
-        hsm2_vli_sub(result, result, mod);
+    uint64_t sum[HSM2_NUM_DIGITS];
+    uint64_t difference[HSM2_NUM_DIGITS];
+    uint64_t carry = hct_mp_add(sum, left, right, HSM2_NUM_DIGITS);
+    uint64_t borrow = hct_mp_sub(difference, sum, mod, HSM2_NUM_DIGITS);
+    uint64_t mask = hconstant_time_mask_u64((uint64_t)((carry != 0) || (borrow == 0)));
+    hct_mp_select(result, mask, difference, sum, HSM2_NUM_DIGITS);
+    hsecure_zero(sum, sizeof(sum));
+    hsecure_zero(difference, sizeof(difference));
 }
 
 static void hsm2_vli_modsub(uint64_t * result,const uint64_t * left,const uint64_t * right,const uint64_t * mod)
 {
-    uint64_t borrow = hsm2_vli_sub(result, left, right);
-    if(borrow)
-        hsm2_vli_add(result, result, mod);
+    uint64_t difference[HSM2_NUM_DIGITS];
+    uint64_t added[HSM2_NUM_DIGITS];
+    uint64_t borrow = hct_mp_sub(difference, left, right, HSM2_NUM_DIGITS);
+    hct_mp_add(added, difference, mod, HSM2_NUM_DIGITS);
+    uint64_t mask = hconstant_time_mask_u64(borrow);
+    hct_mp_select(result, mask, added, difference, HSM2_NUM_DIGITS);
+    hsecure_zero(difference, sizeof(difference));
+    hsecure_zero(added, sizeof(added));
 }
 
 static bool hsm2_ecc_point_decode(const hsm2_curve_t *curve,struct hsm2_point_t * point, const uint8_t * public_key)
@@ -401,6 +409,24 @@ static void hsm2_vli_modinv(uint64_t * result, const uint64_t * input,const uint
     hsm2_vli_set(result, u);
 }
 
+static void hsm2_vli_modmult_secret(uint64_t * result, const uint64_t * left, const uint64_t * right,const uint64_t * mod)
+{
+#if HSM2_CONSTANT_TIME
+    hct_ecc_modmul(result,left,right,mod,HSM2_NUM_DIGITS);
+#else
+    hsm2_vli_modmult(result,left,right,mod);
+#endif
+}
+
+static void hsm2_vli_modinv_secret(uint64_t * result, const uint64_t * input,const uint64_t * mod)
+{
+#if HSM2_CONSTANT_TIME
+    hct_ecc_modinv(result,input,mod,HSM2_NUM_DIGITS);
+#else
+    hsm2_vli_modinv(result,input,mod);
+#endif
+}
+
 static int hsm2_eccpoint_iszero(struct hsm2_point_t * point)
 {
     return (hsm2_vli_iszero(point->x) && hsm2_vli_iszero(point->y));
@@ -460,6 +486,7 @@ static void hsm2_apply_z(const hsm2_curve_t *curve,uint64_t * x1, uint64_t * y1,
     hsm2_vli_modMult_fast(curve,y1, y1, t1);
 }
 
+#if !HSM2_CONSTANT_TIME
 static void hsm2_xycz_initial_double(const hsm2_curve_t *curve,uint64_t * x1, uint64_t * y1, uint64_t * x2, uint64_t * y2, uint64_t * initialz)
 {
     uint64_t z[HSM2_NUM_DIGITS];
@@ -479,6 +506,8 @@ static void hsm2_xycz_initial_double(const hsm2_curve_t *curve,uint64_t * x1, ui
     hsm2_eccpoint_double_jacobian(curve,x1, y1, z);
     hsm2_apply_z(curve,x2, y2, z);
 }
+#endif
+
 
 static void hsm2_xycz_add(const hsm2_curve_t *curve,uint64_t * x1, uint64_t * y1, uint64_t * x2, uint64_t * y2)
 {
@@ -505,6 +534,7 @@ static void hsm2_xycz_add(const hsm2_curve_t *curve,uint64_t * x1, uint64_t * y1
     hsm2_vli_set(x2, t5);
 }
 
+#if !HSM2_CONSTANT_TIME
 static void hsm2_xycz_addc(const hsm2_curve_t *curve,uint64_t * x1, uint64_t * y1, uint64_t * x2, uint64_t * y2)
 {
     uint64_t t5[HSM2_NUM_DIGITS];
@@ -537,9 +567,32 @@ static void hsm2_xycz_addc(const hsm2_curve_t *curve,uint64_t * x1, uint64_t * y
     hsm2_vli_modsub(y1, t6, y1, curve->p);
     hsm2_vli_set(x1, t7);
 }
+#endif
+
 
 static void hsm2_eccpoint_mult(const hsm2_curve_t *curve,struct hsm2_point_t * result, struct hsm2_point_t * point, uint64_t * scalar, uint64_t * initialz)
 {
+    if(curve==NULL)
+    {
+        curve=&hsm2_curve_sm2;
+    }
+#if HSM2_CONSTANT_TIME
+    (void)hct_ecc_scalar_mul(curve->p,curve->a_inv,HSM2_NUM_DIGITS,HSM2_BYTES*8,point->x,point->y,scalar,initialz,result->x,result->y);
+#else
+
+    if(hsm2_vli_iszero(scalar))
+    {
+        hsm2_vli_clear(result->x);
+        hsm2_vli_clear(result->y);
+        return;
+    }
+    if((hsm2_vli_numbits(scalar)==1) && (scalar[0]==1))
+    {
+        hsm2_vli_set(result->x,point->x);
+        hsm2_vli_set(result->y,point->y);
+        return;
+    }
+
     uint64_t Rx[2][HSM2_NUM_DIGITS];
     uint64_t Ry[2][HSM2_NUM_DIGITS];
     uint64_t z[HSM2_NUM_DIGITS];
@@ -571,6 +624,8 @@ static void hsm2_eccpoint_mult(const hsm2_curve_t *curve,struct hsm2_point_t * r
     hsm2_apply_z(curve,Rx[0], Ry[0], z);
     hsm2_vli_set(result->x, Rx[0]);
     hsm2_vli_set(result->y, Ry[0]);
+
+#endif
 }
 
 static void hsm2_ecc_bytes2native(uint64_t * native, const uint8_t * bytes)
@@ -879,16 +934,13 @@ int hsm2_sign_digest(const hsm2_curve_t *curve,const hsm2_private_key_t private_
     {
         goto cleanup;
     }
-    if(hsm2_vli_cmp(curve->n,k) != 1)
+    hsm2_vli_modsub(k,k,curve->n,curve->n);
+    if(hsm2_vli_iszero(k))
     {
-        hsm2_vli_sub(k,k,curve->n);
-        if(hsm2_vli_iszero(k))
-        {
-            goto cleanup;
-        }
+        goto cleanup;
     }
     hsm2_ecc_bytes2native(e,digest);
-    hsm2_vli_modmult(e,e,one,curve->n);
+    hsm2_vli_modmult_secret(e,e,one,curve->n);
     memcpy(&curve_g.x,curve->x,sizeof(curve->x));
     memcpy(&curve_g.y,curve->y,sizeof(curve->y));
     hsm2_eccpoint_mult(curve,&p,&curve_g,k,NULL);
@@ -896,7 +948,7 @@ int hsm2_sign_digest(const hsm2_curve_t *curve,const hsm2_private_key_t private_
     {
         goto cleanup;
     }
-    hsm2_vli_modmult(tmp,p.x,one,curve->n);
+    hsm2_vli_modmult_secret(tmp,p.x,one,curve->n);
     hsm2_vli_modadd(r,e,tmp,curve->n);
     if(hsm2_vli_iszero(r))
     {
@@ -910,10 +962,10 @@ int hsm2_sign_digest(const hsm2_curve_t *curve,const hsm2_private_key_t private_
         }
     }
     hsm2_vli_modadd(tmp,one,d,curve->n);
-    hsm2_vli_modinv(tmp,tmp,curve->n);
-    hsm2_vli_modmult(s,r,d,curve->n);
+    hsm2_vli_modinv_secret(tmp,tmp,curve->n);
+    hsm2_vli_modmult_secret(s,r,d,curve->n);
     hsm2_vli_modsub(s,k,s,curve->n);
-    hsm2_vli_modmult(s,s,tmp,curve->n);
+    hsm2_vli_modmult_secret(s,s,tmp,curve->n);
     if(hsm2_vli_iszero(s))
     {
         goto cleanup;
@@ -1506,17 +1558,14 @@ static int hsm2_encrypt_core(const hsm2_curve_t *curve,const hsm2_public_key_t p
         goto done;
     }
     hsm2_ecc_bytes2native(k,random);
+    if(hsm2_vli_cmp(curve->n,k)!=1)
+    {
+        hsm2_vli_modsub(k,k,curve->n,curve->n);
+    }
     if(hsm2_vli_iszero(k) || (hsm2_vli_cmp(curve->n,k)!=1))
     {
-        if(!hsm2_vli_iszero(k))
-        {
-            hsm2_vli_sub(k,k,curve->n);
-        }
-        if(hsm2_vli_iszero(k) || (hsm2_vli_cmp(curve->n,k)!=1))
-        {
-            ret=0;
-            goto done;
-        }
+        ret=0;
+        goto done;
     }
     memcpy(&curve_g.x,curve->x,sizeof(curve->x));
     memcpy(&curve_g.y,curve->y,sizeof(curve->y));

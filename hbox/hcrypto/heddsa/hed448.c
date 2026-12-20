@@ -12,6 +12,7 @@
 #include "../hbignum.h"
 #include "../hsha.h"
 #include "../hconstanttime.h"
+#include "../hconstanttime_ecc.h"
 
 #define HED448_SCALAR_BITS      (448)
 
@@ -82,14 +83,96 @@ static void hed448_fe_load_d(hed448_fe_t *d)
     huint896_load_be(d,hed448_d_be,sizeof(hed448_d_be));
 }
 
+#if !HEDDSA_CONSTANT_TIME
 static void hed448_fe_zero(hed448_fe_t *r)
 {
     huint896_load_uint32(r,0);
 }
+#endif
+
 
 static void hed448_fe_one(hed448_fe_t *r)
 {
     huint896_load_uint32(r,1);
+}
+
+#define HED448_CT_DIGITS (7)
+
+#if HEDDSA_CONSTANT_TIME
+static void hed448_small_to_words(uint64_t *words,const uint32_t *value,size_t words_count)
+{
+    for(size_t i=0;i<words_count;i++)
+    {
+        uint64_t low=value[i*2];
+        uint64_t high=value[i*2+1];
+        words[i]=low|(high<<32);
+    }
+}
+#endif
+
+
+#if HEDDSA_CONSTANT_TIME
+static void hed448_words_to_small(uint32_t *value,const uint64_t *words,size_t words_count,size_t value_count)
+{
+    for(size_t i=0;i<value_count;i++)
+    {
+        value[i]=0;
+    }
+    for(size_t i=0;i<words_count;i++)
+    {
+        value[i*2]=(uint32_t)(words[i]&0xffffffffu);
+        value[i*2+1]=(uint32_t)(words[i]>>32);
+    }
+}
+#endif
+
+
+#if HEDDSA_CONSTANT_TIME
+static void hed448_scalar_modulus_words(uint64_t *modulus)
+{
+    memset(modulus,0,sizeof(uint64_t)*HED448_CT_DIGITS);
+    for(size_t i=0;i<sizeof(hed448_l_be);i++)
+    {
+        uint8_t byte=hed448_l_be[sizeof(hed448_l_be)-1-i];
+        modulus[i/8]|=(uint64_t)byte<<((i%8)*8);
+    }
+}
+#endif
+
+
+#if HEDDSA_CONSTANT_TIME
+static void hed448_field_modulus_words(uint64_t *modulus)
+{
+    memset(modulus,0,sizeof(uint64_t)*HED448_CT_DIGITS);
+    for(size_t i=0;i<sizeof(hed448_p_be);i++)
+    {
+        uint8_t byte=hed448_p_be[sizeof(hed448_p_be)-1-i];
+        modulus[i/8]|=(uint64_t)byte<<((i%8)*8);
+    }
+}
+#endif
+
+
+static void hed448_fe_select(hed448_fe_t *r,const hed448_fe_t *if_true,const hed448_fe_t *if_false,uint32_t condition)
+{
+    uint64_t mask=hconstant_time_mask_u64(condition);
+    for(size_t i=0;i<(sizeof(r->val)/sizeof(r->val[0]));i++)
+    {
+        r->val[i]=(uint32_t)((((uint64_t)if_true->val[i])&mask)|(((uint64_t)if_false->val[i])&(~mask)));
+    }
+}
+
+static uint32_t hed448_fe_raw_sub_borrow(hed448_fe_t *r,const hed448_fe_t *a,const hed448_fe_t *b)
+{
+    uint32_t borrow=0;
+    for(size_t i=0;i<(sizeof(r->val)/sizeof(r->val[0]));i++)
+    {
+        uint64_t left_value=(uint64_t)a->val[i];
+        uint64_t right_value=(uint64_t)b->val[i]+borrow;
+        r->val[i]=(uint32_t)(left_value-right_value);
+        borrow=(uint32_t)(left_value<right_value);
+    }
+    return borrow;
 }
 
 static void hed448_fe_copy(hed448_fe_t *r,const hed448_fe_t *a)
@@ -128,29 +211,21 @@ static void hed448_fe_raw_sub(hed448_fe_t *r,const hed448_fe_t *a,const hed448_f
 
 static void hed448_fe_add(hed448_fe_t *r,const hed448_fe_t *a,const hed448_fe_t *b)
 {
-    hed448_fe_t p,t;
+    hed448_fe_t p,t,difference;
     huint896_add(&t,a,b);
     hed448_fe_load_modulus(&p);
-    if(hed448_fe_compare(&t,&p)>=0)
-    {
-        hed448_fe_raw_sub(&t,&t,&p);
-    }
+    uint32_t borrow=hed448_fe_raw_sub_borrow(&difference,&t,&p);
+    hed448_fe_select(&t,&difference,&t,borrow^1u);
     huint896_copy(r,&t);
 }
 
 static void hed448_fe_sub(hed448_fe_t *r,const hed448_fe_t *a,const hed448_fe_t *b)
 {
-    hed448_fe_t p,t;
-    if(hed448_fe_compare(a,b)>=0)
-    {
-        hed448_fe_raw_sub(r,a,b);
-    }
-    else
-    {
-        hed448_fe_load_modulus(&p);
-        huint896_add(&t,a,&p);
-        hed448_fe_raw_sub(r,&t,b);
-    }
+    hed448_fe_t p,difference,added;
+    uint32_t borrow=hed448_fe_raw_sub_borrow(&difference,a,b);
+    hed448_fe_load_modulus(&p);
+    huint896_add(&added,&difference,&p);
+    hed448_fe_select(r,&added,&difference,borrow);
 }
 
 static void hed448_fe_sub_uint32(hed448_fe_t *r,const hed448_fe_t *a,uint32_t b)
@@ -189,6 +264,7 @@ static void hed448_fe_sqrt(hed448_fe_t *r,const hed448_fe_t *a)
     huint896_power_mod_with_stack(r,a,&exp,&p);
 }
 
+#if !HEDDSA_CONSTANT_TIME
 static void hed448_point_identity(hed448_point_t *p)
 {
     hed448_fe_zero(&p->x);
@@ -196,6 +272,8 @@ static void hed448_point_identity(hed448_point_t *p)
     hed448_fe_one(&p->z);
     hed448_fe_zero(&p->t);
 }
+#endif
+
 
 static void hed448_point_from_affine(hed448_point_t *p,const hed448_fe_t *x,const hed448_fe_t *y)
 {
@@ -236,6 +314,34 @@ static void hed448_point_add(hed448_point_t *r,const hed448_point_t *p,const hed
 
 static void hed448_point_mul(hed448_point_t *r,const hed448_point_t *p,const huint1024_t *scalar)
 {
+#if HEDDSA_CONSTANT_TIME
+    uint64_t modulus_words[HED448_CT_DIGITS];
+    uint64_t scalar_words[HED448_CT_DIGITS];
+    uint64_t px[HED448_CT_DIGITS],py[HED448_CT_DIGITS],pz[HED448_CT_DIGITS],pt[HED448_CT_DIGITS];
+    uint64_t rx[HED448_CT_DIGITS],ry[HED448_CT_DIGITS],rz[HED448_CT_DIGITS],rt[HED448_CT_DIGITS];
+    hed448_field_modulus_words(modulus_words);
+    hed448_small_to_words(scalar_words,scalar->val,HED448_CT_DIGITS);
+    hed448_small_to_words(px,p->x.val,HED448_CT_DIGITS);
+    hed448_small_to_words(py,p->y.val,HED448_CT_DIGITS);
+    hed448_small_to_words(pz,p->z.val,HED448_CT_DIGITS);
+    hed448_small_to_words(pt,p->t.val,HED448_CT_DIGITS);
+    hct_ed448_scalar_mul(modulus_words,scalar_words,px,py,pz,pt,rx,ry,rz,rt);
+    hed448_words_to_small(r->x.val,rx,HED448_CT_DIGITS,sizeof(r->x.val)/sizeof(r->x.val[0]));
+    hed448_words_to_small(r->y.val,ry,HED448_CT_DIGITS,sizeof(r->y.val)/sizeof(r->y.val[0]));
+    hed448_words_to_small(r->z.val,rz,HED448_CT_DIGITS,sizeof(r->z.val)/sizeof(r->z.val[0]));
+    hed448_words_to_small(r->t.val,rt,HED448_CT_DIGITS,sizeof(r->t.val)/sizeof(r->t.val[0]));
+    hsecure_zero(modulus_words,sizeof(modulus_words));
+    hsecure_zero(scalar_words,sizeof(scalar_words));
+    hsecure_zero(px,sizeof(px));
+    hsecure_zero(py,sizeof(py));
+    hsecure_zero(pz,sizeof(pz));
+    hsecure_zero(pt,sizeof(pt));
+    hsecure_zero(rx,sizeof(rx));
+    hsecure_zero(ry,sizeof(ry));
+    hsecure_zero(rz,sizeof(rz));
+    hsecure_zero(rt,sizeof(rt));
+#else
+
     hed448_point_t base,acc;
     base=*p;
     hed448_point_identity(&acc);
@@ -248,7 +354,9 @@ static void hed448_point_mul(hed448_point_t *r,const hed448_point_t *p,const hui
         hed448_point_add(&base,&base,&base);
     }
     *r=acc;
+#endif
 }
+
 
 static bool hed448_point_encode(uint8_t encoded[HED448_PUBLIC_KEY_SIZE],const hed448_point_t *p)
 {
@@ -319,6 +427,7 @@ static bool hed448_point_decode(hed448_point_t *p,const uint8_t encoded[HED448_P
     return true;
 }
 
+#if !HEDDSA_CONSTANT_TIME
 static void hed448_scalar_mod(huint1024_t *r,const huint1024_t *a)
 {
     huint1024_t l,mod,quot;
@@ -326,29 +435,66 @@ static void hed448_scalar_mod(huint1024_t *r,const huint1024_t *a)
     huint1024_div_with_stack(&mod,&quot,a,&l);
     huint1024_copy(r,&mod);
 }
+#endif
+
 
 static void hed448_scalar_add(huint1024_t *r,const huint1024_t *a,const huint1024_t *b)
 {
+#if HEDDSA_CONSTANT_TIME
+    uint64_t modulus[HED448_CT_DIGITS],left_words[HED448_CT_DIGITS],right_words[HED448_CT_DIGITS],result_words[HED448_CT_DIGITS];
+    hed448_scalar_modulus_words(modulus);
+    hed448_small_to_words(left_words,a->val,HED448_CT_DIGITS);
+    hed448_small_to_words(right_words,b->val,HED448_CT_DIGITS);
+    hct_mod_add(result_words,left_words,right_words,modulus,HED448_CT_DIGITS);
+    hed448_words_to_small(r->val,result_words,HED448_CT_DIGITS,sizeof(r->val)/sizeof(r->val[0]));
+    hsecure_zero(modulus,sizeof(modulus));
+    hsecure_zero(left_words,sizeof(left_words));
+    hsecure_zero(right_words,sizeof(right_words));
+    hsecure_zero(result_words,sizeof(result_words));
+#else
     huint1024_t t;
     huint1024_add(&t,a,b);
     hed448_scalar_mod(r,&t);
     hsecure_zero(&t,sizeof(t));
+#endif
 }
 
 static void hed448_scalar_mul(huint1024_t *r,const huint1024_t *a,const huint1024_t *b)
 {
+#if HEDDSA_CONSTANT_TIME
+    uint64_t modulus[HED448_CT_DIGITS],left_words[HED448_CT_DIGITS],right_words[HED448_CT_DIGITS],result_words[HED448_CT_DIGITS];
+    hed448_scalar_modulus_words(modulus);
+    hed448_small_to_words(left_words,a->val,HED448_CT_DIGITS);
+    hed448_small_to_words(right_words,b->val,HED448_CT_DIGITS);
+    hct_ecc_modmul(result_words,left_words,right_words,modulus,HED448_CT_DIGITS);
+    hed448_words_to_small(r->val,result_words,HED448_CT_DIGITS,sizeof(r->val)/sizeof(r->val[0]));
+    hsecure_zero(modulus,sizeof(modulus));
+    hsecure_zero(left_words,sizeof(left_words));
+    hsecure_zero(right_words,sizeof(right_words));
+    hsecure_zero(result_words,sizeof(result_words));
+#else
     huint1024_t t;
     huint1024_mul_with_stack(&t,a,b);
     hed448_scalar_mod(r,&t);
     hsecure_zero(&t,sizeof(t));
+#endif
 }
 
 static void hed448_hash_to_scalar(huint1024_t *r,const uint8_t hash[114])
 {
+#if HEDDSA_CONSTANT_TIME
+    uint64_t modulus[HED448_CT_DIGITS],result_words[HED448_CT_DIGITS];
+    hed448_scalar_modulus_words(modulus);
+    hct_mod_reduce_le(result_words,hash,114,modulus,HED448_CT_DIGITS);
+    hed448_words_to_small(r->val,result_words,HED448_CT_DIGITS,sizeof(r->val)/sizeof(r->val[0]));
+    hsecure_zero(modulus,sizeof(modulus));
+    hsecure_zero(result_words,sizeof(result_words));
+#else
     huint1024_t t;
     huint1024_load(&t,hash,114);
     hed448_scalar_mod(r,&t);
     hsecure_zero(&t,sizeof(t));
+#endif
 }
 
 static void hed448_shake_init(hsha3_shake256_context_t *ctx,uint8_t phflag,const uint8_t *context,size_t context_len)

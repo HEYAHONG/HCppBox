@@ -9,6 +9,8 @@
 #include "hecdsa160.h"
 #include "hecdsa160_curve_secp160k1.h"
 #include "../hsecurezero.h"
+#include "../hconstanttime.h"
+#include "../hconstanttime_ecc.h"
 
 #define HECDSA160_NUM_DIGITS        ((HECDSA160_BYTES+sizeof(uint64_t)-1)/sizeof(uint64_t))
 #define HECDSA160_MAX_RETRY         (256)
@@ -56,14 +58,14 @@ static void hecdsa160_vli_clear(uint64_t * vli)
 
 static int hecdsa160_vli_iszero(const uint64_t * vli)
 {
+    uint64_t aggregate = 0;
     size_t i;
 
     for(i = 0; i < HECDSA160_NUM_DIGITS; i++)
     {
-        if(vli[i])
-            return 0;
+        aggregate |= vli[i];
     }
-    return 1;
+    return (int)hconstant_time_is_zero_u64(aggregate);
 }
 
 static uint64_t hecdsa160_vli_testbit(const uint64_t * vli, unsigned int bit)
@@ -103,16 +105,19 @@ static void hecdsa160_vli_set(uint64_t * dst, const uint64_t * src)
 
 static int hecdsa160_vli_cmp(const uint64_t * left,const uint64_t * right)
 {
-    int i;
+    uint64_t borrow = 0;
+    uint64_t aggregate = 0;
+    uint64_t word = 0;
+    size_t i;
 
-    for(i = HECDSA160_NUM_DIGITS - 1; i >= 0; --i)
+    for(i = 0; i < HECDSA160_NUM_DIGITS; i++)
     {
-        if(left[i] > right[i])
-            return 1;
-        else if(left[i] < right[i])
-            return -1;
+        aggregate |= (left[i] ^ right[i]);
+        borrow = hct_sub_word(left[i], right[i], borrow, &word);
     }
-    return 0;
+    uint64_t is_equal = hconstant_time_is_zero_u64(aggregate);
+    int64_t sign = (int64_t)1 - (int64_t)(borrow << 1);
+    return (int)(sign * (int64_t)(is_equal ^ 1u));
 }
 
 static uint64_t hecdsa160_vli_lshift(uint64_t * result,const uint64_t * in, unsigned int shift)
@@ -150,10 +155,7 @@ static uint64_t hecdsa160_vli_add(uint64_t * result, const uint64_t * left,const
 
     for(i = 0; i < HECDSA160_NUM_DIGITS; i++)
     {
-        uint64_t sum = left[i] + right[i] + carry;
-        if(sum != left[i])
-            carry = (sum < left[i]);
-        result[i] = sum;
+        carry = hct_add_word(left[i], right[i], carry, &result[i]);
     }
     return carry;
 }
@@ -165,10 +167,7 @@ static uint64_t hecdsa160_vli_sub(uint64_t * result, const uint64_t * left, cons
 
     for(i = 0; i < HECDSA160_NUM_DIGITS; i++)
     {
-        uint64_t diff = left[i] - right[i] - borrow;
-        if(diff != left[i])
-            borrow = (diff > left[i]);
-        result[i] = diff;
+        borrow = hct_sub_word(left[i], right[i], borrow, &result[i]);
     }
     return borrow;
 }
@@ -229,16 +228,26 @@ static void hecdsa160_vli_mult(uint64_t * result,const uint64_t * left, const ui
 
 static void hecdsa160_vli_modadd(uint64_t * result, const uint64_t * left,const uint64_t * right,const uint64_t * mod)
 {
-    uint64_t carry = hecdsa160_vli_add(result, left, right);
-    if(carry || hecdsa160_vli_cmp(result, mod) >= 0)
-        hecdsa160_vli_sub(result, result, mod);
+    uint64_t sum[HECDSA160_NUM_DIGITS];
+    uint64_t difference[HECDSA160_NUM_DIGITS];
+    uint64_t carry = hct_mp_add(sum, left, right, HECDSA160_NUM_DIGITS);
+    uint64_t borrow = hct_mp_sub(difference, sum, mod, HECDSA160_NUM_DIGITS);
+    uint64_t mask = hconstant_time_mask_u64((uint64_t)((carry != 0) || (borrow == 0)));
+    hct_mp_select(result, mask, difference, sum, HECDSA160_NUM_DIGITS);
+    hsecure_zero(sum, sizeof(sum));
+    hsecure_zero(difference, sizeof(difference));
 }
 
 static void hecdsa160_vli_modsub(uint64_t * result,const uint64_t * left,const uint64_t * right,const uint64_t * mod)
 {
-    uint64_t borrow = hecdsa160_vli_sub(result, left, right);
-    if(borrow)
-        hecdsa160_vli_add(result, result, mod);
+    uint64_t difference[HECDSA160_NUM_DIGITS];
+    uint64_t added[HECDSA160_NUM_DIGITS];
+    uint64_t borrow = hct_mp_sub(difference, left, right, HECDSA160_NUM_DIGITS);
+    hct_mp_add(added, difference, mod, HECDSA160_NUM_DIGITS);
+    uint64_t mask = hconstant_time_mask_u64(borrow);
+    hct_mp_select(result, mask, added, difference, HECDSA160_NUM_DIGITS);
+    hsecure_zero(difference, sizeof(difference));
+    hsecure_zero(added, sizeof(added));
 }
 
 static void hecdsa160_vli_modmult(uint64_t * result, const uint64_t * left, const uint64_t * right,const uint64_t * mod);
@@ -325,6 +334,24 @@ static void hecdsa160_vli_modinv(uint64_t * result, const uint64_t * input,const
     hecdsa160_vli_set(result, u);
 }
 
+static void hecdsa160_vli_modmult_secret(uint64_t * result, const uint64_t * left, const uint64_t * right,const uint64_t * mod)
+{
+#if HECDSA_CONSTANT_TIME
+    hct_ecc_modmul(result,left,right,mod,HECDSA160_NUM_DIGITS);
+#else
+    hecdsa160_vli_modmult(result,left,right,mod);
+#endif
+}
+
+static void hecdsa160_vli_modinv_secret(uint64_t * result, const uint64_t * input,const uint64_t * mod)
+{
+#if HECDSA_CONSTANT_TIME
+    hct_ecc_modinv(result,input,mod,HECDSA160_NUM_DIGITS);
+#else
+    hecdsa160_vli_modinv(result,input,mod);
+#endif
+}
+
 static int hecdsa160_eccpoint_iszero(struct hecdsa160_point_t * point)
 {
     return (hecdsa160_vli_iszero(point->x) && hecdsa160_vli_iszero(point->y));
@@ -409,6 +436,7 @@ static void hecdsa160_apply_z(const hecdsa160_curve_t *curve,uint64_t * x1, uint
     hecdsa160_vli_modMult_fast(curve,y1, y1, t1);
 }
 
+#if !HECDSA_CONSTANT_TIME
 static void hecdsa160_xycz_initial_double(const hecdsa160_curve_t *curve,uint64_t * x1, uint64_t * y1, uint64_t * x2, uint64_t * y2, uint64_t * initialz)
 {
     uint64_t z[HECDSA160_NUM_DIGITS];
@@ -428,6 +456,8 @@ static void hecdsa160_xycz_initial_double(const hecdsa160_curve_t *curve,uint64_
     hecdsa160_eccpoint_double_jacobian(curve,x1, y1, z);
     hecdsa160_apply_z(curve,x2, y2, z);
 }
+#endif
+
 
 static void hecdsa160_xycz_add(const hecdsa160_curve_t *curve,uint64_t * x1, uint64_t * y1, uint64_t * x2, uint64_t * y2)
 {
@@ -454,6 +484,7 @@ static void hecdsa160_xycz_add(const hecdsa160_curve_t *curve,uint64_t * x1, uin
     hecdsa160_vli_set(x2, t5);
 }
 
+#if !HECDSA_CONSTANT_TIME
 static void hecdsa160_xycz_addc(const hecdsa160_curve_t *curve,uint64_t * x1, uint64_t * y1, uint64_t * x2, uint64_t * y2)
 {
     uint64_t t5[HECDSA160_NUM_DIGITS];
@@ -486,9 +517,32 @@ static void hecdsa160_xycz_addc(const hecdsa160_curve_t *curve,uint64_t * x1, ui
     hecdsa160_vli_modsub(y1, t6, y1, curve->p);
     hecdsa160_vli_set(x1, t7);
 }
+#endif
+
 
 static void hecdsa160_eccpoint_mult(const hecdsa160_curve_t *curve,struct hecdsa160_point_t * result, struct hecdsa160_point_t * point, uint64_t * scalar, uint64_t * initialz)
 {
+    if(curve==NULL)
+    {
+        curve=&hecdsa160_curve_secp160r1;
+    }
+#if HECDSA_CONSTANT_TIME
+    (void)hct_ecc_scalar_mul(curve->p,curve->a_inv,HECDSA160_NUM_DIGITS,HECDSA160_BYTES*8,point->x,point->y,scalar,initialz,result->x,result->y);
+#else
+
+    if(hecdsa160_vli_iszero(scalar))
+    {
+        hecdsa160_vli_clear(result->x);
+        hecdsa160_vli_clear(result->y);
+        return;
+    }
+    if((hecdsa160_vli_numbits(scalar)==1) && (scalar[0]==1))
+    {
+        hecdsa160_vli_set(result->x,point->x);
+        hecdsa160_vli_set(result->y,point->y);
+        return;
+    }
+
     uint64_t Rx[2][HECDSA160_NUM_DIGITS];
     uint64_t Ry[2][HECDSA160_NUM_DIGITS];
     uint64_t z[HECDSA160_NUM_DIGITS];
@@ -520,6 +574,8 @@ static void hecdsa160_eccpoint_mult(const hecdsa160_curve_t *curve,struct hecdsa
     hecdsa160_apply_z(curve,Rx[0], Ry[0], z);
     hecdsa160_vli_set(result->x, Rx[0]);
     hecdsa160_vli_set(result->y, Ry[0]);
+
+#endif
 }
 
 static void hecdsa160_ecc_bytes2native_n(uint64_t * native, const uint8_t * bytes,size_t length)
@@ -972,11 +1028,11 @@ static int hecdsa160_sign_internal(const hecdsa160_curve_t *curve,const hecdsa16
             continue;
         }
         hecdsa160_ecc_bytes2native(tmp, private_key);
-        hecdsa160_vli_modmult(s, p.x, tmp, curve->n);
+        hecdsa160_vli_modmult_secret(s, p.x, tmp, curve->n);
         hecdsa160_ecc_hash2native(curve,tmp,hash,hash_length);
         hecdsa160_vli_modadd(s, tmp, s, curve->n);
-        hecdsa160_vli_modinv(k, k, curve->n);
-        hecdsa160_vli_modmult(s, s, k, curve->n);
+        hecdsa160_vli_modinv_secret(k, k, curve->n);
+        hecdsa160_vli_modmult_secret(s, s, k, curve->n);
         if(hecdsa160_vli_iszero(s))
         {
             continue;

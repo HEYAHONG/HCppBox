@@ -11,6 +11,7 @@
 
 #include "hcrypto.h"
 
+#include "hcrypto/hconstanttime_test_api.c"
 #include "hcrypto/hbignum.c"
 #include "hcrypto/hgf2m.c"
 

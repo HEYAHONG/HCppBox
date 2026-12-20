@@ -7,6 +7,7 @@
  * License:   MIT
  **************************************************************/
 #include "hgf2m.h"
+#include "hconstanttime.h"
 #include "string.h"
 
 /*
@@ -148,6 +149,21 @@ void hgf2m_set_one(hgf2m_t *result)
     result->limb[0] = 1;
 }
 
+#if HCRYPTO_CONSTANT_TIME
+bool hgf2m_is_zero(const hgf2m_t *value)
+{
+    if(value == NULL)
+    {
+        return true;
+    }
+    uint64_t aggregate=0;
+    for(size_t i=0;i<HGF2M_MAX_LIMBS;i++)
+    {
+        aggregate|=value->limb[i];
+    }
+    return hconstant_time_is_zero_u64(aggregate)!=0;
+}
+#else
 bool hgf2m_is_zero(const hgf2m_t *value)
 {
     size_t i = 0;
@@ -165,6 +181,7 @@ bool hgf2m_is_zero(const hgf2m_t *value)
     }
     return true;
 }
+#endif
 
 bool hgf2m_is_one(const hgf2m_t *value)
 {
@@ -197,6 +214,21 @@ bool hgf2m_is_odd(const hgf2m_t *value)
     return (value->limb[0] & 1u) != 0;
 }
 
+#if HCRYPTO_CONSTANT_TIME
+bool hgf2m_equal(const hgf2m_t *left,const hgf2m_t *right)
+{
+    if((left == NULL) || (right == NULL))
+    {
+        return false;
+    }
+    uint64_t aggregate=0;
+    for(size_t i=0;i<HGF2M_MAX_LIMBS;i++)
+    {
+        aggregate|=(left->limb[i]^right->limb[i]);
+    }
+    return hconstant_time_is_zero_u64(aggregate)!=0;
+}
+#else
 bool hgf2m_equal(const hgf2m_t *left,const hgf2m_t *right)
 {
     size_t i = 0;
@@ -214,6 +246,7 @@ bool hgf2m_equal(const hgf2m_t *left,const hgf2m_t *right)
     }
     return true;
 }
+#endif
 
 void hgf2m_add(hgf2m_t *result,const hgf2m_t *left,const hgf2m_t *right)
 {
@@ -255,6 +288,23 @@ static void hgf2m_xor_shifted(uint64_t *result,const uint64_t *value,uint32_t li
     }
 }
 
+#if HCRYPTO_CONSTANT_TIME
+static void hgf2m_reduce(const hgf2m_field_t *field,uint64_t *value)
+{
+    int low=(int)field->m;
+    for(int i=2*(int)field->m-2;i>=low;i--)
+    {
+        uint64_t mask=(uint64_t)0-((value[i/64]>>(i%64))&1u);
+        uint32_t base=(uint32_t)(i-low);
+        value[i/64]^=mask&((uint64_t)1<<(i%64));
+        for(uint32_t t=0;t<field->nterms;t++)
+        {
+            uint32_t position=base+field->terms[t];
+            value[position/64]^=mask&((uint64_t)1<<(position%64));
+        }
+    }
+}
+#else
 static void hgf2m_reduce(const hgf2m_field_t *field,uint64_t *value)
 {
     int high = -1;
@@ -290,7 +340,54 @@ static void hgf2m_reduce(const hgf2m_field_t *field,uint64_t *value)
         }
     }
 }
+#endif
 
+#if HCRYPTO_CONSTANT_TIME
+void hgf2m_mul(hgf2m_t *result,const hgf2m_field_t *field,const hgf2m_t *left,const hgf2m_t *right)
+{
+    uint64_t product[2 * HGF2M_MAX_LIMBS];
+    uint32_t limbs = 0;
+
+    if((result == NULL) || (field == NULL) || (left == NULL) || (right == NULL))
+    {
+        return;
+    }
+    memset(product,0,sizeof(product));
+    limbs = hgf2m_limb_count(field->m);
+    for(uint32_t i = 0; i < limbs; i++)
+    {
+        uint64_t word = left->limb[i];
+        for(uint32_t j = 0; j < 64; j++)
+        {
+            uint64_t mask=(uint64_t)0-((word>>j)&1u);
+            uint32_t shift=i*64+j;
+            uint32_t word_index=shift/64;
+            uint32_t bits=shift%64;
+            if(bits==0)
+            {
+                for(uint32_t k=0;k<limbs;k++)
+                {
+                    product[word_index+k]^=(right->limb[k]&mask);
+                }
+            }
+            else
+            {
+                for(uint32_t k=0;k<limbs;k++)
+                {
+                    product[word_index+k]^=((right->limb[k]<<bits)&mask);
+                    product[word_index+k+1]^=((right->limb[k]>>(64-bits))&mask);
+                }
+            }
+        }
+    }
+    hgf2m_reduce(field,product);
+    hgf2m_set_zero(result);
+    for(uint32_t i = 0; i < limbs; i++)
+    {
+        result->limb[i] = product[i];
+    }
+}
+#else
 void hgf2m_mul(hgf2m_t *result,const hgf2m_field_t *field,const hgf2m_t *left,const hgf2m_t *right)
 {
     uint64_t product[2 * HGF2M_MAX_LIMBS];
@@ -320,6 +417,7 @@ void hgf2m_mul(hgf2m_t *result,const hgf2m_field_t *field,const hgf2m_t *left,co
         result->limb[i] = product[i];
     }
 }
+#endif
 
 void hgf2m_sqr(hgf2m_t *result,const hgf2m_field_t *field,const hgf2m_t *value)
 {

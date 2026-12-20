@@ -1,6 +1,8 @@
 # 说明
 
-本目录实现部分 `ECDSA` 算法功能。
+本目录实现部分 `ECDSA` 算法功能。私钥标量乘与签名秘密模运算默认启用常量时间加固，
+可通过编译期宏 `HECDSA_CONSTANT_TIME`/`HECDSA_BIN_CONSTANT_TIME` 控制（默认跟随
+`HCRYPTO_CONSTANT_TIME=1`，禁用回退原可变时间路径），详见 [../ReadMe.md](../ReadMe.md)。
 
 主要支持：
 

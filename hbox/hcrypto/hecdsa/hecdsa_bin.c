@@ -9,6 +9,8 @@
 #include "hecdsa_bin.h"
 #include "hdefaults.h"
 #include "../hsecurezero.h"
+#include "../hconstanttime.h"
+#include "../hconstanttime_ecc.h"
 #include "string.h"
 
 /*
@@ -77,6 +79,22 @@ static void hecdsa_bin_uint_to_bytes(uint8_t *bytes,size_t bytes_length,const he
     }
 }
 
+#if HECDSA_BIN_CONSTANT_TIME
+static int hecdsa_bin_uint_cmp(const hecdsa_bin_uint_t *left,const hecdsa_bin_uint_t *right)
+{
+    uint64_t borrow=0;
+    uint64_t aggregate=0;
+    uint64_t word=0;
+    for(size_t i=0;i<HECDSA_BIN_LIMBS;i++)
+    {
+        aggregate|=(left->limb[i]^right->limb[i]);
+        borrow=hct_sub_word(left->limb[i],right->limb[i],borrow,&word);
+    }
+    uint64_t is_equal=hconstant_time_is_zero_u64(aggregate);
+    int64_t sign=(int64_t)1-(int64_t)(borrow<<1);
+    return (int)(sign*(int64_t)(is_equal^1u));
+}
+#else
 static int hecdsa_bin_uint_cmp(const hecdsa_bin_uint_t *left,const hecdsa_bin_uint_t *right)
 {
     for(int i = HECDSA_BIN_LIMBS - 1; i >= 0; i--)
@@ -92,7 +110,19 @@ static int hecdsa_bin_uint_cmp(const hecdsa_bin_uint_t *left,const hecdsa_bin_ui
     }
     return 0;
 }
+#endif
 
+#if HECDSA_BIN_CONSTANT_TIME
+static bool hecdsa_bin_uint_is_zero(const hecdsa_bin_uint_t *value)
+{
+    uint64_t aggregate=0;
+    for(size_t i = 0; i < HECDSA_BIN_LIMBS; i++)
+    {
+        aggregate|=value->limb[i];
+    }
+    return hconstant_time_is_zero_u64(aggregate)!=0;
+}
+#else
 static bool hecdsa_bin_uint_is_zero(const hecdsa_bin_uint_t *value)
 {
     for(size_t i = 0; i < HECDSA_BIN_LIMBS; i++)
@@ -104,6 +134,7 @@ static bool hecdsa_bin_uint_is_zero(const hecdsa_bin_uint_t *value)
     }
     return true;
 }
+#endif
 
 static uint32_t hecdsa_bin_uint_bits(const hecdsa_bin_uint_t *value)
 {
@@ -180,6 +211,7 @@ static void hecdsa_bin_uint_add(hecdsa_bin_uint_t *result,const hecdsa_bin_uint_
     }
 }
 
+#if !HECDSA_BIN_CONSTANT_TIME
 static void hecdsa_bin_uint_sub(hecdsa_bin_uint_t *result,const hecdsa_bin_uint_t *left,const hecdsa_bin_uint_t *right)
 {
     uint64_t borrow = 0;
@@ -188,6 +220,8 @@ static void hecdsa_bin_uint_sub(hecdsa_bin_uint_t *result,const hecdsa_bin_uint_
         borrow = hecdsa_bin_sub_borrow(left->limb[i],right->limb[i],borrow,&result->limb[i]);
     }
 }
+#endif
+
 
 static void hecdsa_bin_uint_sub_small(hecdsa_bin_uint_t *result,const hecdsa_bin_uint_t *left,uint32_t value)
 {
@@ -226,6 +260,45 @@ static void hecdsa_bin_uint_rshift(hecdsa_bin_uint_t *value,uint32_t bits)
 /*
  * 将source模mod约减,source为source_length个64位字。
  */
+#if HECDSA_BIN_CONSTANT_TIME
+static void hecdsa_bin_reduce(hecdsa_bin_uint_t *result,const uint64_t *source,size_t source_length,const hecdsa_bin_uint_t *mod)
+{
+    hecdsa_bin_uint_t remainder;
+    hecdsa_bin_uint_t difference;
+
+    hecdsa_bin_uint_zero(&remainder);
+    size_t total_bits=source_length*64;
+    size_t reduced_bits=2*(size_t)hecdsa_bin_uint_bits(mod);
+    if((reduced_bits>0)&&(reduced_bits<total_bits))
+    {
+        total_bits=reduced_bits;
+    }
+    for(size_t bit=total_bits;bit>0;bit--)
+    {
+        size_t index=bit-1;
+        uint64_t carry=(source[index/64]>>(index%64))&1u;
+        for(size_t k = 0; k < HECDSA_BIN_LIMBS; k++)
+        {
+            uint64_t next = remainder.limb[k] >> 63;
+            remainder.limb[k] = (remainder.limb[k] << 1) | carry;
+            carry = next;
+        }
+        uint64_t borrow=0;
+        for(size_t k=0;k<HECDSA_BIN_LIMBS;k++)
+        {
+            borrow=hct_sub_word(remainder.limb[k],mod->limb[k],borrow,&difference.limb[k]);
+        }
+        uint64_t take=(uint64_t)((carry!=0)||(borrow==0));
+        uint64_t mask=hconstant_time_mask_u64(take);
+        for(size_t k=0;k<HECDSA_BIN_LIMBS;k++)
+        {
+            remainder.limb[k]=(difference.limb[k]&mask)|(remainder.limb[k]&(~mask));
+        }
+    }
+    *result = remainder;
+    hsecure_zero(&difference,sizeof(difference));
+}
+#else
 static void hecdsa_bin_reduce(hecdsa_bin_uint_t *result,const uint64_t *source,size_t source_length,const hecdsa_bin_uint_t *mod)
 {
     hecdsa_bin_uint_t remainder;
@@ -263,6 +336,7 @@ static void hecdsa_bin_reduce(hecdsa_bin_uint_t *result,const uint64_t *source,s
     }
     *result = remainder;
 }
+#endif
 
 static void hecdsa_bin_mod_mul(hecdsa_bin_uint_t *result,const hecdsa_bin_uint_t *left,const hecdsa_bin_uint_t *right,const hecdsa_bin_uint_t *mod)
 {
@@ -289,6 +363,23 @@ static void hecdsa_bin_mod_mul(hecdsa_bin_uint_t *result,const hecdsa_bin_uint_t
     hecdsa_bin_reduce(result,product.limb,HECDSA_BIN_LIMBS2,mod);
 }
 
+#if HECDSA_BIN_CONSTANT_TIME
+static void hecdsa_bin_mod_add(hecdsa_bin_uint_t *result,const hecdsa_bin_uint_t *left,const hecdsa_bin_uint_t *right,const hecdsa_bin_uint_t *mod)
+{
+    hecdsa_bin_uint_t sum;
+    hecdsa_bin_uint_t difference;
+    uint64_t borrow=0;
+    hecdsa_bin_uint_add(&sum,left,right);
+    for(size_t k=0;k<HECDSA_BIN_LIMBS;k++)
+    {
+        borrow=hct_sub_word(sum.limb[k],mod->limb[k],borrow,&difference.limb[k]);
+    }
+    uint64_t mask=hconstant_time_mask_u64((uint64_t)(borrow==0));
+    hct_mp_select(result->limb,mask,difference.limb,sum.limb,HECDSA_BIN_LIMBS);
+    hsecure_zero(&sum,sizeof(sum));
+    hsecure_zero(&difference,sizeof(difference));
+}
+#else
 static void hecdsa_bin_mod_add(hecdsa_bin_uint_t *result,const hecdsa_bin_uint_t *left,const hecdsa_bin_uint_t *right,const hecdsa_bin_uint_t *mod)
 {
     hecdsa_bin_uint_add(result,left,right);
@@ -297,10 +388,42 @@ static void hecdsa_bin_mod_add(hecdsa_bin_uint_t *result,const hecdsa_bin_uint_t
         hecdsa_bin_uint_sub(result,result,mod);
     }
 }
+#endif
 
 /*
  * 模逆,mod为素数,利用费马小定理计算a^(mod-2)。
  */
+#if HECDSA_BIN_CONSTANT_TIME
+static bool hecdsa_bin_mod_inv(hecdsa_bin_uint_t *result,const hecdsa_bin_uint_t *value,const hecdsa_bin_uint_t *mod)
+{
+    hecdsa_bin_uint_t exponent;
+    hecdsa_bin_uint_t base;
+    hecdsa_bin_uint_t accumulator;
+    uint32_t bits = 0;
+
+    if(hecdsa_bin_uint_is_zero(value) || hecdsa_bin_uint_is_zero(mod))
+    {
+        return false;
+    }
+    hecdsa_bin_uint_sub_small(&exponent,mod,2);
+    base = *value;
+    hecdsa_bin_uint_zero(&accumulator);
+    accumulator.limb[0] = 1;
+    bits = hecdsa_bin_uint_bits(&exponent);
+    for(uint32_t i = 0; i < bits; i++)
+    {
+        hecdsa_bin_uint_t multiplied;
+        hecdsa_bin_mod_mul(&multiplied,&accumulator,&base,mod);
+        uint64_t condition=hecdsa_bin_uint_bit(&exponent,i)?1u:0u;
+        uint64_t mask=hconstant_time_mask_u64(condition);
+        hct_mp_select(accumulator.limb,mask,multiplied.limb,accumulator.limb,HECDSA_BIN_LIMBS);
+        hsecure_zero(&multiplied,sizeof(multiplied));
+        hecdsa_bin_mod_mul(&base,&base,&base,mod);
+    }
+    *result = accumulator;
+    return true;
+}
+#else
 static bool hecdsa_bin_mod_inv(hecdsa_bin_uint_t *result,const hecdsa_bin_uint_t *value,const hecdsa_bin_uint_t *mod)
 {
     hecdsa_bin_uint_t exponent;
@@ -328,6 +451,7 @@ static bool hecdsa_bin_mod_inv(hecdsa_bin_uint_t *result,const hecdsa_bin_uint_t
     *result = accumulator;
     return true;
 }
+#endif
 
 /*
  * 哈希值按n的位长截断(取最左侧位),再模n。
@@ -421,6 +545,55 @@ static bool hecdsa_bin_point_is_on_curve(const hecdsa_bin_ctx_t *ctx,const hecds
     return hgf2m_equal(&left,&right);
 }
 
+#if HECDSA_BIN_CONSTANT_TIME
+static void hecdsa_bin_point_select(hecdsa_bin_point_t *result,uint32_t condition,const hecdsa_bin_point_t *if_true,const hecdsa_bin_point_t *if_false)
+{
+    uint64_t mask=hconstant_time_mask_u64(condition);
+    for(size_t i=0;i<HGF2M_MAX_LIMBS;i++)
+    {
+        result->x.limb[i]=(if_true->x.limb[i]&mask)|(if_false->x.limb[i]&(~mask));
+        result->y.limb[i]=(if_true->y.limb[i]&mask)|(if_false->y.limb[i]&(~mask));
+    }
+    result->infinity=(condition&1u)?if_true->infinity:if_false->infinity;
+}
+#endif
+
+
+#if HECDSA_BIN_CONSTANT_TIME
+static void hecdsa_bin_point_double(const hecdsa_bin_ctx_t *ctx,hecdsa_bin_point_t *result,const hecdsa_bin_point_t *point)
+{
+    hgf2m_t slope;
+    hgf2m_t temporary;
+    hgf2m_t x3;
+    hgf2m_t y3;
+    hecdsa_bin_point_t computed;
+    hecdsa_bin_point_t infinity;
+
+    hgf2m_set_zero(&temporary);
+    hgf2m_inv(&temporary,&ctx->field,&point->x);
+    hgf2m_mul(&temporary,&ctx->field,&point->y,&temporary);
+    hgf2m_add(&slope,&point->x,&temporary);
+    hgf2m_sqr(&x3,&ctx->field,&slope);
+    hgf2m_add(&x3,&x3,&slope);
+    hgf2m_add(&x3,&x3,&ctx->a);
+    hgf2m_add(&temporary,&point->x,&x3);
+    hgf2m_mul(&temporary,&ctx->field,&temporary,&slope);
+    hgf2m_add(&temporary,&temporary,&x3);
+    hgf2m_add(&y3,&temporary,&point->y);
+    computed.x=x3;
+    computed.y=y3;
+    computed.infinity=false;
+    hecdsa_bin_point_set_infinity(&infinity);
+    uint32_t condition=((point->infinity?1u:0u)|(hgf2m_is_zero(&point->x)?1u:0u));
+    hecdsa_bin_point_select(result,condition,&infinity,&computed);
+    hsecure_zero(&slope,sizeof(slope));
+    hsecure_zero(&temporary,sizeof(temporary));
+    hsecure_zero(&x3,sizeof(x3));
+    hsecure_zero(&y3,sizeof(y3));
+    hsecure_zero(&computed,sizeof(computed));
+    hsecure_zero(&infinity,sizeof(infinity));
+}
+#else
 static void hecdsa_bin_point_double(const hecdsa_bin_ctx_t *ctx,hecdsa_bin_point_t *result,const hecdsa_bin_point_t *point)
 {
     hgf2m_t slope;
@@ -451,7 +624,69 @@ static void hecdsa_bin_point_double(const hecdsa_bin_ctx_t *ctx,hecdsa_bin_point
     result->y = y3;
     result->infinity = false;
 }
+#endif
 
+#if HECDSA_BIN_CONSTANT_TIME
+static void hecdsa_bin_point_add(const hecdsa_bin_ctx_t *ctx,hecdsa_bin_point_t *result,const hecdsa_bin_point_t *left,const hecdsa_bin_point_t *right)
+{
+    hgf2m_t slope;
+    hgf2m_t temporary;
+    hgf2m_t difference;
+    hgf2m_t inverse;
+    hgf2m_t x3;
+    hgf2m_t y3;
+    hecdsa_bin_point_t generic;
+    hecdsa_bin_point_t doubled;
+    hecdsa_bin_point_t infinity;
+    hecdsa_bin_point_t temporary_point;
+
+    hgf2m_add(&difference,&left->x,&right->x);
+    hgf2m_add(&temporary,&left->y,&right->y);
+    hgf2m_set_zero(&inverse);
+    hgf2m_inv(&inverse,&ctx->field,&difference);
+    hgf2m_mul(&slope,&ctx->field,&temporary,&inverse);
+    hgf2m_sqr(&x3,&ctx->field,&slope);
+    hgf2m_add(&x3,&x3,&slope);
+    hgf2m_add(&x3,&x3,&ctx->a);
+    hgf2m_add(&x3,&x3,&difference);
+    hgf2m_add(&temporary,&left->x,&x3);
+    hgf2m_mul(&temporary,&ctx->field,&temporary,&slope);
+    hgf2m_add(&temporary,&temporary,&x3);
+    hgf2m_add(&y3,&temporary,&left->y);
+    generic.x=x3;
+    generic.y=y3;
+    generic.infinity=false;
+
+    uint32_t x_equal=(hgf2m_equal(&left->x,&right->x)?1u:0u);
+    uint32_t y_equal=(hgf2m_equal(&left->y,&right->y)?1u:0u);
+    uint32_t x_zero=(hgf2m_is_zero(&left->x)?1u:0u);
+    uint32_t same=x_equal&y_equal&(x_zero^1u);
+    uint32_t opposite=x_equal&((y_equal^1u)|x_zero);
+    hecdsa_bin_point_set_infinity(&infinity);
+    doubled=infinity;
+    if(same)
+    {
+        hecdsa_bin_point_double(ctx,&doubled,left);
+    }
+    hecdsa_bin_point_select(&temporary_point,same,&doubled,&generic);
+    hecdsa_bin_point_select(&temporary_point,opposite,&infinity,&temporary_point);
+    uint32_t left_inf=left->infinity?1u:0u;
+    uint32_t right_inf=right->infinity?1u:0u;
+    hecdsa_bin_point_select(&temporary_point,left_inf,right,&temporary_point);
+    hecdsa_bin_point_select(&temporary_point,right_inf,left,&temporary_point);
+    *result=temporary_point;
+    hsecure_zero(&slope,sizeof(slope));
+    hsecure_zero(&temporary,sizeof(temporary));
+    hsecure_zero(&difference,sizeof(difference));
+    hsecure_zero(&inverse,sizeof(inverse));
+    hsecure_zero(&x3,sizeof(x3));
+    hsecure_zero(&y3,sizeof(y3));
+    hsecure_zero(&generic,sizeof(generic));
+    hsecure_zero(&doubled,sizeof(doubled));
+    hsecure_zero(&infinity,sizeof(infinity));
+    hsecure_zero(&temporary_point,sizeof(temporary_point));
+}
+#else
 static void hecdsa_bin_point_add(const hecdsa_bin_ctx_t *ctx,hecdsa_bin_point_t *result,const hecdsa_bin_point_t *left,const hecdsa_bin_point_t *right)
 {
     hgf2m_t slope;
@@ -501,7 +736,32 @@ static void hecdsa_bin_point_add(const hecdsa_bin_ctx_t *ctx,hecdsa_bin_point_t 
     result->y = y3;
     result->infinity = false;
 }
+#endif
 
+#if HECDSA_BIN_CONSTANT_TIME
+static void hecdsa_bin_point_scalar_mul(const hecdsa_bin_ctx_t *ctx,hecdsa_bin_point_t *result,const hecdsa_bin_point_t *point,const uint8_t *scalar,size_t scalar_length)
+{
+    HCRYPTO_CT_TEST_INC(1);
+    hecdsa_bin_point_t accumulator;
+    hecdsa_bin_point_t doubled;
+    hecdsa_bin_point_t added;
+    hecdsa_bin_point_t base = *point;
+
+    hecdsa_bin_point_set_infinity(&accumulator);
+    for(size_t bit=scalar_length*8;bit>0;bit--)
+    {
+        size_t i=bit-1;
+        hecdsa_bin_point_double(ctx,&doubled,&accumulator);
+        hecdsa_bin_point_add(ctx,&added,&doubled,&base);
+        uint32_t condition=(uint32_t)((scalar[scalar_length - 1 - (i / 8)] >> (i % 8)) & 1u);
+        hecdsa_bin_point_select(&accumulator,condition,&added,&doubled);
+    }
+    *result = accumulator;
+    hsecure_zero(&doubled,sizeof(doubled));
+    hsecure_zero(&added,sizeof(added));
+    hsecure_zero(&base,sizeof(base));
+}
+#else
 static void hecdsa_bin_point_scalar_mul(const hecdsa_bin_ctx_t *ctx,hecdsa_bin_point_t *result,const hecdsa_bin_point_t *point,const uint8_t *scalar,size_t scalar_length)
 {
     hecdsa_bin_point_t accumulator;
@@ -518,6 +778,7 @@ static void hecdsa_bin_point_scalar_mul(const hecdsa_bin_ctx_t *ctx,hecdsa_bin_p
     }
     *result = accumulator;
 }
+#endif
 
 static bool hecdsa_bin_point_decompress(const hecdsa_bin_ctx_t *ctx,hecdsa_bin_point_t *point,const uint8_t *public_key)
 {

@@ -1,4 +1,6 @@
 /* GOST R 34.10-2012 椭圆曲线、签名与VKO实现（由hgost.c包含） */
+#include "hconstanttime.h"
+#include "hconstanttime_ecc.h"
 
 #define HGOST_BN_LIMBS  16
 #define HGOST_BN_BITS   (HGOST_BN_LIMBS*32)
@@ -392,32 +394,47 @@ static void s_bn_copy(hgost_bn_t *dst,const hgost_bn_t *src)
     memcpy(dst,src,sizeof(*dst));
 }
 
-static bool s_bn_is_zero(const hgost_bn_t *value)
+static void s_bn_select(hgost_bn_t *dst,uint32_t mask,const hgost_bn_t *if_true,const hgost_bn_t *if_false)
 {
     for(size_t i=0;i<HGOST_BN_LIMBS;i++)
     {
-        if(value->limb[i]!=0)
-        {
-            return false;
-        }
+        dst->limb[i]=(if_true->limb[i]&mask)|(if_false->limb[i]&(~mask));
     }
-    return true;
+}
+
+#if HGOST_CONSTANT_TIME
+static void s_point_select(hgost_point_t *dst,uint32_t mask,const hgost_point_t *if_true,const hgost_point_t *if_false)
+{
+    s_bn_select(&dst->x,mask,&if_true->x,&if_false->x);
+    s_bn_select(&dst->y,mask,&if_true->y,&if_false->y);
+    s_bn_select(&dst->z,mask,&if_true->z,&if_false->z);
+}
+#endif
+
+
+static bool s_bn_is_zero(const hgost_bn_t *value)
+{
+    uint64_t aggregate=0;
+    for(size_t i=0;i<HGOST_BN_LIMBS;i++)
+    {
+        aggregate|=value->limb[i];
+    }
+    return hconstant_time_is_zero_u64(aggregate)!=0;
 }
 
 static int s_bn_cmp(const hgost_bn_t *left,const hgost_bn_t *right)
 {
-    for(size_t i=HGOST_BN_LIMBS;i>0;i--)
+    uint64_t borrow=0;
+    uint64_t aggregate=0;
+    uint64_t word=0;
+    for(size_t i=0;i<HGOST_BN_LIMBS;i++)
     {
-        if(left->limb[i-1]>right->limb[i-1])
-        {
-            return 1;
-        }
-        if(left->limb[i-1]<right->limb[i-1])
-        {
-            return -1;
-        }
+        aggregate|=((uint64_t)left->limb[i])^((uint64_t)right->limb[i]);
+        borrow=hct_sub_word(left->limb[i],right->limb[i],borrow,&word);
     }
-    return 0;
+    uint64_t is_equal=hconstant_time_is_zero_u64(aggregate);
+    int64_t sign=(int64_t)1-(int64_t)(borrow<<1);
+    return (int)(sign*(int64_t)(is_equal^1u));
 }
 
 static void s_bn_from_le(hgost_bn_t *value,const uint8_t *bytes,size_t length)
@@ -485,19 +502,26 @@ static uint32_t s_bn_sub_raw(hgost_bn_t *result,const hgost_bn_t *left,const hgo
 
 static void s_bn_mod_add(hgost_bn_t *result,const hgost_bn_t *left,const hgost_bn_t *right,const hgost_bn_t *mod)
 {
+    hgost_bn_t sub;
     uint32_t carry=s_bn_add_raw(result,left,right);
-    if((carry!=0)||(s_bn_cmp(result,mod)>=0))
+    uint32_t borrow=s_bn_sub_raw(&sub,result,mod);
+    uint32_t take=(uint32_t)((carry!=0u)||(borrow==0u));
+    uint32_t mask=(uint32_t)hconstant_time_mask_u64(take);
+    for(size_t i=0;i<HGOST_BN_LIMBS;i++)
     {
-        s_bn_sub_raw(result,result,mod);
+        result->limb[i]=(sub.limb[i]&mask)|(result->limb[i]&(~mask));
     }
 }
 
 static void s_bn_mod_sub(hgost_bn_t *result,const hgost_bn_t *left,const hgost_bn_t *right,const hgost_bn_t *mod)
 {
+    hgost_bn_t added;
     uint32_t borrow=s_bn_sub_raw(result,left,right);
-    if(borrow!=0)
+    s_bn_add_raw(&added,result,mod);
+    uint32_t mask=(uint32_t)hconstant_time_mask_u64(borrow);
+    for(size_t i=0;i<HGOST_BN_LIMBS;i++)
     {
-        s_bn_add_raw(result,result,mod);
+        result->limb[i]=(added.limb[i]&mask)|(result->limb[i]&(~mask));
     }
 }
 
@@ -516,21 +540,6 @@ static uint32_t s_bn_mont_n0(uint32_t modulus_low)
     return (uint32_t)(0U-inv);
 }
 
-static bool s_bn_words_ge(const hgost_bn_t *value,const hgost_bn_t *mod,size_t words)
-{
-    for(size_t i=words;i>0;i--)
-    {
-        if(value->limb[i-1]>mod->limb[i-1])
-        {
-            return true;
-        }
-        if(value->limb[i-1]<mod->limb[i-1])
-        {
-            return false;
-        }
-    }
-    return true;
-}
 
 static void s_mod_ctx_init(hgost_mod_context_t *ctx,const uint8_t *modulus,size_t bytes)
 {
@@ -585,32 +594,25 @@ static void s_bn_mont_mul(hgost_bn_t *out,const hgost_bn_t *a,const hgost_bn_t *
         result.limb[words-1]=(uint32_t)top;
         t_high=extra+(uint32_t)(top>>32);
     }
-    while((t_high!=0)||s_bn_words_ge(&result,&ctx->mod,words))
+    for(size_t round=0;round<2;round++)
     {
+        uint32_t candidate[HGOST_BN_LIMBS];
         uint64_t borrow=0;
         for(size_t j=0;j<words;j++)
         {
             uint64_t sub=(uint64_t)ctx->mod.limb[j]+borrow;
             uint64_t cur=result.limb[j];
-            if(cur<sub)
-            {
-                result.limb[j]=(uint32_t)(cur+0x100000000ULL-sub);
-                borrow=1;
-            }
-            else
-            {
-                result.limb[j]=(uint32_t)(cur-sub);
-                borrow=0;
-            }
+            candidate[j]=(uint32_t)(cur-sub);
+            borrow=(cur<sub);
         }
-        if(t_high>=borrow)
+        uint32_t take=(uint32_t)((t_high!=0u)||(borrow==0));
+        uint32_t mask=(uint32_t)hconstant_time_mask_u64(take);
+        for(size_t j=0;j<words;j++)
         {
-            t_high-=(uint32_t)borrow;
+            result.limb[j]=(candidate[j]&mask)|(result.limb[j]&(~mask));
         }
-        else
-        {
-            break;
-        }
+        uint32_t next_high=t_high-(uint32_t)borrow;
+        t_high=(next_high&mask)|(t_high&(~mask));
     }
     for(size_t i=words;i<HGOST_BN_LIMBS;i++)
     {
@@ -667,9 +669,20 @@ static void s_bn_mod_reduce(hgost_bn_t *out,const hgost_bn_t *value,const hgost_
         }
         size_t index=bit-1;
         rem.limb[0]|=(value->limb[index/32]>>(index%32))&1u;
-        if((carry!=0)||(s_bn_cmp(&rem,mod)>=0))
+        uint32_t difference[HGOST_BN_LIMBS];
+        uint64_t borrow=0;
+        for(size_t j=0;j<HGOST_BN_LIMBS;j++)
         {
-            s_bn_sub_raw(&rem,&rem,mod);
+            uint64_t cur=rem.limb[j];
+            uint64_t sub=(uint64_t)mod->limb[j]+borrow;
+            difference[j]=(uint32_t)(cur-sub);
+            borrow=(cur<sub);
+        }
+        uint32_t take=(uint32_t)((carry!=0u)||(borrow==0));
+        uint32_t mask=(uint32_t)hconstant_time_mask_u64(take);
+        for(size_t j=0;j<HGOST_BN_LIMBS;j++)
+        {
+            rem.limb[j]=(difference[j]&mask)|(rem.limb[j]&(~mask));
         }
     }
     s_bn_copy(out,&rem);
@@ -694,13 +707,12 @@ static void s_bn_mod_inv(hgost_bn_t *out,const hgost_bn_t *a,const hgost_mod_con
     s_bn_copy(&result_mont,&ctx->one_mont);
     for(size_t bit=HGOST_BN_LIMBS*32;bit>0;bit--)
     {
+        hgost_bn_t multiplied;
         s_bn_mont_mul(&temp,&result_mont,&result_mont,ctx);
-        s_bn_copy(&result_mont,&temp);
-        if(s_bn_bit(&exponent,bit-1))
-        {
-            s_bn_mont_mul(&temp,&result_mont,&base_mont,ctx);
-            s_bn_copy(&result_mont,&temp);
-        }
+        s_bn_mont_mul(&multiplied,&temp,&base_mont,ctx);
+        uint32_t condition=(uint32_t)s_bn_bit(&exponent,bit-1);
+        uint32_t mask=(uint32_t)hconstant_time_mask_u64(condition);
+        s_bn_select(&result_mont,mask,&multiplied,&temp);
     }
     s_bn_from_mont(&result,&result_mont,ctx);
     s_bn_copy(out,&result);
@@ -708,14 +720,9 @@ static void s_bn_mod_inv(hgost_bn_t *out,const hgost_bn_t *a,const hgost_mod_con
 
 static void s_bn_neg(hgost_bn_t *out,const hgost_bn_t *a,const hgost_bn_t *mod)
 {
-    if(s_bn_is_zero(a))
-    {
-        s_bn_zero(out);
-    }
-    else
-    {
-        s_bn_sub_raw(out,mod,a);
-    }
+    hgost_bn_t zero;
+    s_bn_zero(&zero);
+    s_bn_mod_sub(out,&zero,a,mod);
 }
 
 static void s_point_infinity(hgost_point_t *point)
@@ -748,6 +755,55 @@ static void s_ecc_ctx_init(hgost_ecc_context_t *ctx,const hgost_curve_t *curve)
 
 static void s_point_double(hgost_point_t *result,const hgost_point_t *point,const hgost_ecc_context_t *ctx)
 {
+#if HGOST_CONSTANT_TIME
+    const hgost_bn_t *mod=&ctx->p_ctx.mod;
+    hgost_bn_t y2,xy2,s,z2,z4,x2,m,t1,t2,t3;
+    s_bn_mont_mul(&y2,&point->y,&point->y,&ctx->p_ctx);
+    s_bn_mont_mul(&xy2,&point->x,&y2,&ctx->p_ctx);
+    s_bn_mod_add(&s,&xy2,&xy2,mod);
+    s_bn_mod_add(&s,&s,&s,mod);
+    s_bn_mont_mul(&z2,&point->z,&point->z,&ctx->p_ctx);
+    s_bn_mont_mul(&z4,&z2,&z2,&ctx->p_ctx);
+    s_bn_mont_mul(&x2,&point->x,&point->x,&ctx->p_ctx);
+    s_bn_mod_add(&m,&x2,&x2,mod);
+    s_bn_mod_add(&m,&m,&x2,mod);
+    s_bn_mont_mul(&t1,&ctx->a_mont,&z4,&ctx->p_ctx);
+    s_bn_mod_add(&m,&m,&t1,mod);
+    hgost_bn_t x3,y4,y3;
+    s_bn_mont_mul(&x3,&m,&m,&ctx->p_ctx);
+    s_bn_mod_sub(&x3,&x3,&s,mod);
+    s_bn_mod_sub(&x3,&x3,&s,mod);
+    s_bn_mont_mul(&y4,&y2,&y2,&ctx->p_ctx);
+    s_bn_mod_sub(&t1,&s,&x3,mod);
+    s_bn_mont_mul(&t1,&m,&t1,&ctx->p_ctx);
+    s_bn_mod_add(&t2,&y4,&y4,mod);
+    s_bn_mod_add(&t2,&t2,&t2,mod);
+    s_bn_mod_add(&t2,&t2,&t2,mod);
+    s_bn_mod_sub(&y3,&t1,&t2,mod);
+    s_bn_mont_mul(&t3,&point->y,&point->z,&ctx->p_ctx);
+    s_bn_mod_add(&t3,&t3,&t3,mod);
+    uint32_t infinity=s_bn_is_zero(&t3)?1u:0u;
+    uint32_t mask=(uint32_t)hconstant_time_mask_u64(infinity);
+    hgost_bn_t zero;
+    s_bn_zero(&zero);
+    s_bn_select(&result->x,mask,&zero,&x3);
+    s_bn_select(&result->y,mask,&zero,&y3);
+    s_bn_select(&result->z,mask,&zero,&t3);
+    hsecure_zero(&y2,sizeof(y2));
+    hsecure_zero(&xy2,sizeof(xy2));
+    hsecure_zero(&s,sizeof(s));
+    hsecure_zero(&z2,sizeof(z2));
+    hsecure_zero(&z4,sizeof(z4));
+    hsecure_zero(&x2,sizeof(x2));
+    hsecure_zero(&m,sizeof(m));
+    hsecure_zero(&t1,sizeof(t1));
+    hsecure_zero(&t2,sizeof(t2));
+    hsecure_zero(&x3,sizeof(x3));
+    hsecure_zero(&y4,sizeof(y4));
+    hsecure_zero(&y3,sizeof(y3));
+    hsecure_zero(&t3,sizeof(t3));
+#else
+
     if(s_point_is_infinity(point)||s_bn_is_zero(&point->y))
     {
         s_point_infinity(result);
@@ -786,10 +842,78 @@ static void s_point_double(hgost_point_t *result,const hgost_point_t *point,cons
     s_bn_copy(&result->x,&x3);
     s_bn_copy(&result->y,&t1);
     s_bn_copy(&result->z,&t3);
+#endif
 }
 
 static void s_point_add(hgost_point_t *result,const hgost_point_t *p,const hgost_point_t *q,const hgost_ecc_context_t *ctx)
 {
+#if HGOST_CONSTANT_TIME
+    const hgost_bn_t *mod=&ctx->p_ctx.mod;
+    hgost_bn_t z1z1,z2z2,u1,u2,s1,s2,h,r,h2,h3,v,x3,y3,t1,t2,z3;
+    s_bn_mont_mul(&z1z1,&p->z,&p->z,&ctx->p_ctx);
+    s_bn_mont_mul(&z2z2,&q->z,&q->z,&ctx->p_ctx);
+    s_bn_mont_mul(&u1,&p->x,&z2z2,&ctx->p_ctx);
+    s_bn_mont_mul(&u2,&q->x,&z1z1,&ctx->p_ctx);
+    s_bn_mont_mul(&t1,&q->z,&z2z2,&ctx->p_ctx);
+    s_bn_mont_mul(&s1,&p->y,&t1,&ctx->p_ctx);
+    s_bn_mont_mul(&t1,&p->z,&z1z1,&ctx->p_ctx);
+    s_bn_mont_mul(&s2,&q->y,&t1,&ctx->p_ctx);
+    s_bn_mod_sub(&h,&u2,&u1,mod);
+    s_bn_mod_sub(&r,&s2,&s1,mod);
+    s_bn_mont_mul(&h2,&h,&h,&ctx->p_ctx);
+    s_bn_mont_mul(&h3,&h2,&h,&ctx->p_ctx);
+    s_bn_mont_mul(&v,&u1,&h2,&ctx->p_ctx);
+    s_bn_mont_mul(&x3,&r,&r,&ctx->p_ctx);
+    s_bn_mod_sub(&x3,&x3,&h3,mod);
+    s_bn_mod_sub(&x3,&x3,&v,mod);
+    s_bn_mod_sub(&x3,&x3,&v,mod);
+    s_bn_mod_sub(&t1,&v,&x3,mod);
+    s_bn_mont_mul(&y3,&r,&t1,&ctx->p_ctx);
+    s_bn_mont_mul(&t2,&s1,&h3,&ctx->p_ctx);
+    s_bn_mod_sub(&y3,&y3,&t2,mod);
+    s_bn_mont_mul(&z3,&p->z,&q->z,&ctx->p_ctx);
+    s_bn_mont_mul(&z3,&z3,&h,&ctx->p_ctx);
+
+    hgost_point_t generic,doubled,infinity,temporary;
+    s_bn_copy(&generic.x,&x3);
+    s_bn_copy(&generic.y,&y3);
+    s_bn_copy(&generic.z,&z3);
+    s_point_double(&doubled,p,ctx);
+    s_point_infinity(&infinity);
+
+    uint64_t h_zero=s_bn_is_zero(&h)?1u:0u;
+    uint64_t r_zero=s_bn_is_zero(&r)?1u:0u;
+    uint32_t same=(uint32_t)hconstant_time_mask_u64(h_zero&r_zero);
+    uint32_t opposite=(uint32_t)hconstant_time_mask_u64(h_zero&(r_zero^1u));
+    s_point_select(&temporary,same,&doubled,&generic);
+    s_point_select(&temporary,opposite,&infinity,&temporary);
+    uint32_t p_inf=(uint32_t)hconstant_time_mask_u64(s_bn_is_zero(&p->z)?1u:0u);
+    uint32_t q_inf=(uint32_t)hconstant_time_mask_u64(s_bn_is_zero(&q->z)?1u:0u);
+    s_point_select(&temporary,p_inf,q,&temporary);
+    s_point_select(&temporary,q_inf,p,&temporary);
+    *result=temporary;
+    hsecure_zero(&z1z1,sizeof(z1z1));
+    hsecure_zero(&z2z2,sizeof(z2z2));
+    hsecure_zero(&u1,sizeof(u1));
+    hsecure_zero(&u2,sizeof(u2));
+    hsecure_zero(&s1,sizeof(s1));
+    hsecure_zero(&s2,sizeof(s2));
+    hsecure_zero(&h,sizeof(h));
+    hsecure_zero(&r,sizeof(r));
+    hsecure_zero(&h2,sizeof(h2));
+    hsecure_zero(&h3,sizeof(h3));
+    hsecure_zero(&v,sizeof(v));
+    hsecure_zero(&x3,sizeof(x3));
+    hsecure_zero(&y3,sizeof(y3));
+    hsecure_zero(&t1,sizeof(t1));
+    hsecure_zero(&t2,sizeof(t2));
+    hsecure_zero(&z3,sizeof(z3));
+    hsecure_zero(&generic,sizeof(generic));
+    hsecure_zero(&doubled,sizeof(doubled));
+    hsecure_zero(&infinity,sizeof(infinity));
+    hsecure_zero(&temporary,sizeof(temporary));
+#else
+
     if(s_point_is_infinity(p))
     {
         *result=*q;
@@ -842,10 +966,29 @@ static void s_point_add(hgost_point_t *result,const hgost_point_t *p,const hgost
     s_bn_copy(&result->x,&x3);
     s_bn_copy(&result->y,&y3);
     s_bn_copy(&result->z,&z3);
+#endif
 }
 
 static void s_point_mul(hgost_point_t *result,const hgost_point_t *point,const hgost_bn_t *scalar,const hgost_ecc_context_t *ctx)
 {
+#if HGOST_CONSTANT_TIME
+    HCRYPTO_CT_TEST_INC(1);
+    hgost_point_t acc,doubled,added;
+    s_point_infinity(&acc);
+    for(size_t bit=HGOST_BN_BITS;bit>0;bit--)
+    {
+        s_point_double(&doubled,&acc,ctx);
+        s_point_add(&added,&doubled,point,ctx);
+        uint32_t condition=(uint32_t)s_bn_bit(scalar,bit-1);
+        uint32_t mask=(uint32_t)hconstant_time_mask_u64(condition);
+        s_point_select(&acc,mask,&added,&doubled);
+    }
+    *result=acc;
+    hsecure_zero(&acc,sizeof(acc));
+    hsecure_zero(&doubled,sizeof(doubled));
+    hsecure_zero(&added,sizeof(added));
+#else
+
     hgost_point_t acc;
     s_point_infinity(&acc);
     for(size_t bit=HGOST_BN_BITS;bit>0;bit--)
@@ -865,6 +1008,7 @@ static void s_point_mul(hgost_point_t *result,const hgost_point_t *point,const h
         }
     }
     *result=acc;
+#endif
 }
 
 static bool s_point_to_affine(const hgost_point_t *point,const hgost_ecc_context_t *ctx,hgost_bn_t *x_out,hgost_bn_t *y_out)

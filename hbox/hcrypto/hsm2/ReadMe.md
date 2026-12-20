@@ -4,6 +4,9 @@
 
 # `SM2`
 
+私钥标量乘与签名秘密模运算默认启用常量时间加固，可通过编译期宏 `HSM2_CONSTANT_TIME`
+控制（默认跟随 `HCRYPTO_CONSTANT_TIME=1`，禁用回退原可变时间路径），详见 [../ReadMe.md](../ReadMe.md)。
+
 文件：
 
 - [hsm2.h](hsm2.h)

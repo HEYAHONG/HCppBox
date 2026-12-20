@@ -114,6 +114,12 @@ if(TARGET htls_lock_test)
     set_tests_properties(htls_lock_test PROPERTIES TIMEOUT 180)
 endif()
 
+# hcrypto常量时间内部测试接口:单独编译带统计钩子的hcrypto实现,不影响HBox库。
+if(TARGET hcrypto_constant_time_test)
+    target_sources(hcrypto_constant_time_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../hcrypto.c)
+    target_compile_definitions(hcrypto_constant_time_test PRIVATE HCRYPTO_ENABLE_INTERNAL_TEST_API=1)
+endif()
+
 # htls动态RSA独立测试使用内部测试接口(不依赖OpenSSL库/可执行文件)。
 if(TARGET htls_dynamic_rsa_test)
     target_compile_definitions(HBox PRIVATE HTLS_ENABLE_INTERNAL_TEST_API=1)

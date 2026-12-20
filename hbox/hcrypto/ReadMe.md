@@ -581,6 +581,50 @@ X25519 混合组复用 `hx25519` 与 `hmlkem512/768`，`X25519MLKEM768` 与 `MLK
 - [hmlxkem.h](hmlxkem.h)
 - [hmlxkem.c](hmlxkem.c)
 
+# 常量时间与侧信道加固
+
+密钥相关运算提供纯可移植 C（不依赖 x86/AES-NI 等平台专用指令）的常量时间/统一执行路径加固，
+并可通过编译期宏按总开关或算法独立开关启用/禁用，外部 `-D` 覆盖即可生效：
+
+| 宏 | 默认值 | 覆盖范围 |
+|---|---|---|
+| `HCRYPTO_CONSTANT_TIME` | `1` | 总开关；X448 阶梯、`hgf2m` 乘法/约减等跟随该开关 |
+| `HECDSA_CONSTANT_TIME` | `HCRYPTO_CONSTANT_TIME` | prime 域 ECDSA（112/128/160/192/224/239/256/320/384/512/521 位）秘密标量乘与签名秘密模运算 |
+| `HECDSA_BIN_CONSTANT_TIME` | `HECDSA_CONSTANT_TIME` | 二进制域 ECDSA 标量乘/点选择、标量模运算与 `hgf2m` 乘法/约减 |
+| `HSM2_CONSTANT_TIME` | `HCRYPTO_CONSTANT_TIME` | SM2 秘密标量乘（签名/密钥派生/ECDH/加解密）与签名秘密模运算 |
+| `HEDDSA_CONSTANT_TIME` | `HCRYPTO_CONSTANT_TIME` | Ed448 标量乘、标量模运算与标量约减；Ed25519/X25519 本身已为固定轮次分支无关实现 |
+| `HGOST_CONSTANT_TIME` | `HCRYPTO_CONSTANT_TIME` | GOST R 34.10-2012 ECC 标量乘、点加/倍点选择、模运算与模逆 |
+| `HRSA_BLINDING` | `1` | RSA 私钥运算纯软件盲化（语义保持不变，见 [hrsa/ReadMe.md](hrsa/ReadMe.md)） |
+
+约定与实现要点：
+
+- `HCRYPTO_CONSTANT_TIME=0` 或单独算法宏置 `0` 时回退原有可变时间兼容/性能路径，功能输出不变。
+  例如可分别使用 `-DHCRYPTO_CONSTANT_TIME=0`、`-DHECDSA_CONSTANT_TIME=0`、`-DHSM2_CONSTANT_TIME=0` 等；
+  CMake 构建可传入 `-DCMAKE_C_FLAGS=-DHCRYPTO_CONSTANT_TIME=0`（同时设置 `CMAKE_CXX_FLAGS` 保持一致）。
+- prime 域 ECDSA/SM2 使用内部 Montgomery 素域运算、固定位宽 double-and-add-always 与分支无关掩码选择
+  （`hconstanttime.h`/`hconstanttime_ecc.h`）；签名中秘密标量模乘与模逆改用固定指数模幂的常量时间实现；
+  标量比较/判零/模加/模减改为全字宽分支无关实现；临时点、标量、模逆与 Montgomery 上下文在成功/失败
+  路径清零。ECDH/ECDH KEM/密钥派生/签名/加密解密的秘密点乘均走该路径，验签等公开数据路径不改变算法。
+- Ed448 使用扩展 Edwards 坐标统一加法公式的固定 448 位分支无关标量乘与 Montgomery 模域运算，
+  标量加/乘/哈希到标量约减使用固定位宽分支无关实现；GOST ECC、X448 采用相同的固定轮次/分支无关掩码
+  方法与临时数据清零；二进制域 ECDSA 标量乘改为固定位宽 always-add 与点选择掩码，标量约减/模加/模逆
+  分支无关。所有实现不引入堆、VLA、alloca 或 `__int128` 依赖，覆盖 MSVC/32 位及非 x86 平台。
+- 内部测试构建可定义 `HCRYPTO_ENABLE_INTERNAL_TEST_API=1`（默认 `0`，不进入公共 API/符号表），
+  通过 `hcrypto_constant_time_test_get_state()` 查询当前编译开关与秘密标量乘/模乘/模逆实际路径计数，
+  用于验证宏开关没有被忽略或静默失效；单元测试目标为 `hcrypto_constant_time_test`。
+
+性能取舍与残余风险：
+
+- 安全优先的默认实现较原可变时间路径明显更慢：实测 prime 域 P-256 单次公钥派生约 10.6 ms
+  （关闭宏约 0.8 ms，约 13 倍差距）；SM2/Ed448/X448/GOST 有相近量级开销，二进制域约 1.3~2 倍；
+  验签等公开路径基本不变。对性能敏感的产品可按算法关闭对应宏，或仅对不需要秘密运算的模块关闭总开关。
+- 残余风险：FFDHE（hdh）与 DSA（hdsa）使用的固定宽度大数模幂仍为可变时间/指数分支实现；
+  二进制域曲线的 `hgf2m_inv` 仍使用多项式扩展算法且仿射点加保留极少数秘密相关分支；
+  Ed448 公钥编解码/验签公开路径仍使用原 `huint896` 除法；prime 域验签仍为原有公开路径可变时间实现，
+  签名随机数拒绝采样（概率极低）的重试次数仍可能泄露被丢弃随机数的接受事件。纯可移植 C 无法防御
+  编译器/微架构级功耗、电磁或缓存侧信道，也未使用平台汇编；对相关场景需结合硬件/操作系统隔离。
+- API/ABI 无变化，未新增公共符号；仅新增内部头文件与内部测试钩子（默认关闭）。
+
 # 数字签名
 
 ## 证书
