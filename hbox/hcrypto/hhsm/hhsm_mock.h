@@ -31,6 +31,10 @@ extern "C"
 #define HHSM_MOCK_FAIL_ASYNC_POLL       (1U << 11)
 #define HHSM_MOCK_FAIL_ASYNC_CANCEL     (1U << 12)
 #define HHSM_MOCK_FAIL_ASYNC_RELEASE    (1U << 13)
+#define HHSM_MOCK_FAIL_OBJECT_CREATE    (1U << 14)
+#define HHSM_MOCK_FAIL_OBJECT_ACCESS    (1U << 15)
+#define HHSM_MOCK_FAIL_OBJECT_DESTROY   (1U << 16)
+#define HHSM_MOCK_FAIL_OBJECT_WRAP      (1U << 17)
 
 /* 模拟provider配置。pin默认"1234"；async默认关闭。 */
 typedef struct hhsm_mock_config

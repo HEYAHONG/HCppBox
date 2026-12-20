@@ -20,6 +20,19 @@ int main(int argc,const char *argv[])
     {
         ok=ok && (buffer[i]==0U);
     }
+    hhsm_object_template_t object_template;
+    hhsm_object_template_init(&object_template);
+    ok=ok && (object_template.struct_size==(uint32_t)sizeof(object_template));
+    hhsm_object_attributes_t object_attributes;
+    memset(&object_attributes,0,sizeof(object_attributes));
+    object_attributes.struct_size=(uint32_t)sizeof(object_attributes);
+    hhsm_store_ops_t store_ops;
+    hhsm_store_ops_init(&store_ops);
+    ok=ok && (store_ops.abi_version==HHSM_STORE_ABI_VERSION);
+    hhsm_backup_params_t backup_params;
+    hhsm_backup_params_init(&backup_params);
+    ok=ok && (backup_params.struct_size==(uint32_t)sizeof(backup_params));
+    ok=ok && (hhsm_error_string(HHSM_ERR_CONFLICT)!=NULL);
     hhsm_runtime_config_t runtime_config;
     hhsm_runtime_config_init(&runtime_config);
     ok=ok && (runtime_config.struct_size==(uint32_t)sizeof(runtime_config));

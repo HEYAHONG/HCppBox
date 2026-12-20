@@ -699,6 +699,26 @@ X.509证书解析、签名与验证，支持RFC 3779地址扩展与RSA/ECDSA/EdD
 - [hrng.c](hrng.c)
 - [hrng](hrng)
 
+# HSM
+
+纯C的HSM公共API、provider运行时、内置软件参考后端与加密持久化/备份恢复，默认不依赖硬件、
+外部库或pthread，统一使用`HHSM_*`前缀与不透明句柄；未实现机制明确返回`HHSM_ERR_NOT_SUPPORTED`。
+
+- [hhsm.h](hhsm/hhsm.h)
+- [hhsm_types.h](hhsm/hhsm_types.h)
+- [hhsm_object.h](hhsm/hhsm_object.h)
+- [hhsm_store.h](hhsm/hhsm_store.h)
+- [hhsm_provider.h](hhsm/hhsm_provider.h)
+- [hhsm_soft.h](hhsm/hhsm_soft.h)
+- [hhsm_mock.h](hhsm/hhsm_mock.h)
+- [hhsm_runtime.c](hhsm/hhsm_runtime.c)
+- [hhsm_runtime_object.c](hhsm/hhsm_runtime_object.c)
+- [hhsm_object.c](hhsm/hhsm_object.c)
+- [hhsm_store.c](hhsm/hhsm_store.c)
+- [hhsm_soft.c](hhsm/hhsm_soft.c)
+- [hhsm_mock.c](hhsm/hhsm_mock.c)
+- [ReadMe.md](hhsm/ReadMe.md)
+
 # 可外部配置的宏定义
 
 可外部配置的宏定义如下:
@@ -777,3 +797,41 @@ X.509证书解析、签名与验证，支持RFC 3779地址扩展与RSA/ECDSA/EdD
 | `HRNG_LINEARCONGRUENTIAL_RAND48_RANDMAX` | rand48 最大返回值 | 默认 `INT_MAX` |
 | `HSM4_BLOCK_SIZE` | SM4 分组大小 | 默认 `16` |
 | `HED25519_GETRANDOM` | 自定义 Ed25519 随机字节读取钩子 | 默认 `hgetrandom(buffer,buffer_length,flags)` |
+| `HHSM_PROVIDER_NAME_MAX` | HSM provider 名称最大长度 | 默认 `64` |
+| `HHSM_MANUFACTURER_MAX` | HSM 厂商字符串长度 | 默认 `32` |
+| `HHSM_MODEL_MAX` | HSM 模型字符串长度 | 默认 `32` |
+| `HHSM_VERSION_MAX` | HSM 版本字符串长度 | 默认 `16` |
+| `HHSM_LABEL_MAX` | HSM 令牌标签长度 | 默认 `64` |
+| `HHSM_DESCRIPTION_MAX` | HSM 槽位描述长度 | 默认 `64` |
+| `HHSM_OBJECT_LABEL_MAX` | HSM 对象标签长度 | 默认 `64` |
+| `HHSM_OBJECT_ID_MAX` | HSM 对象ID字节长度上限 | 默认 `32` |
+| `HHSM_OBJECT_MAX_MECHANISMS` | 单对象允许机制数量上限 | 默认 `8` |
+| `HHSM_SOFT_MAX_SLOTS` | 软件后端最大槽位数 | 默认 `4` |
+| `HHSM_SOFT_MAX_SESSIONS` | 软件后端最大会话数 | 默认 `32` |
+| `HHSM_SOFT_MAX_OBJECTS` | 软件后端单令牌最大对象数 | 默认 `32` |
+| `HHSM_SOFT_MAX_OBJECT_BYTES` | 软件后端单对象材料字节上限 | 默认 `2048` |
+| `HHSM_SOFT_MAX_STATES` | 软件后端单令牌最大原子状态数 | 默认 `16` |
+| `HHSM_SOFT_MAX_STATE_BYTES` | 软件后端原子状态blob字节上限 | 默认 `1024` |
+| `HHSM_SOFT_PIN_MIN_LENGTH` | 默认 PIN 最小长度 | 默认 `4` |
+| `HHSM_SOFT_PIN_MAX_LENGTH` | PIN 最大长度 | 默认 `64` |
+| `HHSM_SOFT_PIN_MAX_TRIES` | 默认 PIN 最大失败次数 | 默认 `5` |
+| `HHSM_SOFT_PIN_LOCKOUT_MS` | 默认 PIN 锁定时间 | 默认 `60000` ms |
+| `HHSM_SOFT_PIN_FAILURE_DELAY_MS` | 默认 PIN 失败退避基数 | 默认 `0` ms |
+| `HHSM_SOFT_SESSION_TIMEOUT_MS` | 默认会话空闲超时 | 默认 `300000` ms |
+| `HHSM_SOFT_PIN_HASH_ITERATIONS` | 默认 PIN 哈希迭代次数 | 默认 `10000` |
+| `HHSM_SOFT_PIN_SALT_LENGTH` | PIN 盐长度 | 默认 `16` |
+| `HHSM_SOFT_PIN_HASH_LENGTH` | PIN 哈希长度 | 默认 `32` |
+| `HHSM_SOFT_PERSIST_PASSPHRASE_MAX` | 持久化/备份口令最大长度 | 默认 `128` |
+| `HHSM_SOFT_PERSIST_SALT_LENGTH` | 持久化/备份盐长度 | 默认 `16` |
+| `HHSM_SOFT_PERSIST_NONCE_LENGTH` | 持久化/备份AEAD nonce长度 | 默认 `12` |
+| `HHSM_SOFT_PERSIST_TAG_LENGTH` | 持久化/备份AEAD标签长度 | 默认 `16` |
+| `HHSM_SOFT_PERSIST_KDF_ITERATIONS` | 默认持久化PBKDF2迭代次数 | 默认 `10000` |
+| `HHSM_SOFT_PERSIST_KDF_ITERATIONS_MAX` | 允许的最大PBKDF2迭代次数 | 默认 `10000000` |
+| `HHSM_STORAGE_KEY_MAX` | 持久化存储键最大长度 | 默认 `64` |
+| `HHSM_MOCK_MAX_SLOTS` | mock provider 最大槽位数 | 默认 `8` |
+| `HHSM_MOCK_MAX_SESSIONS` | mock provider 最大会话数 | 默认 `16` |
+| `HHSM_MOCK_MAX_OPERATIONS` | mock provider 最大异步操作数 | 默认 `8` |
+| `HHSM_MOCK_MAX_OBJECTS` | mock provider 单槽位最大对象数 | 默认 `16` |
+| `HHSM_MEMORY_STORE_MAX_ENTRIES` | 内存存储默认最大条目数 | 默认 `16` |
+| `HHSM_MEMORY_STORE_MAX_VALUE_BYTES` | 内存存储默认单条目最大字节数 | 默认 `262144` |
+| `HHSM_MEMORY_STORE_MAX_KEY_LENGTH` | 内存存储键最大长度 | 默认 `HHSM_STORAGE_KEY_MAX` |

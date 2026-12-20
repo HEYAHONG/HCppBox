@@ -74,6 +74,60 @@
 #ifndef HHSM_SOFT_PIN_HASH_LENGTH
 #define HHSM_SOFT_PIN_HASH_LENGTH               (32U)
 #endif
+#ifndef HHSM_OBJECT_LABEL_MAX
+#define HHSM_OBJECT_LABEL_MAX                   (64U)
+#endif
+#ifndef HHSM_OBJECT_ID_MAX
+#define HHSM_OBJECT_ID_MAX                      (32U)
+#endif
+#ifndef HHSM_OBJECT_MAX_MECHANISMS
+#define HHSM_OBJECT_MAX_MECHANISMS              (8U)
+#endif
+#ifndef HHSM_SOFT_MAX_OBJECTS
+#define HHSM_SOFT_MAX_OBJECTS                   (32U)
+#endif
+#ifndef HHSM_SOFT_MAX_OBJECT_BYTES
+#define HHSM_SOFT_MAX_OBJECT_BYTES              (2048U)
+#endif
+#ifndef HHSM_SOFT_MAX_STATES
+#define HHSM_SOFT_MAX_STATES                    (16U)
+#endif
+#ifndef HHSM_SOFT_MAX_STATE_BYTES
+#define HHSM_SOFT_MAX_STATE_BYTES               (1024U)
+#endif
+#ifndef HHSM_SOFT_PERSIST_PASSPHRASE_MAX
+#define HHSM_SOFT_PERSIST_PASSPHRASE_MAX        (128U)
+#endif
+#ifndef HHSM_SOFT_PERSIST_SALT_LENGTH
+#define HHSM_SOFT_PERSIST_SALT_LENGTH           (16U)
+#endif
+#ifndef HHSM_SOFT_PERSIST_NONCE_LENGTH
+#define HHSM_SOFT_PERSIST_NONCE_LENGTH          (12U)
+#endif
+#ifndef HHSM_SOFT_PERSIST_TAG_LENGTH
+#define HHSM_SOFT_PERSIST_TAG_LENGTH            (16U)
+#endif
+#ifndef HHSM_SOFT_PERSIST_KDF_ITERATIONS
+#define HHSM_SOFT_PERSIST_KDF_ITERATIONS        (10000U)
+#endif
+#ifndef HHSM_SOFT_PERSIST_KDF_ITERATIONS_MAX
+#define HHSM_SOFT_PERSIST_KDF_ITERATIONS_MAX    (10000000U)
+#endif
+#ifndef HHSM_STORAGE_KEY_MAX
+#define HHSM_STORAGE_KEY_MAX                    (64U)
+#endif
+#ifndef HHSM_MOCK_MAX_OBJECTS
+#define HHSM_MOCK_MAX_OBJECTS                   (16U)
+#endif
+#ifndef HHSM_MEMORY_STORE_MAX_ENTRIES
+#define HHSM_MEMORY_STORE_MAX_ENTRIES           (16U)
+#endif
+#ifndef HHSM_MEMORY_STORE_MAX_VALUE_BYTES
+#define HHSM_MEMORY_STORE_MAX_VALUE_BYTES       (262144U)
+#endif
+#ifndef HHSM_MEMORY_STORE_MAX_KEY_LENGTH
+#define HHSM_MEMORY_STORE_MAX_KEY_LENGTH        (HHSM_STORAGE_KEY_MAX)
+#endif
 #ifndef HHSM_MOCK_MAX_SLOTS
 #define HHSM_MOCK_MAX_SLOTS                     (8U)
 #endif
@@ -100,6 +154,7 @@ typedef struct hhsm_provider hhsm_provider_t;
 typedef struct hhsm_session hhsm_session_t;
 typedef struct hhsm_operation hhsm_operation_t;
 typedef struct hhsm_object hhsm_object_t;
+typedef struct hhsm_atomic_state hhsm_atomic_state_t;
 
 /* 统一错误码。所有失败路径均为失败关闭，未知错误值按失败处理。 */
 typedef enum hhsm_error
@@ -141,7 +196,13 @@ typedef enum hhsm_error
     HHSM_ERR_OPERATION_CANCELLED = 34,
     HHSM_ERR_OPERATION_TIMEOUT = 35,
     HHSM_ERR_POLICY = 36,
-    HHSM_ERR_INTERNAL = 37
+    HHSM_ERR_INTERNAL = 37,
+    HHSM_ERR_INTEGRITY = 38,
+    HHSM_ERR_AUTHENTICATION = 39,
+    HHSM_ERR_VERSION = 40,
+    HHSM_ERR_ROLLBACK = 41,
+    HHSM_ERR_CONFLICT = 42,
+    HHSM_ERR_STORAGE = 43
 } hhsm_error_t;
 
 /* 会话角色：未登录/访客、普通用户、安全官(SO)。 */
@@ -310,7 +371,23 @@ typedef enum hhsm_audit_event_type
     HHSM_AUDIT_EVENT_AUTH_FAILURE = 13,
     HHSM_AUDIT_EVENT_ACCESS_DENIED = 14,
     HHSM_AUDIT_EVENT_OPERATION_SUBMIT = 15,
-    HHSM_AUDIT_EVENT_OPERATION_CANCEL = 16
+    HHSM_AUDIT_EVENT_OPERATION_CANCEL = 16,
+    HHSM_AUDIT_EVENT_OBJECT_CREATE = 17,
+    HHSM_AUDIT_EVENT_OBJECT_IMPORT = 18,
+    HHSM_AUDIT_EVENT_OBJECT_DESTROY = 19,
+    HHSM_AUDIT_EVENT_OBJECT_COPY = 20,
+    HHSM_AUDIT_EVENT_OBJECT_ROTATE = 21,
+    HHSM_AUDIT_EVENT_OBJECT_UPDATE = 22,
+    HHSM_AUDIT_EVENT_OBJECT_EXPORT = 23,
+    HHSM_AUDIT_EVENT_OBJECT_WRAP = 24,
+    HHSM_AUDIT_EVENT_OBJECT_UNWRAP = 25,
+    HHSM_AUDIT_EVENT_OBJECT_USE = 26,
+    HHSM_AUDIT_EVENT_STATE_UPDATE = 27,
+    HHSM_AUDIT_EVENT_BACKUP_EXPORT = 28,
+    HHSM_AUDIT_EVENT_BACKUP_RESTORE = 29,
+    HHSM_AUDIT_EVENT_PERSISTENCE_LOAD = 30,
+    HHSM_AUDIT_EVENT_PERSISTENCE_STORE = 31,
+    HHSM_AUDIT_EVENT_POLICY_DENIED = 32
 } hhsm_audit_event_type_t;
 
 /* 审计事件仅包含标识与结果，不包含PIN、密钥、明文或任何秘密派生物。 */

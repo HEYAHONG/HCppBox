@@ -10,6 +10,8 @@
 #define __HHSM_PUBLIC_H__
 #include "../../hdefaults.h"
 #include "hhsm_types.h"
+#include "hhsm_object.h"
+#include "hhsm_store.h"
 #include "hhsm_provider.h"
 #include "hhsm_soft.h"
 #include "hhsm_mock.h"

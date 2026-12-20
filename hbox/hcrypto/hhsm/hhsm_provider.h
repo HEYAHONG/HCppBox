@@ -9,6 +9,8 @@
 #ifndef __HHSM_PROVIDER_H__
 #define __HHSM_PROVIDER_H__
 #include "hhsm_types.h"
+#include "hhsm_object.h"
+#include "hhsm_store.h"
 
 #ifdef __cplusplus
 extern "C"
@@ -60,6 +62,59 @@ typedef struct hhsm_provider_ops
     hhsm_error_t (*async_cancel)(void *usr,void *operation_usr);
     hhsm_error_t (*async_release)(void *usr,void *operation_usr);
     void (*destroy)(void *usr);
+    /* HSM-04对象模型回调（追加字段，旧provider未实现时置NULL）。 */
+    hhsm_error_t (*object_create)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+                                  const hhsm_object_template_t *params,
+                                  uint64_t *out_handle,hhsm_object_attributes_t *out_attributes);
+    hhsm_error_t (*object_generate)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+                                    const hhsm_object_template_t *params,
+                                    uint64_t *out_handle,hhsm_object_attributes_t *out_attributes);
+    hhsm_error_t (*object_open)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+                                hhsm_object_id_t object_id,
+                                uint64_t *out_handle,hhsm_object_attributes_t *out_attributes);
+    hhsm_error_t (*object_get_attributes)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+                                          uint64_t handle,hhsm_object_attributes_t *out_attributes);
+    hhsm_error_t (*object_update_attributes)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+            uint64_t handle,const hhsm_object_update_params_t *params,
+            hhsm_object_attributes_t *out_attributes);
+    hhsm_error_t (*object_find)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+                                const hhsm_object_find_params_t *filter,
+                                hhsm_object_id_t *object_ids,size_t *count);
+    hhsm_error_t (*object_release)(void *usr,uint64_t handle);
+    hhsm_error_t (*object_destroy)(void *usr,void *session_usr,hhsm_session_id_t session_id,uint64_t handle);
+    hhsm_error_t (*object_copy)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+                                uint64_t handle,const hhsm_object_copy_params_t *params,
+                                uint64_t *out_handle,hhsm_object_attributes_t *out_attributes);
+    hhsm_error_t (*object_rotate)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+                                  uint64_t handle,const hhsm_object_rotate_params_t *params,
+                                  hhsm_object_attributes_t *out_attributes);
+    hhsm_error_t (*object_export)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+                                  uint64_t handle,uint8_t *output,size_t output_capacity,size_t *output_length);
+    hhsm_error_t (*object_policy_check)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+                                        uint64_t handle,hhsm_operation_kind_t kind,hhsm_mechanism_t mechanism);
+    hhsm_error_t (*object_use)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+                               uint64_t handle,const hhsm_object_operation_request_t *request);
+    hhsm_error_t (*object_wrap)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+                                uint64_t wrapping_key_handle,uint64_t target_handle,
+                                uint8_t *output,size_t output_capacity,size_t *output_length);
+    hhsm_error_t (*object_unwrap)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+                                  uint64_t wrapping_key_handle,const hhsm_object_template_t *params,
+                                  const uint8_t *wrapped,size_t wrapped_length,
+                                  uint64_t *out_handle,hhsm_object_attributes_t *out_attributes);
+    /* HSM-05原子状态与备份恢复回调。 */
+    hhsm_error_t (*state_open)(void *usr,void *session_usr,hhsm_session_id_t session_id,uint64_t object_handle);
+    hhsm_error_t (*state_read)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+                               uint64_t object_handle,uint8_t *data,size_t *length,uint64_t *generation);
+    hhsm_error_t (*state_compare_and_swap)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+                                           uint64_t object_handle,uint64_t expected_generation,
+                                           const uint8_t *data,size_t length,uint64_t *new_generation);
+    hhsm_error_t (*state_release)(void *usr,uint64_t object_handle);
+    hhsm_error_t (*backup_export)(void *usr,hhsm_slot_id_t slot_id,
+                                  const hhsm_backup_params_t *params,
+                                  uint8_t *output,size_t output_capacity,size_t *output_length);
+    hhsm_error_t (*backup_restore)(void *usr,hhsm_slot_id_t slot_id,
+                                   const hhsm_backup_params_t *params,
+                                   const uint8_t *input,size_t input_length);
     /* 后续扩展回调只能追加在此行之后。 */
 } hhsm_provider_ops_t;
 

@@ -7,6 +7,7 @@
  * License:   MIT
  **************************************************************/
 #include "hhsm_internal.h"
+#include "hhsm_object_internal.h"
 
 typedef struct hhsm_mock_session
 {
@@ -42,6 +43,8 @@ typedef struct hhsm_mock_state
     hhsm_mock_operation_t operations[HHSM_MOCK_MAX_OPERATIONS];
     uint64_t next_session_id;
     uint32_t active_sessions;
+    hhsm_object_record_t objects[HHSM_MOCK_MAX_SLOTS][HHSM_MOCK_MAX_OBJECTS];
+    uint64_t next_object_id[HHSM_MOCK_MAX_SLOTS];
 } hhsm_mock_state_t;
 
 static uint64_t hhsm_mock_capabilities(const hhsm_mock_state_t *state)
@@ -49,7 +52,7 @@ static uint64_t hhsm_mock_capabilities(const hhsm_mock_state_t *state)
     uint64_t capabilities=HHSM_CAP_TOKEN_INIT|HHSM_CAP_TOKEN_UNINIT|HHSM_CAP_FACTORY_RESET
                           |HHSM_CAP_SO_PIN|HHSM_CAP_USER_PIN|HHSM_CAP_USER_PIN_UNBLOCK
                           |HHSM_CAP_SESSION_RO|HHSM_CAP_SESSION_RW|HHSM_CAP_PIN_LOCKOUT
-                          |HHSM_CAP_AUDIT;
+                          |HHSM_CAP_AUDIT|HHSM_CAP_OBJECT_STORE;
     if(state->config.enable_async)
     {
         capabilities|=HHSM_CAP_ASYNC;
@@ -759,6 +762,8 @@ static hhsm_error_t hhsm_mock_token_wipe(void *usr,void *session_usr,hhsm_sessio
                 hhsm_mock_close_sessions_for_slot_locked(state,slot_id);
                 state->token_initialized[slot_id]=false;
                 hsecure_zero(state->label[slot_id],sizeof(state->label[slot_id]));
+                hsecure_zero(state->objects[slot_id],sizeof(state->objects[slot_id]));
+                state->next_object_id[slot_id]=0U;
             }
         }
     }
@@ -955,6 +960,965 @@ static hhsm_error_t hhsm_mock_user_pin_unblock(void *usr,void *session_usr,hhsm_
     hhsm_audit_emit(state->services.audit,state->services.audit_usr,
                     HHSM_AUDIT_EVENT_USER_PIN_UNBLOCK,err,HHSM_ROLE_SO,
                     slot_id,token_id,session_id,0U,now);
+    return err;
+}
+
+
+static hhsm_error_t hhsm_mock_session_require_user_locked(hhsm_mock_state_t *state,hhsm_mock_session_t *session,
+        uint64_t now,bool require_rw)
+{
+    hhsm_error_t err=hhsm_mock_session_require_locked(state,session,now);
+    if(err!=HHSM_OK)
+    {
+        return err;
+    }
+    if(session->state!=HHSM_SESSION_STATE_LOGGED_IN)
+    {
+        return HHSM_ERR_NOT_LOGGED_IN;
+    }
+    if((session->role!=HHSM_ROLE_USER) && (session->role!=HHSM_ROLE_SO))
+    {
+        return HHSM_ERR_ACCESS_DENIED;
+    }
+    if(require_rw && ((session->flags&HHSM_SESSION_FLAG_READ_WRITE)==0U))
+    {
+        return HHSM_ERR_READ_ONLY;
+    }
+    return HHSM_OK;
+}
+
+static hhsm_error_t hhsm_mock_object_create_common(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        const hhsm_object_template_t *params,uint64_t *out_handle,hhsm_object_attributes_t *out_attributes,
+        bool generate_mode)
+{
+    if((usr==NULL) || (params==NULL) || (out_handle==NULL) || (out_attributes==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_mock_state_t *state=(hhsm_mock_state_t *)usr;
+    if(state->magic!=HHSM_MOCK_MAGIC)
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    *out_handle=0U;
+    memset(out_attributes,0,sizeof(*out_attributes));
+    if(hhsm_mock_failed(state,HHSM_MOCK_FAIL_OBJECT_CREATE))
+    {
+        return HHSM_ERR_PROVIDER_FAILURE;
+    }
+    if(!hhsm_struct_size_ok(params->struct_size,sizeof(hhsm_object_template_t)))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    uint64_t now=hhsm_mock_now(state);
+    bool import_mode=(params->create_flags&HHSM_OBJECT_CREATE_FLAG_IMPORT)!=0U;
+    hhsm_object_record_t record;
+    memset(&record,0,sizeof(record));
+    record.object_class=params->object_class;
+    record.flags=params->flags;
+    record.usage=params->usage;
+    record.algorithm=params->algorithm;
+    record.allowed_mechanism_count=params->allowed_mechanism_count;
+    memcpy(record.allowed_mechanisms,params->allowed_mechanisms,sizeof(record.allowed_mechanisms));
+    record.id_length=params->id_length;
+    if(params->id_length<=HHSM_OBJECT_ID_MAX)
+    {
+        memcpy(record.id,params->id,params->id_length);
+    }
+    memcpy(record.label,params->label,sizeof(record.label));
+    if(generate_mode && ((params->material!=NULL) || (params->material_length!=0U)))
+    {
+        hsecure_zero(&record,sizeof(record));
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    uint8_t generate_dummy[1]={0U};
+    const uint8_t *normalize_material=generate_mode?generate_dummy:params->material;
+    size_t normalize_material_length=generate_mode?sizeof(generate_dummy):params->material_length;
+    hhsm_error_t err=hhsm_object_normalize_record(&record,normalize_material,normalize_material_length,
+                                                 import_mode,now);
+    if(err!=HHSM_OK)
+    {
+        hsecure_zero(&record,sizeof(record));
+        return err;
+    }
+    if(generate_mode)
+    {
+        hsecure_zero(&record,sizeof(record));
+        return HHSM_ERR_NOT_SUPPORTED;
+    }
+    bool in_range=false;
+    hhsm_slot_id_t slot_id=0U;
+    hhsm_token_id_t token_id=0U;
+    hhsm_role_t role=HHSM_ROLE_PUBLIC;
+    uint64_t backend_handle=0U;
+    uint64_t object_id=0U;
+    hhsm_object_attributes_t attributes;
+    memset(&attributes,0,sizeof(attributes));
+    hhsm_mock_lock(state);
+    hhsm_mock_session_t *session=hhsm_mock_session_lookup_locked(state,session_usr,session_id,&in_range);
+    if(session==NULL)
+    {
+        err=in_range?HHSM_ERR_SESSION_CLOSED:HHSM_ERR_INVALID_HANDLE;
+    }
+    else
+    {
+        slot_id=session->slot_id;
+        token_id=session->token_id;
+        role=session->role;
+        err=hhsm_mock_session_require_user_locked(state,session,now,true);
+        if(err==HHSM_OK)
+        {
+            if(!hhsm_mock_slot_valid(state,slot_id) || !state->token_initialized[slot_id])
+            {
+                err=HHSM_ERR_TOKEN_NOT_INITIALIZED;
+            }
+            else
+            {
+                hhsm_error_t alloc_error=HHSM_OK;
+                hhsm_object_record_t *stored=hhsm_object_record_alloc(state->objects[slot_id],
+                        HHSM_MOCK_MAX_OBJECTS,slot_id,&state->next_object_id[slot_id],
+                        &backend_handle,&alloc_error);
+                if(stored==NULL)
+                {
+                    err=alloc_error;
+                }
+                else
+                {
+                    uint64_t stored_id=stored->object_id;
+                    uint32_t stored_handle_generation=stored->handle_generation;
+                    *stored=record;
+                    stored->in_use=true;
+                    stored->object_id=stored_id;
+                    stored->handle_generation=stored_handle_generation;
+                    stored->handle_refs=1U;
+                    object_id=stored->object_id;
+                    hhsm_object_attributes_from_record(stored,&attributes);
+                }
+            }
+        }
+    }
+    hhsm_mock_unlock(state);
+    hsecure_zero(&record,sizeof(record));
+    hhsm_audit_emit(state->services.audit,state->services.audit_usr,
+                    (params->create_flags&HHSM_OBJECT_CREATE_FLAG_IMPORT)?
+                    HHSM_AUDIT_EVENT_OBJECT_IMPORT:HHSM_AUDIT_EVENT_OBJECT_CREATE,
+                    err,role,slot_id,token_id,session_id,object_id,now);
+    if(err==HHSM_OK)
+    {
+        *out_handle=backend_handle;
+        *out_attributes=attributes;
+    }
+    return err;
+}
+
+static hhsm_error_t hhsm_mock_object_create(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        const hhsm_object_template_t *params,uint64_t *out_handle,hhsm_object_attributes_t *out_attributes)
+{
+    return hhsm_mock_object_create_common(usr,session_usr,session_id,params,out_handle,out_attributes,false);
+}
+
+static hhsm_error_t hhsm_mock_object_generate(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        const hhsm_object_template_t *params,uint64_t *out_handle,hhsm_object_attributes_t *out_attributes)
+{
+    return hhsm_mock_object_create_common(usr,session_usr,session_id,params,out_handle,out_attributes,true);
+}
+
+static hhsm_error_t hhsm_mock_object_lookup_locked(hhsm_mock_state_t *state,hhsm_slot_id_t slot_id,
+        uint64_t handle,hhsm_object_record_t **out_record)
+{
+    if((state==NULL) || (!hhsm_mock_slot_valid(state,slot_id)))
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    hhsm_object_record_t *record=hhsm_object_record_lookup(state->objects[slot_id],
+            HHSM_MOCK_MAX_OBJECTS,slot_id,handle);
+    if(record==NULL)
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    *out_record=record;
+    return HHSM_OK;
+}
+
+static hhsm_error_t hhsm_mock_object_open(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        hhsm_object_id_t object_id,uint64_t *out_handle,hhsm_object_attributes_t *out_attributes)
+{
+    if((usr==NULL) || (out_handle==NULL) || (out_attributes==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_mock_state_t *state=(hhsm_mock_state_t *)usr;
+    if(state->magic!=HHSM_MOCK_MAGIC)
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    *out_handle=0U;
+    memset(out_attributes,0,sizeof(*out_attributes));
+    if(hhsm_mock_failed(state,HHSM_MOCK_FAIL_OBJECT_ACCESS))
+    {
+        return HHSM_ERR_PROVIDER_FAILURE;
+    }
+    uint64_t now=hhsm_mock_now(state);
+    bool in_range=false;
+    hhsm_error_t err=HHSM_OK;
+    hhsm_mock_lock(state);
+    hhsm_mock_session_t *session=hhsm_mock_session_lookup_locked(state,session_usr,session_id,&in_range);
+    if(session==NULL)
+    {
+        err=in_range?HHSM_ERR_SESSION_CLOSED:HHSM_ERR_INVALID_HANDLE;
+    }
+    else
+    {
+        hhsm_slot_id_t slot_id=session->slot_id;
+        err=hhsm_mock_session_require_user_locked(state,session,now,false);
+        if(err==HHSM_OK)
+        {
+            if(!hhsm_mock_slot_valid(state,slot_id) || !state->token_initialized[slot_id])
+            {
+                err=HHSM_ERR_TOKEN_NOT_INITIALIZED;
+            }
+            else
+            {
+                hhsm_object_record_t *record=hhsm_object_record_find_id(state->objects[slot_id],
+                        HHSM_MOCK_MAX_OBJECTS,object_id);
+                if(record==NULL)
+                {
+                    err=HHSM_ERR_NOT_FOUND;
+                }
+                else
+                {
+                    size_t index=(size_t)(record-&state->objects[slot_id][0]);
+                    record->handle_refs++;
+                    *out_handle=hhsm_object_handle_encode(slot_id,index,record->handle_generation);
+                    hhsm_object_attributes_from_record(record,out_attributes);
+                }
+            }
+        }
+    }
+    hhsm_mock_unlock(state);
+    return err;
+}
+
+static hhsm_error_t hhsm_mock_object_get_attributes(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        uint64_t handle,hhsm_object_attributes_t *out_attributes)
+{
+    if((usr==NULL) || (out_attributes==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_mock_state_t *state=(hhsm_mock_state_t *)usr;
+    if(state->magic!=HHSM_MOCK_MAGIC)
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    memset(out_attributes,0,sizeof(*out_attributes));
+    if(hhsm_mock_failed(state,HHSM_MOCK_FAIL_OBJECT_ACCESS))
+    {
+        return HHSM_ERR_PROVIDER_FAILURE;
+    }
+    uint64_t now=hhsm_mock_now(state);
+    bool in_range=false;
+    hhsm_error_t err=HHSM_OK;
+    hhsm_mock_lock(state);
+    hhsm_mock_session_t *session=hhsm_mock_session_lookup_locked(state,session_usr,session_id,&in_range);
+    if(session==NULL)
+    {
+        err=in_range?HHSM_ERR_SESSION_CLOSED:HHSM_ERR_INVALID_HANDLE;
+    }
+    else
+    {
+        hhsm_slot_id_t slot_id=session->slot_id;
+        err=hhsm_mock_session_require_user_locked(state,session,now,false);
+        if(err==HHSM_OK)
+        {
+            hhsm_object_record_t *record=NULL;
+            err=hhsm_mock_object_lookup_locked(state,slot_id,handle,&record);
+            if(err==HHSM_OK)
+            {
+                hhsm_object_attributes_from_record(record,out_attributes);
+            }
+        }
+    }
+    hhsm_mock_unlock(state);
+    return err;
+}
+
+static hhsm_error_t hhsm_mock_object_update_attributes(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        uint64_t handle,const hhsm_object_update_params_t *params,hhsm_object_attributes_t *out_attributes)
+{
+    if((usr==NULL) || (params==NULL) || (out_attributes==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_mock_state_t *state=(hhsm_mock_state_t *)usr;
+    if(state->magic!=HHSM_MOCK_MAGIC)
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    memset(out_attributes,0,sizeof(*out_attributes));
+    if(hhsm_mock_failed(state,HHSM_MOCK_FAIL_OBJECT_ACCESS))
+    {
+        return HHSM_ERR_PROVIDER_FAILURE;
+    }
+    if(!hhsm_struct_size_ok(params->struct_size,sizeof(hhsm_object_update_params_t)))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    uint64_t now=hhsm_mock_now(state);
+    bool in_range=false;
+    hhsm_error_t err=HHSM_OK;
+    hhsm_mock_lock(state);
+    hhsm_mock_session_t *session=hhsm_mock_session_lookup_locked(state,session_usr,session_id,&in_range);
+    if(session==NULL)
+    {
+        err=in_range?HHSM_ERR_SESSION_CLOSED:HHSM_ERR_INVALID_HANDLE;
+    }
+    else
+    {
+        hhsm_slot_id_t slot_id=session->slot_id;
+        err=hhsm_mock_session_require_user_locked(state,session,now,true);
+        if(err==HHSM_OK)
+        {
+            hhsm_object_record_t *record=NULL;
+            err=hhsm_mock_object_lookup_locked(state,slot_id,handle,&record);
+            if(err==HHSM_OK)
+            {
+                err=hhsm_object_apply_update(record,params,now);
+                if(err==HHSM_OK)
+                {
+                    hhsm_object_attributes_from_record(record,out_attributes);
+                }
+            }
+        }
+    }
+    hhsm_mock_unlock(state);
+    return err;
+}
+
+static hhsm_error_t hhsm_mock_object_find(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        const hhsm_object_find_params_t *filter,hhsm_object_id_t *object_ids,size_t *count)
+{
+    if((usr==NULL) || (filter==NULL) || (count==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_mock_state_t *state=(hhsm_mock_state_t *)usr;
+    if(state->magic!=HHSM_MOCK_MAGIC)
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    if(hhsm_mock_failed(state,HHSM_MOCK_FAIL_OBJECT_ACCESS))
+    {
+        return HHSM_ERR_PROVIDER_FAILURE;
+    }
+    if(!hhsm_struct_size_ok(filter->struct_size,sizeof(hhsm_object_find_params_t)) ||
+            ((filter->match_flags&~HHSM_OBJECT_FIND_MATCH_MASK)!=0U))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    uint64_t now=hhsm_mock_now(state);
+    bool in_range=false;
+    hhsm_error_t err=HHSM_OK;
+    hhsm_mock_lock(state);
+    hhsm_mock_session_t *session=hhsm_mock_session_lookup_locked(state,session_usr,session_id,&in_range);
+    if(session==NULL)
+    {
+        err=in_range?HHSM_ERR_SESSION_CLOSED:HHSM_ERR_INVALID_HANDLE;
+    }
+    else
+    {
+        hhsm_slot_id_t slot_id=session->slot_id;
+        err=hhsm_mock_session_require_user_locked(state,session,now,false);
+        if(err==HHSM_OK)
+        {
+            if(!hhsm_mock_slot_valid(state,slot_id) || !state->token_initialized[slot_id])
+            {
+                err=HHSM_ERR_TOKEN_NOT_INITIALIZED;
+            }
+            else
+            {
+                size_t total=0U;
+                for(size_t i=0U;i<HHSM_MOCK_MAX_OBJECTS;i++)
+                {
+                    if(hhsm_object_find_match(&state->objects[slot_id][i],filter))
+                    {
+                        total++;
+                    }
+                }
+                if(object_ids==NULL)
+                {
+                    *count=total;
+                }
+                else if(*count<total)
+                {
+                    *count=total;
+                    err=HHSM_ERR_BUFFER_TOO_SMALL;
+                }
+                else
+                {
+                    size_t position=0U;
+                    for(size_t i=0U;i<HHSM_MOCK_MAX_OBJECTS;i++)
+                    {
+                        if(hhsm_object_find_match(&state->objects[slot_id][i],filter))
+                        {
+                            object_ids[position++]=state->objects[slot_id][i].object_id;
+                        }
+                    }
+                    *count=total;
+                }
+            }
+        }
+    }
+    hhsm_mock_unlock(state);
+    return err;
+}
+
+static hhsm_error_t hhsm_mock_object_release(void *usr,uint64_t handle)
+{
+    if((usr==NULL) || (handle==0U))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_mock_state_t *state=(hhsm_mock_state_t *)usr;
+    if(state->magic!=HHSM_MOCK_MAGIC)
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    hhsm_slot_id_t slot_id=0U;
+    size_t index=0U;
+    uint32_t handle_generation=0U;
+    if(hhsm_object_handle_decode(handle,&slot_id,&index,&handle_generation)!=HHSM_OK)
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    hhsm_mock_lock(state);
+    if(hhsm_mock_slot_valid(state,slot_id))
+    {
+        hhsm_object_record_t *record=hhsm_object_record_lookup(state->objects[slot_id],
+                HHSM_MOCK_MAX_OBJECTS,slot_id,handle);
+        if((record!=NULL) && (record->handle_refs>0U))
+        {
+            record->handle_refs--;
+        }
+    }
+    hhsm_mock_unlock(state);
+    return HHSM_OK;
+}
+
+static hhsm_error_t hhsm_mock_object_destroy(void *usr,void *session_usr,hhsm_session_id_t session_id,uint64_t handle)
+{
+    if(usr==NULL)
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_mock_state_t *state=(hhsm_mock_state_t *)usr;
+    if(state->magic!=HHSM_MOCK_MAGIC)
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    if(hhsm_mock_failed(state,HHSM_MOCK_FAIL_OBJECT_DESTROY))
+    {
+        return HHSM_ERR_PROVIDER_FAILURE;
+    }
+    uint64_t now=hhsm_mock_now(state);
+    bool in_range=false;
+    hhsm_error_t err=HHSM_OK;
+    hhsm_mock_lock(state);
+    hhsm_mock_session_t *session=hhsm_mock_session_lookup_locked(state,session_usr,session_id,&in_range);
+    if(session==NULL)
+    {
+        err=in_range?HHSM_ERR_SESSION_CLOSED:HHSM_ERR_INVALID_HANDLE;
+    }
+    else
+    {
+        hhsm_slot_id_t slot_id=session->slot_id;
+        err=hhsm_mock_session_require_user_locked(state,session,now,true);
+        if(err==HHSM_OK)
+        {
+            hhsm_object_record_t *record=NULL;
+            err=hhsm_mock_object_lookup_locked(state,slot_id,handle,&record);
+            if(err==HHSM_OK)
+            {
+                if((record->handle_refs>1U) || (record->state_refs>0U))
+                {
+                    err=HHSM_ERR_BUSY;
+                }
+                else if((record->flags&HHSM_OBJECT_FLAG_DESTROYABLE)==0U)
+                {
+                    err=HHSM_ERR_POLICY;
+                }
+                else
+                {
+                    hsecure_zero(record,sizeof(*record));
+                }
+            }
+        }
+    }
+    hhsm_mock_unlock(state);
+    return err;
+}
+
+static hhsm_error_t hhsm_mock_object_copy(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        uint64_t handle,const hhsm_object_copy_params_t *params,uint64_t *out_handle,
+        hhsm_object_attributes_t *out_attributes)
+{
+    if((usr==NULL) || (params==NULL) || (out_handle==NULL) || (out_attributes==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_mock_state_t *state=(hhsm_mock_state_t *)usr;
+    if(state->magic!=HHSM_MOCK_MAGIC)
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    *out_handle=0U;
+    memset(out_attributes,0,sizeof(*out_attributes));
+    if(hhsm_mock_failed(state,HHSM_MOCK_FAIL_OBJECT_ACCESS))
+    {
+        return HHSM_ERR_PROVIDER_FAILURE;
+    }
+    if(!hhsm_struct_size_ok(params->struct_size,sizeof(hhsm_object_copy_params_t)) ||
+            ((params->flags&~HHSM_OBJECT_COPY_FLAG_MASK)!=0U))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    uint64_t now=hhsm_mock_now(state);
+    bool in_range=false;
+    hhsm_error_t err=HHSM_OK;
+    hhsm_mock_lock(state);
+    hhsm_mock_session_t *session=hhsm_mock_session_lookup_locked(state,session_usr,session_id,&in_range);
+    if(session==NULL)
+    {
+        err=in_range?HHSM_ERR_SESSION_CLOSED:HHSM_ERR_INVALID_HANDLE;
+    }
+    else
+    {
+        hhsm_slot_id_t slot_id=session->slot_id;
+        err=hhsm_mock_session_require_user_locked(state,session,now,true);
+        if(err==HHSM_OK)
+        {
+            hhsm_object_record_t *source=NULL;
+            err=hhsm_mock_object_lookup_locked(state,slot_id,handle,&source);
+            if(err==HHSM_OK)
+            {
+                if((source->flags&HHSM_OBJECT_FLAG_COPYABLE)==0U)
+                {
+                    err=HHSM_ERR_POLICY;
+                }
+                else
+                {
+                    hhsm_object_record_t copy_record=*source;
+                    copy_record.object_id=0U;
+                    copy_record.handle_refs=0U;
+                    copy_record.state_refs=0U;
+                    copy_record.handle_generation=0U;
+                    copy_record.generation=1U;
+                    if((params->flags&HHSM_OBJECT_COPY_FLAG_SET_LABEL)!=0U)
+                    {
+                        memset(copy_record.label,0,sizeof(copy_record.label));
+                        memcpy(copy_record.label,params->label,sizeof(copy_record.label));
+                    }
+                    if((params->flags&HHSM_OBJECT_COPY_FLAG_SET_ID)!=0U)
+                    {
+                        if(params->id_length>HHSM_OBJECT_ID_MAX)
+                        {
+                            err=HHSM_ERR_INVALID_ARGUMENT;
+                        }
+                        else
+                        {
+                            memset(copy_record.id,0,sizeof(copy_record.id));
+                            memcpy(copy_record.id,params->id,params->id_length);
+                            copy_record.id_length=params->id_length;
+                        }
+                    }
+                    if(err==HHSM_OK)
+                    {
+                        err=hhsm_object_normalize_record(&copy_record,copy_record.material,
+                                                         copy_record.material_length,false,now);
+                    }
+                    if(err==HHSM_OK)
+                    {
+                        hhsm_error_t alloc_error=HHSM_OK;
+                        hhsm_object_record_t *stored=hhsm_object_record_alloc(state->objects[slot_id],
+                                HHSM_MOCK_MAX_OBJECTS,slot_id,&state->next_object_id[slot_id],
+                                out_handle,&alloc_error);
+                        if(stored==NULL)
+                        {
+                            err=alloc_error;
+                        }
+                        else
+                        {
+                            uint64_t stored_id=stored->object_id;
+                            uint32_t stored_handle_generation=stored->handle_generation;
+                            *stored=copy_record;
+                            stored->in_use=true;
+                            stored->object_id=stored_id;
+                            stored->handle_generation=stored_handle_generation;
+                            stored->handle_refs=1U;
+                            hhsm_object_attributes_from_record(stored,out_attributes);
+                        }
+                    }
+                    hsecure_zero(&copy_record,sizeof(copy_record));
+                }
+            }
+        }
+    }
+    hhsm_mock_unlock(state);
+    return err;
+}
+
+static hhsm_error_t hhsm_mock_object_rotate(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        uint64_t handle,const hhsm_object_rotate_params_t *params,hhsm_object_attributes_t *out_attributes)
+{
+    if((usr==NULL) || (params==NULL) || (out_attributes==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_mock_state_t *state=(hhsm_mock_state_t *)usr;
+    if(state->magic!=HHSM_MOCK_MAGIC)
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    memset(out_attributes,0,sizeof(*out_attributes));
+    if(hhsm_mock_failed(state,HHSM_MOCK_FAIL_OBJECT_ACCESS))
+    {
+        return HHSM_ERR_PROVIDER_FAILURE;
+    }
+    if((!hhsm_struct_size_ok(params->struct_size,sizeof(hhsm_object_rotate_params_t))) ||
+            (params->new_material==NULL) || (params->new_material_length==0U) ||
+            (params->new_material_length>HHSM_SOFT_MAX_OBJECT_BYTES))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    uint64_t now=hhsm_mock_now(state);
+    bool in_range=false;
+    hhsm_error_t err=HHSM_OK;
+    hhsm_mock_lock(state);
+    hhsm_mock_session_t *session=hhsm_mock_session_lookup_locked(state,session_usr,session_id,&in_range);
+    if(session==NULL)
+    {
+        err=in_range?HHSM_ERR_SESSION_CLOSED:HHSM_ERR_INVALID_HANDLE;
+    }
+    else
+    {
+        hhsm_slot_id_t slot_id=session->slot_id;
+        err=hhsm_mock_session_require_user_locked(state,session,now,true);
+        if(err==HHSM_OK)
+        {
+            hhsm_object_record_t *record=NULL;
+            err=hhsm_mock_object_lookup_locked(state,slot_id,handle,&record);
+            if(err==HHSM_OK)
+            {
+                bool key_class=(record->object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY) ||
+                               (record->object_class==HHSM_OBJECT_CLASS_PUBLIC_KEY) ||
+                               (record->object_class==HHSM_OBJECT_CLASS_SECRET_KEY);
+                if(!key_class)
+                {
+                    err=HHSM_ERR_POLICY;
+                }
+                else if(record->generation!=params->expected_generation)
+                {
+                    err=HHSM_ERR_CONFLICT;
+                }
+                else
+                {
+                    memset(record->material,0,sizeof(record->material));
+                    memcpy(record->material,params->new_material,params->new_material_length);
+                    record->material_length=params->new_material_length;
+                    record->generation++;
+                    if(record->generation==0U)
+                    {
+                        record->generation=1U;
+                    }
+                    record->modified_ms=now;
+                    hhsm_object_attributes_from_record(record,out_attributes);
+                }
+            }
+        }
+    }
+    hhsm_mock_unlock(state);
+    return err;
+}
+
+static hhsm_error_t hhsm_mock_object_export(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        uint64_t handle,uint8_t *output,size_t output_capacity,size_t *output_length)
+{
+    if((usr==NULL) || (output_length==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_mock_state_t *state=(hhsm_mock_state_t *)usr;
+    if(state->magic!=HHSM_MOCK_MAGIC)
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    *output_length=0U;
+    if(hhsm_mock_failed(state,HHSM_MOCK_FAIL_OBJECT_ACCESS))
+    {
+        return HHSM_ERR_PROVIDER_FAILURE;
+    }
+    uint64_t now=hhsm_mock_now(state);
+    bool in_range=false;
+    hhsm_error_t err=HHSM_OK;
+    hhsm_mock_lock(state);
+    hhsm_mock_session_t *session=hhsm_mock_session_lookup_locked(state,session_usr,session_id,&in_range);
+    if(session==NULL)
+    {
+        err=in_range?HHSM_ERR_SESSION_CLOSED:HHSM_ERR_INVALID_HANDLE;
+    }
+    else
+    {
+        hhsm_slot_id_t slot_id=session->slot_id;
+        err=hhsm_mock_session_require_user_locked(state,session,now,true);
+        if(err==HHSM_OK)
+        {
+            hhsm_object_record_t *record=NULL;
+            err=hhsm_mock_object_lookup_locked(state,slot_id,handle,&record);
+            if(err==HHSM_OK)
+            {
+                err=hhsm_object_check_plain_export(record);
+                if(err==HHSM_OK)
+                {
+                    *output_length=record->material_length;
+                    if((output==NULL) || (output_capacity<record->material_length))
+                    {
+                        err=HHSM_ERR_BUFFER_TOO_SMALL;
+                    }
+                    else
+                    {
+                        if(record->material_length>0U)
+                        {
+                            memcpy(output,record->material,record->material_length);
+                        }
+                        *output_length=record->material_length;
+                    }
+                }
+            }
+        }
+    }
+    hhsm_mock_unlock(state);
+    return err;
+}
+
+static hhsm_error_t hhsm_mock_object_policy_check(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        uint64_t handle,hhsm_operation_kind_t kind,hhsm_mechanism_t mechanism)
+{
+    if(usr==NULL)
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_mock_state_t *state=(hhsm_mock_state_t *)usr;
+    if(state->magic!=HHSM_MOCK_MAGIC)
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    if(hhsm_mock_failed(state,HHSM_MOCK_FAIL_OBJECT_ACCESS))
+    {
+        return HHSM_ERR_PROVIDER_FAILURE;
+    }
+    uint64_t now=hhsm_mock_now(state);
+    bool in_range=false;
+    hhsm_error_t err=HHSM_OK;
+    hhsm_mock_lock(state);
+    hhsm_mock_session_t *session=hhsm_mock_session_lookup_locked(state,session_usr,session_id,&in_range);
+    if(session==NULL)
+    {
+        err=in_range?HHSM_ERR_SESSION_CLOSED:HHSM_ERR_INVALID_HANDLE;
+    }
+    else
+    {
+        hhsm_slot_id_t slot_id=session->slot_id;
+        err=hhsm_mock_session_require_user_locked(state,session,now,true);
+        if(err==HHSM_OK)
+        {
+            hhsm_object_record_t *record=NULL;
+            err=hhsm_mock_object_lookup_locked(state,slot_id,handle,&record);
+            if(err==HHSM_OK)
+            {
+                err=hhsm_object_check_usage(record,kind,mechanism);
+            }
+        }
+    }
+    hhsm_mock_unlock(state);
+    return err;
+}
+
+static hhsm_error_t hhsm_mock_object_use(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        uint64_t handle,const hhsm_object_operation_request_t *request)
+{
+    if((usr==NULL) || (request==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_mock_state_t *state=(hhsm_mock_state_t *)usr;
+    if(state->magic!=HHSM_MOCK_MAGIC)
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    hhsm_error_t err=hhsm_mock_object_policy_check(usr,session_usr,session_id,handle,request->kind,request->mechanism);
+    if(err==HHSM_OK)
+    {
+        err=HHSM_ERR_NOT_SUPPORTED;
+    }
+    return err;
+}
+
+static hhsm_error_t hhsm_mock_object_wrap(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        uint64_t wrapping_key_handle,uint64_t target_handle,uint8_t *output,size_t output_capacity,
+        size_t *output_length)
+{
+    if((usr==NULL) || (output_length==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_mock_state_t *state=(hhsm_mock_state_t *)usr;
+    if(state->magic!=HHSM_MOCK_MAGIC)
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    *output_length=0U;
+    if(hhsm_mock_failed(state,HHSM_MOCK_FAIL_OBJECT_WRAP) ||
+            hhsm_mock_failed(state,HHSM_MOCK_FAIL_OBJECT_ACCESS))
+    {
+        return HHSM_ERR_PROVIDER_FAILURE;
+    }
+    uint64_t now=hhsm_mock_now(state);
+    bool in_range=false;
+    hhsm_error_t err=HHSM_OK;
+    hhsm_mock_lock(state);
+    hhsm_mock_session_t *session=hhsm_mock_session_lookup_locked(state,session_usr,session_id,&in_range);
+    if(session==NULL)
+    {
+        err=in_range?HHSM_ERR_SESSION_CLOSED:HHSM_ERR_INVALID_HANDLE;
+    }
+    else
+    {
+        hhsm_slot_id_t slot_id=session->slot_id;
+        err=hhsm_mock_session_require_user_locked(state,session,now,true);
+        if(err==HHSM_OK)
+        {
+            hhsm_object_record_t *wrapping_key=NULL;
+            hhsm_object_record_t *target=NULL;
+            err=hhsm_mock_object_lookup_locked(state,slot_id,wrapping_key_handle,&wrapping_key);
+            if(err==HHSM_OK)
+            {
+                err=hhsm_mock_object_lookup_locked(state,slot_id,target_handle,&target);
+            }
+            if(err==HHSM_OK)
+            {
+                err=hhsm_object_wrap_record(wrapping_key,target,output,output_capacity,output_length);
+            }
+        }
+    }
+    hhsm_mock_unlock(state);
+    return err;
+}
+
+static hhsm_error_t hhsm_mock_object_unwrap(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        uint64_t wrapping_key_handle,const hhsm_object_template_t *params,const uint8_t *wrapped,
+        size_t wrapped_length,uint64_t *out_handle,hhsm_object_attributes_t *out_attributes)
+{
+    if((usr==NULL) || (wrapped==NULL) || (out_handle==NULL) || (out_attributes==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_mock_state_t *state=(hhsm_mock_state_t *)usr;
+    if(state->magic!=HHSM_MOCK_MAGIC)
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    *out_handle=0U;
+    memset(out_attributes,0,sizeof(*out_attributes));
+    if(hhsm_mock_failed(state,HHSM_MOCK_FAIL_OBJECT_WRAP) ||
+            hhsm_mock_failed(state,HHSM_MOCK_FAIL_OBJECT_ACCESS))
+    {
+        return HHSM_ERR_PROVIDER_FAILURE;
+    }
+    uint64_t now=hhsm_mock_now(state);
+    bool in_range=false;
+    hhsm_error_t err=HHSM_OK;
+    hhsm_mock_lock(state);
+    hhsm_mock_session_t *session=hhsm_mock_session_lookup_locked(state,session_usr,session_id,&in_range);
+    if(session==NULL)
+    {
+        err=in_range?HHSM_ERR_SESSION_CLOSED:HHSM_ERR_INVALID_HANDLE;
+    }
+    else
+    {
+        hhsm_slot_id_t slot_id=session->slot_id;
+        err=hhsm_mock_session_require_user_locked(state,session,now,true);
+        if(err==HHSM_OK)
+        {
+            hhsm_object_record_t *wrapping_key=NULL;
+            err=hhsm_mock_object_lookup_locked(state,slot_id,wrapping_key_handle,&wrapping_key);
+            if(err==HHSM_OK)
+            {
+                hhsm_object_record_t unwrapped;
+                memset(&unwrapped,0,sizeof(unwrapped));
+                err=hhsm_object_unwrap_record(wrapping_key,wrapped,wrapped_length,&unwrapped);
+                if(err==HHSM_OK)
+                {
+                    if((params!=NULL) &&
+                            ((params->object_class!=HHSM_OBJECT_CLASS_NONE) &&
+                             (params->object_class!=unwrapped.object_class)))
+                    {
+                        err=HHSM_ERR_INVALID_ARGUMENT;
+                    }
+                    if((err==HHSM_OK) && (params!=NULL))
+                    {
+                        if(params->label[0]!='\0')
+                        {
+                            memset(unwrapped.label,0,sizeof(unwrapped.label));
+                            memcpy(unwrapped.label,params->label,sizeof(unwrapped.label));
+                        }
+                        if(params->id_length>0U)
+                        {
+                            if(params->id_length>HHSM_OBJECT_ID_MAX)
+                            {
+                                err=HHSM_ERR_INVALID_ARGUMENT;
+                            }
+                            else
+                            {
+                                memset(unwrapped.id,0,sizeof(unwrapped.id));
+                                memcpy(unwrapped.id,params->id,params->id_length);
+                                unwrapped.id_length=params->id_length;
+                            }
+                        }
+                    }
+                    if(err==HHSM_OK)
+                    {
+                        unwrapped.generation=1U;
+                        err=hhsm_object_normalize_record(&unwrapped,unwrapped.material,
+                                                         unwrapped.material_length,false,now);
+                    }
+                    if(err==HHSM_OK)
+                    {
+                        hhsm_error_t alloc_error=HHSM_OK;
+                        hhsm_object_record_t *stored=hhsm_object_record_alloc(state->objects[slot_id],
+                                HHSM_MOCK_MAX_OBJECTS,slot_id,&state->next_object_id[slot_id],
+                                out_handle,&alloc_error);
+                        if(stored==NULL)
+                        {
+                            err=alloc_error;
+                        }
+                        else
+                        {
+                            uint64_t stored_id=stored->object_id;
+                            uint32_t stored_handle_generation=stored->handle_generation;
+                            *stored=unwrapped;
+                            stored->in_use=true;
+                            stored->object_id=stored_id;
+                            stored->handle_generation=stored_handle_generation;
+                            stored->handle_refs=1U;
+                            hhsm_object_attributes_from_record(stored,out_attributes);
+                        }
+                    }
+                    hsecure_zero(&unwrapped,sizeof(unwrapped));
+                }
+            }
+        }
+    }
+    hhsm_mock_unlock(state);
     return err;
 }
 
@@ -1171,7 +2135,28 @@ static const hhsm_provider_ops_t hhsm_mock_ops=
     hhsm_mock_async_poll,
     hhsm_mock_async_cancel,
     hhsm_mock_async_release,
-    hhsm_mock_destroy
+    hhsm_mock_destroy,
+    hhsm_mock_object_create,
+    hhsm_mock_object_generate,
+    hhsm_mock_object_open,
+    hhsm_mock_object_get_attributes,
+    hhsm_mock_object_update_attributes,
+    hhsm_mock_object_find,
+    hhsm_mock_object_release,
+    hhsm_mock_object_destroy,
+    hhsm_mock_object_copy,
+    hhsm_mock_object_rotate,
+    hhsm_mock_object_export,
+    hhsm_mock_object_policy_check,
+    hhsm_mock_object_use,
+    hhsm_mock_object_wrap,
+    hhsm_mock_object_unwrap,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    NULL
 };
 
 void hhsm_mock_config_init(hhsm_mock_config_t *config)

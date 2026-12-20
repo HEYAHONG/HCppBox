@@ -119,6 +119,9 @@
 #include "hcrypto/hrng.c"
 
 #include "hcrypto/hhsm/hhsm_runtime.c"
+#include "hcrypto/hhsm/hhsm_runtime_object.c"
+#include "hcrypto/hhsm/hhsm_object.c"
+#include "hcrypto/hhsm/hhsm_store.c"
 #include "hcrypto/hhsm/hhsm_soft.c"
 #include "hcrypto/hhsm/hhsm_mock.c"
 

@@ -298,7 +298,7 @@ static bool test_soft_token_pin_roles()
     CHECK((provider_info.capabilities&HHSM_CAP_TOKEN_INIT)!=0U);
     CHECK((provider_info.capabilities&HHSM_CAP_PIN_LOCKOUT)!=0U);
     CHECK((provider_info.capabilities&HHSM_CAP_ASYNC)==0U);
-    CHECK((provider_info.capabilities&HHSM_CAP_OBJECT_STORE)==0U);
+    CHECK((provider_info.capabilities&HHSM_CAP_OBJECT_STORE)!=0U);
     CHECK(provider_info.slot_count==2U);
     bool mechanism_supported=true;
     CHECK(hhsm_provider_has_mechanism(provider,HHSM_MECH_AES_GCM,&mechanism_supported)==HHSM_OK);

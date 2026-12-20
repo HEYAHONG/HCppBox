@@ -28,6 +28,8 @@ struct hhsm_provider
     uint32_t refcount;
     bool registered;
     bool removing;
+    struct hhsm_object *object_handles;
+    struct hhsm_atomic_state *state_handles;
 };
 
 struct hhsm_session
@@ -45,6 +47,36 @@ struct hhsm_session
     bool closed;
     bool closing;
     struct hhsm_session *next;
+};
+
+struct hhsm_object
+{
+    uint32_t magic;
+    hhsm_context_t *context;
+    hhsm_provider_t *provider;
+    hhsm_session_t *session;
+    void *backend_session;
+    hhsm_session_id_t session_id;
+    hhsm_slot_id_t slot_id;
+    hhsm_object_id_t object_id;
+    uint64_t backend_handle;
+    bool closed;
+    bool destroyed;
+    struct hhsm_object *next;
+};
+
+struct hhsm_atomic_state
+{
+    uint32_t magic;
+    hhsm_context_t *context;
+    hhsm_provider_t *provider;
+    hhsm_session_t *session;
+    void *backend_session;
+    hhsm_session_id_t session_id;
+    hhsm_object_id_t object_id;
+    uint64_t backend_handle;
+    bool closed;
+    struct hhsm_atomic_state *next;
 };
 
 struct hhsm_operation
@@ -211,14 +243,39 @@ static void hhsm_free_session_wrappers(hhsm_context_t *context,hhsm_session_t *s
     }
 }
 
+static void hhsm_runtime_free_handle_wrappers(hhsm_context_t *context,hhsm_object_t *object_handles,hhsm_atomic_state_t *state_handles)
+{
+    while(object_handles!=NULL)
+    {
+        hhsm_object_t *next=object_handles->next;
+        object_handles->magic=0U;
+        hhsm_secure_zero(object_handles,sizeof(*object_handles));
+        context->services.free(object_handles,context->services.mem_usr);
+        object_handles=next;
+    }
+    while(state_handles!=NULL)
+    {
+        hhsm_atomic_state_t *next=state_handles->next;
+        state_handles->magic=0U;
+        hhsm_secure_zero(state_handles,sizeof(*state_handles));
+        context->services.free(state_handles,context->services.mem_usr);
+        state_handles=next;
+    }
+}
+
 static void hhsm_destroy_provider_internal(hhsm_context_t *context,hhsm_provider_t *provider)
 {
     hhsm_session_t *sessions=provider->sessions;
     provider->sessions=NULL;
+    struct hhsm_object *object_handles=provider->object_handles;
+    provider->object_handles=NULL;
+    struct hhsm_atomic_state *state_handles=provider->state_handles;
+    provider->state_handles=NULL;
     if(provider->ops.destroy!=NULL)
     {
         provider->ops.destroy(provider->usr);
     }
+    hhsm_runtime_free_handle_wrappers(context,object_handles,state_handles);
     hhsm_free_session_wrappers(context,sessions);
     provider->magic=0U;
     hhsm_secure_zero(provider,sizeof(*provider));
@@ -306,7 +363,9 @@ hhsm_error_t hhsm_context_register_provider(hhsm_context_t *context,const char *
     {
         return HHSM_ERR_NOT_SUPPORTED;
     }
-    if(!hhsm_struct_size_ok(ops->struct_size,sizeof(hhsm_provider_ops_t)))
+    size_t base_ops_size=(size_t)((const uint8_t *)&ops->object_create-(const uint8_t *)ops);
+    if((ops->struct_size!=0U) && (((size_t)ops->struct_size<base_ops_size) ||
+                                  ((size_t)ops->struct_size>sizeof(hhsm_provider_ops_t))))
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
@@ -320,7 +379,14 @@ hhsm_error_t hhsm_context_register_provider(hhsm_context_t *context,const char *
     provider->magic=HHSM_PROVIDER_MAGIC;
     provider->context=context;
     provider->usr=usr;
-    memcpy(&provider->ops,ops,sizeof(provider->ops));
+    if(ops->struct_size==0U)
+    {
+        memcpy(&provider->ops,ops,sizeof(provider->ops));
+    }
+    else
+    {
+        memcpy(&provider->ops,ops,(size_t)ops->struct_size);
+    }
     provider->ops.abi_version=HHSM_PROVIDER_ABI_VERSION;
     provider->ops.struct_size=(uint32_t)sizeof(provider->ops);
     hhsm_copy_string(provider->name,sizeof(provider->name),name);
@@ -374,6 +440,22 @@ hhsm_error_t hhsm_context_unregister_provider(hhsm_context_t *context,hhsm_provi
     for(hhsm_session_t *session=provider->sessions; session!=NULL; session=session->next)
     {
         if(!session->closed)
+        {
+            hhsm_context_unlock(context);
+            return HHSM_ERR_BUSY;
+        }
+    }
+    for(hhsm_object_t *object=provider->object_handles; object!=NULL; object=object->next)
+    {
+        if(!object->closed)
+        {
+            hhsm_context_unlock(context);
+            return HHSM_ERR_BUSY;
+        }
+    }
+    for(hhsm_atomic_state_t *state=provider->state_handles; state!=NULL; state=state->next)
+    {
+        if(!state->closed)
         {
             hhsm_context_unlock(context);
             return HHSM_ERR_BUSY;
@@ -1813,6 +1895,18 @@ const char *hhsm_error_string(hhsm_error_t error)
         return "policy denied";
     case HHSM_ERR_INTERNAL:
         return "internal error";
+    case HHSM_ERR_INTEGRITY:
+        return "integrity failure";
+    case HHSM_ERR_AUTHENTICATION:
+        return "authentication failure";
+    case HHSM_ERR_VERSION:
+        return "unsupported version";
+    case HHSM_ERR_ROLLBACK:
+        return "rollback detected";
+    case HHSM_ERR_CONFLICT:
+        return "conflict";
+    case HHSM_ERR_STORAGE:
+        return "storage failure";
     default:
         return "unknown error";
     }

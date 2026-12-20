@@ -34,6 +34,14 @@ typedef struct hhsm_soft_config
     uint64_t session_timeout_ms;
     void *extension_usr;
     uint32_t reserved;
+    /* 以下为追加字段；旧调用方按小struct_size传入时其余字段按0处理。 */
+    uint8_t persistence_passphrase[HHSM_SOFT_PERSIST_PASSPHRASE_MAX];
+    uint32_t persistence_passphrase_length;
+    uint32_t persistence_kdf_iterations;
+    uint64_t persistence_min_generation;
+    hhsm_store_ops_t store_ops;
+    void *store_usr;
+    char persistence_key[HHSM_STORAGE_KEY_MAX];
 } hhsm_soft_config_t;
 
 void hhsm_soft_config_init(hhsm_soft_config_t *config);
