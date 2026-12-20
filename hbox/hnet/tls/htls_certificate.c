@@ -781,8 +781,309 @@ static bool htls_certificate_ec_public_key(const uint8_t *certificate,size_t cer
     return htls_ec_public_key_from_object(&key_object,named_curve,compressed,compressed_length);
 }
 
+static bool htls_certificate_spki(const uint8_t *certificate,size_t certificate_length,
+                                  const uint8_t **spki,size_t *spki_length)
+{
+    if((certificate==NULL) || (certificate_length==0) || (spki==NULL) || (spki_length==NULL))
+    {
+        return false;
+    }
+    hasn1_file_pem_object_t certificate_object;
+    if(!hasn1_file_pem_parse_object(certificate,certificate_length,"CERTIFICATE",&certificate_object,NULL,NULL)
+            || (certificate_object.type!=HASN1_FILE_PEM_OBJECT_TYPE_CERTIFICATE))
+    {
+        return false;
+    }
+    const hasn1_file_pem_slice_t *slice=&certificate_object.data.certificate.subject_public_key_info;
+    if((slice->data==NULL) || (slice->length==0))
+    {
+        return false;
+    }
+    *spki=slice->data;
+    *spki_length=slice->length;
+    return true;
+}
+
+static bool htls_peer_key_set_from_spki(htls_context_t *context,const uint8_t *spki_data,size_t spki_length)
+{
+    if(context==NULL)
+    {
+        return false;
+    }
+    htls_peer_key_clear(context);
+    if((spki_data==NULL) || (spki_length==0))
+    {
+        htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+        return false;
+    }
+    hasn1_file_pem_object_t key_object;
+    if(!hasn1_file_pem_parse_object(spki_data,spki_length,"PUBLIC KEY",&key_object,NULL,NULL)
+            || (key_object.type!=HASN1_FILE_PEM_OBJECT_TYPE_PUBLIC_KEY))
+    {
+        htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+        return false;
+    }
+    if(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_RSA)
+    {
+        if(!htls_peer_key_rsa_set_integers(context,&context->peer_key.rsa,
+                                           &key_object.data.rsa_public_key.modulus,
+                                           &key_object.data.rsa_public_key.public_exponent))
+        {
+            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            return false;
+        }
+        memset(&context->peer_pss,0,sizeof(context->peer_pss));
+        if(htls_pss_info_from_algorithm(&key_object.data.pkey.algorithm,&context->peer_pss))
+        {
+            context->peer_key_type=HTLS_CERTIFICATE_KEY_RSA_PSS;
+        }
+        else
+        {
+            context->peer_key_type=HTLS_CERTIFICATE_KEY_RSA;
+        }
+        return true;
+    }
+    htls_pq_signature_algorithm_t pq_algorithm=htls_pq_from_asn1_pkey(key_object.data.pkey.algorithm_type);
+    if(pq_algorithm!=HTLS_PQ_SIGNATURE_ALGORITHM_NONE)
+    {
+        context->peer_key_type=HTLS_CERTIFICATE_KEY_PQ;
+        context->peer_pq_algorithm=pq_algorithm;
+        if(!htls_peer_key_set_spki(context,spki_data,spki_length))
+        {
+            htls_peer_key_clear(context);
+            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            return false;
+        }
+        return true;
+    }
+    if(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_EC)
+    {
+        context->peer_key_type=HTLS_CERTIFICATE_KEY_EC;
+    }
+    else if(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_ED25519)
+    {
+        context->peer_key_type=HTLS_CERTIFICATE_KEY_ED25519;
+    }
+    else if(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_ED448)
+    {
+        context->peer_key_type=HTLS_CERTIFICATE_KEY_ED448;
+    }
+    else if((key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_256)
+            || (key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_512))
+    {
+        bool is512=(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_512);
+        uint8_t curve=0;
+        uint8_t public_key[128];
+        size_t public_key_length=0;
+        if(!htls_gost_parse_spki(spki_data,spki_length,&curve,public_key,&public_key_length)
+                || (htls_gost_curve_from_index(curve)==NULL)
+                || (htls_gost_curve_from_index(curve)->bytes!=(is512?64u:32u)))
+        {
+            htls_peer_key_clear(context);
+            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            return false;
+        }
+        context->peer_key_type=is512?HTLS_CERTIFICATE_KEY_GOST_512:HTLS_CERTIFICATE_KEY_GOST_256;
+        context->peer_gost_curve=curve;
+        memcpy(context->peer_gost_public_key,public_key,public_key_length);
+        context->peer_gost_public_key_length=public_key_length;
+        return true;
+    }
+    else if(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_DSA)
+    {
+        context->peer_key_type=HTLS_CERTIFICATE_KEY_DSA;
+    }
+    else if(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_SM2)
+    {
+        context->peer_key_type=HTLS_CERTIFICATE_KEY_SM2;
+    }
+    else
+    {
+        htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
+        return false;
+    }
+    if(!htls_peer_key_set_spki(context,spki_data,spki_length))
+    {
+        htls_peer_key_clear(context);
+        htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+        return false;
+    }
+    return true;
+}
+
+static bool htls_peer_key_set_from_certificate(htls_context_t *context,const uint8_t *certificate,size_t certificate_length)
+{
+    htls_peer_key_clear(context);
+    const uint8_t *spki_data=NULL;
+    size_t spki_length=0;
+    if(!htls_certificate_spki(certificate,certificate_length,&spki_data,&spki_length))
+    {
+        htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+        return false;
+    }
+    return htls_peer_key_set_from_spki(context,spki_data,spki_length);
+}
+
+static bool htls_peer_client_key_set_from_spki(htls_context_t *context,const uint8_t *spki_data,size_t spki_length)
+{
+    if(context==NULL)
+    {
+        return false;
+    }
+    htls_client_peer_key_clear(context);
+    if((spki_data==NULL) || (spki_length==0))
+    {
+        htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+        return false;
+    }
+    hasn1_file_pem_object_t key_object;
+    if(!hasn1_file_pem_parse_object(spki_data,spki_length,"PUBLIC KEY",&key_object,NULL,NULL)
+            || (key_object.type!=HASN1_FILE_PEM_OBJECT_TYPE_PUBLIC_KEY))
+    {
+        htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+        return false;
+    }
+    if(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_RSA)
+    {
+        if(!htls_rsa_key_buffers_set_integers(context,
+                                              &context->peer_client_key.rsa.n,&context->peer_client_key.rsa.n_length,
+                                              &context->peer_client_key.rsa.n_capacity,&context->peer_client_key.rsa.n_heap_allocated,
+                                              &context->peer_client_key.rsa.e,&context->peer_client_key.rsa.e_length,
+                                              &context->peer_client_key.rsa.e_capacity,&context->peer_client_key.rsa.e_heap_allocated,
+                                              &key_object.data.rsa_public_key.modulus,
+                                              &key_object.data.rsa_public_key.public_exponent))
+        {
+            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            return false;
+        }
+        memset(&context->peer_client_pss,0,sizeof(context->peer_client_pss));
+        if(htls_pss_info_from_algorithm(&key_object.data.pkey.algorithm,&context->peer_client_pss))
+        {
+            context->peer_client_key_type=HTLS_CERTIFICATE_KEY_RSA_PSS;
+        }
+        else
+        {
+            context->peer_client_key_type=HTLS_CERTIFICATE_KEY_RSA;
+        }
+        return true;
+    }
+    htls_pq_signature_algorithm_t pq_algorithm=htls_pq_from_asn1_pkey(key_object.data.pkey.algorithm_type);
+    if(pq_algorithm!=HTLS_PQ_SIGNATURE_ALGORITHM_NONE)
+    {
+        context->peer_client_key_type=HTLS_CERTIFICATE_KEY_PQ;
+        context->peer_client_pq_algorithm=pq_algorithm;
+        if(!htls_peer_client_spki_set(context,spki_data,spki_length))
+        {
+            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            return false;
+        }
+        return true;
+    }
+    if(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_EC)
+    {
+        uint16_t named_curve=htls_ec_curve_from_algorithm(&key_object.data.pkey.algorithm);
+        const uint8_t *point=NULL;
+        size_t point_length=0;
+        if((named_curve==0)
+                || !htls_bit_string_value(&key_object.data.pkey.public_key,&point,&point_length)
+                || !htls_ec_public_compress(named_curve,point,point_length,context->peer_client_key.ec.public_key,&context->peer_client_key.ec.public_key_length))
+        {
+            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            return false;
+        }
+        context->peer_client_key.ec.htls_tls_curve=named_curve;
+        context->peer_client_key_type=HTLS_CERTIFICATE_KEY_EC;
+    }
+    else if(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_ED25519)
+    {
+        context->peer_client_key_type=HTLS_CERTIFICATE_KEY_ED25519;
+    }
+    else if(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_ED448)
+    {
+        context->peer_client_key_type=HTLS_CERTIFICATE_KEY_ED448;
+    }
+    else if((key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_256)
+            || (key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_512))
+    {
+        bool is512=(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_GOST_R3410_2012_512);
+        uint8_t curve=0;
+        uint8_t public_key[128];
+        size_t public_key_length=0;
+        if(!htls_gost_parse_spki(spki_data,spki_length,&curve,public_key,&public_key_length)
+                || (htls_gost_curve_from_index(curve)==NULL)
+                || (htls_gost_curve_from_index(curve)->bytes!=(is512?64u:32u)))
+        {
+            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            return false;
+        }
+        context->peer_client_key_type=is512?HTLS_CERTIFICATE_KEY_GOST_512:HTLS_CERTIFICATE_KEY_GOST_256;
+        context->peer_client_gost_curve=curve;
+        memcpy(context->peer_client_gost_public_key,public_key,public_key_length);
+        context->peer_client_gost_public_key_length=public_key_length;
+        return true;
+    }
+    else if(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_DSA)
+    {
+        context->peer_client_key_type=HTLS_CERTIFICATE_KEY_DSA;
+    }
+    else if(key_object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_SM2)
+    {
+        context->peer_client_key_type=HTLS_CERTIFICATE_KEY_SM2;
+    }
+    else
+    {
+        htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
+        return false;
+    }
+    if(!htls_peer_client_spki_set(context,spki_data,spki_length))
+    {
+        htls_client_peer_key_clear(context);
+        htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+        return false;
+    }
+    return true;
+}
+
+static bool htls_peer_client_key_set_from_certificate(htls_context_t *context,const uint8_t *certificate,size_t certificate_length)
+{
+    htls_client_peer_key_clear(context);
+    const uint8_t *spki_data=NULL;
+    size_t spki_length=0;
+    if(!htls_certificate_spki(certificate,certificate_length,&spki_data,&spki_length))
+    {
+        htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+        return false;
+    }
+    return htls_peer_client_key_set_from_spki(context,spki_data,spki_length);
+}
+
 static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,size_t body_length)
 {
+    if(context->flags.server_certificate_type_mismatch)
+    {
+        htls_set_error(context,HTLS_ERROR_UNSUPPORTED_CERTIFICATE);
+        return false;
+    }
+    if(context->server_certificate_type==HTLS_CERTIFICATE_TYPE_RAW_PUBLIC_KEY)
+    {
+        htls_reader_t reader;
+        htls_reader_init(&reader,body,body_length);
+        uint32_t spki_length=htls_reader_u24(&reader);
+        const uint8_t *spki=htls_reader_bytes(&reader,spki_length);
+        if(!reader.flags.ok || (spki_length==0) || (spki==NULL)
+                || (reader.htls_tls_offset!=reader.htls_tls_length))
+        {
+            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            return false;
+        }
+        if((context->htls_tls_config.verify_callback!=NULL)
+                && !context->htls_tls_config.verify_callback(context,spki,spki_length,context->htls_tls_config.verify_usr))
+        {
+            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            return false;
+        }
+        return htls_peer_key_set_from_spki(context,spki,spki_length);
+    }
     htls_reader_t reader;
     htls_reader_init(&reader,body,body_length);
     uint32_t certificate_list_length=htls_reader_u24(&reader);
@@ -1122,6 +1423,51 @@ static bool htls_parse_certificate(htls_context_t *context,const uint8_t *body,s
 
 static bool htls_parse_client_certificate(htls_context_t *context,const uint8_t *body,size_t body_length)
 {
+    if(context->client_certificate_type==HTLS_CERTIFICATE_TYPE_RAW_PUBLIC_KEY)
+    {
+        htls_reader_t rpk_reader;
+        htls_reader_init(&rpk_reader,body,body_length);
+        uint32_t spki_length=htls_reader_u24(&rpk_reader);
+        const uint8_t *spki=htls_reader_bytes(&rpk_reader,spki_length);
+        if(!rpk_reader.flags.ok || (spki==NULL))
+        {
+            htls_set_error(context,HTLS_ERROR_DECODE);
+            return false;
+        }
+        if(rpk_reader.htls_tls_offset!=rpk_reader.htls_tls_length)
+        {
+            htls_set_error(context,HTLS_ERROR_DECODE);
+            return false;
+        }
+        htls_client_peer_key_clear(context);
+        context->flags.client_certificate_present=false;
+        if(spki_length==0)
+        {
+            if(context->htls_tls_config.flags.require_client_certificate)
+            {
+                htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+                return false;
+            }
+            return true;
+        }
+        if((context->htls_tls_config.verify_callback!=NULL)
+                && !context->htls_tls_config.verify_callback(context,spki,spki_length,context->htls_tls_config.verify_usr))
+        {
+            htls_set_error(context,HTLS_ERROR_BAD_CERTIFICATE);
+            return false;
+        }
+        if(!htls_peer_client_key_set_from_spki(context,spki,spki_length))
+        {
+            return false;
+        }
+        context->flags.client_certificate_present=true;
+        return true;
+    }
+    if(context->client_certificate_type!=HTLS_CERTIFICATE_TYPE_X509)
+    {
+        htls_set_error(context,HTLS_ERROR_UNSUPPORTED_CERTIFICATE);
+        return false;
+    }
     htls_reader_t reader;
     htls_reader_init(&reader,body,body_length);
     uint32_t certificate_list_length=htls_reader_u24(&reader);

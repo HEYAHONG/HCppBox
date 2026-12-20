@@ -351,9 +351,6 @@ htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 #define HTLS_HANDSHAKE_REQUEST_CONNECTION_ID 9
 #define HTLS_HANDSHAKE_NEW_CONNECTION_ID    10
 
-#define HTLS_CERTIFICATE_TYPE_X509          0
-#define HTLS_CERTIFICATE_TYPE_RAW_PUBLIC_KEY 2
-
 #define HTLS_EXTENSION_SERVER_NAME          0x0000
 #define HTLS_EXTENSION_MAX_FRAGMENT_LENGTH  0x0001
 #define HTLS_EXTENSION_SRP                  0x000C
@@ -596,6 +593,55 @@ static inline bool htls_key_exchange_is_static_ecdh(uint8_t key_exchange)
 {
     return (key_exchange==HTLS_KEY_EXCHANGE_ECDH_ECDSA_STATIC)
            || (key_exchange==HTLS_KEY_EXCHANGE_ECDH_RSA_STATIC);
+}
+
+static inline bool htls_certificate_type_valid(uint8_t certificate_type)
+{
+    return (certificate_type==HTLS_CERTIFICATE_TYPE_X509)
+           || (certificate_type==HTLS_CERTIFICATE_TYPE_RAW_PUBLIC_KEY);
+}
+
+static inline bool htls_certificate_type_list_contains(const uint8_t *types,size_t count,uint8_t certificate_type)
+{
+    for(size_t i=0; (types!=NULL) && (i<count); i++)
+    {
+        if(types[i]==certificate_type)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static inline void htls_tls_config_effective_certificate_types(const htls_tls_config_t *config,
+        bool for_server_certificate,const uint8_t **types,size_t *count)
+{
+    static const uint8_t x509_only[1]={HTLS_CERTIFICATE_TYPE_X509};
+    static const uint8_t rpk_only[1]={HTLS_CERTIFICATE_TYPE_RAW_PUBLIC_KEY};
+    if(for_server_certificate)
+    {
+        if((config!=NULL) && (config->server_certificate_type_count>0))
+        {
+            *types=config->server_certificate_types;
+            *count=config->server_certificate_type_count;
+            return;
+        }
+        /* 旧raw_public_key开关兼容：仅启用RPK服务器证书。 */
+        if((config!=NULL) && config->flags.raw_public_key)
+        {
+            *types=rpk_only;
+            *count=1;
+            return;
+        }
+    }
+    else if((config!=NULL) && (config->client_certificate_type_count>0))
+    {
+        *types=config->client_certificate_types;
+        *count=config->client_certificate_type_count;
+        return;
+    }
+    *types=x509_only;
+    *count=1;
 }
 
 static inline bool htls_key_exchange_is_srp(uint8_t key_exchange)
@@ -1961,7 +2007,12 @@ struct htls_context
         unsigned srtp_negotiated:1;
         unsigned client_certificate_gost_256_allowed:1;
         unsigned client_certificate_gost_512_allowed:1;
+        unsigned tls13_client_cert_raw_public_key:1;
+        unsigned server_certificate_type_mismatch:1;
+        unsigned client_certificate_type_mismatch:1;
     } flags;
+    uint8_t server_certificate_type; /**< 协商后的服务器证书类型(RFC7250) */
+    uint8_t client_certificate_type; /**< 协商后的客户端证书类型(RFC7250) */
     htls_tls13_state_t *tls13_state;
     htls_ticket_state_t *ticket_state;
     uint8_t certificate_key_type;

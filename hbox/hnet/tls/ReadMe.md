@@ -54,6 +54,28 @@ hash/MGF1；TLS1.2 保持既有证书参数语义。
 变化时重新执行 `p*q` 校验；摘要覆盖全部私钥字段内容，字段内容变化会使缓存失效。客户端认证
 证书 SPKI 使用连接堆或堆回退动态缓冲保存，不设 1024 字节固定上限，并在清理时安全清零。
 
+## RFC 7250 证书类型协商
+
+htls 支持通过 RFC 7250 `server_certificate_type`(20) / `client_certificate_type`(19) 扩展协商 X.509(0)
+与 Raw Public Key(2) 证书。配置接口为 `htls_tls_config_set_server_certificate_types()` 与
+`htls_tls_config_set_client_certificate_types()`，列表只接受 0/2，拒绝空列表、重复与未知类型；
+未配置时默认隐式 `{X.509}`。旧 `flags.raw_public_key` 保持兼容，未配置显式服务器证书类型列表时等价于
+仅 `{RPK}`（客户端证书类型列表仍默认 `{X.509}`）。显式配置的列表优先于旧开关。
+
+协商结果按客户端/服务端偏好匹配，对端列表中的未知类型忽略；扩展空列表/长度不符/重复扩展按
+decode_error/illegal_parameter 拒绝。无共同类型时仅在真正交换证书的握手（TLS1.3 证书认证、TLS1.2
+证书套件）返回 `HTLS_ERROR_UNSUPPORTED_CERTIFICATE`（fatal alert 43）；PSK、会话恢复、匿名与 SRP
+握手忽略不匹配。可选客户端认证不匹配时跳过 CertificateRequest，必需客户端认证不匹配时以
+`unsupported_certificate` 失败。TLS1.3 PHA 请求无共同客户端证书类型时，可选请求返回
+`HTLS_ERROR_WRONG_CERTIFICATE_TYPE` 且保持连接可用，必需请求以 `HTLS_ERROR_CERTIFICATE_REQUIRED`
+（fatal alert 116）终止连接，不会发送不匹配的证书。支持 TLS1.2/TLS1.3 的 RPK 服务器证书与客户端
+证书传输（单 SPKI 条目）。
+
+新增错误码 `HTLS_ERROR_UNSUPPORTED_CERTIFICATE=26`（alert 43）、`HTLS_ERROR_WRONG_CERTIFICATE_TYPE=27`
+（alert 43）、`HTLS_ERROR_CERTIFICATE_REQUIRED=28`（alert 116）。`htls_tls_config_t` 末尾追加双向证书
+类型列表字段，内嵌该配置的 DTLS/QUIC 配置及上下文尺寸变化，`htls_context_size()`/
+`htls_context_buffer_size()` 返回值相应增大，下游需重新编译并按新大小分配上下文缓冲区。
+
 ## 上下文锁定/解锁回调
 
 htls 为 TLS `htls_context_t`、DTLS `htls_dtls_context_t`、QUIC `htls_quic_context_t`

@@ -87,6 +87,12 @@ typedef enum
 /** \brief 配置内可保存的混合组上限 */
 #define HTLS_MAX_HYBRID_KEM_GROUPS 7
 
+/** \brief RFC7250证书类型 */
+#define HTLS_CERTIFICATE_TYPE_X509             0
+#define HTLS_CERTIFICATE_TYPE_RAW_PUBLIC_KEY   2
+/** \brief 配置内可保存的RFC7250证书类型数量上限 */
+#define HTLS_MAX_CERTIFICATE_TYPES 8
+
 /** \brief RFC7919 FFDHE组 */
 #define HTLS_FFDHE2048 256
 #define HTLS_FFDHE3072 257
@@ -307,6 +313,10 @@ typedef struct
     htls_lock_callback_t lock_callback;     /**< 上下文锁定回调，仅与unlock_callback同时非空时生效 */
     htls_unlock_callback_t unlock_callback; /**< 上下文解锁回调，仅与lock_callback同时非空时生效 */
     void *lock_usr;                         /**< 锁回调用户参数 */
+    uint8_t server_certificate_types[HTLS_MAX_CERTIFICATE_TYPES]; /**< 可接受的服务器证书类型(RFC7250)，空表示默认{X.509} */
+    size_t server_certificate_type_count;   /**< 服务器证书类型列表长度 */
+    uint8_t client_certificate_types[HTLS_MAX_CERTIFICATE_TYPES]; /**< 可接受的客户端证书类型(RFC7250)，空表示默认{X.509} */
+    size_t client_certificate_type_count;   /**< 客户端证书类型列表长度 */
 }   htls_tls_config_t;
 
 /** \brief 初始化配置
@@ -318,6 +328,20 @@ void htls_tls_config_init(htls_tls_config_t *config,htls_role_t role,htls_tls_pr
  * 供DTLS/QUIC profile初始化复用。
  */
 void htls_tls_config_apply_profile(htls_tls_config_t *config,htls_role_t role,htls_tls_profile_t profile);
+
+/** \brief 设置RFC7250服务器证书类型列表
+ *
+ * types取值HTLS_CERTIFICATE_TYPE_X509(0)/HTLS_CERTIFICATE_TYPE_RAW_PUBLIC_KEY(2)，
+ * 不允许重复、空列表或未知类型。types为NULL且count为0时清除显式列表，恢复隐式{X.509}。
+ * 未配置显式列表且旧flags.raw_public_key置位时按仅{RPK}处理。
+ */
+bool htls_tls_config_set_server_certificate_types(htls_tls_config_t *config,const uint8_t *types,size_t count);
+
+/** \brief 设置RFC7250客户端证书类型列表
+ *
+ * 参数与服务器证书类型列表相同；未配置时默认为隐式{X.509}。
+ */
+bool htls_tls_config_set_client_certificate_types(htls_tls_config_t *config,const uint8_t *types,size_t count);
 
 /** \brief 设置网络回调（流式） */
 void htls_tls_config_set_io(htls_tls_config_t *config,htls_net_read_callback_t read_callback,htls_net_write_callback_t write_callback,void *io_usr);

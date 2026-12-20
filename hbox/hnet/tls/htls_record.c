@@ -3281,6 +3281,11 @@ static uint8_t htls_alert_from_error(htls_error_t error)
     case HTLS_ERROR_UNSUPPORTED:
     case HTLS_ERROR_NO_CIPHER:
         return 40; /* handshake_failure */
+    case HTLS_ERROR_UNSUPPORTED_CERTIFICATE:
+    case HTLS_ERROR_WRONG_CERTIFICATE_TYPE:
+        return 43; /* unsupported_certificate */
+    case HTLS_ERROR_CERTIFICATE_REQUIRED:
+        return 116; /* certificate_required */
     case HTLS_ERROR_PROTOCOL:
         return 10; /* unexpected_message */
     case HTLS_ERROR_PROTOCOL_VERSION:

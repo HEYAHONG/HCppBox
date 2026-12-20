@@ -3350,6 +3350,8 @@ static const hruntime_symbol_t hruntime_hbox_symbol[]=
     {hdefaults_str(htls_tls_config_init),(uintptr_t)&htls_tls_config_init},
     {hdefaults_str(htls_tls_config_set_io),(uintptr_t)&htls_tls_config_set_io},
     {hdefaults_str(htls_tls_config_set_net),(uintptr_t)&htls_tls_config_set_net},
+    {hdefaults_str(htls_tls_config_set_server_certificate_types),(uintptr_t)&htls_tls_config_set_server_certificate_types},
+    {hdefaults_str(htls_tls_config_set_client_certificate_types),(uintptr_t)&htls_tls_config_set_client_certificate_types},
     {hdefaults_str(htls_tls_config_set_certificate),(uintptr_t)&htls_tls_config_set_certificate},
     {hdefaults_str(htls_tls_config_set_rsa_private_key),(uintptr_t)&htls_tls_config_set_rsa_private_key},
     {hdefaults_str(htls_tls_config_set_rsa_crt),(uintptr_t)&htls_tls_config_set_rsa_crt},

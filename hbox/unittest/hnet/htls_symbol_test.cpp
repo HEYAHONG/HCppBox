@@ -25,6 +25,8 @@ int htls_symbol_test(int argc,const char *argv[])
         {"htls_certificate_store_set_lock",(uintptr_t)&htls_certificate_store_set_lock},
         {"htls_credentials_set_lock",(uintptr_t)&htls_credentials_set_lock},
         {"htls_bio_set_lock",(uintptr_t)&htls_bio_set_lock},
+        {"htls_tls_config_set_server_certificate_types",(uintptr_t)&htls_tls_config_set_server_certificate_types},
+        {"htls_tls_config_set_client_certificate_types",(uintptr_t)&htls_tls_config_set_client_certificate_types},
     };
     bool ok=true;
     for(size_t i=0; i<(sizeof(entries)/sizeof(entries[0])); i++)

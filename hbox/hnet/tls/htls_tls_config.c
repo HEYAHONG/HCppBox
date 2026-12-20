@@ -73,6 +73,63 @@ void htls_tls_config_init(htls_tls_config_t *config,htls_role_t role,htls_tls_pr
     htls_tls_config_apply_profile(config,role,profile);
 }
 
+static bool htls_tls_config_set_certificate_type_list(uint8_t *types,size_t *type_count,
+        const uint8_t *new_types,size_t count)
+{
+    if(type_count==NULL)
+    {
+        return false;
+    }
+    if(count==0)
+    {
+        memset(types,0,HTLS_MAX_CERTIFICATE_TYPES);
+        *type_count=0;
+        return true;
+    }
+    if((new_types==NULL) || (count>HTLS_MAX_CERTIFICATE_TYPES))
+    {
+        return false;
+    }
+    for(size_t i=0; i<count; i++)
+    {
+        if(!htls_certificate_type_valid(new_types[i]))
+        {
+            return false;
+        }
+        for(size_t j=0; j<i; j++)
+        {
+            if(new_types[j]==new_types[i])
+            {
+                return false;
+            }
+        }
+    }
+    memset(types,0,HTLS_MAX_CERTIFICATE_TYPES);
+    memcpy(types,new_types,count);
+    *type_count=count;
+    return true;
+}
+
+bool htls_tls_config_set_server_certificate_types(htls_tls_config_t *config,const uint8_t *types,size_t count)
+{
+    if(config==NULL)
+    {
+        return false;
+    }
+    return htls_tls_config_set_certificate_type_list(config->server_certificate_types,
+            &config->server_certificate_type_count,types,count);
+}
+
+bool htls_tls_config_set_client_certificate_types(htls_tls_config_t *config,const uint8_t *types,size_t count)
+{
+    if(config==NULL)
+    {
+        return false;
+    }
+    return htls_tls_config_set_certificate_type_list(config->client_certificate_types,
+            &config->client_certificate_type_count,types,count);
+}
+
 void htls_tls_config_set_io(htls_tls_config_t *config,htls_net_read_callback_t read_callback,htls_net_write_callback_t write_callback,void *io_usr)
 {
     if(config==NULL) return;

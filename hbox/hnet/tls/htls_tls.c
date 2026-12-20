@@ -629,6 +629,39 @@ bool htls_tls_config_check(const htls_tls_config_t *config)
     {
         return false;
     }
+    if((config->server_certificate_type_count>HTLS_MAX_CERTIFICATE_TYPES)
+            || (config->client_certificate_type_count>HTLS_MAX_CERTIFICATE_TYPES))
+    {
+        return false;
+    }
+    for(size_t i=0; i<config->server_certificate_type_count; i++)
+    {
+        if(!htls_certificate_type_valid(config->server_certificate_types[i]))
+        {
+            return false;
+        }
+        for(size_t j=0; j<i; j++)
+        {
+            if(config->server_certificate_types[j]==config->server_certificate_types[i])
+            {
+                return false;
+            }
+        }
+    }
+    for(size_t i=0; i<config->client_certificate_type_count; i++)
+    {
+        if(!htls_certificate_type_valid(config->client_certificate_types[i]))
+        {
+            return false;
+        }
+        for(size_t j=0; j<i; j++)
+        {
+            if(config->client_certificate_types[j]==config->client_certificate_types[i])
+            {
+                return false;
+            }
+        }
+    }
     if(config->tls13_ffdhe_group_count>HTLS_MAX_TLS13_FFDHE_GROUPS)
     {
         return false;
@@ -1451,6 +1484,12 @@ const char *htls_error_string(htls_error_t error)
         return "unsupported extension";
     case HTLS_ERROR_NO_APPLICATION_PROTOCOL:
         return "no application protocol";
+    case HTLS_ERROR_UNSUPPORTED_CERTIFICATE:
+        return "unsupported certificate";
+    case HTLS_ERROR_WRONG_CERTIFICATE_TYPE:
+        return "wrong certificate type";
+    case HTLS_ERROR_CERTIFICATE_REQUIRED:
+        return "certificate required";
     default:
         break;
     }
@@ -2038,6 +2077,21 @@ static bool h_htls_request_post_handshake_auth(htls_context_t *context)
     }
     if(context->flags.tls13_pha_pending)
     {
+        return false;
+    }
+    if(context->flags.client_certificate_type_mismatch)
+    {
+        if(context->htls_tls_config.flags.require_client_certificate)
+        {
+            htls_set_error(context,HTLS_ERROR_CERTIFICATE_REQUIRED);
+            htls_try_send_fatal_alert(context);
+            context->htls_tls_state=HTLS_STATE_CLOSED;
+            htls_net_close(&context->htls_tls_net);
+        }
+        else
+        {
+            htls_set_error(context,HTLS_ERROR_WRONG_CERTIFICATE_TYPE);
+        }
         return false;
     }
     if(!htls_tls13_pha_prepare(context))

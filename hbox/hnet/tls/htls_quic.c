@@ -294,6 +294,7 @@ struct htls_quic_context
         unsigned version_negotiation_received:1;
         unsigned version_negotiation_dcid_changed:1;
         unsigned version_negotiation_odcid_updated:1;
+        unsigned server_packet_received:1;
         unsigned preferred_address_present:1;
         unsigned path_validated:1;
         unsigned migration_pending:1;
@@ -3821,8 +3822,9 @@ static void htls_quic_send_version_negotiation(htls_quic_context_t *context,cons
     header.version=0;
     header.dcid_length=incoming->scid_length;
     memcpy(header.dcid,incoming->scid,incoming->scid_length);
-    header.scid_length=context->scid_length;
-    memcpy(header.scid,context->scid,context->scid_length);
+    /* RFC 9000 17.2.1：VN的SCID复制触发包的DCID，DCID复制触发包的SCID。 */
+    header.scid_length=incoming->dcid_length;
+    memcpy(header.scid,incoming->dcid,incoming->dcid_length);
     header.supported_versions[0]=HTLS_QUIC_VERSION_1;
     header.supported_version_count=1;
     uint8_t packet[128];
@@ -3942,11 +3944,20 @@ static bool htls_quic_resend_initial(htls_quic_context_t *context)
 
 static void htls_quic_handle_retry(htls_quic_context_t *context,const htls_quic_packet_header_t *retry)
 {
-    if((context->htls_quic_config.role!=HTLS_ROLE_CLIENT) || context->flags.retry_received || (retry->scid_length==0))
+    if((context->htls_quic_config.role!=HTLS_ROLE_CLIENT) || context->flags.retry_received
+            || context->flags.server_packet_received || (retry->scid_length==0)
+            || (retry->token_length==0) || (retry->version!=context->htls_quic_version))
+    {
+        return;
+    }
+    /* RFC 9000 17.2.5：Retry的DCID必须等于客户端Initial的SCID。 */
+    if((retry->dcid_length!=context->scid_length)
+            || ((retry->dcid_length>0) && (memcmp(retry->dcid,context->scid,retry->dcid_length)!=0)))
     {
         return;
     }
     context->flags.retry_received=true;
+    context->flags.server_packet_received=true;
     context->retry_count++;
     context->dcid_length=retry->scid_length;
     memcpy(context->dcid,retry->scid,retry->scid_length);
@@ -3970,8 +3981,22 @@ static void htls_quic_handle_version_negotiation(htls_quic_context_t *context,co
     {
         return;
     }
-    context->flags.version_negotiation_received=true;
-    context->version_negotiation_count++;
+    /* RFC 9000 6.2：已处理过服务端报文后不再接受VN；伪造连接ID的VN静默丢弃。 */
+    if(context->flags.version_negotiation_received || context->flags.retry_received
+            || context->flags.server_packet_received || (context->original_dcid_length==0))
+    {
+        return;
+    }
+    if((negotiation->scid_length!=context->original_dcid_length)
+            || (memcmp(negotiation->scid,context->original_dcid,negotiation->scid_length)!=0))
+    {
+        return;
+    }
+    if((negotiation->dcid_length!=context->scid_length)
+            || ((negotiation->dcid_length>0) && (memcmp(negotiation->dcid,context->scid,negotiation->dcid_length)!=0)))
+    {
+        return;
+    }
     bool contains_current=false;
     bool contains_v1=false;
     for(size_t i=0; i<negotiation->supported_version_count; i++)
@@ -3987,8 +4012,12 @@ static void htls_quic_handle_version_negotiation(htls_quic_context_t *context,co
     }
     if(contains_current)
     {
+        /* RFC 9000 6.2：VN列出了当前版本时必须忽略且不得改变状态。 */
         return;
     }
+    context->flags.version_negotiation_received=true;
+    context->flags.server_packet_received=true;
+    context->version_negotiation_count++;
     if(!contains_v1)
     {
         context->htls_quic_state=HTLS_QUIC_STATE_CLOSED;
@@ -5843,6 +5872,10 @@ static htls_result_t htls_quic_process_packet(htls_quic_context_t *context,const
         }
         /* 无效QUIC包静默丢弃。 */
         return HTLS_OK;
+    }
+    if(context->htls_quic_config.role==HTLS_ROLE_CLIENT)
+    {
+        context->flags.server_packet_received=true;
     }
     uint8_t level=htls_quic_header_level(&header);
     if((context->htls_quic_config.role==HTLS_ROLE_SERVER) && (level==2))
