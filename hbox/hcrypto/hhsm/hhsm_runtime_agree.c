@@ -82,7 +82,11 @@ hhsm_error_t hhsm_hpke_sender_setup(hhsm_session_t *session,hhsm_object_t *recip
     if((enc==NULL)&&(enc_capacity>0U)) return HHSM_ERR_INVALID_ARGUMENT;
     hhsm_session_call_t call;
     hhsm_error_t err=hhsm_object_call_begin(recipient_public_key,HHSM_PERM_CRYPTO_USE,&call);
-    if(err!=HHSM_OK) return err;
+    if(err!=HHSM_OK)
+    {
+        hhsm_fail_output(enc,enc_capacity,enc_length);
+        return err;
+    }
     if(sender_private_key!=NULL)
     {
         /* sender_private_key为可选参数，仅auth模式要求非空，具体模式由provider判定。 */
@@ -90,6 +94,7 @@ hhsm_error_t hhsm_hpke_sender_setup(hhsm_session_t *session,hhsm_object_t *recip
         if(err!=HHSM_OK)
         {
             hhsm_session_admin_end(&call);
+            hhsm_fail_output(enc,enc_capacity,enc_length);
             return err;
         }
     }
@@ -136,6 +141,10 @@ hhsm_error_t hhsm_hpke_sender_setup(hhsm_session_t *session,hhsm_object_t *recip
                 *out_context=context;
             }
         }
+    }
+    if(err!=HHSM_OK)
+    {
+        hhsm_fail_output(enc,enc_capacity,enc_length);
     }
     hhsm_session_admin_end(&call);
     return err;
@@ -218,16 +227,33 @@ hhsm_error_t hhsm_hpke_seal(hhsm_hpke_context_t *context,
 {
     if(ciphertext_length==NULL) return HHSM_ERR_INVALID_ARGUMENT;
     *ciphertext_length=0U;
-    if(!hhsm_hpke_context_valid(context)||(!context->sender)) return HHSM_ERR_INVALID_HANDLE;
-    if((plaintext==NULL)&&(plaintext_length>0U)) return HHSM_ERR_INVALID_ARGUMENT;
-    if((aad==NULL)&&(aad_length>0U)) return HHSM_ERR_INVALID_ARGUMENT;
+    if(!hhsm_hpke_context_valid(context)||(!context->sender))
+    {
+        hhsm_fail_output(ciphertext,ciphertext_capacity,ciphertext_length);
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    if((plaintext==NULL)&&(plaintext_length>0U))
+    {
+        hhsm_fail_output(ciphertext,ciphertext_capacity,ciphertext_length);
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    if((aad==NULL)&&(aad_length>0U))
+    {
+        hhsm_fail_output(ciphertext,ciphertext_capacity,ciphertext_length);
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
     if((ciphertext==NULL)&&(ciphertext_capacity>0U)) return HHSM_ERR_INVALID_ARGUMENT;
     hhsm_session_call_t call;
     hhsm_error_t err=hhsm_session_admin_begin(context->session,HHSM_PERM_CRYPTO_USE,&call);
-    if(err!=HHSM_OK) return err;
+    if(err!=HHSM_OK)
+    {
+        hhsm_fail_output(ciphertext,ciphertext_capacity,ciphertext_length);
+        return err;
+    }
     if((call.provider!=context->provider)||(call.session_id!=context->session_id))
     {
         hhsm_session_admin_end(&call);
+        hhsm_fail_output(ciphertext,ciphertext_capacity,ciphertext_length);
         return HHSM_ERR_INVALID_HANDLE;
     }
     hhsm_provider_t *provider=call.provider;
@@ -240,11 +266,10 @@ hhsm_error_t hhsm_hpke_seal(hhsm_hpke_context_t *context,
         err=provider->ops.hpke_seal(provider->usr,call.backend_session,call.session_id,
                 context->backend_context,aad,aad_length,plaintext,plaintext_length,
                 ciphertext,ciphertext_capacity,ciphertext_length);
-        if(err!=HHSM_OK)
-        {
-            if((ciphertext!=NULL)&&(ciphertext_capacity>0U)) hsecure_zero(ciphertext,ciphertext_capacity);
-            *ciphertext_length=0U;
-        }
+    }
+    if(err!=HHSM_OK)
+    {
+        hhsm_fail_output(ciphertext,ciphertext_capacity,ciphertext_length);
     }
     hhsm_session_admin_end(&call);
     return err;
@@ -257,16 +282,33 @@ hhsm_error_t hhsm_hpke_open(hhsm_hpke_context_t *context,
 {
     if(plaintext_length==NULL) return HHSM_ERR_INVALID_ARGUMENT;
     *plaintext_length=0U;
-    if(!hhsm_hpke_context_valid(context)||(context->sender)) return HHSM_ERR_INVALID_HANDLE;
-    if((ciphertext==NULL)||(ciphertext_length==0U)) return HHSM_ERR_INVALID_ARGUMENT;
-    if((aad==NULL)&&(aad_length>0U)) return HHSM_ERR_INVALID_ARGUMENT;
+    if(!hhsm_hpke_context_valid(context)||(context->sender))
+    {
+        hhsm_fail_output(plaintext,plaintext_capacity,plaintext_length);
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    if((ciphertext==NULL)||(ciphertext_length==0U))
+    {
+        hhsm_fail_output(plaintext,plaintext_capacity,plaintext_length);
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    if((aad==NULL)&&(aad_length>0U))
+    {
+        hhsm_fail_output(plaintext,plaintext_capacity,plaintext_length);
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
     if((plaintext==NULL)&&(plaintext_capacity>0U)) return HHSM_ERR_INVALID_ARGUMENT;
     hhsm_session_call_t call;
     hhsm_error_t err=hhsm_session_admin_begin(context->session,HHSM_PERM_CRYPTO_USE,&call);
-    if(err!=HHSM_OK) return err;
+    if(err!=HHSM_OK)
+    {
+        hhsm_fail_output(plaintext,plaintext_capacity,plaintext_length);
+        return err;
+    }
     if((call.provider!=context->provider)||(call.session_id!=context->session_id))
     {
         hhsm_session_admin_end(&call);
+        hhsm_fail_output(plaintext,plaintext_capacity,plaintext_length);
         return HHSM_ERR_INVALID_HANDLE;
     }
     hhsm_provider_t *provider=call.provider;
@@ -279,11 +321,10 @@ hhsm_error_t hhsm_hpke_open(hhsm_hpke_context_t *context,
         err=provider->ops.hpke_open(provider->usr,call.backend_session,call.session_id,
                 context->backend_context,aad,aad_length,ciphertext,ciphertext_length,
                 plaintext,plaintext_capacity,plaintext_length);
-        if(err!=HHSM_OK)
-        {
-            if((plaintext!=NULL)&&(plaintext_capacity>0U)) hsecure_zero(plaintext,plaintext_capacity);
-            *plaintext_length=0U;
-        }
+    }
+    if(err!=HHSM_OK)
+    {
+        hhsm_fail_output(plaintext,plaintext_capacity,plaintext_length);
     }
     hhsm_session_admin_end(&call);
     return err;
@@ -297,16 +338,37 @@ hhsm_error_t hhsm_hpke_export(hhsm_hpke_context_t *context,
     size_t requested=*output_length;
     if(requested==0U) requested=output_capacity;
     *output_length=0U;
-    if(!hhsm_hpke_context_valid(context)) return HHSM_ERR_INVALID_HANDLE;
-    if(requested==0U) return HHSM_ERR_INVALID_ARGUMENT;
-    if((output==NULL)||(output_capacity<requested)) return HHSM_ERR_BUFFER_TOO_SMALL;
-    if((exporter_context==NULL)&&(exporter_context_length>0U)) return HHSM_ERR_INVALID_ARGUMENT;
+    if(!hhsm_hpke_context_valid(context))
+    {
+        hhsm_fail_output(output,output_capacity,output_length);
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    if(requested==0U)
+    {
+        hhsm_fail_output(output,output_capacity,output_length);
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    if((output==NULL)||(output_capacity<requested))
+    {
+        hhsm_fail_output(output,output_capacity,output_length);
+        return HHSM_ERR_BUFFER_TOO_SMALL;
+    }
+    if((exporter_context==NULL)&&(exporter_context_length>0U))
+    {
+        hhsm_fail_output(output,output_capacity,output_length);
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
     hhsm_session_call_t call;
     hhsm_error_t err=hhsm_session_admin_begin(context->session,HHSM_PERM_CRYPTO_USE,&call);
-    if(err!=HHSM_OK) return err;
+    if(err!=HHSM_OK)
+    {
+        hhsm_fail_output(output,output_capacity,output_length);
+        return err;
+    }
     if((call.provider!=context->provider)||(call.session_id!=context->session_id))
     {
         hhsm_session_admin_end(&call);
+        hhsm_fail_output(output,output_capacity,output_length);
         return HHSM_ERR_INVALID_HANDLE;
     }
     hhsm_provider_t *provider=call.provider;
@@ -320,11 +382,10 @@ hhsm_error_t hhsm_hpke_export(hhsm_hpke_context_t *context,
         err=provider->ops.hpke_export(provider->usr,call.backend_session,call.session_id,
                 context->backend_context,exporter_context,exporter_context_length,
                 output,output_capacity,output_length);
-        if(err!=HHSM_OK)
-        {
-            if((output!=NULL)&&(output_capacity>0U)) hsecure_zero(output,output_capacity);
-            *output_length=0U;
-        }
+    }
+    if(err!=HHSM_OK)
+    {
+        hhsm_fail_output(output,output_capacity,output_length);
     }
     hhsm_session_admin_end(&call);
     return err;

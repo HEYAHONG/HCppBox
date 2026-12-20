@@ -14,6 +14,11 @@
 /* 通用辅助                                                                   */
 /* ------------------------------------------------------------------------- */
 
+static bool hhsm_pkcs11_ck_length_le(CK_ULONG length,size_t capacity)
+{
+    return ((uint64_t)length)<=(uint64_t)capacity;
+}
+
 static void hhsm_pkcs11_op_release_buffers(hhsm_pkcs11_state_t *state,hhsm_pkcs11_op_t *op)
 {
     if((state==NULL) || (op==NULL))
@@ -644,6 +649,10 @@ static hhsm_error_t hhsm_pkcs11_digest_message(hhsm_pkcs11_state_t *state,CK_SES
     {
         return hhsm_pkcs11_map_rv(rv);
     }
+    if(!hhsm_pkcs11_ck_length_le(len,capacity))
+    {
+        return HHSM_ERR_PROVIDER_FAILURE;
+    }
     *digest_length=(size_t)len;
     return HHSM_OK;
 }
@@ -868,7 +877,14 @@ static hhsm_error_t hhsm_pkcs11_do_operation_once(hhsm_pkcs11_state_t *state,CK_
             {
                 CK_ULONG raw_len=(CK_ULONG)sizeof(raw);
                 rv=state->fn->C_Sign(ck_session,digest,(CK_ULONG)digest_length,raw,&raw_len);
-                raw_length=(size_t)raw_len;
+                if((rv==CKR_OK)&&(!hhsm_pkcs11_ck_length_le(raw_len,sizeof(raw))))
+                {
+                    rv=CKR_GENERAL_ERROR;
+                }
+                else if(rv==CKR_OK)
+                {
+                    raw_length=(size_t)raw_len;
+                }
             }
             if(rv==CKR_OK)
             {
@@ -984,7 +1000,7 @@ static hhsm_error_t hhsm_pkcs11_do_operation_once(hhsm_pkcs11_state_t *state,CK_
                 if(rv==CKR_OK)
                 {
                     size_t produced=(size_t)out_len;
-                    if(produced<aead_tag_size)
+                    if((!hhsm_pkcs11_ck_length_le(out_len,needed)) || (produced<aead_tag_size))
                     {
                         err=HHSM_ERR_PROVIDER_FAILURE;
                     }
@@ -1057,7 +1073,14 @@ static hhsm_error_t hhsm_pkcs11_do_operation_once(hhsm_pkcs11_state_t *state,CK_
                 rv=state->fn->C_Decrypt(ck_session,combined,(CK_ULONG)combined_length,output,&out_len);
                 if(rv==CKR_OK)
                 {
-                    *output_length=(size_t)out_len;
+                    if(!hhsm_pkcs11_ck_length_le(out_len,output_capacity))
+                    {
+                        err=HHSM_ERR_PROVIDER_FAILURE;
+                    }
+                    else
+                    {
+                        *output_length=(size_t)out_len;
+                    }
                 }
                 else
                 {
@@ -1085,7 +1108,11 @@ static hhsm_error_t hhsm_pkcs11_do_operation_once(hhsm_pkcs11_state_t *state,CK_
         CK_ULONG out_len=(CK_ULONG)output_capacity;
         rv=state->fn->C_Digest(ck_session,(CK_BYTE_PTR)(uintptr_t)input,(CK_ULONG)input_length,output,&out_len);
         err=(rv==CKR_OK)?HHSM_OK:hhsm_pkcs11_map_rv(rv);
-        if(err==HHSM_OK) *output_length=(size_t)out_len;
+        if(err==HHSM_OK)
+        {
+            if(!hhsm_pkcs11_ck_length_le(out_len,output_capacity)) err=HHSM_ERR_PROVIDER_FAILURE;
+            else *output_length=(size_t)out_len;
+        }
         state->services.free(holder,state->services.mem_usr);
         return err;
     }
@@ -1099,7 +1126,14 @@ static hhsm_error_t hhsm_pkcs11_do_operation_once(hhsm_pkcs11_state_t *state,CK_
                 CK_ULONG sig_len=(CK_ULONG)output_capacity;
                 rv=state->fn->C_Sign(ck_session,(CK_BYTE_PTR)(uintptr_t)input,(CK_ULONG)input_length,
                         output,&sig_len);
-                if(rv==CKR_OK) *output_length=(size_t)sig_len;
+                if((rv==CKR_OK)&&(!hhsm_pkcs11_ck_length_le(sig_len,output_capacity)))
+                {
+                    rv=CKR_GENERAL_ERROR;
+                }
+                else if(rv==CKR_OK)
+                {
+                    *output_length=(size_t)sig_len;
+                }
             }
             err=(rv==CKR_OK)?HHSM_OK:hhsm_pkcs11_map_rv(rv);
         }
@@ -1154,7 +1188,14 @@ static hhsm_error_t hhsm_pkcs11_do_operation_once(hhsm_pkcs11_state_t *state,CK_
                 rv=state->fn->C_Decrypt(ck_session,(CK_BYTE_PTR)(uintptr_t)input,(CK_ULONG)input_length,
                         output,&out_len);
             }
-            if(rv==CKR_OK) *output_length=(size_t)out_len;
+            if((rv==CKR_OK)&&(!hhsm_pkcs11_ck_length_le(out_len,output_capacity)))
+            {
+                rv=CKR_GENERAL_ERROR;
+            }
+            else if(rv==CKR_OK)
+            {
+                *output_length=(size_t)out_len;
+            }
         }
         err=(rv==CKR_OK)?HHSM_OK:hhsm_pkcs11_map_rv(rv);
         state->services.free(holder,state->services.mem_usr);
@@ -1173,7 +1214,14 @@ static hhsm_error_t hhsm_pkcs11_do_operation_once(hhsm_pkcs11_state_t *state,CK_
                     CK_ULONG sig_len=(CK_ULONG)output_capacity;
                     rv=state->fn->C_Sign(ck_session,(CK_BYTE_PTR)(uintptr_t)input,(CK_ULONG)input_length,
                             output,&sig_len);
-                    if(rv==CKR_OK) *output_length=(size_t)sig_len;
+                    if((rv==CKR_OK)&&(!hhsm_pkcs11_ck_length_le(sig_len,output_capacity)))
+                    {
+                        rv=CKR_GENERAL_ERROR;
+                    }
+                    else if(rv==CKR_OK)
+                    {
+                        *output_length=(size_t)sig_len;
+                    }
                 }
                 err=(rv==CKR_OK)?HHSM_OK:hhsm_pkcs11_map_rv(rv);
             }
@@ -1216,7 +1264,14 @@ static hhsm_error_t hhsm_pkcs11_do_operation_once(hhsm_pkcs11_state_t *state,CK_
                     rv=state->fn->C_Decrypt(ck_session,(CK_BYTE_PTR)(uintptr_t)input,(CK_ULONG)input_length,
                             output,&out_len);
                 }
-                if(rv==CKR_OK) *output_length=(size_t)out_len;
+                if((rv==CKR_OK)&&(!hhsm_pkcs11_ck_length_le(out_len,output_capacity)))
+                {
+                    rv=CKR_GENERAL_ERROR;
+                }
+                else if(rv==CKR_OK)
+                {
+                    *output_length=(size_t)out_len;
+                }
             }
             err=(rv==CKR_OK)?HHSM_OK:hhsm_pkcs11_map_rv(rv);
         }
@@ -1237,7 +1292,14 @@ static hhsm_error_t hhsm_pkcs11_do_operation_once(hhsm_pkcs11_state_t *state,CK_
                 CK_ULONG sig_len=(CK_ULONG)output_capacity;
                 rv=state->fn->C_Sign(ck_session,(CK_BYTE_PTR)(uintptr_t)input,(CK_ULONG)input_length,
                         output,&sig_len);
-                if(rv==CKR_OK) *output_length=(size_t)sig_len;
+                if((rv==CKR_OK)&&(!hhsm_pkcs11_ck_length_le(sig_len,output_capacity)))
+                {
+                    rv=CKR_GENERAL_ERROR;
+                }
+                else if(rv==CKR_OK)
+                {
+                    *output_length=(size_t)sig_len;
+                }
             }
             err=(rv==CKR_OK)?HHSM_OK:hhsm_pkcs11_map_rv(rv);
         }
@@ -1277,7 +1339,14 @@ static hhsm_error_t hhsm_pkcs11_do_operation_once(hhsm_pkcs11_state_t *state,CK_
                 CK_ULONG sig_len=(CK_ULONG)output_capacity;
                 rv=state->fn->C_Sign(ck_session,(CK_BYTE_PTR)(uintptr_t)input,(CK_ULONG)input_length,
                         output,&sig_len);
-                if(rv==CKR_OK) *output_length=(size_t)sig_len;
+                if((rv==CKR_OK)&&(!hhsm_pkcs11_ck_length_le(sig_len,output_capacity)))
+                {
+                    rv=CKR_GENERAL_ERROR;
+                }
+                else if(rv==CKR_OK)
+                {
+                    *output_length=(size_t)sig_len;
+                }
             }
             err=(rv==CKR_OK)?HHSM_OK:hhsm_pkcs11_map_rv(rv);
         }
@@ -1428,6 +1497,11 @@ hhsm_error_t hhsm_pkcs11_object_use(void *usr,void *session_usr,hhsm_session_id_
             hsecure_zero(request->output,request->output_capacity);
         }
         if(request->output_length!=NULL) *request->output_length=0U;
+        if((params.tag_out!=NULL)&&(params.tag_out_capacity>0U))
+        {
+            hsecure_zero(params.tag_out,params.tag_out_capacity);
+        }
+        if(params.tag_out_length!=NULL) *params.tag_out_length=0U;
     }
     hhsm_pkcs11_audit(state,HHSM_AUDIT_EVENT_OBJECT_USE,err,session.role,session.slot_id,
             session.token_id,session_id,object.object_id,now);
@@ -1751,6 +1825,10 @@ hhsm_error_t hhsm_pkcs11_mechanism_operation_update(void *usr,void *session_usr,
                     output,&out_len);
         }
         err=hhsm_pkcs11_map_rv(rv);
+        if((err==HHSM_OK) && (!hhsm_pkcs11_ck_length_le(out_len,output_capacity)))
+        {
+            err=HHSM_ERR_PROVIDER_FAILURE;
+        }
         if((err==HHSM_OK) && (output_length!=NULL)) *output_length=(size_t)out_len;
     }
     else if(mode==HHSM_PKCS11_OP_AEAD_BUFFER || mode==HHSM_PKCS11_OP_SIGN || mode==HHSM_PKCS11_OP_VERIFY)
@@ -1843,14 +1921,16 @@ hhsm_error_t hhsm_pkcs11_mechanism_operation_final(void *usr,void *session_usr,h
             CK_ULONG len=(CK_ULONG)output_capacity;
             CK_RV rv=state->fn->C_DigestFinal(session.ck_session,output,&len);
             err=hhsm_pkcs11_map_rv(rv);
-            if(err==HHSM_OK) *output_length=(size_t)len;
+            if((err==HHSM_OK)&&(!hhsm_pkcs11_ck_length_le(len,output_capacity))) err=HHSM_ERR_PROVIDER_FAILURE;
+            else if(err==HHSM_OK) *output_length=(size_t)len;
         }
         else if(mode==HHSM_PKCS11_OP_MAC_SIGN)
         {
             CK_ULONG len=(CK_ULONG)output_capacity;
             CK_RV rv=state->fn->C_SignFinal(session.ck_session,output,&len);
             err=hhsm_pkcs11_map_rv(rv);
-            if(err==HHSM_OK) *output_length=(size_t)len;
+            if((err==HHSM_OK)&&(!hhsm_pkcs11_ck_length_le(len,output_capacity))) err=HHSM_ERR_PROVIDER_FAILURE;
+            else if(err==HHSM_OK) *output_length=(size_t)len;
         }
         else if(mode==HHSM_PKCS11_OP_MAC_VERIFY)
         {
@@ -1875,7 +1955,8 @@ hhsm_error_t hhsm_pkcs11_mechanism_operation_final(void *usr,void *session_usr,h
                 state->fn->C_DecryptFinal(session.ck_session,output,&len):
                 state->fn->C_EncryptFinal(session.ck_session,output,&len);
             err=hhsm_pkcs11_map_rv(rv);
-            if(err==HHSM_OK) *output_length=(size_t)len;
+            if((err==HHSM_OK)&&(!hhsm_pkcs11_ck_length_le(len,output_capacity))) err=HHSM_ERR_PROVIDER_FAILURE;
+            else if(err==HHSM_OK) *output_length=(size_t)len;
         }
         else if(mode==HHSM_PKCS11_OP_AEAD_BUFFER || mode==HHSM_PKCS11_OP_SIGN || mode==HHSM_PKCS11_OP_VERIFY)
         {
@@ -2125,6 +2206,11 @@ static hhsm_error_t hhsm_pkcs11_export_public_blob(hhsm_pkcs11_state_t *state,CK
         attr.ulValueLen=(CK_ULONG)output_capacity;
         rv=state->fn->C_GetAttributeValue(ck_session,object->ck_handle,&attr,1U);
         if(rv!=CKR_OK) return hhsm_pkcs11_map_rv(rv);
+        if((attr.ulValueLen==CK_UNAVAILABLE_INFORMATION) ||
+                (!hhsm_pkcs11_ck_length_le(attr.ulValueLen,output_capacity)))
+        {
+            return HHSM_ERR_PROVIDER_FAILURE;
+        }
         *output_length=(size_t)attr.ulValueLen;
         return HHSM_OK;
     }
@@ -2400,6 +2486,12 @@ hhsm_error_t hhsm_pkcs11_object_wrap_ex(void *usr,void *session_usr,hhsm_session
         err=hhsm_pkcs11_map_rv(rv);
         state->services.free(holder,state->services.mem_usr);
         return err;
+    }
+    if((uint64_t)wrapped_len>(uint64_t)HHSM_MECHANISM_MAX_OUTPUT_LENGTH)
+    {
+        state->services.free(holder,state->services.mem_usr);
+        if((output!=NULL)&&(output_capacity>0U)) hsecure_zero(output,output_capacity);
+        return HHSM_ERR_PROVIDER_FAILURE;
     }
     size_t header_size=hhsm_pkcs11_wrap_header_size(&target);
     size_t required=header_size+(size_t)wrapped_len;

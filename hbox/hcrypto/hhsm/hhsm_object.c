@@ -310,55 +310,42 @@ hhsm_error_t hhsm_object_apply_update(hhsm_object_record_t *record,const hhsm_ob
     {
         return HHSM_ERR_POLICY;
     }
+    /* 先完整校验所有待更新字段，任一校验失败不得留下部分更新。 */
+    char normalized_label[HHSM_OBJECT_LABEL_MAX];
+    memset(normalized_label,0,sizeof(normalized_label));
     if((params->update_mask & HHSM_OBJECT_UPDATE_LABEL)!=0U)
     {
-        char normalized_label[HHSM_OBJECT_LABEL_MAX];
-        memset(normalized_label,0,sizeof(normalized_label));
         hhsm_error_t err=hhsm_object_validate_label(params->label,normalized_label,sizeof(normalized_label));
         if(err!=HHSM_OK)
         {
             return err;
         }
-        memcpy(record->label,normalized_label,sizeof(record->label));
     }
-    if((params->update_mask & HHSM_OBJECT_UPDATE_ID)!=0U)
+    if(((params->update_mask & HHSM_OBJECT_UPDATE_ID)!=0U) &&
+            (params->id_length>HHSM_OBJECT_ID_MAX))
     {
-        if(params->id_length>HHSM_OBJECT_ID_MAX)
-        {
-            return HHSM_ERR_INVALID_ARGUMENT;
-        }
-        memset(record->id,0,sizeof(record->id));
-        if(params->id_length>0U)
-        {
-            memcpy(record->id,params->id,params->id_length);
-        }
-        record->id_length=params->id_length;
+        return HHSM_ERR_INVALID_ARGUMENT;
     }
-    if((params->update_mask & HHSM_OBJECT_UPDATE_USAGE)!=0U)
+    if(((params->update_mask & HHSM_OBJECT_UPDATE_USAGE)!=0U) &&
+            (!hhsm_object_class_usage_allowed(record->object_class,params->usage)))
     {
-        if(!hhsm_object_class_usage_allowed(record->object_class,params->usage))
-        {
-            return HHSM_ERR_INVALID_ARGUMENT;
-        }
-        record->usage=params->usage;
+        return HHSM_ERR_INVALID_ARGUMENT;
     }
+    hhsm_mechanism_t normalized[HHSM_OBJECT_MAX_MECHANISMS];
+    uint32_t normalized_count=0U;
     if((params->update_mask & HHSM_OBJECT_UPDATE_MECHANISMS)!=0U)
     {
-        hhsm_mechanism_t normalized[HHSM_OBJECT_MAX_MECHANISMS];
-        uint32_t normalized_count=0U;
         hhsm_error_t err=hhsm_object_normalize_mechanisms(params->allowed_mechanisms,
                 params->allowed_mechanism_count,normalized,&normalized_count);
         if(err!=HHSM_OK)
         {
             return err;
         }
-        memset(record->allowed_mechanisms,0,sizeof(record->allowed_mechanisms));
-        memcpy(record->allowed_mechanisms,normalized,sizeof(normalized));
-        record->allowed_mechanism_count=normalized_count;
     }
+    uint32_t new_flags=record->flags;
     if((params->update_mask & HHSM_OBJECT_UPDATE_FLAGS)!=0U)
     {
-        uint32_t new_flags=params->flags;
+        new_flags=params->flags;
         if((new_flags & ~HHSM_OBJECT_FLAG_MASK)!=0U)
         {
             return HHSM_ERR_INVALID_ARGUMENT;
@@ -387,6 +374,32 @@ hhsm_error_t hhsm_object_apply_update(hhsm_object_record_t *record,const hhsm_ob
         {
             new_flags|=HHSM_OBJECT_FLAG_SENSITIVE;
         }
+    }
+    if((params->update_mask & HHSM_OBJECT_UPDATE_LABEL)!=0U)
+    {
+        memcpy(record->label,normalized_label,sizeof(record->label));
+    }
+    if((params->update_mask & HHSM_OBJECT_UPDATE_ID)!=0U)
+    {
+        memset(record->id,0,sizeof(record->id));
+        if(params->id_length>0U)
+        {
+            memcpy(record->id,params->id,params->id_length);
+        }
+        record->id_length=params->id_length;
+    }
+    if((params->update_mask & HHSM_OBJECT_UPDATE_USAGE)!=0U)
+    {
+        record->usage=params->usage;
+    }
+    if((params->update_mask & HHSM_OBJECT_UPDATE_MECHANISMS)!=0U)
+    {
+        memset(record->allowed_mechanisms,0,sizeof(record->allowed_mechanisms));
+        memcpy(record->allowed_mechanisms,normalized,sizeof(normalized));
+        record->allowed_mechanism_count=normalized_count;
+    }
+    if((params->update_mask & HHSM_OBJECT_UPDATE_FLAGS)!=0U)
+    {
         record->flags=new_flags;
     }
     record->generation++;

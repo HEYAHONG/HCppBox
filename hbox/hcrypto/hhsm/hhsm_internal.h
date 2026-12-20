@@ -80,6 +80,18 @@ static inline size_t hhsm_bounded_string_length(const char *text,size_t max_leng
     return length;
 }
 
+static inline void hhsm_fail_output(uint8_t *output,size_t capacity,size_t *output_length)
+{
+    if((output!=NULL) && (capacity>0U))
+    {
+        hsecure_zero(output,capacity);
+    }
+    if(output_length!=NULL)
+    {
+        *output_length=0U;
+    }
+}
+
 static inline bool hhsm_constant_time_equal(const uint8_t *a,const uint8_t *b,size_t length)
 {
     uint8_t difference=0;

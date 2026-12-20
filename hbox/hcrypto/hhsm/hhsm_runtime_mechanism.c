@@ -420,17 +420,22 @@ hhsm_error_t hhsm_mechanism_operation_update(hhsm_mechanism_operation_t *operati
             ((output==NULL)&&(output_capacity>0U)) ||
             operation->finished||(operation->backend_operation==NULL))
     {
-        if((output!=NULL)&&(output_capacity>0U)) hsecure_zero(output,output_capacity);
+        hhsm_fail_output(output,output_capacity,output_length);
         return (!hhsm_mechanism_operation_valid(operation))?HHSM_ERR_INVALID_HANDLE:
                (((input==NULL)&&(input_length>0U))||((output==NULL)&&(output_capacity>0U)))?
                HHSM_ERR_INVALID_ARGUMENT:HHSM_ERR_INVALID_STATE;
     }
     hhsm_session_call_t call;
     hhsm_error_t err=hhsm_session_admin_begin(operation->session,HHSM_PERM_CRYPTO_USE,&call);
-    if(err!=HHSM_OK) return err;
+    if(err!=HHSM_OK)
+    {
+        hhsm_fail_output(output,output_capacity,output_length);
+        return err;
+    }
     if((call.provider!=operation->provider)||(call.session_id!=operation->session_id))
     {
         hhsm_session_admin_end(&call);
+        hhsm_fail_output(output,output_capacity,output_length);
         return HHSM_ERR_INVALID_HANDLE;
     }
     hhsm_provider_t *provider=call.provider;
@@ -442,11 +447,10 @@ hhsm_error_t hhsm_mechanism_operation_update(hhsm_mechanism_operation_t *operati
     {
         err=provider->ops.mechanism_operation_update(provider->usr,call.backend_session,call.session_id,
                 operation->backend_operation,input,input_length,output,output_capacity,output_length);
-        if(err!=HHSM_OK)
-        {
-            if((output!=NULL)&&(output_capacity>0U)) hsecure_zero(output,output_capacity);
-            *output_length=0U;
-        }
+    }
+    if(err!=HHSM_OK)
+    {
+        hhsm_fail_output(output,output_capacity,output_length);
     }
     hhsm_session_admin_end(&call);
     return err;
@@ -462,16 +466,21 @@ hhsm_error_t hhsm_mechanism_operation_final(hhsm_mechanism_operation_t *operatio
             ((output==NULL)&&(output_capacity>0U)) ||
             operation->finished||(operation->backend_operation==NULL))
     {
-        if((output!=NULL)&&(output_capacity>0U)) hsecure_zero(output,output_capacity);
+        hhsm_fail_output(output,output_capacity,output_length);
         return (!hhsm_mechanism_operation_valid(operation))?HHSM_ERR_INVALID_HANDLE:
                (((output==NULL)&&(output_capacity>0U))?HHSM_ERR_INVALID_ARGUMENT:HHSM_ERR_INVALID_STATE);
     }
     hhsm_session_call_t call;
     hhsm_error_t err=hhsm_session_admin_begin(operation->session,HHSM_PERM_CRYPTO_USE,&call);
-    if(err!=HHSM_OK) return err;
+    if(err!=HHSM_OK)
+    {
+        hhsm_fail_output(output,output_capacity,output_length);
+        return err;
+    }
     if((call.provider!=operation->provider)||(call.session_id!=operation->session_id))
     {
         hhsm_session_admin_end(&call);
+        hhsm_fail_output(output,output_capacity,output_length);
         return HHSM_ERR_INVALID_HANDLE;
     }
     hhsm_provider_t *provider=call.provider;
@@ -483,16 +492,15 @@ hhsm_error_t hhsm_mechanism_operation_final(hhsm_mechanism_operation_t *operatio
     {
         err=provider->ops.mechanism_operation_final(provider->usr,call.backend_session,call.session_id,
                 operation->backend_operation,output,output_capacity,output_length);
-        if(err!=HHSM_OK)
-        {
-            if((output!=NULL)&&(output_capacity>0U)) hsecure_zero(output,output_capacity);
-            *output_length=0U;
-        }
         if(err!=HHSM_ERR_NOT_SUPPORTED)
         {
             operation->finished=true;
             operation->backend_operation=NULL;
         }
+    }
+    if(err!=HHSM_OK)
+    {
+        hhsm_fail_output(output,output_capacity,output_length);
     }
     hhsm_session_admin_end(&call);
     return err;

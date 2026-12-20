@@ -705,6 +705,7 @@ hhsm_error_t hhsm_object_export(hhsm_object_t *object,uint8_t *output,size_t out
     hhsm_error_t err=hhsm_object_call_begin(object,HHSM_PERM_CRYPTO_USE,&call);
     if(err!=HHSM_OK)
     {
+        hhsm_fail_output(output,output_capacity,output_length);
         return err;
     }
     hhsm_provider_t *provider=call.provider;
@@ -736,20 +737,24 @@ hhsm_error_t hhsm_object_wrap_key(hhsm_object_t *wrapping_key,hhsm_object_t *tar
     *output_length=0U;
     if((wrapping_key==NULL) || (target==NULL))
     {
+        hhsm_fail_output(output,output_capacity,output_length);
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     if((!hhsm_object_valid(wrapping_key)) || (!hhsm_object_valid(target)))
     {
+        hhsm_fail_output(output,output_capacity,output_length);
         return HHSM_ERR_INVALID_HANDLE;
     }
     if((wrapping_key->provider!=target->provider) || (wrapping_key->session!=target->session))
     {
+        hhsm_fail_output(output,output_capacity,output_length);
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     hhsm_session_call_t call;
     hhsm_error_t err=hhsm_object_call_begin(wrapping_key,HHSM_PERM_CRYPTO_USE,&call);
     if(err!=HHSM_OK)
     {
+        hhsm_fail_output(output,output_capacity,output_length);
         return err;
     }
     hhsm_provider_t *provider=call.provider;
@@ -857,20 +862,34 @@ hhsm_error_t hhsm_object_wrap_key_ex(hhsm_object_t *wrapping_key,hhsm_object_t *
 {
     if(output_length==NULL) return HHSM_ERR_INVALID_ARGUMENT;
     *output_length=0U;
-    if((wrapping_key==NULL)||(target==NULL)) return HHSM_ERR_INVALID_ARGUMENT;
-    if((!hhsm_object_valid(wrapping_key))||(!hhsm_object_valid(target))) return HHSM_ERR_INVALID_HANDLE;
+    if((wrapping_key==NULL)||(target==NULL))
+    {
+        hhsm_fail_output(output,output_capacity,output_length);
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    if((!hhsm_object_valid(wrapping_key))||(!hhsm_object_valid(target)))
+    {
+        hhsm_fail_output(output,output_capacity,output_length);
+        return HHSM_ERR_INVALID_HANDLE;
+    }
     if((wrapping_key->provider!=target->provider)||(wrapping_key->session!=target->session))
     {
+        hhsm_fail_output(output,output_capacity,output_length);
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     if((mechanism_params!=NULL)&&
             (!hhsm_struct_size_ok(mechanism_params->struct_size,sizeof(hhsm_mechanism_params_t))))
     {
+        hhsm_fail_output(output,output_capacity,output_length);
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     hhsm_session_call_t call;
     hhsm_error_t err=hhsm_object_call_begin(wrapping_key,HHSM_PERM_CRYPTO_USE,&call);
-    if(err!=HHSM_OK) return err;
+    if(err!=HHSM_OK)
+    {
+        hhsm_fail_output(output,output_capacity,output_length);
+        return err;
+    }
     hhsm_provider_t *provider=call.provider;
     if(provider->ops.object_wrap_ex==NULL)
     {
@@ -1098,6 +1117,14 @@ static hhsm_error_t hhsm_object_use_internal(hhsm_object_t *object,const hhsm_ob
     hhsm_error_t err=hhsm_object_call_begin(object,HHSM_PERM_CRYPTO_USE,&call);
     if(err!=HHSM_OK)
     {
+        if((request->output!=NULL)&&(request->output_capacity>0U))
+        {
+            hsecure_zero(request->output,request->output_capacity);
+        }
+        if(request->output_length!=NULL)
+        {
+            *request->output_length=0U;
+        }
         return err;
     }
     hhsm_provider_t *provider=call.provider;
@@ -1282,10 +1309,17 @@ hhsm_error_t hhsm_atomic_state_read(hhsm_atomic_state_t *state,uint8_t *data,siz
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
+    size_t capacity=*length;
+    if(generation!=NULL)
+    {
+        *generation=0U;
+    }
     hhsm_session_call_t call;
     hhsm_error_t err=hhsm_state_call_begin(state,HHSM_PERM_CRYPTO_USE,&call);
     if(err!=HHSM_OK)
     {
+        if((data!=NULL)&&(capacity>0U)) hsecure_zero(data,capacity);
+        *length=0U;
         return err;
     }
     hhsm_provider_t *provider=call.provider;
@@ -1299,6 +1333,15 @@ hhsm_error_t hhsm_atomic_state_read(hhsm_atomic_state_t *state,uint8_t *data,siz
                                      state->backend_handle,data,length,generation);
     }
     hhsm_session_admin_end(&call);
+    if((err!=HHSM_OK)&&(err!=HHSM_ERR_BUFFER_TOO_SMALL))
+    {
+        if((data!=NULL)&&(capacity>0U)) hsecure_zero(data,capacity);
+        *length=0U;
+        if(generation!=NULL)
+        {
+            *generation=0U;
+        }
+    }
     return err;
 }
 
