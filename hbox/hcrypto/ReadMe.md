@@ -517,6 +517,16 @@ RFC 4418 UMAC（默认AES-128），支持UMAC-32/64/96/128。
 支持 X25519、X448 与 P-256/P-384/P-521 KEM，HKDF-SHA256/384/512，AES-128/256-GCM、
 ChaCha20-Poly1305 与 Export-Only AEAD，以及 base/psk/auth/auth_psk 模式。
 
+工具接口：`hhpke_suite_t`/`HHPKE_SUITE_DEFAULT` 表示 KEM/KDF/AEAD 套件；
+`hhpke_suite_from_ids`、`hhpke_suite_is_valid`、`hhpke_suite_from_string`、`hhpke_suite_to_string`
+使用 OpenSSL HPKE 风格名称（如 `X25519,hkdf-sha256,aes-128-gcm`，组件名称见 `HHPKE_KEM_NAME_*`/
+`HHPKE_KDF_NAME_*`/`HHPKE_AEAD_NAME_*`，解析大小写不敏感并接受十进制/十六进制数值同义词）；
+`hhpke_kem_name`/`hhpke_kdf_name`/`hhpke_aead_name` 及对应 `*_from_name` 查询/解析组件；
+`hhpke_mode_is_supported` 查询模式支持；`hhpke_get_suite`/`hhpke_get_suite_ex` 从上下文获取套件；
+`hhpke_kem_public_key_length`/`hhpke_kdf_output_length`/`hhpke_aead_key_length`/`hhpke_aead_nonce_length`/
+`hhpke_aead_tag_length` 与 `hhpke_suite_*_size` 查询公钥、封装、私钥、共享密钥与 AEAD 长度。
+非法参数/未知套件/缓冲区不足均安全失败。
+
 - [hhpke.h](hhpke.h)
 - [hhpke.c](hhpke.c)
 
@@ -559,10 +569,14 @@ X25519 混合组复用 `hx25519` 与 `hmlkem512/768`，`X25519MLKEM768` 与 `MLK
 - `SecP256r1MLKEM512`
 - `SecP256r1MLKEM768`
 - `SecP384r1MLKEM1024`
-- `X448MLKEM1024`
+- `MLKEM1024X448`（旧名 `X448MLKEM1024` 兼容）
 - `curveSM2MLKEM768`
 - `X25519MLKEM768`
 - `MLKEM512X25519`
+
+`hmlxkem_algorithm_name` 返回主名称（`MLKEM1024X448`），`hmlxkem_algorithm_from_name` 严格按名称解析并接受旧别名
+`X448MLKEM1024`；枚举别名 `HMLXKEM_MLKEM1024_X448` 与 `HMLXKEM_X448_MLKEM1024` 同值，
+`HMLXKEM_MLKEM1024_X448_*` 常量与旧常量同值。非法指针、大小写不匹配或未知名称返回失败。
 
 - [hmlxkem.h](hmlxkem.h)
 - [hmlxkem.c](hmlxkem.c)
@@ -574,6 +588,10 @@ X25519 混合组复用 `hx25519` 与 `hmlkem512/768`，`X25519MLKEM768` 与 `MLK
 - [hx509.h](hx509.h)
 - [hx509.c](hx509.c)
 - [hx509](hx509)
+
+hx509 另提供 RFC 3779 `IPAddrBlocks`/`ASIdentifiers` 扩展解析公共 API（`hx509_addr.h`：
+`hx509_ip_addr_blocks_*`、`hx509_as_identifiers_*`、`hx509_certificate_ip_addr_blocks_get`、
+`hx509_certificate_as_identifiers_get`），支持 AFI/Safi 查询、inherit、规范化子集判断与严格 DER 校验。
 
 `hx509_tbs_sign` 用于 RSA/ECDSA/EdDSA/SM2/DSA/PQ 等无状态签名算法。HSS/LMS 为有状态
 签名算法，必须使用 `hx509_tbs_sign_stateful`：该接口直接使用调用方可写的 HSS 私钥，
@@ -636,7 +654,8 @@ prime域曲线支持112/128/160/192/224/239/256/320/384/512/521位，包含legac
 - [hpkcs12.h](hpkcs12.h)
 - [hpkcs12.c](hpkcs12.c)
 
-支持 PKCS#8 EncryptedPrivateKeyInfo（PBES2 + PBKDF2 + AES-CBC）与 PKCS#12 PFX（keyBag、pkcs8ShroudedKeyBag、certBag）。
+支持 PKCS#8 EncryptedPrivateKeyInfo（PBES2 + PBKDF2 + AES-CBC）与 PKCS#12 PFX（keyBag、pkcs8ShroudedKeyBag、certBag、
+secretBag、嵌套safeContentsBag）。
 
 `hpkcs12_kdf` 提供 RFC 7292 Appendix B.2 的 PKCS#12 KDF，摘要支持 SHA-1/SHA-256，可用于密钥、IV 与 MAC 派生（id=1/2/3）。
 
@@ -645,6 +664,20 @@ prime域曲线支持112/128/160/192/224/239/256/320/384/512/521位，包含legac
 
 PFX 存在 MAC 时进行校验；id-PBMAC1 支持 PBKDF2（PRF 为 HMAC-SHA1/SHA2/SHA3）与 HMAC-SHA1/SHA2/SHA3 的常见组合，其他 KDF/MAC OID 通过 `hpkcs12_parse_ex` 返回 `HPKCS12_PARSE_STATUS_UNSUPPORTED_PBMAC1`。证书数量超过 `HPKCS12_MAX_CERTIFICATES` 时解析失败。
 多keyBag/shroudedKeyBag覆盖旧私钥前清零并释放旧缓冲区；PEM私钥写出成功或失败（含回调失败）后清零栈上DER与私钥临时缓冲。
+
+secretBag 支持 Java keytool 对称密钥表示：secretType 为 `pkcs8ShroudedKeyBag`（1.2.840.113549.1.12.10.1.2），
+`secretValue` 为 `[0] EXPLICIT OCTET STRING`，内容为 EncryptedPrivateKeyInfo；按口令解密为 PKCS#8 PrivateKeyInfo 后
+提取算法 OID 与 AES 对称密钥字节（支持 id-aes 及 AES-128/192/256 ECB/CBC/GCM/CCM OID），结果位于
+`hpkcs12_result_t` 末尾追加的 `secret_bags`/`secret_bag_count` 中（`type_oid`、`secret_value`、`key_der`、
+`key_algorithm_oid`、`key_value`），失败/释放时清零秘密值。未知 secretType/编码返回
+`HPKCS12_PARSE_STATUS_UNSUPPORTED_SECRET_BAG`，secretBag 数量超过 `HPKCS12_MAX_SECRET_BAGS` 返回
+`HPKCS12_PARSE_STATUS_TOO_MANY_SECRET_BAGS` 并清理结果。
+
+`hpkcs12_parse_selective` 通过 `HPKCS12_PARSE_ITEM_KEY` / `HPKCS12_PARSE_ITEM_CERTIFICATES` /
+`HPKCS12_PARSE_ITEM_SECRET_BAGS` 选择解析内容；未选择项目不输出/不解密但仍校验结构；`hpkcs12_parse`/
+`hpkcs12_parse_ex` 等价于解析全部项目。ABI 变化：`hpkcs12_result_t` 末尾追加 secretBag 字段，`hpkcs12_parse_status_t`
+追加 `HPKCS12_PARSE_STATUS_TOO_MANY_SECRET_BAGS=5`、`HPKCS12_PARSE_STATUS_UNSUPPORTED_SECRET_BAG=6`，新增
+`hpkcs12_parse_selective`。
 
 ## DSA
 

@@ -13,6 +13,7 @@
 #include "hx509_verify.h"
 #include "hx509_chain.h"
 #include "hx509_policy.h"
+#include "hx509_addr.h"
 #include "hx509_ocsp.h"
 #include "hx509_hostname.h"
 #include "hx509_sign.h"

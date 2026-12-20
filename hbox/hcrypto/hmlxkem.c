@@ -13,6 +13,7 @@
 #include "hx448.h"
 #include "hx25519.h"
 #include "hsecurezero.h"
+#include "string.h"
 
 #define HMLXKEM_MAX_EC_PUBLIC_KEY_BYTES   (97)
 #define HMLXKEM_MAX_EC_PRIVATE_KEY_BYTES  (56)
@@ -60,6 +61,19 @@ static const hmlxkem_info_t hmlxkem_info_table[]=
     { 32, 32, 32, 800, 1632, 768, 32, 512, 0, HMLXKEM_EC_X25519 },
 };
 
+static const char *const hmlxkem_name_table[]=
+{
+    "SecP256r1MLKEM512",
+    "SecP256r1MLKEM768",
+    "SecP384r1MLKEM1024",
+    "MLKEM1024X448",
+    "curveSM2MLKEM768",
+    "X25519MLKEM768",
+    "MLKEM512X25519",
+};
+
+static const char hmlxkem_alias_x448_mlkem1024[]="X448MLKEM1024";
+
 static const hmlxkem_info_t *hmlxkem_get_info(hmlxkem_algorithm_t algorithm)
 {
     if((size_t)algorithm >= (sizeof(hmlxkem_info_table)/sizeof(hmlxkem_info_table[0])))
@@ -67,6 +81,37 @@ static const hmlxkem_info_t *hmlxkem_get_info(hmlxkem_algorithm_t algorithm)
         return NULL;
     }
     return &hmlxkem_info_table[algorithm];
+}
+
+const char *hmlxkem_algorithm_name(hmlxkem_algorithm_t algorithm)
+{
+    if(hmlxkem_get_info(algorithm)==NULL)
+    {
+        return NULL;
+    }
+    return hmlxkem_name_table[algorithm];
+}
+
+bool hmlxkem_algorithm_from_name(const char *name,hmlxkem_algorithm_t *algorithm)
+{
+    if((name==NULL) || (algorithm==NULL))
+    {
+        return false;
+    }
+    for(size_t i=0; i<(sizeof(hmlxkem_name_table)/sizeof(hmlxkem_name_table[0])); i++)
+    {
+        if(strcmp(name,hmlxkem_name_table[i])==0)
+        {
+            *algorithm=(hmlxkem_algorithm_t)i;
+            return true;
+        }
+    }
+    if(strcmp(name,hmlxkem_alias_x448_mlkem1024)==0)
+    {
+        *algorithm=HMLXKEM_X448_MLKEM1024;
+        return true;
+    }
+    return false;
 }
 
 static size_t hmlxkem_public_key_size_of(const hmlxkem_info_t *info)

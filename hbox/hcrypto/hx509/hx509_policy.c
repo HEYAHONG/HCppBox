@@ -1123,3 +1123,97 @@ bool hx509_certificate_policy_qualifiers_get(const uint8_t *cert_der,size_t cert
     }
     return hasn1_x509_certificate_policies_parse_ex(value,value_length,(hasn1_x509_policy_qualifier_callback_t)callback,usr);
 }
+
+static const uint8_t hx509_oid_ip_addr_blocks[] = {0x2B,0x06,0x01,0x05,0x05,0x07,0x01,0x07};
+static const uint8_t hx509_oid_autonomous_sys_ids[] = {0x2B,0x06,0x01,0x05,0x05,0x07,0x01,0x08};
+
+static bool hx509_certificate_rfc3779_extension_get(const uint8_t *cert_der,size_t cert_length,const uint8_t *oid,size_t oid_length,const uint8_t **value,size_t *value_length,hx509_rfc3779_status_t *status)
+{
+    if(status!=NULL)
+    {
+        *status=HX509_RFC3779_STATUS_ERROR;
+    }
+    if((cert_der==NULL) || (cert_length==0) || (value==NULL) || (value_length==NULL))
+    {
+        if(status!=NULL)
+        {
+            *status=HX509_RFC3779_STATUS_INVALID_ARGUMENT;
+        }
+        return false;
+    }
+    hasn1_file_pem_object_t object;
+    if(!hasn1_file_pem_parse_object(cert_der,cert_length,"CERTIFICATE",&object,NULL,NULL)
+            || (object.type!=HASN1_FILE_PEM_OBJECT_TYPE_CERTIFICATE))
+    {
+        return false;
+    }
+    const uint8_t *found_value=NULL;
+    size_t found_value_length=0;
+    bool critical=false;
+    bool found=false;
+    if(!hx509_extension_get_ex(&object.data.certificate.extensions,oid,oid_length,&found_value,&found_value_length,&critical,&found))
+    {
+        return false;
+    }
+    if(!found)
+    {
+        if(status!=NULL)
+        {
+            *status=HX509_RFC3779_STATUS_EXTENSION_NOT_FOUND;
+        }
+        return false;
+    }
+    *value=found_value;
+    *value_length=found_value_length;
+    if(status!=NULL)
+    {
+        *status=HX509_RFC3779_STATUS_OK;
+    }
+    return true;
+}
+
+bool hx509_certificate_ip_addr_blocks_get(const uint8_t *cert_der,size_t cert_length,hx509_ip_addr_blocks_t **blocks,hx509_rfc3779_status_t *status)
+{
+    if(blocks!=NULL)
+    {
+        *blocks=NULL;
+    }
+    if((blocks==NULL) || (cert_der==NULL) || (cert_length==0))
+    {
+        if(status!=NULL)
+        {
+            *status=HX509_RFC3779_STATUS_INVALID_ARGUMENT;
+        }
+        return false;
+    }
+    const uint8_t *value=NULL;
+    size_t value_length=0;
+    if(!hx509_certificate_rfc3779_extension_get(cert_der,cert_length,hx509_oid_ip_addr_blocks,sizeof(hx509_oid_ip_addr_blocks),&value,&value_length,status))
+    {
+        return false;
+    }
+    return hx509_ip_addr_blocks_parse(value,value_length,blocks,status);
+}
+
+bool hx509_certificate_as_identifiers_get(const uint8_t *cert_der,size_t cert_length,hx509_as_identifiers_t **identifiers,hx509_rfc3779_status_t *status)
+{
+    if(identifiers!=NULL)
+    {
+        *identifiers=NULL;
+    }
+    if((identifiers==NULL) || (cert_der==NULL) || (cert_length==0))
+    {
+        if(status!=NULL)
+        {
+            *status=HX509_RFC3779_STATUS_INVALID_ARGUMENT;
+        }
+        return false;
+    }
+    const uint8_t *value=NULL;
+    size_t value_length=0;
+    if(!hx509_certificate_rfc3779_extension_get(cert_der,cert_length,hx509_oid_autonomous_sys_ids,sizeof(hx509_oid_autonomous_sys_ids),&value,&value_length,status))
+    {
+        return false;
+    }
+    return hx509_as_identifiers_parse(value,value_length,identifiers,status);
+}

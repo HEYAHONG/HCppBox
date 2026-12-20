@@ -1481,8 +1481,187 @@ bool hpkcs8_decrypt(const uint8_t *encrypted_der,size_t encrypted_length,const u
     return dbg_ok;
 }
 
-static bool hp_parse_safe_contents(hp_reader_t *safe,const uint8_t *password,size_t password_length,hpkcs12_result_t *result,bool *certificate_overflow);
+#define HPKCS12_MAX_SAFE_BAGS 256
+#define HPKCS12_MAX_SAFE_BAG_DEPTH 8
+
+typedef struct
+{
+    const uint8_t *password;
+    size_t password_length;
+    uint32_t items;
+    hpkcs12_result_t *result;
+    bool certificate_overflow;
+    bool secret_bag_overflow;
+    bool unsupported_secret;
+    size_t secret_bag_seen;
+    size_t bag_count;
+    unsigned int depth;
+} hp_parse_context_t;
+
+static bool hp_parse_safe_contents(hp_reader_t *safe,hp_parse_context_t *ctx);
+static bool hp_parse_safe_contents_bags(hp_reader_t *bags,hp_parse_context_t *ctx);
 static bool hp_parse_content_info(hp_reader_t *ci,const uint8_t *password,size_t password_length,uint8_t **content,size_t *content_length);
+
+static bool hp_symmetric_algorithm_supported(const uint8_t *oid,size_t oid_length,size_t key_length)
+{
+    static const uint8_t oid_aes[]={0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x01};
+    static const struct
+    {
+        uint8_t suffix;
+        size_t key_length;
+    } aes_algos[]=
+    {
+        {0x01,16},{0x02,16},{0x06,16},{0x07,16},
+        {0x15,24},{0x16,24},{0x1A,24},{0x1B,24},
+        {0x29,32},{0x2A,32},{0x2E,32},{0x2F,32}
+    };
+    if(hp_oid_eq(oid,oid_length,oid_aes,sizeof(oid_aes)))
+    {
+        return (key_length==16)||(key_length==24)||(key_length==32);
+    }
+    if((oid_length==(sizeof(oid_aes)+1)) && (memcmp(oid,oid_aes,sizeof(oid_aes))==0))
+    {
+        for(size_t i=0; i<(sizeof(aes_algos)/sizeof(aes_algos[0])); i++)
+        {
+            if((oid[sizeof(oid_aes)]==aes_algos[i].suffix) && (key_length==aes_algos[i].key_length))
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static bool hp_parse_pkcs8_symmetric_key(const uint8_t *der,size_t der_length,const uint8_t **algorithm_oid,size_t *algorithm_oid_length,const uint8_t **key_value,size_t *key_value_length)
+{
+    hp_reader_t reader={der,der_length,0};
+    hp_reader_t sequence;
+    if(!hp_read_sequence(&reader,&sequence) || (reader.offset!=reader.length))
+    {
+        return false;
+    }
+    uint32_t version=0;
+    if(!hp_read_integer(&sequence,&version) || (version!=0))
+    {
+        return false;
+    }
+    hp_reader_t algorithm;
+    if(!hp_read_sequence(&sequence,&algorithm))
+    {
+        return false;
+    }
+    const uint8_t *oid=NULL;
+    size_t oid_length=0;
+    if(!hp_read_oid(&algorithm,&oid,&oid_length))
+    {
+        return false;
+    }
+    if(algorithm.offset<algorithm.length)
+    {
+        hasn1_ber_type_t params_type;
+        const uint8_t *params_value=NULL;
+        size_t params_length=0;
+        if(!hp_next(&algorithm,&params_type,&params_value,&params_length,NULL,NULL)
+                || !hp_is_universal(&params_type,HASN1_BER_TYPE_TAG_NULL,false)
+                || (params_length!=0) || (algorithm.offset!=algorithm.length))
+        {
+            return false;
+        }
+    }
+    const uint8_t *key=NULL;
+    size_t key_length=0;
+    if(!hp_read_octets(&sequence,&key,&key_length) || (key_length==0))
+    {
+        return false;
+    }
+    if(sequence.offset<sequence.length)
+    {
+        hasn1_ber_type_t attributes_type;
+        const uint8_t *attributes_value=NULL;
+        size_t attributes_length=0;
+        if(!hp_next(&sequence,&attributes_type,&attributes_value,&attributes_length,NULL,NULL)
+                || !hp_is_context(&attributes_type,0,true))
+        {
+            return false;
+        }
+    }
+    if(sequence.offset!=sequence.length)
+    {
+        return false;
+    }
+    if(!hp_symmetric_algorithm_supported(oid,oid_length,key_length))
+    {
+        return false;
+    }
+    *algorithm_oid=oid;
+    *algorithm_oid_length=oid_length;
+    *key_value=key;
+    *key_value_length=key_length;
+    return true;
+}
+
+static bool hp_add_secret_bag(hp_parse_context_t *ctx,const uint8_t *type_oid,size_t type_oid_length,const uint8_t *secret_value,size_t secret_value_length,uint8_t *plain_der,size_t plain_length,const uint8_t *algorithm_oid,size_t algorithm_oid_length,const uint8_t *key_value,size_t key_value_length)
+{
+    hpkcs12_result_t *result=ctx->result;
+    if(result->secret_bag_count>=HPKCS12_MAX_SECRET_BAGS)
+    {
+        ctx->secret_bag_overflow=true;
+        if(plain_der!=NULL)
+        {
+            memset(plain_der,0,plain_length);
+            hfree(plain_der);
+        }
+        return false;
+    }
+    hpkcs12_secret_bag_t *bag=&result->secret_bags[result->secret_bag_count];
+    memset(bag,0,sizeof(*bag));
+    bag->type_oid=(uint8_t *)hmalloc(type_oid_length);
+    bag->secret_value=(uint8_t *)hmalloc(secret_value_length);
+    bag->key_algorithm_oid=(uint8_t *)hmalloc(algorithm_oid_length);
+    bag->key_value=(uint8_t *)hmalloc(key_value_length);
+    if((bag->type_oid==NULL) || (bag->secret_value==NULL) || (bag->key_algorithm_oid==NULL) || (bag->key_value==NULL))
+    {
+        if(bag->type_oid!=NULL)
+        {
+            memset(bag->type_oid,0,type_oid_length);
+            hfree(bag->type_oid);
+        }
+        if(bag->secret_value!=NULL)
+        {
+            memset(bag->secret_value,0,secret_value_length);
+            hfree(bag->secret_value);
+        }
+        if(bag->key_algorithm_oid!=NULL)
+        {
+            memset(bag->key_algorithm_oid,0,algorithm_oid_length);
+            hfree(bag->key_algorithm_oid);
+        }
+        if(bag->key_value!=NULL)
+        {
+            memset(bag->key_value,0,key_value_length);
+            hfree(bag->key_value);
+        }
+        memset(bag,0,sizeof(*bag));
+        if(plain_der!=NULL)
+        {
+            memset(plain_der,0,plain_length);
+            hfree(plain_der);
+        }
+        return false;
+    }
+    memcpy(bag->type_oid,type_oid,type_oid_length);
+    bag->type_oid_length=type_oid_length;
+    memcpy(bag->secret_value,secret_value,secret_value_length);
+    bag->secret_value_length=secret_value_length;
+    bag->key_der=plain_der;
+    bag->key_length=plain_length;
+    memcpy(bag->key_algorithm_oid,algorithm_oid,algorithm_oid_length);
+    bag->key_algorithm_oid_length=algorithm_oid_length;
+    memcpy(bag->key_value,key_value,key_value_length);
+    bag->key_value_length=key_value_length;
+    result->secret_bag_count++;
+    return true;
+}
 
 static bool hp_add_certificate(hpkcs12_result_t *result,const uint8_t *der,size_t length,bool *certificate_overflow)
 {
@@ -1510,12 +1689,117 @@ static bool hp_add_certificate(hpkcs12_result_t *result,const uint8_t *der,size_
     return true;
 }
 
-static bool hp_parse_safe_bag(hp_reader_t *bag,const uint8_t *password,size_t password_length,hpkcs12_result_t *result,bool *certificate_overflow)
+static bool hp_parse_safe_bag_attributes(hp_reader_t *bag_reader)
+{
+    static const uint8_t oid_friendly_name[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x09,0x14};
+    static const uint8_t oid_local_key_id[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x09,0x15};
+    if(bag_reader->offset>=bag_reader->length)
+    {
+        return true;
+    }
+    hasn1_ber_type_t attributes_type;
+    const uint8_t *attributes=NULL;
+    size_t attributes_length=0;
+    if(!hp_next(bag_reader,&attributes_type,&attributes,&attributes_length,NULL,NULL)
+            || !hp_is_universal(&attributes_type,HASN1_BER_TYPE_TAG_SET,true))
+    {
+        return false;
+    }
+    hp_reader_t attribute_set={attributes,attributes_length,0};
+    bool seen_friendly=false;
+    bool seen_local_key_id=false;
+    while(attribute_set.offset<attribute_set.length)
+    {
+        size_t attribute_start=attribute_set.offset;
+        hp_reader_t attribute;
+        if(!hp_read_sequence(&attribute_set,&attribute) || (attribute.offset>=attribute.length))
+        {
+            return false;
+        }
+        const uint8_t *attribute_oid=NULL;
+        size_t attribute_oid_length=0;
+        if(!hp_read_oid(&attribute,&attribute_oid,&attribute_oid_length))
+        {
+            return false;
+        }
+        hp_reader_t prior_set={attributes,attribute_start,0};
+        while(prior_set.offset<prior_set.length)
+        {
+            hp_reader_t prior_attribute;
+            const uint8_t *prior_oid=NULL;
+            size_t prior_oid_length=0;
+            if(!hp_read_sequence(&prior_set,&prior_attribute)
+                    || !hp_read_oid(&prior_attribute,&prior_oid,&prior_oid_length))
+            {
+                return false;
+            }
+            if(hp_oid_eq(prior_oid,prior_oid_length,attribute_oid,attribute_oid_length))
+            {
+                return false;
+            }
+        }
+        hasn1_ber_type_t values_type;
+        const uint8_t *values=NULL;
+        size_t values_length=0;
+        if(!hp_next(&attribute,&values_type,&values,&values_length,NULL,NULL)
+                || !hp_is_universal(&values_type,HASN1_BER_TYPE_TAG_SET,true)
+                || (attribute.offset!=attribute.length))
+        {
+            return false;
+        }
+        bool friendly=hp_oid_eq(attribute_oid,attribute_oid_length,oid_friendly_name,sizeof(oid_friendly_name));
+        bool local_key_id=hp_oid_eq(attribute_oid,attribute_oid_length,oid_local_key_id,sizeof(oid_local_key_id));
+        if((friendly && seen_friendly) || (local_key_id && seen_local_key_id))
+        {
+            return false;
+        }
+        seen_friendly=seen_friendly||friendly;
+        seen_local_key_id=seen_local_key_id||local_key_id;
+        hp_reader_t values_reader={values,values_length,0};
+        size_t value_count=0;
+        while(values_reader.offset<values_reader.length)
+        {
+            hasn1_ber_type_t value_type;
+            const uint8_t *value=NULL;
+            size_t value_length=0;
+            if(!hp_next(&values_reader,&value_type,&value,&value_length,NULL,NULL))
+            {
+                return false;
+            }
+            if(friendly)
+            {
+                if(!hp_is_universal(&value_type,HASN1_BER_TYPE_TAG_BMPSTRING,false)
+                        || ((value_length%2)!=0))
+                {
+                    return false;
+                }
+            }
+            else if(local_key_id)
+            {
+                if(!hp_is_universal(&value_type,HASN1_BER_TYPE_TAG_OCTETSTRING,false))
+                {
+                    return false;
+                }
+            }
+            value_count++;
+        }
+        if((value_count==0) || ((friendly||local_key_id) && (value_count!=1)))
+        {
+            return false;
+        }
+    }
+    return attribute_set.offset==attribute_set.length;
+}
+
+static bool hp_parse_safe_bag(hp_reader_t *bag,hp_parse_context_t *ctx)
 {
     static const uint8_t oid_key_bag[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x0C,0x0A,0x01,0x01};
     static const uint8_t oid_shrouded_key_bag[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x0C,0x0A,0x01,0x02};
     static const uint8_t oid_cert_bag[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x0C,0x0A,0x01,0x03};
+    static const uint8_t oid_secret_bag[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x0C,0x0A,0x01,0x05};
+    static const uint8_t oid_safe_contents_bag[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x0C,0x0A,0x01,0x06};
     static const uint8_t oid_x509_certificate[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x09,0x16,0x01};
+    hpkcs12_result_t *result=ctx->result;
     hp_reader_t bag_reader;
     if(!hp_read_sequence(bag,&bag_reader))
     {
@@ -1532,46 +1816,7 @@ static bool hp_parse_safe_bag(hp_reader_t *bag,const uint8_t *password,size_t pa
     {
         return false;
     }
-    if(bag_reader.offset<bag_reader.length)
-    {
-        hasn1_ber_type_t attributes_type;
-        const uint8_t *attributes=NULL;
-        size_t attributes_length=0;
-        if(!hp_next(&bag_reader,&attributes_type,&attributes,&attributes_length,NULL,NULL)
-                || !hp_is_universal(&attributes_type,HASN1_BER_TYPE_TAG_SET,true))
-        {
-            return false;
-        }
-        hp_reader_t attribute_set={attributes,attributes_length,0};
-        while(attribute_set.offset<attribute_set.length)
-        {
-            hp_reader_t attribute;
-            if(!hp_read_sequence(&attribute_set,&attribute) || (attribute.offset>=attribute.length))
-            {
-                return false;
-            }
-            const uint8_t *attribute_oid=NULL;
-            size_t attribute_oid_length=0;
-            if(!hp_read_oid(&attribute,&attribute_oid,&attribute_oid_length))
-            {
-                return false;
-            }
-            hasn1_ber_type_t values_type;
-            const uint8_t *values=NULL;
-            size_t values_length=0;
-            if(!hp_next(&attribute,&values_type,&values,&values_length,NULL,NULL)
-                    || !hp_is_universal(&values_type,HASN1_BER_TYPE_TAG_SET,true)
-                    || (attribute.offset!=attribute.length))
-            {
-                return false;
-            }
-        }
-        if(attribute_set.offset!=attribute_set.length)
-        {
-            return false;
-        }
-    }
-    if(bag_reader.offset!=bag_reader.length)
+    if(!hp_parse_safe_bag_attributes(&bag_reader) || (bag_reader.offset!=bag_reader.length))
     {
         return false;
     }
@@ -1587,6 +1832,10 @@ static bool hp_parse_safe_bag(hp_reader_t *bag,const uint8_t *password,size_t pa
     }
     if(hp_oid_eq(bag_id,bag_id_length,oid_key_bag,sizeof(oid_key_bag)))
     {
+        if((ctx->items&HPKCS12_PARSE_ITEM_KEY)==0)
+        {
+            return true;
+        }
         uint8_t *copy=(uint8_t *)hmalloc(inner_raw_length);
         if(copy==NULL)
         {
@@ -1606,9 +1855,13 @@ static bool hp_parse_safe_bag(hp_reader_t *bag,const uint8_t *password,size_t pa
     }
     if(hp_oid_eq(bag_id,bag_id_length,oid_shrouded_key_bag,sizeof(oid_shrouded_key_bag)))
     {
+        if((ctx->items&HPKCS12_PARSE_ITEM_KEY)==0)
+        {
+            return true;
+        }
         uint8_t *plain=NULL;
         size_t plain_length=0;
-        if(!hpkcs8_decrypt(inner_raw,inner_raw_length,password,password_length,&plain,&plain_length))
+        if(!hpkcs8_decrypt(inner_raw,inner_raw_length,ctx->password,ctx->password_length,&plain,&plain_length))
         {
             return false;
         }
@@ -1648,26 +1901,115 @@ static bool hp_parse_safe_bag(hp_reader_t *bag,const uint8_t *password,size_t pa
         {
             return false;
         }
-        return hp_add_certificate(result,cert_der,cert_length,certificate_overflow);
+        if((ctx->items&HPKCS12_PARSE_ITEM_CERTIFICATES)==0)
+        {
+            return true;
+        }
+        return hp_add_certificate(result,cert_der,cert_length,&ctx->certificate_overflow);
+    }
+    if(hp_oid_eq(bag_id,bag_id_length,oid_secret_bag,sizeof(oid_secret_bag)))
+    {
+        if(!hp_is_universal(&inner_type,HASN1_BER_TYPE_TAG_SEQUENCE,true))
+        {
+            return false;
+        }
+        hp_reader_t bags={inner_value,inner_length,0};
+        const uint8_t *secret_type=NULL;
+        size_t secret_type_length=0;
+        if(!hp_read_oid(&bags,&secret_type,&secret_type_length))
+        {
+            return false;
+        }
+        hp_reader_t secret_value_reader;
+        if(!hp_read_explicit(&bags,0,&secret_value_reader) || (bags.offset!=bags.length))
+        {
+            return false;
+        }
+        if(!hp_oid_eq(secret_type,secret_type_length,oid_shrouded_key_bag,sizeof(oid_shrouded_key_bag)))
+        {
+            ctx->unsupported_secret=true;
+            return false;
+        }
+        const uint8_t *secret_value=NULL;
+        size_t secret_value_length=0;
+        if(!hp_read_octets(&secret_value_reader,&secret_value,&secret_value_length)
+                || (secret_value_reader.offset!=secret_value_reader.length) || (secret_value_length==0))
+        {
+            ctx->unsupported_secret=true;
+            return false;
+        }
+        if(ctx->secret_bag_seen>=HPKCS12_MAX_SECRET_BAGS)
+        {
+            ctx->secret_bag_overflow=true;
+            return false;
+        }
+        ctx->secret_bag_seen++;
+        if((ctx->items&HPKCS12_PARSE_ITEM_SECRET_BAGS)==0)
+        {
+            return true;
+        }
+        uint8_t *plain=NULL;
+        size_t plain_length=0;
+        if(!hpkcs8_decrypt(secret_value,secret_value_length,ctx->password,ctx->password_length,&plain,&plain_length))
+        {
+            return false;
+        }
+        const uint8_t *algorithm_oid=NULL;
+        size_t algorithm_oid_length=0;
+        const uint8_t *key_value=NULL;
+        size_t key_value_length=0;
+        if(!hp_parse_pkcs8_symmetric_key(plain,plain_length,&algorithm_oid,&algorithm_oid_length,&key_value,&key_value_length))
+        {
+            memset(plain,0,plain_length);
+            hfree(plain);
+            return false;
+        }
+        return hp_add_secret_bag(ctx,secret_type,secret_type_length,secret_value,secret_value_length,plain,plain_length,algorithm_oid,algorithm_oid_length,key_value,key_value_length);
+    }
+    if(hp_oid_eq(bag_id,bag_id_length,oid_safe_contents_bag,sizeof(oid_safe_contents_bag)))
+    {
+        if(!hp_is_universal(&inner_type,HASN1_BER_TYPE_TAG_SEQUENCE,true))
+        {
+            return false;
+        }
+        if(ctx->depth>=HPKCS12_MAX_SAFE_BAG_DEPTH)
+        {
+            return false;
+        }
+        hp_reader_t nested={inner_value,inner_length,0};
+        ctx->depth++;
+        bool ok=hp_parse_safe_contents_bags(&nested,ctx);
+        ctx->depth--;
+        return ok;
     }
     return true;
 }
 
-static bool hp_parse_safe_contents(hp_reader_t *safe,const uint8_t *password,size_t password_length,hpkcs12_result_t *result,bool *certificate_overflow)
+static bool hp_parse_safe_contents_bags(hp_reader_t *bags,hp_parse_context_t *ctx)
+{
+    while(bags->offset<bags->length)
+    {
+        if(ctx->bag_count>=HPKCS12_MAX_SAFE_BAGS)
+        {
+            return false;
+        }
+        ctx->bag_count++;
+        if(!hp_parse_safe_bag(bags,ctx))
+        {
+            return false;
+        }
+    }
+    return bags->offset==bags->length;
+}
+
+static bool hp_parse_safe_contents(hp_reader_t *safe,hp_parse_context_t *ctx)
 {
     hp_reader_t bags;
     if(!hp_read_sequence(safe,&bags) || (safe->offset!=safe->length))
     {
         return false;
     }
-    while(bags.offset<bags.length)
-    {
-        if(!hp_parse_safe_bag(&bags,password,password_length,result,certificate_overflow))
-        {
-            return false;
-        }
-    }
-    return bags.offset==bags.length;
+    return hp_parse_safe_contents_bags(&bags,ctx);
 }
 
 static bool hp_parse_encrypted_data(hp_reader_t *encrypted_data,const uint8_t *password,size_t password_length,uint8_t **content,size_t *content_length)
@@ -1746,13 +2088,13 @@ static bool hp_parse_content_info(hp_reader_t *ci,const uint8_t *password,size_t
     return false;
 }
 
-bool hpkcs12_parse_ex(const uint8_t *pfx,size_t pfx_length,const uint8_t *password,size_t password_length,hpkcs12_result_t *result,hpkcs12_parse_status_t *status)
+bool hpkcs12_parse_selective(const uint8_t *pfx,size_t pfx_length,const uint8_t *password,size_t password_length,uint32_t items,hpkcs12_result_t *result,hpkcs12_parse_status_t *status)
 {
     if(status!=NULL)
     {
         *status=HPKCS12_PARSE_STATUS_ERROR;
     }
-    if((pfx==NULL) || (pfx_length==0) || (result==NULL))
+    if((pfx==NULL) || (pfx_length==0) || (result==NULL) || ((items&~((uint32_t)HPKCS12_PARSE_ITEM_ALL))!=0))
     {
         return false;
     }
@@ -1820,7 +2162,12 @@ bool hpkcs12_parse_ex(const uint8_t *pfx,size_t pfx_length,const uint8_t *passwo
     authenticated_safe.length=auth_safe_length;
     authenticated_safe.offset=0;
     hp_reader_t safe_list;
-    bool certificate_overflow=false;
+    hp_parse_context_t ctx;
+    memset(&ctx,0,sizeof(ctx));
+    ctx.password=password;
+    ctx.password_length=password_length;
+    ctx.items=items;
+    ctx.result=result;
     bool ok=hp_read_sequence(&authenticated_safe,&safe_list) && (authenticated_safe.offset==authenticated_safe.length);
     while(ok && (safe_list.offset<safe_list.length))
     {
@@ -1835,7 +2182,7 @@ bool hpkcs12_parse_ex(const uint8_t *pfx,size_t pfx_length,const uint8_t *passwo
         safe_reader.data=safe_der;
         safe_reader.length=safe_length;
         safe_reader.offset=0;
-        ok=hp_parse_safe_contents(&safe_reader,password,password_length,result,&certificate_overflow);
+        ok=hp_parse_safe_contents(&safe_reader,&ctx);
         memset(safe_der,0,safe_length);
         hfree(safe_der);
     }
@@ -1848,7 +2195,16 @@ bool hpkcs12_parse_ex(const uint8_t *pfx,size_t pfx_length,const uint8_t *passwo
     {
         ok=false;
     }
-    if(ok && certificate_overflow)
+    if(ctx.secret_bag_overflow)
+    {
+        if(status!=NULL)
+        {
+            *status=HPKCS12_PARSE_STATUS_TOO_MANY_SECRET_BAGS;
+        }
+        hpkcs12_result_free(result);
+        return false;
+    }
+    if(ok && ctx.certificate_overflow)
     {
         if(status!=NULL)
         {
@@ -1860,6 +2216,10 @@ bool hpkcs12_parse_ex(const uint8_t *pfx,size_t pfx_length,const uint8_t *passwo
     }
     if(!ok)
     {
+        if(status!=NULL)
+        {
+            *status=ctx.unsupported_secret?HPKCS12_PARSE_STATUS_UNSUPPORTED_SECRET_BAG:HPKCS12_PARSE_STATUS_ERROR;
+        }
         hpkcs12_result_free(result);
     }
     else if(status!=NULL)
@@ -1867,6 +2227,11 @@ bool hpkcs12_parse_ex(const uint8_t *pfx,size_t pfx_length,const uint8_t *passwo
         *status=HPKCS12_PARSE_STATUS_OK;
     }
     return ok;
+}
+
+bool hpkcs12_parse_ex(const uint8_t *pfx,size_t pfx_length,const uint8_t *password,size_t password_length,hpkcs12_result_t *result,hpkcs12_parse_status_t *status)
+{
+    return hpkcs12_parse_selective(pfx,pfx_length,password,password_length,HPKCS12_PARSE_ITEM_ALL,result,status);
 }
 
 bool hpkcs12_parse(const uint8_t *pfx,size_t pfx_length,const uint8_t *password,size_t password_length,hpkcs12_result_t *result)
@@ -1890,6 +2255,35 @@ void hpkcs12_result_free(hpkcs12_result_t *result)
         if(result->certificate_ders[i]!=NULL)
         {
             hfree(result->certificate_ders[i]);
+        }
+    }
+    for(size_t i=0; i<result->secret_bag_count; i++)
+    {
+        hpkcs12_secret_bag_t *bag=&result->secret_bags[i];
+        if(bag->type_oid!=NULL)
+        {
+            memset(bag->type_oid,0,bag->type_oid_length);
+            hfree(bag->type_oid);
+        }
+        if(bag->secret_value!=NULL)
+        {
+            memset(bag->secret_value,0,bag->secret_value_length);
+            hfree(bag->secret_value);
+        }
+        if(bag->key_der!=NULL)
+        {
+            memset(bag->key_der,0,bag->key_length);
+            hfree(bag->key_der);
+        }
+        if(bag->key_algorithm_oid!=NULL)
+        {
+            memset(bag->key_algorithm_oid,0,bag->key_algorithm_oid_length);
+            hfree(bag->key_algorithm_oid);
+        }
+        if(bag->key_value!=NULL)
+        {
+            memset(bag->key_value,0,bag->key_value_length);
+            hfree(bag->key_value);
         }
     }
     memset(result,0,sizeof(*result));

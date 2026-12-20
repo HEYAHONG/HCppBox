@@ -107,7 +107,7 @@ static const hmlxkem_test_vector_t hmlxkem_test_vectors[]=
         p384_mlkem1024::decaps_ss,
     },
     {
-        "X448MLKEM1024",
+        "MLKEM1024X448",
         HMLXKEM_X448_MLKEM1024,
         56,
         HMLXKEM_X448_MLKEM1024_PUBLIC_KEY_BYTES,
@@ -594,6 +594,76 @@ static bool hmlxkem_test_invalid_inputs(void)
     return ok;
 }
 
+static bool hmlxkem_test_names(void)
+{
+    static const struct
+    {
+        const char *name;
+        hmlxkem_algorithm_t algorithm;
+    } entries[]=
+    {
+        {"SecP256r1MLKEM512",HMLXKEM_SECP256R1_MLKEM512},
+        {"SecP256r1MLKEM768",HMLXKEM_SECP256R1_MLKEM768},
+        {"SecP384r1MLKEM1024",HMLXKEM_SECP384R1_MLKEM1024},
+        {"MLKEM1024X448",HMLXKEM_X448_MLKEM1024},
+        {"X448MLKEM1024",HMLXKEM_X448_MLKEM1024},
+        {"curveSM2MLKEM768",HMLXKEM_CURVESM2_MLKEM768},
+        {"X25519MLKEM768",HMLXKEM_X25519_MLKEM768},
+        {"MLKEM512X25519",HMLXKEM_MLKEM512_X25519},
+    };
+    bool ok=true;
+    for(size_t i=0; i<(sizeof(entries)/sizeof(entries[0])); i++)
+    {
+        hmlxkem_algorithm_t parsed=(hmlxkem_algorithm_t)100;
+        if(!hmlxkem_algorithm_from_name(entries[i].name,&parsed) || (parsed!=entries[i].algorithm))
+        {
+            printf("name parse failed: %s\r\n",entries[i].name);
+            ok=false;
+        }
+    }
+    const char *primary=hmlxkem_algorithm_name(HMLXKEM_X448_MLKEM1024);
+    if((primary==NULL) || (strcmp(primary,"MLKEM1024X448")!=0))
+    {
+        printf("primary name mismatch\r\n");
+        ok=false;
+    }
+    if((HMLXKEM_MLKEM1024_X448!=HMLXKEM_X448_MLKEM1024)
+        || (HMLXKEM_MLKEM1024_X448_PUBLIC_KEY_BYTES!=HMLXKEM_X448_MLKEM1024_PUBLIC_KEY_BYTES)
+        || (HMLXKEM_MLKEM1024_X448_CIPHERTEXT_BYTES!=HMLXKEM_X448_MLKEM1024_CIPHERTEXT_BYTES))
+    {
+        printf("primary alias constants mismatch\r\n");
+        ok=false;
+    }
+    for(size_t i=0; i<(sizeof(hmlxkem_test_vectors)/sizeof(hmlxkem_test_vectors[0])); i++)
+    {
+        const char *name=hmlxkem_algorithm_name(hmlxkem_test_vectors[i].algorithm);
+        if((name==NULL) || (strcmp(name,hmlxkem_test_vectors[i].name)!=0))
+        {
+            printf("algorithm name mismatch: %s\r\n",hmlxkem_test_vectors[i].name);
+            ok=false;
+        }
+    }
+    hmlxkem_algorithm_t parsed=HMLXKEM_X25519_MLKEM768;
+    if(hmlxkem_algorithm_from_name("mlkem1024x448",&parsed)
+        || hmlxkem_algorithm_from_name("x448mlkem1024",&parsed)
+        || hmlxkem_algorithm_from_name("MLKEM1024X448 ",&parsed)
+        || hmlxkem_algorithm_from_name("",&parsed)
+        || hmlxkem_algorithm_from_name(NULL,&parsed)
+        || hmlxkem_algorithm_from_name("MLKEM1024X448",NULL)
+        || (parsed!=HMLXKEM_X25519_MLKEM768))
+    {
+        printf("invalid name accepted\r\n");
+        ok=false;
+    }
+    if(hmlxkem_algorithm_name((hmlxkem_algorithm_t)100)!=NULL)
+    {
+        printf("invalid algorithm returned name\r\n");
+        ok=false;
+    }
+    printf("hcrypto hmlxkem names: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int hmlxkem_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -605,6 +675,7 @@ int hmlxkem_test(int argc,const char *argv[])
         ok=hmlxkem_test_vector(&hmlxkem_test_vectors[i]) && ok;
     }
     ok=hmlxkem_test_invalid_inputs() && ok;
+    ok=hmlxkem_test_names() && ok;
     printf("hcrypto hmlxkem: %s\r\n",ok?"ok":"failed");
     return ok?0:1;
 }

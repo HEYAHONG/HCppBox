@@ -8,6 +8,26 @@ NameConstraints/SAN扩展严格解析：重复、尾随、畸形或空值扩展�
 中嵌入NUL拒绝匹配；BasicConstraints `pathLenConstraint` 范围为0..255，超出范围拒绝；
 OCSP响应要求 `nextUpdate >= thisUpdate`。
 
+## RFC 3779 IPAddrBlocks/ASIdentifiers
+
+只增API（[hx509_addr.h](hx509_addr.h)）支持扩展 OID `id-pe-ipAddrBlocks`（1.3.6.1.5.5.7.1.7）与
+`id-pe-autonomousSysIds`（1.3.6.1.5.5.7.1.8）的 DER 解析与证书扩展提取：
+
+- `hx509_ip_addr_blocks_parse`/`hx509_ip_addr_blocks_free`/`hx509_certificate_ip_addr_blocks_get`；
+  查询 `hx509_ip_addr_blocks_family_count`/`family_get`/`range_get`、`hx509_ip_addr_family_get_afi`/
+  `hx509_ip_addr_family_get_safi`（X509v3_addr_get_afi/get_safi 等价）；支持 AFI 1/2（IPv4/IPv6）、
+  可选 SAFI 1/2/3、前缀/前缀长度与地址范围、inherit；
+- `hx509_as_identifiers_parse`/`hx509_as_identifiers_free`/`hx509_certificate_as_identifiers_get`；
+  查询 `hx509_as_identifiers_choice_get`/`range_get`，支持 ASNum/RDI 的 id、范围与 inherit；
+- `hx509_ip_addr_blocks_is_canonical`/`inherits`/`subset` 与
+  `hx509_as_identifiers_is_canonical`/`inherits`/`subset` 提供规范形式、继承与子集判断。
+
+解析严格失败关闭：拒绝畸形/尾随TLV、非法bit length或非零unused bits、未知AFI、AS号负数/非最小整数/
+超出32位、单元素ASRange、重复/乱序/重叠/相邻/可表示为前缀的范围以及条目数量超限
+（`HX509_RFC3779_MAX_FAMILIES`/`HX509_RFC3779_MAX_ADDRESS_RANGES`/`HX509_RFC3779_MAX_AS_RANGES`）。
+状态通过 `hx509_rfc3779_status_t` 返回（含 `EXTENSION_NOT_FOUND`/`NON_CANONICAL`/`MALFORMED`/
+`UNSUPPORTED_AFI`/`RANGE_OVERFLOW`/`TOO_MANY_ENTRIES`）。
+
 ## 动态 RSA/PSS
 
 RSA 证书验签、公钥验签、CRL 验签以及 TBS 签名使用 `hrsa_` 动态接口与 `huintdynamic`，
@@ -40,6 +60,7 @@ RSA 私钥字段（n/e/d/p/q/dp/dq/qinv）统一允许前导 0x00（跳过前导
 - [hx509_verify.h](hx509_verify.h)：验签
 - [hx509_chain.h](hx509_chain.h)：证书链
 - [hx509_policy.h](hx509_policy.h)：策略与扩展检查
+- [hx509_addr.h](hx509_addr.h)：RFC 3779 IPAddrBlocks/ASIdentifiers
 - [hx509_ocsp.h](hx509_ocsp.h)：OCSP
 - [hx509_hostname.h](hx509_hostname.h)：主机名校验
 - [hx509_sign.h](hx509_sign.h)：证书 TBS 签名
@@ -51,6 +72,7 @@ RSA 私钥字段（n/e/d/p/q/dp/dq/qinv）统一允许前导 0x00（跳过前导
 - [hx509_chain.c](hx509_chain.c)
 - [hx509_path.c](hx509_path.c)
 - [hx509_policy.c](hx509_policy.c)
+- [hx509_addr.c](hx509_addr.c)
 - [hx509_policy_tree.c](hx509_policy_tree.c)
 - [hx509_hostname.c](hx509_hostname.c)
 - [hx509_sign.c](hx509_sign.c)

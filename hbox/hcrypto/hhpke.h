@@ -30,6 +30,31 @@ extern "C" {
 #define HHPKE_MAX_KEM_ENC_LENGTH 133
 #define HHPKE_MAX_KEM_PRIVATE_KEY_LENGTH 66
 #define HHPKE_MAX_KEM_SHARED_SECRET_LENGTH 64
+/* 套件字符串最长长度(含结尾NUL)。 */
+#define HHPKE_SUITE_STRING_MAX_LENGTH 64
+
+/* 套件组件名称(OpenSSL HPKE命名，解析时大小写不敏感并接受数值同义词)。 */
+#define HHPKE_KEM_NAME_P256 "P-256"
+#define HHPKE_KEM_NAME_P384 "P-384"
+#define HHPKE_KEM_NAME_P521 "P-521"
+#define HHPKE_KEM_NAME_X25519 "X25519"
+#define HHPKE_KEM_NAME_X448 "X448"
+#define HHPKE_KDF_NAME_SHA256 "hkdf-sha256"
+#define HHPKE_KDF_NAME_SHA384 "hkdf-sha384"
+#define HHPKE_KDF_NAME_SHA512 "hkdf-sha512"
+#define HHPKE_AEAD_NAME_AES128_GCM "aes-128-gcm"
+#define HHPKE_AEAD_NAME_AES256_GCM "aes-256-gcm"
+#define HHPKE_AEAD_NAME_CHACHA20_POLY1305 "chacha20-poly1305"
+#define HHPKE_AEAD_NAME_EXPORT_ONLY "exporter"
+
+typedef struct
+{
+    uint16_t kem_id;
+    uint16_t kdf_id;
+    uint16_t aead_id;
+} hhpke_suite_t;
+
+#define HHPKE_SUITE_DEFAULT {HHPKE_KEM_X25519,HHPKE_KDF_SHA256,HHPKE_AEAD_AES128_GCM}
 typedef struct
 {
     uint8_t mode;
@@ -94,6 +119,33 @@ bool hhpke_setup_receiver_auth(hhpke_context_ex_t *ctx,const uint8_t enc[32],con
 bool hhpke_setup_sender_auth_psk(hhpke_context_ex_t *ctx,uint8_t enc[32],const uint8_t pkR[32],const uint8_t skS[32],uint16_t kdf_id,uint16_t aead_id,const uint8_t *psk,size_t psk_length,const uint8_t *psk_id,size_t psk_id_length,const uint8_t *info,size_t info_length);
 bool hhpke_setup_sender_auth_psk_derand(hhpke_context_ex_t *ctx,uint8_t enc[32],const uint8_t pkR[32],const uint8_t skE[32],const uint8_t skS[32],uint16_t kdf_id,uint16_t aead_id,const uint8_t *psk,size_t psk_length,const uint8_t *psk_id,size_t psk_id_length,const uint8_t *info,size_t info_length);
 bool hhpke_setup_receiver_auth_psk(hhpke_context_ex_t *ctx,const uint8_t enc[32],const uint8_t skR[32],const uint8_t pkS[32],uint16_t kdf_id,uint16_t aead_id,const uint8_t *psk,size_t psk_length,const uint8_t *psk_id,size_t psk_id_length,const uint8_t *info,size_t info_length);
+
+/* 工具接口：套件/模式/名称/长度查询，非法参数返回false/0/NULL。 */
+const char *hhpke_kem_name(uint16_t kem_id);
+const char *hhpke_kdf_name(uint16_t kdf_id);
+const char *hhpke_aead_name(uint16_t aead_id);
+bool hhpke_kem_from_name(const char *name,uint16_t *kem_id);
+bool hhpke_kdf_from_name(const char *name,uint16_t *kdf_id);
+bool hhpke_aead_from_name(const char *name,uint16_t *aead_id);
+bool hhpke_suite_from_ids(uint16_t kem_id,uint16_t kdf_id,uint16_t aead_id,hhpke_suite_t *suite);
+bool hhpke_suite_is_valid(const hhpke_suite_t *suite);
+bool hhpke_suite_from_string(const char *string,hhpke_suite_t *suite);
+bool hhpke_suite_to_string(const hhpke_suite_t *suite,char *buffer,size_t buffer_length);
+bool hhpke_mode_is_supported(const hhpke_suite_t *suite,uint8_t mode);
+bool hhpke_get_suite(const hhpke_context_t *ctx,hhpke_suite_t *suite);
+bool hhpke_get_suite_ex(const hhpke_context_ex_t *ctx,hhpke_suite_t *suite);
+size_t hhpke_kem_public_key_length(uint16_t kem_id);
+size_t hhpke_kdf_output_length(uint16_t kdf_id);
+size_t hhpke_aead_key_length(uint16_t aead_id);
+size_t hhpke_aead_nonce_length(uint16_t aead_id);
+size_t hhpke_aead_tag_length(uint16_t aead_id);
+size_t hhpke_suite_public_key_size(const hhpke_suite_t *suite);
+size_t hhpke_suite_encapsulation_size(const hhpke_suite_t *suite);
+size_t hhpke_suite_private_key_size(const hhpke_suite_t *suite);
+size_t hhpke_suite_shared_secret_size(const hhpke_suite_t *suite);
+size_t hhpke_suite_aead_key_size(const hhpke_suite_t *suite);
+size_t hhpke_suite_aead_nonce_size(const hhpke_suite_t *suite);
+size_t hhpke_suite_aead_tag_size(const hhpke_suite_t *suite);
 #ifdef __cplusplus
 }
 #endif
