@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HPSS_H__
 #define __HPSS_H__
+#include "../../hdefaults.h"
 #include "stdint.h"
 #include "stdbool.h"
 #include "stdlib.h"

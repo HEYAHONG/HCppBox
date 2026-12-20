@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HRSA_KEY_H__
 #define __HRSA_KEY_H__
+#include "../../hdefaults.h"
 #include "stdint.h"
 #include "stddef.h"
 #include "stdbool.h"

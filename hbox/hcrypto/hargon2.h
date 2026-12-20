@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HARGON2_H__
 #define __HARGON2_H__
+#include "../hdefaults.h"
 #include "stdint.h"
 #include "stddef.h"
 

@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HASN1_FILE_PEM_H__
 #define __HASN1_FILE_PEM_H__
+#include "../../hdefaults.h"
 #include "stdint.h"
 #include "stdlib.h"
 #include "stdbool.h"

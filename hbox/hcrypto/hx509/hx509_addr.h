@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HX509_ADDR_H__
 #define __HX509_ADDR_H__
+#include "../../hdefaults.h"
 #include "hx509_types.h"
 
 #ifdef __cplusplus

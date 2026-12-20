@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HX942KDF_H__
 #define __HX942KDF_H__
+#include "../hdefaults.h"
 #include "stdint.h"
 #include "stddef.h"
 #include "stdbool.h"

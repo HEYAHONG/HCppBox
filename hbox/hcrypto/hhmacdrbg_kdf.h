@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HHMACDRBG_KDF_H__
 #define __HHMACDRBG_KDF_H__
+#include "../hdefaults.h"
 #include "stdint.h"
 #include "stddef.h"
 #include "hkdf.h"

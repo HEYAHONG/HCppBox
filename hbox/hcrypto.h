@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HCRYPTO_H__
 #define __HCRYPTO_H__
+#include "hdefaults.h"
 
 #include "hcrypto/hbignum.h"
 #include "hcrypto/hgf2m.h"

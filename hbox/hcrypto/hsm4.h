@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HSM4_H__
 #define __HSM4_H__
+#include "../hdefaults.h"
 #include "stdint.h"
 #include "stdlib.h"
 #include "string.h"

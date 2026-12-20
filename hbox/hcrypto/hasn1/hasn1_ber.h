@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HASN1_BER_H__
 #define __HASN1_BER_H__
+#include "../../hdefaults.h"
 #include "stdint.h"
 #include "stdlib.h"
 #include "stdbool.h"

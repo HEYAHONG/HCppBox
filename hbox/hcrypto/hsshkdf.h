@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HSSHKDF_H__
 #define __HSSHKDF_H__
+#include "../hdefaults.h"
 #include "stdint.h"
 #include "stddef.h"
 #include "hkdf.h"

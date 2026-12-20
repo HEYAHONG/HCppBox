@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HHMACDRBG_H__
 #define __HHMACDRBG_H__
+#include "../hdefaults.h"
 #include "stdbool.h"
 #include "stdint.h"
 #include "stddef.h"

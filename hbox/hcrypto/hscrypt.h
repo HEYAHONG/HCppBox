@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HSCRYPT_H__
 #define __HSCRYPT_H__
+#include "../hdefaults.h"
 #include "stdint.h"
 #include "stddef.h"
 
@@ -16,7 +17,7 @@ extern "C"
 {
 #endif // __cplusplus
 
-#ifndef HSPCRYPT_MAX_N
+#ifndef HSPSCRYPT_MAX_N
 #define HSPSCRYPT_MAX_N (1u<<20)
 #endif
 

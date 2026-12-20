@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HRNG_MT_H__
 #define __HRNG_MT_H__
+#include "../../hdefaults.h"
 #include "stdbool.h"
 #include "stdint.h"
 #include "limits.h"

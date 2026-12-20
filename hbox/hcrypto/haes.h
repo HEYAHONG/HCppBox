@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HAES_H__
 #define __HAES_H__
+#include "../hdefaults.h"
 #include "stdint.h"
 #include "stdlib.h"
 #include "string.h"

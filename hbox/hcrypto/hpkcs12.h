@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HPKCS12_H__
 #define __HPKCS12_H__
+#include "../hdefaults.h"
 #include "stdint.h"
 #include "stdlib.h"
 #include "stdbool.h"

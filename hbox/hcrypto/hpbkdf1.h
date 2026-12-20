@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HPBKDF1_H__
 #define __HPBKDF1_H__
+#include "../hdefaults.h"
 #include "stdint.h"
 #include "stddef.h"
 

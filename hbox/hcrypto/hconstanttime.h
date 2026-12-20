@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HCONSTANTTIME_H__
 #define __HCONSTANTTIME_H__
+#include "../hdefaults.h"
 #include "stddef.h"
 #include "stdint.h"
 

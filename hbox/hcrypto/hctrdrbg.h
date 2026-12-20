@@ -8,6 +8,7 @@
  **************************************************************/
 #ifndef __HCTRDRBG_H__
 #define __HCTRDRBG_H__
+#include "../hdefaults.h"
 #include "stdbool.h"
 #include "stdint.h"
 #include "stddef.h"
