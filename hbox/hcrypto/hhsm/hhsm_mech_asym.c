@@ -530,11 +530,19 @@ bool hhsm_ec_prime_keygen(hhsm_curve_t curve,uint8_t *pub,size_t pub_cap,size_t 
     case name: { \
         uint8_t p[HECDSA##bits##_PUBLIC_KEY_SIZE]; \
         uint8_t k[HECDSA##bits##_PRIVATE_KEY_SIZE]; \
-        if(!hecdsa##bits##_keygen(&symbol,p,k)) return false; \
-        if((pub_cap<sizeof(p))||(priv_cap<sizeof(k))) return false; \
+        memset(p,0,sizeof(p)); \
+        memset(k,0,sizeof(k)); \
+        if(!hecdsa##bits##_keygen(&symbol,p,k)) \
+        { \
+            hsecure_zero(p,sizeof(p)); hsecure_zero(k,sizeof(k)); return false; \
+        } \
+        if((pub_cap<sizeof(p))||(priv_cap<sizeof(k))) \
+        { \
+            hsecure_zero(p,sizeof(p)); hsecure_zero(k,sizeof(k)); return false; \
+        } \
         memcpy(pub,p,sizeof(p)); memcpy(priv,k,sizeof(k)); \
         *pub_len=sizeof(p); *priv_len=sizeof(k); \
-        hsecure_zero(k,sizeof(k)); \
+        hsecure_zero(p,sizeof(p)); hsecure_zero(k,sizeof(k)); \
         return true; \
     }
     switch(curve)
@@ -575,15 +583,18 @@ bool hhsm_ec_prime_keygen(hhsm_curve_t curve,uint8_t *pub,size_t pub_cap,size_t 
     if(bin==NULL) return false;
     uint8_t p[HECDSA_BIN_MAX_PUBLIC_KEY_SIZE];
     uint8_t k[HECDSA_BIN_MAX_PRIVATE_KEY_SIZE];
+    memset(p,0,sizeof(p));
+    memset(k,0,sizeof(k));
     size_t pb=hecdsa_bin_public_key_size(bin);
     size_t kb=hecdsa_bin_private_key_size(bin);
-    if((pb==0U)||(kb==0U)||(pb>sizeof(p))||(kb>sizeof(k))) return false;
-    if(!hecdsa_bin_keygen(bin,p,k)) return false;
-    if((pub_cap<pb)||(priv_cap<kb)) return false;
+    if((pb==0U)||(kb==0U)||(pb>sizeof(p))||(kb>sizeof(k))) { hsecure_zero(p,sizeof(p)); hsecure_zero(k,sizeof(k)); return false; }
+    if(!hecdsa_bin_keygen(bin,p,k)) { hsecure_zero(p,sizeof(p)); hsecure_zero(k,sizeof(k)); return false; }
+    if((pub_cap<pb)||(priv_cap<kb)) { hsecure_zero(p,sizeof(p)); hsecure_zero(k,sizeof(k)); return false; }
     memcpy(pub,p,pb);
     memcpy(priv,k,kb);
     *pub_len=pb;
     *priv_len=kb;
+    hsecure_zero(p,sizeof(p));
     hsecure_zero(k,sizeof(k));
     return true;
 }
@@ -653,8 +664,14 @@ static bool hhsm_ec_prime_sign(hhsm_curve_t curve,const uint8_t *priv,size_t pri
         if(hash_len>=sizeof(h)) memcpy(h,hash,sizeof(h)); \
         else memcpy(h+sizeof(h)-hash_len,hash,hash_len); \
         uint8_t s[sizeof(h)*2U]; \
-        if(!hecdsa##bits##_sign(&symbol,priv,h,s)) return false; \
-        memcpy(sig,s,sizeof(s)); *sig_len=sizeof(s); return true; \
+        memset(s,0,sizeof(s)); \
+        if(!hecdsa##bits##_sign(&symbol,priv,h,s)) \
+        { \
+            hsecure_zero(h,sizeof(h)); hsecure_zero(s,sizeof(s)); return false; \
+        } \
+        memcpy(sig,s,sizeof(s)); *sig_len=sizeof(s); \
+        hsecure_zero(h,sizeof(h)); hsecure_zero(s,sizeof(s)); \
+        return true; \
     }
     switch(curve)
     {
@@ -709,7 +726,9 @@ static bool hhsm_ec_prime_verify(hhsm_curve_t curve,const uint8_t *pub,size_t pu
         memset(h,0,sizeof(h)); \
         if(hash_len>=sizeof(h)) memcpy(h,hash,sizeof(h)); \
         else memcpy(h+sizeof(h)-hash_len,hash,hash_len); \
-        return hecdsa##bits##_verify(&symbol,pub,h,sig)!=0; \
+        bool ok=hecdsa##bits##_verify(&symbol,pub,h,sig)!=0; \
+        hsecure_zero(h,sizeof(h)); \
+        return ok; \
     }
     switch(curve)
     {
@@ -1884,11 +1903,10 @@ hhsm_error_t hhsm_mech_asym_init(hhsm_mech_context_t *ctx)
     {
         hhsm_asym_blob_t blob;
         hdsa_key_t key;
-        if(!hhsm_dsa_parse_blob(ctx->key,ctx->key_length,ctx->kind==HHSM_OPERATION_KIND_SIGN,&blob,&key))
-        {
-            return HHSM_ERR_INVALID_ARGUMENT;
-        }
-        return HHSM_OK;
+        memset(&key,0,sizeof(key));
+        bool ok=hhsm_dsa_parse_blob(ctx->key,ctx->key_length,ctx->kind==HHSM_OPERATION_KIND_SIGN,&blob,&key);
+        hsecure_zero(&key,sizeof(key));
+        return ok?HHSM_OK:HHSM_ERR_INVALID_ARGUMENT;
     }
     case HHSM_MECH_GOST_R3410_2012:
     {
@@ -2050,7 +2068,10 @@ static bool hhsm_asym_public_from_record(const hhsm_mech_context_t *ctx,const ui
     {
         hhsm_asym_blob_t blob;
         hdsa_key_t key;
-        if(!hhsm_dsa_parse_blob(material,material_length,false,&blob,&key)) return false;
+        memset(&key,0,sizeof(key));
+        bool parsed=hhsm_dsa_parse_blob(material,material_length,false,&blob,&key);
+        hsecure_zero(&key,sizeof(key));
+        if(!parsed) return false;
         if(!material_is_private) return false;
         /* 私钥导出公钥需要blob中已含y */
         return false;
@@ -2134,14 +2155,16 @@ static hhsm_error_t hhsm_ecdsa_sign(const hhsm_mech_context_t *ctx,uint8_t *outp
         }
     }
     hhsm_hash_algorithm_t hash=(ctx->params.hash!=HHSM_HASH_NONE)?ctx->params.hash:HHSM_HASH_SHA256;
-    uint8_t digest[64];
+    size_t curve_bytes=hhsm_ec_curve_bytes(curve);
+    if((curve_bytes==0U)||(priv_len!=curve_bytes)) return HHSM_ERR_INVALID_ARGUMENT;
+    uint8_t digest[HECDSA521_BYTES];
+    memset(digest,0,sizeof(digest));
     size_t digest_length=0U;
     if(!hhsm_asym_digest(ctx,hash,ctx->input,ctx->input_length,digest,&digest_length))
     {
+        hsecure_zero(digest,sizeof(digest));
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    size_t curve_bytes=hhsm_ec_curve_bytes(curve);
-    if((curve_bytes==0U)||(priv_len!=curve_bytes)) return HHSM_ERR_INVALID_ARGUMENT;
     uint8_t raw[132];
     size_t raw_len=0U;
     bool ok=hhsm_ec_prime_sign(curve,priv,priv_len,digest,digest_length,raw,&raw_len);
@@ -2186,6 +2209,7 @@ static hhsm_error_t hhsm_ecdsa_verify(const hhsm_mech_context_t *ctx,uint8_t *ou
     size_t pub_len=0U;
     if(!hhsm_asym_public_for_op(ctx,pub,sizeof(pub),&pub_len))
     {
+        hsecure_zero(pub,sizeof(pub));
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     if(hhsm_asym_is_blob(ctx->key,ctx->key_length))
@@ -2198,12 +2222,19 @@ static hhsm_error_t hhsm_ecdsa_verify(const hhsm_mech_context_t *ctx,uint8_t *ou
         }
     }
     size_t curve_bytes=hhsm_ec_curve_bytes(curve);
-    if((curve_bytes==0U)||(pub_len!=curve_bytes+1U)) return HHSM_ERR_INVALID_ARGUMENT;
+    if((curve_bytes==0U)||(pub_len!=curve_bytes+1U))
+    {
+        hsecure_zero(pub,sizeof(pub));
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
     hhsm_hash_algorithm_t hash=(ctx->params.hash!=HHSM_HASH_NONE)?ctx->params.hash:HHSM_HASH_SHA256;
-    uint8_t digest[64];
+    uint8_t digest[HECDSA521_BYTES];
+    memset(digest,0,sizeof(digest));
     size_t digest_length=0U;
     if(!hhsm_asym_digest(ctx,hash,ctx->input,ctx->input_length,digest,&digest_length))
     {
+        hsecure_zero(pub,sizeof(pub));
+        hsecure_zero(digest,sizeof(digest));
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     uint8_t raw[132];
@@ -2213,6 +2244,7 @@ static hhsm_error_t hhsm_ecdsa_verify(const hhsm_mech_context_t *ctx,uint8_t *ou
     {
         if(ctx->params.tag_length!=raw_len)
         {
+            hsecure_zero(pub,sizeof(pub));
             hsecure_zero(digest,sizeof(digest));
             return HHSM_ERR_INVALID_ARGUMENT;
         }
@@ -2232,6 +2264,7 @@ static hhsm_error_t hhsm_ecdsa_verify(const hhsm_mech_context_t *ctx,uint8_t *ou
     {
         ok=hhsm_ec_prime_verify(curve,pub,pub_len,digest,digest_length,raw,raw_len);
     }
+    hsecure_zero(pub,sizeof(pub));
     hsecure_zero(digest,sizeof(digest));
     hsecure_zero(raw,sizeof(raw));
     return ok?HHSM_OK:HHSM_ERR_AUTHENTICATION;
@@ -2500,21 +2533,27 @@ static hhsm_error_t hhsm_dsa_final(hhsm_mech_context_t *ctx,uint8_t *output,size
 {
     hhsm_asym_blob_t blob;
     hdsa_key_t key;
+    memset(&key,0,sizeof(key));
     bool private_op=(ctx->kind==HHSM_OPERATION_KIND_SIGN);
     if(!hhsm_dsa_parse_blob(ctx->key,ctx->key_length,private_op,&blob,&key))
     {
+        hsecure_zero(&key,sizeof(key));
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     hhsm_hash_algorithm_t hash=(ctx->params.hash!=HHSM_HASH_NONE)?ctx->params.hash:HHSM_HASH_SHA256;
     uint8_t digest[64];
+    memset(digest,0,sizeof(digest));
     size_t digest_length=0U;
     if(!hhsm_asym_digest(ctx,hash,ctx->input,ctx->input_length,digest,&digest_length))
     {
+        hsecure_zero(&key,sizeof(key));
+        hsecure_zero(digest,sizeof(digest));
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     hdsa_context_t *dctx=(hdsa_context_t *)hmalloc(sizeof(hdsa_context_t));
     if(dctx==NULL)
     {
+        hsecure_zero(&key,sizeof(key));
         hsecure_zero(digest,sizeof(digest));
         return HHSM_ERR_NO_MEMORY;
     }
@@ -2523,6 +2562,7 @@ static hhsm_error_t hhsm_dsa_final(hhsm_mech_context_t *ctx,uint8_t *output,size
     if(private_op)
     {
         uint8_t raw[HDSA_SIGNATURE_SIZE];
+        memset(raw,0,sizeof(raw));
         size_t raw_len=sizeof(raw);
         if(!hdsa_sign_ex(dctx,&key,digest,digest_length,raw,&raw_len)||raw_len==0U)
         {
@@ -2561,6 +2601,7 @@ static hhsm_error_t hhsm_dsa_final(hhsm_mech_context_t *ctx,uint8_t *output,size
         else
         {
             uint8_t raw[HDSA_SIGNATURE_SIZE];
+            memset(raw,0,sizeof(raw));
             size_t raw_len=key.q_length*2U;
             bool decoded=false;
             if((ctx->params.flags&HHSM_PARAM_FLAG_RAW_SIGNATURE)!=0U)
@@ -2595,6 +2636,7 @@ static hhsm_error_t hhsm_dsa_final(hhsm_mech_context_t *ctx,uint8_t *output,size
     }
     hsecure_zero(dctx,sizeof(*dctx));
     hfree(dctx);
+    hsecure_zero(&key,sizeof(key));
     hsecure_zero(digest,sizeof(digest));
     return err;
 }
@@ -2847,9 +2889,12 @@ static hhsm_error_t hhsm_gost_generate_blob(hhsm_object_record_t *record,const h
     if(!hhsm_gost_curve_from_enum(curve,&gc)||gc==NULL) return HHSM_ERR_INVALID_ARGUMENT;
     uint8_t pub[128];
     uint8_t priv[64];
+    memset(pub,0,sizeof(pub));
+    memset(priv,0,sizeof(priv));
     if(!hgost_keygen(gc,pub,priv))
     {
         hsecure_zero(priv,sizeof(priv));
+        hsecure_zero(pub,sizeof(pub));
         return HHSM_ERR_INTERNAL;
     }
     uint8_t curve_le[4];
@@ -2902,9 +2947,12 @@ static hhsm_error_t hhsm_sm2_generate_raw(hhsm_object_record_t *record)
 {
     uint8_t pub[HSM2_PUBLIC_KEY_SIZE];
     uint8_t priv[HSM2_PRIVATE_KEY_SIZE];
+    memset(pub,0,sizeof(pub));
+    memset(priv,0,sizeof(priv));
     if(!hsm2_keygen(&hsm2_curve_sm2,pub,priv))
     {
         hsecure_zero(priv,sizeof(priv));
+        hsecure_zero(pub,sizeof(pub));
         return HHSM_ERR_INTERNAL;
     }
     memcpy(record->material,priv,sizeof(priv));

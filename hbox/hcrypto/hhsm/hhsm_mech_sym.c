@@ -1086,7 +1086,11 @@ static hhsm_error_t hhsm_cipher_update(hhsm_mech_context_t *ctx,const uint8_t *i
     *outlen=0U;
     if(hhsm_mech_cipher_is_oneshot_only(ctx->mechanism))
     {
-        if(ctx->input_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) return HHSM_ERR_INVALID_ARGUMENT;
+        if((ctx->input_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+                (input_length>(HHSM_MECHANISM_MAX_INPUT_LENGTH-ctx->input_length)))
+        {
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
         if(!hhsm_mech_buffer_append(ctx,input,input_length,HHSM_MECHANISM_MAX_INPUT_LENGTH)) return HHSM_ERR_NO_MEMORY;
         return HHSM_OK;
     }
@@ -1191,18 +1195,28 @@ static hhsm_error_t hhsm_cipher_update(hhsm_mech_context_t *ctx,const uint8_t *i
         if(st->block_used==st->block_size)
         {
             uint8_t tmp[16];
+            memset(tmp,0,sizeof(tmp));
             if(st->encrypt)
             {
                 for(size_t i=0;i<st->block_size;i++) tmp[i]=(uint8_t)(st->block[i]^st->iv[i]);
-                if(!hhsm_mech_cipher_block_crypt(st,tmp,output+out_offset,true)) return HHSM_ERR_INTERNAL;
+                if(!hhsm_mech_cipher_block_crypt(st,tmp,output+out_offset,true))
+                {
+                    hsecure_zero(tmp,sizeof(tmp));
+                    return HHSM_ERR_INTERNAL;
+                }
                 memcpy(st->iv,output+out_offset,st->block_size);
             }
             else
             {
-                if(!hhsm_mech_cipher_block_crypt(st,st->block,tmp,false)) return HHSM_ERR_INTERNAL;
+                if(!hhsm_mech_cipher_block_crypt(st,st->block,tmp,false))
+                {
+                    hsecure_zero(tmp,sizeof(tmp));
+                    return HHSM_ERR_INTERNAL;
+                }
                 for(size_t i=0;i<st->block_size;i++) output[out_offset+i]=(uint8_t)(tmp[i]^st->iv[i]);
                 memcpy(st->iv,st->block,st->block_size);
             }
+            hsecure_zero(tmp,sizeof(tmp));
             out_offset+=st->block_size;
             st->block_used=0U;
         }
@@ -1210,24 +1224,37 @@ static hhsm_error_t hhsm_cipher_update(hhsm_mech_context_t *ctx,const uint8_t *i
     while(input_length>=st->block_size)
     {
         uint8_t tmp[16];
+        memset(tmp,0,sizeof(tmp));
         if(mode==HHSM_CIPHER_CBC)
         {
             if(st->encrypt)
             {
                 for(size_t i=0;i<st->block_size;i++) tmp[i]=(uint8_t)(input[i]^st->iv[i]);
-                if(!hhsm_mech_cipher_block_crypt(st,tmp,output+out_offset,true)) return HHSM_ERR_INTERNAL;
+                if(!hhsm_mech_cipher_block_crypt(st,tmp,output+out_offset,true))
+                {
+                    hsecure_zero(tmp,sizeof(tmp));
+                    return HHSM_ERR_INTERNAL;
+                }
                 memcpy(st->iv,output+out_offset,st->block_size);
             }
             else
             {
-                if(!hhsm_mech_cipher_block_crypt(st,input,tmp,false)) return HHSM_ERR_INTERNAL;
+                if(!hhsm_mech_cipher_block_crypt(st,input,tmp,false))
+                {
+                    hsecure_zero(tmp,sizeof(tmp));
+                    return HHSM_ERR_INTERNAL;
+                }
                 for(size_t i=0;i<st->block_size;i++) output[out_offset+i]=(uint8_t)(tmp[i]^st->iv[i]);
                 memcpy(st->iv,input,st->block_size);
             }
         }
         else
         {
-            if(!hhsm_mech_cipher_block_crypt(st,input,output+out_offset,st->encrypt)) return HHSM_ERR_INTERNAL;
+            if(!hhsm_mech_cipher_block_crypt(st,input,output+out_offset,st->encrypt))
+            {
+                hsecure_zero(tmp,sizeof(tmp));
+                return HHSM_ERR_INTERNAL;
+            }
         }
         hsecure_zero(tmp,sizeof(tmp));
         input+=st->block_size;
@@ -1276,6 +1303,7 @@ static hhsm_error_t hhsm_aead_finalize_output(hhsm_mech_context_t *ctx,uint8_t *
     return HHSM_OK;
 }
 
+#define HHSM_AEAD_RETURN(expr) do { hhsm_error_t hhs_aead_result=(expr); hsecure_zero(tag,sizeof(tag)); return hhs_aead_result; } while(0)
 static hhsm_error_t hhsm_cipher_final_aead(hhsm_mech_context_t *ctx,uint8_t *output,size_t capacity,size_t *outlen)
 {
     const uint8_t *input=ctx->input;
@@ -1291,169 +1319,178 @@ static hhsm_error_t hhsm_cipher_final_aead(hhsm_mech_context_t *ctx,uint8_t *out
     size_t nonce_length=0U;
     if((ctx->mechanism!=HHSM_MECH_AES_SIV)&&(!hhsm_mech_get_nonce(&ctx->params,&nonce,&nonce_length)))
     {
-        return HHSM_ERR_INVALID_ARGUMENT;
+        HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT);
     }
-    if((input_length>0U)&&(input==NULL)) return HHSM_ERR_INVALID_ARGUMENT;
-    if((encrypt)&&(input_length>0U)&&((output==NULL)||(capacity<input_length))) return HHSM_ERR_BUFFER_TOO_SMALL;
+    if((input_length>0U)&&(input==NULL)) HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT);
+    if((encrypt)&&(input_length>0U)&&((output==NULL)||(capacity<input_length))) HHSM_AEAD_RETURN(HHSM_ERR_BUFFER_TOO_SMALL);
     switch(ctx->mechanism)
     {
     case HHSM_MECH_AES_GCM:
     {
-        if((input_length>0U)&&(output==NULL)) return HHSM_ERR_INVALID_ARGUMENT;
+        if((input_length>0U)&&(output==NULL)) HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT);
         uint8_t *tmp_out=NULL;
         uint8_t *out_buf=NULL;
         if(encrypt||!encrypt)
         {
             if(input_length>0U)
             {
-                if(output==NULL) return HHSM_ERR_INVALID_ARGUMENT;
+                if(output==NULL) HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT);
                 out_buf=output;
             }
         }
         (void)tmp_out;
         haes_gcm_context_t gcm;
-        if(haes_gcm_set_key(&gcm,ctx->key,(int)(ctx->key_length*8U))!=0) return HHSM_ERR_INVALID_ARGUMENT;
+        memset(&gcm,0,sizeof(gcm));
+        if(haes_gcm_set_key(&gcm,ctx->key,(int)(ctx->key_length*8U))!=0) { hsecure_zero(&gcm,sizeof(gcm)); HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT); }
         if(encrypt)
         {
             ok=haes_gcm_encrypt(&gcm,nonce,nonce_length,aad,aad_length,input,input_length,out_buf,tag);
             hsecure_zero(&gcm,sizeof(gcm));
-            if(!ok) return HHSM_ERR_INTERNAL;
-            return hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,16U,false);
+            if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_INTERNAL);
+            HHSM_AEAD_RETURN(hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,16U,false));
         }
         else
         {
             ok=haes_gcm_decrypt(&gcm,nonce,nonce_length,aad,aad_length,input,input_length,ctx->params.tag,out_buf);
             hsecure_zero(&gcm,sizeof(gcm));
-            if(!ok) return HHSM_ERR_AUTHENTICATION;
+            if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_AUTHENTICATION);
             *outlen=input_length;
-            return HHSM_OK;
+            HHSM_AEAD_RETURN(HHSM_OK);
         }
     }
     case HHSM_MECH_ARIA_GCM:
     {
         haria_gcm_context_t g;
-        if(haria_gcm_set_key(&g,ctx->key,ctx->key_length)!=0) return HHSM_ERR_INVALID_ARGUMENT;
+        memset(&g,0,sizeof(g));
+        if(haria_gcm_set_key(&g,ctx->key,ctx->key_length)!=0) { hsecure_zero(&g,sizeof(g)); HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT); }
         if(encrypt)
         {
             ok=haria_gcm_encrypt(&g,nonce,nonce_length,aad,aad_length,input,input_length,output,tag);
             hsecure_zero(&g,sizeof(g));
-            if(!ok) return HHSM_ERR_INTERNAL;
-            return hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,16U,false);
+            if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_INTERNAL);
+            HHSM_AEAD_RETURN(hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,16U,false));
         }
         ok=haria_gcm_decrypt(&g,nonce,nonce_length,aad,aad_length,input,input_length,ctx->params.tag,output);
         hsecure_zero(&g,sizeof(g));
-        if(!ok) return HHSM_ERR_AUTHENTICATION;
+        if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_AUTHENTICATION);
         *outlen=input_length;
-        return HHSM_OK;
+        HHSM_AEAD_RETURN(HHSM_OK);
     }
     case HHSM_MECH_CAMELLIA_GCM:
     {
         hcamellia_gcm_context_t g;
-        if(hcamellia_gcm_set_key(&g,ctx->key,ctx->key_length)!=0) return HHSM_ERR_INVALID_ARGUMENT;
+        memset(&g,0,sizeof(g));
+        if(hcamellia_gcm_set_key(&g,ctx->key,ctx->key_length)!=0) { hsecure_zero(&g,sizeof(g)); HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT); }
         if(encrypt)
         {
             ok=hcamellia_gcm_encrypt(&g,nonce,nonce_length,aad,aad_length,input,input_length,output,tag);
             hsecure_zero(&g,sizeof(g));
-            if(!ok) return HHSM_ERR_INTERNAL;
-            return hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,16U,false);
+            if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_INTERNAL);
+            HHSM_AEAD_RETURN(hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,16U,false));
         }
         ok=hcamellia_gcm_decrypt(&g,nonce,nonce_length,aad,aad_length,input,input_length,ctx->params.tag,output);
         hsecure_zero(&g,sizeof(g));
-        if(!ok) return HHSM_ERR_AUTHENTICATION;
+        if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_AUTHENTICATION);
         *outlen=input_length;
-        return HHSM_OK;
+        HHSM_AEAD_RETURN(HHSM_OK);
     }
     case HHSM_MECH_SM4_GCM:
     {
         hsm4_gcm_context_t g;
-        if(hsm4_gcm_set_key(&g,ctx->key)!=0) return HHSM_ERR_INVALID_ARGUMENT;
+        memset(&g,0,sizeof(g));
+        if(hsm4_gcm_set_key(&g,ctx->key)!=0) { hsecure_zero(&g,sizeof(g)); HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT); }
         if(encrypt)
         {
             ok=hsm4_gcm_encrypt(&g,nonce,nonce_length,aad,aad_length,input,input_length,output,tag);
             hsecure_zero(&g,sizeof(g));
-            if(!ok) return HHSM_ERR_INTERNAL;
-            return hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,16U,false);
+            if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_INTERNAL);
+            HHSM_AEAD_RETURN(hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,16U,false));
         }
         ok=hsm4_gcm_decrypt(&g,nonce,nonce_length,aad,aad_length,input,input_length,ctx->params.tag,output);
         hsecure_zero(&g,sizeof(g));
-        if(!ok) return HHSM_ERR_AUTHENTICATION;
+        if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_AUTHENTICATION);
         *outlen=input_length;
-        return HHSM_OK;
+        HHSM_AEAD_RETURN(HHSM_OK);
     }
     case HHSM_MECH_AES_CCM:
     {
         hccm_context_t ccm;
-        if(hccm_set_key(&ccm,ctx->key,(int)(ctx->key_length*8U),st->tag_size)!=0) return HHSM_ERR_INVALID_ARGUMENT;
-        if(nonce_length<7U||nonce_length>13U) { hsecure_zero(&ccm,sizeof(ccm)); return HHSM_ERR_INVALID_ARGUMENT; }
+        memset(&ccm,0,sizeof(ccm));
+        if(hccm_set_key(&ccm,ctx->key,(int)(ctx->key_length*8U),st->tag_size)!=0) { hsecure_zero(&ccm,sizeof(ccm)); HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT); }
+        if(nonce_length<7U||nonce_length>13U) { hsecure_zero(&ccm,sizeof(ccm)); HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT); }
         if(encrypt)
         {
             ok=hccm_encrypt(&ccm,nonce,nonce_length,aad,aad_length,input,input_length,output,tag);
             hsecure_zero(&ccm,sizeof(ccm));
-            if(!ok) return HHSM_ERR_INTERNAL;
-            return hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,st->tag_size,false);
+            if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_INTERNAL);
+            HHSM_AEAD_RETURN(hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,st->tag_size,false));
         }
         ok=hccm_decrypt(&ccm,nonce,nonce_length,aad,aad_length,input,input_length,ctx->params.tag,output);
         hsecure_zero(&ccm,sizeof(ccm));
-        if(!ok) return HHSM_ERR_AUTHENTICATION;
+        if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_AUTHENTICATION);
         *outlen=input_length;
-        return HHSM_OK;
+        HHSM_AEAD_RETURN(HHSM_OK);
     }
     case HHSM_MECH_ARIA_CCM:
     {
         haria_ccm_context_t ccm;
-        if(haria_ccm_set_key(&ccm,ctx->key,ctx->key_length,st->tag_size)!=0) return HHSM_ERR_INVALID_ARGUMENT;
+        memset(&ccm,0,sizeof(ccm));
+        if(haria_ccm_set_key(&ccm,ctx->key,ctx->key_length,st->tag_size)!=0) { hsecure_zero(&ccm,sizeof(ccm)); HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT); }
         if(encrypt)
         {
             ok=haria_ccm_encrypt(&ccm,nonce,nonce_length,aad,aad_length,input,input_length,output,tag);
             hsecure_zero(&ccm,sizeof(ccm));
-            if(!ok) return HHSM_ERR_INTERNAL;
-            return hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,st->tag_size,false);
+            if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_INTERNAL);
+            HHSM_AEAD_RETURN(hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,st->tag_size,false));
         }
         ok=haria_ccm_decrypt(&ccm,nonce,nonce_length,aad,aad_length,input,input_length,ctx->params.tag,output);
         hsecure_zero(&ccm,sizeof(ccm));
-        if(!ok) return HHSM_ERR_AUTHENTICATION;
+        if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_AUTHENTICATION);
         *outlen=input_length;
-        return HHSM_OK;
+        HHSM_AEAD_RETURN(HHSM_OK);
     }
     case HHSM_MECH_SM4_CCM:
     {
         hsm4_ccm_context_t ccm;
-        if(hsm4_ccm_set_key(&ccm,ctx->key,st->tag_size)!=0) return HHSM_ERR_INVALID_ARGUMENT;
+        memset(&ccm,0,sizeof(ccm));
+        if(hsm4_ccm_set_key(&ccm,ctx->key,st->tag_size)!=0) { hsecure_zero(&ccm,sizeof(ccm)); HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT); }
         if(encrypt)
         {
             ok=hsm4_ccm_encrypt(&ccm,nonce,nonce_length,aad,aad_length,input,input_length,output,tag);
             hsecure_zero(&ccm,sizeof(ccm));
-            if(!ok) return HHSM_ERR_INTERNAL;
-            return hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,st->tag_size,false);
+            if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_INTERNAL);
+            HHSM_AEAD_RETURN(hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,st->tag_size,false));
         }
         ok=hsm4_ccm_decrypt(&ccm,nonce,nonce_length,aad,aad_length,input,input_length,ctx->params.tag,output);
         hsecure_zero(&ccm,sizeof(ccm));
-        if(!ok) return HHSM_ERR_AUTHENTICATION;
+        if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_AUTHENTICATION);
         *outlen=input_length;
-        return HHSM_OK;
+        HHSM_AEAD_RETURN(HHSM_OK);
     }
     case HHSM_MECH_AES_OCB:
     {
         haes_ocb_context_t ocb;
-        if(haes_ocb_set_key(&ocb,ctx->key,(int)(ctx->key_length*8U))!=0) return HHSM_ERR_INVALID_ARGUMENT;
+        memset(&ocb,0,sizeof(ocb));
+        if(haes_ocb_set_key(&ocb,ctx->key,(int)(ctx->key_length*8U))!=0) { hsecure_zero(&ocb,sizeof(ocb)); HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT); }
         if(encrypt)
         {
             ok=haes_ocb_encrypt(&ocb,nonce,nonce_length,aad,aad_length,input,input_length,output,tag,st->tag_size);
             hsecure_zero(&ocb,sizeof(ocb));
-            if(!ok) return HHSM_ERR_INTERNAL;
-            return hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,st->tag_size,false);
+            if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_INTERNAL);
+            HHSM_AEAD_RETURN(hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,st->tag_size,false));
         }
         ok=haes_ocb_decrypt(&ocb,nonce,nonce_length,aad,aad_length,input,input_length,ctx->params.tag,st->tag_size,output);
         hsecure_zero(&ocb,sizeof(ocb));
-        if(!ok) return HHSM_ERR_AUTHENTICATION;
+        if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_AUTHENTICATION);
         *outlen=input_length;
-        return HHSM_OK;
+        HHSM_AEAD_RETURN(HHSM_OK);
     }
     case HHSM_MECH_AES_SIV:
     {
-        if((ctx->key_length!=32U)&&(ctx->key_length!=48U)&&(ctx->key_length!=64U)) return HHSM_ERR_INVALID_ARGUMENT;
+        if((ctx->key_length!=32U)&&(ctx->key_length!=48U)&&(ctx->key_length!=64U)) HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT);
         haes_siv_context_t siv;
-        if(haes_siv_set_key(&siv,ctx->key,(int)(ctx->key_length*4U))!=0) return HHSM_ERR_INVALID_ARGUMENT;
+        memset(&siv,0,sizeof(siv));
+        if(haes_siv_set_key(&siv,ctx->key,(int)(ctx->key_length*4U))!=0) { hsecure_zero(&siv,sizeof(siv)); HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT); }
         haes_siv_aad_t aad_list[1];
         memset(aad_list,0,sizeof(aad_list));
         size_t aad_count=0U;
@@ -1467,109 +1504,115 @@ static hhsm_error_t hhsm_cipher_final_aead(hhsm_mech_context_t *ctx,uint8_t *out
         {
             ok=haes_siv_encrypt(&siv,aad_list,aad_count,input,input_length,output,tag);
             hsecure_zero(&siv,sizeof(siv));
-            if(!ok) return HHSM_ERR_INTERNAL;
-            return hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,16U,false);
+            if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_INTERNAL);
+            HHSM_AEAD_RETURN(hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,16U,false));
         }
         ok=haes_siv_decrypt(&siv,aad_list,aad_count,input,input_length,ctx->params.tag,output);
         hsecure_zero(&siv,sizeof(siv));
-        if(!ok) return HHSM_ERR_AUTHENTICATION;
+        if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_AUTHENTICATION);
         *outlen=input_length;
-        return HHSM_OK;
+        HHSM_AEAD_RETURN(HHSM_OK);
     }
     case HHSM_MECH_AES_GCM_SIV:
     {
-        if(nonce_length!=12U) return HHSM_ERR_INVALID_ARGUMENT;
+        if(nonce_length!=12U) HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT);
         haes_gcm_siv_context_t g;
-        if(haes_gcm_siv_set_key(&g,ctx->key,(int)(ctx->key_length*8U))!=0) return HHSM_ERR_INVALID_ARGUMENT;
+        memset(&g,0,sizeof(g));
+        if(haes_gcm_siv_set_key(&g,ctx->key,(int)(ctx->key_length*8U))!=0) { hsecure_zero(&g,sizeof(g)); HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT); }
         if(encrypt)
         {
             ok=haes_gcm_siv_encrypt(&g,nonce,aad,aad_length,input,input_length,output,tag);
             hsecure_zero(&g,sizeof(g));
-            if(!ok) return HHSM_ERR_INTERNAL;
-            return hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,16U,false);
+            if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_INTERNAL);
+            HHSM_AEAD_RETURN(hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,16U,false));
         }
         ok=haes_gcm_siv_decrypt(&g,nonce,aad,aad_length,input,input_length,ctx->params.tag,output);
         hsecure_zero(&g,sizeof(g));
-        if(!ok) return HHSM_ERR_AUTHENTICATION;
+        if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_AUTHENTICATION);
         *outlen=input_length;
-        return HHSM_OK;
+        HHSM_AEAD_RETURN(HHSM_OK);
     }
     case HHSM_MECH_AES_EAX:
     {
         haes_eax_context_t eax;
-        if(haes_eax_set_key(&eax,ctx->key,(int)(ctx->key_length*8U))!=0) return HHSM_ERR_INVALID_ARGUMENT;
+        memset(&eax,0,sizeof(eax));
+        if(haes_eax_set_key(&eax,ctx->key,(int)(ctx->key_length*8U))!=0) { hsecure_zero(&eax,sizeof(eax)); HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT); }
         if(encrypt)
         {
             ok=haes_eax_encrypt(&eax,nonce,nonce_length,aad,aad_length,input,input_length,output,tag);
             hsecure_zero(&eax,sizeof(eax));
-            if(!ok) return HHSM_ERR_INTERNAL;
-            return hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,16U,false);
+            if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_INTERNAL);
+            HHSM_AEAD_RETURN(hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,16U,false));
         }
         ok=haes_eax_decrypt(&eax,nonce,nonce_length,aad,aad_length,input,input_length,ctx->params.tag,output);
         hsecure_zero(&eax,sizeof(eax));
-        if(!ok) return HHSM_ERR_AUTHENTICATION;
+        if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_AUTHENTICATION);
         *outlen=input_length;
-        return HHSM_OK;
+        HHSM_AEAD_RETURN(HHSM_OK);
     }
     case HHSM_MECH_ASCON_AEAD128:
     {
-        if(ctx->key_length!=HASCON_AEAD128_KEY_SIZE) return HHSM_ERR_INVALID_ARGUMENT;
-        if(nonce_length!=HASCON_AEAD128_NONCE_SIZE) return HHSM_ERR_INVALID_ARGUMENT;
+        if(ctx->key_length!=HASCON_AEAD128_KEY_SIZE) HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT);
+        if(nonce_length!=HASCON_AEAD128_NONCE_SIZE) HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT);
         hascon_aead128_context_t ascon;
-        if(hascon_aead128_set_key(&ascon,ctx->key)!=0) return HHSM_ERR_INVALID_ARGUMENT;
+        memset(&ascon,0,sizeof(ascon));
+        if(hascon_aead128_set_key(&ascon,ctx->key)!=0) { hsecure_zero(&ascon,sizeof(ascon)); HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT); }
         if(encrypt)
         {
             ok=hascon_aead128_encrypt(&ascon,nonce,aad,aad_length,input,input_length,output,tag);
             hsecure_zero(&ascon,sizeof(ascon));
-            if(!ok) return HHSM_ERR_INTERNAL;
-            return hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,HASCON_AEAD128_TAG_SIZE,false);
+            if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_INTERNAL);
+            HHSM_AEAD_RETURN(hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,HASCON_AEAD128_TAG_SIZE,false));
         }
         ok=hascon_aead128_decrypt(&ascon,nonce,aad,aad_length,input,input_length,ctx->params.tag,output);
         hsecure_zero(&ascon,sizeof(ascon));
-        if(!ok) return HHSM_ERR_AUTHENTICATION;
+        if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_AUTHENTICATION);
         *outlen=input_length;
-        return HHSM_OK;
+        HHSM_AEAD_RETURN(HHSM_OK);
     }
     case HHSM_MECH_CHACHA20_POLY1305:
     {
-        if(ctx->key_length!=32U) return HHSM_ERR_INVALID_ARGUMENT;
-        if(nonce_length!=12U) return HHSM_ERR_INVALID_ARGUMENT;
+        if(ctx->key_length!=32U) HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT);
+        if(nonce_length!=12U) HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT);
         if(encrypt)
         {
             ok=hchacha20_poly1305_encrypt(ctx->key,nonce,aad,aad_length,input,input_length,output,tag);
-            if(!ok) return HHSM_ERR_INTERNAL;
-            return hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,16U,false);
+            if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_INTERNAL);
+            HHSM_AEAD_RETURN(hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,16U,false));
         }
         ok=hchacha20_poly1305_decrypt(ctx->key,nonce,aad,aad_length,input,input_length,ctx->params.tag,output);
-        if(!ok) return HHSM_ERR_AUTHENTICATION;
+        if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_AUTHENTICATION);
         *outlen=input_length;
-        return HHSM_OK;
+        HHSM_AEAD_RETURN(HHSM_OK);
     }
     case HHSM_MECH_MAGMA_MGM:
     case HHSM_MECH_KUZNYECHIK_MGM:
     {
         hgost_block_context_t gost;
         hgost_cipher_t cipher=(ctx->mechanism==HHSM_MECH_MAGMA_MGM)?HGOST_CIPHER_MAGMA:HGOST_CIPHER_KUZNYECHIK;
-        if(ctx->key_length!=32U) return HHSM_ERR_INVALID_ARGUMENT;
-        if(!hgost_block_set_key(&gost,cipher,ctx->key)) return HHSM_ERR_INVALID_ARGUMENT;
+        if(ctx->key_length!=32U) HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT);
+        memset(&gost,0,sizeof(gost));
+        if(!hgost_block_set_key(&gost,cipher,ctx->key)) { hsecure_zero(&gost,sizeof(gost)); HHSM_AEAD_RETURN(HHSM_ERR_INVALID_ARGUMENT); }
         if(encrypt)
         {
             ok=hgost_mgm_encrypt(&gost,nonce,nonce_length,aad,aad_length,input,input_length,output,tag);
             hsecure_zero(&gost,sizeof(gost));
-            if(!ok) return HHSM_ERR_INTERNAL;
-            return hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,16U,false);
+            if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_INTERNAL);
+            HHSM_AEAD_RETURN(hhsm_aead_finalize_output(ctx,output,capacity,outlen,output,input_length,tag,16U,false));
         }
         ok=hgost_mgm_decrypt(&gost,nonce,nonce_length,aad,aad_length,input,input_length,ctx->params.tag,output);
         hsecure_zero(&gost,sizeof(gost));
-        if(!ok) return HHSM_ERR_AUTHENTICATION;
+        if(!ok) HHSM_AEAD_RETURN(HHSM_ERR_AUTHENTICATION);
         *outlen=input_length;
-        return HHSM_OK;
+        HHSM_AEAD_RETURN(HHSM_OK);
     }
     default:
         break;
     }
-    return HHSM_ERR_NOT_SUPPORTED;
+    HHSM_AEAD_RETURN(HHSM_ERR_NOT_SUPPORTED);
 }
+
+#undef HHSM_AEAD_RETURN
 
 static hhsm_error_t hhsm_cipher_final(hhsm_mech_context_t *ctx,uint8_t *output,size_t capacity,size_t *outlen)
 {
@@ -1624,9 +1667,14 @@ static hhsm_error_t hhsm_cipher_final(hhsm_mech_context_t *ctx,uint8_t *output,s
         if(ctx->input_length<16U) return HHSM_ERR_INVALID_ARGUMENT;
         if((output==NULL)||(capacity<ctx->input_length)) return HHSM_ERR_BUFFER_TOO_SMALL;
         haes_key_t key;
+        memset(&key,0,sizeof(key));
         int key_result=st->encrypt?haes_set_encrypt_key(ctx->key,(int)(ctx->key_length*8U),&key)
                                    :haes_set_decrypt_key(ctx->key,(int)(ctx->key_length*8U),&key);
-        if(key_result!=0) return HHSM_ERR_INVALID_ARGUMENT;
+        if(key_result!=0)
+        {
+            hsecure_zero(&key,sizeof(key));
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
         haes_cts_mode_t mode=(ctx->params.mode>=HAES_CTS_CS1&&ctx->params.mode<=HAES_CTS_CS3)?(haes_cts_mode_t)ctx->params.mode:HAES_CTS_CS1;
         int r=st->encrypt?haes_cbc_cts_encrypt(ctx->input,output,ctx->input_length,&key,iv,mode)
                         :haes_cbc_cts_decrypt(ctx->input,output,ctx->input_length,&key,iv,mode);
@@ -1654,24 +1702,26 @@ static hhsm_error_t hhsm_cipher_final(hhsm_mech_context_t *ctx,uint8_t *output,s
             *outlen=olen;
             return HHSM_OK;
         }
-        uint8_t temp[HHSM_SOFT_MAX_OBJECT_BYTES];
-        if(ctx->input_length>sizeof(temp)) return HHSM_ERR_INVALID_ARGUMENT;
-        size_t olen=sizeof(temp);
+        if(ctx->input_length>HHSM_SOFT_MAX_OBJECT_BYTES) return HHSM_ERR_INVALID_ARGUMENT;
+        uint8_t *temp=(uint8_t *)hhsm_mech_alloc(&ctx->services,HHSM_SOFT_MAX_OBJECT_BYTES);
+        if(temp==NULL) return HHSM_ERR_NO_MEMORY;
+        memset(temp,0,HHSM_SOFT_MAX_OBJECT_BYTES);
+        size_t olen=HHSM_SOFT_MAX_OBJECT_BYTES;
         int r=(ctx->mechanism==HHSM_MECH_AES_KEY_WRAP_PAD)
             ?haes_unwrap_pad_key(ctx->key,(int)(ctx->key_length*8U),ctx->input,ctx->input_length,temp,&olen)
             :haes_unwrap_key(ctx->key,(int)(ctx->key_length*8U),ctx->input,ctx->input_length,temp,&olen);
         if(r!=0)
         {
-            hsecure_zero(temp,sizeof(temp));
+            hhsm_mech_free(&ctx->services,temp,HHSM_SOFT_MAX_OBJECT_BYTES);
             return HHSM_ERR_AUTHENTICATION;
         }
         if((output==NULL)||(capacity<olen))
         {
-            hsecure_zero(temp,sizeof(temp));
+            hhsm_mech_free(&ctx->services,temp,HHSM_SOFT_MAX_OBJECT_BYTES);
             return HHSM_ERR_BUFFER_TOO_SMALL;
         }
         memcpy(output,temp,olen);
-        hsecure_zero(temp,sizeof(temp));
+        hhsm_mech_free(&ctx->services,temp,HHSM_SOFT_MAX_OBJECT_BYTES);
         *outlen=olen;
         return HHSM_OK;
     }
@@ -2092,6 +2142,11 @@ hhsm_error_t hhsm_mech_sym_update(hhsm_mech_context_t *ctx,const uint8_t *input,
         hhsm_mech_mac_state_t *st=&ctx->state.mac;
         if(hhsm_mech_is_oneshot_mac(ctx->mechanism))
         {
+            if((ctx->input_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+                    (input_length>(HHSM_MECHANISM_MAX_INPUT_LENGTH-ctx->input_length)))
+            {
+                return HHSM_ERR_INVALID_ARGUMENT;
+            }
             if(!hhsm_mech_buffer_append(ctx,input,input_length,HHSM_MECHANISM_MAX_INPUT_LENGTH))
             {
                 return HHSM_ERR_NO_MEMORY;

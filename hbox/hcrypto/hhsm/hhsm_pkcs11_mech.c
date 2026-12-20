@@ -769,6 +769,11 @@ static hhsm_error_t hhsm_pkcs11_do_operation_once(hhsm_pkcs11_state_t *state,CK_
     *output_length=0U;
     if((input==NULL) && (input_length>0U)) return HHSM_ERR_INVALID_ARGUMENT;
     if((output==NULL) && (output_capacity>0U)) return HHSM_ERR_INVALID_ARGUMENT;
+    if((input_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (output_capacity>HHSM_MECHANISM_MAX_OUTPUT_LENGTH))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
     hhsm_mechanism_t mechanism=params->mechanism;
     hhsm_operation_kind_t kind=params->kind;
     if(mechanism==HHSM_MECH_RANDOM)
@@ -962,6 +967,7 @@ static hhsm_error_t hhsm_pkcs11_do_operation_once(hhsm_pkcs11_state_t *state,CK_
     {
         if(kind==HHSM_OPERATION_KIND_ENCRYPT)
         {
+            if(input_length>(SIZE_MAX-aead_tag_size)) return HHSM_ERR_INVALID_ARGUMENT;
             size_t needed=input_length+aead_tag_size;
             uint8_t *temp=(uint8_t *)state->services.alloc(needed,state->services.mem_usr);
             if(temp==NULL)
@@ -1030,6 +1036,11 @@ static hhsm_error_t hhsm_pkcs11_do_operation_once(hhsm_pkcs11_state_t *state,CK_
         }
         else
         {
+            if((params->tag_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+                    (input_length>(SIZE_MAX-params->tag_length)))
+            {
+                return HHSM_ERR_INVALID_ARGUMENT;
+            }
             size_t combined_length=input_length+params->tag_length;
             uint8_t *combined=(uint8_t *)state->services.alloc(combined_length,state->services.mem_usr);
             if(combined==NULL)
@@ -1400,8 +1411,16 @@ hhsm_error_t hhsm_pkcs11_object_use(void *usr,void *session_usr,hhsm_session_id_
     size_t *out_len_ptr=(request->output_length!=NULL)?request->output_length:&output_length;
     if(request->output_length==NULL) *out_len_ptr=0U;
     if(request->output_length!=NULL) *request->output_length=0U;
-    err=hhsm_pkcs11_do_operation_once(state,session.ck_session,&object,object.ck_handle,&params,
-            request->input,request->input_length,request->output,request->output_capacity,out_len_ptr);
+    if((request->input_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (request->output_capacity>HHSM_MECHANISM_MAX_OUTPUT_LENGTH))
+    {
+        err=HHSM_ERR_INVALID_ARGUMENT;
+    }
+    else
+    {
+        err=hhsm_pkcs11_do_operation_once(state,session.ck_session,&object,object.ck_handle,&params,
+                request->input,request->input_length,request->output,request->output_capacity,out_len_ptr);
+    }
     if(err!=HHSM_OK)
     {
         if((request->output!=NULL) && (request->output_capacity>0U))
@@ -1425,6 +1444,42 @@ static bool hhsm_pkcs11_op_session_valid(hhsm_pkcs11_state_t *state,hhsm_pkcs11_
     if((state==NULL) || (op==NULL)) return false;
     if((op->session_usr!=session_usr) || (op->session_id!=session_id)) return false;
     return true;
+}
+
+static void hhsm_pkcs11_cancel_active_operation(hhsm_pkcs11_state_t *state,CK_SESSION_HANDLE ck_session,
+        hhsm_pkcs11_op_mode_t mode,bool decrypt)
+{
+    if((state==NULL) || (state->fn==NULL)) return;
+    uint8_t dummy[64];
+    memset(dummy,0,sizeof(dummy));
+    if(mode==HHSM_PKCS11_OP_DIGEST)
+    {
+        CK_ULONG len=sizeof(dummy);
+        if(state->fn->C_DigestFinal!=NULL) (void)state->fn->C_DigestFinal(ck_session,dummy,&len);
+    }
+    else if(mode==HHSM_PKCS11_OP_MAC_SIGN)
+    {
+        CK_ULONG len=sizeof(dummy);
+        if(state->fn->C_SignFinal!=NULL) (void)state->fn->C_SignFinal(ck_session,dummy,&len);
+    }
+    else if(mode==HHSM_PKCS11_OP_MAC_VERIFY)
+    {
+        uint8_t fake[1]={0};
+        if(state->fn->C_VerifyFinal!=NULL) (void)state->fn->C_VerifyFinal(ck_session,fake,0U);
+    }
+    else if(mode==HHSM_PKCS11_OP_CIPHER_STREAM)
+    {
+        CK_ULONG len=sizeof(dummy);
+        if(decrypt)
+        {
+            if(state->fn->C_DecryptFinal!=NULL) (void)state->fn->C_DecryptFinal(ck_session,dummy,&len);
+        }
+        else
+        {
+            if(state->fn->C_EncryptFinal!=NULL) (void)state->fn->C_EncryptFinal(ck_session,dummy,&len);
+        }
+    }
+    hsecure_zero(dummy,sizeof(dummy));
 }
 
 hhsm_error_t hhsm_pkcs11_mechanism_operation_open(void *usr,void *session_usr,hhsm_session_id_t session_id,
@@ -1550,6 +1605,9 @@ hhsm_error_t hhsm_pkcs11_mechanism_operation_open(void *usr,void *session_usr,hh
     (void)ckm;
     state->services.free(holder,state->services.mem_usr);
     if(err!=HHSM_OK) return err;
+    bool active_op_initialized=(mode==HHSM_PKCS11_OP_DIGEST)||(mode==HHSM_PKCS11_OP_MAC_SIGN)||
+                               (mode==HHSM_PKCS11_OP_MAC_VERIFY)||(mode==HHSM_PKCS11_OP_CIPHER_STREAM);
+    bool active_op_decrypt=(params->kind==HHSM_OPERATION_KIND_DECRYPT)||(params->kind==HHSM_OPERATION_KIND_UNWRAP);
     hhsm_pkcs11_lock(state);
     hhsm_pkcs11_op_t *slot=NULL;
     size_t active=0U;
@@ -1562,6 +1620,7 @@ hhsm_error_t hhsm_pkcs11_mechanism_operation_open(void *usr,void *session_usr,hh
     if((slot==NULL) || (active>=HHSM_PKCS11_MAX_MECHANISM_OPERATIONS))
     {
         hhsm_pkcs11_unlock(state);
+        if(active_op_initialized) hhsm_pkcs11_cancel_active_operation(state,session.ck_session,mode,active_op_decrypt);
         return HHSM_ERR_BUSY;
     }
     memset(slot,0,sizeof(*slot));
@@ -1609,6 +1668,7 @@ hhsm_error_t hhsm_pkcs11_mechanism_operation_open(void *usr,void *session_usr,hh
     if(err!=HHSM_OK)
     {
         hhsm_pkcs11_op_release_buffers(state,slot);
+        if(active_op_initialized) hhsm_pkcs11_cancel_active_operation(state,slot->ck_session,slot->mode,slot->decrypt);
         hhsm_pkcs11_lock(state);
         memset(slot,0,sizeof(*slot));
         hhsm_pkcs11_unlock(state);
@@ -2131,6 +2191,10 @@ hhsm_error_t hhsm_pkcs11_object_export(void *usr,void *session_usr,hhsm_session_
     attr.ulValueLen=(CK_ULONG)output_capacity;
     rv=state->fn->C_GetAttributeValue(session.ck_session,object.ck_handle,&attr,1U);
     if(rv!=CKR_OK) return hhsm_pkcs11_map_rv(rv);
+    if((attr.ulValueLen==CK_UNAVAILABLE_INFORMATION) || ((size_t)attr.ulValueLen>output_capacity))
+    {
+        return HHSM_ERR_PROVIDER_FAILURE;
+    }
     *output_length=(size_t)attr.ulValueLen;
     return HHSM_OK;
 }

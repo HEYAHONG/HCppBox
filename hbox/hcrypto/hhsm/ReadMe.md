@@ -36,6 +36,7 @@
 | `HHSM_SOFT_PIN_FAILURE_DELAY_MS` | 默认 PIN 失败退避基数 | 默认 `0` ms |
 | `HHSM_SOFT_SESSION_TIMEOUT_MS` | 默认会话空闲超时 | 默认 `300000` ms |
 | `HHSM_SOFT_PIN_HASH_ITERATIONS` | 默认 PIN 哈希迭代次数 | 默认 `10000` |
+| `HHSM_SOFT_PIN_HASH_ITERATIONS_MAX` | PIN 哈希迭代次数上限 | 默认 `10000000` |
 | `HHSM_SOFT_PIN_SALT_LENGTH` | PIN 盐长度 | 默认 `16` |
 | `HHSM_SOFT_PIN_HASH_LENGTH` | PIN 哈希长度 | 默认 `32` |
 | `HHSM_SOFT_PERSIST_PASSPHRASE_MAX` | 持久化/备份口令最大长度 | 默认 `128` |
@@ -44,10 +45,12 @@
 | `HHSM_SOFT_PERSIST_TAG_LENGTH` | 持久化/备份AEAD标签长度 | 默认 `16` |
 | `HHSM_SOFT_PERSIST_KDF_ITERATIONS` | 默认持久化PBKDF2迭代次数 | 默认 `10000` |
 | `HHSM_SOFT_PERSIST_KDF_ITERATIONS_MAX` | 允许的最大PBKDF2迭代次数 | 默认 `10000000` |
+| `HHSM_PERSIST_MAX_PLAINTEXT_BYTES` | 持久化/备份明文长度上限 | 默认 `4194304` |
 | `HHSM_STORAGE_KEY_MAX` | 持久化存储键最大长度 | 默认 `64` |
 | `HHSM_MOCK_MAX_SLOTS` | mock provider 最大槽位数 | 默认 `8` |
 | `HHSM_MOCK_MAX_SESSIONS` | mock provider 最大会话数 | 默认 `16` |
 | `HHSM_MOCK_MAX_OPERATIONS` | mock provider 最大异步操作数 | 默认 `8` |
+| `HHSM_MECHANISM_POLICY_DEFAULT` | 默认机制策略标志 | 默认 `0`；弱/旧算法默认关闭 |
 | `HHSM_PKCS11_ENABLE` | 启用/禁用可选 PKCS#11 适配后端 | 默认 `0` |
 | `HHSM_PKCS11_MAX_SLOTS` | PKCS#11 provider 缓存最大槽位数 | 默认 `16` |
 | `HHSM_PKCS11_MAX_SESSIONS` | PKCS#11 provider 最大会话数 | 默认 `32` |

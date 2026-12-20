@@ -415,10 +415,16 @@ hhsm_error_t hhsm_mechanism_operation_update(hhsm_mechanism_operation_t *operati
     size_t local_output_length=0U;
     if(output_length==NULL) output_length=&local_output_length;
     *output_length=0U;
-    if(!hhsm_mechanism_operation_valid(operation)) return HHSM_ERR_INVALID_HANDLE;
-    if((input==NULL)&&(input_length>0U)) return HHSM_ERR_INVALID_ARGUMENT;
-    if((output==NULL)&&(output_capacity>0U)) return HHSM_ERR_INVALID_ARGUMENT;
-    if(operation->finished||(operation->backend_operation==NULL)) return HHSM_ERR_INVALID_STATE;
+    if((!hhsm_mechanism_operation_valid(operation)) ||
+            ((input==NULL)&&(input_length>0U)) ||
+            ((output==NULL)&&(output_capacity>0U)) ||
+            operation->finished||(operation->backend_operation==NULL))
+    {
+        if((output!=NULL)&&(output_capacity>0U)) hsecure_zero(output,output_capacity);
+        return (!hhsm_mechanism_operation_valid(operation))?HHSM_ERR_INVALID_HANDLE:
+               (((input==NULL)&&(input_length>0U))||((output==NULL)&&(output_capacity>0U)))?
+               HHSM_ERR_INVALID_ARGUMENT:HHSM_ERR_INVALID_STATE;
+    }
     hhsm_session_call_t call;
     hhsm_error_t err=hhsm_session_admin_begin(operation->session,HHSM_PERM_CRYPTO_USE,&call);
     if(err!=HHSM_OK) return err;
@@ -452,9 +458,14 @@ hhsm_error_t hhsm_mechanism_operation_final(hhsm_mechanism_operation_t *operatio
     size_t local_output_length=0U;
     if(output_length==NULL) output_length=&local_output_length;
     *output_length=0U;
-    if(!hhsm_mechanism_operation_valid(operation)) return HHSM_ERR_INVALID_HANDLE;
-    if((output==NULL)&&(output_capacity>0U)) return HHSM_ERR_INVALID_ARGUMENT;
-    if(operation->finished||(operation->backend_operation==NULL)) return HHSM_ERR_INVALID_STATE;
+    if((!hhsm_mechanism_operation_valid(operation)) ||
+            ((output==NULL)&&(output_capacity>0U)) ||
+            operation->finished||(operation->backend_operation==NULL))
+    {
+        if((output!=NULL)&&(output_capacity>0U)) hsecure_zero(output,output_capacity);
+        return (!hhsm_mechanism_operation_valid(operation))?HHSM_ERR_INVALID_HANDLE:
+               (((output==NULL)&&(output_capacity>0U))?HHSM_ERR_INVALID_ARGUMENT:HHSM_ERR_INVALID_STATE);
+    }
     hhsm_session_call_t call;
     hhsm_error_t err=hhsm_session_admin_begin(operation->session,HHSM_PERM_CRYPTO_USE,&call);
     if(err!=HHSM_OK) return err;

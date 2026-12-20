@@ -2157,10 +2157,11 @@ hhsm_error_t hx509_hsm_import_private_key_pem(hhsm_session_t *session,const uint
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    /* 纯DER输入直接走DER路径。 */
+    /* 纯DER输入直接走DER路径（含口令加密PKCS#8）。 */
     if(pem[0]==0x30U)
     {
-        return xh509_hsm_import_der_impl(session,pem,pem_length,NULL,key_template,out_object);
+        return hx509_hsm_import_private_key_der(session,pem,pem_length,password,password_length,
+                key_template,out_object);
     }
     uint8_t *der=(uint8_t *)hmalloc(XH509_HSM_PEM_MAX_DER_LENGTH);
     if(der==NULL)

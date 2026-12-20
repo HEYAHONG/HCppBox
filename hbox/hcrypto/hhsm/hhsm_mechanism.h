@@ -41,7 +41,9 @@ extern "C"
 #define HHSM_MECH_FLAG_POST_QUANTUM            (1U << 18)
 
 /* provider机制策略标志（hhsm_soft_config_t/hhsm_mock_config_t追加字段）。 */
+#ifndef HHSM_MECHANISM_POLICY_DEFAULT
 #define HHSM_MECHANISM_POLICY_DEFAULT          (0U)
+#endif
 #define HHSM_MECHANISM_POLICY_ALLOW_WEAK       (1U << 0)
 #define HHSM_MECHANISM_POLICY_ALLOW_LEGACY     (1U << 1)
 #define HHSM_MECHANISM_POLICY_MASK             (HHSM_MECHANISM_POLICY_ALLOW_WEAK | \

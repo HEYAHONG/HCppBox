@@ -770,7 +770,10 @@ static hhsm_error_t hhsm_mock_token_wipe(void *usr,void *session_usr,hhsm_sessio
                 state->token_initialized[slot_id]=false;
                 hsecure_zero(state->label[slot_id],sizeof(state->label[slot_id]));
                 hsecure_zero(state->objects[slot_id],sizeof(state->objects[slot_id]));
+                hsecure_zero(state->states[slot_id],sizeof(state->states[slot_id]));
                 state->next_object_id[slot_id]=0U;
+                hsecure_zero(state->pin,sizeof(state->pin));
+                state->pin_length=0U;
             }
         }
     }
@@ -1688,6 +1691,13 @@ static hhsm_error_t hhsm_mock_object_rotate(void *usr,void *session_usr,hhsm_ses
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     uint64_t now=hhsm_mock_now(state);
+    hhsm_object_record_t *candidate=(hhsm_object_record_t *)state->services.alloc(
+            sizeof(hhsm_object_record_t),state->services.mem_usr);
+    if(candidate==NULL)
+    {
+        return HHSM_ERR_NO_MEMORY;
+    }
+    memset(candidate,0,sizeof(*candidate));
     bool in_range=false;
     hhsm_error_t err=HHSM_OK;
     hhsm_mock_lock(state);
@@ -1721,28 +1731,34 @@ static hhsm_error_t hhsm_mock_object_rotate(void *usr,void *session_usr,hhsm_ses
                 }
                 else
                 {
-                    memset(record->material,0,sizeof(record->material));
-                    memcpy(record->material,params->new_material,params->new_material_length);
-                    record->material_length=params->new_material_length;
-                    if((record->object_class==HHSM_OBJECT_CLASS_SECRET_KEY)||
-                            (record->object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY)||
-                            (record->object_class==HHSM_OBJECT_CLASS_PUBLIC_KEY))
+                    *candidate=*record;
+                    memset(candidate->material,0,sizeof(candidate->material));
+                    memcpy(candidate->material,params->new_material,params->new_material_length);
+                    candidate->material_length=params->new_material_length;
+                    if((candidate->object_class==HHSM_OBJECT_CLASS_SECRET_KEY)||
+                            (candidate->object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY)||
+                            (candidate->object_class==HHSM_OBJECT_CLASS_PUBLIC_KEY))
                     {
-                        hhsm_error_t validate_err=hhsm_mech_validate_key(record);
-                        if(validate_err!=HHSM_OK) err=validate_err;
+                        err=hhsm_mech_validate_key(candidate);
                     }
-                    if(err==HHSM_OK) record->generation++;
-                    if(record->generation==0U)
+                    if(err==HHSM_OK)
                     {
-                        record->generation=1U;
+                        candidate->generation++;
+                        if(candidate->generation==0U)
+                        {
+                            candidate->generation=1U;
+                        }
+                        candidate->modified_ms=now;
+                        *record=*candidate;
+                        hhsm_object_attributes_from_record(record,out_attributes);
                     }
-                    record->modified_ms=now;
-                    hhsm_object_attributes_from_record(record,out_attributes);
                 }
             }
         }
     }
     hhsm_mock_unlock(state);
+    hsecure_zero(candidate,sizeof(*candidate));
+    state->services.free(candidate,state->services.mem_usr);
     return err;
 }
 
@@ -2037,6 +2053,7 @@ static hhsm_error_t hhsm_mock_stateful_sign_impl(void *usr,void *session_usr,hhs
     if(state->magic!=HHSM_MOCK_MAGIC) return HHSM_ERR_INVALID_HANDLE;
     if((request->output==NULL)&&(request->output_capacity>0U)) return HHSM_ERR_INVALID_ARGUMENT;
     if((request->input==NULL)&&(request->input_length>0U)) return HHSM_ERR_INVALID_ARGUMENT;
+    if(request->input_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) return HHSM_ERR_INVALID_ARGUMENT;
     if(hhsm_mock_failed(state,HHSM_MOCK_FAIL_MECHANISM)||hhsm_mock_failed(state,HHSM_MOCK_FAIL_OBJECT_ACCESS)||
             hhsm_mock_failed(state,HHSM_MOCK_FAIL_STATEFUL_SIGN)||hhsm_mock_failed(state,HHSM_MOCK_FAIL_STATE_READ))
     {
@@ -2057,9 +2074,9 @@ static hhsm_error_t hhsm_mock_stateful_sign_impl(void *usr,void *session_usr,hhs
     uint8_t *new_state=(uint8_t *)state->services.alloc(HHSM_SOFT_MAX_STATE_BYTES,state->services.mem_usr);
     if((snapshot==NULL)||(state_copy==NULL)||(new_state==NULL))
     {
-        if(snapshot!=NULL) state->services.free(snapshot,state->services.mem_usr);
-        if(state_copy!=NULL) state->services.free(state_copy,state->services.mem_usr);
-        if(new_state!=NULL) state->services.free(new_state,state->services.mem_usr);
+        if(snapshot!=NULL) { hsecure_zero(snapshot,sizeof(*snapshot)); state->services.free(snapshot,state->services.mem_usr); }
+        if(state_copy!=NULL) { hsecure_zero(state_copy,HHSM_SOFT_MAX_STATE_BYTES); state->services.free(state_copy,state->services.mem_usr); }
+        if(new_state!=NULL) { hsecure_zero(new_state,HHSM_SOFT_MAX_STATE_BYTES); state->services.free(new_state,state->services.mem_usr); }
         return HHSM_ERR_NO_MEMORY;
     }
     memset(snapshot,0,sizeof(*snapshot));
@@ -2195,8 +2212,8 @@ static hhsm_error_t hhsm_mock_stateful_info_impl(void *usr,void *session_usr,hhs
     uint8_t *state_copy=(uint8_t *)state->services.alloc(HHSM_SOFT_MAX_STATE_BYTES,state->services.mem_usr);
     if((snapshot==NULL)||(state_copy==NULL))
     {
-        if(snapshot!=NULL) state->services.free(snapshot,state->services.mem_usr);
-        if(state_copy!=NULL) state->services.free(state_copy,state->services.mem_usr);
+        if(snapshot!=NULL) { hsecure_zero(snapshot,sizeof(*snapshot)); state->services.free(snapshot,state->services.mem_usr); }
+        if(state_copy!=NULL) { hsecure_zero(state_copy,HHSM_SOFT_MAX_STATE_BYTES); state->services.free(state_copy,state->services.mem_usr); }
         return HHSM_ERR_NO_MEMORY;
     }
     memset(snapshot,0,sizeof(*snapshot));
@@ -3837,6 +3854,7 @@ void hhsm_mock_config_init(hhsm_mock_config_t *config)
     config->async_cancel_supported=true;
     config->async_delay_ms=0U;
     config->async_result=HHSM_OK;
+    config->mechanism_flags=HHSM_MECHANISM_POLICY_DEFAULT;
 }
 
 static void hhsm_mock_normalize_config(const hhsm_mock_config_t *input,hhsm_mock_config_t *output)
@@ -3905,12 +3923,14 @@ hhsm_error_t hhsm_mock_provider_create(hhsm_context_t *context,const hhsm_mock_c
             || (effective.pin_length==0U) || (effective.pin_length>HHSM_SOFT_PIN_MAX_LENGTH)
             || ((effective.mechanism_flags&~HHSM_MECHANISM_POLICY_MASK)!=0U))
     {
+        hsecure_zero(&effective,sizeof(effective));
         return HHSM_ERR_INVALID_ARGUMENT;
     }
 
     hhsm_mock_state_t *state=(hhsm_mock_state_t *)services.alloc(sizeof(hhsm_mock_state_t),services.mem_usr);
     if(state==NULL)
     {
+        hsecure_zero(&effective,sizeof(effective));
         return HHSM_ERR_NO_MEMORY;
     }
     memset(state,0,sizeof(*state));
@@ -3919,11 +3939,14 @@ hhsm_error_t hhsm_mock_provider_create(hhsm_context_t *context,const hhsm_mock_c
     memcpy(&state->config,&effective,sizeof(state->config));
     memcpy(state->pin,effective.pin,effective.pin_length);
     state->pin_length=effective.pin_length;
+    hsecure_zero(state->config.pin,sizeof(state->config.pin));
+    state->config.pin_length=0U;
     for(uint32_t i=0;i<effective.slot_count;i++)
     {
         state->token_initialized[i]=true;
         hhsm_copy_string(state->label[i],sizeof(state->label[i]),"Mock HSM");
     }
+    hsecure_zero(&effective,sizeof(effective));
 
     err=hhsm_context_register_provider(context,"mock",&hhsm_mock_ops,state,out_provider);
     if(err!=HHSM_OK)

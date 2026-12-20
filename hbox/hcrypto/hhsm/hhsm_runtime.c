@@ -515,6 +515,22 @@ hhsm_error_t hhsm_context_unregister_provider(hhsm_context_t *context,hhsm_provi
             return HHSM_ERR_BUSY;
         }
     }
+    for(struct hhsm_mechanism_operation *operation=provider->mechanism_handles; operation!=NULL; operation=operation->next)
+    {
+        if((!operation->closed) && (!operation->finished))
+        {
+            hhsm_context_unlock(context);
+            return HHSM_ERR_BUSY;
+        }
+    }
+    for(struct hhsm_hpke_context *hpke=provider->hpke_handles; hpke!=NULL; hpke=hpke->next)
+    {
+        if(!hpke->closed)
+        {
+            hhsm_context_unlock(context);
+            return HHSM_ERR_BUSY;
+        }
+    }
     hhsm_provider_t **link=&context->providers;
     while((*link)!=NULL)
     {

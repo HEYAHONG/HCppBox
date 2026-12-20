@@ -744,6 +744,10 @@ static hhsm_error_t hhsm_pkcs11_slot_has_mechanism_locked_query(hhsm_pkcs11_stat
     bool allocated=false;
     if(count>(CK_ULONG)128U)
     {
+        if((count>65536U) || ((size_t)count>(SIZE_MAX/sizeof(CK_MECHANISM_TYPE))))
+        {
+            return HHSM_ERR_PROVIDER_FAILURE;
+        }
         list=(CK_MECHANISM_TYPE *)state->services.alloc(sizeof(CK_MECHANISM_TYPE)*(size_t)count,
                 state->services.mem_usr);
         if(list==NULL)
@@ -2359,6 +2363,7 @@ static hhsm_error_t hhsm_pkcs11_refresh_slots(hhsm_pkcs11_state_t *state)
         CK_ULONG actual=count;
         rv=state->fn->C_GetSlotList(CK_FALSE,slots,&actual);
         if(rv!=CKR_OK) return hhsm_pkcs11_map_rv(rv);
+        if(actual>HHSM_PKCS11_MAX_SLOTS) return HHSM_ERR_PROVIDER_FAILURE;
         count=actual;
     }
     hhsm_pkcs11_lock(state);
@@ -4152,6 +4157,7 @@ void hhsm_pkcs11_config_init(hhsm_pkcs11_config_t *config)
     config->flags=HHSM_PKCS11_FLAG_INIT_OS_LOCKING;
     config->max_sessions=HHSM_PKCS11_MAX_SESSIONS;
     config->session_timeout_ms=HHSM_SOFT_SESSION_TIMEOUT_MS;
+    config->mechanism_policy=HHSM_MECHANISM_POLICY_DEFAULT;
 }
 
 static void hhsm_pkcs11_destroy(void *usr)

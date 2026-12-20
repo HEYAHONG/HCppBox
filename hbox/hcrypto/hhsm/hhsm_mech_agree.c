@@ -48,20 +48,6 @@ static uint32_t hhsm_agree_hpke_kem_from_curve(hhsm_curve_t curve)
     }
 }
 
-static hhsm_curve_t hhsm_agree_curve_from_params(const hhsm_mechanism_params_t *params,uint32_t kem_id)
-{
-    if(kem_id!=0U)
-    {
-        hhsm_curve_t curve=hhsm_agree_curve_from_hpke_kem(kem_id);
-        if(curve!=HHSM_CURVE_NONE) return curve;
-    }
-    if((params!=NULL)&&(params->curve!=HHSM_CURVE_NONE))
-    {
-        return params->curve;
-    }
-    return HHSM_CURVE_NONE;
-}
-
 static uint32_t hhsm_agree_effective_hpke_kem(const hhsm_mechanism_params_t *params)
 {
     if((params!=NULL)&&(params->hpke_kem!=0U))
@@ -1485,22 +1471,23 @@ static hhsm_error_t hhsm_agree_hpke_oneshot(hhsm_mech_context_t *ctx,uint8_t *ou
     if(enc_len==0U) return HHSM_ERR_INVALID_ARGUMENT;
     hhpke_context_ex_t hp_ctx;
     memset(&hp_ctx,0,sizeof(hp_ctx));
+#define HHSM_HPKE_RETURN(expr) do { hhpke_cleanup_ex(&hp_ctx); return (expr); } while(0)
     hhsm_error_t err=HHSM_ERR_INVALID_ARGUMENT;
     if(encrypt)
     {
         size_t tag_length=hhpke_aead_tag_length(aead_id);
-        if(tag_length==0U) return HHSM_ERR_INVALID_ARGUMENT;
-        if((ctx->input==NULL)&&(ctx->input_length>0U)) return HHSM_ERR_INVALID_ARGUMENT;
-        if(ctx->input_length>(SIZE_MAX-enc_len-tag_length)) return HHSM_ERR_INVALID_ARGUMENT;
+        if(tag_length==0U) HHSM_HPKE_RETURN(HHSM_ERR_INVALID_ARGUMENT);
+        if((ctx->input==NULL)&&(ctx->input_length>0U)) HHSM_HPKE_RETURN(HHSM_ERR_INVALID_ARGUMENT);
+        if(ctx->input_length>(SIZE_MAX-enc_len-tag_length)) HHSM_HPKE_RETURN(HHSM_ERR_INVALID_ARGUMENT);
         size_t needed=enc_len+ctx->input_length+tag_length;
-        if((output==NULL)||(capacity<needed)) return HHSM_ERR_BUFFER_TOO_SMALL;
+        if((output==NULL)||(capacity<needed)) HHSM_HPKE_RETURN(HHSM_ERR_BUFFER_TOO_SMALL);
         uint8_t enc[HHPKE_MAX_KEM_ENC_LENGTH];
         if(!hhpke_setup_sender_kem_ex(&hp_ctx,enc,enc_len,key_data,key_length,
                 (uint16_t)kem_id,mode,kdf_id,aead_id,psk,ctx->params.secret_length,
                 psk_id,ctx->params.id_length,info,ctx->params.info_length,NULL,0U))
         {
             hsecure_zero(enc,sizeof(enc));
-            return HHSM_ERR_INVALID_ARGUMENT;
+            HHSM_HPKE_RETURN(HHSM_ERR_INVALID_ARGUMENT);
         }
         bool ok=hhpke_seal_ex(&hp_ctx,ctx->params.aad,ctx->params.aad_length,
                 ctx->input,ctx->input_length,output+enc_len);
@@ -1515,19 +1502,19 @@ static hhsm_error_t hhsm_agree_hpke_oneshot(hhsm_mech_context_t *ctx,uint8_t *ou
     else
     {
         size_t tag_length=hhpke_aead_tag_length(aead_id);
-        if(tag_length==0U) return HHSM_ERR_INVALID_ARGUMENT;
+        if(tag_length==0U) HHSM_HPKE_RETURN(HHSM_ERR_INVALID_ARGUMENT);
         if((ctx->input==NULL)||(ctx->input_length<(enc_len+tag_length)))
         {
-            return HHSM_ERR_INVALID_ARGUMENT;
+            HHSM_HPKE_RETURN(HHSM_ERR_INVALID_ARGUMENT);
         }
         size_t ct_length=ctx->input_length-enc_len;
         size_t pt_length=ct_length-tag_length;
-        if((output==NULL)||(capacity<pt_length)) return HHSM_ERR_BUFFER_TOO_SMALL;
+        if((output==NULL)||(capacity<pt_length)) HHSM_HPKE_RETURN(HHSM_ERR_BUFFER_TOO_SMALL);
         if(!hhpke_setup_receiver_kem_ex(&hp_ctx,ctx->input,enc_len,key_data,key_length,
                 (uint16_t)kem_id,mode,kdf_id,aead_id,psk,ctx->params.secret_length,
                 psk_id,ctx->params.id_length,info,ctx->params.info_length,NULL,0U))
         {
-            return HHSM_ERR_AUTHENTICATION;
+            HHSM_HPKE_RETURN(HHSM_ERR_AUTHENTICATION);
         }
         if(!hhpke_open_ex(&hp_ctx,ctx->params.aad,ctx->params.aad_length,
                 ctx->input+enc_len,ct_length,output))
@@ -1540,9 +1527,10 @@ static hhsm_error_t hhsm_agree_hpke_oneshot(hhsm_mech_context_t *ctx,uint8_t *ou
             err=HHSM_OK;
         }
     }
-    hhpke_cleanup_ex(&hp_ctx);
-    return err;
+    HHSM_HPKE_RETURN(err);
 }
+#undef HHSM_HPKE_RETURN
+
 
 /* ------------------------------------------------------------------------- */
 /* 引擎入口                                                                   */
@@ -1692,6 +1680,7 @@ hhsm_error_t hhsm_mech_hpke_extract_key(const hhsm_object_record_t *record,bool 
             if(pub_len>output_capacity) return HHSM_ERR_BUFFER_TOO_SMALL;
             if(!hhpke_kem_public_key_from_private((uint16_t)kem_id,key_data,key_length,output,pub_len))
             {
+                hsecure_zero(output,pub_len);
                 return HHSM_ERR_INTERNAL;
             }
             *output_length=pub_len;
@@ -1824,16 +1813,22 @@ hhsm_error_t hhsm_mech_hpke_sender_setup(hhpke_context_ex_t *ctx,const hhsm_obje
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     uint8_t pkR[HHPKE_MAX_KEM_ENC_LENGTH];
+    uint8_t skS[HHPKE_MAX_KEM_PRIVATE_KEY_LENGTH];
+    memset(pkR,0,sizeof(pkR));
+    memset(skS,0,sizeof(skS));
     size_t pkR_len=0U;
     hhsm_error_t err=hhsm_mech_hpke_extract_key(recipient,false,params->kem_id,
             pkR,sizeof(pkR),&pkR_len);
-    if(err!=HHSM_OK) return err;
+    if(err!=HHSM_OK)
+    {
+        hsecure_zero(pkR,sizeof(pkR));
+        return err;
+    }
     if(pkR_len!=needed)
     {
         hsecure_zero(pkR,sizeof(pkR));
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    uint8_t skS[HHPKE_MAX_KEM_PRIVATE_KEY_LENGTH];
     size_t skS_len=0U;
     if(auth)
     {
@@ -1841,6 +1836,7 @@ hhsm_error_t hhsm_mech_hpke_sender_setup(hhpke_context_ex_t *ctx,const hhsm_obje
         if(err!=HHSM_OK)
         {
             hsecure_zero(pkR,sizeof(pkR));
+            hsecure_zero(skS,sizeof(skS));
             return err;
         }
     }
@@ -1870,10 +1866,16 @@ hhsm_error_t hhsm_mech_hpke_receiver_setup(hhpke_context_ex_t *ctx,const hhsm_ob
     bool auth=(params->mode==HHSM_HPKE_MODE_AUTH)||(params->mode==HHSM_HPKE_MODE_AUTH_PSK);
     if(auth!=(sender!=NULL)) return HHSM_ERR_INVALID_ARGUMENT;
     uint8_t skR[HHPKE_MAX_KEM_PRIVATE_KEY_LENGTH];
+    uint8_t pkS[HHPKE_MAX_KEM_ENC_LENGTH];
+    memset(skR,0,sizeof(skR));
+    memset(pkS,0,sizeof(pkS));
     size_t skR_len=0U;
     hhsm_error_t err=hhsm_mech_hpke_extract_key(recipient,true,params->kem_id,skR,sizeof(skR),&skR_len);
-    if(err!=HHSM_OK) return err;
-    uint8_t pkS[HHPKE_MAX_KEM_ENC_LENGTH];
+    if(err!=HHSM_OK)
+    {
+        hsecure_zero(skR,sizeof(skR));
+        return err;
+    }
     size_t pkS_len=0U;
     if(auth)
     {
@@ -1881,6 +1883,7 @@ hhsm_error_t hhsm_mech_hpke_receiver_setup(hhpke_context_ex_t *ctx,const hhsm_ob
         if(err!=HHSM_OK)
         {
             hsecure_zero(skR,sizeof(skR));
+            hsecure_zero(pkS,sizeof(pkS));
             return err;
         }
         if(pkS_len!=needed)

@@ -718,6 +718,11 @@ hhsm_error_t hhsm_object_export(hhsm_object_t *object,uint8_t *output,size_t out
                                         object->backend_handle,output,output_capacity,output_length);
     }
     hhsm_session_admin_end(&call);
+    if((err!=HHSM_OK) && (err!=HHSM_ERR_BUFFER_TOO_SMALL))
+    {
+        if((output!=NULL) && (output_capacity>0U)) hsecure_zero(output,output_capacity);
+        *output_length=0U;
+    }
     return err;
 }
 
@@ -759,6 +764,11 @@ hhsm_error_t hhsm_object_wrap_key(hhsm_object_t *wrapping_key,hhsm_object_t *tar
                                       output,output_capacity,output_length);
     }
     hhsm_session_admin_end(&call);
+    if((err!=HHSM_OK) && (err!=HHSM_ERR_BUFFER_TOO_SMALL))
+    {
+        if((output!=NULL) && (output_capacity>0U)) hsecure_zero(output,output_capacity);
+        *output_length=0U;
+    }
     return err;
 }
 
@@ -1069,14 +1079,19 @@ static hhsm_error_t hhsm_object_use_internal(hhsm_object_t *object,const hhsm_ob
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    if(!hhsm_struct_size_ok(request->struct_size,offsetof(hhsm_object_operation_request_t,parameters)))
-    {
-        return HHSM_ERR_INVALID_ARGUMENT;
-    }
-    if((request->kind==HHSM_OPERATION_KIND_NONE) ||
+    if(!hhsm_struct_size_ok(request->struct_size,offsetof(hhsm_object_operation_request_t,parameters)) ||
+            (request->kind==HHSM_OPERATION_KIND_NONE) ||
             ((request->input==NULL) && (request->input_length!=0U)) ||
             ((request->output==NULL) && (request->output_capacity!=0U)))
     {
+        if((request->output!=NULL) && (request->output_capacity>0U))
+        {
+            hsecure_zero(request->output,request->output_capacity);
+        }
+        if(request->output_length!=NULL)
+        {
+            *request->output_length=0U;
+        }
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     hhsm_session_call_t call;
@@ -1394,6 +1409,11 @@ hhsm_error_t hhsm_backup_export(hhsm_provider_t *provider,hhsm_slot_id_t slot_id
         err=provider->ops.backup_export(provider->usr,slot_id,params,output,output_capacity,output_length);
     }
     hhsm_provider_release(provider);
+    if((err!=HHSM_OK) && (err!=HHSM_ERR_BUFFER_TOO_SMALL))
+    {
+        if((output!=NULL) && (output_capacity>0U)) hsecure_zero(output,output_capacity);
+        *output_length=0U;
+    }
     return err;
 }
 

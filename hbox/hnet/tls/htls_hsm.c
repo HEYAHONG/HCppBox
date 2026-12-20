@@ -136,8 +136,10 @@ static bool htls_hsm_sign_pq(htls_context_t *context,htls_pq_signature_algorithm
     {
         return false;
     }
+    size_t capacity=*signature_length;
     if(!htls_hsm_context_ready(context))
     {
+        htls_secure_zero(signature,capacity);
         *signature_length=0;
         return false;
     }
@@ -148,6 +150,7 @@ static bool htls_hsm_sign_pq(htls_context_t *context,htls_pq_signature_algorithm
     if(hx509_algorithm==HX509_SIGNATURE_ALGORITHM_UNKNOWN)
     {
         htls_hsm_record_error(context,HHSM_ERR_NOT_SUPPORTED);
+        htls_secure_zero(signature,capacity);
         *signature_length=0;
         return false;
     }
@@ -157,6 +160,7 @@ static bool htls_hsm_sign_pq(htls_context_t *context,htls_pq_signature_algorithm
         htls_hsm_record_error(context,HHSM_OK);
         return true;
     }
+    htls_secure_zero(signature,capacity);
     htls_hsm_record_error(context,error);
     return false;
 }
@@ -168,8 +172,10 @@ static bool htls_hsm_sign_stateful(htls_context_t *context,const uint8_t *messag
     {
         return false;
     }
+    size_t capacity=*signature_length;
     if(!htls_hsm_context_ready(context))
     {
+        htls_secure_zero(signature,capacity);
         *signature_length=0;
         return false;
     }
@@ -177,6 +183,7 @@ static bool htls_hsm_sign_stateful(htls_context_t *context,const uint8_t *messag
             || (context->htls_tls_config.hsm_stateful_algorithm==HTLS_HSM_STATEFUL_NONE))
     {
         htls_hsm_record_error(context,HHSM_ERR_POLICY);
+        htls_secure_zero(signature,capacity);
         *signature_length=0;
         return false;
     }
@@ -220,6 +227,8 @@ static bool htls_hsm_sign_stateful(htls_context_t *context,const uint8_t *messag
         htls_hsm_record_error(context,HHSM_OK);
         return true;
     }
+    htls_secure_zero(signature,capacity);
+    *signature_length=0;
     htls_hsm_record_error(context,error);
     return false;
 }
@@ -231,16 +240,18 @@ static bool htls_hsm_sign_gost(htls_context_t *context,bool is512,const uint8_t 
     {
         return false;
     }
+    size_t capacity=*signature_length;
     if(!htls_hsm_context_ready(context))
     {
+        htls_secure_zero(signature,capacity);
         *signature_length=0;
         return false;
     }
     size_t expected=(is512?64U:32U)*2U;
-    size_t capacity=*signature_length;
     if(capacity<expected)
     {
         htls_hsm_record_error(context,HHSM_ERR_BUFFER_TOO_SMALL);
+        htls_secure_zero(signature,capacity);
         *signature_length=0;
         return false;
     }
@@ -265,6 +276,7 @@ static bool htls_hsm_sign_gost(htls_context_t *context,bool is512,const uint8_t 
         htls_hsm_record_error(context,HHSM_OK);
         return true;
     }
+    htls_secure_zero(signature,capacity);
     htls_hsm_record_error(context,error);
     *signature_length=0;
     return false;
@@ -310,6 +322,7 @@ static bool htls_hsm_rsa_decrypt_premaster(htls_context_t *context,const uint8_t
     }
     else
     {
+        htls_secure_zero(premaster,48U);
         htls_hsm_record_error(context,error);
     }
     htls_secure_zero(plaintext,sizeof(plaintext));
@@ -328,8 +341,10 @@ static bool htls_hsm_ecdh(htls_context_t *context,uint16_t named_curve,
     {
         return false;
     }
+    size_t capacity=*shared_length;
     if(!htls_hsm_context_ready(context))
     {
+        htls_secure_zero(shared,capacity);
         *shared_length=0;
         return false;
     }
@@ -337,6 +352,7 @@ static bool htls_hsm_ecdh(htls_context_t *context,uint16_t named_curve,
     if(curve==HHSM_CURVE_NONE)
     {
         htls_hsm_record_error(context,HHSM_ERR_NOT_SUPPORTED);
+        htls_secure_zero(shared,capacity);
         *shared_length=0;
         return false;
     }
@@ -345,7 +361,6 @@ static bool htls_hsm_ecdh(htls_context_t *context,uint16_t named_curve,
     params.mechanism=HHSM_MECH_ECDH;
     params.kind=HHSM_OPERATION_KIND_DERIVE;
     params.curve=curve;
-    size_t capacity=*shared_length;
     size_t output_length=0;
     hhsm_error_t error=hx509_hsm_key_agree(context->htls_tls_config.hsm_key,&params,
                                           peer_compressed,peer_compressed_length,
@@ -365,6 +380,7 @@ static bool htls_hsm_ecdh(htls_context_t *context,uint16_t named_curve,
             return true;
         }
     }
+    htls_secure_zero(shared,capacity);
     htls_hsm_record_error(context,error);
     *shared_length=0;
     return false;
@@ -380,8 +396,10 @@ static bool htls_hsm_dh_derive(htls_context_t *context,
     {
         return false;
     }
+    size_t capacity=*shared_length;
     if(!htls_hsm_context_ready(context))
     {
+        htls_secure_zero(shared,capacity);
         *shared_length=0;
         return false;
     }
@@ -393,7 +411,6 @@ static bool htls_hsm_dh_derive(htls_context_t *context,
     params.dh_p_length=prime_length;
     params.dh_g=generator;
     params.dh_g_length=generator_length;
-    size_t capacity=*shared_length;
     size_t output_length=0;
     hhsm_error_t error=hx509_hsm_key_agree(context->htls_tls_config.hsm_key,&params,
                                           peer_public,peer_public_length,
@@ -404,6 +421,7 @@ static bool htls_hsm_dh_derive(htls_context_t *context,
         htls_hsm_record_error(context,HHSM_OK);
         return true;
     }
+    htls_secure_zero(shared,capacity);
     htls_hsm_record_error(context,error);
     *shared_length=0;
     return false;
@@ -418,8 +436,10 @@ static bool htls_hsm_gost_vko(htls_context_t *context,
     {
         return false;
     }
+    size_t capacity=*output_length;
     if(!htls_hsm_context_ready(context))
     {
+        htls_secure_zero(output,capacity);
         *output_length=0;
         return false;
     }
@@ -430,7 +450,6 @@ static bool htls_hsm_gost_vko(htls_context_t *context,
     params.curve=HHSM_CURVE_NONE;
     params.ukm=ukm;
     params.ukm_length=ukm_length;
-    size_t capacity=*output_length;
     size_t result_length=0;
     hhsm_error_t error=hx509_hsm_key_agree(context->htls_tls_config.hsm_key,&params,
                                           peer_public,peer_public_length,
@@ -441,6 +460,7 @@ static bool htls_hsm_gost_vko(htls_context_t *context,
         htls_hsm_record_error(context,HHSM_OK);
         return true;
     }
+    htls_secure_zero(output,capacity);
     htls_hsm_record_error(context,error);
     *output_length=0;
     return false;
@@ -475,6 +495,7 @@ static bool htls_hsm_gost_keg(htls_context_t *context,const hgost_curve_t *curve
            && (vko_length==64U);
     }
     htls_secure_zero(ukm,sizeof(ukm));
+    if(!ok) htls_secure_zero(output,64U);
     return ok;
 }
 
@@ -492,6 +513,7 @@ static bool htls_hsm_gost_keg_28147(htls_context_t *context,const hgost_curve_t 
             && (vko_length==sizeof(vko))
             && hgost28147_cp_diversify(vko,hash,key);
     htls_secure_zero(vko,sizeof(vko));
+    if(!ok) htls_secure_zero(key,32U);
     return ok;
 }
 

@@ -613,8 +613,24 @@ hhsm_error_t hhsm_mech_validate_params(const hhsm_mechanism_params_t *params)
     if((params->aad_length>HHSM_MECHANISM_MAX_AAD_LENGTH) ||
             (params->salt_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
             (params->info_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->info2_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->info3_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
             (params->custom_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
             (params->context_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->nonce_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->nonce2_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->iv_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->tag_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->label_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->id_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->secret_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->ad_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->pss_salt_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->spii_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->spir_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->seed_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->randomizer_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
+            (params->mu_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
             (params->dh_p_length>HHSM_MAX_DH_PARAM_BYTES) ||
             (params->dh_g_length>HHSM_MAX_DH_PARAM_BYTES) ||
             (params->dh_q_length>HHSM_MAX_DH_PARAM_BYTES) ||
@@ -623,7 +639,21 @@ hhsm_error_t hhsm_mech_validate_params(const hhsm_mechanism_params_t *params)
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    if(((params->dh_p_length>0U)&&(params->dh_p==NULL)) ||
+    if(((params->nonce_length>0U)&&(params->nonce==NULL)) ||
+            ((params->nonce2_length>0U)&&(params->nonce2==NULL)) ||
+            ((params->iv_length>0U)&&(params->iv==NULL)) ||
+            ((params->aad_length>0U)&&(params->aad==NULL)) ||
+            ((params->tag_length>0U)&&(params->tag==NULL)) ||
+            ((params->salt_length>0U)&&(params->salt==NULL)) ||
+            ((params->info_length>0U)&&(params->info==NULL)) ||
+            ((params->info2_length>0U)&&(params->info2==NULL)) ||
+            ((params->info3_length>0U)&&(params->info3==NULL)) ||
+            ((params->label_length>0U)&&(params->label==NULL)) ||
+            ((params->id_length>0U)&&(params->id==NULL)) ||
+            ((params->custom_length>0U)&&(params->custom==NULL)) ||
+            ((params->secret_length>0U)&&(params->secret==NULL)) ||
+            ((params->ad_length>0U)&&(params->ad==NULL)) ||
+            ((params->dh_p_length>0U)&&(params->dh_p==NULL)) ||
             ((params->dh_g_length>0U)&&(params->dh_g==NULL)) ||
             ((params->dh_q_length>0U)&&(params->dh_q==NULL)) ||
             ((params->ukm_length>0U)&&(params->ukm==NULL)) ||
@@ -634,10 +664,7 @@ hhsm_error_t hhsm_mech_validate_params(const hhsm_mechanism_params_t *params)
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    if((params->seed_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
-            (params->randomizer_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
-            (params->mu_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) ||
-            (params->context_length>255U))
+    if(params->context_length>255U)
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
@@ -654,7 +681,7 @@ bool hhsm_mech_buffer_append(hhsm_mech_context_t *ctx,const uint8_t *data,size_t
     {
         return true;
     }
-    if(length>(limit-ctx->input_length))
+    if((ctx->input_length>limit) || (length>(limit-ctx->input_length)))
     {
         return false;
     }
@@ -775,6 +802,10 @@ static hhsm_error_t hhsm_mech_context_from_request(hhsm_mech_context_t *ctx,cons
     if(err!=HHSM_OK)
     {
         return err;
+    }
+    if(request->input_length>HHSM_MECHANISM_MAX_INPUT_LENGTH)
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
     }
     /* 变长输出机制未指定长度时，一次性调用按输出缓冲容量推导。 */
     if((params.output_length==0U) && ((request->output_capacity>0U)&&(request->output_capacity<=HHSM_MECHANISM_MAX_OUTPUT_LENGTH)))
@@ -1033,6 +1064,14 @@ hhsm_error_t hhsm_mech_context_final(hhsm_mech_context_t *ctx,uint8_t *output,si
         {
             hsecure_zero(output,output_capacity);
         }
+        if((ctx->params.shared_secret!=NULL) && (ctx->params.shared_secret_capacity>0U))
+        {
+            hsecure_zero(ctx->params.shared_secret,ctx->params.shared_secret_capacity);
+        }
+        if(ctx->params.shared_secret_length!=NULL)
+        {
+            *ctx->params.shared_secret_length=0U;
+        }
         *output_length=0U;
         ctx->failed=true;
         ctx->error=err;
@@ -1099,6 +1138,7 @@ hhsm_error_t hhsm_mech_execute_once(const hhsm_object_record_t *record,
                 /* 流式输出已写入，不覆盖；final可能输出标签，使用临时缓冲。 */
                 uint8_t tag_buffer[64];
                 size_t tag_length=0U;
+                memset(tag_buffer,0,sizeof(tag_buffer));
                 err=hhsm_mech_context_final(&ctx,tag_buffer,sizeof(tag_buffer),&tag_length);
                 if(err==HHSM_OK)
                 {
@@ -1122,6 +1162,7 @@ hhsm_error_t hhsm_mech_execute_once(const hhsm_object_record_t *record,
                         err=(updated>request->output_capacity)?HHSM_ERR_BUFFER_TOO_SMALL:HHSM_ERR_BUFFER_TOO_SMALL;
                     }
                 }
+                hsecure_zero(tag_buffer,sizeof(tag_buffer));
                 (void)final_output;
                 (void)final_capacity;
             }
@@ -1140,6 +1181,14 @@ hhsm_error_t hhsm_mech_execute_once(const hhsm_object_record_t *record,
         if((request->output!=NULL) && (request->output_capacity>0U))
         {
             hsecure_zero(request->output,request->output_capacity);
+        }
+        if((ctx.params.shared_secret!=NULL) && (ctx.params.shared_secret_capacity>0U))
+        {
+            hsecure_zero(ctx.params.shared_secret,ctx.params.shared_secret_capacity);
+        }
+        if(ctx.params.shared_secret_length!=NULL)
+        {
+            *ctx.params.shared_secret_length=0U;
         }
         *request->output_length=0U;
     }

@@ -233,7 +233,7 @@ static bool hhsm_soft_deserialize_pin(hhsm_reader_t *reader,hhsm_soft_pin_t *pin
     {
         return false;
     }
-    if((initialized>1U) || (iterations>HHSM_SOFT_PERSIST_KDF_ITERATIONS_MAX))
+    if((initialized>1U) || (iterations>HHSM_SOFT_PIN_HASH_ITERATIONS_MAX))
     {
         return false;
     }
@@ -357,13 +357,13 @@ static hhsm_error_t hhsm_soft_deserialize_token(hhsm_soft_token_t *token,void *e
             !hhsm_reader_u32(&reader,&version) || (version!=HHSM_PERSIST_FORMAT_VERSION) ||
             !hhsm_reader_u8(&reader,&initialized) || (initialized>1U))
     {
-        return HHSM_ERR_INTEGRITY;
+        goto integrity_error;
     }
     if(initialized==0U)
     {
         if(reader.offset!=length)
         {
-            return HHSM_ERR_INTEGRITY;
+            goto integrity_error;
         }
         return HHSM_OK;
     }
@@ -373,26 +373,26 @@ static hhsm_error_t hhsm_soft_deserialize_token(hhsm_soft_token_t *token,void *e
             !hhsm_reader_bytes(&reader,(uint8_t *)label,sizeof(label)) ||
             !hhsm_reader_u64(&reader,&token->next_object_id))
     {
-        return HHSM_ERR_INTEGRITY;
+        goto integrity_error;
     }
     label[sizeof(label)-1U]='\0';
     if(hhsm_bounded_string_length(label,sizeof(label))>=sizeof(label))
     {
-        return HHSM_ERR_INTEGRITY;
+        goto integrity_error;
     }
     if(!hhsm_soft_deserialize_pin(&reader,&token->so_pin) ||
             !hhsm_soft_deserialize_pin(&reader,&token->user_pin))
     {
-        return HHSM_ERR_INTEGRITY;
+        goto integrity_error;
     }
     if(!token->so_pin.initialized)
     {
-        return HHSM_ERR_INTEGRITY;
+        goto integrity_error;
     }
     uint32_t object_count=0U;
     if(!hhsm_reader_u32(&reader,&object_count) || (object_count>HHSM_SOFT_MAX_OBJECTS))
     {
-        return HHSM_ERR_INTEGRITY;
+        goto integrity_error;
     }
     uint64_t max_object_id=0U;
     for(uint32_t i=0U;i<object_count;i++)
@@ -409,8 +409,8 @@ static hhsm_error_t hhsm_soft_deserialize_token(hhsm_soft_token_t *token,void *e
         uint64_t modified_ms=0U;
         uint32_t material_length=0U;
         char record_label[HHSM_OBJECT_LABEL_MAX];
-        hhsm_object_record_t record;
-        memset(&record,0,sizeof(record));
+        hhsm_object_record_t *record=&token->objects[i];
+        memset(record,0,sizeof(*record));
         memset(record_label,0,sizeof(record_label));
         if(!hhsm_reader_u64(&reader,&object_id) || (object_id==0U) ||
                 !hhsm_reader_u32(&reader,&object_class) || !hhsm_reader_u32(&reader,&flags) ||
@@ -419,11 +419,11 @@ static hhsm_error_t hhsm_soft_deserialize_token(hhsm_soft_token_t *token,void *e
         {
             goto integrity_error;
         }
-        record.object_class=(hhsm_object_class_t)object_class;
-        record.flags=flags;
-        record.usage=usage;
-        record.algorithm=(hhsm_mechanism_t)algorithm;
-        record.allowed_mechanism_count=mechanism_count;
+        record->object_class=(hhsm_object_class_t)object_class;
+        record->flags=flags;
+        record->usage=usage;
+        record->algorithm=(hhsm_mechanism_t)algorithm;
+        record->allowed_mechanism_count=mechanism_count;
         for(uint32_t j=0U;j<mechanism_count;j++)
         {
             uint32_t mechanism=0U;
@@ -431,40 +431,39 @@ static hhsm_error_t hhsm_soft_deserialize_token(hhsm_soft_token_t *token,void *e
             {
                 goto integrity_error;
             }
-            record.allowed_mechanisms[j]=(hhsm_mechanism_t)mechanism;
+            record->allowed_mechanisms[j]=(hhsm_mechanism_t)mechanism;
         }
         if(!hhsm_reader_u32(&reader,&id_length) || (id_length>HHSM_OBJECT_ID_MAX) ||
-                !hhsm_reader_bytes(&reader,record.id,id_length) ||
+                !hhsm_reader_bytes(&reader,record->id,id_length) ||
                 !hhsm_reader_bytes(&reader,(uint8_t *)record_label,sizeof(record_label)) ||
                 !hhsm_reader_u32(&reader,&generation) ||
                 !hhsm_reader_u64(&reader,&created_ms) || !hhsm_reader_u64(&reader,&modified_ms) ||
                 !hhsm_reader_u32(&reader,&material_length) || (material_length>HHSM_SOFT_MAX_OBJECT_BYTES) ||
-                !hhsm_reader_bytes(&reader,record.material,material_length))
+                !hhsm_reader_bytes(&reader,record->material,material_length))
         {
             goto integrity_error;
         }
         record_label[sizeof(record_label)-1U]='\0';
-        memcpy(record.label,record_label,sizeof(record.label));
-        record.id_length=id_length;
-        record.object_id=object_id;
-        record.generation=generation;
-        record.material_length=material_length;
-        record.handle_generation=1U;
-        hhsm_error_t normalize_err=hhsm_object_normalize_record(&record,record.material,material_length,false,0U);
+        memcpy(record->label,record_label,sizeof(record->label));
+        record->id_length=id_length;
+        record->generation=generation;
+        record->material_length=material_length;
+        record->handle_generation=1U;
+        hhsm_error_t normalize_err=hhsm_object_normalize_record(record,record->material,material_length,false,0U);
         if(normalize_err!=HHSM_OK)
         {
             goto integrity_error;
         }
-        record.created_ms=created_ms;
-        record.modified_ms=modified_ms;
-        record.generation=(generation==0U)?1U:generation;
-        record.handle_generation=1U;
-        record.in_use=true;
+        record->created_ms=created_ms;
+        record->modified_ms=modified_ms;
+        record->generation=(generation==0U)?1U:generation;
+        record->handle_generation=1U;
         if(hhsm_object_record_find_id(token->objects,HHSM_SOFT_MAX_OBJECTS,object_id)!=NULL)
         {
             goto integrity_error;
         }
-        token->objects[i]=record;
+        record->object_id=object_id;
+        record->in_use=true;
         if(object_id>max_object_id)
         {
             max_object_id=object_id;
@@ -477,7 +476,7 @@ static hhsm_error_t hhsm_soft_deserialize_token(hhsm_soft_token_t *token,void *e
     uint32_t state_count=0U;
     if(!hhsm_reader_u32(&reader,&state_count) || (state_count>HHSM_SOFT_MAX_STATES))
     {
-        return HHSM_ERR_INTEGRITY;
+        goto integrity_error;
     }
     for(uint32_t i=0U;i<state_count;i++)
     {
@@ -2884,6 +2883,14 @@ static hhsm_error_t hhsm_soft_object_rotate(void *usr,void *session_usr,hhsm_ses
     {
         return err;
     }
+    hhsm_object_record_t *candidate=(hhsm_object_record_t *)state->services.alloc(
+            sizeof(hhsm_object_record_t),state->services.mem_usr);
+    if(candidate==NULL)
+    {
+        hhsm_soft_tx_release(state,&tx);
+        return HHSM_ERR_NO_MEMORY;
+    }
+    memset(candidate,0,sizeof(*candidate));
     bool in_range=false;
     hhsm_slot_id_t slot_id=0U;
     hhsm_token_id_t token_id=0U;
@@ -2934,33 +2941,34 @@ static hhsm_error_t hhsm_soft_object_rotate(void *usr,void *session_usr,hhsm_ses
                         }
                         else
                         {
-                            err=hhsm_soft_tx_checkpoint(state,&tx,slot_id,token,true);
+                            *candidate=*record;
+                            memset(candidate->material,0,sizeof(candidate->material));
+                            memcpy(candidate->material,params->new_material,params->new_material_length);
+                            candidate->material_length=params->new_material_length;
+                            if((candidate->object_class==HHSM_OBJECT_CLASS_SECRET_KEY)||
+                                    (candidate->object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY)||
+                                    (candidate->object_class==HHSM_OBJECT_CLASS_PUBLIC_KEY))
+                            {
+                                err=hhsm_mech_validate_key(candidate);
+                            }
                             if(err==HHSM_OK)
                             {
-                                memset(record->material,0,sizeof(record->material));
-                                memcpy(record->material,params->new_material,params->new_material_length);
-                                record->material_length=params->new_material_length;
-                                if((record->object_class==HHSM_OBJECT_CLASS_SECRET_KEY)||
-                                        (record->object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY)||
-                                        (record->object_class==HHSM_OBJECT_CLASS_PUBLIC_KEY))
+                                err=hhsm_soft_tx_checkpoint(state,&tx,slot_id,token,true);
+                            }
+                            if(err==HHSM_OK)
+                            {
+                                candidate->generation++;
+                                if(candidate->generation==0U)
                                 {
-                                    hhsm_error_t validate_err=hhsm_mech_validate_key(record);
-                                    if(validate_err!=HHSM_OK)
-                                    {
-                                        err=validate_err;
-                                    }
+                                    candidate->generation=1U;
                                 }
-                                if(err==HHSM_OK) record->generation++;
-                                if(record->generation==0U)
-                                {
-                                    record->generation=1U;
-                                }
-                                record->modified_ms=now;
+                                candidate->modified_ms=now;
+                                *record=*candidate;
                                 err=hhsm_soft_tx_serialize(state,&tx,token,true);
-                                if(err==HHSM_OK)
-                                {
-                                    hhsm_object_attributes_from_record(record,&attributes);
-                                }
+                            }
+                            if(err==HHSM_OK)
+                            {
+                                hhsm_object_attributes_from_record(record,&attributes);
                             }
                         }
                     }
@@ -2971,6 +2979,8 @@ static hhsm_error_t hhsm_soft_object_rotate(void *usr,void *session_usr,hhsm_ses
     hhsm_soft_unlock(state);
     err=hhsm_soft_tx_commit(state,&tx,err);
     hhsm_soft_tx_release(state,&tx);
+    hsecure_zero(candidate,sizeof(*candidate));
+    state->services.free(candidate,state->services.mem_usr);
     hhsm_audit_emit(state->services.audit,state->services.audit_usr,HHSM_AUDIT_EVENT_OBJECT_ROTATE,err,
                     role,slot_id,token_id,session_id,object_id,now);
     if(err==HHSM_OK)
@@ -3272,6 +3282,7 @@ static hhsm_error_t hhsm_soft_stateful_sign_impl(void *usr,void *session_usr,hhs
     if(state->magic!=HHSM_SOFT_MAGIC) return HHSM_ERR_INVALID_HANDLE;
     if((request->output==NULL)&&(request->output_capacity>0U)) return HHSM_ERR_INVALID_ARGUMENT;
     if((request->input==NULL)&&(request->input_length>0U)) return HHSM_ERR_INVALID_ARGUMENT;
+    if(request->input_length>HHSM_MECHANISM_MAX_INPUT_LENGTH) return HHSM_ERR_INVALID_ARGUMENT;
     hhsm_mechanism_params_t params;
     hhsm_mechanism_t mechanism=HHSM_MECH_NONE;
     hhsm_error_t err=hhsm_soft_resolve_stateful_request(request,&params,&mechanism);
@@ -3289,9 +3300,9 @@ static hhsm_error_t hhsm_soft_stateful_sign_impl(void *usr,void *session_usr,hhs
     uint8_t *new_state=(uint8_t *)state->services.alloc(HHSM_SOFT_MAX_STATE_BYTES,state->services.mem_usr);
     if((record_snapshot==NULL)||(state_copy==NULL)||(new_state==NULL))
     {
-        if(record_snapshot!=NULL) state->services.free(record_snapshot,state->services.mem_usr);
-        if(state_copy!=NULL) state->services.free(state_copy,state->services.mem_usr);
-        if(new_state!=NULL) state->services.free(new_state,state->services.mem_usr);
+        if(record_snapshot!=NULL) { hsecure_zero(record_snapshot,sizeof(*record_snapshot)); state->services.free(record_snapshot,state->services.mem_usr); }
+        if(state_copy!=NULL) { hsecure_zero(state_copy,HHSM_SOFT_MAX_STATE_BYTES); state->services.free(state_copy,state->services.mem_usr); }
+        if(new_state!=NULL) { hsecure_zero(new_state,HHSM_SOFT_MAX_STATE_BYTES); state->services.free(new_state,state->services.mem_usr); }
         return HHSM_ERR_NO_MEMORY;
     }
     memset(record_snapshot,0,sizeof(*record_snapshot));
@@ -3387,8 +3398,8 @@ static hhsm_error_t hhsm_soft_stateful_info_impl(void *usr,void *session_usr,hhs
     uint8_t *state_copy=(uint8_t *)state->services.alloc(HHSM_SOFT_MAX_STATE_BYTES,state->services.mem_usr);
     if((record_snapshot==NULL)||(state_copy==NULL))
     {
-        if(record_snapshot!=NULL) state->services.free(record_snapshot,state->services.mem_usr);
-        if(state_copy!=NULL) state->services.free(state_copy,state->services.mem_usr);
+        if(record_snapshot!=NULL) { hsecure_zero(record_snapshot,sizeof(*record_snapshot)); state->services.free(record_snapshot,state->services.mem_usr); }
+        if(state_copy!=NULL) { hsecure_zero(state_copy,HHSM_SOFT_MAX_STATE_BYTES); state->services.free(state_copy,state->services.mem_usr); }
         return HHSM_ERR_NO_MEMORY;
     }
     memset(record_snapshot,0,sizeof(*record_snapshot));
@@ -4316,6 +4327,8 @@ static hhsm_error_t hhsm_soft_backup_export(void *usr,hhsm_slot_id_t slot_id,
     memset(key,0,sizeof(key));
     if(!hhsm_soft_random_bytes(salt,sizeof(salt)))
     {
+        hsecure_zero(salt,sizeof(salt));
+        hsecure_zero(key,sizeof(key));
         return HHSM_ERR_INTERNAL;
     }
     hhsm_error_t err=hhsm_persist_derive_key(params->passphrase,params->passphrase_length,
@@ -4442,6 +4455,8 @@ static hhsm_error_t hhsm_soft_backup_restore(void *usr,hhsm_slot_id_t slot_id,
     if(plaintext==NULL)
     {
         hsecure_zero(key,sizeof(key));
+        hhsm_audit_emit(state->services.audit,state->services.audit_usr,HHSM_AUDIT_EVENT_BACKUP_RESTORE,
+                        HHSM_ERR_NO_MEMORY,HHSM_ROLE_SO,slot_id,header.token_id,0U,0U,now);
         return HHSM_ERR_NO_MEMORY;
     }
     memset(plaintext,0,header.plaintext_length);
@@ -4462,6 +4477,8 @@ static hhsm_error_t hhsm_soft_backup_restore(void *usr,hhsm_slot_id_t slot_id,
     {
         hsecure_zero(plaintext,header.plaintext_length);
         state->services.free(plaintext,state->services.mem_usr);
+        hhsm_audit_emit(state->services.audit,state->services.audit_usr,HHSM_AUDIT_EVENT_BACKUP_RESTORE,
+                        HHSM_ERR_NO_MEMORY,HHSM_ROLE_SO,slot_id,header.token_id,0U,0U,now);
         return HHSM_ERR_NO_MEMORY;
     }
     memset(restored,0,sizeof(*restored));
@@ -4600,8 +4617,8 @@ static hhsm_error_t hhsm_soft_hpke_sender_setup(void *usr,void *session_usr,hhsm
             sizeof(hhsm_object_record_t),state->services.mem_usr);
     if((recipient_snapshot==NULL)||(sender_snapshot==NULL))
     {
-        if(recipient_snapshot!=NULL) state->services.free(recipient_snapshot,state->services.mem_usr);
-        if(sender_snapshot!=NULL) state->services.free(sender_snapshot,state->services.mem_usr);
+        if(recipient_snapshot!=NULL) { hsecure_zero(recipient_snapshot,sizeof(*recipient_snapshot)); state->services.free(recipient_snapshot,state->services.mem_usr); }
+        if(sender_snapshot!=NULL) { hsecure_zero(sender_snapshot,sizeof(*sender_snapshot)); state->services.free(sender_snapshot,state->services.mem_usr); }
         return HHSM_ERR_NO_MEMORY;
     }
     memset(recipient_snapshot,0,sizeof(*recipient_snapshot));
@@ -4703,8 +4720,8 @@ static hhsm_error_t hhsm_soft_hpke_receiver_setup(void *usr,void *session_usr,hh
             sizeof(hhsm_object_record_t),state->services.mem_usr);
     if((recipient_snapshot==NULL)||(sender_snapshot==NULL))
     {
-        if(recipient_snapshot!=NULL) state->services.free(recipient_snapshot,state->services.mem_usr);
-        if(sender_snapshot!=NULL) state->services.free(sender_snapshot,state->services.mem_usr);
+        if(recipient_snapshot!=NULL) { hsecure_zero(recipient_snapshot,sizeof(*recipient_snapshot)); state->services.free(recipient_snapshot,state->services.mem_usr); }
+        if(sender_snapshot!=NULL) { hsecure_zero(sender_snapshot,sizeof(*sender_snapshot)); state->services.free(sender_snapshot,state->services.mem_usr); }
         return HHSM_ERR_NO_MEMORY;
     }
     memset(recipient_snapshot,0,sizeof(*recipient_snapshot));
@@ -4923,8 +4940,8 @@ static hhsm_error_t hhsm_soft_object_wrap_ex(void *usr,void *session_usr,hhsm_se
             sizeof(hhsm_object_record_t),state->services.mem_usr);
     if((wrapping_snapshot==NULL)||(target_snapshot==NULL))
     {
-        if(wrapping_snapshot!=NULL) state->services.free(wrapping_snapshot,state->services.mem_usr);
-        if(target_snapshot!=NULL) state->services.free(target_snapshot,state->services.mem_usr);
+        if(wrapping_snapshot!=NULL) { hsecure_zero(wrapping_snapshot,sizeof(*wrapping_snapshot)); state->services.free(wrapping_snapshot,state->services.mem_usr); }
+        if(target_snapshot!=NULL) { hsecure_zero(target_snapshot,sizeof(*target_snapshot)); state->services.free(target_snapshot,state->services.mem_usr); }
         return HHSM_ERR_NO_MEMORY;
     }
     memset(wrapping_snapshot,0,sizeof(*wrapping_snapshot));
@@ -5013,8 +5030,8 @@ static hhsm_error_t hhsm_soft_object_unwrap_ex(void *usr,void *session_usr,hhsm_
             sizeof(hhsm_object_record_t),state->services.mem_usr);
     if((wrapping_snapshot==NULL)||(unwrapped==NULL))
     {
-        if(wrapping_snapshot!=NULL) state->services.free(wrapping_snapshot,state->services.mem_usr);
-        if(unwrapped!=NULL) state->services.free(unwrapped,state->services.mem_usr);
+        if(wrapping_snapshot!=NULL) { hsecure_zero(wrapping_snapshot,sizeof(*wrapping_snapshot)); state->services.free(wrapping_snapshot,state->services.mem_usr); }
+        if(unwrapped!=NULL) { hsecure_zero(unwrapped,sizeof(*unwrapped)); state->services.free(unwrapped,state->services.mem_usr); }
         hhsm_soft_tx_release(state,&tx);
         return HHSM_ERR_NO_MEMORY;
     }
@@ -5165,8 +5182,8 @@ static hhsm_error_t hhsm_soft_object_derive(void *usr,void *session_usr,hhsm_ses
             sizeof(hhsm_object_record_t),state->services.mem_usr);
     if((base_snapshot==NULL)||(derived==NULL))
     {
-        if(base_snapshot!=NULL) state->services.free(base_snapshot,state->services.mem_usr);
-        if(derived!=NULL) state->services.free(derived,state->services.mem_usr);
+        if(base_snapshot!=NULL) { hsecure_zero(base_snapshot,sizeof(*base_snapshot)); state->services.free(base_snapshot,state->services.mem_usr); }
+        if(derived!=NULL) { hsecure_zero(derived,sizeof(*derived)); state->services.free(derived,state->services.mem_usr); }
         hhsm_soft_tx_release(state,&tx);
         return HHSM_ERR_NO_MEMORY;
     }
@@ -5441,6 +5458,7 @@ void hhsm_soft_config_init(hhsm_soft_config_t *config)
     config->pin_failure_delay_ms=HHSM_SOFT_PIN_FAILURE_DELAY_MS;
     config->session_timeout_ms=HHSM_SOFT_SESSION_TIMEOUT_MS;
     config->persistence_kdf_iterations=HHSM_SOFT_PERSIST_KDF_ITERATIONS;
+    config->mechanism_flags=HHSM_MECHANISM_POLICY_DEFAULT;
     hhsm_store_ops_init(&config->store_ops);
     hhsm_copy_string(config->persistence_key,sizeof(config->persistence_key),"hhsm-soft");
 }
@@ -5516,6 +5534,8 @@ static hhsm_error_t hhsm_soft_persistence_init(hhsm_soft_state_t *state)
                  (config->store_ops.remove!=NULL);
     if(!enabled)
     {
+        hsecure_zero(config->persistence_passphrase,sizeof(config->persistence_passphrase));
+        config->persistence_passphrase_length=0U;
         return HHSM_OK;
     }
     if((config->store_ops.load==NULL) || (config->store_ops.store==NULL) ||
@@ -5733,7 +5753,9 @@ hhsm_error_t hhsm_soft_provider_create(hhsm_context_t *context,const hhsm_soft_c
             || (effective.pin_min_length==0U) || (effective.pin_max_length<effective.pin_min_length)
             || (effective.pin_max_length>HHSM_SOFT_PIN_MAX_LENGTH)
             || (effective.pin_max_tries==0U) || (effective.pin_hash_iterations==0U)
+            || (effective.pin_hash_iterations>HHSM_SOFT_PIN_HASH_ITERATIONS_MAX)
             || (effective.pin_lockout_ms==0U) || (effective.session_timeout_ms==0U)
+            || (effective.persistence_kdf_iterations>HHSM_SOFT_PERSIST_KDF_ITERATIONS_MAX)
             || ((effective.mechanism_flags&~HHSM_MECHANISM_POLICY_MASK)!=0U))
     {
         hsecure_zero(&effective,sizeof(effective));

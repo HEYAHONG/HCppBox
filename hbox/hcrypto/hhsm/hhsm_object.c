@@ -1369,8 +1369,13 @@ hhsm_error_t hhsm_object_wrap_record(const hhsm_object_record_t *wrapping_key,
         return HHSM_ERR_BUFFER_TOO_SMALL;
     }
 
-    uint8_t plaintext[HHSM_OBJECT_WRAP_PLAINTEXT_MAX];
-    memset(plaintext,0,sizeof(plaintext));
+    uint8_t *plaintext=(uint8_t *)hhsm_mech_alloc(NULL,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+    if(plaintext==NULL)
+    {
+        *output_length=0U;
+        return HHSM_ERR_NO_MEMORY;
+    }
+    memset(plaintext,0,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
     size_t offset=0U;
     hhsm_put_u32_le(plaintext+offset,(uint32_t)target->object_class); offset+=4U;
     hhsm_put_u32_le(plaintext+offset,target->flags); offset+=4U;
@@ -1405,7 +1410,7 @@ hhsm_error_t hhsm_object_wrap_record(const hhsm_object_record_t *wrapping_key,
     bool rng_ok=(hgetrandom(nonce,sizeof(nonce),0)==(hgetrandom_ssize_t)sizeof(nonce));
     if(!rng_ok)
     {
-        hsecure_zero(plaintext,sizeof(plaintext));
+        hhsm_mech_free(NULL,plaintext,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
         hsecure_zero(nonce,sizeof(nonce));
         *output_length=0U;
         return HHSM_ERR_INTERNAL;
@@ -1416,6 +1421,7 @@ hhsm_error_t hhsm_object_wrap_record(const hhsm_object_record_t *wrapping_key,
     uint8_t tag[HHSM_SOFT_PERSIST_TAG_LENGTH];
     memset(tag,0,sizeof(tag));
     haes_gcm_context_t gcm;
+    memset(&gcm,0,sizeof(gcm));
     int key_result=haes_gcm_set_key(&gcm,wrapping_key->material,(int)(wrapping_key->material_length*8U));
     bool encrypt_ok=false;
     if(key_result==0)
@@ -1426,7 +1432,7 @@ hhsm_error_t hhsm_object_wrap_record(const hhsm_object_record_t *wrapping_key,
     hsecure_zero(&gcm,sizeof(gcm));
     if(!encrypt_ok)
     {
-        hsecure_zero(plaintext,sizeof(plaintext));
+        hhsm_mech_free(NULL,plaintext,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
         hsecure_zero(nonce,sizeof(nonce));
         hsecure_zero(tag,sizeof(tag));
         memset(output,0,total_length);
@@ -1434,7 +1440,7 @@ hhsm_error_t hhsm_object_wrap_record(const hhsm_object_record_t *wrapping_key,
         return HHSM_ERR_INTERNAL;
     }
     memcpy(output+ciphertext_offset+plaintext_length,tag,sizeof(tag));
-    hsecure_zero(plaintext,sizeof(plaintext));
+    hhsm_mech_free(NULL,plaintext,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
     hsecure_zero(nonce,sizeof(nonce));
     hsecure_zero(tag,sizeof(tag));
     return HHSM_OK;
@@ -1487,9 +1493,18 @@ hhsm_error_t hhsm_object_unwrap_record(const hhsm_object_record_t *wrapping_key,
     }
     const uint8_t *ciphertext=wrapped+header_length;
     const uint8_t *tag=wrapped+header_length+ciphertext_length;
-    uint8_t plaintext[HHSM_OBJECT_WRAP_PLAINTEXT_MAX];
-    memset(plaintext,0,sizeof(plaintext));
+    uint8_t *plaintext=(uint8_t *)hhsm_mech_alloc(NULL,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+    hhsm_object_record_t *candidate=(hhsm_object_record_t *)hhsm_mech_alloc(NULL,sizeof(hhsm_object_record_t));
+    if((plaintext==NULL) || (candidate==NULL))
+    {
+        hhsm_mech_free(NULL,plaintext,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+        hhsm_mech_free(NULL,candidate,sizeof(hhsm_object_record_t));
+        return HHSM_ERR_NO_MEMORY;
+    }
+    memset(plaintext,0,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+    memset(candidate,0,sizeof(*candidate));
     haes_gcm_context_t gcm;
+    memset(&gcm,0,sizeof(gcm));
     int key_result=haes_gcm_set_key(&gcm,wrapping_key->material,(int)(wrapping_key->material_length*8U));
     bool decrypt_ok=false;
     if(key_result==0)
@@ -1500,73 +1515,73 @@ hhsm_error_t hhsm_object_unwrap_record(const hhsm_object_record_t *wrapping_key,
     hsecure_zero(&gcm,sizeof(gcm));
     if(!decrypt_ok)
     {
-        hsecure_zero(plaintext,sizeof(plaintext));
+        hhsm_mech_free(NULL,plaintext,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+        hhsm_mech_free(NULL,candidate,sizeof(hhsm_object_record_t));
         return HHSM_ERR_AUTHENTICATION;
     }
 
-    hhsm_object_record_t candidate;
-    memset(&candidate,0,sizeof(candidate));
+    err=HHSM_ERR_INTEGRITY;
     size_t offset=0U;
     if(ciphertext_length<6U*4U)
     {
-        hsecure_zero(plaintext,sizeof(plaintext));
-        return HHSM_ERR_INTEGRITY;
+        goto done;
     }
-    candidate.object_class=(hhsm_object_class_t)hhsm_get_u32_le(plaintext+offset); offset+=4U;
-    candidate.flags=hhsm_get_u32_le(plaintext+offset); offset+=4U;
-    candidate.usage=hhsm_get_u32_le(plaintext+offset); offset+=4U;
-    candidate.algorithm=(hhsm_mechanism_t)hhsm_get_u32_le(plaintext+offset); offset+=4U;
-    candidate.generation=hhsm_get_u32_le(plaintext+offset); offset+=4U;
+    candidate->object_class=(hhsm_object_class_t)hhsm_get_u32_le(plaintext+offset); offset+=4U;
+    candidate->flags=hhsm_get_u32_le(plaintext+offset); offset+=4U;
+    candidate->usage=hhsm_get_u32_le(plaintext+offset); offset+=4U;
+    candidate->algorithm=(hhsm_mechanism_t)hhsm_get_u32_le(plaintext+offset); offset+=4U;
+    candidate->generation=hhsm_get_u32_le(plaintext+offset); offset+=4U;
     uint32_t mechanism_count=hhsm_get_u32_le(plaintext+offset); offset+=4U;
     if((mechanism_count>HHSM_OBJECT_MAX_MECHANISMS) ||
             (offset+(size_t)mechanism_count*4U+4U+HHSM_OBJECT_LABEL_MAX+4U>ciphertext_length))
     {
-        hsecure_zero(plaintext,sizeof(plaintext));
-        return HHSM_ERR_INTEGRITY;
+        goto done;
     }
-    candidate.allowed_mechanism_count=mechanism_count;
+    candidate->allowed_mechanism_count=mechanism_count;
     for(uint32_t i=0U;i<mechanism_count;i++)
     {
-        candidate.allowed_mechanisms[i]=(hhsm_mechanism_t)hhsm_get_u32_le(plaintext+offset);
+        candidate->allowed_mechanisms[i]=(hhsm_mechanism_t)hhsm_get_u32_le(plaintext+offset);
         offset+=4U;
     }
-    candidate.id_length=hhsm_get_u32_le(plaintext+offset); offset+=4U;
-    if((candidate.id_length>HHSM_OBJECT_ID_MAX) ||
-            (offset+(size_t)candidate.id_length+HHSM_OBJECT_LABEL_MAX+4U>ciphertext_length))
+    candidate->id_length=hhsm_get_u32_le(plaintext+offset); offset+=4U;
+    if((candidate->id_length>HHSM_OBJECT_ID_MAX) ||
+            (offset+(size_t)candidate->id_length+HHSM_OBJECT_LABEL_MAX+4U>ciphertext_length))
     {
-        hsecure_zero(plaintext,sizeof(plaintext));
-        return HHSM_ERR_INTEGRITY;
+        goto done;
     }
-    if(candidate.id_length>0U)
+    if(candidate->id_length>0U)
     {
-        memcpy(candidate.id,plaintext+offset,candidate.id_length);
-        offset+=candidate.id_length;
+        memcpy(candidate->id,plaintext+offset,candidate->id_length);
+        offset+=candidate->id_length;
     }
-    memcpy(candidate.label,plaintext+offset,HHSM_OBJECT_LABEL_MAX);
+    memcpy(candidate->label,plaintext+offset,HHSM_OBJECT_LABEL_MAX);
     offset+=HHSM_OBJECT_LABEL_MAX;
-    candidate.label[HHSM_OBJECT_LABEL_MAX-1U]='\0';
+    candidate->label[HHSM_OBJECT_LABEL_MAX-1U]='\0';
     uint32_t material_length=hhsm_get_u32_le(plaintext+offset); offset+=4U;
     if((material_length>HHSM_SOFT_MAX_OBJECT_BYTES) ||
             (offset+(size_t)material_length!=ciphertext_length))
     {
-        hsecure_zero(plaintext,sizeof(plaintext));
-        return HHSM_ERR_INTEGRITY;
+        goto done;
     }
-    candidate.material_length=material_length;
+    candidate->material_length=material_length;
     if(material_length>0U)
     {
-        memcpy(candidate.material,plaintext+offset,material_length);
+        memcpy(candidate->material,plaintext+offset,material_length);
     }
-    err=hhsm_object_normalize_record(&candidate,candidate.material,candidate.material_length,false,0U);
-    hsecure_zero(plaintext,sizeof(plaintext));
+    err=hhsm_object_normalize_record(candidate,candidate->material,candidate->material_length,false,0U);
     if(err!=HHSM_OK)
     {
-        hsecure_zero(&candidate,sizeof(candidate));
-        return err;
+        goto done;
     }
-    candidate.created_ms=0U;
-    candidate.modified_ms=0U;
-    *out_record=candidate;
-    hsecure_zero(&candidate,sizeof(candidate));
-    return HHSM_OK;
+    candidate->created_ms=0U;
+    candidate->modified_ms=0U;
+    *out_record=*candidate;
+done:
+    hhsm_mech_free(NULL,plaintext,HHSM_OBJECT_WRAP_PLAINTEXT_MAX);
+    hhsm_mech_free(NULL,candidate,sizeof(hhsm_object_record_t));
+    if(err!=HHSM_OK)
+    {
+        hsecure_zero(out_record,sizeof(*out_record));
+    }
+    return err;
 }
