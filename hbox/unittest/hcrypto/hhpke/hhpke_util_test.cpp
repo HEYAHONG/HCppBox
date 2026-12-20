@@ -57,7 +57,7 @@ static bool hhpke_util_test_suite_table(void)
             {
                 hhpke_suite_t suite={0,0,0};
                 char buffer[HHPKE_SUITE_STRING_MAX_LENGTH];
-                char small[8];
+                char short_buffer[8];
                 hhpke_suite_t roundtrip={0,0,0};
                 if(!hhpke_suite_from_ids(kems[ki],kdfs[di],aeads[ai],&suite)
                     ||!hhpke_suite_is_valid(&suite)
@@ -66,7 +66,7 @@ static bool hhpke_util_test_suite_table(void)
                     ||(roundtrip.kem_id!=kems[ki])
                     ||(roundtrip.kdf_id!=kdfs[di])
                     ||(roundtrip.aead_id!=aeads[ai])
-                    ||hhpke_suite_to_string(&suite,small,sizeof(small)))
+                    ||hhpke_suite_to_string(&suite,short_buffer,sizeof(short_buffer)))
                 {
                     printf("hcrypto hhpke util suite roundtrip failed %u/%u/%u\r\n",
                            (unsigned)kems[ki],(unsigned)kdfs[di],(unsigned)aeads[ai]);
