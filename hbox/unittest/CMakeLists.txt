@@ -120,6 +120,15 @@ if(TARGET hcrypto_constant_time_test)
     target_compile_definitions(hcrypto_constant_time_test PRIVATE HCRYPTO_ENABLE_INTERNAL_TEST_API=1)
 endif()
 
+# hcrypto AES-NI内部测试接口:单独编译带路径统计/强制切换钩子的hcrypto实现。
+if(TARGET haes_aesni_test)
+    target_sources(haes_aesni_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../hcrypto.c)
+    target_compile_definitions(haes_aesni_test PRIVATE HCRYPTO_ENABLE_INTERNAL_TEST_API=1)
+    if(TARGET Threads::Threads)
+        target_link_libraries(haes_aesni_test Threads::Threads)
+    endif()
+endif()
+
 # htls动态RSA独立测试使用内部测试接口(不依赖OpenSSL库/可执行文件)。
 if(TARGET htls_dynamic_rsa_test)
     target_compile_definitions(HBox PRIVATE HTLS_ENABLE_INTERNAL_TEST_API=1)

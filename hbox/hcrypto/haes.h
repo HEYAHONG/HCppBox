@@ -23,6 +23,22 @@ extern "C"
 {
 #endif // __cplusplus
 
+/*
+ * AES-NI硬件加速编译期开关(可外部通过-D覆盖)。
+ *
+ * HAES_AESNI默认1。仅在x86/x86-64且编译器支持AES-NI intrinsics时编译硬件路径,
+ * 并在密钥初始化及块运算时通过CPUID(含SSSE3与OS状态检查)运行时检测;
+ * 不支持AES-NI、非x86平台或此宏置0时自动使用原有纯软件路径。
+ * 启用硬件路径不需要全局-maes选项,不影响公共API与密钥结构ABI。
+ */
+#ifndef HAES_AESNI
+#define HAES_AESNI 1
+#endif // HAES_AESNI
+
+#ifndef HCRYPTO_ENABLE_INTERNAL_TEST_API
+#define HCRYPTO_ENABLE_INTERNAL_TEST_API 0
+#endif // HCRYPTO_ENABLE_INTERNAL_TEST_API
+
 #ifndef HAES_MAXNR
 #define HAES_MAXNR      14
 #endif // HAES_MAXNR
@@ -726,6 +742,57 @@ bool haes_cbc_hmac_encrypt(const haes_cbc_hmac_context_t *ctx,const uint8_t iv[H
  *
  */
 bool haes_cbc_hmac_decrypt(const haes_cbc_hmac_context_t *ctx,const uint8_t *in,const size_t length,const uint64_t seq,const uint8_t header[HAES_CBC_HMAC_TLS_HEADER_SIZE],uint8_t *out,size_t *out_length,const size_t out_size);
+
+#if HCRYPTO_ENABLE_INTERNAL_TEST_API
+/*
+ * 内部测试接口(仅单元测试构建启用,默认不进入公共符号表)。
+ */
+#define HAES_AESNI_TEST_FLAG_CONFIG_ENABLED (1u<<0) /**< 编译期HAES_AESNI非0 */
+#define HAES_AESNI_TEST_FLAG_ARCH_X86       (1u<<1) /**< x86/x86-64架构 */
+#define HAES_AESNI_TEST_FLAG_CPU_SUPPORTED  (1u<<2) /**< 已编译且运行时CPU/OS支持AES-NI与SSSE3 */
+#define HAES_AESNI_TEST_FLAG_HARDWARE_ACTIVE (1u<<3) /**< 当前选择并使用硬件路径 */
+
+typedef enum haes_aesni_test_path
+{
+    HAES_AESNI_TEST_PATH_AUTO=0,            /**< 按运行时CPU检测自动选择 */
+    HAES_AESNI_TEST_PATH_SOFTWARE=1,        /**< 强制纯软件路径 */
+    HAES_AESNI_TEST_PATH_HARDWARE=2         /**< 强制硬件路径(仅CPU支持且已编译时可用) */
+} haes_aesni_test_path_t;
+
+typedef struct haes_aesni_test_state
+{
+    uint32_t flags;                         /**< 状态标志 */
+    uint32_t path_mode;                     /**< 当前路径选择 */
+    uint64_t hw_key_encrypt_count;          /**< 硬件密钥扩展(加密)次数 */
+    uint64_t hw_key_decrypt_count;          /**< 硬件密钥扩展(解密)次数 */
+    uint64_t hw_encrypt_count;              /**< 硬件块加密次数 */
+    uint64_t hw_decrypt_count;              /**< 硬件块解密次数 */
+    uint64_t sw_key_encrypt_count;          /**< 软件密钥扩展(加密)次数 */
+    uint64_t sw_key_decrypt_count;          /**< 软件密钥扩展(解密)次数 */
+    uint64_t sw_encrypt_count;              /**< 软件块加密次数 */
+    uint64_t sw_decrypt_count;              /**< 软件块解密次数 */
+} haes_aesni_test_state_t;
+
+/** \brief 清零内部路径计数
+ *
+ */
+void haes_aesni_test_reset_counts(void);
+
+/** \brief 查询当前AES-NI配置/运行时状态与路径计数
+ *
+ * \param state haes_aesni_test_state_t* 状态
+ *
+ */
+void haes_aesni_test_get_state(haes_aesni_test_state_t *state);
+
+/** \brief 选择AES-NI路径
+ *
+ * \param path haes_aesni_test_path_t 路径
+ * \return int 0表示成功,-1表示非法或当前不可用
+ *
+ */
+int haes_aesni_test_set_path(haes_aesni_test_path_t path);
+#endif // HCRYPTO_ENABLE_INTERNAL_TEST_API
 
 #ifdef __cplusplus
 }

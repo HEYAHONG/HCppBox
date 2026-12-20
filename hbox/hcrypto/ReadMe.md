@@ -93,6 +93,31 @@ AEAD上下文必须先成功调用对应的密钥设置接口；未设置有效�
 `hsm4_gcm_context_t`、`hsm4_ccm_context_t`、`hcamellia_gcm_context_t` 末尾追加 `key_set` 字段
 （ABI变化，下游需重新编译）。
 
+可选AES-NI硬件加速（仅x86/x86-64）：
+
+| 宏 | 默认值 | 说明 |
+|---|---|---|
+| `HAES_AESNI` | `1` | 启用/禁用x86/x86-64 AES-NI密钥扩展与块加解密加速；外部可 `-DHAES_AESNI=0` 关闭回退纯软件 |
+
+- 硬件路径位于 `haes_set_encrypt_key`/`haes_set_decrypt_key`（`aeskeygenassist`/`aesimc`）与
+  `haes_encrypt`/`haes_decrypt`（`aesenc`/`aesenclast`/`aesdec`/`aesdeclast`）底层，ECB/CBC/CTR/
+  CFB/OFB/GCM/CCM/SIV/GCM-SIV/EAX/OCB/XTS/CTS/密钥包装/GMAC/CMAC/CBC-HMAC及TLS/DTLS/QUIC记录层
+  等所有调用方自动受益，输出与软件路径逐字节一致。
+- 运行时通过CPUID检测AES-NI/SSSE3/SSE2并检查OSXSAVE/XGETBV的XMM状态（GCC/Clang使用函数级
+  `target("aes,ssse3")`属性，MSVC使用intrinsics；无需全局 `-maes`，默认编译一般x86/x86-64、32位
+  与MSVC均可编译）；CPU不支持或非x86平台自动回退原有纯软件实现。ARM/aarch64、RISC-V、MIPS、
+  WASM、嵌入式等平台仅编译纯软件路径，即使宏为1也不包含或依赖x86 intrinsics；32位MSVC在
+  未启用SSE2代码生成时同样回退纯软件。
+- `haes_key_t` 结构与ABI不变（`rd_key`仍为大端字表示的软件密钥调度，硬件路径加载轮密钥时
+  在寄存器中转换字节序），软件回退与硬件路径的密钥调度逐字节相同，公共API与符号表无变化。
+- 内部测试构建定义 `HCRYPTO_ENABLE_INTERNAL_TEST_API=1`（默认 `0`，不进入公共符号表）时，
+  提供 `haes_aesni_test_get_state()`/`haes_aesni_test_reset_counts()`/`haes_aesni_test_set_path()`
+  查询编译/CPU状态与硬件/软件路径计数，并可强制选择自动/软件/硬件路径；单元测试目标为
+  `haes_aesni_test`。
+- 性能（x86-64 AES-NI宿主，AES-128-CTR，MinSizeRel）实测硬件路径约630 MB/s、强制软件约240 MB/s，
+  约2.6倍加速；实际比例依CPU与编译器优化选项而异，基准仅报告不作为正确性断言。GCM的GHASH仍由
+  纯软件实现，未引入性能退化；安全边界与常量时间实现协调，软件回退始终可用。
+
 - [haes.h](haes.h)
 - [haes.c](haes.c)
 - [hccm.h](hccm.h)

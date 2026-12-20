@@ -16,6 +16,332 @@
 # define HAES_PUTU32(ct, st) { (ct)[0] = (uint8_t)((st) >> 24); (ct)[1] = (uint8_t)((st) >> 16); (ct)[2] = (uint8_t)((st) >>  8); (ct)[3] = (uint8_t)(st); }
 
 /*
+ * AES-NI硬件加速(可选,仅x86/x86-64)。
+ *
+ * rd_key内存布局保持原软件密钥扩展的大端字表示,公共结构与ABI不变;
+ * 硬件路径在加载轮密钥时转换字节序,软件回退直接使用同一密钥结构。
+ */
+#if defined(__x86_64__) || defined(__amd64__) || defined(_M_X64) || defined(_M_AMD64)
+#define H_HAES_AESNI_ARCH_X86_64 1
+#else
+#define H_HAES_AESNI_ARCH_X86_64 0
+#endif
+
+#if defined(__i386__) || defined(_M_IX86)
+#define H_HAES_AESNI_ARCH_X86_32 1
+#else
+#define H_HAES_AESNI_ARCH_X86_32 0
+#endif
+
+#if defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER)
+#define H_HAES_AESNI_COMPILER_SUPPORTED 1
+#else
+#define H_HAES_AESNI_COMPILER_SUPPORTED 0
+#endif
+
+#if HAES_AESNI && H_HAES_AESNI_COMPILER_SUPPORTED && \
+    (H_HAES_AESNI_ARCH_X86_64 || (H_HAES_AESNI_ARCH_X86_32 && (!defined(_MSC_VER) || (defined(_M_IX86_FP) && (_M_IX86_FP >= 2)))))
+#define H_HAES_AESNI_COMPILED 1
+#else
+#define H_HAES_AESNI_COMPILED 0
+#endif
+
+#if defined(_MSC_VER) && (H_HAES_AESNI_COMPILED || HCRYPTO_ENABLE_INTERNAL_TEST_API)
+#include <intrin.h>
+#endif
+
+#if H_HAES_AESNI_COMPILED
+#if defined(_MSC_VER)
+#include <wmmintrin.h>
+#include <tmmintrin.h>
+#define H_HAES_AESNI_TARGET_ATTR
+#else
+#include <cpuid.h>
+#include <emmintrin.h>
+#include <tmmintrin.h>
+#include <wmmintrin.h>
+#if H_HAES_AESNI_ARCH_X86_64
+#define H_HAES_AESNI_TARGET_ATTR __attribute__((target("aes,ssse3")))
+#else
+#define H_HAES_AESNI_TARGET_ATTR __attribute__((target("aes,ssse3,sse2")))
+#endif
+#endif
+#endif // H_HAES_AESNI_COMPILED
+
+#if defined(_MSC_VER)
+#define H_HAES_ATOMIC_LOAD(var) ((int)(var))
+#define H_HAES_ATOMIC_STORE(var,value) ((void)_InterlockedExchange((long volatile *)&(var),(long)(value)))
+#elif defined(__GNUC__) || defined(__clang__)
+#define H_HAES_ATOMIC_LOAD(var) __atomic_load_n(&(var),__ATOMIC_RELAXED)
+#define H_HAES_ATOMIC_STORE(var,value) __atomic_store_n(&(var),(value),__ATOMIC_RELAXED)
+#else
+#define H_HAES_ATOMIC_LOAD(var) (var)
+#define H_HAES_ATOMIC_STORE(var,value) ((void)((var)=(value)))
+#endif
+
+#if HCRYPTO_ENABLE_INTERNAL_TEST_API
+static volatile uint32_t haes_aesni_test_hw_key_encrypt_count=0;
+static volatile uint32_t haes_aesni_test_hw_key_decrypt_count=0;
+static volatile uint32_t haes_aesni_test_hw_encrypt_count=0;
+static volatile uint32_t haes_aesni_test_hw_decrypt_count=0;
+static volatile uint32_t haes_aesni_test_sw_key_encrypt_count=0;
+static volatile uint32_t haes_aesni_test_sw_key_decrypt_count=0;
+static volatile uint32_t haes_aesni_test_sw_encrypt_count=0;
+static volatile uint32_t haes_aesni_test_sw_decrypt_count=0;
+static volatile int haes_aesni_test_path_mode=0;
+
+#if defined(_MSC_VER)
+#define H_HAES_TEST_INC(counter) ((void)_InterlockedIncrement((long volatile *)&(counter)))
+#define H_HAES_TEST_LOAD(counter) ((uint32_t)(counter))
+#define H_HAES_TEST_STORE(counter,value) ((void)_InterlockedExchange((long volatile *)&(counter),(long)(value)))
+#elif defined(__GNUC__) || defined(__clang__)
+#define H_HAES_TEST_INC(counter) ((void)__atomic_fetch_add(&(counter),1u,__ATOMIC_RELAXED))
+#define H_HAES_TEST_LOAD(counter) __atomic_load_n(&(counter),__ATOMIC_RELAXED)
+#define H_HAES_TEST_STORE(counter,value) __atomic_store_n(&(counter),(value),__ATOMIC_RELAXED)
+#else
+#define H_HAES_TEST_INC(counter) ((void)(++(counter)))
+#define H_HAES_TEST_LOAD(counter) (counter)
+#define H_HAES_TEST_STORE(counter,value) ((void)((counter)=(value)))
+#endif
+#else
+#define H_HAES_TEST_INC(counter) ((void)0)
+#endif // HCRYPTO_ENABLE_INTERNAL_TEST_API
+
+#if H_HAES_AESNI_COMPILED
+static volatile int haes_aesni_cpu_state=0; /* 0未知,1支持,2不支持 */
+
+static int h_haes_aesni_detect_cpu(void)
+{
+    unsigned int eax=0,ebx=0,ecx=0,edx=0;
+#if defined(_MSC_VER)
+    int info[4]= {0,0,0,0};
+    __cpuid(info,0);
+    if(info[0]<1)
+    {
+        return 0;
+    }
+    __cpuidex(info,1,0);
+    eax=(unsigned int)info[0];
+    ebx=(unsigned int)info[1];
+    ecx=(unsigned int)info[2];
+    edx=(unsigned int)info[3];
+#else
+    if(__get_cpuid(1,&eax,&ebx,&ecx,&edx)==0)
+    {
+        return 0;
+    }
+#endif
+    (void)eax;
+    (void)ebx;
+    /* 需要SSE2、SSSE3与AES-NI */
+    if(((edx & (1u<<26))==0) || ((ecx & (1u<<9))==0) || ((ecx & (1u<<25))==0))
+    {
+        return 0;
+    }
+    /* OSXSAVE时检查OS已启用XMM状态 */
+    if((ecx & (1u<<27))!=0)
+    {
+        uint32_t xcr0_low=0,xcr0_high=0;
+#if defined(_MSC_VER)
+        unsigned long long xcr0=_xgetbv(0);
+        xcr0_low=(uint32_t)xcr0;
+        xcr0_high=(uint32_t)(xcr0>>32);
+#else
+        __asm__ __volatile__(".byte 0x0f,0x01,0xd0":"=a"(xcr0_low),"=d"(xcr0_high):"c"(0));
+#endif
+        (void)xcr0_high;
+        if((xcr0_low & 0x2u)==0)
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int h_haes_aesni_cpu_supported(void)
+{
+    int state=H_HAES_ATOMIC_LOAD(haes_aesni_cpu_state);
+    if(state==1)
+    {
+        return 1;
+    }
+    if(state==2)
+    {
+        return 0;
+    }
+    int supported=h_haes_aesni_detect_cpu();
+    H_HAES_ATOMIC_STORE(haes_aesni_cpu_state,supported?1:2);
+    return supported;
+}
+
+static int h_haes_aesni_use_hardware(void)
+{
+#if HCRYPTO_ENABLE_INTERNAL_TEST_API
+    int mode=H_HAES_ATOMIC_LOAD(haes_aesni_test_path_mode);
+    if(mode==(int)HAES_AESNI_TEST_PATH_SOFTWARE)
+    {
+        return 0;
+    }
+    if(mode==(int)HAES_AESNI_TEST_PATH_HARDWARE)
+    {
+        return h_haes_aesni_cpu_supported();
+    }
+#endif
+    return h_haes_aesni_cpu_supported();
+}
+
+static H_HAES_AESNI_TARGET_ATTR __m128i h_haes_aesni_round_key_mask(void)
+{
+    return _mm_setr_epi8(3,2,1,0,7,6,5,4,11,10,9,8,15,14,13,12);
+}
+
+static H_HAES_AESNI_TARGET_ATTR __m128i h_haes_aesni_load_round_key(const uint32_t *rk)
+{
+    return _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *)rk),h_haes_aesni_round_key_mask());
+}
+
+static H_HAES_AESNI_TARGET_ATTR uint32_t h_haes_aesni_keygen_word(uint32_t word,uint8_t rcon,bool rotated)
+{
+    uint8_t input[16]= {0};
+    uint8_t output[16]= {0};
+    input[12]=(uint8_t)(word>>24);
+    input[13]=(uint8_t)(word>>16);
+    input[14]=(uint8_t)(word>>8);
+    input[15]=(uint8_t)word;
+    __m128i value=_mm_loadu_si128((const __m128i *)input);
+    __m128i generated;
+    switch(rcon)
+    {
+    case 0x01:
+        generated=_mm_aeskeygenassist_si128(value,0x01);
+        break;
+    case 0x02:
+        generated=_mm_aeskeygenassist_si128(value,0x02);
+        break;
+    case 0x04:
+        generated=_mm_aeskeygenassist_si128(value,0x04);
+        break;
+    case 0x08:
+        generated=_mm_aeskeygenassist_si128(value,0x08);
+        break;
+    case 0x10:
+        generated=_mm_aeskeygenassist_si128(value,0x10);
+        break;
+    case 0x20:
+        generated=_mm_aeskeygenassist_si128(value,0x20);
+        break;
+    case 0x40:
+        generated=_mm_aeskeygenassist_si128(value,0x40);
+        break;
+    case 0x80:
+        generated=_mm_aeskeygenassist_si128(value,0x80);
+        break;
+    case 0x1b:
+        generated=_mm_aeskeygenassist_si128(value,0x1b);
+        break;
+    case 0x36:
+        generated=_mm_aeskeygenassist_si128(value,0x36);
+        break;
+    default:
+        generated=_mm_aeskeygenassist_si128(value,0x00);
+        break;
+    }
+    _mm_storeu_si128((__m128i *)output,generated);
+    if(rotated)
+    {
+        return HAES_GETU32(output+12);
+    }
+    return HAES_GETU32(output+8);
+}
+
+static H_HAES_AESNI_TARGET_ATTR int h_haes_aesni_set_encrypt_key(const uint8_t *userKey,const int bits,haes_key_t *key)
+{
+    int nk=bits/32;
+    int rounds=nk+6;
+    int total=4*(rounds+1);
+    uint32_t *rk=key->rd_key;
+    key->rounds=rounds;
+    for(int i=0; i<nk; i++)
+    {
+        rk[i]=HAES_GETU32(userKey+4*i);
+    }
+    uint8_t rcon=0x01;
+    for(int i=nk; i<total; i++)
+    {
+        uint32_t temp;
+        if((i%nk)==0)
+        {
+            temp=h_haes_aesni_keygen_word(rk[i-1],rcon,true);
+            rcon=(uint8_t)((rcon<<1)^((rcon&0x80)!=0?0x1b:0));
+        }
+        else if((nk>6) && ((i%nk)==4))
+        {
+            temp=h_haes_aesni_keygen_word(rk[i-1],0,false);
+        }
+        else
+        {
+            temp=rk[i-1];
+        }
+        rk[i]=rk[i-nk]^temp;
+    }
+    return 0;
+}
+
+static H_HAES_AESNI_TARGET_ATTR void h_haes_aesni_reverse_invmix(haes_key_t *key)
+{
+    uint32_t *rk=key->rd_key;
+    int rounds=key->rounds;
+    for(int i=0,j=rounds; i<j; i++,j--)
+    {
+        for(int word=0; word<4; word++)
+        {
+            uint32_t temp=rk[4*i+word];
+            rk[4*i+word]=rk[4*j+word];
+            rk[4*j+word]=temp;
+        }
+    }
+    __m128i mask=h_haes_aesni_round_key_mask();
+    for(int i=1; i<rounds; i++)
+    {
+        __m128i round_key=_mm_loadu_si128((const __m128i *)(rk+4*i));
+        round_key=_mm_shuffle_epi8(round_key,mask);
+        round_key=_mm_aesimc_si128(round_key);
+        round_key=_mm_shuffle_epi8(round_key,mask);
+        _mm_storeu_si128((__m128i *)(rk+4*i),round_key);
+    }
+}
+
+static H_HAES_AESNI_TARGET_ATTR void h_haes_aesni_encrypt_block(const uint8_t *in,uint8_t *out,const haes_key_t *key)
+{
+    const uint32_t *rk=key->rd_key;
+    int rounds=key->rounds;
+    __m128i value=_mm_loadu_si128((const __m128i *)in);
+    value=_mm_xor_si128(value,h_haes_aesni_load_round_key(rk));
+    for(int i=1; i<rounds; i++)
+    {
+        value=_mm_aesenc_si128(value,h_haes_aesni_load_round_key(rk+4*i));
+    }
+    value=_mm_aesenclast_si128(value,h_haes_aesni_load_round_key(rk+4*rounds));
+    _mm_storeu_si128((__m128i *)out,value);
+}
+
+static H_HAES_AESNI_TARGET_ATTR void h_haes_aesni_decrypt_block(const uint8_t *in,uint8_t *out,const haes_key_t *key)
+{
+    const uint32_t *rk=key->rd_key;
+    int rounds=key->rounds;
+    __m128i value=_mm_loadu_si128((const __m128i *)in);
+    value=_mm_xor_si128(value,h_haes_aesni_load_round_key(rk));
+    for(int i=1; i<rounds; i++)
+    {
+        value=_mm_aesdec_si128(value,h_haes_aesni_load_round_key(rk+4*i));
+    }
+    value=_mm_aesdeclast_si128(value,h_haes_aesni_load_round_key(rk+4*rounds));
+    _mm_storeu_si128((__m128i *)out,value);
+}
+#endif // H_HAES_AESNI_COMPILED
+
+
+/*
 haes_Te0[x] = S [x].[02, 01, 01, 03];
 haes_Te1[x] = S [x].[03, 02, 01, 01];
 haes_Te2[x] = S [x].[01, 03, 02, 01];
@@ -730,6 +1056,15 @@ int haes_set_encrypt_key(const uint8_t *userKey, const int bits,haes_key_t *key)
     if (bits != 128 && bits != 192 && bits != 256)
         return -2;
 
+#if H_HAES_AESNI_COMPILED
+    if(h_haes_aesni_use_hardware())
+    {
+        H_HAES_TEST_INC(haes_aesni_test_hw_key_encrypt_count);
+        return h_haes_aesni_set_encrypt_key(userKey,bits,key);
+    }
+#endif
+    H_HAES_TEST_INC(haes_aesni_test_sw_key_encrypt_count);
+
     rk = key->rd_key;
 
     if (bits==128)
@@ -830,6 +1165,21 @@ int haes_set_decrypt_key(const uint8_t *userKey, const int bits,haes_key_t *key)
     int i, j, status;
     uint32_t temp=0;
 
+#if H_HAES_AESNI_COMPILED
+    if(userKey!=NULL && key!=NULL && (bits==128 || bits==192 || bits==256) && h_haes_aesni_use_hardware())
+    {
+        H_HAES_TEST_INC(haes_aesni_test_hw_key_decrypt_count);
+        status=h_haes_aesni_set_encrypt_key(userKey,bits,key);
+        if(status<0)
+        {
+            return status;
+        }
+        h_haes_aesni_reverse_invmix(key);
+        return 0;
+    }
+#endif
+    H_HAES_TEST_INC(haes_aesni_test_sw_key_decrypt_count);
+
     status = haes_set_encrypt_key(userKey, bits, key);
     if (status < 0)
     {
@@ -887,6 +1237,15 @@ void haes_encrypt(const uint8_t *in, uint8_t *out,const haes_key_t *key)
     {
         return;
     }
+#if H_HAES_AESNI_COMPILED
+    if(h_haes_aesni_use_hardware())
+    {
+        H_HAES_TEST_INC(haes_aesni_test_hw_encrypt_count);
+        h_haes_aesni_encrypt_block(in,out,key);
+        return;
+    }
+#endif
+    H_HAES_TEST_INC(haes_aesni_test_sw_encrypt_count);
     const uint32_t *rk;
     uint32_t s0, s1, s2, s3, t0, t1, t2, t3;
     int r=0;
@@ -994,6 +1353,15 @@ void haes_decrypt(const uint8_t *in, uint8_t *out,const haes_key_t *key)
     {
         return;
     }
+#if H_HAES_AESNI_COMPILED
+    if(h_haes_aesni_use_hardware())
+    {
+        H_HAES_TEST_INC(haes_aesni_test_hw_decrypt_count);
+        h_haes_aesni_decrypt_block(in,out,key);
+        return;
+    }
+#endif
+    H_HAES_TEST_INC(haes_aesni_test_sw_decrypt_count);
     const uint32_t *rk;
     uint32_t s0, s1, s2, s3, t0, t1, t2, t3;
     int r;
@@ -1371,3 +1739,78 @@ int haes_xts_decrypt_ex(const uint8_t *in,uint8_t *out,const size_t length,const
     }
     return haead_xts_decrypt(haes_xts_data_crypt,ctx,haes_xts_tweak_encrypt,&ctx->key2,in,out,length,tweak)?0:-1;
 }
+
+#if HCRYPTO_ENABLE_INTERNAL_TEST_API
+void haes_aesni_test_reset_counts(void)
+{
+    H_HAES_TEST_STORE(haes_aesni_test_hw_key_encrypt_count,0u);
+    H_HAES_TEST_STORE(haes_aesni_test_hw_key_decrypt_count,0u);
+    H_HAES_TEST_STORE(haes_aesni_test_hw_encrypt_count,0u);
+    H_HAES_TEST_STORE(haes_aesni_test_hw_decrypt_count,0u);
+    H_HAES_TEST_STORE(haes_aesni_test_sw_key_encrypt_count,0u);
+    H_HAES_TEST_STORE(haes_aesni_test_sw_key_decrypt_count,0u);
+    H_HAES_TEST_STORE(haes_aesni_test_sw_encrypt_count,0u);
+    H_HAES_TEST_STORE(haes_aesni_test_sw_decrypt_count,0u);
+}
+
+void haes_aesni_test_get_state(haes_aesni_test_state_t *state)
+{
+    if(state==NULL)
+    {
+        return;
+    }
+    memset(state,0,sizeof(*state));
+    uint32_t flags=0;
+#if HAES_AESNI
+    flags|=HAES_AESNI_TEST_FLAG_CONFIG_ENABLED;
+#endif
+#if H_HAES_AESNI_ARCH_X86_64 || H_HAES_AESNI_ARCH_X86_32
+    flags|=HAES_AESNI_TEST_FLAG_ARCH_X86;
+#endif
+#if H_HAES_AESNI_COMPILED
+    int supported=h_haes_aesni_cpu_supported();
+    if(supported)
+    {
+        flags|=HAES_AESNI_TEST_FLAG_CPU_SUPPORTED;
+        if(h_haes_aesni_use_hardware())
+        {
+            flags|=HAES_AESNI_TEST_FLAG_HARDWARE_ACTIVE;
+        }
+    }
+#endif
+    state->flags=flags;
+    state->path_mode=(uint32_t)H_HAES_ATOMIC_LOAD(haes_aesni_test_path_mode);
+    state->hw_key_encrypt_count=H_HAES_TEST_LOAD(haes_aesni_test_hw_key_encrypt_count);
+    state->hw_key_decrypt_count=H_HAES_TEST_LOAD(haes_aesni_test_hw_key_decrypt_count);
+    state->hw_encrypt_count=H_HAES_TEST_LOAD(haes_aesni_test_hw_encrypt_count);
+    state->hw_decrypt_count=H_HAES_TEST_LOAD(haes_aesni_test_hw_decrypt_count);
+    state->sw_key_encrypt_count=H_HAES_TEST_LOAD(haes_aesni_test_sw_key_encrypt_count);
+    state->sw_key_decrypt_count=H_HAES_TEST_LOAD(haes_aesni_test_sw_key_decrypt_count);
+    state->sw_encrypt_count=H_HAES_TEST_LOAD(haes_aesni_test_sw_encrypt_count);
+    state->sw_decrypt_count=H_HAES_TEST_LOAD(haes_aesni_test_sw_decrypt_count);
+}
+
+int haes_aesni_test_set_path(haes_aesni_test_path_t path)
+{
+    switch(path)
+    {
+    case HAES_AESNI_TEST_PATH_AUTO:
+        H_HAES_ATOMIC_STORE(haes_aesni_test_path_mode,(int)HAES_AESNI_TEST_PATH_AUTO);
+        return 0;
+    case HAES_AESNI_TEST_PATH_SOFTWARE:
+        H_HAES_ATOMIC_STORE(haes_aesni_test_path_mode,(int)HAES_AESNI_TEST_PATH_SOFTWARE);
+        return 0;
+    case HAES_AESNI_TEST_PATH_HARDWARE:
+#if H_HAES_AESNI_COMPILED
+        if(h_haes_aesni_cpu_supported())
+        {
+            H_HAES_ATOMIC_STORE(haes_aesni_test_path_mode,(int)HAES_AESNI_TEST_PATH_HARDWARE);
+            return 0;
+        }
+#endif
+        return -1;
+    default:
+        return -1;
+    }
+}
+#endif // HCRYPTO_ENABLE_INTERNAL_TEST_API
