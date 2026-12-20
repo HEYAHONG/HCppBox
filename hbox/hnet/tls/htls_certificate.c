@@ -90,7 +90,8 @@ static void htls_peer_key_clear(htls_context_t *context)
             || (context->peer_key_type==HTLS_CERTIFICATE_KEY_ED448)
             || (context->peer_key_type==HTLS_CERTIFICATE_KEY_DSA)
             || (context->peer_key_type==HTLS_CERTIFICATE_KEY_SM2)
-            || (context->peer_key_type==HTLS_CERTIFICATE_KEY_PQ))
+            || (context->peer_key_type==HTLS_CERTIFICATE_KEY_PQ)
+            || (context->peer_key_type==HTLS_CERTIFICATE_KEY_STATEFUL))
     {
         htls_peer_buffer_free(context,context->peer_key.ec.spki,context->peer_key.ec.spki_heap_allocated,context->peer_key.ec.spki_capacity);
     }
@@ -254,6 +255,9 @@ static bool htls_tls13_cert_sig_alg_match(uint16_t scheme,hx509_signature_algori
     case 0x070F:
         return (algorithm==HX509_SIGNATURE_ALGORITHM_GOST_R3410_2012_512)
                && (digest==HX509_DIGEST_ALGORITHM_STREEBOG_512);
+    case 0xFE01:
+    case 0xFE02:
+        return algorithm==HX509_SIGNATURE_ALGORITHM_HSS_LMS;
     default:
     {
         htls_pq_signature_algorithm_t pq_algorithm=htls_pq_from_tls_scheme(scheme);
@@ -899,8 +903,8 @@ static bool htls_peer_key_set_from_spki(htls_context_t *context,const uint8_t *s
     }
     else
     {
-        htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
-        return false;
+        /* 有状态LMS/HSS/XMSS公钥由TLS1.3私有方案按SPKI原始位串验证。 */
+        context->peer_key_type=HTLS_CERTIFICATE_KEY_STATEFUL;
     }
     if(!htls_peer_key_set_spki(context,spki_data,spki_length))
     {
@@ -1032,8 +1036,7 @@ static bool htls_peer_client_key_set_from_spki(htls_context_t *context,const uin
     }
     else
     {
-        htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
-        return false;
+        context->peer_client_key_type=HTLS_CERTIFICATE_KEY_STATEFUL;
     }
     if(!htls_peer_client_spki_set(context,spki_data,spki_length))
     {
@@ -1666,8 +1669,7 @@ static bool htls_parse_client_certificate(htls_context_t *context,const uint8_t 
     }
     else
     {
-        htls_set_error(context,HTLS_ERROR_UNSUPPORTED);
-        return false;
+        context->peer_client_key_type=HTLS_CERTIFICATE_KEY_STATEFUL;
     }
     if((spki->data!=NULL) && (spki->length>0))
     {

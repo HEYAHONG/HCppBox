@@ -196,6 +196,9 @@ bool htls_dtls_is_connected(const htls_dtls_context_t *context);
 /** \brief 获取底层TLS上下文（内部使用） */
 htls_context_t *htls_dtls_get_tls_context(htls_dtls_context_t *context);
 
+/** \brief 获取最近一次HSM provider操作错误码 */
+hhsm_error_t htls_dtls_get_hsm_error(const htls_dtls_context_t *context);
+
 /** \brief 请求对端提供新的连接ID（DTLS1.3） */
 htls_result_t htls_dtls13_request_connection_id(htls_dtls_context_t *context,uint8_t num_cids);
 

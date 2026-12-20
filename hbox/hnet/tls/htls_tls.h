@@ -84,6 +84,12 @@ htls_error_t htls_get_error(const htls_context_t *context);
  */
 const char *htls_error_string(htls_error_t error);
 
+/** \brief 获取最近一次HSM provider操作错误码
+ *
+ * 未配置HSM或尚无HSM调用时返回HHSM_OK；配置HSM后的失败返回具体HHSM错误码。
+ */
+hhsm_error_t htls_get_hsm_error(const htls_context_t *context);
+
 /** \brief 获取最近错误队列
  *
  * 按从新到旧顺序填充errors，最多capacity条。队列容量为HTLS_ERROR_QUEUE_CAPACITY(8)。

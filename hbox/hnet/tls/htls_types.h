@@ -621,7 +621,9 @@ typedef enum
     HTLS_ERROR_NO_APPLICATION_PROTOCOL  = 25,
     HTLS_ERROR_UNSUPPORTED_CERTIFICATE  = 26,
     HTLS_ERROR_WRONG_CERTIFICATE_TYPE   = 27,
-    HTLS_ERROR_CERTIFICATE_REQUIRED     = 28
+    HTLS_ERROR_CERTIFICATE_REQUIRED     = 28,
+    HTLS_ERROR_HSM                      = 29,   /**< HSM私钥运算失败/策略拒绝 */
+    HTLS_ERROR_HSM_PENDING              = 30    /**< HSM provider返回异步PENDING，未完成 */
 }   htls_error_t;
 
 #ifdef __cplusplus

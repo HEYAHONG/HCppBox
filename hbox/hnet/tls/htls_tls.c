@@ -15,7 +15,16 @@
 #include "htls_bio.c"
 #include "htls_util.c"
 #include "htls_gost.c"
+static bool htls_hsm_dh_derive(htls_context_t *context,
+                               const uint8_t *prime,size_t prime_length,
+                               const uint8_t *generator,size_t generator_length,
+                               const uint8_t *peer_public,size_t peer_public_length,
+                               uint8_t *shared,size_t *shared_length);
+static bool htls_hsm_ecdh(htls_context_t *context,uint16_t named_curve,
+                          const uint8_t *peer_compressed,size_t peer_compressed_length,
+                          uint8_t *shared,size_t *shared_length);
 #include "htls_crypto.c"
+#include "htls_hsm.c"
 #include "htls_persist.c"
 #include "htls_srp.c"
 #include "htls_ech.c"
@@ -50,6 +59,11 @@ static bool htls_tls_config_get_certificate_info_ex(const htls_tls_config_t *con
     {
         return true;
     }
+    bool hsm_key=(config->hsm_key!=NULL);
+    if(hsm_key && !hx509_hsm_key_binding_valid(config->hsm_key))
+    {
+        return false;
+    }
     if(config->certificate_chain_count>0)
     {
         if((config->certificate_chain==NULL) || (config->certificate_chain[0].der==NULL) || (config->certificate_chain[0].length==0))
@@ -81,10 +95,20 @@ static bool htls_tls_config_get_certificate_info_ex(const htls_tls_config_t *con
     if(pq_algorithm!=HTLS_PQ_SIGNATURE_ALGORITHM_NONE)
     {
         size_t expected_length=0;
-        if(!htls_pq_secret_key_size(pq_algorithm,&expected_length)
-                || (config->pq_signature_algorithm!=pq_algorithm)
-                || (config->pq_private_key==NULL)
-                || (config->pq_private_key_length!=expected_length))
+        bool key_ok=false;
+        if(hsm_key)
+        {
+            key_ok=(config->pq_signature_algorithm==HTLS_PQ_SIGNATURE_ALGORITHM_NONE)
+                   || (config->pq_signature_algorithm==pq_algorithm);
+        }
+        else
+        {
+            key_ok=(config->pq_signature_algorithm==pq_algorithm)
+                   && (config->pq_private_key!=NULL)
+                   && htls_pq_secret_key_size(pq_algorithm,&expected_length)
+                   && (config->pq_private_key_length==expected_length);
+        }
+        if(!key_ok)
         {
             return false;
         }
@@ -97,7 +121,7 @@ static bool htls_tls_config_get_certificate_info_ex(const htls_tls_config_t *con
     }
     if(algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_RSA)
     {
-        if(validate_private_key)
+        if(validate_private_key && !hsm_key)
         {
             htls_rsa_private_key_view_t view;
             if(!htls_rsa_private_key_view_build(config->rsa_n,config->rsa_n_length,
@@ -170,7 +194,8 @@ static bool htls_tls_config_get_certificate_info_ex(const htls_tls_config_t *con
     if(algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_EC)
     {
         uint16_t named_curve=htls_ec_curve_from_algorithm(&key_object.data.pkey.algorithm);
-        if((named_curve==0) || (config->ec_private_key==NULL) || (config->ec_private_key_length==0))
+        if((named_curve==0)
+                || (!hsm_key && ((config->ec_private_key==NULL) || (config->ec_private_key_length==0))))
         {
             return false;
         }
@@ -195,27 +220,30 @@ static bool htls_tls_config_get_certificate_info_ex(const htls_tls_config_t *con
         {
             return false;
         }
-        uint8_t private_key_le[64];
-        uint8_t derived_public[128];
-        if(!htls_gost_config_private_le(config,curve,private_key_le)
-                || !hgost_public_key_from_private(curve,private_key_le,derived_public)
-                || !htls_secure_equal(derived_public,cert_public,cert_public_length))
+        if(!hsm_key)
         {
+            uint8_t private_key_le[64];
+            uint8_t derived_public[128];
+            if(!htls_gost_config_private_le(config,curve,private_key_le)
+                    || !hgost_public_key_from_private(curve,private_key_le,derived_public)
+                    || !htls_secure_equal(derived_public,cert_public,cert_public_length))
+            {
+                htls_secure_zero(private_key_le,sizeof(private_key_le));
+                htls_secure_zero(derived_public,sizeof(derived_public));
+                return false;
+            }
             htls_secure_zero(private_key_le,sizeof(private_key_le));
             htls_secure_zero(derived_public,sizeof(derived_public));
-            return false;
         }
-        htls_secure_zero(private_key_le,sizeof(private_key_le));
-        htls_secure_zero(derived_public,sizeof(derived_public));
         *certificate_key_type=is512?HTLS_CERTIFICATE_KEY_GOST_512:HTLS_CERTIFICATE_KEY_GOST_256;
         return true;
     }
     if(algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_DSA)
     {
-        if((config->dsa_p==NULL) || (config->dsa_p_length==0)
+        if(!hsm_key && ((config->dsa_p==NULL) || (config->dsa_p_length==0)
                 || (config->dsa_q==NULL) || (config->dsa_q_length==0)
                 || (config->dsa_g==NULL) || (config->dsa_g_length==0)
-                || (config->dsa_x==NULL) || (config->dsa_x_length==0))
+                || (config->dsa_x==NULL) || (config->dsa_x_length==0)))
         {
             return false;
         }
@@ -224,7 +252,7 @@ static bool htls_tls_config_get_certificate_info_ex(const htls_tls_config_t *con
     }
     if(algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_SM2)
     {
-        if((config->sm2_private_key==NULL) || (config->sm2_private_key_length!=HSM2_BYTES))
+        if(!hsm_key && ((config->sm2_private_key==NULL) || (config->sm2_private_key_length!=HSM2_BYTES)))
         {
             return false;
         }
@@ -233,9 +261,9 @@ static bool htls_tls_config_get_certificate_info_ex(const htls_tls_config_t *con
     }
     if(algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_ED25519)
     {
-        if((config->eddsa_private_key==NULL)
+        if(!hsm_key && ((config->eddsa_private_key==NULL)
                 || (config->eddsa_private_key_length!=HED25519_EDSIGN_SECRET_KEY_SIZE)
-                || (config->eddsa_algorithm!=HTLS_EDDSA_ED25519))
+                || (config->eddsa_algorithm!=HTLS_EDDSA_ED25519)))
         {
             return false;
         }
@@ -244,9 +272,9 @@ static bool htls_tls_config_get_certificate_info_ex(const htls_tls_config_t *con
     }
     if(algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_ED448)
     {
-        if((config->eddsa_private_key==NULL)
+        if(!hsm_key && ((config->eddsa_private_key==NULL)
                 || (config->eddsa_private_key_length!=HED448_SECRET_KEY_SIZE)
-                || (config->eddsa_algorithm!=HTLS_EDDSA_ED448))
+                || (config->eddsa_algorithm!=HTLS_EDDSA_ED448)))
         {
             return false;
         }
@@ -255,12 +283,18 @@ static bool htls_tls_config_get_certificate_info_ex(const htls_tls_config_t *con
     }
     if(algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_DH)
     {
-        if((config->dh_private_key==NULL) || (config->dh_private_key_length==0)
-                || (config->dh_private_key_length>1024))
+        if(!hsm_key && ((config->dh_private_key==NULL) || (config->dh_private_key_length==0)
+                || (config->dh_private_key_length>1024)))
         {
             return false;
         }
         *certificate_key_type=HTLS_CERTIFICATE_KEY_DH;
+        return true;
+    }
+    if(hsm_key && (config->hsm_stateful_algorithm!=HTLS_HSM_STATEFUL_NONE))
+    {
+        /* 有状态证书的SPKI可能为HSS/LMS或XMSS；绑定对象由HSM签名路径校验。 */
+        *certificate_key_type=HTLS_CERTIFICATE_KEY_STATEFUL;
         return true;
     }
     return false;
@@ -311,6 +345,8 @@ static void htls_tls_config_apply_server_certificate(htls_tls_config_t *config,c
     config->gost_curve=certificate->gost_curve;
     config->gost_private_key=certificate->gost_private_key;
     config->gost_private_key_length=certificate->gost_private_key_length;
+    config->hsm_key=certificate->hsm_key;
+    config->hsm_stateful_algorithm=certificate->hsm_stateful_algorithm;
 }
 
 static bool htls_context_apply_server_certificate(htls_context_t *context,const char *server_name,bool tls13)
@@ -551,6 +587,17 @@ bool htls_tls_config_check(const htls_tls_config_t *config)
         return false;
     }
     if((config->role!=HTLS_ROLE_CLIENT) && (config->role!=HTLS_ROLE_SERVER))
+    {
+        return false;
+    }
+    if((config->hsm_key!=NULL) && !hx509_hsm_key_binding_valid(config->hsm_key))
+    {
+        return false;
+    }
+    if((config->hsm_stateful_algorithm!=HTLS_HSM_STATEFUL_NONE)
+            && (config->hsm_stateful_algorithm!=HTLS_HSM_STATEFUL_LMS)
+            && (config->hsm_stateful_algorithm!=HTLS_HSM_STATEFUL_HSS)
+            && (config->hsm_stateful_algorithm!=HTLS_HSM_STATEFUL_XMSS))
     {
         return false;
     }
@@ -944,8 +991,10 @@ static bool htls_context_layout(const htls_tls_config_t *config,size_t *rx_capac
                              || (certificate_key_type==HTLS_CERTIFICATE_KEY_GOST_256)
                              || (certificate_key_type==HTLS_CERTIFICATE_KEY_GOST_512)
                              || (certificate_key_type==HTLS_CERTIFICATE_KEY_PQ));
-    if((config->role==HTLS_ROLE_CLIENT) && config->flags.prefer_sha3_signatures)
+    if((config->role==HTLS_ROLE_CLIENT)
+            && (config->flags.prefer_sha3_signatures || (config->hsm_key!=NULL)))
     {
+        /* HSM路径使用完整握手转录作为签名输入，避免依赖软件私钥预哈希。 */
         need_transcript=true;
     }
     if((config->role==HTLS_ROLE_SERVER) && (config->flags.request_client_certificate || config->flags.require_client_certificate))
@@ -1221,6 +1270,7 @@ htls_context_t *htls_context_init(void *buffer,size_t buffer_size,const htls_tls
     context->htls_tls_state=(config->role==HTLS_ROLE_CLIENT)?HTLS_STATE_CLIENT_HELLO:HTLS_STATE_SERVER_CLIENT_HELLO;
     context->flags.client_certificate_ca_allowed=true;
     context->htls_tls_error=HTLS_ERROR_NONE;
+    context->hsm_error=HHSM_OK;
     context->min_version=(config->min_version==0)?HTLS_VERSION_TLS12:config->min_version;
     context->max_version=(config->max_version==0)?context->min_version:config->max_version;
     context->prf_hash=HTLS_PRF_SHA256;
@@ -1229,6 +1279,7 @@ htls_context_t *htls_context_init(void *buffer,size_t buffer_size,const htls_tls
     context->certificate_ec_named_curve=certificate_ec_named_curve;
     context->certificate_pss=certificate_pss;
     context->certificate_pq_algorithm=certificate_pq_algorithm;
+    context->certificate_stateful_algorithm=context->htls_tls_config.hsm_stateful_algorithm;
     context->flags.heap_allocated=false;
     if((config->role==HTLS_ROLE_SERVER) && (context->htls_tls_config.ticket_key_ring!=NULL))
     {
@@ -1520,6 +1571,10 @@ const char *htls_error_string(htls_error_t error)
         return "wrong certificate type";
     case HTLS_ERROR_CERTIFICATE_REQUIRED:
         return "certificate required";
+    case HTLS_ERROR_HSM:
+        return "hsm error";
+    case HTLS_ERROR_HSM_PENDING:
+        return "hsm operation pending";
     default:
         break;
     }
@@ -1533,6 +1588,15 @@ static htls_error_t h_htls_get_error(const htls_context_t *context)
         return HTLS_ERROR_INVALID_ARGUMENT;
     }
     return context->htls_tls_error;
+}
+
+static hhsm_error_t h_htls_get_hsm_error(const htls_context_t *context)
+{
+    if(context==NULL)
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    return context->hsm_error;
 }
 
 static size_t h_htls_get_error_history(const htls_context_t *context,htls_error_t *errors,size_t capacity)
@@ -2331,6 +2395,13 @@ htls_error_t htls_get_error(const htls_context_t *context)
 {
     int lock_token=h_tls_lock(context);
     htls_error_t result=h_htls_get_error(context);
+    h_tls_unlock(lock_token,context);
+    return result;
+}
+hhsm_error_t htls_get_hsm_error(const htls_context_t *context)
+{
+    int lock_token=h_tls_lock(context);
+    hhsm_error_t result=h_htls_get_hsm_error(context);
     h_tls_unlock(lock_token,context);
     return result;
 }

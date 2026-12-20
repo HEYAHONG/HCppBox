@@ -2409,6 +2409,11 @@ static bool htls_rsa_sign_hash_config(const htls_tls_config_t *config,uint8_t ha
         *signature_length=0;
         return false;
     }
+    if(config->hsm_key!=NULL)
+    {
+        *signature_length=0;
+        return false;
+    }
     return htls_rsa_sign_hash_ex(hash_algorithm,config->rsa_n,config->rsa_n_length,config->rsa_d,config->rsa_d_length,
                                  config->rsa_p,config->rsa_p_length,config->rsa_q,config->rsa_q_length,
                                  config->rsa_dp,config->rsa_dp_length,config->rsa_dq,config->rsa_dq_length,
@@ -2424,6 +2429,7 @@ static bool htls_rsa_sign_raw_config(const htls_tls_config_t *config,const uint8
     size_t capacity=*signature_length;
     *signature_length=0;
     if((config==NULL) || (config->rsa_n==NULL) || (config->rsa_d==NULL)
+            || (config->hsm_key!=NULL)
             || (data==NULL) || (signature==NULL))
     {
         return false;
@@ -2581,7 +2587,7 @@ static bool htls_rsa_decrypt_premaster_ex(const uint8_t *n,size_t n_length,const
 
 static bool htls_rsa_decrypt_premaster_config(const htls_tls_config_t *config,const uint8_t *cipher,size_t cipher_length,uint8_t *premaster)
 {
-    if(config==NULL)
+    if((config==NULL) || (config->hsm_key!=NULL))
     {
         return false;
     }
@@ -2857,6 +2863,16 @@ static bool htls_dh_setup_static_private(htls_context_t *context,const uint8_t *
                                          const uint8_t *generator,size_t generator_length,
                                          const uint8_t *private_key,size_t private_key_length)
 {
+    if((context!=NULL) && (context->htls_tls_config.hsm_key!=NULL))
+    {
+        if(!htls_dh_setup_params(context,prime,prime_length,generator,generator_length))
+        {
+            return false;
+        }
+        context->dh_state->flags.static_key=true;
+        context->dh_state->private_key_length=0;
+        return true;
+    }
     if((private_key==NULL) || (private_key_length==0) || (private_key_length>1024))
     {
         return false;
@@ -2872,6 +2888,7 @@ static bool htls_dh_setup_static_private(htls_context_t *context,const uint8_t *
     }
     memcpy(context->dh_state->private_key,private_key,private_key_length);
     context->dh_state->private_key_length=private_key_length;
+    context->dh_state->flags.static_key=true;
     return true;
 }
 
@@ -2893,15 +2910,33 @@ static bool htls_dh_verify_private_public(htls_context_t *context,const uint8_t 
     {
         return false;
     }
-    uint8_t derived[1024];
-    if(!htls_dh_mod_pow(context->dh_state->htls_tls_prime,context->dh_state->prime_length,
-                        context->dh_state->generator,context->dh_state->generator_length,
-                        context->dh_state->private_key,context->dh_state->private_key_length,derived))
+    uint8_t derived[1026];
+    size_t derived_length=sizeof(derived);
+    bool ok=false;
+    if((context->htls_tls_config.hsm_key!=NULL) && context->dh_state->flags.static_key)
     {
-        htls_secure_zero(derived,sizeof(derived));
-        return false;
+        if(!htls_hsm_dh_derive(context,
+                               context->dh_state->htls_tls_prime,context->dh_state->prime_length,
+                               context->dh_state->generator,context->dh_state->generator_length,
+                               context->dh_state->generator,context->dh_state->generator_length,
+                               derived,&derived_length))
+        {
+            htls_secure_zero(derived,sizeof(derived));
+            return false;
+        }
+        ok=htls_dh_bytes_equal_normalized(derived,derived_length,public_key,public_key_length);
     }
-    bool ok=htls_dh_bytes_equal_normalized(derived,context->dh_state->prime_length,public_key,public_key_length);
+    else
+    {
+        if(!htls_dh_mod_pow(context->dh_state->htls_tls_prime,context->dh_state->prime_length,
+                            context->dh_state->generator,context->dh_state->generator_length,
+                            context->dh_state->private_key,context->dh_state->private_key_length,derived))
+        {
+            htls_secure_zero(derived,sizeof(derived));
+            return false;
+        }
+        ok=htls_dh_bytes_equal_normalized(derived,context->dh_state->prime_length,public_key,public_key_length);
+    }
     htls_secure_zero(derived,sizeof(derived));
     return ok;
 }
@@ -3108,8 +3143,12 @@ size_t htls_internal_test_rsa_modpow_count(void)
 static bool htls_dh_compute_secret(htls_context_t *context)
 {
     if((context->dh_state==NULL) || (context->dh_state->prime_length==0)
-            || (context->dh_state->private_key_length==0)
             || (context->dh_state->peer_public_length==0))
+    {
+        return false;
+    }
+    bool hsm_static=(context->htls_tls_config.hsm_key!=NULL) && context->dh_state->flags.static_key;
+    if(!hsm_static && (context->dh_state->private_key_length==0))
     {
         return false;
     }
@@ -3119,17 +3158,39 @@ static bool htls_dh_compute_secret(htls_context_t *context)
     {
         return false;
     }
-    bool ok=htls_dh_mod_pow(context->dh_state->htls_tls_prime,prime_length,
-                            context->dh_state->peer_public,context->dh_state->peer_public_length,
-                            context->dh_state->private_key,context->dh_state->private_key_length,
-                            context->dh_state->htls_tls_secret);
-    if(ok)
+    bool ok=false;
+    if(hsm_static)
     {
-        /*
-         * TLS1.2/DTLS1.2 的 DHE premaster 为共享密钥的最小大端表示，
-         * 需去掉前导零字节；仅 TLS1.3 才按素数长度补零。
-         */
-        context->dh_state->secret_length=htls_dh_secret_trim(context->dh_state->htls_tls_secret,prime_length);
+        size_t secret_length=sizeof(context->dh_state->htls_tls_secret);
+        ok=htls_hsm_dh_derive(context,
+                              context->dh_state->htls_tls_prime,prime_length,
+                              context->dh_state->generator,context->dh_state->generator_length,
+                              context->dh_state->peer_public,context->dh_state->peer_public_length,
+                              context->dh_state->htls_tls_secret,&secret_length);
+        if(ok && (secret_length>1024))
+        {
+            /* 共享密钥长度不得超过最大DH素数长度。 */
+            ok=false;
+        }
+        if(ok)
+        {
+            context->dh_state->secret_length=htls_dh_secret_trim(context->dh_state->htls_tls_secret,secret_length);
+        }
+    }
+    else
+    {
+        ok=htls_dh_mod_pow(context->dh_state->htls_tls_prime,prime_length,
+                           context->dh_state->peer_public,context->dh_state->peer_public_length,
+                           context->dh_state->private_key,context->dh_state->private_key_length,
+                           context->dh_state->htls_tls_secret);
+        if(ok)
+        {
+            /*
+             * TLS1.2/DTLS1.2 的 DHE premaster 为共享密钥的最小大端表示，
+             * 需去掉前导零字节；仅 TLS1.3 才按素数长度补零。
+             */
+            context->dh_state->secret_length=htls_dh_secret_trim(context->dh_state->htls_tls_secret,prime_length);
+        }
     }
     return ok;
 }

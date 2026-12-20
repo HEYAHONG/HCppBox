@@ -11,6 +11,7 @@
 #include "htls_types.h"
 #include "htls_ech.h"
 #include "htls_net.h"
+#include "../../hcrypto/hx509/hx509_hsm.h"
 
 #ifdef __cplusplus
 extern "C"
@@ -78,6 +79,15 @@ typedef enum
     HTLS_TLS_PROFILE_MIN     = 1,       /**< 最小上下文：TLS1.0~1.2，小缓冲 */
     HTLS_TLS_PROFILE_FULL    = 2        /**< 全功能：TLS1.0~1.3、会话票据、PHA、最大缓冲 */
 }   htls_tls_profile_t;
+
+/** \brief HSM有状态证书密钥算法 */
+typedef enum
+{
+    HTLS_HSM_STATEFUL_NONE = 0,         /**< 不使用有状态证书密钥 */
+    HTLS_HSM_STATEFUL_LMS  = 1,         /**< LMS */
+    HTLS_HSM_STATEFUL_HSS  = 2,         /**< HSS/LMS */
+    HTLS_HSM_STATEFUL_XMSS = 3          /**< XMSS */
+}   htls_hsm_stateful_algorithm_t;
 
 /** \brief TLS1.3混合KEM组（OpenSSL tlsgroups.h） */
 #define HTLS_HYBRID_KEM_GROUP_SECP256R1MLKEM512  0x11E9
@@ -323,6 +333,8 @@ typedef struct
     size_t client_certificate_type_count;   /**< 客户端证书类型列表长度 */
     htls_persist_config_t early_data_replay_persist; /**< 0-RTT重放缓存/票据密钥持久化回调配置，默认禁用 */
     htls_ticket_key_ring_t *ticket_key_ring; /**< 服务端会话票据密钥环，可为空；与显式票据密钥互斥 */
+    const hx509_hsm_key_binding_t *hsm_key; /**< 可选HSM证书私钥绑定，NULL保持软件私钥路径 */
+    htls_hsm_stateful_algorithm_t hsm_stateful_algorithm; /**< HSM有状态证书签名算法 */
 }   htls_tls_config_t;
 
 /** \brief 初始化配置
@@ -388,6 +400,19 @@ void htls_tls_config_set_eddsa_private_key(htls_tls_config_t *config,htls_eddsa_
  * \param pq_private_key_length 私钥长度
  */
 void htls_tls_config_set_pq_private_key(htls_tls_config_t *config,htls_pq_signature_algorithm_t algorithm,const uint8_t *pq_private_key,size_t pq_private_key_length);
+
+/** \brief 设置可选HSM证书私钥绑定
+ *
+ * binding为借用指针，生命周期需覆盖上下文；配置后私钥签名、解密与密钥协商均通过HSM
+ * 对象策略执行，失败、策略拒绝或未支持时不回落软件私钥。NULL恢复原有软件私钥路径。
+ */
+void htls_tls_config_set_hsm_key_binding(htls_tls_config_t *config,const hx509_hsm_key_binding_t *binding);
+
+/** \brief 设置HSM有状态证书签名算法
+ *
+ * 仅在使用HSM绑定的LMS/HSS/XMSS有状态密钥时生效；NONE表示无状态算法。
+ */
+void htls_tls_config_set_hsm_stateful_signature(htls_tls_config_t *config,htls_hsm_stateful_algorithm_t algorithm);
 
 /** \brief 设置DSA私钥(p,q,g,x) */
 void htls_tls_config_set_dsa_private_key(htls_tls_config_t *config,const uint8_t *p,size_t p_length,const uint8_t *q,size_t q_length,const uint8_t *g,size_t g_length,const uint8_t *x,size_t x_length);
@@ -972,7 +997,12 @@ typedef struct
     htls_gost_curve_t gost_curve;
     const uint8_t *gost_private_key;
     size_t gost_private_key_length;
+    const hx509_hsm_key_binding_t *hsm_key; /**< 可选HSM私钥绑定，借用语义 */
+    htls_hsm_stateful_algorithm_t hsm_stateful_algorithm; /**< HSM有状态证书签名算法 */
 }   htls_server_certificate_t;
+
+/** \brief 设置服务器证书条目的HSM私钥绑定与有状态算法 */
+void htls_server_certificate_set_hsm_binding(htls_server_certificate_t *certificate,const hx509_hsm_key_binding_t *binding,htls_hsm_stateful_algorithm_t stateful_algorithm);
 
 /** \brief 创建证书存储
  */
@@ -1096,6 +1126,12 @@ bool htls_credentials_load_private_key_pem(htls_credentials_t *credentials,const
  * \return bool 是否成功
  */
 bool htls_credentials_load_pkcs12(htls_credentials_t *credentials,const uint8_t *pfx,size_t pfx_length,const char *password);
+
+/** \brief 设置凭据对象的HSM私钥绑定与有状态算法
+ *
+ * binding为借用指针，NULL保持原有软件私钥路径。
+ */
+void htls_credentials_set_hsm_binding(htls_credentials_t *credentials,const hx509_hsm_key_binding_t *binding,htls_hsm_stateful_algorithm_t stateful_algorithm);
 
 /** \brief 将凭据应用到配置
  *

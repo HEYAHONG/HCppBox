@@ -133,6 +133,9 @@ void htls_dtls_config_set_srtp_mki(htls_dtls_config_t *config,const uint8_t *mki
 /** \brief 设置服务端DTLS-SRTP保护配置选择策略 */
 void htls_dtls_config_set_srtp_policy(htls_dtls_config_t *config,htls_srtp_policy_t policy);
 
+/** \brief 设置DTLS可选HSM证书私钥绑定与有状态算法 */
+void htls_dtls_config_set_hsm_binding(htls_dtls_config_t *config,const hx509_hsm_key_binding_t *binding,htls_hsm_stateful_algorithm_t stateful_algorithm);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

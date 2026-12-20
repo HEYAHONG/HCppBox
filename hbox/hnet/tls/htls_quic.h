@@ -532,6 +532,9 @@ htls_quic_state_t htls_quic_get_state(const htls_quic_context_t *context);
 /** \brief 是否已连接 */
 bool htls_quic_is_connected(const htls_quic_context_t *context);
 
+/** \brief 获取最近一次HSM provider操作错误码 */
+hhsm_error_t htls_quic_get_hsm_error(const htls_quic_context_t *context);
+
 /** \brief 设置非阻塞I/O（同步到底层QUIC TLS上下文） */
 void htls_quic_set_nonblocking(htls_quic_context_t *context,bool nonblocking);
 

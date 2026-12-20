@@ -7990,6 +7990,15 @@ bool htls_quic_is_connected(const htls_quic_context_t *context)
     h_quic_unlock(lock_token,context);
     return result;
 }
+hhsm_error_t htls_quic_get_hsm_error(const htls_quic_context_t *context)
+{
+    int lock_token=h_quic_lock(context);
+    hhsm_error_t result=((context!=NULL) && (context->htls_quic_tls!=NULL))
+                        ?context->htls_quic_tls->hsm_error
+                        :HHSM_ERR_INVALID_ARGUMENT;
+    h_quic_unlock(lock_token,context);
+    return result;
+}
 void htls_quic_set_nonblocking(htls_quic_context_t *context,bool nonblocking)
 {
     int lock_token=h_quic_lock(context);

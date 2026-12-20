@@ -62,6 +62,9 @@ struct htls_credentials
     uint8_t *pq_private_key;
     size_t pq_private_key_length;
 
+    const hx509_hsm_key_binding_t *hsm_key;
+    htls_hsm_stateful_algorithm_t hsm_stateful_algorithm;
+
     htls_lock_callback_t lock_callback;
     htls_unlock_callback_t unlock_callback;
     void *lock_usr;
@@ -1427,8 +1430,32 @@ bool htls_tls_config_set_credentials(htls_tls_config_t *config,const htls_creden
         config->pq_private_key=credentials->pq_private_key;
         config->pq_private_key_length=credentials->pq_private_key_length;
     }
+    config->hsm_key=credentials->hsm_key;
+    config->hsm_stateful_algorithm=(credentials->hsm_key!=NULL)
+                                   ?credentials->hsm_stateful_algorithm
+                                   :HTLS_HSM_STATEFUL_NONE;
     h_htls_credentials_unlock(lock_token,credentials);
     return true;
+}
+
+void htls_credentials_set_hsm_binding(htls_credentials_t *credentials,const hx509_hsm_key_binding_t *binding,htls_hsm_stateful_algorithm_t stateful_algorithm)
+{
+    if(credentials==NULL)
+    {
+        return;
+    }
+    int lock_token=h_htls_credentials_lock(credentials);
+    credentials->hsm_key=binding;
+    if(binding==NULL)
+    {
+        credentials->hsm_stateful_algorithm=HTLS_HSM_STATEFUL_NONE;
+    }
+    else if((stateful_algorithm==HTLS_HSM_STATEFUL_NONE) || (stateful_algorithm==HTLS_HSM_STATEFUL_LMS)
+            || (stateful_algorithm==HTLS_HSM_STATEFUL_HSS) || (stateful_algorithm==HTLS_HSM_STATEFUL_XMSS))
+    {
+        credentials->hsm_stateful_algorithm=stateful_algorithm;
+    }
+    h_htls_credentials_unlock(lock_token,credentials);
 }
 
 

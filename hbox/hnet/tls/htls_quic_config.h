@@ -156,6 +156,9 @@ void htls_quic_config_set_max_datagram_size(htls_quic_config_t *config,uint32_t 
  */
 void htls_quic_config_set_initial_connection_id(htls_quic_config_t *config,const uint8_t *cid,size_t length,bool destination);
 
+/** \brief 设置QUIC可选HSM证书私钥绑定与有状态算法 */
+void htls_quic_config_set_hsm_binding(htls_quic_config_t *config,const hx509_hsm_key_binding_t *binding,htls_hsm_stateful_algorithm_t stateful_algorithm);
+
 /** \brief 检查配置 */
 bool htls_quic_config_check(const htls_quic_config_t *config);
 

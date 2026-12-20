@@ -87,6 +87,10 @@ static inline bool htls_copy_host(char *output,size_t output_size,const char *ho
 #define HTLS_MAX_EARLY_DATA     65535
 #endif // HTLS_MAX_EARLY_DATA
 
+#ifndef HTLS_HSM_SIGNATURE_MAX
+#define HTLS_HSM_SIGNATURE_MAX  65535U
+#endif // HTLS_HSM_SIGNATURE_MAX
+
 /* 会话票据上限：需容纳48字节密钥、ALPN/SNI绑定及GCM开销。 */
 #ifndef HTLS_MAX_SESSION_TICKET
 #define HTLS_MAX_SESSION_TICKET 768
@@ -484,6 +488,11 @@ htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 #define HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256S HTLS_SIGNATURE_SCHEME_SLH_DSA_SHAKE_256S
 #define HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256F HTLS_SIGNATURE_SCHEME_SLH_DSA_SHAKE_256F
 
+/* HSM有状态证书签名私有TLS签名方案（项目内部配对使用，避免与IANA码点冲突）。 */
+#define HTLS_SIGNATURE_SCHEME_HSM_LMS 0xFE01
+#define HTLS_SIGNATURE_SCHEME_HSM_HSS 0xFE02
+#define HTLS_SIGNATURE_SCHEME_HSM_XMSS 0xFE03
+
 /* TLS 1.2中对新签名算法使用intrinsic hash值(8) */
 #define HTLS_SIGNATURE_ALGORITHM_INTRINSIC_HASH 0x08
 
@@ -500,7 +509,8 @@ typedef enum
     HTLS_CERTIFICATE_KEY_PQ = 8,
     HTLS_CERTIFICATE_KEY_DH = 9,
     HTLS_CERTIFICATE_KEY_GOST_256 = 10,
-    HTLS_CERTIFICATE_KEY_GOST_512 = 11
+    HTLS_CERTIFICATE_KEY_GOST_512 = 11,
+    HTLS_CERTIFICATE_KEY_STATEFUL = 12
 }   htls_certificate_key_type_t;
 
 #define HTLS_GOST_SIG_CAP_GC256A 0x01
@@ -1757,6 +1767,10 @@ typedef struct
     size_t generator_length;
     uint8_t private_key[1024];
     size_t private_key_length;
+    struct
+    {
+        unsigned static_key:1;
+    } flags;
     uint8_t public_key[1024];
     size_t public_key_length;
     uint8_t peer_public[1024];
@@ -2042,6 +2056,7 @@ struct htls_context
         unsigned tls13_client_cert_raw_public_key:1;
         unsigned server_certificate_type_mismatch:1;
         unsigned client_certificate_type_mismatch:1;
+        unsigned hsm_pending:1; /**< HSM provider返回PENDING，需显式错误处理 */
     } flags;
     uint8_t server_certificate_type; /**< 协商后的服务器证书类型(RFC7250) */
     uint8_t client_certificate_type; /**< 协商后的客户端证书类型(RFC7250) */
@@ -2051,12 +2066,15 @@ struct htls_context
     uint16_t certificate_ec_named_curve;
     htls_rsa_pss_info_t certificate_pss;
     htls_pq_signature_algorithm_t certificate_pq_algorithm;
+    htls_hsm_stateful_algorithm_t certificate_stateful_algorithm;
     htls_tls_rsa_key_cache_t certificate_rsa_key_cache;
     uint16_t selected_signature_algorithm;
     uint8_t peer_key_type;
     htls_rsa_pss_info_t peer_pss;
     htls_pq_signature_algorithm_t peer_pq_algorithm;
     htls_pq_signature_algorithm_t peer_client_pq_algorithm;
+    htls_hsm_stateful_algorithm_t peer_stateful_algorithm;
+    htls_hsm_stateful_algorithm_t peer_client_stateful_algorithm;
     char alpn_protocol[256];
     char server_name[256];
     uint8_t session_id[32];
@@ -2075,6 +2093,7 @@ struct htls_context
     hrng_chacha20_context_t rng;
 
     htls_error_t htls_tls_error;
+    hhsm_error_t hsm_error; /**< 最近一次HSM provider错误码 */
     htls_custom_extension_state_t *custom_extension_state;
     uint8_t error_queue[HTLS_ERROR_QUEUE_CAPACITY];
     uint8_t error_queue_head;

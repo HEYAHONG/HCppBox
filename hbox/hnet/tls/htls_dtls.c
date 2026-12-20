@@ -921,6 +921,15 @@ bool htls_dtls_is_connected(const htls_dtls_context_t *context)
     h_dtls_unlock(lock_token,context);
     return result;
 }
+hhsm_error_t htls_dtls_get_hsm_error(const htls_dtls_context_t *context)
+{
+    int lock_token=h_dtls_lock(context);
+    hhsm_error_t result=((context!=NULL) && (context->htls_dtls_tls!=NULL))
+                        ?context->htls_dtls_tls->hsm_error
+                        :HHSM_ERR_INVALID_ARGUMENT;
+    h_dtls_unlock(lock_token,context);
+    return result;
+}
 htls_context_t *htls_dtls_get_tls_context(htls_dtls_context_t *context)
 {
     int lock_token=h_dtls_lock(context);

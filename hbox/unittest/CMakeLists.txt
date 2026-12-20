@@ -32,6 +32,8 @@ if(HBOX_UNITTEST_SUPPORT_FILES)
 endif()
 # htls_test拆分为多个组目标，单独在下方创建。
 list(REMOVE_ITEM HBOX_UNITTEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_test.cpp)
+# htls_hsm_test使用OpenSSL仅用于测试证书/密钥生成与互操作对端。
+list(REMOVE_ITEM HBOX_UNITTEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_hsm_test.cpp)
 
 # 带第三方依赖的测试:依赖不存在时仅移除对应测试,不能影响其余测试编译。
 # htls互操作测试依赖OpenSSL与Threads
@@ -72,6 +74,20 @@ if(NOT (OPENSSL_FOUND AND Threads_FOUND))
     message(STATUS "htls_test disabled: OpenSSL or Threads not found")
     list(REMOVE_ITEM HBOX_UNITTEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_test.cpp)
 endif()
+if(OPENSSL_FOUND AND Threads_FOUND)
+    add_executable(htls_hsm_test ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_hsm_test.cpp)
+    set_property(TARGET htls_hsm_test PROPERTY CXX_STANDARD 23)
+    set_property(TARGET htls_hsm_test PROPERTY C_STANDARD 23)
+    hbox_enable(htls_hsm_test)
+    target_sources(htls_hsm_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/hhsm/hhsm_pkcs11_mock.c)
+    target_link_libraries(htls_hsm_test OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
+    if(WIN32)
+        target_link_libraries(htls_hsm_test ws2_32)
+    endif()
+    add_test(NAME htls_hsm_test COMMAND htls_hsm_test)
+else()
+    message(STATUS "htls_hsm_test disabled: OpenSSL or Threads not found")
+endif()
 
 # 记录所有单元测试目标
 set(HBOX_UNITTEST_TARGETS "")
@@ -106,6 +122,10 @@ foreach(HBOX_UNITTEST_SOURCE ${HBOX_UNITTEST_SOURCES})
 
     list(APPEND HBOX_UNITTEST_TARGETS ${HBOX_UNITTEST_TARGET})
 endforeach()
+
+if(TARGET htls_hsm_test)
+    list(APPEND HBOX_UNITTEST_TARGETS htls_hsm_test)
+endif()
 
 # htls锁回调独立测试使用线程与标准互斥量。
 if(TARGET htls_lock_test)

@@ -42,6 +42,19 @@ void htls_dtls_config_set_lock(htls_dtls_config_t *config,htls_lock_callback_t l
     htls_tls_config_set_lock(&config->tls,lock_callback,unlock_callback,usr);
 }
 
+void htls_dtls_config_set_hsm_binding(htls_dtls_config_t *config,const hx509_hsm_key_binding_t *binding,htls_hsm_stateful_algorithm_t stateful_algorithm)
+{
+    if(config==NULL)
+    {
+        return;
+    }
+    htls_tls_config_set_hsm_key_binding(&config->tls,binding);
+    if(binding!=NULL)
+    {
+        htls_tls_config_set_hsm_stateful_signature(&config->tls,stateful_algorithm);
+    }
+}
+
 void htls_dtls_config_set_version(htls_dtls_config_t *config,uint16_t dtls_version)
 {
     if(config==NULL)

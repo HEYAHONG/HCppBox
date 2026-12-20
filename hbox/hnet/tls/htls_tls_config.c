@@ -255,6 +255,50 @@ void htls_tls_config_set_pq_private_key(htls_tls_config_t *config,htls_pq_signat
     config->pq_private_key_length=pq_private_key_length;
 }
 
+void htls_tls_config_set_hsm_key_binding(htls_tls_config_t *config,const hx509_hsm_key_binding_t *binding)
+{
+    if(config==NULL)
+    {
+        return;
+    }
+    config->hsm_key=binding;
+    if(binding==NULL)
+    {
+        config->hsm_stateful_algorithm=HTLS_HSM_STATEFUL_NONE;
+    }
+}
+
+void htls_tls_config_set_hsm_stateful_signature(htls_tls_config_t *config,htls_hsm_stateful_algorithm_t algorithm)
+{
+    if(config==NULL)
+    {
+        return;
+    }
+    if((algorithm==HTLS_HSM_STATEFUL_NONE) || (algorithm==HTLS_HSM_STATEFUL_LMS)
+            || (algorithm==HTLS_HSM_STATEFUL_HSS) || (algorithm==HTLS_HSM_STATEFUL_XMSS))
+    {
+        config->hsm_stateful_algorithm=algorithm;
+    }
+}
+
+void htls_server_certificate_set_hsm_binding(htls_server_certificate_t *certificate,const hx509_hsm_key_binding_t *binding,htls_hsm_stateful_algorithm_t stateful_algorithm)
+{
+    if(certificate==NULL)
+    {
+        return;
+    }
+    certificate->hsm_key=binding;
+    if(binding==NULL)
+    {
+        certificate->hsm_stateful_algorithm=HTLS_HSM_STATEFUL_NONE;
+    }
+    else if((stateful_algorithm==HTLS_HSM_STATEFUL_NONE) || (stateful_algorithm==HTLS_HSM_STATEFUL_LMS)
+            || (stateful_algorithm==HTLS_HSM_STATEFUL_HSS) || (stateful_algorithm==HTLS_HSM_STATEFUL_XMSS))
+    {
+        certificate->hsm_stateful_algorithm=stateful_algorithm;
+    }
+}
+
 void htls_tls_config_set_rsa_signature(htls_tls_config_t *config,htls_rsa_signature_t rsa_signature)
 {
     if(config==NULL) return;

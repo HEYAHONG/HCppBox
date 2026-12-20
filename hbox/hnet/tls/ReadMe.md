@@ -10,7 +10,9 @@ EtM、mTLS、SRP；TLS1.3 支持 AES-GCM/CCM、ChaCha20-Poly1305、HKDF、X25519
 FFDHE、PSK/0-RTT/会话恢复/NST、KeyUpdate、Exporter、证书压缩、PQ 证书签名（ML-DSA/SLH-DSA）、
 混合 KEM、ECH、RPK/RFC7250 证书类型协商；DTLS 支持分片/重传/抗重放/cookie/CID/SRTP；QUIC 支持
 传输/流控/恢复/CID/迁移/Retry；GOST 7 套件默认关闭、需显式配置。支持证书链验证、ALPN、SNI、
-多证书/证书存储、OCSP stapling、PKCS#12 与加密私钥加载。
+多证书/证书存储、OCSP stapling、PKCS#12 与加密私钥加载。支持通过 `hx509_hsm_key_binding_t`
+将 TLS/DTLS/QUIC 证书私钥绑定到 HSM（签名、RSA 解密、静态密钥协商及有状态签名原子推进），
+未配置绑定时保持原有软件私钥路径。
 
 网络回调返回 0 时按非阻塞语义返回 `HTLS_WANT_READ`/`HTLS_WANT_WRITE`；DTLS/QUIC 使用显式
 定时器接口。支持上下文锁定/解锁回调、0-RTT 持久化回调、主动 fatal alert 等可选能力；
@@ -50,6 +52,7 @@ FFDHE、PSK/0-RTT/会话恢复/NST、KeyUpdate、Exporter、证书压缩、PQ �
 | `HTLS_QUIC_LOCAL_STREAM_RESERVE` | QUIC 本端流预留数量 | 默认 `8` |
 | `HTLS_QUIC_CRYPTO_BUFFER_INITIAL` | QUIC CRYPTO 接收缓冲初始大小 | 默认 `4096` |
 | `HTLS_QUIC_CRYPTO_BUFFER_MAX` | QUIC CRYPTO 接收缓冲最大值 | 默认 `65536` |
+| `HTLS_HSM_SIGNATURE_MAX` | HSM 签名输出缓冲上限 | 默认 `65535` |
 | `HTLS_EARLY_DATA_REPLAY_CACHE_DEFAULT_WINDOW_MS` | 0-RTT 重放窗口默认时长 | 默认 `600000` ms |
 | `HTLS_EARLY_DATA_REPLAY_CACHE_DEFAULT_CAPACITY` | 0-RTT 重放缓存默认容量 | 默认 `256` |
 | `HTLS_EARLY_DATA_REPLAY_CACHE_MAX_CAPACITY` | 0-RTT 重放缓存最大容量 | 默认 `4096` |
@@ -64,6 +67,7 @@ FFDHE、PSK/0-RTT/会话恢复/NST、KeyUpdate、Exporter、证书压缩、PQ �
 - [htls_handshake.c](htls_handshake.c)：握手、扩展、证书验证、ECH
 - [htls_record.c](htls_record.c)：记录层、DTLS 重放/重传、KeyUpdate、ACK
 - [htls_crypto.c](htls_crypto.c)：密码学与密钥派生
+- [htls_hsm.c](htls_hsm.c)：HSM 私钥绑定与运算分派
 - [htls_session.c](htls_session.c)：会话缓存、票据密钥环、0-RTT 重放缓存
 - [htls_persist.c](htls_persist.c)：0-RTT 持久化序列化与保护框架
 - [htls_certificate.c](htls_certificate.c)/[htls_certstore.c](htls_certstore.c)/[htls_credentials.c](htls_credentials.c)：证书与凭据
