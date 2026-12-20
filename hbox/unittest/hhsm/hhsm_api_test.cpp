@@ -277,7 +277,7 @@ static bool test_basic_api_and_error_matrix()
     CHECK(hhsm_token_get_info(mock,1U,&token_info)==HHSM_ERR_SLOT_NOT_FOUND);
     supported=true;
     CHECK(hhsm_provider_has_mechanism(mock,HHSM_MECH_AES_GCM,&supported)==HHSM_OK);
-    CHECK(!supported);
+    CHECK(supported);
     CHECK(hhsm_provider_has_mechanism(mock,HHSM_MECH_AES_GCM,NULL)==HHSM_ERR_INVALID_ARGUMENT);
 
     hhsm_session_open_params_init(&open_params);
@@ -547,7 +547,7 @@ static bool test_mock_async_and_reentry()
     CHECK((provider_info.capabilities&HHSM_CAP_ASYNC)!=0U);
     bool supported=true;
     CHECK(hhsm_provider_has_mechanism(mock,HHSM_MECH_RSA_PSS,&supported)==HHSM_OK);
-    CHECK(!supported);
+    CHECK(supported);
 
     /* 触发审计回调重入provider查询，必须无死锁且无失败。 */
     hhsm_session_open_params_t params;

@@ -10,6 +10,7 @@
 #define __HHSM_PROVIDER_H__
 #include "hhsm_types.h"
 #include "hhsm_object.h"
+#include "hhsm_mechanism.h"
 #include "hhsm_store.h"
 
 #ifdef __cplusplus
@@ -115,6 +116,19 @@ typedef struct hhsm_provider_ops
     hhsm_error_t (*backup_restore)(void *usr,hhsm_slot_id_t slot_id,
                                    const hhsm_backup_params_t *params,
                                    const uint8_t *input,size_t input_length);
+    /* HSM-06/07密码机制与公钥导出回调（追加字段，旧provider未实现时置NULL）。 */
+    hhsm_error_t (*mechanism_get_info)(void *usr,hhsm_mechanism_t mechanism,hhsm_mechanism_info_t *info);
+    hhsm_error_t (*object_export_public_key)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+            uint64_t handle,uint8_t *output,size_t output_capacity,size_t *output_length);
+    hhsm_error_t (*mechanism_operation_open)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+            uint64_t handle,const hhsm_mechanism_params_t *params,void **out_operation_usr);
+    hhsm_error_t (*mechanism_operation_update)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+            void *operation_usr,const uint8_t *input,size_t input_length,
+            uint8_t *output,size_t output_capacity,size_t *output_length);
+    hhsm_error_t (*mechanism_operation_final)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+            void *operation_usr,uint8_t *output,size_t output_capacity,size_t *output_length);
+    hhsm_error_t (*mechanism_operation_abort)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+            void *operation_usr);
     /* 后续扩展回调只能追加在此行之后。 */
 } hhsm_provider_ops_t;
 

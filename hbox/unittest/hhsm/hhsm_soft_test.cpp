@@ -302,7 +302,7 @@ static bool test_soft_token_pin_roles()
     CHECK(provider_info.slot_count==2U);
     bool mechanism_supported=true;
     CHECK(hhsm_provider_has_mechanism(provider,HHSM_MECH_AES_GCM,&mechanism_supported)==HHSM_OK);
-    CHECK(!mechanism_supported);
+    CHECK(mechanism_supported);
 
     size_t slot_count=0U;
     CHECK(hhsm_provider_get_slot_list(provider,NULL,&slot_count)==HHSM_OK);

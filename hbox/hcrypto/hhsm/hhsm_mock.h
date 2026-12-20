@@ -35,8 +35,10 @@ extern "C"
 #define HHSM_MOCK_FAIL_OBJECT_ACCESS    (1U << 15)
 #define HHSM_MOCK_FAIL_OBJECT_DESTROY   (1U << 16)
 #define HHSM_MOCK_FAIL_OBJECT_WRAP      (1U << 17)
+#define HHSM_MOCK_FAIL_MECHANISM        (1U << 18)
+#define HHSM_MOCK_FAIL_KEY_GENERATE     (1U << 19)
 
-/* 模拟provider配置。pin默认"1234"；async默认关闭。 */
+/* 模拟provider配置。pin默认"1234"；async默认关闭；mechanism_flags显式启用弱/旧算法。 */
 typedef struct hhsm_mock_config
 {
     uint32_t struct_size;
@@ -50,6 +52,8 @@ typedef struct hhsm_mock_config
     bool async_cancel_supported;
     uint64_t async_delay_ms;
     hhsm_error_t async_result;
+    uint32_t mechanism_flags;                   /**< HHSM_MECHANISM_POLICY_*弱/旧算法显式启用 */
+    uint32_t reserved_mechanism;
 } hhsm_mock_config_t;
 
 void hhsm_mock_config_init(hhsm_mock_config_t *config);

@@ -701,23 +701,7 @@ X.509证书解析、签名与验证，支持RFC 3779地址扩展与RSA/ECDSA/EdD
 
 # HSM
 
-纯C的HSM公共API、provider运行时、内置软件参考后端与加密持久化/备份恢复，默认不依赖硬件、
-外部库或pthread，统一使用`HHSM_*`前缀与不透明句柄；未实现机制明确返回`HHSM_ERR_NOT_SUPPORTED`。
-
-- [hhsm.h](hhsm/hhsm.h)
-- [hhsm_types.h](hhsm/hhsm_types.h)
-- [hhsm_object.h](hhsm/hhsm_object.h)
-- [hhsm_store.h](hhsm/hhsm_store.h)
-- [hhsm_provider.h](hhsm/hhsm_provider.h)
-- [hhsm_soft.h](hhsm/hhsm_soft.h)
-- [hhsm_mock.h](hhsm/hhsm_mock.h)
-- [hhsm_runtime.c](hhsm/hhsm_runtime.c)
-- [hhsm_runtime_object.c](hhsm/hhsm_runtime_object.c)
-- [hhsm_object.c](hhsm/hhsm_object.c)
-- [hhsm_store.c](hhsm/hhsm_store.c)
-- [hhsm_soft.c](hhsm/hhsm_soft.c)
-- [hhsm_mock.c](hhsm/hhsm_mock.c)
-- [ReadMe.md](hhsm/ReadMe.md)
+`hhsm` 提供纯 C 的 HSM 公共 API、provider 运行时、软件/mock 参考后端、对象/持久化与密码机制能力，默认不依赖硬件、外部库或 pthread。详见 [hhsm/ReadMe.md](hhsm/ReadMe.md)。
 
 # 可外部配置的宏定义
 
@@ -806,10 +790,15 @@ X.509证书解析、签名与验证，支持RFC 3779地址扩展与RSA/ECDSA/EdD
 | `HHSM_OBJECT_LABEL_MAX` | HSM 对象标签长度 | 默认 `64` |
 | `HHSM_OBJECT_ID_MAX` | HSM 对象ID字节长度上限 | 默认 `32` |
 | `HHSM_OBJECT_MAX_MECHANISMS` | 单对象允许机制数量上限 | 默认 `8` |
+| `HHSM_SOFT_MAX_MECHANISM_OPERATIONS` | 软件后端并发机制操作上下文上限 | 默认 `16` |
+| `HHSM_MOCK_MAX_MECHANISM_OPERATIONS` | mock provider 并发机制操作上下文上限 | 默认 `16` |
+| `HHSM_MECHANISM_MAX_INPUT_LENGTH` | 单次机制输入/缓冲长度上限 | 默认 `1048576` |
+| `HHSM_MECHANISM_MAX_OUTPUT_LENGTH` | 单次机制输出长度上限 | 默认 `1048576` |
+| `HHSM_MECHANISM_MAX_AAD_LENGTH` | AEAD AAD 长度上限 | 默认 `1048576` |
 | `HHSM_SOFT_MAX_SLOTS` | 软件后端最大槽位数 | 默认 `4` |
 | `HHSM_SOFT_MAX_SESSIONS` | 软件后端最大会话数 | 默认 `32` |
 | `HHSM_SOFT_MAX_OBJECTS` | 软件后端单令牌最大对象数 | 默认 `32` |
-| `HHSM_SOFT_MAX_OBJECT_BYTES` | 软件后端单对象材料字节上限 | 默认 `2048` |
+| `HHSM_SOFT_MAX_OBJECT_BYTES` | 软件后端单对象材料字节上限 | 默认 `8192` |
 | `HHSM_SOFT_MAX_STATES` | 软件后端单令牌最大原子状态数 | 默认 `16` |
 | `HHSM_SOFT_MAX_STATE_BYTES` | 软件后端原子状态blob字节上限 | 默认 `1024` |
 | `HHSM_SOFT_PIN_MIN_LENGTH` | 默认 PIN 最小长度 | 默认 `4` |

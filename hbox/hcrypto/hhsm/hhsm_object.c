@@ -7,44 +7,13 @@
  * License:   MIT
  **************************************************************/
 #include "hhsm_object_internal.h"
+#include "hhsm_mechanism_internal.h"
 
 static const uint8_t hhsm_wrap_magic[8]={'H','H','S','M','K','W','0','1'};
 
 bool hhsm_mechanism_is_valid(hhsm_mechanism_t mechanism)
 {
-    switch(mechanism)
-    {
-    case HHSM_MECH_NONE:
-    case HHSM_MECH_AES_CBC:
-    case HHSM_MECH_AES_GCM:
-    case HHSM_MECH_AES_KEY_WRAP:
-    case HHSM_MECH_CHACHA20_POLY1305:
-    case HHSM_MECH_SHA256:
-    case HHSM_MECH_SHA384:
-    case HHSM_MECH_SHA512:
-    case HHSM_MECH_SHA3_256:
-    case HHSM_MECH_HMAC_SHA256:
-    case HHSM_MECH_HKDF:
-    case HHSM_MECH_PBKDF2:
-    case HHSM_MECH_RSA_PKCS1_V15:
-    case HHSM_MECH_RSA_PSS:
-    case HHSM_MECH_RSA_OAEP:
-    case HHSM_MECH_ECDSA:
-    case HHSM_MECH_ECDH:
-    case HHSM_MECH_EDDSA:
-    case HHSM_MECH_SM2:
-    case HHSM_MECH_DH:
-    case HHSM_MECH_KEM:
-    case HHSM_MECH_ML_KEM:
-    case HHSM_MECH_ML_DSA:
-    case HHSM_MECH_SLH_DSA:
-    case HHSM_MECH_LMS:
-    case HHSM_MECH_XMSS:
-    case HHSM_MECH_RANDOM:
-        return true;
-    default:
-        return false;
-    }
+    return hhsm_mech_mechanism_known(mechanism);
 }
 
 bool hhsm_object_kind_usage(hhsm_operation_kind_t kind,uint32_t *usage)

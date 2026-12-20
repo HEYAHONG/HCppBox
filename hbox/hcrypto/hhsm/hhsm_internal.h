@@ -20,6 +20,7 @@
 #define HHSM_MOCK_MAGIC         (0x4848534DUL) /* "HHSM" */
 #define HHSM_OBJECT_MAGIC       (0x4848534AUL) /* "HHSJ" */
 #define HHSM_STATE_MAGIC        (0x48485354UL) /* "HHST" */
+#define HHSM_MECHANISM_OPERATION_MAGIC (0x4848534DUL) /* "HHSM" */
 
 typedef struct hhsm_services
 {

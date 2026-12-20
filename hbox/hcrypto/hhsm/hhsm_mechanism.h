@@ -1,0 +1,303 @@
+/***************************************************************
+ * Name:      hhsm_mechanism.h
+ * Purpose:   声明HBox HSM密码机制参数、查询与多段操作接口
+ * Author:    HYH (hyhsystem.cn)
+ * Created:   2026-12-20
+ * Copyright: HYH (hyhsystem.cn)
+ * License:   MIT
+ **************************************************************/
+#ifndef __HHSM_MECHANISM_H__
+#define __HHSM_MECHANISM_H__
+#include "hhsm_types.h"
+#include "../hx509/hx509_types.h"
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
+
+#define HHSM_MECHANISM_ABI_VERSION             (1U)
+
+/* 机制信息标志。弱/旧算法默认策略关闭，需provider显式启用。 */
+#define HHSM_MECH_FLAG_NONE                    (0U)
+#define HHSM_MECH_FLAG_WEAK                    (1U << 0)
+#define HHSM_MECH_FLAG_LEGACY                  (1U << 1)
+#define HHSM_MECH_FLAG_KEYED                   (1U << 2)
+#define HHSM_MECH_FLAG_ASYMMETRIC              (1U << 3)
+#define HHSM_MECH_FLAG_CIPHER                  (1U << 4)
+#define HHSM_MECH_FLAG_AEAD                    (1U << 5)
+#define HHSM_MECH_FLAG_DIGEST                  (1U << 6)
+#define HHSM_MECH_FLAG_XOF                     (1U << 7)
+#define HHSM_MECH_FLAG_MAC                     (1U << 8)
+#define HHSM_MECH_FLAG_KDF                     (1U << 9)
+#define HHSM_MECH_FLAG_DRBG                    (1U << 10)
+#define HHSM_MECH_FLAG_SIGNATURE               (1U << 11)
+#define HHSM_MECH_FLAG_STREAMING               (1U << 12)
+#define HHSM_MECH_FLAG_RANDOM                  (1U << 13)
+
+/* provider机制策略标志（hhsm_soft_config_t/hhsm_mock_config_t追加字段）。 */
+#define HHSM_MECHANISM_POLICY_DEFAULT          (0U)
+#define HHSM_MECHANISM_POLICY_ALLOW_WEAK       (1U << 0)
+#define HHSM_MECHANISM_POLICY_ALLOW_LEGACY     (1U << 1)
+#define HHSM_MECHANISM_POLICY_MASK             (HHSM_MECHANISM_POLICY_ALLOW_WEAK | \
+                                                 HHSM_MECHANISM_POLICY_ALLOW_LEGACY)
+
+/* 机制参数标志。 */
+#define HHSM_PARAM_FLAG_NONE                   (0U)
+#define HHSM_PARAM_FLAG_RAW_SIGNATURE          (1U << 0)
+#define HHSM_PARAM_FLAG_PSS_EXPLICIT_SALT      (1U << 1)
+#define HHSM_PARAM_FLAG_MASK                   (HHSM_PARAM_FLAG_RAW_SIGNATURE | \
+                                                 HHSM_PARAM_FLAG_PSS_EXPLICIT_SALT)
+
+/* 机制允许的操作类型位图：bit(kind)。 */
+#define HHSM_MECH_KIND_BIT(kind)               (UINT64_C(1) << (uint32_t)(kind))
+
+typedef enum hhsm_hash_algorithm
+{
+    HHSM_HASH_NONE = 0,
+    HHSM_HASH_MD2,
+    HHSM_HASH_MD4,
+    HHSM_HASH_MD5,
+    HHSM_HASH_SHA1,
+    HHSM_HASH_SHA224,
+    HHSM_HASH_SHA256,
+    HHSM_HASH_SHA384,
+    HHSM_HASH_SHA512,
+    HHSM_HASH_SHA512_224,
+    HHSM_HASH_SHA512_256,
+    HHSM_HASH_SHA3_224,
+    HHSM_HASH_SHA3_256,
+    HHSM_HASH_SHA3_384,
+    HHSM_HASH_SHA3_512,
+    HHSM_HASH_SHAKE128,
+    HHSM_HASH_SHAKE256,
+    HHSM_HASH_SM3,
+    HHSM_HASH_RIPEMD160,
+    HHSM_HASH_MDC2,
+    HHSM_HASH_WHIRLPOOL,
+    HHSM_HASH_BLAKE2B,
+    HHSM_HASH_BLAKE2S,
+    HHSM_HASH_CSHAKE128,
+    HHSM_HASH_CSHAKE256,
+    HHSM_HASH_TURBOSHAKE128,
+    HHSM_HASH_TURBOSHAKE256,
+    HHSM_HASH_KT128,
+    HHSM_HASH_KT256,
+    HHSM_HASH_STREEBOG256,
+    HHSM_HASH_STREEBOG512,
+    HHSM_HASH_ASCON256,
+    HHSM_HASH_NULL
+} hhsm_hash_algorithm_t;
+
+typedef enum hhsm_curve
+{
+    HHSM_CURVE_NONE = 0,
+    /* prime field */
+    HHSM_CURVE_SECP112R1 = 1,
+    HHSM_CURVE_SECP112R2,
+    HHSM_CURVE_SECP128R1,
+    HHSM_CURVE_SECP128R2,
+    HHSM_CURVE_SECP160K1,
+    HHSM_CURVE_SECP160R1,
+    HHSM_CURVE_SECP160R2,
+    HHSM_CURVE_BRAINPOOL_P160R1,
+    HHSM_CURVE_SECP192K1,
+    HHSM_CURVE_SECP192R1,
+    HHSM_CURVE_PRIME192V1,
+    HHSM_CURVE_PRIME192V2,
+    HHSM_CURVE_PRIME192V3,
+    HHSM_CURVE_BRAINPOOL_P192R1,
+    HHSM_CURVE_SECP224K1,
+    HHSM_CURVE_SECP224R1,
+    HHSM_CURVE_BRAINPOOL_P224R1,
+    HHSM_CURVE_PRIME239V1,
+    HHSM_CURVE_PRIME239V2,
+    HHSM_CURVE_PRIME239V3,
+    HHSM_CURVE_SECP256K1,
+    HHSM_CURVE_P256,
+    HHSM_CURVE_BRAINPOOL_P256R1,
+    HHSM_CURVE_BRAINPOOL_P320R1,
+    HHSM_CURVE_SECP384R1,
+    HHSM_CURVE_BRAINPOOL_P384R1,
+    HHSM_CURVE_BRAINPOOL_P512R1,
+    HHSM_CURVE_P521,
+    /* binary field */
+    HHSM_CURVE_SECT113R1 = 0x100,
+    HHSM_CURVE_SECT113R2,
+    HHSM_CURVE_SECT131R1,
+    HHSM_CURVE_SECT131R2,
+    HHSM_CURVE_SECT163K1,
+    HHSM_CURVE_SECT163R1,
+    HHSM_CURVE_SECT233K1,
+    HHSM_CURVE_SECT233R1,
+    HHSM_CURVE_SECT283K1,
+    HHSM_CURVE_SECT283R1,
+    HHSM_CURVE_SECT409K1,
+    HHSM_CURVE_SECT409R1,
+    HHSM_CURVE_SECT571K1,
+    HHSM_CURVE_SECT571R1,
+    HHSM_CURVE_C2PNB163V1,
+    HHSM_CURVE_C2PNB163V2,
+    HHSM_CURVE_C2PNB163V3,
+    HHSM_CURVE_C2PNB176V1,
+    HHSM_CURVE_C2TNB191V1,
+    HHSM_CURVE_C2TNB191V2,
+    HHSM_CURVE_C2TNB191V3,
+    HHSM_CURVE_C2PNB208W1,
+    HHSM_CURVE_C2TNB239V1,
+    HHSM_CURVE_C2TNB239V2,
+    HHSM_CURVE_C2TNB239V3,
+    HHSM_CURVE_C2PNB272W1,
+    HHSM_CURVE_C2PNB304W1,
+    HHSM_CURVE_C2TNB359V1,
+    HHSM_CURVE_C2PNB368W1,
+    HHSM_CURVE_C2TNB431R1,
+    /* GOST R 34.10-2012 */
+    HHSM_CURVE_GC256A = 0x200,
+    HHSM_CURVE_GC256B,
+    HHSM_CURVE_GC256C,
+    HHSM_CURVE_GC256D,
+    HHSM_CURVE_GC512A,
+    HHSM_CURVE_GC512B,
+    HHSM_CURVE_GC512C
+} hhsm_curve_t;
+
+typedef enum hhsm_eddsa_variant
+{
+    HHSM_EDDSA_VARIANT_DEFAULT = 0,
+    HHSM_EDDSA_VARIANT_PURE,
+    HHSM_EDDSA_VARIANT_CTX,
+    HHSM_EDDSA_VARIANT_PH
+} hhsm_eddsa_variant_t;
+
+typedef enum hhsm_eddsa_algorithm
+{
+    HHSM_EDDSA_ED25519 = 0,
+    HHSM_EDDSA_ED448 = 1
+} hhsm_eddsa_algorithm_t;
+
+/*
+ * 机制参数（所有可外部提供的数据均在本结构调用期间有效）。
+ * 机制类型/操作类型在params中必须显式指定（hhsm_object_use中kind可取自request）。
+ * 验签/验MAC输入标签使用tag/tag_length；AEAD/MAC加密标签可写入tag_out或追加到最终输出。
+ * 变长输出机制（XOF/KDF/DRBG/RNG/Blake2/KMAC）通过output_length指定长度。
+ */
+struct hhsm_mechanism_params
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    hhsm_mechanism_t mechanism;
+    hhsm_operation_kind_t kind;
+    hhsm_hash_algorithm_t hash;                 /**< 摘要/MGF/PRF默认摘要 */
+    hhsm_hash_algorithm_t mgf_hash;             /**< PSS/ OAEP MGF摘要，NONE跟随hash */
+    hhsm_hash_algorithm_t prf_hash;             /**< 复合KDF PRF摘要 */
+    hhsm_curve_t curve;                         /**< EC/GOST曲线 */
+    uint32_t variant;                           /**< EdDSA变体/复合机制细分参数 */
+    uint32_t algorithm;                         /**< EdDSA算法(HHSM_EDDSA_ED25519/ED448)等细分算法 */
+    uint32_t domain;                            /**< TurboSHAKE域分离字节 */
+    uint32_t public_exponent;                   /**< RSA公钥指数，0默认65537 */
+    uint32_t iterations;                        /**< KDF/DRBG迭代次数 */
+    uint32_t memory_cost;                       /**< Argon2内存(KiB) */
+    uint32_t parallelism;                       /**< Argon2并行度 */
+    uint32_t r;                                 /**< scrypt r等 */
+    uint32_t p;                                 /**< scrypt p等 */
+    uint32_t effective_bits;                    /**< RC2有效位数等 */
+    uint32_t label_value;                       /**< SRTP label等整数参数 */
+    uint32_t kdr;                               /**< SRTP kdr */
+    uint32_t mode;                              /**< 复合KDF模式 */
+    uint32_t include_length;                    /**< KDF是否包含长度前缀等布尔参数 */
+    uint32_t raw_value;                         /**< 复合KDF保留整数参数 */
+    uint32_t counter;                           /**< ChaCha20/Salsa20初始计数器 */
+    uint64_t n;                                 /**< scrypt N等 */
+    size_t key_bits;                            /**< 生成密钥位宽 */
+    size_t q_bits;                              /**< DSA q位宽 */
+    size_t output_length;                       /**< XOF/KDF/DRBG/随机输出长度 */
+    size_t tag_size;                            /**< AEAD标签长度，0默认最大 */
+    size_t pss_salt_length;                     /**< PSS盐长度（配合显式标志） */
+    const uint8_t *nonce;
+    size_t nonce_length;
+    const uint8_t *iv;
+    size_t iv_length;
+    const uint8_t *aad;
+    size_t aad_length;
+    const uint8_t *tag;                         /**< AEAD/MAC验证输入标签 */
+    size_t tag_length;
+    uint8_t *tag_out;                           /**< 一次性AEAD/MAC输出标签 */
+    size_t tag_out_capacity;
+    size_t *tag_out_length;
+    uint8_t *shared_secret;                     /**< RSASVE封装/解封装共享秘密输出 */
+    size_t shared_secret_capacity;
+    size_t *shared_secret_length;
+    const uint8_t *salt;
+    size_t salt_length;
+    const uint8_t *info;
+    size_t info_length;
+    const uint8_t *label;
+    size_t label_length;
+    const uint8_t *context;                     /**< EdDSA上下文 */
+    size_t context_length;
+    const uint8_t *id;                          /**< SM2用户标识 */
+    size_t id_length;
+    const uint8_t *custom;                      /**< KMAC/cSHAKE/KT定制字符串 */
+    size_t custom_length;
+    const uint8_t *pss_salt;                    /**< 确定性PSS盐（可为空） */
+    const uint8_t *secret;
+    size_t secret_length;
+    const uint8_t *ad;
+    size_t ad_length;
+    const uint8_t *nonce2;                      /**< IKEv2 Nr等第二随机数 */
+    size_t nonce2_length;
+    const uint8_t *info2;
+    size_t info2_length;
+    const uint8_t *info3;
+    size_t info3_length;
+    const uint8_t *spii;                        /**< IKEv2发起方SPI */
+    size_t spii_length;
+    const uint8_t *spir;                        /**< IKEv2响应方SPI */
+    size_t spir_length;
+};
+
+typedef struct hhsm_mechanism_info
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    hhsm_mechanism_t mechanism;
+    uint64_t supported_kinds;
+    size_t min_key_length;
+    size_t max_key_length;
+    size_t block_size;
+    size_t iv_length;
+    size_t tag_length;
+    size_t output_length;
+} hhsm_mechanism_info_t;
+
+void hhsm_mechanism_params_init(hhsm_mechanism_params_t *params);
+
+/* 机制信息与hx509签名算法映射。 */
+hhsm_error_t hhsm_provider_get_mechanism_info(hhsm_provider_t *provider,hhsm_mechanism_t mechanism,hhsm_mechanism_info_t *info);
+hhsm_error_t hhsm_signature_algorithm_to_mechanism(hx509_signature_algorithm_t algorithm,hhsm_mechanism_t *mechanism,hhsm_hash_algorithm_t *hash);
+hhsm_error_t hhsm_mechanism_to_signature_algorithm(const hhsm_mechanism_params_t *params,hx509_signature_algorithm_t *algorithm);
+hhsm_error_t hhsm_mechanism_params_from_signature_algorithm(hx509_signature_algorithm_t algorithm,hhsm_mechanism_params_t *params);
+
+/* 导出非对称密钥对象的公开部分（不暴露私钥）。 */
+hhsm_error_t hhsm_object_export_public_key(hhsm_object_t *object,uint8_t *output,size_t output_capacity,size_t *output_length);
+
+/*
+ * 多段操作上下文：init/open -> update(可选多次) -> final(输出摘要/MAC/标签/签名/密钥材料)。
+ * 摘要/XOF/分组与流密码/MAC/AEAD及需要缓冲的一次性机制均支持update分段；
+ * 失败关闭，final失败或abort后不得产生有效输出。
+ */
+hhsm_error_t hhsm_mechanism_operation_open(hhsm_session_t *session,hhsm_object_t *key,
+        const hhsm_mechanism_params_t *params,hhsm_mechanism_operation_t **out_operation);
+hhsm_error_t hhsm_mechanism_operation_update(hhsm_mechanism_operation_t *operation,
+        const uint8_t *input,size_t input_length,
+        uint8_t *output,size_t output_capacity,size_t *output_length);
+hhsm_error_t hhsm_mechanism_operation_final(hhsm_mechanism_operation_t *operation,
+        uint8_t *output,size_t output_capacity,size_t *output_length);
+hhsm_error_t hhsm_mechanism_operation_abort(hhsm_mechanism_operation_t *operation);
+
+#ifdef __cplusplus
+}
+#endif // __cplusplus
+
+#endif // __HHSM_MECHANISM_H__

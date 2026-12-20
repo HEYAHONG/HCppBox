@@ -17,8 +17,6 @@ extern "C"
 
 /*
  * 软件参考后端配置。字段为0时使用默认值（sizeof宏或默认策略）。
- * 软件后端仅提供令牌/角色/PIN/会话/审计基础能力，不声明密码机制或对象存储能力。
- * extension_usr预留给后续对象存储/机制扩展，不改变默认行为。
  */
 typedef struct hhsm_soft_config
 {
@@ -42,6 +40,7 @@ typedef struct hhsm_soft_config
     hhsm_store_ops_t store_ops;
     void *store_usr;
     char persistence_key[HHSM_STORAGE_KEY_MAX];
+    uint32_t mechanism_flags;                   /**< HHSM_MECHANISM_POLICY_*弱/旧算法显式启用 */
 } hhsm_soft_config_t;
 
 void hhsm_soft_config_init(hhsm_soft_config_t *config);

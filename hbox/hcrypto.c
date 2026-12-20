@@ -120,6 +120,10 @@
 
 #include "hcrypto/hhsm/hhsm_runtime.c"
 #include "hcrypto/hhsm/hhsm_runtime_object.c"
+#include "hcrypto/hhsm/hhsm_mechanism.c"
+#include "hcrypto/hhsm/hhsm_mech_sym.c"
+#include "hcrypto/hhsm/hhsm_mech_asym.c"
+#include "hcrypto/hhsm/hhsm_runtime_mechanism.c"
 #include "hcrypto/hhsm/hhsm_object.c"
 #include "hcrypto/hhsm/hhsm_store.c"
 #include "hcrypto/hhsm/hhsm_soft.c"

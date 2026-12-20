@@ -100,6 +100,16 @@ int hhsm_symbol_test(int argc,const char *argv[])
         {"hhsm_backup_params_init",(uintptr_t)&hhsm_backup_params_init},
         {"hhsm_backup_export",(uintptr_t)&hhsm_backup_export},
         {"hhsm_backup_restore",(uintptr_t)&hhsm_backup_restore},
+        {"hhsm_mechanism_params_init",(uintptr_t)&hhsm_mechanism_params_init},
+        {"hhsm_provider_get_mechanism_info",(uintptr_t)&hhsm_provider_get_mechanism_info},
+        {"hhsm_signature_algorithm_to_mechanism",(uintptr_t)&hhsm_signature_algorithm_to_mechanism},
+        {"hhsm_mechanism_to_signature_algorithm",(uintptr_t)&hhsm_mechanism_to_signature_algorithm},
+        {"hhsm_mechanism_params_from_signature_algorithm",(uintptr_t)&hhsm_mechanism_params_from_signature_algorithm},
+        {"hhsm_object_export_public_key",(uintptr_t)&hhsm_object_export_public_key},
+        {"hhsm_mechanism_operation_open",(uintptr_t)&hhsm_mechanism_operation_open},
+        {"hhsm_mechanism_operation_update",(uintptr_t)&hhsm_mechanism_operation_update},
+        {"hhsm_mechanism_operation_final",(uintptr_t)&hhsm_mechanism_operation_final},
+        {"hhsm_mechanism_operation_abort",(uintptr_t)&hhsm_mechanism_operation_abort},
     };
     bool ok=true;
     for(size_t i=0;i<(sizeof(entries)/sizeof(entries[0]));i++)

@@ -98,6 +98,7 @@ typedef struct hhsm_object_template
     size_t material_length;
     uint32_t create_flags;
     uint32_t reserved;
+    const hhsm_mechanism_params_t *parameters;  /**< 生成/导入可选机制参数（如密钥位宽/曲线） */
 } hhsm_object_template_t;
 
 typedef struct hhsm_object_attributes
@@ -172,6 +173,7 @@ typedef struct hhsm_object_operation_request
     uint8_t *output;
     size_t output_capacity;
     size_t *output_length;
+    const hhsm_mechanism_params_t *parameters;  /**< 机制参数，可为NULL使用默认参数 */
 } hhsm_object_operation_request_t;
 
 typedef struct hhsm_atomic_state_info

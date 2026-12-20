@@ -234,7 +234,7 @@ static hhsm_error_t hhsm_object_create_common(hhsm_session_t *session,const hhsm
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    if(!hhsm_struct_size_ok(params->struct_size,sizeof(hhsm_object_template_t)))
+    if(!hhsm_struct_size_ok(params->struct_size,offsetof(hhsm_object_template_t,parameters)))
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
@@ -777,7 +777,7 @@ hhsm_error_t hhsm_object_unwrap_key(hhsm_object_t *wrapping_key,const hhsm_objec
     hhsm_object_template_init(&local);
     if(params!=NULL)
     {
-        if(!hhsm_struct_size_ok(params->struct_size,sizeof(hhsm_object_template_t)))
+        if(!hhsm_struct_size_ok(params->struct_size,offsetof(hhsm_object_template_t,parameters)))
         {
             return HHSM_ERR_INVALID_ARGUMENT;
         }
@@ -868,7 +868,7 @@ hhsm_error_t hhsm_object_use(hhsm_object_t *object,const hhsm_object_operation_r
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    if(!hhsm_struct_size_ok(request->struct_size,sizeof(hhsm_object_operation_request_t)))
+    if(!hhsm_struct_size_ok(request->struct_size,offsetof(hhsm_object_operation_request_t,parameters)))
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
@@ -893,6 +893,17 @@ hhsm_error_t hhsm_object_use(hhsm_object_t *object,const hhsm_object_operation_r
     {
         err=provider->ops.object_use(provider->usr,call.backend_session,call.session_id,
                                      object->backend_handle,request);
+    }
+    if(err!=HHSM_OK)
+    {
+        if((request->output!=NULL)&&(request->output_capacity>0U))
+        {
+            hsecure_zero(request->output,request->output_capacity);
+        }
+        if(request->output_length!=NULL)
+        {
+            *request->output_length=0U;
+        }
     }
     hhsm_session_admin_end(&call);
     return err;

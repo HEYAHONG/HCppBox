@@ -271,7 +271,7 @@ static bool test_soft_object_lifecycle_and_policy()
     CHECK((provider_info.capabilities&HHSM_CAP_STATEFUL_SIGNATURE)==0U);
     bool mechanism_supported=true;
     CHECK(hhsm_provider_has_mechanism(provider,HHSM_MECH_AES_GCM,&mechanism_supported)==HHSM_OK);
-    CHECK(!mechanism_supported);
+    CHECK(mechanism_supported);
     CHECK(hhsm_provider_has_mechanism(provider,HHSM_MECH_LMS,&mechanism_supported)==HHSM_OK);
     CHECK(!mechanism_supported);
 
@@ -433,9 +433,15 @@ static bool test_soft_object_lifecycle_and_policy()
     operation_request.kind=HHSM_OPERATION_KIND_SIGN;
     operation_request.mechanism=HHSM_MECH_ECDSA;
     const uint8_t operation_input[]={'m','s','g'};
+    uint8_t operation_output[160];
+    size_t operation_output_length=0U;
     operation_request.input=operation_input;
     operation_request.input_length=sizeof(operation_input);
-    CHECK(hhsm_object_use(private_object,&operation_request)==HHSM_ERR_NOT_SUPPORTED);
+    operation_request.output=operation_output;
+    operation_request.output_capacity=sizeof(operation_output);
+    operation_request.output_length=&operation_output_length;
+    CHECK(hhsm_object_use(private_object,&operation_request)==HHSM_OK);
+    CHECK(operation_output_length>0U);
     operation_request.mechanism=HHSM_MECH_RSA_PSS;
     CHECK(hhsm_object_use(private_object,&operation_request)==HHSM_ERR_POLICY);
     CHECK(hhsm_object_copy(private_object,NULL,NULL)==HHSM_ERR_INVALID_ARGUMENT);
@@ -652,8 +658,13 @@ static bool test_soft_object_lifecycle_and_policy()
     gen_tmpl.usage=HHSM_OBJECT_USAGE_ENCRYPT|HHSM_OBJECT_USAGE_DECRYPT;
     set_label(gen_tmpl.label,sizeof(gen_tmpl.label),"Generated");
     hhsm_object_t *generated_object=NULL;
-    CHECK(hhsm_object_generate(session,&gen_tmpl,&generated_object)==HHSM_ERR_NOT_SUPPORTED);
-    CHECK(generated_object==NULL);
+    CHECK(hhsm_object_generate(session,&gen_tmpl,&generated_object)==HHSM_OK);
+    CHECK(generated_object!=NULL);
+    CHECK(hhsm_object_get_attributes(generated_object,&attrs)==HHSM_OK);
+    CHECK(attrs.object_class==HHSM_OBJECT_CLASS_SECRET_KEY);
+    CHECK(attrs.material_length==32U);
+    CHECK((attrs.flags&HHSM_OBJECT_FLAG_SENSITIVE)!=0U);
+    CHECK(hhsm_object_close(generated_object)==HHSM_OK);
 
     /* 对象销毁与句柄失效。 */
     hhsm_object_t *to_destroy=NULL;
@@ -767,7 +778,7 @@ static bool test_mock_object_policy_and_faults()
     hhsm_object_operation_request_init(&request);
     request.kind=HHSM_OPERATION_KIND_ENCRYPT;
     request.mechanism=HHSM_MECH_AES_GCM;
-    CHECK(hhsm_object_use(object,&request)==HHSM_ERR_NOT_SUPPORTED);
+    CHECK(hhsm_object_use(object,&request)==HHSM_ERR_INVALID_ARGUMENT);
 
     /* mock未实现状态/备份/生成回调时返回NOT_SUPPORTED。 */
     hhsm_atomic_state_t *state=NULL;
@@ -784,8 +795,9 @@ static bool test_mock_object_policy_and_faults()
     mock_gen_tmpl.material=NULL;
     mock_gen_tmpl.material_length=0U;
     hhsm_object_t *mock_generated=NULL;
-    CHECK(hhsm_object_generate(session,&mock_gen_tmpl,&mock_generated)==HHSM_ERR_NOT_SUPPORTED);
-    CHECK(mock_generated==NULL);
+    CHECK(hhsm_object_generate(session,&mock_gen_tmpl,&mock_generated)==HHSM_OK);
+    CHECK(mock_generated!=NULL);
+    CHECK(hhsm_object_close(mock_generated)==HHSM_OK);
 
     /* 包装可用，故障注入失败关闭。 */
     hhsm_object_template_t wrap_tmpl=tmpl;
