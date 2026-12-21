@@ -827,7 +827,8 @@ static bool htls_session_cache_store_tls13_new_session_ticket(htls_context_t *co
     entry.htls_tls_timestamp=htls_time_now();
     htls_session_entry_set_binding(context,&entry);
     htls_session_entry_set_revocation(context,&entry);
-    return htls_session_cache_put(context->htls_tls_config.session_cache,&entry);
+    bool stored=htls_session_cache_put(context->htls_tls_config.session_cache,&entry);
+    return stored;
 }
 
 static void htls_session_cache_invalidate_context(htls_context_t *context)

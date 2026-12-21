@@ -322,6 +322,40 @@ uint64_t htls_internal_monotonic_now_us(void);
 uint64_t htls_internal_monotonic_now_ms(void);
 htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 
+#if HTLS_ENABLE_OPS_HOOKS
+#define HTLS_OPS_STATE_HANDSHAKE_STARTED    0x0001U
+#define HTLS_OPS_STATE_HANDSHAKE_COMPLETE   0x0002U
+#define HTLS_OPS_STATE_HANDSHAKE_FAILED     0x0004U
+#define HTLS_OPS_STATE_CLOSE_EMITTED        0x0008U
+#define HTLS_OPS_STATE_DESTROY_EMITTED      0x0010U
+#define HTLS_OPS_STATE_RESUME_OFFERED       0x0020U
+#define HTLS_OPS_STATE_EARLY_OFFERED        0x0040U
+#define HTLS_OPS_STATE_DECISIONS_EMITTED    0x0080U
+#define HTLS_OPS_STATE_FLUSHING             0x0100U
+#else
+#define htls_ops_flush(context) ((void)0)
+#define htls_ops_event_emit(context,type,severity,error_code,reason_code,value) ((void)0)
+#define htls_ops_metric_add(context,metric,delta) ((void)0)
+#define htls_ops_emit_handshake_start(context) ((void)0)
+#define htls_ops_emit_handshake_complete(context) ((void)0)
+#define htls_ops_emit_handshake_failure(context,error_code) ((void)0)
+#define htls_ops_emit_alert_sent(context,level,description) ((void)0)
+#define htls_ops_emit_alert_received(context,level,description) ((void)0)
+#define htls_ops_emit_cert_verify_failure(context,error_code,reason) ((void)0)
+#define htls_ops_emit_client_certificate(context,success,error_code) ((void)0)
+#define htls_ops_emit_pha(context,success,error_code) ((void)0)
+#define htls_ops_emit_ticket_issued(context) ((void)0)
+#define htls_ops_emit_ticket_received(context) ((void)0)
+#define htls_ops_note_resume_offered(context) ((void)0)
+#define htls_ops_note_early_data_offered(context) ((void)0)
+#define htls_ops_emit_key_update(context,received,request_update) ((void)0)
+#define htls_ops_emit_connection_close(context,reason,error_code) ((void)0)
+#define htls_ops_emit_timeout(context,reason,error_code) ((void)0)
+#define htls_ops_emit_hsm_error(context,hsm_error,pending) ((void)0)
+#define htls_ops_capture_destroy(context,hooks_out,event_out) ((void)0)
+#define htls_ops_dispatch_destroy(hooks,event) ((void)0)
+#endif
+
 /* TLS1.3仅完整性套件使用与摘要等长的HMAC密钥（SHA384为48字节）。 */
 #define HTLS_MAX_KEY            48
 #ifndef HTLS_MAX_CERTIFICATE_CHAIN
@@ -2099,6 +2133,14 @@ struct htls_context
     uint8_t error_queue_head;
     uint8_t error_queue_count;
     uint16_t ignored_warning_alerts; /**< 已忽略的warning告警计数 */
+#if HTLS_ENABLE_OPS_HOOKS
+    htls_ops_event_t ops_pending[HTLS_OPS_EVENT_QUEUE_CAPACITY]; /**< 待解锁后分发的审计/日志事件 */
+    uint16_t ops_pending_count;
+    uint16_t ops_pending_dropped;
+    uint32_t ops_flags;
+    uint64_t ops_metrics[HTLS_OPS_METRIC_COUNT]; /**< 待分发的遥测指标增量 */
+    uint64_t ops_handshake_start_us;
+#endif
 #if HTLS_ENABLE_INTERNAL_TEST_API
     uint16_t forced_signature_algorithm;
     uint8_t tls13_test_pss_hash_override;

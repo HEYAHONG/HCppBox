@@ -36,6 +36,9 @@ static void htls_hsm_record_error(htls_context_t *context,hhsm_error_t error)
     {
         htls_set_error(context,HTLS_ERROR_HSM);
     }
+#if HTLS_ENABLE_OPS_HOOKS
+    htls_ops_emit_hsm_error(context,(uint32_t)error,error==HHSM_ERR_OPERATION_PENDING);
+#endif
 }
 
 static bool htls_hsm_context_ready(htls_context_t *context)

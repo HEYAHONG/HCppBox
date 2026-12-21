@@ -978,3 +978,19 @@ void htls_tls_config_set_verify_mode(htls_tls_config_t *config,htls_verify_mode_
     if(config==NULL) return;
     config->verify_mode=verify_mode;
 }
+
+#if HTLS_ENABLE_OPS_HOOKS
+bool htls_tls_config_set_ops_hooks(htls_tls_config_t *config,const htls_ops_hooks_t *hooks)
+{
+    if(config==NULL)
+    {
+        return false;
+    }
+    if((hooks!=NULL) && !htls_ops_hooks_valid(hooks))
+    {
+        return false;
+    }
+    config->ops_hooks=hooks;
+    return true;
+}
+#endif

@@ -1,0 +1,1716 @@
+/*
+ * hbox 单元测试
+ * htls 运维/审计/日志/遥测钩子：默认关闭符号/布局与启用事件/遥测/锁上下文/隔离/脱敏测试。
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <atomic>
+#include <chrono>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "hbox.h"
+#if HTLS_ENABLE_OPS_HOOKS
+#include "../../hnet/tls/htls_internal.h"
+#endif
+
+#define CHECK(cond) \
+    do \
+    { \
+        if(!(cond)) \
+        { \
+            fprintf(stderr,"htls_ops_test: %s:%d: %s\r\n",__FILE__,__LINE__,#cond); \
+            return false; \
+        } \
+    } while(0)
+
+#if HTLS_ENABLE_OPS_HOOKS
+
+static const char htls_ops_test_certificate_pem[]=
+"-----BEGIN CERTIFICATE-----\n"
+"MIIC6zCCAdOgAwIBAgICEAAwDQYJKoZIhvcNAQELBQAwFDESMBAGA1UEAwwJbG9j\n"
+"YWxob3N0MCAXDTIwMDEwMTAwMDAwMFoYDzIxMjAwMTAxMDAwMDAwWjAUMRIwEAYD\n"
+"VQQDDAlsb2NhbGhvc3QwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDo\n"
+"mw/56RFtdsecTJa/wolsEhUrhcaACmv/TZ3DY4fABxAriNqDvbyxhDZgKh7VUMoN\n"
+"vUC8h3jF/DfU95DMvS6+QBx/Mzc2/usq9KmZkRicFyvmdKm/rtM/MYxZJhH5kyEu\n"
+"gr+e1lzOOmmNa7Hfc7c5ndvLes8dBkDzjMkwx4zraPmSg8P7IVi9LUYpaQLP5M1a\n"
+"mbY2dvny8tmbscpp0kpUnSxF/3ALATizGOasVg4Hk6zBuZo8ZL4QJjKnqvS/Tl6s\n"
+"aDP+XuG2XNKhJfeD5DZZW5MbQJEbl0H2kuQTKGnyt6nUzmZbJjb0FbSjI1dvqFBh\n"
+"bTBdMqoT4VF2HnOoPsyRAgMBAAGjRTBDMBQGA1UdEQQNMAuCCWxvY2FsaG9zdDAM\n"
+"BgNVHRMEBTADAQH/MB0GA1UdDgQWBBQ1IeM4QHzb+If5AaEtWEketaTTFTANBgkq\n"
+"hkiG9w0BAQsFAAOCAQEAbqvUgpeqfDuHGs6+zG6RHmRfIewn7904WPnZdJbvX6we\n"
+"mW98yY1TLonm93WuGbfSndcBDX7naUzzqSpVay0iMOeHkhXNbZXG5sqK9/sbwXWY\n"
+"ASJkgvBiRA8wBFiFXkVGVCA30wwmTthzTI4w5kIIFhyhtn/0kycGdkkF2zEAzUOM\n"
+"eQ4KM5I7LZDx4KHhhMypXQNUQpVhsIlgq8Cw62r+Xl4dXplEFRnc55TrwpW9WCwg\n"
+"L9t1bBjW+e8YVR/zkQ2Adb4tCPnB3yMM93ULGoaJ/eHloZet6IesQUpKXQ0CObn+\n"
+"p5b3cE/T81w5ptbIwX8GuFHn2djUuqwvNF3WolJZ5Q==\n"
+"-----END CERTIFICATE-----\n";
+static const char htls_ops_test_private_key_pem[]=
+"-----BEGIN RSA PRIVATE KEY-----\n"
+"MIIEowIBAAKCAQEA6JsP+ekRbXbHnEyWv8KJbBIVK4XGgApr/02dw2OHwAcQK4ja\n"
+"g728sYQ2YCoe1VDKDb1AvId4xfw31PeQzL0uvkAcfzM3Nv7rKvSpmZEYnBcr5nSp\n"
+"v67TPzGMWSYR+ZMhLoK/ntZczjppjWux33O3OZ3by3rPHQZA84zJMMeM62j5koPD\n"
+"+yFYvS1GKWkCz+TNWpm2Nnb58vLZm7HKadJKVJ0sRf9wCwE4sxjmrFYOB5Oswbma\n"
+"PGS+ECYyp6r0v05erGgz/l7htlzSoSX3g+Q2WVuTG0CRG5dB9pLkEyhp8rep1M5m\n"
+"WyY29BW0oyNXb6hQYW0wXTKqE+FRdh5zqD7MkQIDAQABAoIBAFzMUClh5IQJWUVw\n"
+"AMxsLishY7TDYBgBEGkAbCphcO0ZZEgaByN79OXVW2QuKbLs0k9863DLk1FZeGTM\n"
+"h8ZGy3k3VqcgpayZMvUmOut7SZgsXmVIsdg5RSn2+IkweQdavWgy3YPe/ZOBFk9H\n"
+"YeVF4xlncyLQ0gRAVHVV+4YsdnoL2nNCbEeU9EmoCzG/ToPjTM0uVaHHU0+M34CK\n"
+"bTq3FXLQXF7wTiSS9wvKy4ClEt1qd0oDJqxBFl2ddPzYXPX6OXwCbRjqNTDmjwMX\n"
+"i95oW7upHuMXWZ21NEJEET7xwbFP65kBPE/sW3qDQWrTIZ8aEV8Id4DfVY6C81kB\n"
+"3O+JM+kCgYEA/pxID5JfKIu7uSEgN1qWxZsnGvKlKPtmflzR1SMWDS1Nacg0wTpF\n"
+"4087l+TAEg03jTxhE5YjXNCDGFpSO4H26udFzYhYHjbix43L/KZ9P9FA512A1kgO\n"
+"HLoEG5Tq1m0WrXo3h20TqRPd5hzW3NVGnW0M9LFRFTPAYrrG+N5v/yMCgYEA6eAJ\n"
+"sig+Ajo2lIPODM/5DkOZCedwt2JFLxLVuAL1Lsf3jJuM3tKZz/LWNMyh6iw+Hbbx\n"
+"jifBe0RColt4yCNxME58XsqM9d9atl2kNQthG0SYcWI9Ar3tqXY0eWPfdQ+cHtRO\n"
+"FwWkn/EcQUvDAakDP66gC/SpGhN8+JADgtewursCgYBzVWnTG/PdEwcTQm0she2c\n"
+"T770Fww3t0HjZbprePxJNcdGbrlu+i2kXUTadnWG99O9N6elzrHwHkf0JR3w9Ntb\n"
+"5y2Yf/WioiwyRworRWOhH/HtnE57QqKZ4q1vrRJ/1WSbaqxyvTdVtLkkvtWZrUbS\n"
+"kw52XUgkeY/haUgufdxvzwKBgCQoMteMSSnm/hEv32czr/l4kexqD48Kbk+8xbXR\n"
+"Hz7AQ5FFax33yTfQ/zTifhXKCUBmzCmCE/OOtg6LvbyTXihtueSdw/UvNsMC7yQU\n"
+"QksI69h7q5sE6f1M/QfXXPCoHSbXA8ujX7QqfofJwrg6/PmXcb7ncE1LvgJfoWtV\n"
+"FUmJAoGBAN0OT7w73qH0ENjKyijrtZ/qO1s6G29y0wfpnl0SDEPh1ouA+D3GmZgL\n"
+"nmMmdAxt/fjdADv5QycvZWbIhBKQYXNruXgvr5j4+e7AmFu2l/2PwmoAAmISyQgM\n"
+"x0dH2YlfGKP3M1b9GRDppsnb+L/2OTbObB0W2Fd9IaXdvfHMQPfo\n"
+"-----END RSA PRIVATE KEY-----\n";
+
+
+static bool htls_ops_test_load_credentials(htls_credentials_t *credentials)
+{
+    return (credentials!=NULL)
+           && htls_credentials_load_certificate_pem(credentials,(const uint8_t *)htls_ops_test_certificate_pem,sizeof(htls_ops_test_certificate_pem)-1)
+           && htls_credentials_load_rsa_private_key_pem(credentials,(const uint8_t *)htls_ops_test_private_key_pem,sizeof(htls_ops_test_private_key_pem)-1);
+}
+
+static void htls_ops_test_poll_backoff(void)
+{
+    static thread_local unsigned counter=0;
+    counter++;
+    if((counter&0x0F)==0)
+    {
+        std::this_thread::sleep_for(std::chrono::microseconds(50));
+    }
+    else
+    {
+        std::this_thread::yield();
+    }
+}
+
+struct OpsStreamLink
+{
+    std::vector<uint8_t> a_to_b;
+    std::vector<uint8_t> b_to_a;
+};
+
+struct OpsStreamEndpoint
+{
+    OpsStreamLink *link;
+    bool from_a;
+};
+
+static int htls_ops_test_stream_read(htls_net_t *net,uint8_t *buffer,size_t length)
+{
+    OpsStreamEndpoint *endpoint=(OpsStreamEndpoint *)htls_net_get_user(net);
+    if(endpoint==NULL)
+    {
+        return -1;
+    }
+    std::vector<uint8_t> &queue=endpoint->from_a?endpoint->link->b_to_a:endpoint->link->a_to_b;
+    if(queue.empty())
+    {
+        return 0;
+    }
+    size_t copy=length;
+    if(copy>queue.size())
+    {
+        copy=queue.size();
+    }
+    if(copy>64)
+    {
+        copy=64;
+    }
+    if(copy>0)
+    {
+        memcpy(buffer,queue.data(),copy);
+        queue.erase(queue.begin(),queue.begin()+(std::ptrdiff_t)copy);
+    }
+    return (int)copy;
+}
+
+static int htls_ops_test_stream_write(htls_net_t *net,const uint8_t *buffer,size_t length)
+{
+    OpsStreamEndpoint *endpoint=(OpsStreamEndpoint *)htls_net_get_user(net);
+    if(endpoint==NULL)
+    {
+        return -1;
+    }
+    std::vector<uint8_t> &queue=endpoint->from_a?endpoint->link->a_to_b:endpoint->link->b_to_a;
+    queue.insert(queue.end(),buffer,buffer+length);
+    return (int)length;
+}
+
+struct OpsDatagramLink
+{
+    std::vector<std::vector<uint8_t> > a_to_b;
+    std::vector<std::vector<uint8_t> > b_to_a;
+};
+
+struct OpsDatagramEndpoint
+{
+    OpsDatagramLink *link;
+    bool from_a;
+};
+
+static int htls_ops_test_datagram_read(htls_net_t *net,uint8_t *buffer,size_t length)
+{
+    OpsDatagramEndpoint *endpoint=(OpsDatagramEndpoint *)htls_net_get_user(net);
+    if(endpoint==NULL)
+    {
+        return -1;
+    }
+    std::vector<std::vector<uint8_t> > &queue=endpoint->from_a?endpoint->link->b_to_a:endpoint->link->a_to_b;
+    if(queue.empty())
+    {
+        return 0;
+    }
+    std::vector<uint8_t> &packet=queue.front();
+    if(packet.size()>length)
+    {
+        return -1;
+    }
+    if(!packet.empty())
+    {
+        memcpy(buffer,packet.data(),packet.size());
+    }
+    int read_length=(int)packet.size();
+    queue.erase(queue.begin());
+    return read_length;
+}
+
+static int htls_ops_test_datagram_write(htls_net_t *net,const uint8_t *buffer,size_t length)
+{
+    OpsDatagramEndpoint *endpoint=(OpsDatagramEndpoint *)htls_net_get_user(net);
+    if(endpoint==NULL)
+    {
+        return -1;
+    }
+    std::vector<std::vector<uint8_t> > &queue=endpoint->from_a?endpoint->link->a_to_b:endpoint->link->b_to_a;
+    queue.push_back(std::vector<uint8_t>(buffer,buffer+length));
+    return (int)length;
+}
+
+struct OpsLockTracker
+{
+    std::mutex mutex;
+    std::atomic<int> depth{0};
+    std::atomic<int> max_depth{0};
+    std::atomic<long> locks{0};
+    std::atomic<long> unlocks{0};
+};
+
+static void htls_ops_test_lock_callback(void *usr)
+{
+    OpsLockTracker *tracker=(OpsLockTracker *)usr;
+    if(tracker==NULL)
+    {
+        return;
+    }
+    tracker->mutex.lock();
+    tracker->locks.fetch_add(1,std::memory_order_relaxed);
+    int depth=tracker->depth.fetch_add(1,std::memory_order_relaxed)+1;
+    int old=tracker->max_depth.load(std::memory_order_relaxed);
+    while((depth>old) && !tracker->max_depth.compare_exchange_weak(old,depth,std::memory_order_relaxed))
+    {
+    }
+}
+
+static void htls_ops_test_unlock_callback(void *usr)
+{
+    OpsLockTracker *tracker=(OpsLockTracker *)usr;
+    if(tracker==NULL)
+    {
+        return;
+    }
+    tracker->depth.fetch_sub(1,std::memory_order_relaxed);
+    tracker->unlocks.fetch_add(1,std::memory_order_relaxed);
+    tracker->mutex.unlock();
+}
+
+struct OpsCollector
+{
+    std::mutex mutex;
+    std::vector<htls_ops_event_t> events;
+    struct LogRecord
+    {
+        htls_ops_log_level_t level;
+        uint32_t event_code;
+        std::string message;
+        htls_ops_event_t event;
+    };
+    std::vector<LogRecord> logs;
+    struct MetricRecord
+    {
+        htls_ops_metric_t metric;
+        uint64_t delta;
+        htls_ops_event_t event;
+    };
+    std::vector<MetricRecord> metrics;
+    uint64_t totals[HTLS_OPS_METRIC_COUNT];
+    OpsLockTracker *lock_tracker=NULL;
+    std::atomic<int> bad_lock_depth{0};
+    bool reentrant_query=false;
+    htls_context_t *tls_context=NULL;
+    htls_dtls_context_t *dtls_context=NULL;
+    htls_quic_context_t *quic_context=NULL;
+    std::atomic<int> reentry_attempts{0};
+    std::atomic<int> reentry_errors{0};
+    std::atomic<int> bad_event_fields{0};
+
+    OpsCollector(void)
+    {
+        memset(totals,0,sizeof(totals));
+    }
+
+    void check_lock(void)
+    {
+        if((lock_tracker!=NULL) && (lock_tracker->depth.load(std::memory_order_relaxed)!=0))
+        {
+            bad_lock_depth.fetch_add(1,std::memory_order_relaxed);
+        }
+    }
+
+    void check_event(const htls_ops_event_t *event)
+    {
+        if((event==NULL) || (event->struct_size!=sizeof(htls_ops_event_t))
+                || (event->abi_version!=HTLS_OPS_ABI_VERSION) || (event->type==HTLS_OPS_EVENT_NONE))
+        {
+            bad_event_fields.fetch_add(1,std::memory_order_relaxed);
+        }
+    }
+
+    void maybe_query(void)
+    {
+        if(!reentrant_query)
+        {
+            return;
+        }
+        reentry_attempts.fetch_add(1,std::memory_order_relaxed);
+        if(tls_context!=NULL)
+        {
+            (void)htls_get_error(tls_context);
+            (void)htls_get_version(tls_context);
+            (void)htls_is_nonblocking(tls_context);
+        }
+        if(dtls_context!=NULL)
+        {
+            (void)htls_dtls_get_version(dtls_context);
+            (void)htls_dtls_is_connected(dtls_context);
+            (void)htls_dtls_is_nonblocking(dtls_context);
+        }
+        if(quic_context!=NULL)
+        {
+            (void)htls_quic_get_state(quic_context);
+            (void)htls_quic_is_connected(quic_context);
+        }
+    }
+
+    size_t count_event(uint16_t type)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        size_t count=0;
+        for(size_t i=0;i<events.size();i++)
+        {
+            if(events[i].type==type)
+            {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    bool last_event_of_type(uint16_t type,htls_ops_event_t *event)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        for(size_t i=events.size();i>0;i--)
+        {
+            if(events[i-1].type==type)
+            {
+                if(event!=NULL)
+                {
+                    *event=events[i-1];
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    uint64_t metric_total(htls_ops_metric_t metric)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return (metric<HTLS_OPS_METRIC_COUNT)?totals[metric]:0;
+    }
+};
+
+#if HTLS_ENABLE_AUDIT_HOOK
+static void htls_ops_test_audit_cb(void *user_data,const htls_ops_event_t *event)
+{
+    OpsCollector *collector=(OpsCollector *)user_data;
+    if(collector==NULL)
+    {
+        return;
+    }
+    collector->check_lock();
+    collector->check_event(event);
+    collector->maybe_query();
+    std::lock_guard<std::mutex> lock(collector->mutex);
+    if(event!=NULL)
+    {
+        collector->events.push_back(*event);
+    }
+}
+#endif
+
+#if HTLS_ENABLE_LOG_HOOK
+static void htls_ops_test_log_cb(void *user_data,htls_ops_log_level_t level,uint32_t event_code,const char *message,const htls_ops_event_t *event)
+{
+    OpsCollector *collector=(OpsCollector *)user_data;
+    if(collector==NULL)
+    {
+        return;
+    }
+    collector->check_lock();
+    collector->check_event(event);
+    collector->maybe_query();
+    if((message==NULL) || (level<HTLS_OPS_LOG_DEBUG) || (level>HTLS_OPS_LOG_ERROR)
+            || (strstr(message,"TOPSECRET")!=NULL) || (strstr(message,"PRIVATE KEY")!=NULL)
+            || (strstr(message,"PIN")!=NULL) || (strstr(message,"ticket")!=NULL && strstr(message,"secret")!=NULL))
+    {
+        collector->bad_event_fields.fetch_add(1,std::memory_order_relaxed);
+    }
+    std::lock_guard<std::mutex> lock(collector->mutex);
+    OpsCollector::LogRecord record;
+    record.level=level;
+    record.event_code=event_code;
+    record.message=(message!=NULL)?message:"";
+    if(event!=NULL)
+    {
+        record.event=*event;
+    }
+    else
+    {
+        memset(&record.event,0,sizeof(record.event));
+    }
+    collector->logs.push_back(record);
+}
+#endif
+
+#if HTLS_ENABLE_TELEMETRY_HOOK
+static void htls_ops_test_telemetry_cb(void *user_data,htls_ops_metric_t metric,uint64_t delta,const htls_ops_event_t *event)
+{
+    OpsCollector *collector=(OpsCollector *)user_data;
+    if(collector==NULL)
+    {
+        return;
+    }
+    collector->check_lock();
+    collector->maybe_query();
+    if((metric>=HTLS_OPS_METRIC_COUNT) || (delta==0) || (event==NULL)
+            || (event->struct_size!=sizeof(htls_ops_event_t)) || (event->abi_version!=HTLS_OPS_ABI_VERSION))
+    {
+        collector->bad_event_fields.fetch_add(1,std::memory_order_relaxed);
+    }
+    std::lock_guard<std::mutex> lock(collector->mutex);
+    if(metric<HTLS_OPS_METRIC_COUNT)
+    {
+        collector->totals[metric]+=delta;
+    }
+    OpsCollector::MetricRecord record;
+    record.metric=metric;
+    record.delta=delta;
+    if(event!=NULL)
+    {
+        record.event=*event;
+    }
+    else
+    {
+        memset(&record.event,0,sizeof(record.event));
+    }
+    collector->metrics.push_back(record);
+}
+#endif
+
+static htls_ops_hooks_t htls_ops_test_make_hooks(OpsCollector *collector)
+{
+    htls_ops_hooks_t hooks;
+    htls_ops_hooks_init(&hooks);
+#if HTLS_ENABLE_AUDIT_HOOK
+    if(collector!=NULL)
+    {
+        hooks.audit_callback=htls_ops_test_audit_cb;
+        hooks.audit_user_data=collector;
+    }
+#endif
+#if HTLS_ENABLE_LOG_HOOK
+    if(collector!=NULL)
+    {
+        hooks.log_callback=htls_ops_test_log_cb;
+        hooks.log_user_data=collector;
+    }
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    if(collector!=NULL)
+    {
+        hooks.telemetry_callback=htls_ops_test_telemetry_cb;
+        hooks.telemetry_user_data=collector;
+    }
+#endif
+    return hooks;
+}
+
+static bool htls_ops_test_fail_verify(htls_context_t *context,const uint8_t *certificate,size_t certificate_length,void *usr)
+{
+    (void)context;
+    (void)certificate;
+    (void)certificate_length;
+    (void)usr;
+    return false;
+}
+
+static bool htls_ops_test_allow_replay(htls_context_t *context,const uint8_t *ticket_nonce,size_t ticket_nonce_length,void *usr)
+{
+    (void)context;
+    (void)ticket_nonce;
+    (void)ticket_nonce_length;
+    (void)usr;
+    return true;
+}
+
+struct OpsTlsOptions
+{
+    uint16_t version=0;
+    const htls_ops_hooks_t *client_hooks=NULL;
+    const htls_ops_hooks_t *server_hooks=NULL;
+    OpsLockTracker *client_lock=NULL;
+    OpsLockTracker *server_lock=NULL;
+    htls_verify_callback_t client_verify=NULL;
+    void *client_verify_usr=NULL;
+    const char *server_name="localhost";
+    bool require_hostname=true;
+    htls_session_cache_t *client_cache=NULL;
+    htls_session_cache_t *server_cache=NULL;
+    bool client_early_data=false;
+    bool server_ticket=false;
+    const uint8_t *server_ticket_key=NULL;
+    size_t server_ticket_key_length=0;
+    uint32_t server_max_early_data=0;
+    htls_early_data_replay_check_t replay_check=NULL;
+    void *replay_usr=NULL;
+    bool client_ticket_request=true;
+    bool client_certificate=false;
+    bool server_require_client_certificate=false;
+    bool client_pha=false;
+    bool server_pha=false;
+};
+
+struct OpsTlsPair
+{
+    OpsStreamLink link;
+    OpsStreamEndpoint client_endpoint;
+    OpsStreamEndpoint server_endpoint;
+    htls_credentials_t *credentials=NULL;
+    htls_certificate_t client_anchor;
+    htls_tls_config_t client_config;
+    htls_tls_config_t server_config;
+    htls_context_t *client=NULL;
+    htls_context_t *server=NULL;
+};
+
+static void ops_tls_pair_free(OpsTlsPair &pair)
+{
+    if(pair.client!=NULL)
+    {
+        htls_context_free(pair.client);
+        pair.client=NULL;
+    }
+    if(pair.server!=NULL)
+    {
+        htls_context_free(pair.server);
+        pair.server=NULL;
+    }
+    if(pair.credentials!=NULL)
+    {
+        htls_credentials_free(pair.credentials);
+        pair.credentials=NULL;
+    }
+}
+
+static bool ops_tls_pair_create(OpsTlsPair &pair,const OpsTlsOptions &options)
+{
+    memset(&pair.client_config,0,sizeof(pair.client_config));
+    memset(&pair.server_config,0,sizeof(pair.server_config));
+    pair.link.a_to_b.clear();
+    pair.link.b_to_a.clear();
+    pair.credentials=NULL;
+    pair.client=NULL;
+    pair.server=NULL;
+    pair.client_endpoint.link=&pair.link;
+    pair.client_endpoint.from_a=true;
+    pair.server_endpoint.link=&pair.link;
+    pair.server_endpoint.from_a=false;
+    pair.credentials=htls_credentials_create();
+    bool ok=(pair.credentials!=NULL) && htls_ops_test_load_credentials(pair.credentials);
+    if(!ok)
+    {
+        ops_tls_pair_free(pair);
+        return false;
+    }
+    htls_tls_config_init(&pair.server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+    htls_tls_config_set_io(&pair.server_config,htls_ops_test_stream_read,htls_ops_test_stream_write,&pair.server_endpoint);
+    ok=htls_tls_config_set_credentials(&pair.server_config,pair.credentials);
+    pair.client_anchor.der=pair.server_config.certificate;
+    pair.client_anchor.length=pair.server_config.certificate_length;
+    if(options.server_require_client_certificate)
+    {
+        htls_tls_config_set_client_auth(&pair.server_config,true,true,&pair.client_anchor,1);
+    }
+    pair.server_config.flags.post_handshake_auth=options.server_pha;
+    htls_tls_config_set_session_cache(&pair.server_config,options.server_cache);
+    if(options.server_ticket)
+    {
+        htls_tls_config_set_session_ticket(&pair.server_config,true,options.server_ticket_key,options.server_ticket_key_length);
+    }
+    pair.server_config.max_early_data_size=options.server_max_early_data;
+    htls_tls_config_set_early_data_replay_check(&pair.server_config,options.replay_check,options.replay_usr);
+    if(options.server_lock!=NULL)
+    {
+        htls_tls_config_set_lock(&pair.server_config,htls_ops_test_lock_callback,htls_ops_test_unlock_callback,options.server_lock);
+    }
+    if(options.version!=0)
+    {
+        pair.server_config.min_version=options.version;
+        pair.server_config.max_version=options.version;
+    }
+#if HTLS_ENABLE_OPS_HOOKS
+    if(!htls_tls_config_set_ops_hooks(&pair.server_config,options.server_hooks))
+    {
+        ok=false;
+    }
+#endif
+    htls_tls_config_init(&pair.client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    htls_tls_config_set_io(&pair.client_config,htls_ops_test_stream_read,htls_ops_test_stream_write,&pair.client_endpoint);
+    if(ok)
+    {
+        htls_tls_config_set_verify(&pair.client_config,HTLS_VERIFY_PEER,pair.server_config.certificate,pair.server_config.certificate_length,options.server_name,options.require_hostname);
+        if(options.client_certificate)
+        {
+            ok=htls_tls_config_set_credentials(&pair.client_config,pair.credentials);
+        }
+    }
+    pair.client_config.flags.post_handshake_auth=options.client_pha;
+    htls_tls_config_set_verify_callback(&pair.client_config,options.client_verify,options.client_verify_usr);
+    htls_tls_config_set_session_cache(&pair.client_config,options.client_cache);
+    if(options.client_ticket_request)
+    {
+        htls_tls_config_set_session_ticket(&pair.client_config,true,NULL,0);
+    }
+    pair.client_config.flags.early_data=options.client_early_data;
+    if(options.client_lock!=NULL)
+    {
+        htls_tls_config_set_lock(&pair.client_config,htls_ops_test_lock_callback,htls_ops_test_unlock_callback,options.client_lock);
+    }
+    if(options.version!=0)
+    {
+        pair.client_config.min_version=options.version;
+        pair.client_config.max_version=options.version;
+    }
+#if HTLS_ENABLE_OPS_HOOKS
+    if(!htls_tls_config_set_ops_hooks(&pair.client_config,options.client_hooks))
+    {
+        ok=false;
+    }
+#endif
+    if(!ok)
+    {
+        ops_tls_pair_free(pair);
+        return false;
+    }
+    pair.client=htls_context_create(&pair.client_config);
+    pair.server=htls_context_create(&pair.server_config);
+    if((pair.client==NULL) || (pair.server==NULL))
+    {
+        ops_tls_pair_free(pair);
+        return false;
+    }
+    return true;
+}
+
+static bool ops_tls_pair_connect(OpsTlsPair &pair,size_t max_iterations=100000)
+{
+    bool client_connected=false;
+    bool server_connected=false;
+    bool ok=true;
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(15);
+    for(size_t i=0; ok && !(client_connected && server_connected) && (i<max_iterations)
+            && (std::chrono::steady_clock::now()<deadline); i++)
+    {
+        htls_result_t result=htls_connect(pair.client);
+        if(result==HTLS_OK)
+        {
+            client_connected=true;
+        }
+        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        {
+            ok=false;
+        }
+        result=htls_connect(pair.server);
+        if(result==HTLS_OK)
+        {
+            server_connected=true;
+        }
+        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        {
+            ok=false;
+        }
+        if(ok && !(client_connected && server_connected))
+        {
+            htls_ops_test_poll_backoff();
+        }
+    }
+    return ok && client_connected && server_connected;
+}
+
+static bool ops_tls_pair_exchange(OpsTlsPair &pair,const uint8_t *client_data,size_t length,uint8_t *server_output)
+{
+    size_t sent=0;
+    size_t received=0;
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+    while((sent<length || received<length) && (std::chrono::steady_clock::now()<deadline))
+    {
+        bool progressed=false;
+        if(sent<length)
+        {
+            size_t written=0;
+            htls_result_t result=htls_write(pair.client,client_data+sent,length-sent,&written);
+            if(result==HTLS_OK)
+            {
+                sent+=written;
+                progressed=true;
+            }
+            else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+            {
+                return false;
+            }
+        }
+        if(received<length)
+        {
+            size_t read_length=0;
+            htls_result_t result=htls_read(pair.server,server_output+received,length-received,&read_length);
+            if(result==HTLS_OK)
+            {
+                received+=read_length;
+                progressed=(read_length>0);
+            }
+            else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+            {
+                return false;
+            }
+        }
+        if(!progressed)
+        {
+            htls_ops_test_poll_backoff();
+        }
+    }
+    return (sent==length) && (received==length) && (length==0 || memcmp(client_data,server_output,length)==0);
+}
+
+struct OpsDtlsOptions
+{
+    uint16_t version=HTLS_DTLS_VERSION_1_2;
+    const htls_ops_hooks_t *client_hooks=NULL;
+    const htls_ops_hooks_t *server_hooks=NULL;
+    OpsLockTracker *client_lock=NULL;
+    OpsLockTracker *server_lock=NULL;
+};
+
+struct OpsDtlsPair
+{
+    OpsDatagramLink link;
+    OpsDatagramEndpoint client_endpoint;
+    OpsDatagramEndpoint server_endpoint;
+    htls_credentials_t *credentials=NULL;
+    htls_dtls_config_t client_config;
+    htls_dtls_config_t server_config;
+    htls_dtls_context_t *client=NULL;
+    htls_dtls_context_t *server=NULL;
+};
+
+static void ops_dtls_pair_free(OpsDtlsPair &pair)
+{
+    if(pair.client!=NULL)
+    {
+        htls_dtls_context_free(pair.client);
+        pair.client=NULL;
+    }
+    if(pair.server!=NULL)
+    {
+        htls_dtls_context_free(pair.server);
+        pair.server=NULL;
+    }
+    if(pair.credentials!=NULL)
+    {
+        htls_credentials_free(pair.credentials);
+        pair.credentials=NULL;
+    }
+}
+
+static bool ops_dtls_pair_create(OpsDtlsPair &pair,const OpsDtlsOptions &options)
+{
+    memset(&pair.client_config,0,sizeof(pair.client_config));
+    memset(&pair.server_config,0,sizeof(pair.server_config));
+    pair.link.a_to_b.clear();
+    pair.link.b_to_a.clear();
+    pair.credentials=NULL;
+    pair.client=NULL;
+    pair.server=NULL;
+    pair.client_endpoint.link=&pair.link;
+    pair.client_endpoint.from_a=true;
+    pair.server_endpoint.link=&pair.link;
+    pair.server_endpoint.from_a=false;
+    pair.credentials=htls_credentials_create();
+    bool ok=(pair.credentials!=NULL) && htls_ops_test_load_credentials(pair.credentials);
+    if(!ok)
+    {
+        ops_dtls_pair_free(pair);
+        return false;
+    }
+    static const uint16_t suites12[]={HTLS_CIPHER_ECDHE_RSA_AES128_GCM_SHA256};
+    static const uint16_t suites13[]={HTLS_CIPHER_AES_128_GCM_SHA256};
+    const uint16_t *suites=(options.version==HTLS_DTLS_VERSION_1_3)?suites13:suites12;
+    htls_dtls_config_init(&pair.server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+    htls_dtls_config_set_version(&pair.server_config,options.version);
+    pair.server_config.tls.net.read_callback=htls_ops_test_datagram_read;
+    pair.server_config.tls.net.write_callback=htls_ops_test_datagram_write;
+    pair.server_config.tls.net.user=&pair.server_endpoint;
+    ok=htls_tls_config_set_credentials(&pair.server_config.tls,pair.credentials);
+    pair.server_config.tls.cipher_suites=suites;
+    pair.server_config.tls.cipher_suite_count=1;
+    htls_dtls_config_set_retransmit(&pair.server_config,100,20);
+    if(options.server_lock!=NULL)
+    {
+        htls_dtls_config_set_lock(&pair.server_config,htls_ops_test_lock_callback,htls_ops_test_unlock_callback,options.server_lock);
+    }
+#if HTLS_ENABLE_OPS_HOOKS
+    if(!htls_dtls_config_set_ops_hooks(&pair.server_config,options.server_hooks))
+    {
+        ok=false;
+    }
+#endif
+    htls_dtls_config_init(&pair.client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    htls_dtls_config_set_version(&pair.client_config,options.version);
+    pair.client_config.tls.net.read_callback=htls_ops_test_datagram_read;
+    pair.client_config.tls.net.write_callback=htls_ops_test_datagram_write;
+    pair.client_config.tls.net.user=&pair.client_endpoint;
+    if(ok)
+    {
+        htls_tls_config_set_verify(&pair.client_config.tls,HTLS_VERIFY_PEER,pair.server_config.tls.certificate,pair.server_config.tls.certificate_length,"localhost",true);
+    }
+    pair.client_config.tls.cipher_suites=suites;
+    pair.client_config.tls.cipher_suite_count=1;
+    htls_dtls_config_set_retransmit(&pair.client_config,100,20);
+    if(options.client_lock!=NULL)
+    {
+        htls_dtls_config_set_lock(&pair.client_config,htls_ops_test_lock_callback,htls_ops_test_unlock_callback,options.client_lock);
+    }
+#if HTLS_ENABLE_OPS_HOOKS
+    if(!htls_dtls_config_set_ops_hooks(&pair.client_config,options.client_hooks))
+    {
+        ok=false;
+    }
+#endif
+    if(!ok)
+    {
+        ops_dtls_pair_free(pair);
+        return false;
+    }
+    pair.client=htls_dtls_context_create(&pair.client_config);
+    pair.server=htls_dtls_context_create(&pair.server_config);
+    if((pair.client==NULL) || (pair.server==NULL))
+    {
+        ops_dtls_pair_free(pair);
+        return false;
+    }
+    return true;
+}
+
+static bool ops_dtls_pair_connect(OpsDtlsPair &pair,size_t max_iterations=200000)
+{
+    bool client_connected=false;
+    bool server_connected=false;
+    bool ok=true;
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(15);
+    for(size_t i=0; ok && !(client_connected && server_connected) && (i<max_iterations)
+            && (std::chrono::steady_clock::now()<deadline); i++)
+    {
+        htls_result_t result=htls_dtls_connect(pair.client);
+        if(result==HTLS_OK)
+        {
+            client_connected=true;
+        }
+        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        {
+            ok=false;
+        }
+        result=htls_dtls_connect(pair.server);
+        if(result==HTLS_OK)
+        {
+            server_connected=true;
+        }
+        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        {
+            ok=false;
+        }
+        if(ok && !(client_connected && server_connected))
+        {
+            if(((i&0x3F)==0x3F) && (htls_dtls_check_timers(pair.client)==HTLS_ERROR))
+            {
+                ok=false;
+            }
+            htls_ops_test_poll_backoff();
+        }
+    }
+    return ok && client_connected && server_connected;
+}
+
+struct OpsQuicOptions
+{
+    const htls_ops_hooks_t *client_hooks=NULL;
+    const htls_ops_hooks_t *server_hooks=NULL;
+    OpsLockTracker *client_lock=NULL;
+    OpsLockTracker *server_lock=NULL;
+};
+
+struct OpsQuicPair
+{
+    OpsDatagramLink link;
+    OpsDatagramEndpoint client_endpoint;
+    OpsDatagramEndpoint server_endpoint;
+    htls_credentials_t *credentials=NULL;
+    htls_quic_config_t client_config;
+    htls_quic_config_t server_config;
+    htls_quic_context_t *client=NULL;
+    htls_quic_context_t *server=NULL;
+};
+
+static void ops_quic_pair_free(OpsQuicPair &pair)
+{
+    if(pair.client!=NULL)
+    {
+        htls_quic_context_free(pair.client);
+        pair.client=NULL;
+    }
+    if(pair.server!=NULL)
+    {
+        htls_quic_context_free(pair.server);
+        pair.server=NULL;
+    }
+    if(pair.credentials!=NULL)
+    {
+        htls_credentials_free(pair.credentials);
+        pair.credentials=NULL;
+    }
+}
+
+static bool ops_quic_pair_create(OpsQuicPair &pair,const OpsQuicOptions &options)
+{
+    static const char *alpn_protocols[]={"hq-interop"};
+    static const uint8_t client_cid[4]={0x11,0x22,0x33,0x44};
+    static const uint8_t server_cid[4]={0x55,0x66,0x77,0x88};
+    memset(&pair.client_config,0,sizeof(pair.client_config));
+    memset(&pair.server_config,0,sizeof(pair.server_config));
+    pair.link.a_to_b.clear();
+    pair.link.b_to_a.clear();
+    pair.credentials=NULL;
+    pair.client=NULL;
+    pair.server=NULL;
+    pair.client_endpoint.link=&pair.link;
+    pair.client_endpoint.from_a=true;
+    pair.server_endpoint.link=&pair.link;
+    pair.server_endpoint.from_a=false;
+    pair.credentials=htls_credentials_create();
+    bool ok=(pair.credentials!=NULL) && htls_ops_test_load_credentials(pair.credentials);
+    if(!ok)
+    {
+        ops_quic_pair_free(pair);
+        return false;
+    }
+    htls_quic_config_init(&pair.server_config,HTLS_ROLE_SERVER);
+    pair.server_config.idle_timeout_ms=0;
+    ok=htls_tls_config_set_credentials(&pair.server_config.tls,pair.credentials);
+    htls_tls_config_set_alpn(&pair.server_config.tls,alpn_protocols,1);
+    htls_quic_config_set_io(&pair.server_config,htls_ops_test_datagram_read,htls_ops_test_datagram_write,&pair.server_endpoint);
+    htls_quic_config_set_initial_connection_id(&pair.server_config,server_cid,sizeof(server_cid),false);
+    if(options.server_lock!=NULL)
+    {
+        htls_quic_config_set_lock(&pair.server_config,htls_ops_test_lock_callback,htls_ops_test_unlock_callback,options.server_lock);
+    }
+#if HTLS_ENABLE_OPS_HOOKS
+    if(!htls_quic_config_set_ops_hooks(&pair.server_config,options.server_hooks))
+    {
+        ok=false;
+    }
+#endif
+    htls_quic_config_init(&pair.client_config,HTLS_ROLE_CLIENT);
+    pair.client_config.idle_timeout_ms=0;
+    if(ok)
+    {
+        pair.client_config.tls.trust_anchor=pair.server_config.tls.certificate;
+        pair.client_config.tls.trust_anchor_length=pair.server_config.tls.certificate_length;
+    }
+    pair.client_config.tls.server_name="localhost";
+    htls_tls_config_set_alpn(&pair.client_config.tls,alpn_protocols,1);
+    htls_quic_config_set_io(&pair.client_config,htls_ops_test_datagram_read,htls_ops_test_datagram_write,&pair.client_endpoint);
+    htls_quic_config_set_initial_connection_id(&pair.client_config,client_cid,sizeof(client_cid),false);
+    htls_quic_config_set_initial_connection_id(&pair.client_config,server_cid,sizeof(server_cid),true);
+    if(options.client_lock!=NULL)
+    {
+        htls_quic_config_set_lock(&pair.client_config,htls_ops_test_lock_callback,htls_ops_test_unlock_callback,options.client_lock);
+    }
+#if HTLS_ENABLE_OPS_HOOKS
+    if(!htls_quic_config_set_ops_hooks(&pair.client_config,options.client_hooks))
+    {
+        ok=false;
+    }
+#endif
+    if(!ok)
+    {
+        ops_quic_pair_free(pair);
+        return false;
+    }
+    pair.client=htls_quic_context_create(&pair.client_config);
+    pair.server=htls_quic_context_create(&pair.server_config);
+    if((pair.client==NULL) || (pair.server==NULL))
+    {
+        ops_quic_pair_free(pair);
+        return false;
+    }
+    return true;
+}
+
+static bool ops_quic_pair_connect(OpsQuicPair &pair,size_t max_iterations=200000)
+{
+    bool client_connected=false;
+    bool server_connected=false;
+    bool ok=true;
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(15);
+    for(size_t i=0; ok && !(client_connected && server_connected) && (i<max_iterations)
+            && (std::chrono::steady_clock::now()<deadline); i++)
+    {
+        htls_result_t result=htls_quic_connect(pair.client);
+        if(result==HTLS_OK)
+        {
+            client_connected=true;
+        }
+        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        {
+            ok=false;
+        }
+        result=htls_quic_connect(pair.server);
+        if(result==HTLS_OK)
+        {
+            server_connected=true;
+        }
+        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        {
+            ok=false;
+        }
+        if(ok && !(client_connected && server_connected))
+        {
+            htls_ops_test_poll_backoff();
+        }
+    }
+    return ok && client_connected && server_connected;
+}
+
+static bool htls_ops_test_api(void)
+{
+    htls_ops_hooks_t hooks;
+    htls_ops_hooks_init(&hooks);
+    CHECK(hooks.struct_size==sizeof(htls_ops_hooks_t));
+    CHECK(hooks.abi_version==HTLS_OPS_ABI_VERSION);
+    CHECK(hooks.reserved==0);
+    CHECK(htls_ops_hooks_valid(NULL));
+    CHECK(htls_ops_hooks_valid(&hooks));
+    htls_ops_hooks_t invalid=hooks;
+    invalid.abi_version=HTLS_OPS_ABI_VERSION+1;
+    CHECK(!htls_ops_hooks_valid(&invalid));
+    invalid=hooks;
+    invalid.struct_size=0;
+    CHECK(!htls_ops_hooks_valid(&invalid));
+    invalid=hooks;
+    invalid.reserved=1;
+    CHECK(!htls_ops_hooks_valid(&invalid));
+
+    htls_tls_config_t config;
+    htls_tls_config_init(&config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    CHECK(config.ops_hooks==NULL);
+    CHECK(htls_tls_config_set_ops_hooks(&config,NULL));
+    CHECK(config.ops_hooks==NULL);
+    CHECK(!htls_tls_config_set_ops_hooks(&config,&invalid));
+    CHECK(config.ops_hooks==NULL);
+    CHECK(htls_tls_config_set_ops_hooks(&config,&hooks));
+    CHECK(config.ops_hooks==&hooks);
+    CHECK(htls_tls_config_set_ops_hooks(&config,NULL));
+    CHECK(config.ops_hooks==NULL);
+    htls_dtls_config_t dtls_config;
+    htls_dtls_config_init(&dtls_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    CHECK(htls_dtls_config_set_ops_hooks(&dtls_config,&hooks));
+    CHECK(dtls_config.tls.ops_hooks==&hooks);
+    CHECK(htls_dtls_config_set_ops_hooks(&dtls_config,NULL));
+    htls_quic_config_t quic_config;
+    htls_quic_config_init(&quic_config,HTLS_ROLE_CLIENT);
+    CHECK(htls_quic_config_set_ops_hooks(&quic_config,&hooks));
+    CHECK(quic_config.tls.ops_hooks==&hooks);
+    CHECK(htls_quic_config_set_ops_hooks(&quic_config,NULL));
+    return true;
+}
+
+static bool htls_ops_test_tls12(void)
+{
+    OpsCollector client_collector;
+    OpsCollector server_collector;
+    OpsLockTracker client_lock;
+    OpsLockTracker server_lock;
+    client_collector.lock_tracker=&client_lock;
+    server_collector.lock_tracker=&server_lock;
+    client_collector.reentrant_query=true;
+    htls_ops_hooks_t client_hooks=htls_ops_test_make_hooks(&client_collector);
+    htls_ops_hooks_t server_hooks=htls_ops_test_make_hooks(&server_collector);
+    OpsTlsOptions options;
+    options.version=HTLS_VERSION_TLS12;
+    options.client_hooks=&client_hooks;
+    options.server_hooks=&server_hooks;
+    options.client_lock=&client_lock;
+    options.server_lock=&server_lock;
+    OpsTlsPair pair;
+    CHECK(ops_tls_pair_create(pair,options));
+    client_collector.tls_context=pair.client;
+    server_collector.tls_context=pair.server;
+    CHECK(ops_tls_pair_connect(pair));
+    uint8_t output[32];
+    const uint8_t plaintext[]="TOPSECRET-PLAINTEXT-MARKER";
+    CHECK(ops_tls_pair_exchange(pair,plaintext,sizeof(plaintext)-1,output));
+    CHECK(htls_shutdown(pair.client)==HTLS_OK);
+    uint8_t scratch[16];
+    size_t read_length=0;
+    for(size_t i=0;i<64;i++)
+    {
+        htls_result_t result=htls_read(pair.server,scratch,sizeof(scratch),&read_length);
+        if((result==HTLS_CLOSED) || (result==HTLS_ERROR))
+        {
+            break;
+        }
+        htls_ops_test_poll_backoff();
+    }
+    htls_ops_test_poll_backoff();
+    ops_tls_pair_free(pair);
+    CHECK(client_collector.bad_lock_depth.load()==0);
+    CHECK(server_collector.bad_lock_depth.load()==0);
+    CHECK(client_collector.bad_event_fields.load()==0);
+    CHECK(server_collector.bad_event_fields.load()==0);
+#if HTLS_ENABLE_AUDIT_HOOK || HTLS_ENABLE_LOG_HOOK || HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(client_collector.reentry_attempts.load()>0);
+#endif
+    CHECK(client_collector.reentry_errors.load()==0);
+    CHECK(client_lock.max_depth.load()<=1);
+    CHECK(server_lock.max_depth.load()<=1);
+    CHECK(client_lock.locks.load()==client_lock.unlocks.load());
+    CHECK(server_lock.locks.load()==server_lock.unlocks.load());
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_HANDSHAKE_START)==1);
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_HANDSHAKE_COMPLETE)==1);
+    CHECK(server_collector.count_event(HTLS_OPS_EVENT_HANDSHAKE_COMPLETE)==1);
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_ALERT_SENT)>=1);
+    CHECK(server_collector.count_event(HTLS_OPS_EVENT_ALERT_RECEIVED)>=1);
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_CONNECTION_CLOSE)>=1);
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_CONNECTION_DESTROY)==1);
+    CHECK(server_collector.count_event(HTLS_OPS_EVENT_CONNECTION_DESTROY)==1);
+    htls_ops_event_t complete_event;
+    CHECK(client_collector.last_event_of_type(HTLS_OPS_EVENT_HANDSHAKE_COMPLETE,&complete_event));
+    CHECK(complete_event.protocol_version==HTLS_VERSION_TLS12);
+    CHECK(complete_event.role==HTLS_ROLE_CLIENT);
+    CHECK(complete_event.cipher_suite!=0);
+    CHECK(complete_event.struct_size==sizeof(htls_ops_event_t));
+    CHECK(complete_event.abi_version==HTLS_OPS_ABI_VERSION);
+#endif
+#if HTLS_ENABLE_LOG_HOOK
+    CHECK(!client_collector.logs.empty());
+    CHECK(!server_collector.logs.empty());
+    for(size_t i=0;i<client_collector.logs.size();i++)
+    {
+        CHECK(!client_collector.logs[i].message.empty());
+        CHECK(client_collector.logs[i].level>=HTLS_OPS_LOG_DEBUG);
+        CHECK(client_collector.logs[i].level<=HTLS_OPS_LOG_ERROR);
+    }
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_HANDSHAKE_ATTEMPTS)==1);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_HANDSHAKE_SUCCESS)==1);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_HANDSHAKE_FAILURE)==0);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_BYTES_SENT)>0);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_BYTES_RECEIVED)>0);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_RECORDS_SENT)>0);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_RECORDS_RECEIVED)>0);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_MESSAGES_SENT)>0);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_MESSAGES_RECEIVED)>0);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_ALERTS_SENT)>=1);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_CONNECTIONS_CLOSED)>=1);
+#endif
+    return true;
+}
+
+static bool htls_ops_test_tls13_and_failures(void)
+{
+    OpsCollector client_collector;
+    OpsCollector server_collector;
+    OpsLockTracker client_lock;
+    OpsLockTracker server_lock;
+    client_collector.lock_tracker=&client_lock;
+    server_collector.lock_tracker=&server_lock;
+    htls_ops_hooks_t client_hooks=htls_ops_test_make_hooks(&client_collector);
+    htls_ops_hooks_t server_hooks=htls_ops_test_make_hooks(&server_collector);
+    OpsTlsOptions options;
+    options.version=HTLS_VERSION_TLS13;
+    options.client_hooks=&client_hooks;
+    options.server_hooks=&server_hooks;
+    options.client_lock=&client_lock;
+    options.server_lock=&server_lock;
+    OpsTlsPair pair;
+    CHECK(ops_tls_pair_create(pair,options));
+    CHECK(ops_tls_pair_connect(pair));
+    CHECK(htls_get_version(pair.client)==HTLS_VERSION_TLS13);
+    uint8_t buffer[16];
+    size_t read_length=0;
+    htls_result_t update_result=htls_key_update(pair.client,true);
+    CHECK(update_result!=HTLS_ERROR);
+    for(size_t i=0;i<64;i++)
+    {
+        (void)htls_read(pair.server,buffer,sizeof(buffer),&read_length);
+        (void)htls_read(pair.client,buffer,sizeof(buffer),&read_length);
+        htls_ops_test_poll_backoff();
+    }
+    CHECK(htls_shutdown(pair.client)==HTLS_OK);
+    ops_tls_pair_free(pair);
+    CHECK(client_collector.bad_lock_depth.load()==0);
+    CHECK(server_collector.bad_lock_depth.load()==0);
+    CHECK(client_collector.bad_event_fields.load()==0);
+    CHECK(server_collector.bad_event_fields.load()==0);
+#if HTLS_ENABLE_AUDIT_HOOK
+    htls_ops_event_t event;
+    CHECK(client_collector.last_event_of_type(HTLS_OPS_EVENT_HANDSHAKE_COMPLETE,&event));
+    CHECK(event.protocol_version==HTLS_VERSION_TLS13);
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_KEY_UPDATE)>=1);
+    CHECK(server_collector.count_event(HTLS_OPS_EVENT_KEY_UPDATE)>=1);
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_HANDSHAKE_SUCCESS)==1);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_KEY_UPDATES)>=1);
+#endif
+
+    /* 验证失败：证书验证回调失败产生证书验证失败与握手失败事件。 */
+    OpsCollector fail_collector;
+    OpsLockTracker fail_lock;
+    fail_collector.lock_tracker=&fail_lock;
+    htls_ops_hooks_t fail_hooks=htls_ops_test_make_hooks(&fail_collector);
+    OpsTlsOptions fail_options;
+    fail_options.version=HTLS_VERSION_TLS13;
+    fail_options.client_hooks=&fail_hooks;
+    fail_options.client_lock=&fail_lock;
+    fail_options.client_verify=htls_ops_test_fail_verify;
+    OpsTlsPair fail_pair;
+    CHECK(ops_tls_pair_create(fail_pair,fail_options));
+    CHECK(!ops_tls_pair_connect(fail_pair,20000));
+    ops_tls_pair_free(fail_pair);
+    CHECK(fail_collector.bad_lock_depth.load()==0);
+    CHECK(fail_collector.bad_event_fields.load()==0);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(fail_collector.count_event(HTLS_OPS_EVENT_CERTIFICATE_VERIFY_FAILURE)>=1);
+    CHECK(fail_collector.count_event(HTLS_OPS_EVENT_HANDSHAKE_FAILURE)>=1);
+    htls_ops_event_t fail_event;
+    CHECK(fail_collector.last_event_of_type(HTLS_OPS_EVENT_CERTIFICATE_VERIFY_FAILURE,&fail_event));
+    CHECK(fail_event.error_code==HTLS_ERROR_BAD_CERTIFICATE);
+    CHECK(fail_event.reason_code==HTLS_OPS_REASON_VERIFY);
+    CHECK(fail_collector.count_event(HTLS_OPS_EVENT_ERROR)>=1);
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(fail_collector.metric_total(HTLS_OPS_METRIC_HANDSHAKE_FAILURE)==1);
+#endif
+
+    /* 主机名不匹配原因。 */
+    OpsCollector host_collector;
+    htls_ops_hooks_t host_hooks=htls_ops_test_make_hooks(&host_collector);
+    OpsTlsOptions host_options;
+    host_options.version=HTLS_VERSION_TLS13;
+    host_options.client_hooks=&host_hooks;
+    host_options.server_name="wrong.example";
+    host_options.require_hostname=true;
+    OpsTlsPair host_pair;
+    CHECK(ops_tls_pair_create(host_pair,host_options));
+    CHECK(!ops_tls_pair_connect(host_pair,20000));
+    ops_tls_pair_free(host_pair);
+#if HTLS_ENABLE_AUDIT_HOOK
+    htls_ops_event_t host_event;
+    CHECK(host_collector.last_event_of_type(HTLS_OPS_EVENT_CERTIFICATE_VERIFY_FAILURE,&host_event));
+    CHECK(host_event.error_code==HTLS_ERROR_HOSTNAME_MISMATCH);
+    CHECK(host_event.reason_code==HTLS_OPS_REASON_HOSTNAME_MISMATCH);
+#endif
+    return true;
+}
+
+static bool htls_ops_test_mtls_pha(void)
+{
+    OpsCollector client_collector;
+    OpsCollector server_collector;
+    OpsLockTracker client_lock;
+    OpsLockTracker server_lock;
+    client_collector.lock_tracker=&client_lock;
+    server_collector.lock_tracker=&server_lock;
+    htls_ops_hooks_t client_hooks=htls_ops_test_make_hooks(&client_collector);
+    htls_ops_hooks_t server_hooks=htls_ops_test_make_hooks(&server_collector);
+    OpsTlsOptions options;
+    options.version=HTLS_VERSION_TLS13;
+    options.client_hooks=&client_hooks;
+    options.server_hooks=&server_hooks;
+    options.client_lock=&client_lock;
+    options.server_lock=&server_lock;
+    options.client_certificate=true;
+    options.server_require_client_certificate=true;
+    options.client_pha=true;
+    options.server_pha=true;
+    OpsTlsPair pair;
+    CHECK(ops_tls_pair_create(pair,options));
+    CHECK(ops_tls_pair_connect(pair));
+    CHECK(htls_request_post_handshake_auth(pair.server));
+    uint8_t scratch[8];
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+    while(!htls_is_post_handshake_auth_complete(pair.server) && (std::chrono::steady_clock::now()<deadline))
+    {
+        size_t read_length=0;
+        (void)htls_read(pair.client,scratch,sizeof(scratch),&read_length);
+        (void)htls_read(pair.server,scratch,sizeof(scratch),&read_length);
+        htls_ops_test_poll_backoff();
+    }
+    CHECK(htls_is_post_handshake_auth_complete(pair.server));
+    ops_tls_pair_free(pair);
+    CHECK(client_collector.bad_lock_depth.load()==0);
+    CHECK(server_collector.bad_lock_depth.load()==0);
+    CHECK(client_collector.bad_event_fields.load()==0);
+    CHECK(server_collector.bad_event_fields.load()==0);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(server_collector.count_event(HTLS_OPS_EVENT_CLIENT_CERTIFICATE)>=1);
+    CHECK(server_collector.count_event(HTLS_OPS_EVENT_POST_HANDSHAKE_AUTH)>=1);
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_POST_HANDSHAKE_AUTH)>=1);
+#endif
+    return true;
+}
+
+static bool htls_ops_test_partial_and_null(void)
+{
+    /* 全NULL回调表：行为不变且无事件/遥测输出。 */
+    htls_ops_hooks_t null_hooks;
+    htls_ops_hooks_init(&null_hooks);
+    OpsTlsOptions options;
+    options.version=HTLS_VERSION_TLS12;
+    options.client_hooks=&null_hooks;
+    options.server_hooks=&null_hooks;
+    OpsTlsPair pair;
+    CHECK(ops_tls_pair_create(pair,options));
+    CHECK(ops_tls_pair_connect(pair));
+    ops_tls_pair_free(pair);
+
+    /* 部分注册：仅审计回调（日志/遥测字段保持NULL）。 */
+    OpsCollector audit_collector;
+    htls_ops_hooks_t partial;
+    htls_ops_hooks_init(&partial);
+#if HTLS_ENABLE_AUDIT_HOOK
+    partial.audit_callback=htls_ops_test_audit_cb;
+    partial.audit_user_data=&audit_collector;
+#endif
+    OpsTlsOptions partial_options;
+    partial_options.version=HTLS_VERSION_TLS12;
+    partial_options.client_hooks=&partial;
+    partial_options.server_hooks=&partial;
+    OpsTlsPair partial_pair;
+    CHECK(ops_tls_pair_create(partial_pair,partial_options));
+    CHECK(ops_tls_pair_connect(partial_pair));
+    ops_tls_pair_free(partial_pair);
+    CHECK(audit_collector.bad_event_fields.load()==0);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(audit_collector.count_event(HTLS_OPS_EVENT_HANDSHAKE_COMPLETE)>=1);
+#endif
+#if !HTLS_ENABLE_LOG_HOOK && !HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(audit_collector.logs.empty());
+    CHECK(audit_collector.metrics.empty());
+#endif
+    return true;
+}
+
+static bool htls_ops_test_dtls_and_timeout(void)
+{
+    const uint16_t versions[2]={HTLS_DTLS_VERSION_1_2,HTLS_DTLS_VERSION_1_3};
+    for(size_t index=0; index<2; index++)
+    {
+        OpsCollector client_collector;
+        OpsCollector server_collector;
+        OpsLockTracker client_lock;
+        OpsLockTracker server_lock;
+        client_collector.lock_tracker=&client_lock;
+        server_collector.lock_tracker=&server_lock;
+        htls_ops_hooks_t client_hooks=htls_ops_test_make_hooks(&client_collector);
+        htls_ops_hooks_t server_hooks=htls_ops_test_make_hooks(&server_collector);
+        OpsDtlsOptions options;
+        options.version=versions[index];
+        options.client_hooks=&client_hooks;
+        options.server_hooks=&server_hooks;
+        options.client_lock=&client_lock;
+        options.server_lock=&server_lock;
+        OpsDtlsPair pair;
+        CHECK(ops_dtls_pair_create(pair,options));
+        CHECK(ops_dtls_pair_connect(pair));
+        if(versions[index]==HTLS_DTLS_VERSION_1_3)
+        {
+            (void)htls_dtls13_request_connection_id(pair.client,1);
+        }
+        CHECK(htls_dtls_shutdown(pair.client)==HTLS_OK);
+        ops_dtls_pair_free(pair);
+        CHECK(client_collector.bad_lock_depth.load()==0);
+        CHECK(server_collector.bad_lock_depth.load()==0);
+        CHECK(client_collector.bad_event_fields.load()==0);
+        CHECK(server_collector.bad_event_fields.load()==0);
+        CHECK(client_lock.locks.load()==client_lock.unlocks.load());
+        CHECK(server_lock.locks.load()==server_lock.unlocks.load());
+#if HTLS_ENABLE_AUDIT_HOOK
+        CHECK(client_collector.count_event(HTLS_OPS_EVENT_HANDSHAKE_START)==1);
+        CHECK(client_collector.count_event(HTLS_OPS_EVENT_HANDSHAKE_COMPLETE)==1);
+        CHECK(server_collector.count_event(HTLS_OPS_EVENT_HANDSHAKE_COMPLETE)==1);
+        CHECK(client_collector.count_event(HTLS_OPS_EVENT_CONNECTION_DESTROY)==1);
+        htls_ops_event_t complete_event;
+        CHECK(client_collector.last_event_of_type(HTLS_OPS_EVENT_HANDSHAKE_COMPLETE,&complete_event));
+        CHECK((complete_event.flags&HTLS_OPS_FLAG_DTLS)!=0);
+        CHECK(complete_event.protocol_version==((versions[index]==HTLS_DTLS_VERSION_1_3)?HTLS_VERSION_TLS13:HTLS_VERSION_TLS12));
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+        CHECK(client_collector.metric_total(HTLS_OPS_METRIC_HANDSHAKE_SUCCESS)==1);
+        CHECK(client_collector.metric_total(HTLS_OPS_METRIC_BYTES_SENT)>0);
+        CHECK(client_collector.metric_total(HTLS_OPS_METRIC_RECORDS_RECEIVED)>0);
+#endif
+    }
+
+    /* DTLS 重传超时事件。 */
+    OpsCollector timeout_collector;
+    htls_ops_hooks_t timeout_hooks=htls_ops_test_make_hooks(&timeout_collector);
+    OpsDatagramLink empty_link;
+    OpsDatagramEndpoint endpoint={&empty_link,true};
+    htls_dtls_config_t config;
+    htls_dtls_config_init(&config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    config.tls.net.read_callback=htls_ops_test_datagram_read;
+    config.tls.net.write_callback=htls_ops_test_datagram_write;
+    config.tls.net.user=&endpoint;
+    config.tls.verify_mode=HTLS_VERIFY_NONE;
+    htls_dtls_config_set_version(&config,HTLS_DTLS_VERSION_1_2);
+    htls_dtls_config_set_retransmit(&config,1,1);
+    CHECK(htls_dtls_config_set_ops_hooks(&config,&timeout_hooks));
+    htls_dtls_context_t *context=htls_dtls_context_create(&config);
+    CHECK(context!=NULL);
+    htls_result_t result=htls_dtls_connect(context);
+    CHECK((result==HTLS_WANT_READ) || (result==HTLS_OK) || (result==HTLS_ERROR));
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    result=HTLS_OK;
+    for(size_t i=0;i<4 && result!=HTLS_ERROR;i++)
+    {
+        result=htls_dtls_check_timers(context);
+        std::this_thread::sleep_for(std::chrono::milliseconds(3));
+    }
+    CHECK(result==HTLS_ERROR);
+    htls_dtls_context_free(context);
+    CHECK(timeout_collector.bad_lock_depth.load()==0);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(timeout_collector.count_event(HTLS_OPS_EVENT_TIMEOUT)>=1);
+    CHECK(timeout_collector.count_event(HTLS_OPS_EVENT_HANDSHAKE_FAILURE)>=1);
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(timeout_collector.metric_total(HTLS_OPS_METRIC_TIMEOUTS)>=1);
+#endif
+    return true;
+}
+
+static bool htls_ops_test_quic(void)
+{
+    OpsCollector client_collector;
+    OpsCollector server_collector;
+    OpsLockTracker client_lock;
+    OpsLockTracker server_lock;
+    client_collector.lock_tracker=&client_lock;
+    server_collector.lock_tracker=&server_lock;
+    htls_ops_hooks_t client_hooks=htls_ops_test_make_hooks(&client_collector);
+    htls_ops_hooks_t server_hooks=htls_ops_test_make_hooks(&server_collector);
+    OpsQuicOptions options;
+    options.client_hooks=&client_hooks;
+    options.server_hooks=&server_hooks;
+    options.client_lock=&client_lock;
+    options.server_lock=&server_lock;
+    OpsQuicPair pair;
+    CHECK(ops_quic_pair_create(pair,options));
+    client_collector.quic_context=pair.client;
+    server_collector.quic_context=pair.server;
+    client_collector.reentrant_query=true;
+    CHECK(ops_quic_pair_connect(pair));
+    const uint8_t plaintext[]="quic-ops";
+    size_t written=0;
+    CHECK(htls_quic_write(pair.client,plaintext,sizeof(plaintext)-1,&written)==HTLS_OK);
+    CHECK(written==sizeof(plaintext)-1);
+    uint8_t output[16];
+    size_t received=0;
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+    while((received<(sizeof(plaintext)-1)) && (std::chrono::steady_clock::now()<deadline))
+    {
+        size_t read_length=0;
+        htls_result_t result=htls_quic_read(pair.server,output+received,sizeof(output)-received,&read_length);
+        if(result==HTLS_OK)
+        {
+            received+=read_length;
+        }
+        else if((result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        {
+            return false;
+        }
+        if(received<(sizeof(plaintext)-1))
+        {
+            htls_ops_test_poll_backoff();
+        }
+    }
+    CHECK(received==sizeof(plaintext)-1);
+    CHECK(memcmp(output,plaintext,sizeof(plaintext)-1)==0);
+    CHECK(htls_quic_shutdown(pair.client)==HTLS_OK);
+    ops_quic_pair_free(pair);
+    CHECK(client_collector.bad_lock_depth.load()==0);
+    CHECK(server_collector.bad_lock_depth.load()==0);
+    CHECK(client_collector.bad_event_fields.load()==0);
+    CHECK(server_collector.bad_event_fields.load()==0);
+#if HTLS_ENABLE_AUDIT_HOOK || HTLS_ENABLE_LOG_HOOK || HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(client_collector.reentry_attempts.load()>0);
+#endif
+    CHECK(client_collector.reentry_errors.load()==0);
+    CHECK(client_lock.locks.load()==client_lock.unlocks.load());
+    CHECK(server_lock.locks.load()==server_lock.unlocks.load());
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_HANDSHAKE_START)>=1);
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_HANDSHAKE_COMPLETE)>=1);
+    CHECK(server_collector.count_event(HTLS_OPS_EVENT_HANDSHAKE_COMPLETE)>=1);
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_CONNECTION_CLOSE)>=1);
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_CONNECTION_DESTROY)==1);
+    htls_ops_event_t complete_event;
+    CHECK(client_collector.last_event_of_type(HTLS_OPS_EVENT_HANDSHAKE_COMPLETE,&complete_event));
+    CHECK((complete_event.flags&HTLS_OPS_FLAG_QUIC)!=0);
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_HANDSHAKE_SUCCESS)==1);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_BYTES_SENT)>0);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_BYTES_RECEIVED)>0);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_RECORDS_SENT)>0);
+#endif
+    return true;
+}
+
+static bool htls_ops_test_resumption_early_data(void)
+{
+    htls_session_cache_t *client_cache=htls_session_cache_create(4);
+    CHECK(client_cache!=NULL);
+    static const uint8_t ticket_key[32]={1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32};
+    OpsCollector round1_client;
+    OpsCollector round1_server;
+    htls_ops_hooks_t round1_client_hooks=htls_ops_test_make_hooks(&round1_client);
+    htls_ops_hooks_t round1_server_hooks=htls_ops_test_make_hooks(&round1_server);
+    OpsTlsOptions options;
+    options.version=HTLS_VERSION_TLS13;
+    options.client_hooks=&round1_client_hooks;
+    options.server_hooks=&round1_server_hooks;
+    options.client_cache=client_cache;
+    options.client_early_data=true;
+    options.server_ticket=true;
+    options.server_ticket_key=ticket_key;
+    options.server_ticket_key_length=sizeof(ticket_key);
+    options.server_max_early_data=16384;
+    options.replay_check=htls_ops_test_allow_replay;
+    OpsTlsPair pair1;
+    CHECK(ops_tls_pair_create(pair1,options));
+    CHECK(ops_tls_pair_connect(pair1));
+    uint8_t buffer[32];
+    memset(buffer,0,sizeof(buffer));
+    CHECK(ops_tls_pair_exchange(pair1,(const uint8_t *)"tls13",5,buffer));
+    for(size_t i=0;i<32;i++)
+    {
+        size_t read_length=0;
+        (void)htls_read(pair1.client,buffer,sizeof(buffer),&read_length);
+        htls_ops_test_poll_backoff();
+    }
+    /* 读取服务端票据，驱动机端缓存更新。 */
+    for(size_t i=0;i<200;i++)
+    {
+        size_t read_length=0;
+        htls_result_t result=htls_read(pair1.client,buffer,sizeof(buffer),&read_length);
+        if((result!=HTLS_OK) && (result!=HTLS_WANT_READ))
+        {
+            break;
+        }
+        htls_ops_test_poll_backoff();
+    }
+    ops_tls_pair_free(pair1);
+    CHECK(htls_session_cache_count(client_cache)>0);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(round1_server.count_event(HTLS_OPS_EVENT_SESSION_TICKET_ISSUED)>=1);
+    CHECK(round1_client.count_event(HTLS_OPS_EVENT_SESSION_TICKET_RECEIVED)>=1);
+#endif
+
+    OpsCollector round2_client;
+    OpsCollector round2_server;
+    htls_ops_hooks_t round2_client_hooks=htls_ops_test_make_hooks(&round2_client);
+    htls_ops_hooks_t round2_server_hooks=htls_ops_test_make_hooks(&round2_server);
+    OpsTlsOptions round2_options=options;
+    round2_options.client_hooks=&round2_client_hooks;
+    round2_options.server_hooks=&round2_server_hooks;
+    OpsTlsPair pair2;
+    CHECK(ops_tls_pair_create(pair2,round2_options));
+    CHECK(ops_tls_pair_connect(pair2));
+    CHECK(ops_tls_pair_exchange(pair2,(const uint8_t *)"resume",6,buffer));
+    ops_tls_pair_free(pair2);
+    CHECK(round2_client.bad_event_fields.load()==0);
+    CHECK(round2_server.bad_event_fields.load()==0);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(round2_client.count_event(HTLS_OPS_EVENT_SESSION_RESUMED)>=1);
+    CHECK(round2_server.count_event(HTLS_OPS_EVENT_SESSION_RESUMED)>=1);
+    CHECK((round2_client.count_event(HTLS_OPS_EVENT_EARLY_DATA_ACCEPTED)+round2_client.count_event(HTLS_OPS_EVENT_EARLY_DATA_REJECTED))>=1);
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(round2_client.metric_total(HTLS_OPS_METRIC_SESSION_RESUMED)>=1);
+    CHECK((round2_client.metric_total(HTLS_OPS_METRIC_EARLY_DATA_ACCEPTED)+round2_client.metric_total(HTLS_OPS_METRIC_EARLY_DATA_REJECTED))>=1);
+#endif
+    htls_session_cache_free(client_cache);
+    return true;
+}
+
+static bool htls_ops_test_concurrency_isolation(void)
+{
+    const size_t thread_count=4;
+    std::atomic<int> failures{0};
+    std::vector<std::thread> threads;
+    for(size_t i=0;i<thread_count;i++)
+    {
+        threads.emplace_back([i,&failures]()
+        {
+            OpsCollector collector;
+            OpsLockTracker lock;
+            collector.lock_tracker=&lock;
+            htls_ops_hooks_t hooks=htls_ops_test_make_hooks(&collector);
+            OpsTlsOptions options;
+            options.version=(i%2==0)?HTLS_VERSION_TLS12:HTLS_VERSION_TLS13;
+            options.client_hooks=&hooks;
+            options.server_hooks=&hooks;
+            options.client_lock=&lock;
+            options.server_lock=&lock;
+            OpsTlsPair pair;
+            bool ok=ops_tls_pair_create(pair,options) && ops_tls_pair_connect(pair);
+            uint8_t output[8];
+            ok=ok && ops_tls_pair_exchange(pair,(const uint8_t *)"conc",4,output);
+            ops_tls_pair_free(pair);
+            ok=ok && (collector.bad_lock_depth.load()==0);
+            ok=ok && (collector.bad_event_fields.load()==0);
+            ok=ok && (lock.locks.load()==lock.unlocks.load());
+#if HTLS_ENABLE_AUDIT_HOOK
+            ok=ok && (collector.count_event(HTLS_OPS_EVENT_HANDSHAKE_COMPLETE)==2);
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+            ok=ok && (collector.metric_total(HTLS_OPS_METRIC_HANDSHAKE_ATTEMPTS)==2);
+            ok=ok && (collector.metric_total(HTLS_OPS_METRIC_HANDSHAKE_SUCCESS)==2);
+#endif
+            if(!ok)
+            {
+                failures.fetch_add(1,std::memory_order_relaxed);
+            }
+        });
+    }
+    for(size_t i=0;i<threads.size();i++)
+    {
+        threads[i].join();
+    }
+    CHECK(failures.load()==0);
+    return true;
+}
+
+#endif // HTLS_ENABLE_OPS_HOOKS
+
+int htls_ops_test(int argc,const char *argv[])
+{
+    (void)argc;
+    (void)argv;
+#if HTLS_ENABLE_OPS_HOOKS
+    if(!htls_ops_test_api())
+    {
+        return 1;
+    }
+    if(!htls_ops_test_tls12())
+    {
+        return 1;
+    }
+    if(!htls_ops_test_tls13_and_failures())
+    {
+        return 1;
+    }
+    if(!htls_ops_test_mtls_pha())
+    {
+        return 1;
+    }
+    if(!htls_ops_test_partial_and_null())
+    {
+        return 1;
+    }
+    if(!htls_ops_test_dtls_and_timeout())
+    {
+        return 1;
+    }
+    if(!htls_ops_test_quic())
+    {
+        return 1;
+    }
+    if(!htls_ops_test_resumption_early_data())
+    {
+        return 1;
+    }
+    if(!htls_ops_test_concurrency_isolation())
+    {
+        return 1;
+    }
+    return 0;
+#else
+    if(hruntime_symbol_find("htls_ops_hooks_init")!=NULL
+            || hruntime_symbol_find("htls_ops_hooks_valid")!=NULL
+            || hruntime_symbol_find("htls_tls_config_set_ops_hooks")!=NULL
+            || hruntime_symbol_find("htls_dtls_config_set_ops_hooks")!=NULL
+            || hruntime_symbol_find("htls_quic_config_set_ops_hooks")!=NULL)
+    {
+        fprintf(stderr,"htls_ops_test: disabled build exported ops symbols\r\n");
+        return 1;
+    }
+    return 0;
+#endif
+}
+
+int main(int argc,const char *argv[])
+{
+    return htls_ops_test(argc,argv);
+}

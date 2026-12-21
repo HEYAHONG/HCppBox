@@ -13,6 +13,7 @@
 #include "htls_net.c"
 #include "htls_bio.h"
 #include "htls_bio.c"
+#include "htls_ops.c"
 #include "htls_util.c"
 #include "htls_gost.c"
 static bool htls_hsm_dh_derive(htls_context_t *context,
@@ -594,6 +595,12 @@ bool htls_tls_config_check(const htls_tls_config_t *config)
     {
         return false;
     }
+#if HTLS_ENABLE_OPS_HOOKS
+    if(!htls_ops_hooks_valid(config->ops_hooks))
+    {
+        return false;
+    }
+#endif
     if((config->hsm_stateful_algorithm!=HTLS_HSM_STATEFUL_NONE)
             && (config->hsm_stateful_algorithm!=HTLS_HSM_STATEFUL_LMS)
             && (config->hsm_stateful_algorithm!=HTLS_HSM_STATEFUL_HSS)
@@ -1690,6 +1697,10 @@ static htls_result_t h_htls_connect(htls_context_t *context)
         }
     }
 
+    if(context->htls_tls_state!=HTLS_STATE_CONNECTED)
+    {
+        htls_ops_emit_handshake_start(context);
+    }
     for(;;)
     {
         htls_result_t result=htls_flush(context);
@@ -1717,6 +1728,7 @@ static htls_result_t h_htls_connect(htls_context_t *context)
         {
             if(context->htls_tls_state==HTLS_STATE_CONNECTED)
             {
+                htls_ops_emit_handshake_complete(context);
                 return HTLS_OK;
             }
             if((context->htls_tls_state==HTLS_STATE_CLOSED) || context->flags.closed)
@@ -1749,6 +1761,7 @@ static htls_result_t h_htls_connect(htls_context_t *context)
                 {
                     htls_set_error(context,HTLS_ERROR_INTERNAL);
                 }
+                htls_ops_emit_handshake_failure(context,(uint32_t)context->htls_tls_error);
                 htls_session_cache_invalidate_context(context);
                 htls_try_send_fatal_alert(context);
                 htls_net_close(&context->htls_tls_net);
@@ -1997,6 +2010,7 @@ static htls_result_t h_htls_send_fatal_alert(htls_context_t *context,uint8_t ale
         context->htls_tls_state=HTLS_STATE_ERROR;
         htls_set_error(context,HTLS_ERROR_INVALID_STATE);
         htls_net_close(&context->htls_tls_net);
+        htls_ops_emit_connection_close(context,HTLS_OPS_REASON_FATAL_ALERT,description);
     }
     else if(result!=HTLS_WANT_WRITE)
     {
@@ -2008,6 +2022,7 @@ static htls_result_t h_htls_send_fatal_alert(htls_context_t *context,uint8_t ale
             htls_set_error(context,HTLS_ERROR_INVALID_STATE);
         }
         htls_net_close(&context->htls_tls_net);
+        htls_ops_emit_connection_close(context,HTLS_OPS_REASON_FATAL_ALERT,description);
     }
     else
     {
@@ -2041,6 +2056,7 @@ static htls_result_t h_htls_shutdown(htls_context_t *context)
                 htls_set_error(context,HTLS_ERROR_INTERNAL);
                 return HTLS_ERROR;
             }
+            htls_ops_emit_alert_sent(context,1,0);
             context->flags.closed=true;
         }
         htls_result_t result=htls_flush(context);
@@ -2051,6 +2067,7 @@ static htls_result_t h_htls_shutdown(htls_context_t *context)
     }
     context->htls_tls_state=HTLS_STATE_CLOSED;
     htls_net_close(&context->htls_tls_net);
+    htls_ops_emit_connection_close(context,HTLS_OPS_REASON_SHUTDOWN,0);
     return HTLS_OK;
 }
 
@@ -2364,11 +2381,17 @@ static int h_tls_lock(const htls_context_t *context)
 
 static void h_tls_unlock(int lock_token,const htls_context_t *context)
 {
-    if((lock_token==0) || (context==NULL))
+    if(context==NULL)
     {
         return;
     }
-    htls_lock_release(lock_token,context->htls_tls_config.unlock_callback,context->htls_tls_config.lock_usr);
+    if(lock_token!=0)
+    {
+        htls_lock_release(lock_token,context->htls_tls_config.unlock_callback,context->htls_tls_config.lock_usr);
+    }
+#if HTLS_ENABLE_OPS_HOOKS
+    htls_ops_flush((htls_context_t *)context);
+#endif
 }
 bool htls_context_reload_server_certificate(htls_context_t *context,const htls_server_certificate_t *certificate)
 {
@@ -2602,8 +2625,16 @@ void htls_context_deinit(htls_context_t *context)
     htls_unlock_callback_t unlock_callback=context->htls_tls_config.unlock_callback;
     void *lock_usr=context->htls_tls_config.lock_usr;
     int lock_token=htls_lock_acquire(lock_callback,unlock_callback,lock_usr);
+#if HTLS_ENABLE_OPS_HOOKS
+    const htls_ops_hooks_t *ops_hooks=NULL;
+    htls_ops_event_t ops_event;
+    htls_ops_capture_destroy(context,&ops_hooks,&ops_event);
+#endif
     h_htls_context_deinit(context);
     htls_lock_release(lock_token,unlock_callback,lock_usr);
+#if HTLS_ENABLE_OPS_HOOKS
+    htls_ops_dispatch_destroy(ops_hooks,&ops_event);
+#endif
 }
 
 void htls_context_free(htls_context_t *context)
@@ -2617,10 +2648,25 @@ void htls_context_free(htls_context_t *context)
     void *lock_usr=context->htls_tls_config.lock_usr;
     int lock_token=htls_lock_acquire(lock_callback,unlock_callback,lock_usr);
     bool heap_allocated=context->flags.heap_allocated;
+#if HTLS_ENABLE_OPS_HOOKS
+    const htls_ops_hooks_t *ops_hooks=NULL;
+    htls_ops_event_t ops_event;
+    htls_ops_capture_destroy(context,&ops_hooks,&ops_event);
+#endif
+#if HTLS_ENABLE_OPS_HOOKS
+    h_htls_context_deinit(context);
+    htls_lock_release(lock_token,unlock_callback,lock_usr);
+    htls_ops_dispatch_destroy(ops_hooks,&ops_event);
+    if(heap_allocated)
+    {
+        hfree(context);
+    }
+#else
     h_htls_context_deinit(context);
     if(heap_allocated)
     {
         hfree(context);
     }
     htls_lock_release(lock_token,unlock_callback,lock_usr);
+#endif
 }

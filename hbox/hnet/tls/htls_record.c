@@ -2293,6 +2293,8 @@ static bool htls_record_append(htls_context_t *context,uint8_t type,const uint8_
     {
         context->htls_tls_config.msg_callback(context->htls_tls_config.msg_usr,true,type,fragment,fragment_length);
     }
+    htls_ops_metric_add(context,HTLS_OPS_METRIC_RECORDS_SENT,1);
+    htls_ops_metric_add(context,HTLS_OPS_METRIC_BYTES_SENT,(uint64_t)fragment_length);
     if(context->flags.dtls && ((type==HTLS_CONTENT_HANDSHAKE) || (type==HTLS_CONTENT_CHANGE_CIPHER_SPEC)))
     {
         uint16_t capture_epoch=context->dtls_epoch;
@@ -2692,10 +2694,13 @@ static htls_result_t htls_dtls_retransmit_flight(htls_context_t *context)
         if(context->htls_tls_state==HTLS_STATE_CONNECTED)
         {
             /* 后握手flight达到重传上限：放弃并释放，不影响已建立连接。 */
+            htls_ops_emit_timeout(context,HTLS_OPS_REASON_TIMEOUT,0);
             htls_dtls13_abandon_flight(context);
             return HTLS_OK;
         }
+        htls_ops_emit_timeout(context,HTLS_OPS_REASON_TIMEOUT,HTLS_ERROR_IO);
         htls_set_error(context,HTLS_ERROR_IO);
+        htls_ops_emit_handshake_failure(context,(uint32_t)HTLS_ERROR_IO);
         context->htls_tls_state=HTLS_STATE_ERROR;
         htls_net_close(&context->htls_tls_net);
         return HTLS_ERROR;
@@ -3103,6 +3108,7 @@ static htls_result_t htls_send_handshake_internal(htls_context_t *context,uint8_
         htls_set_error(context,HTLS_ERROR_INTERNAL);
         return HTLS_ERROR;
     }
+    htls_ops_metric_add(context,HTLS_OPS_METRIC_MESSAGES_SENT,1);
     if(context->flags.quic)
     {
         if(context->quic_crypto_write==NULL)
@@ -3115,6 +3121,10 @@ static htls_result_t htls_send_handshake_internal(htls_context_t *context,uint8_
         {
             htls_set_error(context,HTLS_ERROR_INTERNAL);
             return HTLS_ERROR;
+        }
+        if(type==HTLS_HANDSHAKE_KEY_UPDATE)
+        {
+            htls_ops_emit_key_update(context,false,(body_length>0)&&(body[0]==1));
         }
         return HTLS_OK;
     }
@@ -3160,10 +3170,18 @@ static htls_result_t htls_send_handshake_internal(htls_context_t *context,uint8_
                     state->flags.handshake_tx_encrypted=message_encrypted?1:0;
                     state->flags.handshake_tx_pending=true;
                 }
+                if((type==HTLS_HANDSHAKE_KEY_UPDATE) && (flush_result!=HTLS_ERROR))
+                {
+                    htls_ops_emit_key_update(context,false,(body_length>0)&&(body[0]==1));
+                }
                 return flush_result;
             }
         }
         while(offset<(uint32_t)body_length);
+        if(type==HTLS_HANDSHAKE_KEY_UPDATE)
+        {
+            htls_ops_emit_key_update(context,false,(body_length>0)&&(body[0]==1));
+        }
         return HTLS_OK;
     }
     size_t offset=0;
@@ -3182,7 +3200,12 @@ static htls_result_t htls_send_handshake_internal(htls_context_t *context,uint8_
         }
         offset+=chunk;
     }
-    return htls_flush(context);
+    htls_result_t result=htls_flush(context);
+    if((type==HTLS_HANDSHAKE_KEY_UPDATE) && (result!=HTLS_ERROR))
+    {
+        htls_ops_emit_key_update(context,false,(body_length>0)&&(body[0]==1));
+    }
+    return result;
 }
 
 static htls_result_t htls_send_handshake(htls_context_t *context,uint8_t type,const uint8_t *body,size_t body_length)
@@ -3349,6 +3372,7 @@ static bool htls_alert_record_append(htls_context_t *context,uint8_t level,uint8
         htls_set_error(context,HTLS_ERROR_INTERNAL);
         return false;
     }
+    htls_ops_emit_alert_sent(context,level,description);
     return true;
 }
 
@@ -3508,6 +3532,7 @@ static void htls_try_send_fatal_alert(htls_context_t *context)
         context->htls_tls_state=HTLS_STATE_ERROR;
     }
     (void)htls_fatal_alert_dispatch(context);
+    htls_ops_emit_connection_close(context,HTLS_OPS_REASON_FATAL_ALERT,description);
 }
 
 
@@ -3745,6 +3770,8 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
     {
         return htls_protocol_fail(context,HTLS_ERROR_RECORD_TOO_LARGE);
     }
+    htls_ops_metric_add(context,HTLS_OPS_METRIC_RECORDS_RECEIVED,1);
+    htls_ops_metric_add(context,HTLS_OPS_METRIC_BYTES_RECEIVED,(uint64_t)data_length);
 
     if(context->htls_tls_config.msg_callback!=NULL)
     {
@@ -3759,20 +3786,23 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
         }
         uint8_t level=data[0];
         uint8_t description=data[1];
+        htls_ops_emit_alert_received(context,level,description);
         if(description==0)
         {
             context->flags.closed=true;
             context->htls_tls_state=HTLS_STATE_CLOSED;
             htls_net_close(&context->htls_tls_net);
+            htls_ops_emit_connection_close(context,HTLS_OPS_REASON_PEER,0);
             return 0;
         }
         if(level==1)
         {
             if((context->flags.tls13 || context->flags.dtls13) && (description!=90))
             {
-                /* RFC 8446 6：TLS1.3仅close_notify与user_canceled可作为警告忽略。 */
+                /* RFC 8446 6：仅close_notify与user_canceled可作为警告忽略。 */
                 context->flags.peer_fatal_alert=true;
                 context->htls_tls_state=HTLS_STATE_ERROR;
+                htls_ops_emit_connection_close(context,HTLS_OPS_REASON_PEER,description);
                 return htls_protocol_fail(context,HTLS_ERROR_ALERT_RECEIVED);
             }
             /* warning级别告警不终止连接，user_canceled按RFC 8446忽略。 */
@@ -3780,6 +3810,7 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
             {
                 /* 过多被忽略的warning告警视为协议滥用。 */
                 context->htls_tls_state=HTLS_STATE_ERROR;
+                htls_ops_emit_connection_close(context,HTLS_OPS_REASON_PEER,description);
                 return htls_protocol_fail(context,HTLS_ERROR_PROTOCOL);
             }
             context->ignored_warning_alerts++;
@@ -3806,6 +3837,7 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
         }
         context->flags.peer_fatal_alert=true;
         context->htls_tls_state=HTLS_STATE_ERROR;
+        htls_ops_emit_connection_close(context,HTLS_OPS_REASON_PEER,description);
         return htls_protocol_fail(context,HTLS_ERROR_ALERT_RECEIVED);
     }
 
@@ -3951,6 +3983,7 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                     {
                         if(!htls_tls13_pha_client_handle(context,data+offset,4+handshake_length))
                         {
+                            htls_ops_emit_pha(context,false,(uint32_t)((context->htls_tls_error!=HTLS_ERROR_NONE)?context->htls_tls_error:HTLS_ERROR_PROTOCOL));
                             return -1;
                         }
                     }
@@ -3962,6 +3995,7 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                     {
                         if(!htls_tls13_pha_server_handle(context,data+offset,4+handshake_length))
                         {
+                            htls_ops_emit_pha(context,false,(uint32_t)((context->htls_tls_error!=HTLS_ERROR_NONE)?context->htls_tls_error:HTLS_ERROR_PROTOCOL));
                             return -1;
                         }
                     }
@@ -4006,6 +4040,7 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                             {
                                 return -1;
                             }
+                            htls_ops_emit_key_update(context,true,request_update==1);
                             if(context->flags.dtls13 && (context->dtls_state!=NULL))
                             {
                                 htls_dtls_state_t *state=context->dtls_state;
@@ -4125,6 +4160,7 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                             && (context->htls_tls_config.server_name!=NULL))
                     {
                         (void)htls_session_cache_store_tls13_new_session_ticket(context,data+offset+4,handshake_length);
+                        htls_ops_emit_ticket_received(context);
                     }
                     offset+=4+handshake_length;
                 }

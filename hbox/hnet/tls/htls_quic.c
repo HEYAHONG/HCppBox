@@ -1539,6 +1539,7 @@ static bool htls_quic_packet_unprotect(htls_quic_context_t *context,uint8_t *pac
                 size_t header_length=header->header_length;
                 memcpy(packet+header_length,*plaintext,*plaintext_length);
                 *plaintext=packet+header_length;
+                htls_ops_emit_key_update(tls,true,false);
                 memset(next_secret,0,sizeof(next_secret));
                 memset(next_key,0,sizeof(next_key));
                 memset(next_iv,0,sizeof(next_iv));
@@ -2851,6 +2852,7 @@ static htls_result_t htls_quic_drive_tls(htls_quic_context_t *context)
         if(result==HTLS_ERROR)
         {
             context->htls_quic_state=HTLS_QUIC_STATE_CLOSED;
+            htls_ops_emit_connection_close(context->htls_quic_tls,HTLS_OPS_REASON_LOCAL,(uint32_t)context->htls_quic_tls->htls_tls_error);
             return HTLS_ERROR;
         }
         if(result==HTLS_WANT_READ || result==HTLS_WANT_WRITE)
@@ -3012,6 +3014,8 @@ static bool htls_quic_check_idle(htls_quic_context_t *context)
             context->flags.idle_timeout=true;
             context->htls_quic_state=HTLS_QUIC_STATE_CLOSED;
             htls_net_close(&context->htls_quic_net);
+            htls_ops_emit_timeout(context->htls_quic_tls,HTLS_OPS_REASON_IDLE_TIMEOUT,0);
+            htls_ops_emit_connection_close(context->htls_quic_tls,HTLS_OPS_REASON_IDLE_TIMEOUT,0);
             return false;
         }
     }
@@ -3071,6 +3075,8 @@ static int htls_quic_net_write_counted(htls_quic_context_t *context,const uint8_
     if(written>0)
     {
         context->bytes_sent+=(uint64_t)written;
+        htls_ops_metric_add(context->htls_quic_tls,HTLS_OPS_METRIC_BYTES_SENT,(uint64_t)written);
+        htls_ops_metric_add(context->htls_quic_tls,HTLS_OPS_METRIC_RECORDS_SENT,1);
     }
     return written;
 }
@@ -3665,6 +3671,7 @@ static htls_result_t htls_quic_process_timers_internal(htls_quic_context_t *cont
         {
             context->htls_quic_state=HTLS_QUIC_STATE_CLOSED;
             htls_net_close(&context->htls_quic_net);
+            htls_ops_emit_connection_close(context->htls_quic_tls,HTLS_OPS_REASON_TIMEOUT,(uint32_t)context->close_error_code);
             context->flags.in_timers=false;
             return HTLS_CLOSED;
         }
@@ -4107,6 +4114,7 @@ static void htls_quic_handle_version_negotiation(htls_quic_context_t *context,co
     {
         context->htls_quic_state=HTLS_QUIC_STATE_CLOSED;
         htls_net_close(&context->htls_quic_net);
+        htls_ops_emit_connection_close(context->htls_quic_tls,HTLS_OPS_REASON_VERSION_NEGOTIATION,0);
         return;
     }
     context->htls_quic_version=HTLS_QUIC_VERSION_1;
@@ -4328,6 +4336,7 @@ static bool htls_quic_check_stateless_reset(htls_quic_context_t *context,const u
         context->flags.stateless_reset_received=true;
         context->htls_quic_state=HTLS_QUIC_STATE_CLOSED;
         htls_net_close(&context->htls_quic_net);
+        htls_ops_emit_connection_close(context->htls_quic_tls,HTLS_OPS_REASON_STATELESS_RESET,0);
         return true;
     }
     if(context->flags.preferred_address_present && (memcmp(context->preferred_address_reset_token,token,16)==0))
@@ -4335,6 +4344,7 @@ static bool htls_quic_check_stateless_reset(htls_quic_context_t *context,const u
         context->flags.stateless_reset_received=true;
         context->htls_quic_state=HTLS_QUIC_STATE_CLOSED;
         htls_net_close(&context->htls_quic_net);
+        htls_ops_emit_connection_close(context->htls_quic_tls,HTLS_OPS_REASON_STATELESS_RESET,0);
         return true;
     }
     for(size_t i=0; i<HTLS_QUIC_MAX_PEER_CIDS; i++)
@@ -4344,6 +4354,7 @@ static bool htls_quic_check_stateless_reset(htls_quic_context_t *context,const u
             context->flags.stateless_reset_received=true;
             context->htls_quic_state=HTLS_QUIC_STATE_CLOSED;
             htls_net_close(&context->htls_quic_net);
+            htls_ops_emit_connection_close(context->htls_quic_tls,HTLS_OPS_REASON_STATELESS_RESET,0);
             return true;
         }
     }
@@ -5295,6 +5306,7 @@ static bool htls_quic_handle_new_session_ticket(htls_quic_context_t *context,con
         return true;
     }
     (void)htls_session_cache_store_tls13_new_session_ticket(context->htls_quic_tls,data+4,length-4);
+    htls_ops_emit_ticket_received(context->htls_quic_tls);
     return true;
 }
 
@@ -5696,6 +5708,7 @@ static void htls_quic_transport_close(htls_quic_context_t *context,uint64_t erro
             pto_ms=50;
         }
         context->close_deadline_ms=htls_quic_now_ms()+3*pto_ms;
+        htls_ops_emit_connection_close(context->htls_quic_tls,HTLS_OPS_REASON_LOCAL,(uint32_t)error_code);
     }
 }
 
@@ -5849,6 +5862,7 @@ static htls_result_t htls_quic_process_frames(htls_quic_context_t *context,uint8
             context->close_error_code=frame.u.connection_close.error_code;
             context->htls_quic_state=HTLS_QUIC_STATE_DRAINING;
             context->close_deadline_ms=htls_quic_now_ms()+htls_quic_pto_us(context)/1000+1;
+            htls_ops_emit_connection_close(context->htls_quic_tls,HTLS_OPS_REASON_PEER,(uint32_t)frame.u.connection_close.error_code);
             return HTLS_OK;
         }
     }
@@ -6062,6 +6076,8 @@ static htls_result_t htls_quic_pump(htls_quic_context_t *context)
         if(pending_length>0)
         {
             context->bytes_received+=(uint64_t)pending_length;
+            htls_ops_metric_add(context->htls_quic_tls,HTLS_OPS_METRIC_BYTES_RECEIVED,(uint64_t)pending_length);
+            htls_ops_metric_add(context->htls_quic_tls,HTLS_OPS_METRIC_RECORDS_RECEIVED,1);
             return htls_quic_process_datagram(context,context->rx_buffer,(size_t)pending_length);
         }
     }
@@ -6079,6 +6095,8 @@ static htls_result_t htls_quic_pump(htls_quic_context_t *context)
         return HTLS_ERROR;
     }
     context->bytes_received+=(uint64_t)read_length;
+    htls_ops_metric_add(context->htls_quic_tls,HTLS_OPS_METRIC_BYTES_RECEIVED,(uint64_t)read_length);
+    htls_ops_metric_add(context->htls_quic_tls,HTLS_OPS_METRIC_RECORDS_RECEIVED,1);
     return htls_quic_process_datagram(context,context->rx_buffer,(size_t)read_length);
 }
 
@@ -7151,6 +7169,7 @@ static htls_result_t h_htls_quic_close(htls_quic_context_t *context,uint64_t err
         pto_ms=50;
     }
     context->close_deadline_ms=htls_quic_now_ms()+3*pto_ms;
+    htls_ops_emit_connection_close(context->htls_quic_tls,HTLS_OPS_REASON_LOCAL,(uint32_t)error_code);
     return HTLS_OK;
 }
 
@@ -7200,6 +7219,7 @@ static htls_result_t h_htls_quic_shutdown(htls_quic_context_t *context)
     }
     context->htls_quic_state=HTLS_QUIC_STATE_CLOSED;
     htls_net_close(&context->htls_quic_net);
+    htls_ops_emit_connection_close(context->htls_quic_tls,HTLS_OPS_REASON_SHUTDOWN,0);
     return HTLS_OK;
 }
 
@@ -7401,6 +7421,7 @@ static htls_result_t h_htls_quic_key_update(htls_quic_context_t *context,bool re
     context->write_key_phase_lowest_pn=context->next_packet_number[HTLS_QUIC_PN_SPACE_APPLICATION];
     context->flags.write_key_phase_lowest_valid=true;
     context->flags.app_write_ready=true;
+    htls_ops_emit_key_update(tls,false,request_update);
     memset(next_secret,0,sizeof(next_secret));
     memset(next_key,0,sizeof(next_key));
     memset(next_iv,0,sizeof(next_iv));
@@ -7824,11 +7845,20 @@ static int h_quic_lock(const htls_quic_context_t *context)
 
 static void h_quic_unlock(int lock_token,const htls_quic_context_t *context)
 {
-    if((lock_token==0) || (context==NULL))
+    if(context==NULL)
     {
         return;
     }
-    htls_lock_release(lock_token,context->htls_quic_config.tls.unlock_callback,context->htls_quic_config.tls.lock_usr);
+    if(lock_token!=0)
+    {
+        htls_lock_release(lock_token,context->htls_quic_config.tls.unlock_callback,context->htls_quic_config.tls.lock_usr);
+    }
+#if HTLS_ENABLE_OPS_HOOKS
+    if(context->htls_quic_tls!=NULL)
+    {
+        htls_ops_flush(context->htls_quic_tls);
+    }
+#endif
 }
 htls_result_t htls_quic_connect(htls_quic_context_t *context)
 {
@@ -8084,8 +8114,16 @@ void htls_quic_context_deinit(htls_quic_context_t *context)
     htls_unlock_callback_t unlock_callback=context->htls_quic_config.tls.unlock_callback;
     void *lock_usr=context->htls_quic_config.tls.lock_usr;
     int lock_token=htls_lock_acquire(lock_callback,unlock_callback,lock_usr);
+#if HTLS_ENABLE_OPS_HOOKS
+    const htls_ops_hooks_t *ops_hooks=NULL;
+    htls_ops_event_t ops_event;
+    htls_ops_capture_destroy(context->htls_quic_tls,&ops_hooks,&ops_event);
+#endif
     h_htls_quic_context_deinit(context);
     htls_lock_release(lock_token,unlock_callback,lock_usr);
+#if HTLS_ENABLE_OPS_HOOKS
+    htls_ops_dispatch_destroy(ops_hooks,&ops_event);
+#endif
 }
 
 void htls_quic_context_free(htls_quic_context_t *context)
@@ -8099,12 +8137,27 @@ void htls_quic_context_free(htls_quic_context_t *context)
     void *lock_usr=context->htls_quic_config.tls.lock_usr;
     int lock_token=htls_lock_acquire(lock_callback,unlock_callback,lock_usr);
     bool heap_allocated=context->flags.heap_allocated;
+#if HTLS_ENABLE_OPS_HOOKS
+    const htls_ops_hooks_t *ops_hooks=NULL;
+    htls_ops_event_t ops_event;
+    htls_ops_capture_destroy(context->htls_quic_tls,&ops_hooks,&ops_event);
+#endif
+#if HTLS_ENABLE_OPS_HOOKS
+    h_htls_quic_context_deinit(context);
+    htls_lock_release(lock_token,unlock_callback,lock_usr);
+    htls_ops_dispatch_destroy(ops_hooks,&ops_event);
+    if(heap_allocated)
+    {
+        hfree(context);
+    }
+#else
     h_htls_quic_context_deinit(context);
     if(heap_allocated)
     {
         hfree(context);
     }
     htls_lock_release(lock_token,unlock_callback,lock_usr);
+#endif
 }
 
 #if HTLS_ENABLE_INTERNAL_TEST_API

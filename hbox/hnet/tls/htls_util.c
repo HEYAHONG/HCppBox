@@ -28,6 +28,12 @@ static void htls_set_error(htls_context_t *context,htls_error_t error)
     {
         context->htls_tls_error=error;
     }
+#if HTLS_ENABLE_OPS_HOOKS
+    if(error!=HTLS_ERROR_NONE)
+    {
+        htls_ops_event_emit(context,HTLS_OPS_EVENT_ERROR,HTLS_OPS_LOG_WARN,(uint32_t)error,0,0);
+    }
+#endif
 }
 
 static void htls_keylog(htls_context_t *context,const char *label,const uint8_t *secret,size_t secret_length)

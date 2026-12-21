@@ -853,11 +853,20 @@ static int h_dtls_lock(const htls_dtls_context_t *context)
 
 static void h_dtls_unlock(int lock_token,const htls_dtls_context_t *context)
 {
-    if((lock_token==0) || (context==NULL))
+    if(context==NULL)
     {
         return;
     }
-    htls_lock_release(lock_token,context->htls_dtls_config.tls.unlock_callback,context->htls_dtls_config.tls.lock_usr);
+    if(lock_token!=0)
+    {
+        htls_lock_release(lock_token,context->htls_dtls_config.tls.unlock_callback,context->htls_dtls_config.tls.lock_usr);
+    }
+#if HTLS_ENABLE_OPS_HOOKS
+    if(context->htls_dtls_tls!=NULL)
+    {
+        htls_ops_flush(context->htls_dtls_tls);
+    }
+#endif
 }
 void htls_dtls_set_nonblocking(htls_dtls_context_t *context,bool nonblocking)
 {
@@ -982,8 +991,16 @@ void htls_dtls_context_deinit(htls_dtls_context_t *context)
     htls_unlock_callback_t unlock_callback=context->htls_dtls_config.tls.unlock_callback;
     void *lock_usr=context->htls_dtls_config.tls.lock_usr;
     int lock_token=htls_lock_acquire(lock_callback,unlock_callback,lock_usr);
+#if HTLS_ENABLE_OPS_HOOKS
+    const htls_ops_hooks_t *ops_hooks=NULL;
+    htls_ops_event_t ops_event;
+    htls_ops_capture_destroy(context->htls_dtls_tls,&ops_hooks,&ops_event);
+#endif
     h_htls_dtls_context_deinit(context);
     htls_lock_release(lock_token,unlock_callback,lock_usr);
+#if HTLS_ENABLE_OPS_HOOKS
+    htls_ops_dispatch_destroy(ops_hooks,&ops_event);
+#endif
 }
 
 void htls_dtls_context_free(htls_dtls_context_t *context)
@@ -997,10 +1014,25 @@ void htls_dtls_context_free(htls_dtls_context_t *context)
     void *lock_usr=context->htls_dtls_config.tls.lock_usr;
     int lock_token=htls_lock_acquire(lock_callback,unlock_callback,lock_usr);
     bool heap_allocated=context->flags.heap_allocated;
+#if HTLS_ENABLE_OPS_HOOKS
+    const htls_ops_hooks_t *ops_hooks=NULL;
+    htls_ops_event_t ops_event;
+    htls_ops_capture_destroy(context->htls_dtls_tls,&ops_hooks,&ops_event);
+#endif
+#if HTLS_ENABLE_OPS_HOOKS
+    h_htls_dtls_context_deinit(context);
+    htls_lock_release(lock_token,unlock_callback,lock_usr);
+    htls_ops_dispatch_destroy(ops_hooks,&ops_event);
+    if(heap_allocated)
+    {
+        hfree(context);
+    }
+#else
     h_htls_dtls_context_deinit(context);
     if(heap_allocated)
     {
         hfree(context);
     }
     htls_lock_release(lock_token,unlock_callback,lock_usr);
+#endif
 }

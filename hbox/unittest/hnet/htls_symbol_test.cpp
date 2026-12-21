@@ -62,6 +62,13 @@ int htls_symbol_test(int argc,const char *argv[])
         {"htls_ticket_key_ring_save_persistent",(uintptr_t)&htls_ticket_key_ring_save_persistent},
         {"htls_ticket_key_ring_export",(uintptr_t)&htls_ticket_key_ring_export},
         {"htls_ticket_key_ring_import",(uintptr_t)&htls_ticket_key_ring_import},
+#if HTLS_ENABLE_OPS_HOOKS
+        {"htls_ops_hooks_init",(uintptr_t)&htls_ops_hooks_init},
+        {"htls_ops_hooks_valid",(uintptr_t)&htls_ops_hooks_valid},
+        {"htls_tls_config_set_ops_hooks",(uintptr_t)&htls_tls_config_set_ops_hooks},
+        {"htls_dtls_config_set_ops_hooks",(uintptr_t)&htls_dtls_config_set_ops_hooks},
+        {"htls_quic_config_set_ops_hooks",(uintptr_t)&htls_quic_config_set_ops_hooks},
+#endif
     };
     bool ok=true;
     for(size_t i=0; i<(sizeof(entries)/sizeof(entries[0])); i++)

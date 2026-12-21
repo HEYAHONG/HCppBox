@@ -3632,6 +3632,13 @@ static const hruntime_symbol_t hruntime_hbox_symbol[]=
     {hdefaults_str(htls_quic_context_create),(uintptr_t)&htls_quic_context_create},
     {hdefaults_str(htls_quic_context_deinit),(uintptr_t)&htls_quic_context_deinit},
     {hdefaults_str(htls_quic_context_free),(uintptr_t)&htls_quic_context_free},
+#if HTLS_ENABLE_OPS_HOOKS
+    {hdefaults_str(htls_ops_hooks_init),(uintptr_t)&htls_ops_hooks_init},
+    {hdefaults_str(htls_ops_hooks_valid),(uintptr_t)&htls_ops_hooks_valid},
+    {hdefaults_str(htls_tls_config_set_ops_hooks),(uintptr_t)&htls_tls_config_set_ops_hooks},
+    {hdefaults_str(htls_dtls_config_set_ops_hooks),(uintptr_t)&htls_dtls_config_set_ops_hooks},
+    {hdefaults_str(htls_quic_config_set_ops_hooks),(uintptr_t)&htls_quic_config_set_ops_hooks},
+#endif
     {hdefaults_str(htls_quic_connect),(uintptr_t)&htls_quic_connect},
     {hdefaults_str(htls_quic_stream_open),(uintptr_t)&htls_quic_stream_open},
     {hdefaults_str(htls_quic_stream_write),(uintptr_t)&htls_quic_stream_write},

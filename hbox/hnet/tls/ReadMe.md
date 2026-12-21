@@ -18,10 +18,17 @@ FFDHE、PSK/0-RTT/会话恢复/NST、KeyUpdate、Exporter、证书压缩、PQ �
 定时器接口。支持上下文锁定/解锁回调、0-RTT 持久化回调、主动 fatal alert 等可选能力；
 公共结构/上下文大小变化需按新头文件重新编译或使用对应 `*_context_size()`/`*_buffer_size()`。
 
+支持编译期默认关闭、运行期经回调表注册的运维/审计/日志/遥测钩子（TLS/DTLS/QUIC）；启用构建要求库与调用方使用一致的宏配置。
+
 可外部配置的宏定义如下:
 
 | 宏定义 | 说明 | 备注 |
 |---|---|---|
+| `HTLS_ENABLE_OPS_HOOKS` | 启用运维/审计/日志/遥测钩子总开关 | 默认 `0`，关闭时不编译钩子代码/字段/符号 |
+| `HTLS_ENABLE_AUDIT_HOOK` | 启用审计事件钩子 | 默认 `0`，仅在总开关为 `1` 时生效 |
+| `HTLS_ENABLE_LOG_HOOK` | 启用日志事件钩子 | 默认 `0`，仅在总开关为 `1` 时生效 |
+| `HTLS_ENABLE_TELEMETRY_HOOK` | 启用遥测计数钩子 | 默认 `0`，仅在总开关为 `1` 时生效 |
+| `HTLS_OPS_EVENT_QUEUE_CAPACITY` | 每上下文待分发审计/日志事件队列容量 | 默认 `32` |
 | `HTLS_ENABLE_INSECURE_MTE` | 启用不安全的 CBC MAC-then-Encrypt 路径 | 默认 `0` |
 | `HTLS_ENABLE_INTERNAL_TEST_API` | 启用内部测试辅助接口 | 默认 `0`，不进入公共符号表 |
 | `HTLS_NET_ADDRESS_MAX` | 对端地址文本/结构长度上限 | 默认 `128` |
@@ -63,6 +70,7 @@ FFDHE、PSK/0-RTT/会话恢复/NST、KeyUpdate、Exporter、证书压缩、PQ �
 - [htls_tls.h](htls_tls.h)/[htls_tls.c](htls_tls.c)：TLS 公共接口与实现聚合
 - [htls.c](htls.c)：实现入口（聚合 TLS/DTLS/QUIC）
 - [htls_types.h](htls_types.h)：基础类型与错误码
+- [htls_ops.h](htls_ops.h)：运维/审计/日志/遥测钩子接口
 - [htls_tls_config.h](htls_tls_config.h)/[htls_tls_config.c](htls_tls_config.c)：配置与 profile
 - [htls_handshake.c](htls_handshake.c)：握手、扩展、证书验证、ECH
 - [htls_record.c](htls_record.c)：记录层、DTLS 重放/重传、KeyUpdate、ACK

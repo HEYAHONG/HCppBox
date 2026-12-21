@@ -294,3 +294,14 @@ htls_profile_status_t htls_dtls_config_apply_profile(htls_dtls_config_t *config,
     htls_dtls_config_set_profile_defaults(config,config->tls.role,profile);
     return status;
 }
+
+#if HTLS_ENABLE_OPS_HOOKS
+bool htls_dtls_config_set_ops_hooks(htls_dtls_config_t *config,const htls_ops_hooks_t *hooks)
+{
+    if(config==NULL)
+    {
+        return false;
+    }
+    return htls_tls_config_set_ops_hooks(&config->tls,hooks);
+}
+#endif

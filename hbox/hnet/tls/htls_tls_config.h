@@ -11,6 +11,7 @@
 #include "htls_types.h"
 #include "htls_ech.h"
 #include "htls_net.h"
+#include "htls_ops.h"
 #include "../../hcrypto/hx509/hx509_hsm.h"
 
 #ifdef __cplusplus
@@ -335,6 +336,9 @@ typedef struct
     htls_ticket_key_ring_t *ticket_key_ring; /**< 服务端会话票据密钥环，可为空；与显式票据密钥互斥 */
     const hx509_hsm_key_binding_t *hsm_key; /**< 可选HSM证书私钥绑定，NULL保持软件私钥路径 */
     htls_hsm_stateful_algorithm_t hsm_stateful_algorithm; /**< HSM有状态证书签名算法 */
+#if HTLS_ENABLE_OPS_HOOKS
+    const htls_ops_hooks_t *ops_hooks; /**< 可选运维/审计/日志/遥测钩子表，NULL保持默认行为 */
+#endif
 }   htls_tls_config_t;
 
 /** \brief 初始化配置
@@ -629,6 +633,14 @@ void htls_tls_config_set_tls13_ffdhe_groups(htls_tls_config_t *config,const uint
  * 需由锁定回调提供递归锁语义（如递归互斥锁）。
  */
 void htls_tls_config_set_lock(htls_tls_config_t *config,htls_lock_callback_t lock_callback,htls_unlock_callback_t unlock_callback,void *usr);
+#if HTLS_ENABLE_OPS_HOOKS
+/** \brief 设置运维/审计/日志/遥测钩子表（NULL清除；钩子表需满足版本/大小校验）
+ *
+ * 钩子表由调用方持有且生命周期覆盖引用它的上下文；配置复制后修改钩子表内容
+ * 会影响已创建上下文。返回false表示参数无效或钩子表未通过校验。
+ */
+bool htls_tls_config_set_ops_hooks(htls_tls_config_t *config,const htls_ops_hooks_t *hooks);
+#endif
 
 /** \brief 设置非阻塞I/O语义
  *
