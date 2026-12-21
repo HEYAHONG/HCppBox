@@ -683,11 +683,11 @@ static bool test_mechanism_slots_and_unregister(void)
     hhsm_mechanism_operation_t *aead_op=NULL;
     CHECK(hhsm_mechanism_operation_open(env.session,aes_key,&gcm_params,&aead_op)==HHSM_OK);
     CHECK(hhsm_mechanism_operation_update(aead_op,input,sizeof(input),NULL,0U,NULL)==HHSM_OK);
-    uint8_t small[8];
-    memset(small,0x5A,sizeof(small));
+    uint8_t short_buffer[8];
+    memset(short_buffer,0x5A,sizeof(short_buffer));
     size_t small_len=0U;
-    CHECK(hhsm_mechanism_operation_final(aead_op,small,sizeof(small),&small_len)==HHSM_ERR_BUFFER_TOO_SMALL);
-    CHECK(small_len==0U && all_zero(small,sizeof(small)));
+    CHECK(hhsm_mechanism_operation_final(aead_op,short_buffer,sizeof(short_buffer),&small_len)==HHSM_ERR_BUFFER_TOO_SMALL);
+    CHECK(small_len==0U && all_zero(short_buffer,sizeof(short_buffer)));
     /* 槽位已释放，可立即重新打开。 */
     hhsm_mechanism_operation_t *after_fail=NULL;
     CHECK(hhsm_mechanism_operation_open(env.session,NULL,&hash_params,&after_fail)==HHSM_OK);

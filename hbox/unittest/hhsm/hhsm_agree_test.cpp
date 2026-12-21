@@ -807,10 +807,10 @@ static bool test_hpke_mode(Env *env,hhsm_curve_t curve,uint32_t mode,uint32_t kd
         CHECK(hhsm_hpke_open(receiver,aad,sizeof(aad),tampered,ct1_len,pt1,sizeof(pt1),&pt1_len)==HHSM_ERR_AUTHENTICATION);
         CHECK(pt1_len==0U && is_all_zero(pt1,sizeof(pt1)));
         /* 输出缓冲不足 */
-        uint8_t small[8];
-        memset(small,0xAA,sizeof(small));
+        uint8_t short_buffer[8];
+        memset(short_buffer,0xAA,sizeof(short_buffer));
         size_t small_len=0U;
-        CHECK(hhsm_hpke_seal(sender,aad,sizeof(aad),msg1,sizeof(msg1)-1U,small,sizeof(small),&small_len)==HHSM_ERR_BUFFER_TOO_SMALL);
+        CHECK(hhsm_hpke_seal(sender,aad,sizeof(aad),msg1,sizeof(msg1)-1U,short_buffer,sizeof(short_buffer),&small_len)==HHSM_ERR_BUFFER_TOO_SMALL);
         CHECK(small_len==0U);
     }
     /* exporter一致性 */

@@ -623,10 +623,10 @@ static bool test_pq_kems(Env *env)
                 dec_ss.data(),dec_ss.size(),&dec_len)==HHSM_ERR_INVALID_ARGUMENT);
         CHECK(dec_len==0U && is_all_zero(dec_ss.data(),dec_ss.size()));
         /* 输出缓冲不足失败清零 */
-        std::vector<uint8_t> small(c->ciphertext_bytes>0U?c->ciphertext_bytes-1U:0U,0xAA);
-        CHECK(kem_encaps(pub,c->mechanism,c->variant,NULL,0U,small.data(),small.size(),&ct_len,
+        std::vector<uint8_t> short_buffer(c->ciphertext_bytes>0U?c->ciphertext_bytes-1U:0U,0xAA);
+        CHECK(kem_encaps(pub,c->mechanism,c->variant,NULL,0U,short_buffer.data(),short_buffer.size(),&ct_len,
                 enc_ss.data(),enc_ss.size(),&enc_len)==HHSM_ERR_BUFFER_TOO_SMALL);
-        CHECK(ct_len==0U && is_all_zero(small.data(),small.size()));
+        CHECK(ct_len==0U && is_all_zero(short_buffer.data(),short_buffer.size()));
         /* 公钥加密操作策略：私钥不可直接封装 */
         CHECK(kem_encaps(priv,c->mechanism,c->variant,NULL,0U,ct.data(),ct.size(),&ct_len,
                 enc_ss.data(),enc_ss.size(),&enc_len)!=HHSM_OK);
@@ -681,11 +681,11 @@ static bool test_qt_sign_generic(Env *env,hhsm_mechanism_t mechanism,uint32_t va
         CHECK(verify_data(pub,&other,message,sizeof(message)-1U,sig.data(),sig_len)==HHSM_ERR_AUTHENTICATION);
     }
     /* 输出缓冲不足或策略拒绝 */
-    uint8_t small[8];
+    uint8_t short_buffer[8];
     size_t small_len=0U;
-    memset(small,0xAA,sizeof(small));
-    CHECK(sign_data(priv,&sp,message,sizeof(message)-1U,small,sizeof(small),&small_len)==HHSM_ERR_BUFFER_TOO_SMALL);
-    CHECK(small_len==0U && is_all_zero(small,sizeof(small)));
+    memset(short_buffer,0xAA,sizeof(short_buffer));
+    CHECK(sign_data(priv,&sp,message,sizeof(message)-1U,short_buffer,sizeof(short_buffer),&small_len)==HHSM_ERR_BUFFER_TOO_SMALL);
+    CHECK(small_len==0U && is_all_zero(short_buffer,sizeof(short_buffer)));
     CHECK(sign_data(pub,&sp,message,sizeof(message)-1U,sig.data(),sig.size(),&sig_len)==HHSM_ERR_POLICY);
     sp.variant=(variant==1U)?2U:1U;
     CHECK(sign_data(priv,&sp,message,sizeof(message)-1U,sig.data(),sig.size(),&sig_len)==HHSM_ERR_INVALID_ARGUMENT);
@@ -1041,11 +1041,11 @@ static bool test_stateful_lms(Env *env)
     CHECK(hhsm_object_stateful_signature_info(priv,&info)==HHSM_OK);
     CHECK(info.leaf_index==2U && info.state_generation==2U);
     /* 输出缓冲不足不得推进状态 */
-    uint8_t small[8];
+    uint8_t short_buffer[8];
     size_t small_len=0U;
-    memset(small,0xAA,sizeof(small));
-    CHECK(stateful_sign(priv,&sp,msg1,sizeof(msg1)-1U,small,sizeof(small),&small_len,true)==HHSM_ERR_BUFFER_TOO_SMALL);
-    CHECK(small_len==0U && is_all_zero(small,sizeof(small)));
+    memset(short_buffer,0xAA,sizeof(short_buffer));
+    CHECK(stateful_sign(priv,&sp,msg1,sizeof(msg1)-1U,short_buffer,sizeof(short_buffer),&small_len,true)==HHSM_ERR_BUFFER_TOO_SMALL);
+    CHECK(small_len==0U && is_all_zero(short_buffer,sizeof(short_buffer)));
     CHECK(hhsm_object_stateful_signature_info(priv,&info)==HHSM_OK);
     CHECK(info.leaf_index==2U && info.state_generation==2U);
     /* 参数不一致拒绝 */
