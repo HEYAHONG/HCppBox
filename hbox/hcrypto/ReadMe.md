@@ -620,6 +620,13 @@ X.509证书解析、签名与验证，支持RFC 3779地址扩展与RSA/ECDSA/EdD
 - [hpkcs12.h](hpkcs12.h)
 - [hpkcs12.c](hpkcs12.c)
 
+## PKCS#7 / CMS
+
+支持CMS/PKCS#7 ContentInfo与Data内容、版本/算法标识/属性/证书与CRL引用结构及严格DER/BER/PEM编解码，其余内容类型以不透明DER容器保留。
+
+- [hpkcs7.h](hpkcs7.h)
+- [hpkcs7.c](hpkcs7.c)
+
 ## DSA
 
 支持DSA签名/验签与参数生成，并校验参数合法性。
@@ -732,6 +739,19 @@ X.509证书解析、签名与验证，支持RFC 3779地址扩展与RSA/ECDSA/EdD
 | `HPKCS12_KDF_MAX_OUTPUT_LENGTH` | PKCS#12 KDF 最大输出长度 | 默认 `1024` |
 | `HPKCS12_KDF_MAX_SALT_LENGTH` | PKCS#12 KDF 最大盐长度 | 默认 `256` |
 | `HPKCS12_KDF_MAX_PASSWORD_LENGTH` | PKCS#12 KDF 最大口令长度 | 默认 `256` |
+| `HPKCS7_MAX_INPUT_LENGTH` | PKCS#7/CMS 输入数据最大长度 | 默认 `16MiB` |
+| `HPKCS7_MAX_DEPTH` | PKCS#7/CMS ASN.1嵌套深度上限 | 默认 `32` |
+| `HPKCS7_MAX_ELEMENTS` | PKCS#7/CMS ASN.1元素总数上限 | 默认 `4096` |
+| `HPKCS7_MAX_CONTENT_LENGTH` | PKCS#7/CMS 内容/属性值最大长度 | 默认 `8MiB` |
+| `HPKCS7_MAX_OID_LENGTH` | PKCS#7/CMS OID内容长度上限 | 默认 `128` |
+| `HPKCS7_MAX_ALGORITHM_PARAMETERS_LENGTH` | PKCS#7/CMS 算法参数最大DER长度 | 默认 `4096` |
+| `HPKCS7_MAX_ATTRIBUTES` | PKCS#7/CMS 属性数量上限 | 默认 `64` |
+| `HPKCS7_MAX_ATTRIBUTE_VALUES` | PKCS#7/CMS 单属性值数量上限 | 默认 `64` |
+| `HPKCS7_MAX_CERTIFICATES` | PKCS#7/CMS 证书数量上限 | 默认 `64` |
+| `HPKCS7_MAX_CRLS` | PKCS#7/CMS CRL数量上限 | 默认 `64` |
+| `HPKCS7_PEM_MAX_LABEL_LENGTH` | PKCS#7/CMS PEM标签最大长度 | 默认 `64` |
+| `HPKCS7_PEM_MAX_LINE_LENGTH` | PKCS#7/CMS PEM输入行最大长度 | 默认 `255` |
+| `HPKCS7_PEM_LINE_LENGTH` | PKCS#7/CMS PEM编码每行字符数 | 默认 `64` |
 | `HHKDF_MAX_HASH_LENGTH` | HKDF 最大摘要长度 | 默认 `64` |
 | `HHKDF_MAX_OUTPUT_LENGTH` | HKDF 最大输出长度 | 默认 `255*HHKDF_MAX_HASH_LENGTH` |
 | `HPRF_MAX_OUTPUT_LENGTH` | TLS PRF 最大输出长度 | 默认 `64*1024` |

@@ -1,0 +1,630 @@
+/***************************************************************
+ * Name:      hpkcs7.h
+ * Purpose:   声明hpkcs7(PKCS#7/CMS核心结构及严格DER/BER/PEM编解码)接口
+ * Author:    HYH (hyhsystem.cn)
+ * Created:   2026-12-21
+ * Copyright: HYH (hyhsystem.cn)
+ * License:   MIT
+ **************************************************************/
+#ifndef __HPKCS7_H__
+#define __HPKCS7_H__
+#include "../hdefaults.h"
+#include "stdint.h"
+#include "stdlib.h"
+#include "stdbool.h"
+#include "hasn1.h"
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif // __cplusplus
+
+#ifndef HPKCS7_MAX_INPUT_LENGTH
+#define HPKCS7_MAX_INPUT_LENGTH                     (16u*1024u*1024u)   /**< 单个输入DER/BER/PEM数据的最大长度 */
+#endif // HPKCS7_MAX_INPUT_LENGTH
+
+#ifndef HPKCS7_MAX_DEPTH
+#define HPKCS7_MAX_DEPTH                            32u                 /**< ASN.1嵌套深度上限 */
+#endif // HPKCS7_MAX_DEPTH
+
+#ifndef HPKCS7_MAX_ELEMENTS
+#define HPKCS7_MAX_ELEMENTS                         4096u               /**< ASN.1元素总数上限 */
+#endif // HPKCS7_MAX_ELEMENTS
+
+#ifndef HPKCS7_MAX_CONTENT_LENGTH
+#define HPKCS7_MAX_CONTENT_LENGTH                   (8u*1024u*1024u)    /**< 内容/属性值/算法参数的最大长度 */
+#endif // HPKCS7_MAX_CONTENT_LENGTH
+
+#ifndef HPKCS7_MAX_OID_LENGTH
+#define HPKCS7_MAX_OID_LENGTH                       128u                /**< OID内容字节数上限 */
+#endif // HPKCS7_MAX_OID_LENGTH
+
+#ifndef HPKCS7_MAX_ALGORITHM_PARAMETERS_LENGTH
+#define HPKCS7_MAX_ALGORITHM_PARAMETERS_LENGTH      4096u               /**< AlgorithmIdentifier参数的最大DER长度 */
+#endif // HPKCS7_MAX_ALGORITHM_PARAMETERS_LENGTH
+
+#ifndef HPKCS7_MAX_ATTRIBUTES
+#define HPKCS7_MAX_ATTRIBUTES                       64u                 /**< 属性集合中Attribute数量上限 */
+#endif // HPKCS7_MAX_ATTRIBUTES
+
+#ifndef HPKCS7_MAX_ATTRIBUTE_VALUES
+#define HPKCS7_MAX_ATTRIBUTE_VALUES                 64u                 /**< 单个Attribute中值的数量上限 */
+#endif // HPKCS7_MAX_ATTRIBUTE_VALUES
+
+#ifndef HPKCS7_MAX_CERTIFICATES
+#define HPKCS7_MAX_CERTIFICATES                     64u                 /**< 证书集合中证书数量上限 */
+#endif // HPKCS7_MAX_CERTIFICATES
+
+#ifndef HPKCS7_MAX_CRLS
+#define HPKCS7_MAX_CRLS                             64u                 /**< CRL集合中CRL数量上限 */
+#endif // HPKCS7_MAX_CRLS
+
+#ifndef HPKCS7_PEM_MAX_LABEL_LENGTH
+#define HPKCS7_PEM_MAX_LABEL_LENGTH                 64u                 /**< PEM标签最大长度 */
+#endif // HPKCS7_PEM_MAX_LABEL_LENGTH
+
+#ifndef HPKCS7_PEM_MAX_LINE_LENGTH
+#define HPKCS7_PEM_MAX_LINE_LENGTH                  255u                /**< PEM输入行最大长度 */
+#endif // HPKCS7_PEM_MAX_LINE_LENGTH
+
+#ifndef HPKCS7_PEM_LINE_LENGTH
+#define HPKCS7_PEM_LINE_LENGTH                      64u                 /**< PEM编码每行Base64字符数，应为4的整数倍 */
+#endif // HPKCS7_PEM_LINE_LENGTH
+
+/** \brief 状态码
+ */
+typedef enum
+{
+    HPKCS7_OK                                   = 0,    /**< 成功 */
+    HPKCS7_ERROR_INVALID_ARGUMENT               = -1,   /**< 参数无效 */
+    HPKCS7_ERROR_TRUNCATED                      = -2,   /**< 数据截断或长度不足 */
+    HPKCS7_ERROR_MALFORMED                      = -3,   /**< ASN.1/PEM结构畸形 */
+    HPKCS7_ERROR_NONCANONICAL                   = -4,   /**< 非规范DER编码 */
+    HPKCS7_ERROR_TRAILING_DATA                  = -5,   /**< 尾随数据或多余字段 */
+    HPKCS7_ERROR_UNSUPPORTED                    = -6,   /**< 不支持的格式或能力 */
+    HPKCS7_ERROR_TOO_LARGE                      = -7,   /**< 长度超过上限 */
+    HPKCS7_ERROR_TOO_MANY_ELEMENTS              = -8,   /**< 元素数量超过上限 */
+    HPKCS7_ERROR_DEPTH_EXCEEDED                 = -9,   /**< 递归深度超过上限 */
+    HPKCS7_ERROR_DUPLICATE                      = -10,  /**< 不允许的重复字段或属性 */
+    HPKCS7_ERROR_MISSING                        = -11,  /**< 缺少必需字段 */
+    HPKCS7_ERROR_INVALID_INTEGER                = -12,  /**< 整数符号或数值不合要求 */
+    HPKCS7_ERROR_INVALID_OID                    = -13,  /**< OID编码不合要求 */
+    HPKCS7_ERROR_INVALID_PARAMETERS             = -14,  /**< AlgorithmIdentifier参数不合要求 */
+    HPKCS7_ERROR_BUFFER_TOO_SMALL               = -15,  /**< 输出缓冲区容量不足 */
+    HPKCS7_ERROR_ALLOCATION                     = -16,  /**< 内存分配失败 */
+    HPKCS7_ERROR_PEM                            = -17,  /**< PEM装甲格式错误 */
+    HPKCS7_ERROR_UNKNOWN_OID                    = -18,  /**< 未知内容类型OID */
+    HPKCS7_ERROR_UNEXPECTED_TAG                 = -19   /**< 标签与期望字段不符 */
+}   hpkcs7_status_t;
+
+/** \brief 解析与编码上限
+ *
+ * 传入NULL时使用宏定义的默认值。字段为0表示对应上限为0。
+ */
+typedef struct
+{
+    size_t max_input_length;                    /**< 输入长度上限 */
+    size_t max_depth;                           /**< 嵌套深度上限 */
+    size_t max_elements;                        /**< 元素总数上限 */
+    size_t max_content_length;                  /**< 内容/属性值长度上限 */
+    size_t max_oid_length;                      /**< OID内容长度上限 */
+    size_t max_algorithm_parameters_length;     /**< 算法参数DER长度上限 */
+    size_t max_attributes;                      /**< 属性数量上限 */
+    size_t max_attribute_values;                /**< 单属性值数量上限 */
+    size_t max_certificates;                    /**< 证书数量上限 */
+    size_t max_crls;                            /**< CRL数量上限 */
+}   hpkcs7_limits_t;
+
+/** \brief ASN.1编码规则
+ */
+typedef enum
+{
+    HPKCS7_ASN1_DER                            = 0,    /**< 严格DER(规范BER子集) */
+    HPKCS7_ASN1_BER                            = 1     /**< BER(允许非规范长度、不定长及非规范布尔等BER编码) */
+}   hpkcs7_asn1_encoding_t;
+
+/** \brief 解析得到的TLV元素
+ */
+typedef struct
+{
+    hasn1_ber_type_t type;                      /**< 标签 */
+    const uint8_t *raw;                         /**< 完整TLV起始地址 */
+    size_t length;                              /**< 完整TLV长度 */
+    const uint8_t *value;                       /**< 值起始地址 */
+    size_t value_length;                        /**< 值长度 */
+    bool constructed;                           /**< 是否为构造类型 */
+    bool indefinite;                            /**< 是否为BER不定长编码 */
+}   hpkcs7_tlv_t;
+
+/** \brief 获取默认上限
+ *
+ * \param limits hpkcs7_limits_t* 上限结构
+ */
+void hpkcs7_limits_init(hpkcs7_limits_t *limits);
+
+/** \brief 获取状态码说明
+ *
+ * \param status hpkcs7_status_t 状态码
+ * \return const char* 说明字符串
+ */
+const char *hpkcs7_status_string(hpkcs7_status_t status);
+
+/** \brief ASN.1校验
+ *
+ * DER按X.690规范编码严格校验，包括标签、最小长度编码、原始/构造类型、
+ * 整数最小编码、BOOLEAN真值、OID子标识最小编码、NULL/BIT STRING内容、
+ * SET元素排序、递归深度、元素总数及尾随数据。
+ * BER模式校验BER结构合法性，允许非规范长度、不定长及非规范布尔等编码。
+ *
+ * \param data const uint8_t* 输入数据
+ * \param length size_t 输入长度
+ * \param encoding hpkcs7_asn1_encoding_t 编码规则
+ * \param limits const hpkcs7_limits_t* 上限，可为NULL
+ * \return hpkcs7_status_t 状态
+ */
+hpkcs7_status_t hpkcs7_asn1_validate(const uint8_t *data,size_t length,hpkcs7_asn1_encoding_t encoding,const hpkcs7_limits_t *limits);
+
+/** \brief 严格DER校验
+ *
+ * \param data const uint8_t* 输入数据
+ * \param length size_t 输入长度
+ * \param limits const hpkcs7_limits_t* 上限，可为NULL
+ * \return hpkcs7_status_t 状态
+ */
+hpkcs7_status_t hpkcs7_der_validate(const uint8_t *data,size_t length,const hpkcs7_limits_t *limits);
+
+/** \brief BER校验
+ *
+ * \param data const uint8_t* 输入数据
+ * \param length size_t 输入长度
+ * \param limits const hpkcs7_limits_t* 上限，可为NULL
+ * \return hpkcs7_status_t 状态
+ */
+hpkcs7_status_t hpkcs7_ber_validate(const uint8_t *data,size_t length,const hpkcs7_limits_t *limits);
+
+/** \brief 解析一个TLV元素
+ *
+ * 仅解析并校验起始位置的一个完整TLV，允许其后存在未消费数据。
+ *
+ * \param data const uint8_t* 输入数据
+ * \param length size_t 输入长度
+ * \param encoding hpkcs7_asn1_encoding_t 编码规则
+ * \param limits const hpkcs7_limits_t* 上限，可为NULL
+ * \param tlv hpkcs7_tlv_t* 输出TLV信息
+ * \param consumed size_t* 输出已消费字节数
+ * \return hpkcs7_status_t 状态
+ */
+hpkcs7_status_t hpkcs7_tlv_parse(const uint8_t *data,size_t length,hpkcs7_asn1_encoding_t encoding,const hpkcs7_limits_t *limits,hpkcs7_tlv_t *tlv,size_t *consumed);
+
+/** \brief 判断TLV是否为指定通用类标签
+ */
+bool hpkcs7_tlv_is_universal(const hpkcs7_tlv_t *tlv,uint64_t tag,bool constructed);
+
+/** \brief 判断TLV是否为指定上下文类标签
+ */
+bool hpkcs7_tlv_is_context(const hpkcs7_tlv_t *tlv,uint64_t tag,bool constructed);
+
+/** \brief OID对象(拥有数据所有权)
+ */
+typedef struct
+{
+    uint8_t *data;                              /**< OID内容字节(不含TLV头) */
+    size_t length;                              /**< OID内容长度 */
+}   hpkcs7_oid_t;
+
+/** \brief OID初始化
+ */
+void hpkcs7_oid_init(hpkcs7_oid_t *oid);
+
+/** \brief OID释放并清零
+ */
+void hpkcs7_oid_free(hpkcs7_oid_t *oid);
+
+/** \brief OID复制
+ *
+ * \param oid hpkcs7_oid_t* 目标OID
+ * \param data const uint8_t* OID内容字节
+ * \param length size_t 长度
+ * \param limits const hpkcs7_limits_t* 上限，可为NULL
+ * \return hpkcs7_status_t 状态
+ */
+hpkcs7_status_t hpkcs7_oid_copy(hpkcs7_oid_t *oid,const uint8_t *data,size_t length,const hpkcs7_limits_t *limits);
+
+/** \brief OID比较
+ */
+bool hpkcs7_oid_equal(const hpkcs7_oid_t *oid,const uint8_t *data,size_t length);
+
+/** \brief 解码DER OBJECT IDENTIFIER
+ *
+ * \param der const uint8_t* 完整DER TLV
+ * \param der_length size_t DER长度
+ * \param oid hpkcs7_oid_t* 输出OID
+ * \param limits const hpkcs7_limits_t* 上限，可为NULL
+ * \return hpkcs7_status_t 状态
+ */
+hpkcs7_status_t hpkcs7_oid_decode(const uint8_t *der,size_t der_length,hpkcs7_oid_t *oid,const hpkcs7_limits_t *limits);
+
+/** \brief 编码DER OBJECT IDENTIFIER
+ *
+ * output为NULL时仅计算所需长度。
+ *
+ * \param oid const hpkcs7_oid_t* OID
+ * \param output uint8_t* 输出缓冲区
+ * \param output_capacity size_t 输出容量
+ * \param output_length size_t* 输出长度
+ * \param limits const hpkcs7_limits_t* 上限，可为NULL
+ * \return hpkcs7_status_t 状态
+ */
+hpkcs7_status_t hpkcs7_oid_encode(const hpkcs7_oid_t *oid,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+/** \brief 内容类型
+ */
+typedef enum
+{
+    HPKCS7_CONTENT_TYPE_UNKNOWN                  = 0,    /**< 未知 */
+    HPKCS7_CONTENT_TYPE_DATA                     = 1,    /**< id-data */
+    HPKCS7_CONTENT_TYPE_SIGNED_DATA              = 2,    /**< id-signedData */
+    HPKCS7_CONTENT_TYPE_ENVELOPED_DATA           = 3,    /**< id-envelopedData */
+    HPKCS7_CONTENT_TYPE_SIGNED_AND_ENVELOPED     = 4,    /**< id-signedAndEnvelopedData */
+    HPKCS7_CONTENT_TYPE_DIGESTED_DATA            = 5,    /**< id-digestedData */
+    HPKCS7_CONTENT_TYPE_ENCRYPTED_DATA           = 6,    /**< id-encryptedData */
+    HPKCS7_CONTENT_TYPE_AUTHENTICATED_DATA       = 7,    /**< id-ct-authData */
+    HPKCS7_CONTENT_TYPE_COMPRESSED_DATA          = 8,    /**< id-ct-compressedData */
+    HPKCS7_CONTENT_TYPE_AUTH_ENVELOPED_DATA      = 9     /**< id-ct-authEnvelopedData */
+}   hpkcs7_content_type_t;
+
+/** \brief 获取内容类型OID
+ *
+ * \param type hpkcs7_content_type_t 内容类型
+ * \param length size_t* 输出OID内容长度
+ * \return const uint8_t* OID内容字节，未知类型返回NULL
+ */
+const uint8_t *hpkcs7_content_type_oid(hpkcs7_content_type_t type,size_t *length);
+
+/** \brief 由OID内容获取内容类型
+ *
+ * \param oid const uint8_t* OID内容字节
+ * \param length size_t 长度
+ * \return hpkcs7_content_type_t 内容类型
+ */
+hpkcs7_content_type_t hpkcs7_content_type_from_oid(const uint8_t *oid,size_t length);
+
+/** \brief 严格PEM解码
+ *
+ * 仅接受单个完整PEM块，前后只允许空白字符；标签须与expected_label一致(为NULL时不检查)。
+ * der为NULL时仅计算所需长度；失败时不写入部分结果。
+ *
+ * \param pem const uint8_t* PEM输入
+ * \param pem_length size_t PEM长度
+ * \param expected_label const char* 期望标签，可为NULL
+ * \param der uint8_t* DER输出缓冲区，可为NULL
+ * \param der_capacity size_t DER缓冲区容量
+ * \param der_length size_t* 输出DER长度
+ * \param limits const hpkcs7_limits_t* 上限，可为NULL
+ * \return hpkcs7_status_t 状态
+ */
+hpkcs7_status_t hpkcs7_pem_decode(const uint8_t *pem,size_t pem_length,const char *expected_label,uint8_t *der,size_t der_capacity,size_t *der_length,const hpkcs7_limits_t *limits);
+
+/** \brief PEM编码
+ *
+ * pem为NULL时仅计算所需长度。
+ *
+ * \param der const uint8_t* DER输入
+ * \param der_length size_t DER长度
+ * \param label const char* PEM标签
+ * \param pem uint8_t* PEM输出缓冲区，可为NULL
+ * \param pem_capacity size_t PEM缓冲区容量
+ * \param pem_length size_t* 输出PEM长度
+ * \return hpkcs7_status_t 状态
+ */
+hpkcs7_status_t hpkcs7_pem_encode(const uint8_t *der,size_t der_length,const char *label,uint8_t *pem,size_t pem_capacity,size_t *pem_length);
+
+/** \brief 解码版本号(严格DER非负整数)
+ *
+ * 拒绝负数、非最小整数编码、空内容及超出uint32_t的值。
+ *
+ * \param der const uint8_t* 完整DER INTEGER TLV
+ * \param der_length size_t DER长度
+ * \param version uint32_t* 输出版本号
+ * \param limits const hpkcs7_limits_t* 上限，可为NULL
+ * \return hpkcs7_status_t 状态
+ */
+hpkcs7_status_t hpkcs7_version_parse(const uint8_t *der,size_t der_length,uint32_t *version,const hpkcs7_limits_t *limits);
+
+/** \brief 编码版本号
+ *
+ * output为NULL时仅计算所需长度。
+ *
+ * \param version uint32_t 版本号
+ * \param output uint8_t* 输出缓冲区
+ * \param output_capacity size_t 输出容量
+ * \param output_length size_t* 输出长度
+ * \return hpkcs7_status_t 状态
+ */
+hpkcs7_status_t hpkcs7_version_encode(uint32_t version,uint8_t *output,size_t output_capacity,size_t *output_length);
+
+/** \brief 算法标识
+ */
+typedef struct
+{
+    hpkcs7_oid_t algorithm;                     /**< 算法OID */
+    uint8_t *parameters;                        /**< 参数完整DER TLV */
+    size_t parameters_length;                   /**< 参数DER长度 */
+    bool has_parameters;                        /**< 是否携带参数 */
+}   hpkcs7_algorithm_identifier_t;
+
+/** \brief 算法标识初始化
+ */
+void hpkcs7_algorithm_identifier_init(hpkcs7_algorithm_identifier_t *algorithm);
+
+/** \brief 算法标识释放并清零
+ */
+void hpkcs7_algorithm_identifier_free(hpkcs7_algorithm_identifier_t *algorithm);
+
+/** \brief 设置算法标识
+ *
+ * parameters_der为NULL且parameters_length为0时表示无参数；否则须为单个完整DER TLV。
+ *
+ * \param algorithm hpkcs7_algorithm_identifier_t* 目标
+ * \param oid const uint8_t* 算法OID内容
+ * \param oid_length size_t OID长度
+ * \param parameters_der const uint8_t* 参数DER TLV，可为NULL
+ * \param parameters_length size_t 参数DER长度
+ * \param limits const hpkcs7_limits_t* 上限，可为NULL
+ * \return hpkcs7_status_t 状态
+ */
+hpkcs7_status_t hpkcs7_algorithm_identifier_set(hpkcs7_algorithm_identifier_t *algorithm,const uint8_t *oid,size_t oid_length,const uint8_t *parameters_der,size_t parameters_length,const hpkcs7_limits_t *limits);
+
+/** \brief 解析DER AlgorithmIdentifier
+ *
+ * 结构为SEQUENCE { algorithm OID, parameters ANY DEFINED BY algorithm OPTIONAL }，
+ * 参数至多一个且必须为规范DER TLV。
+ *
+ * \param der const uint8_t* 完整DER TLV
+ * \param der_length size_t DER长度
+ * \param algorithm hpkcs7_algorithm_identifier_t* 输出
+ * \param limits const hpkcs7_limits_t* 上限，可为NULL
+ * \return hpkcs7_status_t 状态
+ */
+hpkcs7_status_t hpkcs7_algorithm_identifier_parse(const uint8_t *der,size_t der_length,hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits);
+
+/** \brief 编码DER AlgorithmIdentifier
+ *
+ * output为NULL时仅计算所需长度。
+ */
+hpkcs7_status_t hpkcs7_algorithm_identifier_encode(const hpkcs7_algorithm_identifier_t *algorithm,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+/** \brief 属性
+ */
+typedef struct
+{
+    hpkcs7_oid_t type;                          /**< 属性类型OID */
+    uint8_t **values;                           /**< 属性值(每个为完整DER TLV) */
+    size_t *value_lengths;                      /**< 属性值长度 */
+    size_t value_count;                         /**< 属性值数量 */
+}   hpkcs7_attribute_t;
+
+/** \brief 属性初始化
+ */
+void hpkcs7_attribute_init(hpkcs7_attribute_t *attribute);
+
+/** \brief 属性释放并清零
+ */
+void hpkcs7_attribute_free(hpkcs7_attribute_t *attribute);
+
+/** \brief 解析DER Attribute
+ *
+ * 结构为SEQUENCE { type OID, values SET OF ANY }，values至少一个元素。
+ */
+hpkcs7_status_t hpkcs7_attribute_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_attribute_t *attribute);
+
+/** \brief 编码DER Attribute
+ *
+ * 属性值按DER SET OF规则排序后编码；output为NULL时仅计算所需长度。
+ */
+hpkcs7_status_t hpkcs7_attribute_encode(const hpkcs7_attribute_t *attribute,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+/** \brief 属性集合
+ */
+typedef struct
+{
+    hpkcs7_attribute_t *items;                  /**< 属性数组 */
+    size_t count;                               /**< 属性数量 */
+}   hpkcs7_attributes_t;
+
+/** \brief 属性集合初始化
+ */
+void hpkcs7_attributes_init(hpkcs7_attributes_t *attributes);
+
+/** \brief 属性集合释放并清零
+ */
+void hpkcs7_attributes_free(hpkcs7_attributes_t *attributes);
+
+/** \brief 解析DER SET OF Attribute
+ *
+ * 输入须为完整DER SET TLV；重复属性类型返回HPKCS7_ERROR_DUPLICATE。
+ */
+hpkcs7_status_t hpkcs7_attributes_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_attributes_t *attributes);
+
+/** \brief 编码DER SET OF Attribute
+ *
+ * 属性按DER SET OF规则排序后编码；output为NULL时仅计算所需长度。
+ */
+hpkcs7_status_t hpkcs7_attributes_encode(const hpkcs7_attributes_t *attributes,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+/** \brief 查找属性
+ */
+hpkcs7_status_t hpkcs7_attributes_get(const hpkcs7_attributes_t *attributes,const uint8_t *oid,size_t oid_length,const hpkcs7_attribute_t **attribute);
+
+/** \brief ContentInfo
+ *
+ * content保存内容类型的完整DER TLV(显式[0]内部对象)。已知类型为id-data时，
+ * data保存OCTET STRING内容副本，其余内容类型仅作为不透明DER容器保留，
+ * 供上层协议按各自结构解析。
+ */
+typedef struct
+{
+    hpkcs7_oid_t content_type;                  /**< 内容类型OID */
+    hpkcs7_content_type_t known_type;           /**< 已知内容类型 */
+    bool has_content;                           /**< 是否携带content字段 */
+    uint8_t *content;                           /**< 内容完整DER TLV */
+    size_t content_length;                      /**< 内容DER长度 */
+    uint8_t *data;                              /**< id-data的OCTET STRING内容副本 */
+    size_t data_length;                         /**< id-data内容长度 */
+}   hpkcs7_content_info_t;
+
+/** \brief ContentInfo初始化
+ */
+void hpkcs7_content_info_init(hpkcs7_content_info_t *info);
+
+/** \brief ContentInfo释放并清零
+ */
+void hpkcs7_content_info_free(hpkcs7_content_info_t *info);
+
+/** \brief 设置id-data内容
+ *
+ * 生成OCTET STRING内容并设置内容类型为id-data。info须已初始化或为零。
+ */
+hpkcs7_status_t hpkcs7_content_info_set_data(hpkcs7_content_info_t *info,const uint8_t *data,size_t data_length,const hpkcs7_limits_t *limits);
+
+/** \brief 解析DER ContentInfo
+ *
+ * 结构为SEQUENCE { contentType OID, content [0] EXPLICIT ANY }。
+ * contentType须为已声明的内容类型OID且必须携带content字段。
+ * 内容必须是单个规范DER TLV且完整校验其子树。
+ */
+hpkcs7_status_t hpkcs7_content_info_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_content_info_t *info);
+
+/** \brief 严格PEM解码并解析ContentInfo
+ *
+ * \param pem const uint8_t* PEM输入
+ * \param pem_length size_t PEM长度
+ * \param expected_label const char* 期望PEM标签，可为NULL
+ * \param limits const hpkcs7_limits_t* 上限，可为NULL
+ * \param info hpkcs7_content_info_t* 输出
+ * \return hpkcs7_status_t 状态
+ */
+hpkcs7_status_t hpkcs7_content_info_parse_pem(const uint8_t *pem,size_t pem_length,const char *expected_label,const hpkcs7_limits_t *limits,hpkcs7_content_info_t *info);
+
+/** \brief 编码DER ContentInfo
+ *
+ * output为NULL时仅计算所需长度。
+ */
+hpkcs7_status_t hpkcs7_content_info_encode(const hpkcs7_content_info_t *info,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+/** \brief 证书选择类型
+ */
+typedef enum
+{
+    HPKCS7_CERTIFICATE_CHOICE_CERTIFICATE          = 0,    /**< Certificate (SEQUENCE) */
+    HPKCS7_CERTIFICATE_CHOICE_EXTENDED             = 1,    /**< extendedCertificate [0] */
+    HPKCS7_CERTIFICATE_CHOICE_ATTRIBUTE_V1         = 2,    /**< v1AttrCert [1] */
+    HPKCS7_CERTIFICATE_CHOICE_ATTRIBUTE_V2         = 3,    /**< v2AttrCert [2] */
+    HPKCS7_CERTIFICATE_CHOICE_OTHER                = 4     /**< other [3] */
+}   hpkcs7_certificate_choice_type_t;
+
+/** \brief 证书引用(保存完整DER TLV)
+ */
+typedef struct
+{
+    hpkcs7_certificate_choice_type_t type;      /**< 选择类型 */
+    uint8_t *der;                               /**< 完整DER TLV */
+    size_t der_length;                          /**< DER长度 */
+}   hpkcs7_certificate_choice_t;
+
+/** \brief 证书选择释放并清零
+ */
+void hpkcs7_certificate_choice_free(hpkcs7_certificate_choice_t *choice);
+
+/** \brief 解析证书选择
+ */
+hpkcs7_status_t hpkcs7_certificate_choice_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_certificate_choice_t *choice);
+
+/** \brief 编码证书选择
+ *
+ * output为NULL时仅计算所需长度。
+ */
+hpkcs7_status_t hpkcs7_certificate_choice_encode(const hpkcs7_certificate_choice_t *choice,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+/** \brief 证书集合([0] IMPLICIT SET OF CertificateChoices)
+ */
+typedef struct
+{
+    hpkcs7_certificate_choice_t *items;         /**< 证书选择数组 */
+    size_t count;                               /**< 数量 */
+}   hpkcs7_certificate_set_t;
+
+/** \brief 证书集合初始化
+ */
+void hpkcs7_certificate_set_init(hpkcs7_certificate_set_t *set);
+
+/** \brief 证书集合释放并清零
+ */
+void hpkcs7_certificate_set_free(hpkcs7_certificate_set_t *set);
+
+/** \brief 解析[0] IMPLICIT SET OF CertificateChoices
+ */
+hpkcs7_status_t hpkcs7_certificate_set_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_certificate_set_t *set);
+
+/** \brief 编码[0] IMPLICIT SET OF CertificateChoices
+ */
+hpkcs7_status_t hpkcs7_certificate_set_encode(const hpkcs7_certificate_set_t *set,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+/** \brief CRL选择类型
+ */
+typedef enum
+{
+    HPKCS7_REVOCATION_CHOICE_CRL                   = 0,    /**< CertificateList (SEQUENCE) */
+    HPKCS7_REVOCATION_CHOICE_OTHER                 = 1     /**< other [1] */
+}   hpkcs7_revocation_choice_type_t;
+
+/** \brief CRL引用(保存完整DER TLV)
+ */
+typedef struct
+{
+    hpkcs7_revocation_choice_type_t type;       /**< 选择类型 */
+    uint8_t *der;                               /**< 完整DER TLV */
+    size_t der_length;                          /**< DER长度 */
+}   hpkcs7_revocation_choice_t;
+
+/** \brief CRL选择释放并清零
+ */
+void hpkcs7_revocation_choice_free(hpkcs7_revocation_choice_t *choice);
+
+/** \brief 解析CRL选择
+ */
+hpkcs7_status_t hpkcs7_revocation_choice_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_revocation_choice_t *choice);
+
+/** \brief 编码CRL选择
+ */
+hpkcs7_status_t hpkcs7_revocation_choice_encode(const hpkcs7_revocation_choice_t *choice,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+/** \brief CRL集合([1] IMPLICIT SET OF RevocationInfoChoices)
+ */
+typedef struct
+{
+    hpkcs7_revocation_choice_t *items;          /**< CRL选择数组 */
+    size_t count;                               /**< 数量 */
+}   hpkcs7_revocation_set_t;
+
+/** \brief CRL集合初始化
+ */
+void hpkcs7_revocation_set_init(hpkcs7_revocation_set_t *set);
+
+/** \brief CRL集合释放并清零
+ */
+void hpkcs7_revocation_set_free(hpkcs7_revocation_set_t *set);
+
+/** \brief 解析[1] IMPLICIT SET OF RevocationInfoChoices
+ */
+hpkcs7_status_t hpkcs7_revocation_set_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_revocation_set_t *set);
+
+/** \brief 编码[1] IMPLICIT SET OF RevocationInfoChoices
+ */
+hpkcs7_status_t hpkcs7_revocation_set_encode(const hpkcs7_revocation_set_t *set,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+#ifdef __cplusplus
+}
+#endif // __cplusplus
+
+#endif // __HPKCS7_H__

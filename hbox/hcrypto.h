@@ -28,6 +28,7 @@
 #include "hcrypto/hccm.h"
 #include "hcrypto/hnull.h"
 #include "hcrypto/hpkcs12.h"
+#include "hcrypto/hpkcs7.h"
 #include "hcrypto/hrc4.h"
 #include "hcrypto/hrc4_hmac_md5.h"
 #include "hcrypto/hchacha20.h"

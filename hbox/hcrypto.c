@@ -40,6 +40,7 @@
 #include "hcrypto/hccm.c"
 #include "hcrypto/hnull.c"
 #include "hcrypto/hpkcs12.c"
+#include "hcrypto/hpkcs7.c"
 #include "hcrypto/hrc4.c"
 #include "hcrypto/hrc4_hmac_md5.c"
 #include "hcrypto/hchacha20.c"
