@@ -622,7 +622,7 @@ X.509证书解析、签名与验证，支持RFC 3779地址扩展与RSA/ECDSA/EdD
 
 ## PKCS#7 / CMS
 
-支持CMS/PKCS#7 ContentInfo、SignedData签名/验签与严格DER/BER/PEM编解码，支持附加/分离内容、多签名者、属性、证书/CRL及HSM密钥签名绑定；其余内容类型以不透明DER容器保留。
+支持CMS/PKCS#7 ContentInfo、SignedData签名/验签、EnvelopedData/AuthEnvelopedData/EncryptedData加解密与严格DER/BER/PEM编解码，支持附加/分离内容、多签名者/接收者、属性、证书/CRL、RSA/ECDH/X25519/X448/SM2/DH/GOST/KEM/HPKE、KEK/口令接收者及HSM密钥绑定；其余内容类型以不透明DER容器保留。
 
 - [hpkcs7.h](hpkcs7.h)
 - [hpkcs7.c](hpkcs7.c)
@@ -754,6 +754,12 @@ X.509证书解析、签名与验证，支持RFC 3779地址扩展与RSA/ECDSA/EdD
 | `HPKCS7_PEM_LINE_LENGTH` | PKCS#7/CMS PEM编码每行字符数 | 默认 `64` |
 | `HPKCS7_MAX_SIGNERS` | PKCS#7/CMS SignedData签名者数量上限 | 默认 `16` |
 | `HPKCS7_MAX_SIGNATURE_LENGTH` | PKCS#7/CMS 单签名值长度上限 | 默认 `65536` |
+| `HPKCS7_MAX_RECIPIENTS` | PKCS#7/CMS EnvelopedData接收者数量上限 | 默认 `16` |
+| `HPKCS7_MAX_ENCRYPTED_KEY_LENGTH` | PKCS#7/CMS 单接收者加密密钥长度上限 | 默认 `4096` |
+| `HPKCS7_MAX_KDF_ITERATIONS` | PKCS#7/CMS 基于口令的密钥派生最大迭代次数 | 默认 `10000000` |
+| `HPKCS7_MAX_SALT_LENGTH` | PKCS#7/CMS 盐值长度上限 | 默认 `1024` |
+| `HPKCS7_MAX_IV_LENGTH` | PKCS#7/CMS IV/Nonce长度上限 | 默认 `64` |
+| `HPKCS7_MAX_PASSWORD_LENGTH` | PKCS#7/CMS 口令长度上限 | 默认 `1024` |
 | `HPKCS7_ALLOW_WEAK_ALGORITHMS` | PKCS#7/CMS 默认是否允许MD5/SHA-1等弱摘要 | 默认 `0` |
 | `HHKDF_MAX_HASH_LENGTH` | HKDF 最大摘要长度 | 默认 `64` |
 | `HHKDF_MAX_OUTPUT_LENGTH` | HKDF 最大输出长度 | 默认 `255*HHKDF_MAX_HASH_LENGTH` |

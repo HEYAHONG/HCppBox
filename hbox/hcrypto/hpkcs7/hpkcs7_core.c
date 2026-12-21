@@ -41,6 +41,12 @@ void hpkcs7_limits_init(hpkcs7_limits_t *limits)
     limits->max_crls=HPKCS7_MAX_CRLS;
     limits->max_signers=HPKCS7_MAX_SIGNERS;
     limits->max_signature_length=HPKCS7_MAX_SIGNATURE_LENGTH;
+    limits->max_recipients=HPKCS7_MAX_RECIPIENTS;
+    limits->max_encrypted_key_length=HPKCS7_MAX_ENCRYPTED_KEY_LENGTH;
+    limits->max_kdf_iterations=HPKCS7_MAX_KDF_ITERATIONS;
+    limits->max_salt_length=HPKCS7_MAX_SALT_LENGTH;
+    limits->max_iv_length=HPKCS7_MAX_IV_LENGTH;
+    limits->max_password_length=HPKCS7_MAX_PASSWORD_LENGTH;
 }
 
 const char *hpkcs7_status_string(hpkcs7_status_t status)
@@ -101,6 +107,16 @@ const char *hpkcs7_status_string(hpkcs7_status_t status)
         return "unsupported algorithm";
     case HPKCS7_ERROR_SIGNING_FAILED:
         return "signing failed";
+    case HPKCS7_ERROR_DECRYPTION_FAILED:
+        return "decryption failed";
+    case HPKCS7_ERROR_RECIPIENT_NOT_FOUND:
+        return "recipient not found";
+    case HPKCS7_ERROR_KEY_OPERATION_FAILED:
+        return "key operation failed";
+    case HPKCS7_ERROR_POLICY_DENIED:
+        return "policy denied";
+    case HPKCS7_ERROR_KEY_AGREEMENT_FAILED:
+        return "key agreement failed";
     default:
         return "unknown status";
     }

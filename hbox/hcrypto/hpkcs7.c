@@ -11,3 +11,5 @@
 #include "hpkcs7/hpkcs7_core.c"
 #include "hpkcs7/hpkcs7_signed.c"
 #include "hpkcs7/hpkcs7_sign.c"
+#include "hpkcs7/hpkcs7_envelope.c"
+#include "hpkcs7/hpkcs7_encrypt.c"

@@ -12,6 +12,7 @@
 #include "../hpkcs7.h"
 #include "../../hdefaults.h"
 #include "../hsecurezero.h"
+#include "../hpbkdf2.h"
 #include "string.h"
 
 #ifdef __cplusplus
@@ -118,6 +119,87 @@ hpkcs7_status_t hpkcs7_internal_validate_signed_attributes(const hpkcs7_attribut
 hpkcs7_status_t hpkcs7_internal_validate_unsigned_attributes(const hpkcs7_attributes_t *attributes,const hpkcs7_limits_t *limits);
 hpkcs7_status_t hpkcs7_internal_encode_attributes_der(const hpkcs7_attributes_t *attributes,uint8_t tag,hpkcs7_buffer_t *output,const hpkcs7_limits_t *limits);
 hpkcs7_status_t hpkcs7_internal_encode_time(int64_t unix_time,uint8_t *output,size_t output_capacity,size_t *output_length);
+bool hpkcs7_internal_time_tlv_valid(const hpkcs7_tlv_t *tlv);
+
+/* EnvelopedData内部辅助 */
+typedef struct
+{
+    hpkcs7_content_cipher_t cipher;
+    size_t key_length;
+    size_t iv_length;
+    size_t tag_length;
+    bool aead;
+    uint8_t iv[HPKCS7_MAX_IV_LENGTH];
+} hpkcs7_content_cipher_params_t;
+
+hpkcs7_status_t hpkcs7_internal_resolve_content_cipher(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_content_cipher_params_t *params);
+hpkcs7_status_t hpkcs7_internal_build_content_cipher_algorithm(hpkcs7_content_cipher_t cipher,const uint8_t *iv,size_t iv_length,uint8_t tag_length,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm);
+size_t hpkcs7_internal_content_cipher_key_length(hpkcs7_content_cipher_t cipher);
+bool hpkcs7_internal_content_cipher_is_aead(hpkcs7_content_cipher_t cipher);
+const uint8_t *hpkcs7_internal_oid_enveloped_data(size_t *length);
+const uint8_t *hpkcs7_internal_oid_auth_enveloped_data(size_t *length);
+const uint8_t *hpkcs7_internal_oid_encrypted_data(size_t *length);
+
+typedef struct
+{
+    hx509_digest_algorithm_t hash;
+    hx509_digest_algorithm_t mgf_hash;
+    uint8_t *label;
+    size_t label_length;
+} hpkcs7_oaep_params_t;
+
+void hpkcs7_internal_oaep_params_init(hpkcs7_oaep_params_t *params);
+void hpkcs7_internal_oaep_params_free(hpkcs7_oaep_params_t *params);
+hpkcs7_status_t hpkcs7_internal_parse_oaep_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_oaep_params_t *params);
+hpkcs7_status_t hpkcs7_internal_build_oaep_algorithm(hx509_digest_algorithm_t hash,hx509_digest_algorithm_t mgf_hash,const uint8_t *label,size_t label_length,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm);
+
+typedef struct
+{
+    hpkcs7_key_wrap_algorithm_t algorithm;
+    size_t key_length;
+} hpkcs7_key_wrap_info_t;
+
+hpkcs7_status_t hpkcs7_internal_resolve_key_wrap_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_key_wrap_info_t *info);
+hpkcs7_status_t hpkcs7_internal_build_key_wrap_algorithm(hpkcs7_key_wrap_algorithm_t wrap,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm);
+
+typedef struct
+{
+    bool is_ecdh;
+    bool is_hkdf;
+    bool is_dh;
+    bool is_gost;
+    bool gost_512;
+    bool is_kem;
+    bool is_hpke;
+    uint16_t hpke_kem_id;
+    uint16_t hpke_kdf_id;
+    uint16_t hpke_aead_id;
+    hx509_digest_algorithm_t hash;
+    hpkcs7_key_wrap_info_t wrap;
+} hpkcs7_key_agreement_scheme_t;
+
+hpkcs7_status_t hpkcs7_internal_resolve_key_agreement_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_key_agreement_scheme_t *scheme);
+hpkcs7_status_t hpkcs7_internal_build_key_agreement_algorithm(const hpkcs7_key_agreement_scheme_t *scheme,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm);
+
+typedef struct
+{
+    uint8_t *salt;
+    size_t salt_length;
+    uint32_t iterations;
+    uint32_t key_length;
+    bool has_key_length;
+    hpbkdf2_hash_t prf;
+} hpkcs7_pbkdf2_params_t;
+
+void hpkcs7_internal_pbkdf2_params_init(hpkcs7_pbkdf2_params_t *params);
+void hpkcs7_internal_pbkdf2_params_free(hpkcs7_pbkdf2_params_t *params);
+hpkcs7_status_t hpkcs7_internal_parse_pbkdf2_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_pbkdf2_params_t *params);
+hpkcs7_status_t hpkcs7_internal_build_pbkdf2_algorithm(hpbkdf2_hash_t prf,const uint8_t *salt,size_t salt_length,uint32_t iterations,uint32_t key_length,bool include_key_length,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm);
+hpkcs7_status_t hpkcs7_internal_parse_pwri_kek_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *inner);
+hpkcs7_status_t hpkcs7_internal_build_pwri_kek_algorithm(const hpkcs7_algorithm_identifier_t *inner,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm);
+
+hpkcs7_status_t hpkcs7_internal_validate_key_encryption_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits);
+hpkcs7_status_t hpkcs7_internal_validate_key_derivation_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits);
 
 #ifdef __cplusplus
 }

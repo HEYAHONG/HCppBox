@@ -1254,7 +1254,7 @@ hpkcs7_status_t hpkcs7_internal_encode_time(int64_t unix_time,uint8_t *output,si
     return hpkcs7_der_encode_wrap(tag,content,content_length,output,output_capacity,output_length);
 }
 
-static bool hpkcs7_time_tlv_valid(const hpkcs7_tlv_t *tlv)
+bool hpkcs7_internal_time_tlv_valid(const hpkcs7_tlv_t *tlv)
 {
     if((tlv==NULL) || tlv->constructed)
     {
@@ -1312,6 +1312,11 @@ static bool hpkcs7_time_tlv_valid(const hpkcs7_tlv_t *tlv)
         }
     }
     return day<=max_day;
+}
+
+static bool hpkcs7_time_tlv_valid(const hpkcs7_tlv_t *tlv)
+{
+    return hpkcs7_internal_time_tlv_valid(tlv);
 }
 
 /* 属性校验与编码 */
@@ -1521,7 +1526,7 @@ hpkcs7_status_t hpkcs7_internal_encode_attributes_der(const hpkcs7_attributes_t 
     {
         return HPKCS7_ERROR_INVALID_ARGUMENT;
     }
-    if((tag!=0xA0) && (tag!=0xA1))
+    if((tag!=0xA0) && (tag!=0xA1) && (tag!=0xA2))
     {
         return HPKCS7_ERROR_INVALID_ARGUMENT;
     }

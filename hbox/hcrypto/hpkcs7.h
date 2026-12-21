@@ -15,6 +15,7 @@
 #include "hasn1.h"
 #include "hx509/hx509_types.h"
 #include "hx509/hx509_sign.h"
+#include "hdh.h"
 
 #ifdef __cplusplus
 extern "C"
@@ -69,6 +70,30 @@ extern "C"
 #define HPKCS7_MAX_SIGNATURE_LENGTH                 65536u              /**< 单签名值最大长度 */
 #endif // HPKCS7_MAX_SIGNATURE_LENGTH
 
+#ifndef HPKCS7_MAX_RECIPIENTS
+#define HPKCS7_MAX_RECIPIENTS                       16u                 /**< EnvelopedData接收者数量上限 */
+#endif // HPKCS7_MAX_RECIPIENTS
+
+#ifndef HPKCS7_MAX_ENCRYPTED_KEY_LENGTH
+#define HPKCS7_MAX_ENCRYPTED_KEY_LENGTH             4096u               /**< 单接收者加密密钥最大长度 */
+#endif // HPKCS7_MAX_ENCRYPTED_KEY_LENGTH
+
+#ifndef HPKCS7_MAX_KDF_ITERATIONS
+#define HPKCS7_MAX_KDF_ITERATIONS                   10000000u           /**< 基于口令的密钥派生最大迭代次数 */
+#endif // HPKCS7_MAX_KDF_ITERATIONS
+
+#ifndef HPKCS7_MAX_SALT_LENGTH
+#define HPKCS7_MAX_SALT_LENGTH                      1024u               /**< 盐值最大长度 */
+#endif // HPKCS7_MAX_SALT_LENGTH
+
+#ifndef HPKCS7_MAX_IV_LENGTH
+#define HPKCS7_MAX_IV_LENGTH                        64u                 /**< IV/Nonce最大长度 */
+#endif // HPKCS7_MAX_IV_LENGTH
+
+#ifndef HPKCS7_MAX_PASSWORD_LENGTH
+#define HPKCS7_MAX_PASSWORD_LENGTH                  1024u               /**< 口令最大长度 */
+#endif // HPKCS7_MAX_PASSWORD_LENGTH
+
 #ifndef HPKCS7_ALLOW_WEAK_ALGORITHMS
 #define HPKCS7_ALLOW_WEAK_ALGORITHMS                0                   /**< 默认是否允许MD5/SHA-1等弱摘要算法 */
 #endif // HPKCS7_ALLOW_WEAK_ALGORITHMS
@@ -114,8 +139,13 @@ typedef enum
     HPKCS7_ERROR_CERTIFICATE_NOT_FOUND          = -22,  /**< 未找到匹配签名者的证书 */
     HPKCS7_ERROR_INVALID_CERTIFICATE            = -23,  /**< 证书或证书链校验失败 */
     HPKCS7_ERROR_WEAK_ALGORITHM                 = -24,  /**< 算法过弱且未显式允许 */
-    HPKCS7_ERROR_UNSUPPORTED_ALGORITHM          = -25,  /**< 不支持的摘要或签名算法 */
-    HPKCS7_ERROR_SIGNING_FAILED                 = -26   /**< 签名运算失败 */
+    HPKCS7_ERROR_UNSUPPORTED_ALGORITHM          = -25,  /**< 不支持的摘要、签名或加密算法 */
+    HPKCS7_ERROR_SIGNING_FAILED                 = -26,  /**< 签名运算失败 */
+    HPKCS7_ERROR_DECRYPTION_FAILED              = -27,  /**< 内容解密或认证失败 */
+    HPKCS7_ERROR_RECIPIENT_NOT_FOUND            = -28,  /**< 未找到匹配接收者 */
+    HPKCS7_ERROR_KEY_OPERATION_FAILED           = -29,  /**< 接收者密钥解密、解包或KDF失败 */
+    HPKCS7_ERROR_POLICY_DENIED                  = -30,  /**< 密钥策略或HSM策略拒绝 */
+    HPKCS7_ERROR_KEY_AGREEMENT_FAILED           = -31   /**< 密钥协商失败 */
 }   hpkcs7_status_t;
 
 /** \brief 解析与编码上限
@@ -136,6 +166,12 @@ typedef struct
     size_t max_crls;                            /**< CRL数量上限 */
     size_t max_signers;                         /**< SignedData签名者数量上限 */
     size_t max_signature_length;                /**< 单个签名值长度上限 */
+    size_t max_recipients;                      /**< EnvelopedData接收者数量上限 */
+    size_t max_encrypted_key_length;            /**< 单接收者加密密钥长度上限 */
+    size_t max_kdf_iterations;                  /**< 密钥派生最大迭代次数 */
+    size_t max_salt_length;                     /**< 盐值长度上限 */
+    size_t max_iv_length;                       /**< IV/Nonce长度上限 */
+    size_t max_password_length;                 /**< 口令长度上限 */
 }   hpkcs7_limits_t;
 
 /** \brief ASN.1编码规则
@@ -865,6 +901,465 @@ typedef struct
  * content-type/message-digest、签名值及可选的证书链/吊销状态。
  */
 hpkcs7_status_t hpkcs7_signed_data_verify(const hpkcs7_signed_data_t *signed_data,const hpkcs7_signed_data_verify_options_t *options,const hpkcs7_limits_t *limits);
+
+/** \brief RecipientInfo类型
+ */
+typedef enum
+{
+    HPKCS7_RECIPIENT_INFO_KEY_TRANS              = 0,    /**< KeyTransRecipientInfo */
+    HPKCS7_RECIPIENT_INFO_KEY_AGREE              = 1,    /**< KeyAgreeRecipientInfo */
+    HPKCS7_RECIPIENT_INFO_KEK                    = 2,    /**< KEKRecipientInfo */
+    HPKCS7_RECIPIENT_INFO_PASSWORD               = 3     /**< PasswordRecipientInfo */
+}   hpkcs7_recipient_info_type_t;
+
+/** \brief 接收者标识类型
+ */
+typedef enum
+{
+    HPKCS7_RECIPIENT_IDENTIFIER_ISSUER_AND_SERIAL      = 0,    /**< IssuerAndSerialNumber */
+    HPKCS7_RECIPIENT_IDENTIFIER_SUBJECT_KEY_IDENTIFIER = 1     /**< SubjectKeyIdentifier */
+}   hpkcs7_recipient_identifier_type_t;
+
+/** \brief 接收者标识
+ *
+ * IssuerAndSerialNumber模式下issuer为Name完整DER TLV，serial_number为
+ * INTEGER完整DER TLV；SubjectKeyIdentifier模式下保存标识内容字节。
+ * KeyAgreeRecipientIdentifier的RecipientKeyIdentifier可选date与other保存完整DER TLV。
+ */
+typedef struct
+{
+    hpkcs7_recipient_identifier_type_t type;    /**< 标识类型 */
+    uint8_t *issuer;                            /**< 签发者Name完整DER TLV */
+    size_t issuer_length;                       /**< 签发者Name DER长度 */
+    uint8_t *serial_number;                     /**< 序列号完整DER INTEGER TLV */
+    size_t serial_number_length;                /**< 序列号DER长度 */
+    uint8_t *subject_key_identifier;            /**< SubjectKeyIdentifier内容 */
+    size_t subject_key_identifier_length;       /**< SubjectKeyIdentifier长度 */
+    bool has_date;                              /**< KeyAgree标识是否携带date */
+    uint8_t *date;                              /**< GeneralizedTime完整DER TLV */
+    size_t date_length;                         /**< date DER长度 */
+    bool has_other;                             /**< KeyAgree标识是否携带other */
+    uint8_t *other;                             /**< OtherKeyAttribute完整DER TLV */
+    size_t other_length;                        /**< other DER长度 */
+}   hpkcs7_recipient_identifier_t;
+
+void hpkcs7_recipient_identifier_init(hpkcs7_recipient_identifier_t *identifier);
+void hpkcs7_recipient_identifier_free(hpkcs7_recipient_identifier_t *identifier);
+hpkcs7_status_t hpkcs7_recipient_identifier_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_recipient_identifier_t *identifier);
+hpkcs7_status_t hpkcs7_recipient_identifier_encode(const hpkcs7_recipient_identifier_t *identifier,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+/** \brief Originator标识类型
+ */
+typedef enum
+{
+    HPKCS7_ORIGINATOR_IDENTIFIER_ISSUER_AND_SERIAL      = 0,    /**< IssuerAndSerialNumber */
+    HPKCS7_ORIGINATOR_IDENTIFIER_SUBJECT_KEY_IDENTIFIER = 1,    /**< SubjectKeyIdentifier */
+    HPKCS7_ORIGINATOR_IDENTIFIER_KEY                    = 2     /**< OriginatorPublicKey */
+}   hpkcs7_originator_identifier_type_t;
+
+/** \brief Originator标识
+ *
+ * OriginatorPublicKey模式下originator_key保存完整SubjectPublicKeyInfo DER TLV。
+ */
+typedef struct
+{
+    hpkcs7_originator_identifier_type_t type;   /**< 标识类型 */
+    uint8_t *issuer;                            /**< 签发者Name完整DER TLV */
+    size_t issuer_length;                       /**< 签发者Name DER长度 */
+    uint8_t *serial_number;                     /**< 序列号完整DER INTEGER TLV */
+    size_t serial_number_length;                /**< 序列号DER长度 */
+    uint8_t *subject_key_identifier;            /**< SubjectKeyIdentifier内容 */
+    size_t subject_key_identifier_length;       /**< SubjectKeyIdentifier长度 */
+    uint8_t *originator_key;                    /**< SubjectPublicKeyInfo完整DER TLV */
+    size_t originator_key_length;               /**< SubjectPublicKeyInfo DER长度 */
+}   hpkcs7_originator_identifier_t;
+
+void hpkcs7_originator_identifier_init(hpkcs7_originator_identifier_t *identifier);
+void hpkcs7_originator_identifier_free(hpkcs7_originator_identifier_t *identifier);
+hpkcs7_status_t hpkcs7_originator_identifier_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_originator_identifier_t *identifier);
+hpkcs7_status_t hpkcs7_originator_identifier_encode(const hpkcs7_originator_identifier_t *identifier,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+/** \brief KEK标识
+ *
+ * date为GeneralizedTime完整DER TLV，other为OtherKeyAttribute完整DER TLV。
+ */
+typedef struct
+{
+    uint8_t *key_identifier;                    /**< 密钥标识内容 */
+    size_t key_identifier_length;               /**< 密钥标识长度 */
+    bool has_date;                              /**< 是否携带date */
+    uint8_t *date;                              /**< GeneralizedTime完整DER TLV */
+    size_t date_length;                         /**< date DER长度 */
+    bool has_other;                             /**< 是否携带other */
+    uint8_t *other;                             /**< OtherKeyAttribute完整DER TLV */
+    size_t other_length;                        /**< other DER长度 */
+}   hpkcs7_kek_identifier_t;
+
+void hpkcs7_kek_identifier_init(hpkcs7_kek_identifier_t *identifier);
+void hpkcs7_kek_identifier_free(hpkcs7_kek_identifier_t *identifier);
+
+/** \brief KeyTransRecipientInfo
+ */
+typedef struct
+{
+    uint32_t version;                           /**< 版本(0或2) */
+    hpkcs7_recipient_identifier_t rid;          /**< 接收者标识 */
+    hpkcs7_algorithm_identifier_t key_encryption_algorithm; /**< 密钥加密算法 */
+    uint8_t *encrypted_key;                     /**< 加密的内容密钥 */
+    size_t encrypted_key_length;                /**< 加密密钥长度 */
+}   hpkcs7_key_trans_recipient_info_t;
+
+/** \brief 密钥协商接收者加密密钥
+ */
+typedef struct
+{
+    hpkcs7_recipient_identifier_t rid;          /**< 接收者标识 */
+    uint8_t *encrypted_key;                     /**< 加密的内容密钥 */
+    size_t encrypted_key_length;                /**< 加密密钥长度 */
+}   hpkcs7_recipient_encrypted_key_t;
+
+/** \brief KeyAgreeRecipientInfo
+ */
+typedef struct
+{
+    uint32_t version;                           /**< 版本(3) */
+    hpkcs7_originator_identifier_t originator;  /**< Originator标识 */
+    bool has_user_keying_material;              /**< 是否携带ukm */
+    uint8_t *user_keying_material;              /**< 用户密钥材料 */
+    size_t user_keying_material_length;         /**< 用户密钥材料长度 */
+    hpkcs7_algorithm_identifier_t key_encryption_algorithm; /**< 密钥协商与包装算法 */
+    hpkcs7_recipient_encrypted_key_t *recipient_encrypted_keys; /**< 接收者加密密钥数组 */
+    size_t recipient_encrypted_key_count;       /**< 接收者加密密钥数量 */
+}   hpkcs7_key_agree_recipient_info_t;
+
+/** \brief KEKRecipientInfo
+ */
+typedef struct
+{
+    uint32_t version;                           /**< 版本(4) */
+    hpkcs7_kek_identifier_t kekid;              /**< KEK标识 */
+    hpkcs7_algorithm_identifier_t key_encryption_algorithm; /**< 密钥包装算法 */
+    uint8_t *encrypted_key;                     /**< 包装后的内容密钥 */
+    size_t encrypted_key_length;                /**< 包装后的密钥长度 */
+}   hpkcs7_kek_recipient_info_t;
+
+/** \brief PasswordRecipientInfo
+ */
+typedef struct
+{
+    uint32_t version;                           /**< 版本(0) */
+    bool has_key_derivation_algorithm;          /**< 是否携带keyDerivationAlgorithm */
+    hpkcs7_algorithm_identifier_t key_derivation_algorithm; /**< 密钥派生算法 */
+    hpkcs7_algorithm_identifier_t key_encryption_algorithm; /**< 密钥加密算法 */
+    uint8_t *encrypted_key;                     /**< 加密的内容密钥 */
+    size_t encrypted_key_length;                /**< 加密密钥长度 */
+}   hpkcs7_password_recipient_info_t;
+
+/** \brief RecipientInfo
+ */
+typedef struct
+{
+    hpkcs7_recipient_info_type_t type;          /**< 接收者信息类型 */
+    union
+    {
+        hpkcs7_key_trans_recipient_info_t key_trans;
+        hpkcs7_key_agree_recipient_info_t key_agree;
+        hpkcs7_kek_recipient_info_t kek;
+        hpkcs7_password_recipient_info_t password;
+    } content;
+}   hpkcs7_recipient_info_t;
+
+void hpkcs7_recipient_info_init(hpkcs7_recipient_info_t *info);
+void hpkcs7_recipient_info_free(hpkcs7_recipient_info_t *info);
+hpkcs7_status_t hpkcs7_recipient_info_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_recipient_info_t *info);
+hpkcs7_status_t hpkcs7_recipient_info_encode(const hpkcs7_recipient_info_t *info,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+/** \brief RecipientInfo集合
+ */
+typedef struct
+{
+    hpkcs7_recipient_info_t *items;             /**< 接收者信息数组 */
+    size_t count;                               /**< 数量 */
+}   hpkcs7_recipient_info_set_t;
+
+void hpkcs7_recipient_info_set_init(hpkcs7_recipient_info_set_t *set);
+void hpkcs7_recipient_info_set_free(hpkcs7_recipient_info_set_t *set);
+hpkcs7_status_t hpkcs7_recipient_info_set_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_recipient_info_set_t *set);
+hpkcs7_status_t hpkcs7_recipient_info_set_encode(const hpkcs7_recipient_info_set_t *set,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+/** \brief OriginatorInfo
+ */
+typedef struct
+{
+    bool has_certificates;                      /**< 是否携带certificates */
+    hpkcs7_certificate_set_t certificates;      /**< certificates */
+    bool has_crls;                              /**< 是否携带crls */
+    hpkcs7_revocation_set_t crls;               /**< crls */
+}   hpkcs7_originator_info_t;
+
+void hpkcs7_originator_info_init(hpkcs7_originator_info_t *info);
+void hpkcs7_originator_info_free(hpkcs7_originator_info_t *info);
+
+/** \brief 加密内容信息
+ */
+typedef struct
+{
+    hpkcs7_oid_t content_type;                  /**< 内容类型OID */
+    hpkcs7_algorithm_identifier_t content_encryption_algorithm; /**< 内容加密算法 */
+    bool has_encrypted_content;                 /**< 是否携带encryptedContent */
+    uint8_t *encrypted_content;                 /**< 加密内容字节 */
+    size_t encrypted_content_length;            /**< 加密内容长度 */
+}   hpkcs7_encrypted_content_info_t;
+
+void hpkcs7_encrypted_content_info_init(hpkcs7_encrypted_content_info_t *info);
+void hpkcs7_encrypted_content_info_free(hpkcs7_encrypted_content_info_t *info);
+hpkcs7_status_t hpkcs7_encrypted_content_info_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_encrypted_content_info_t *info);
+hpkcs7_status_t hpkcs7_encrypted_content_info_encode(const hpkcs7_encrypted_content_info_t *info,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+/** \brief EnvelopedData
+ */
+typedef struct
+{
+    uint32_t version;                           /**< 版本 */
+    bool has_originator_info;                   /**< 是否携带originatorInfo */
+    hpkcs7_originator_info_t originator_info;   /**< originatorInfo */
+    hpkcs7_recipient_info_set_t recipient_infos; /**< recipientInfos */
+    hpkcs7_encrypted_content_info_t encrypted_content_info; /**< encryptedContentInfo */
+    bool has_unprotected_attributes;            /**< 是否携带unprotectedAttrs */
+    hpkcs7_attributes_t unprotected_attributes; /**< unprotectedAttrs */
+}   hpkcs7_enveloped_data_t;
+
+void hpkcs7_enveloped_data_init(hpkcs7_enveloped_data_t *data);
+void hpkcs7_enveloped_data_free(hpkcs7_enveloped_data_t *data);
+hpkcs7_status_t hpkcs7_enveloped_data_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_enveloped_data_t *data);
+hpkcs7_status_t hpkcs7_enveloped_data_parse_pem(const uint8_t *pem,size_t pem_length,const char *expected_label,const hpkcs7_limits_t *limits,hpkcs7_enveloped_data_t *data);
+hpkcs7_status_t hpkcs7_enveloped_data_encode(const hpkcs7_enveloped_data_t *data,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+hpkcs7_status_t hpkcs7_enveloped_data_encode_pem(const hpkcs7_enveloped_data_t *data,const char *label,uint8_t *pem,size_t pem_capacity,size_t *pem_length,const hpkcs7_limits_t *limits);
+
+/** \brief AuthEnvelopedData
+ */
+typedef struct
+{
+    uint32_t version;                           /**< 版本(0) */
+    bool has_originator_info;                   /**< 是否携带originatorInfo */
+    hpkcs7_originator_info_t originator_info;   /**< originatorInfo */
+    hpkcs7_recipient_info_set_t recipient_infos; /**< recipientInfos */
+    hpkcs7_encrypted_content_info_t encrypted_content_info; /**< encryptedContentInfo */
+    bool has_auth_attributes;                   /**< 是否携带authAttrs */
+    hpkcs7_attributes_t auth_attributes;        /**< authAttrs */
+    uint8_t *mac;                               /**< 认证标签 */
+    size_t mac_length;                          /**< 认证标签长度 */
+    bool has_unprotected_attributes;            /**< 是否携带unprotectedAttrs */
+    hpkcs7_attributes_t unprotected_attributes; /**< unprotectedAttrs */
+}   hpkcs7_auth_enveloped_data_t;
+
+void hpkcs7_auth_enveloped_data_init(hpkcs7_auth_enveloped_data_t *data);
+void hpkcs7_auth_enveloped_data_free(hpkcs7_auth_enveloped_data_t *data);
+hpkcs7_status_t hpkcs7_auth_enveloped_data_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_auth_enveloped_data_t *data);
+hpkcs7_status_t hpkcs7_auth_enveloped_data_parse_pem(const uint8_t *pem,size_t pem_length,const char *expected_label,const hpkcs7_limits_t *limits,hpkcs7_auth_enveloped_data_t *data);
+hpkcs7_status_t hpkcs7_auth_enveloped_data_encode(const hpkcs7_auth_enveloped_data_t *data,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+hpkcs7_status_t hpkcs7_auth_enveloped_data_encode_pem(const hpkcs7_auth_enveloped_data_t *data,const char *label,uint8_t *pem,size_t pem_capacity,size_t *pem_length,const hpkcs7_limits_t *limits);
+
+/** \brief EncryptedData
+ */
+typedef struct
+{
+    uint32_t version;                           /**< 版本(0或2) */
+    hpkcs7_encrypted_content_info_t encrypted_content_info; /**< encryptedContentInfo */
+    bool has_unprotected_attributes;            /**< 是否携带unprotectedAttrs */
+    hpkcs7_attributes_t unprotected_attributes; /**< unprotectedAttrs */
+}   hpkcs7_encrypted_data_t;
+
+void hpkcs7_encrypted_data_init(hpkcs7_encrypted_data_t *data);
+void hpkcs7_encrypted_data_free(hpkcs7_encrypted_data_t *data);
+hpkcs7_status_t hpkcs7_encrypted_data_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_encrypted_data_t *data);
+hpkcs7_status_t hpkcs7_encrypted_data_parse_pem(const uint8_t *pem,size_t pem_length,const char *expected_label,const hpkcs7_limits_t *limits,hpkcs7_encrypted_data_t *data);
+hpkcs7_status_t hpkcs7_encrypted_data_encode(const hpkcs7_encrypted_data_t *data,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+hpkcs7_status_t hpkcs7_encrypted_data_encode_pem(const hpkcs7_encrypted_data_t *data,const char *label,uint8_t *pem,size_t pem_capacity,size_t *pem_length,const hpkcs7_limits_t *limits);
+
+/** \brief 内容加密算法
+ */
+typedef enum
+{
+    HPKCS7_CONTENT_CIPHER_DEFAULT               = 0,    /**< 默认(AES128-CBC) */
+    HPKCS7_CONTENT_CIPHER_AES128_CBC            = 1,    /**< AES-128-CBC */
+    HPKCS7_CONTENT_CIPHER_AES192_CBC            = 2,    /**< AES-192-CBC */
+    HPKCS7_CONTENT_CIPHER_AES256_CBC            = 3,    /**< AES-256-CBC */
+    HPKCS7_CONTENT_CIPHER_AES128_GCM            = 4,    /**< AES-128-GCM */
+    HPKCS7_CONTENT_CIPHER_AES192_GCM            = 5,    /**< AES-192-GCM */
+    HPKCS7_CONTENT_CIPHER_AES256_GCM            = 6,    /**< AES-256-GCM */
+    HPKCS7_CONTENT_CIPHER_AES128_CCM            = 7,    /**< AES-128-CCM */
+    HPKCS7_CONTENT_CIPHER_AES192_CCM            = 8,    /**< AES-192-CCM */
+    HPKCS7_CONTENT_CIPHER_AES256_CCM            = 9,    /**< AES-256-CCM */
+    HPKCS7_CONTENT_CIPHER_CHACHA20_POLY1305     = 10    /**< ChaCha20-Poly1305 */
+}   hpkcs7_content_cipher_t;
+
+/** \brief 密钥封装算法
+ */
+typedef enum
+{
+    HPKCS7_KEY_ENCAPSULATION_RSA_PKCS1_V1_5     = 0,    /**< RSAES-PKCS1-v1_5 */
+    HPKCS7_KEY_ENCAPSULATION_RSA_OAEP           = 1,    /**< RSAES-OAEP */
+    HPKCS7_KEY_ENCAPSULATION_RSA_RSASVE         = 2     /**< RSA-KEM(RSASVE) */
+}   hpkcs7_key_encapsulation_t;
+
+/** \brief 密钥协商算法
+ */
+typedef enum
+{
+    HPKCS7_KEY_AGREEMENT_AUTO                   = 0,    /**< 按接收者公钥推导 */
+    HPKCS7_KEY_AGREEMENT_ECDH                   = 1,    /**< 椭圆曲线ECDH */
+    HPKCS7_KEY_AGREEMENT_X25519                 = 2,    /**< X25519 */
+    HPKCS7_KEY_AGREEMENT_X448                   = 3,    /**< X448 */
+    HPKCS7_KEY_AGREEMENT_SM2                    = 4,    /**< SM2 ECDH */
+    HPKCS7_KEY_AGREEMENT_DH                     = 5,    /**< 静态DH(FFDHE) */
+    HPKCS7_KEY_AGREEMENT_GOST                   = 6,    /**< GOST VKO */
+    HPKCS7_KEY_AGREEMENT_KEM                    = 7,    /**< DH/EC KEM */
+    HPKCS7_KEY_AGREEMENT_HPKE                   = 8     /**< HPKE base模式 */
+}   hpkcs7_key_agreement_algorithm_t;
+
+/** \brief 密钥包装算法
+ */
+typedef enum
+{
+    HPKCS7_KEY_WRAP_AUTO                        = 0,    /**< 按内容密钥长度选择 */
+    HPKCS7_KEY_WRAP_AES128                      = 1,    /**< id-aes128-wrap */
+    HPKCS7_KEY_WRAP_AES192                      = 2,    /**< id-aes192-wrap */
+    HPKCS7_KEY_WRAP_AES256                      = 3,    /**< id-aes256-wrap */
+    HPKCS7_KEY_WRAP_AES128_PAD                  = 4,    /**< id-aes128-wrap-pad */
+    HPKCS7_KEY_WRAP_AES192_PAD                  = 5,    /**< id-aes192-wrap-pad */
+    HPKCS7_KEY_WRAP_AES256_PAD                  = 6     /**< id-aes256-wrap-pad */
+}   hpkcs7_key_wrap_algorithm_t;
+
+/** \brief 接收者加密配置
+ */
+typedef struct
+{
+    hpkcs7_recipient_info_type_t type;          /**< 接收者类型 */
+    const uint8_t *certificate;                 /**< 接收者证书DER */
+    size_t certificate_length;                  /**< 证书DER长度 */
+    const uint8_t *subject_public_key_info;     /**< 接收者公钥SPKI DER(无证书时使用) */
+    size_t subject_public_key_info_length;      /**< SPKI长度 */
+    const hpkcs7_recipient_identifier_t *recipient_identifier; /**< 显式接收者标识 */
+    bool use_subject_key_identifier;            /**< 证书存在SKI时优先使用SKI标识 */
+    hpkcs7_key_encapsulation_t key_encapsulation; /**< KeyTrans密钥封装算法 */
+    hx509_digest_algorithm_t hash_algorithm;    /**< OAEP/KDF摘要，NONE时使用SHA-256 */
+    hx509_digest_algorithm_t mgf_hash_algorithm; /**< OAEP MGF1摘要，NONE时跟随hash_algorithm */
+    const uint8_t *label;                       /**< OAEP标签 */
+    size_t label_length;                        /**< OAEP标签长度 */
+    hpkcs7_key_agreement_algorithm_t agreement_algorithm; /**< 密钥协商算法 */
+    bool use_hkdf;                              /**< 协商KDF使用HKDF而非X9.63 */
+    const hx509_private_key_t *originator_private_key; /**< Originator私钥，可为NULL */
+    const uint8_t *originator_private_key_material; /**< Originator原始私钥材料(X25519/X448/DH) */
+    size_t originator_private_key_material_length; /**< Originator原始私钥长度 */
+    bool use_originator_certificate;            /**< 使用originator_certificate构造标识 */
+    const uint8_t *originator_certificate;      /**< Originator证书DER */
+    size_t originator_certificate_length;       /**< Originator证书长度 */
+    const uint8_t *user_keying_material;        /**< ukm/UKM */
+    size_t user_keying_material_length;         /**< ukm长度 */
+    hdh_group_t dh_group;                       /**< FFDHE组，0表示FFDHE2048 */
+    hpkcs7_key_wrap_algorithm_t key_wrap_algorithm; /**< 密钥包装算法 */
+    const uint8_t *kek;                         /**< KEKRecipientInfo密钥加密密钥 */
+    size_t kek_length;                          /**< KEK长度 */
+    const uint8_t *key_identifier;              /**< KEK标识 */
+    size_t key_identifier_length;               /**< KEK标识长度 */
+    const uint8_t *password;                    /**< PasswordRecipientInfo口令 */
+    size_t password_length;                     /**< 口令长度 */
+    uint32_t kdf_iterations;                    /**< PBKDF2迭代次数，0表示默认值 */
+    const uint8_t *salt;                        /**< PBKDF2盐值 */
+    size_t salt_length;                         /**< 盐值长度 */
+    hpkcs7_content_cipher_t key_encryption_cipher; /**< PasswordRecipientInfo密钥加密算法(仅AES-CBC)，DEFAULT按内容密钥长度选择 */
+}   hpkcs7_recipient_encrypt_params_t;
+
+/** \brief EnvelopedData/AuthEnvelopedData加密配置
+ */
+typedef struct
+{
+    const uint8_t *content_type;                /**< 内容类型OID，NULL表示id-data */
+    size_t content_type_length;                 /**< 内容类型OID长度 */
+    hpkcs7_content_cipher_t cipher;             /**< 内容加密算法 */
+    const uint8_t *iv;                          /**< IV或Nonce，NULL时随机生成 */
+    size_t iv_length;                           /**< IV/Nonce长度 */
+    uint8_t tag_length;                         /**< AEAD标签长度，0表示默认值 */
+    const uint8_t *content;                     /**< 明文内容 */
+    size_t content_length;                      /**< 明文长度 */
+    const hpkcs7_recipient_encrypt_params_t *recipients; /**< 接收者配置数组 */
+    size_t recipient_count;                     /**< 接收者数量 */
+    const hpkcs7_originator_info_t *originator_info; /**< 可选originatorInfo */
+    const hpkcs7_attributes_t *unprotected_attributes; /**< 可选unprotectedAttrs */
+    const hpkcs7_attributes_t *auth_attributes; /**< 可选authAttrs，仅AEAD内容加密使用 */
+    bool allow_weak_algorithms;                 /**< 是否允许弱算法 */
+}   hpkcs7_enveloped_encrypt_params_t;
+
+/** \brief 接收者解密配置
+ */
+typedef struct
+{
+    const hx509_private_key_t *private_key;     /**< 接收者私钥，可绑定HSM密钥 */
+    const uint8_t *certificate;                 /**< 接收者证书DER，用于匹配rid与曲线 */
+    size_t certificate_length;                  /**< 证书DER长度 */
+    hpkcs7_key_agreement_algorithm_t agreement_algorithm; /**< 密钥协商算法提示 */
+    const uint8_t *raw_private_key;             /**< X25519/X448/DH原始私钥 */
+    size_t raw_private_key_length;              /**< 原始私钥长度 */
+    hdh_group_t dh_group;                       /**< FFDHE组，0表示FFDHE2048 */
+    const uint8_t *password;                    /**< PasswordRecipientInfo口令 */
+    size_t password_length;                     /**< 口令长度 */
+    const uint8_t *kek;                         /**< KEKRecipientInfo密钥加密密钥 */
+    size_t kek_length;                          /**< KEK长度 */
+    const uint8_t *key_identifier;              /**< 期望的KEK标识 */
+    size_t key_identifier_length;               /**< 期望的KEK标识长度 */
+    const hpkcs7_slice_t *extra_certificates;   /**< 外部候选证书 */
+    size_t extra_certificate_count;             /**< 外部候选证书数量 */
+    size_t recipient_index;                     /**< 指定接收者索引 */
+    bool use_recipient_index;                   /**< 是否限定使用recipient_index */
+    bool allow_weak_algorithms;                 /**< 是否允许弱算法 */
+}   hpkcs7_recipient_decrypt_options_t;
+
+/** \brief EncryptedData加密配置
+ */
+typedef struct
+{
+    const uint8_t *content_type;                /**< 内容类型OID，NULL表示id-data */
+    size_t content_type_length;                 /**< 内容类型OID长度 */
+    hpkcs7_content_cipher_t cipher;             /**< 内容加密算法，仅AES-CBC */
+    const uint8_t *key;                         /**< 内容加密密钥 */
+    size_t key_length;                          /**< 密钥长度 */
+    const uint8_t *iv;                          /**< IV，NULL时随机生成 */
+    size_t iv_length;                           /**< IV长度 */
+    const uint8_t *content;                     /**< 明文内容 */
+    size_t content_length;                      /**< 明文长度 */
+    const hpkcs7_attributes_t *unprotected_attributes; /**< 可选unprotectedAttrs */
+}   hpkcs7_encrypted_data_encrypt_params_t;
+
+/** \brief 生成EnvelopedData或AuthEnvelopedData
+ *
+ * CBC内容加密生成id-envelopedData；GCM/CCM/ChaCha20-Poly1305生成id-ct-authEnvelopedData。
+ * 每个接收者分别加密同一内容密钥；output为NULL时仅计算所需长度。
+ */
+hpkcs7_status_t hpkcs7_enveloped_data_encrypt(const hpkcs7_enveloped_encrypt_params_t *params,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+/** \brief 解密EnvelopedData或AuthEnvelopedData
+ *
+ * 接受id-envelopedData与id-ct-authEnvelopedData ContentInfo。失败时不输出部分明文。
+ * plaintext为NULL且capacity为0时仅计算明文长度。
+ */
+hpkcs7_status_t hpkcs7_enveloped_data_decrypt(const uint8_t *der,size_t der_length,const hpkcs7_recipient_decrypt_options_t *options,uint8_t *plaintext,size_t plaintext_capacity,size_t *plaintext_length,const hpkcs7_limits_t *limits);
+
+/** \brief PEM解码后解密EnvelopedData或AuthEnvelopedData
+ */
+hpkcs7_status_t hpkcs7_enveloped_data_decrypt_pem(const uint8_t *pem,size_t pem_length,const char *expected_label,const hpkcs7_recipient_decrypt_options_t *options,uint8_t *plaintext,size_t plaintext_capacity,size_t *plaintext_length,const hpkcs7_limits_t *limits);
+
+/** \brief 生成EncryptedData
+ */
+hpkcs7_status_t hpkcs7_encrypted_data_encrypt(const hpkcs7_encrypted_data_encrypt_params_t *params,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+/** \brief 解密EncryptedData
+ */
+hpkcs7_status_t hpkcs7_encrypted_data_decrypt(const uint8_t *der,size_t der_length,const uint8_t *key,size_t key_length,uint8_t *plaintext,size_t plaintext_capacity,size_t *plaintext_length,const hpkcs7_limits_t *limits);
+
+/** \brief PEM解码后解密EncryptedData
+ */
+hpkcs7_status_t hpkcs7_encrypted_data_decrypt_pem(const uint8_t *pem,size_t pem_length,const char *expected_label,const uint8_t *key,size_t key_length,uint8_t *plaintext,size_t plaintext_capacity,size_t *plaintext_length,const hpkcs7_limits_t *limits);
 
 #ifdef __cplusplus
 }
