@@ -39,6 +39,7 @@ extern "C"
 #define HHSM_PKCS11_MOCK_FAULT_GET_SESSION_INFO (1U << 20)
 #define HHSM_PKCS11_MOCK_FAULT_PIN              (1U << 21)
 #define HHSM_PKCS11_MOCK_FAULT_DESTROY_OBJECT   (1U << 22)
+#define HHSM_PKCS11_MOCK_FAULT_DECRYPT_DATA     (1U << 23)
 
 typedef struct hhsm_pkcs11_mock_trace
 {

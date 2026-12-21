@@ -61,3 +61,7 @@
 | `HHSM_MEMORY_STORE_MAX_ENTRIES` | 内存存储默认最大条目数 | 默认 `16` |
 | `HHSM_MEMORY_STORE_MAX_VALUE_BYTES` | 内存存储默认单条目最大字节数 | 默认 `1048576` |
 | `HHSM_MEMORY_STORE_MAX_KEY_LENGTH` | 内存存储键最大长度 | 默认 `HHSM_STORAGE_KEY_MAX` |
+
+## 真实 PKCS#11 模块测试
+
+`hhsm_pkcs11_real_test` 可通过环境变量或同名 CMake 变量 `HHSM_PKCS11_REAL_MODULE` 指定真实 PKCS#11 模块；SoftHSM2 可使用临时 `SOFTHSM2_CONF` 自动初始化测试令牌。无可用模块、令牌或初始化权限时测试以退出码 77 明确跳过。

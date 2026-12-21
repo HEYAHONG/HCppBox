@@ -336,6 +336,30 @@ bool hhsm_pkcs11_template_add_bytes(hhsm_pkcs11_template_t *builder,CK_ATTRIBUTE
     return hhsm_pkcs11_template_add_raw(builder,type,destination,length);
 }
 
+static bool hhsm_pkcs11_template_remove(hhsm_pkcs11_template_t *builder,CK_ATTRIBUTE_TYPE type)
+{
+    if(builder==NULL) return false;
+    bool removed=false;
+    for(size_t i=0U;i<builder->count;)
+    {
+        if(builder->attrs[i].type==type)
+        {
+            if((i+1U)<builder->count)
+            {
+                memmove(&builder->attrs[i],&builder->attrs[i+1U],
+                        (builder->count-i-1U)*sizeof(builder->attrs[0]));
+            }
+            builder->count--;
+            removed=true;
+        }
+        else
+        {
+            i++;
+        }
+    }
+    return removed;
+}
+
 /* ------------------------------------------------------------------------- */
 /* 曲线/编码与机制映射                                                        */
 /* ------------------------------------------------------------------------- */
@@ -1651,15 +1675,31 @@ static hhsm_error_t hhsm_pkcs11_normalize_metadata(const hhsm_object_template_t 
     return HHSM_OK;
 }
 
-static void hhsm_pkcs11_usage_attrs(hhsm_pkcs11_template_t *builder,uint32_t usage)
+static void hhsm_pkcs11_usage_attrs(hhsm_pkcs11_template_t *builder,hhsm_object_class_t object_class,uint32_t usage)
 {
-    hhsm_pkcs11_template_add_bool(builder,CKA_SIGN,(usage&HHSM_OBJECT_USAGE_SIGN)!=0U);
-    hhsm_pkcs11_template_add_bool(builder,CKA_VERIFY,(usage&HHSM_OBJECT_USAGE_VERIFY)!=0U);
-    hhsm_pkcs11_template_add_bool(builder,CKA_ENCRYPT,(usage&HHSM_OBJECT_USAGE_ENCRYPT)!=0U);
-    hhsm_pkcs11_template_add_bool(builder,CKA_DECRYPT,(usage&HHSM_OBJECT_USAGE_DECRYPT)!=0U);
-    hhsm_pkcs11_template_add_bool(builder,CKA_WRAP,(usage&HHSM_OBJECT_USAGE_WRAP)!=0U);
-    hhsm_pkcs11_template_add_bool(builder,CKA_UNWRAP,(usage&HHSM_OBJECT_USAGE_UNWRAP)!=0U);
-    hhsm_pkcs11_template_add_bool(builder,CKA_DERIVE,(usage&HHSM_OBJECT_USAGE_DERIVE)!=0U);
+    bool is_public=(object_class==HHSM_OBJECT_CLASS_PUBLIC_KEY);
+    bool is_private=(object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY);
+    bool is_secret=(object_class==HHSM_OBJECT_CLASS_SECRET_KEY);
+    if(!is_public && !is_private && !is_secret) return;
+    if(!is_public)
+    {
+        hhsm_pkcs11_template_add_bool(builder,CKA_SIGN,(usage&HHSM_OBJECT_USAGE_SIGN)!=0U);
+        hhsm_pkcs11_template_add_bool(builder,CKA_DECRYPT,(usage&HHSM_OBJECT_USAGE_DECRYPT)!=0U);
+        hhsm_pkcs11_template_add_bool(builder,CKA_UNWRAP,(usage&HHSM_OBJECT_USAGE_UNWRAP)!=0U);
+        hhsm_pkcs11_template_add_bool(builder,CKA_DERIVE,(usage&HHSM_OBJECT_USAGE_DERIVE)!=0U);
+    }
+    if(!is_private)
+    {
+        hhsm_pkcs11_template_add_bool(builder,CKA_VERIFY,(usage&HHSM_OBJECT_USAGE_VERIFY)!=0U);
+        hhsm_pkcs11_template_add_bool(builder,CKA_ENCRYPT,(usage&HHSM_OBJECT_USAGE_ENCRYPT)!=0U);
+        hhsm_pkcs11_template_add_bool(builder,CKA_WRAP,(usage&HHSM_OBJECT_USAGE_WRAP)!=0U);
+    }
+}
+
+static CK_ATTRIBUTE_TYPE hhsm_pkcs11_object_id_attr(hhsm_object_class_t object_class)
+{
+    /* CKO_DATA使用CKA_OBJECT_ID承载标识；其余对象类使用CKA_ID。 */
+    return (object_class==HHSM_OBJECT_CLASS_DATA)?CKA_OBJECT_ID:CKA_ID;
 }
 
 static bool hhsm_pkcs11_object_common_attrs(const hhsm_pkcs11_state_t *state,
@@ -1685,7 +1725,8 @@ static bool hhsm_pkcs11_object_common_attrs(const hhsm_pkcs11_state_t *state,
     if(!hhsm_pkcs11_template_add_bytes(builder,CKA_LABEL,object->label,label_length)) return false;
     if(object->id_length>0U)
     {
-        if(!hhsm_pkcs11_template_add_bytes(builder,CKA_ID,object->id,object->id_length)) return false;
+        CK_ATTRIBUTE_TYPE id_attr=hhsm_pkcs11_object_id_attr(object->object_class);
+        if(!hhsm_pkcs11_template_add_bytes(builder,id_attr,object->id,object->id_length)) return false;
     }
     if(!hhsm_pkcs11_template_add_bool(builder,CKA_MODIFIABLE,(object->flags&HHSM_OBJECT_FLAG_MODIFIABLE)!=0U)) return false;
     if(!hhsm_pkcs11_template_add_bool(builder,CKA_COPYABLE,(object->flags&HHSM_OBJECT_FLAG_COPYABLE)!=0U)) return false;
@@ -1699,11 +1740,16 @@ static bool hhsm_pkcs11_object_common_attrs(const hhsm_pkcs11_state_t *state,
         CK_KEY_TYPE key_type=CKK_GENERIC_SECRET;
         if(!hhsm_pkcs11_key_type_state(state,object->object_class,object->algorithm,&key_type)) return false;
         if(!hhsm_pkcs11_template_add_ulong(builder,CKA_KEY_TYPE,(CK_ULONG)key_type)) return false;
-        if(!hhsm_pkcs11_template_add_bool(builder,CKA_SENSITIVE,(object->flags&HHSM_OBJECT_FLAG_SENSITIVE)!=0U)) return false;
-        if(!hhsm_pkcs11_template_add_bool(builder,CKA_EXTRACTABLE,(object->flags&HHSM_OBJECT_FLAG_EXTRACTABLE)!=0U)) return false;
-        hhsm_pkcs11_usage_attrs(builder,object->usage);
+        if(object->object_class!=HHSM_OBJECT_CLASS_PUBLIC_KEY)
+        {
+            if(!hhsm_pkcs11_template_add_bool(builder,CKA_SENSITIVE,(object->flags&HHSM_OBJECT_FLAG_SENSITIVE)!=0U)) return false;
+            if(!hhsm_pkcs11_template_add_bool(builder,CKA_EXTRACTABLE,(object->flags&HHSM_OBJECT_FLAG_EXTRACTABLE)!=0U)) return false;
+        }
+        hhsm_pkcs11_usage_attrs(builder,object->object_class,object->usage);
     }
-    if((object->flags&HHSM_OBJECT_FLAG_TRUSTED)!=0U)
+    if((object->flags&HHSM_OBJECT_FLAG_TRUSTED)!=0U &&
+            ((object->object_class==HHSM_OBJECT_CLASS_PUBLIC_KEY) ||
+             (object->object_class==HHSM_OBJECT_CLASS_CERTIFICATE)))
     {
         hhsm_pkcs11_template_add_bool(builder,CKA_TRUSTED,true);
     }
@@ -1720,7 +1766,7 @@ typedef struct hhsm_pkcs11_import_ctx
 
 static hhsm_error_t hhsm_pkcs11_import_key_attrs(const hhsm_pkcs11_state_t *state,
         hhsm_pkcs11_template_t *builder,
-        const hhsm_pkcs11_object_t *object,const hhsm_object_template_t *tmpl,
+        hhsm_pkcs11_object_t *object,const hhsm_object_template_t *tmpl,
         const uint8_t *material,size_t material_length)
 {
     if((builder==NULL) || (object==NULL) || (material==NULL) || (material_length==0U))
@@ -1744,10 +1790,7 @@ static hhsm_error_t hhsm_pkcs11_import_key_attrs(const hhsm_pkcs11_state_t *stat
         {
             return HHSM_ERR_INVALID_ARGUMENT;
         }
-        if(!hhsm_pkcs11_template_add_ulong(builder,CKA_VALUE_LEN,(CK_ULONG)material_length))
-        {
-            return HHSM_ERR_INVALID_ARGUMENT;
-        }
+        /* C_CreateObject由模块根据CKA_VALUE推导长度，显式CKA_VALUE_LEN会被严格模块拒绝。 */
         return HHSM_OK;
     }
     if((object->object_class!=HHSM_OBJECT_CLASS_PRIVATE_KEY) &&
@@ -1864,9 +1907,14 @@ static hhsm_error_t hhsm_pkcs11_import_key_attrs(const hhsm_pkcs11_state_t *stat
             {
                 return HHSM_ERR_INVALID_ARGUMENT;
             }
-            /* 导入时同时提供公钥点，便于令牌/无明文导出路径查询。 */
+            /* 缓存压缩公钥点；同时尝试提供CKA_EC_POINT，严格模块拒绝时创建阶段自动移除。 */
             if(hhsm_ec_prime_pub_from_priv(curve,point,sizeof(point),&point_length,key_data,key_length))
             {
+                if(point_length<=sizeof(object->cached_public_point))
+                {
+                    memcpy(object->cached_public_point,point,point_length);
+                    object->cached_public_point_length=(uint32_t)point_length;
+                }
                 uint8_t uncompressed[160];
                 size_t uncompressed_length=0U;
                 if(point_length==(curve_bytes+1U) &&
@@ -2183,13 +2231,15 @@ static CK_MECHANISM_TYPE hhsm_pkcs11_secret_keygen_mechanism(hhsm_mechanism_t al
 static hhsm_error_t hhsm_pkcs11_generate_object(hhsm_pkcs11_state_t *state,void *session_usr,
         hhsm_session_id_t session_id,const hhsm_object_template_t *params,
         CK_SESSION_HANDLE ck_session,hhsm_pkcs11_object_t *object_out,
-        CK_OBJECT_HANDLE *out_ck_handle)
+        CK_OBJECT_HANDLE *out_ck_handle,CK_OBJECT_HANDLE *out_ck_public_handle)
 {
-    if((state==NULL) || (params==NULL) || (object_out==NULL) || (out_ck_handle==NULL))
+    if((state==NULL) || (params==NULL) || (object_out==NULL) || (out_ck_handle==NULL) ||
+            (out_ck_public_handle==NULL))
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     *out_ck_handle=CK_INVALID_HANDLE;
+    *out_ck_public_handle=CK_INVALID_HANDLE;
     if((params->material!=NULL) || (params->material_length!=0U))
     {
         return HHSM_ERR_INVALID_ARGUMENT;
@@ -2376,8 +2426,8 @@ static hhsm_error_t hhsm_pkcs11_generate_object(hhsm_pkcs11_state_t *state,void 
                 state->services.free(builder,state->services.mem_usr);
                 return HHSM_ERR_NOT_SUPPORTED;
             }
-            if(!hhsm_pkcs11_template_add_bytes(public_builder,CKA_EC_PARAMS,oid,oid_length) ||
-                    !hhsm_pkcs11_template_add_bytes(builder,CKA_EC_PARAMS,oid,oid_length))
+            /* CKA_EC_PARAMS只能出现在公钥生成模板，私钥模板携带会被严格模块拒绝。 */
+            if(!hhsm_pkcs11_template_add_bytes(public_builder,CKA_EC_PARAMS,oid,oid_length))
             {
                 state->services.free(public_builder,state->services.mem_usr);
                 state->services.free(builder,state->services.mem_usr);
@@ -2404,8 +2454,8 @@ static hhsm_error_t hhsm_pkcs11_generate_object(hhsm_pkcs11_state_t *state,void 
                 state->services.free(builder,state->services.mem_usr);
                 return HHSM_ERR_NOT_SUPPORTED;
             }
-            if(!hhsm_pkcs11_template_add_bytes(public_builder,CKA_EC_PARAMS,oid,oid_length) ||
-                    !hhsm_pkcs11_template_add_bytes(builder,CKA_EC_PARAMS,oid,oid_length))
+            /* CKA_EC_PARAMS只能出现在公钥生成模板，私钥模板携带会被严格模块拒绝。 */
+            if(!hhsm_pkcs11_template_add_bytes(public_builder,CKA_EC_PARAMS,oid,oid_length))
             {
                 state->services.free(public_builder,state->services.mem_usr);
                 state->services.free(builder,state->services.mem_usr);
@@ -2425,8 +2475,8 @@ static hhsm_error_t hhsm_pkcs11_generate_object(hhsm_pkcs11_state_t *state,void 
                 state->services.free(builder,state->services.mem_usr);
                 return HHSM_ERR_NOT_SUPPORTED;
             }
-            if(!hhsm_pkcs11_template_add_bytes(public_builder,CKA_EC_PARAMS,oid,oid_length) ||
-                    !hhsm_pkcs11_template_add_bytes(builder,CKA_EC_PARAMS,oid,oid_length))
+            /* CKA_EC_PARAMS只能出现在公钥生成模板，私钥模板携带会被严格模块拒绝。 */
+            if(!hhsm_pkcs11_template_add_bytes(public_builder,CKA_EC_PARAMS,oid,oid_length))
             {
                 state->services.free(public_builder,state->services.mem_usr);
                 state->services.free(builder,state->services.mem_usr);
@@ -2548,10 +2598,10 @@ static hhsm_error_t hhsm_pkcs11_generate_object(hhsm_pkcs11_state_t *state,void 
            state->fn->C_GenerateKeyPair(ck_session,&mechanism,public_builder->attrs,(CK_ULONG)public_builder->count,
                    builder->attrs,(CK_ULONG)builder->count,&pub_handle,&priv_handle):
            CKR_FUNCTION_NOT_SUPPORTED;
-        (void)pub_handle;
         if(rv==CKR_OK)
         {
             *out_ck_handle=priv_handle;
+            *out_ck_public_handle=pub_handle;
         }
         state->services.free(public_builder,state->services.mem_usr);
     }
@@ -2620,9 +2670,11 @@ static hhsm_error_t hhsm_pkcs11_object_create_common(void *usr,void *session_usr
     hhsm_pkcs11_object_t object;
     memset(&object,0,sizeof(object));
     CK_OBJECT_HANDLE ck_handle=CK_INVALID_HANDLE;
+    CK_OBJECT_HANDLE ck_public_handle=CK_INVALID_HANDLE;
     if(generate_mode)
     {
-        err=hhsm_pkcs11_generate_object(state,session_usr,session_id,&local,session.ck_session,&object,&ck_handle);
+        err=hhsm_pkcs11_generate_object(state,session_usr,session_id,&local,session.ck_session,&object,
+                &ck_handle,&ck_public_handle);
     }
     else
     {
@@ -2635,6 +2687,17 @@ static hhsm_error_t hhsm_pkcs11_object_create_common(void *usr,void *session_usr
             CK_RV rv=state->fn->C_CreateObject!=NULL?
                state->fn->C_CreateObject(session.ck_session,builder->attrs,(CK_ULONG)builder->count,&ck_handle):
                CKR_FUNCTION_NOT_SUPPORTED;
+            if((rv!=CKR_OK) &&
+                    (object.object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY) &&
+                    ((object.algorithm==HHSM_MECH_ECDSA) || (object.algorithm==HHSM_MECH_ECDH)) &&
+                    (object.cached_public_point_length>0U) &&
+                    hhsm_pkcs11_template_remove(builder,CKA_EC_POINT))
+            {
+                /* 严格模块不允许私钥模板携带CKA_EC_POINT，移除后重试，公钥导出使用缓存点。 */
+                rv=state->fn->C_CreateObject!=NULL?
+                   state->fn->C_CreateObject(session.ck_session,builder->attrs,(CK_ULONG)builder->count,&ck_handle):
+                   CKR_FUNCTION_NOT_SUPPORTED;
+            }
             if(rv!=CKR_OK)
             {
                 err=hhsm_pkcs11_map_rv(rv);
@@ -2657,6 +2720,7 @@ static hhsm_error_t hhsm_pkcs11_object_create_common(void *usr,void *session_usr
         object.created_ms=now;
         object.modified_ms=now;
         object.ck_handle=ck_handle;
+        object.ck_public_handle=ck_public_handle;
         uint64_t handle=0U;
         err=hhsm_pkcs11_object_alloc_handle(state,session.slot_id,&object,&handle);
         if(err==HHSM_OK)
@@ -2676,6 +2740,10 @@ static hhsm_error_t hhsm_pkcs11_object_create_common(void *usr,void *session_usr
         else if(ck_handle!=CK_INVALID_HANDLE && state->fn->C_DestroyObject!=NULL)
         {
             (void)state->fn->C_DestroyObject(session.ck_session,ck_handle);
+            if(ck_public_handle!=CK_INVALID_HANDLE)
+            {
+                (void)state->fn->C_DestroyObject(session.ck_session,ck_public_handle);
+            }
         }
     }
     uint32_t audit_event=generate_mode?HHSM_AUDIT_EVENT_OBJECT_CREATE:
@@ -3777,7 +3845,8 @@ static hhsm_error_t hhsm_pkcs11_object_update_attributes(void *usr,void *session
     }
     if((params->update_mask&HHSM_OBJECT_UPDATE_ID)!=0U)
     {
-        build_ok=build_ok && hhsm_pkcs11_template_add_bytes(builder,CKA_ID,updated.id,updated.id_length);
+        CK_ATTRIBUTE_TYPE id_attr=hhsm_pkcs11_object_id_attr(updated.object_class);
+        build_ok=build_ok && hhsm_pkcs11_template_add_bytes(builder,id_attr,updated.id,updated.id_length);
     }
     if((params->update_mask&HHSM_OBJECT_UPDATE_USAGE)!=0U)
     {
@@ -4012,7 +4081,22 @@ static hhsm_error_t hhsm_pkcs11_sync_object(hhsm_pkcs11_state_t *state,hhsm_slot
         memcpy(label,"pkcs11",7U);
         label_length=6U;
     }
-    rv=hhsm_pkcs11_get_attr(state,ck_session,ck_handle,CKA_ID,id,sizeof(id),&id_length);
+    if(ck_class==CKO_DATA)
+    {
+        rv=hhsm_pkcs11_get_attr(state,ck_session,ck_handle,CKA_OBJECT_ID,id,sizeof(id),&id_length);
+        if(rv!=CKR_OK)
+        {
+            rv=hhsm_pkcs11_get_attr(state,ck_session,ck_handle,CKA_ID,id,sizeof(id),&id_length);
+        }
+    }
+    else
+    {
+        rv=hhsm_pkcs11_get_attr(state,ck_session,ck_handle,CKA_ID,id,sizeof(id),&id_length);
+        if(rv!=CKR_OK)
+        {
+            rv=hhsm_pkcs11_get_attr(state,ck_session,ck_handle,CKA_OBJECT_ID,id,sizeof(id),&id_length);
+        }
+    }
     if(rv!=CKR_OK) { id_length=0U; }
     if(id_length>HHSM_OBJECT_ID_MAX) id_length=HHSM_OBJECT_ID_MAX;
     rv=hhsm_pkcs11_get_attr(state,ck_session,ck_handle,CKA_EC_PARAMS,ec_params,sizeof(ec_params),&ec_params_length);
@@ -4181,6 +4265,8 @@ static hhsm_error_t hhsm_pkcs11_sync_object(hhsm_pkcs11_state_t *state,hhsm_slot
         hhsm_pkcs11_object_t *entry=&state->objects[i];
         if(entry->in_use && entry->handle==handle)
         {
+            /* 查找同步的对象尚无调用方包装引用，仅在显式打开时计数。 */
+            entry->handle_refs=0U;
             if(out_object!=NULL) *out_object=*entry;
             break;
         }
@@ -4232,7 +4318,12 @@ static hhsm_error_t hhsm_pkcs11_object_find(void *usr,void *session_usr,hhsm_ses
     if((build_ok) && (filter->match_flags&HHSM_OBJECT_FIND_MATCH_ID))
     {
         if(filter->id_length>HHSM_OBJECT_ID_MAX) build_ok=false;
-        else build_ok=hhsm_pkcs11_template_add_bytes(builder,CKA_ID,filter->id,filter->id_length);
+        else if((filter->match_flags&HHSM_OBJECT_FIND_MATCH_CLASS)!=0U)
+        {
+            CK_ATTRIBUTE_TYPE id_attr=hhsm_pkcs11_object_id_attr(filter->object_class);
+            build_ok=hhsm_pkcs11_template_add_bytes(builder,id_attr,filter->id,filter->id_length);
+        }
+        /* 未指定对象类时仅依赖本地元数据过滤，避免CKO_DATA与其他对象类标识属性不同。 */
     }
     if(!build_ok)
     {
@@ -4355,6 +4446,15 @@ static hhsm_error_t hhsm_pkcs11_object_destroy(void *usr,void *session_usr,hhsm_
     if((object.flags&HHSM_OBJECT_FLAG_DESTROYABLE)==0U) return HHSM_ERR_POLICY;
     CK_RV rv=state->fn->C_DestroyObject!=NULL?
        state->fn->C_DestroyObject(session.ck_session,object.ck_handle):CKR_FUNCTION_NOT_SUPPORTED;
+    if((rv==CKR_OK) && (object.ck_public_handle!=CK_INVALID_HANDLE) &&
+            (state->fn->C_DestroyObject!=NULL))
+    {
+        CK_RV pub_rv=state->fn->C_DestroyObject(session.ck_session,object.ck_public_handle);
+        if((pub_rv!=CKR_OK) && (pub_rv!=CKR_OBJECT_HANDLE_INVALID))
+        {
+            rv=pub_rv;
+        }
+    }
     err=hhsm_pkcs11_map_rv(rv);
     if(err==HHSM_OK)
     {
@@ -4435,7 +4535,8 @@ static hhsm_error_t hhsm_pkcs11_object_copy(void *usr,void *session_usr,hhsm_ses
         memset(copy_meta.id,0,sizeof(copy_meta.id));
         if(params->id_length>0U) memcpy(copy_meta.id,params->id,params->id_length);
         copy_meta.id_length=params->id_length;
-        build_ok=build_ok && hhsm_pkcs11_template_add_bytes(builder,CKA_ID,copy_meta.id,copy_meta.id_length);
+        CK_ATTRIBUTE_TYPE id_attr=hhsm_pkcs11_object_id_attr(copy_meta.object_class);
+        build_ok=build_ok && hhsm_pkcs11_template_add_bytes(builder,id_attr,copy_meta.id,copy_meta.id_length);
     }
     if(!build_ok)
     {
@@ -4450,6 +4551,7 @@ static hhsm_error_t hhsm_pkcs11_object_copy(void *usr,void *session_usr,hhsm_ses
     err=hhsm_pkcs11_map_rv(rv);
     if(err!=HHSM_OK) return err;
     copy_meta.ck_handle=new_handle;
+    copy_meta.ck_public_handle=CK_INVALID_HANDLE;
     copy_meta.token_object=true;
     copy_meta.created_ms=now;
     copy_meta.modified_ms=now;
@@ -4549,6 +4651,7 @@ static hhsm_error_t hhsm_pkcs11_object_rotate(void *usr,void *session_usr,hhsm_s
             else
             {
                 entry->ck_handle=new_ck;
+                entry->ck_public_handle=CK_INVALID_HANDLE;
                 entry->material_length=replacement.material_length;
                 entry->generation++;
                 if(entry->generation==0U) entry->generation=1U;
@@ -4562,6 +4665,10 @@ static hhsm_error_t hhsm_pkcs11_object_rotate(void *usr,void *session_usr,hhsm_s
                 if(state->fn->C_DestroyObject!=NULL)
                 {
                     (void)state->fn->C_DestroyObject(session.ck_session,object.ck_handle);
+                    if(object.ck_public_handle!=CK_INVALID_HANDLE)
+                    {
+                        (void)state->fn->C_DestroyObject(session.ck_session,object.ck_public_handle);
+                    }
                 }
                 memset(attributes,0,sizeof(*attributes));
                 hhsm_pkcs11_object_attributes(&replacement,attributes);

@@ -1010,6 +1010,14 @@ static bool test_symmetric_digest_mac_rng()
             ciphertext,cipher_len,decrypted,sizeof(decrypted),&plain_len)==HHSM_ERR_AUTHENTICATION);
     CHECK(plain_len==0U);
     for(size_t i=0;i<sizeof(decrypted);i++) CHECK(decrypted[i]==0U);
+    /* 模块以CKR_GENERAL_ERROR报告AEAD认证失败时同样归一化为认证失败。 */
+    hhsm_pkcs11_mock_set_fault(HHSM_PKCS11_MOCK_FAULT_DECRYPT_DATA);
+    memset(decrypted,0xAA,sizeof(decrypted));
+    CHECK(object_use_simple(gcm_key,HHSM_OPERATION_KIND_DECRYPT,HHSM_MECH_AES_GCM,&dec_params,
+            ciphertext,cipher_len,decrypted,sizeof(decrypted),&plain_len)==HHSM_ERR_AUTHENTICATION);
+    hhsm_pkcs11_mock_set_fault(0U);
+    CHECK(plain_len==0U);
+    for(size_t i=0;i<sizeof(decrypted);i++) CHECK(decrypted[i]==0U);
 
     /* 分段AEAD跨机制操作。 */
     uint8_t stream_tag[16];
@@ -1844,6 +1852,11 @@ static bool test_wrap_unwrap()
         tampered[wrapped_len-1U]^=1U;
         hhsm_object_t *bad_unwrapped=NULL;
         CHECK(hhsm_object_unwrap_key_ex(wrap_key,&params,&unwrap_tmpl,tampered,wrapped_len,&bad_unwrapped)==HHSM_ERR_AUTHENTICATION);
+        CHECK(bad_unwrapped==NULL);
+        /* 模块以CKR_GENERAL_ERROR报告包装完整性失败时同样归一化为认证失败。 */
+        hhsm_pkcs11_mock_set_fault(HHSM_PKCS11_MOCK_FAULT_UNWRAP);
+        CHECK(hhsm_object_unwrap_key_ex(wrap_key,&params,&unwrap_tmpl,wrapped,wrapped_len,&bad_unwrapped)==HHSM_ERR_AUTHENTICATION);
+        hhsm_pkcs11_mock_set_fault(0U);
         CHECK(bad_unwrapped==NULL);
         CHECK(hhsm_object_unwrap_key_ex(wrap_key,&params,&unwrap_tmpl,wrapped,wrapped_len-1U,&bad_unwrapped)==HHSM_ERR_INTEGRITY);
         CHECK(bad_unwrapped==NULL);

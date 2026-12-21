@@ -48,6 +48,29 @@ jobs:
           ${{ github.workspace }}/build/HRCTest/HRCTest &&
           ${{ github.workspace }}/build/HCPPObjectTest/HCPPObjectTest
 
+      - name: Real PKCS#11 SoftHSM2 interop (optional)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y softhsm2
+          cmake -S test -B build-pkcs11 \
+            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
+            -DCMAKE_C_FLAGS="-DHHSM_PKCS11_ENABLE=1" \
+            -DCMAKE_CXX_FLAGS="-DHHSM_PKCS11_ENABLE=1" \
+            -DHBOX_UNITTEST_CTEST_IN_ALL=OFF
+          cmake --build build-pkcs11 --target hhsm_pkcs11_real_test -j 2
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+          mkdir -p "$tmpdir/tokens"
+          cat > "$tmpdir/softhsm2.conf" <<EOF
+          directories.tokendir = $tmpdir/tokens
+          objectstore.backend = file
+          log.level = ERROR
+          slots.removable = false
+          EOF
+          SOFTHSM2_CONF="$tmpdir/softhsm2.conf" \
+            ctest --test-dir build-pkcs11 -R '^hhsm_pkcs11_real_test$' --output-on-failure
+
       - name: Resolve release asset name
         # Only publish from pushes to master; pull requests from forks have a
         # read-only GITHUB_TOKEN and cannot upload release assets.

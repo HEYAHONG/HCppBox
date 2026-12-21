@@ -29,6 +29,9 @@ typedef struct hhsm_pkcs11_object
     hhsm_object_id_t object_id;
     hhsm_slot_id_t slot_id;
     CK_OBJECT_HANDLE ck_handle;
+    CK_OBJECT_HANDLE ck_public_handle;  /* 生成密钥对时关联公钥对象句柄 */
+    uint8_t cached_public_point[68];    /* 导入EC私钥时缓存的压缩公钥点 */
+    uint32_t cached_public_point_length;
     hhsm_object_class_t object_class;
     uint32_t flags;
     uint32_t usage;

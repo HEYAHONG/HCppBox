@@ -1148,6 +1148,8 @@ static hhsm_error_t hhsm_pkcs11_do_operation_once(hhsm_pkcs11_state_t *state,CK_
                 else
                 {
                     err=hhsm_pkcs11_map_rv(rv);
+                    /* 部分真实模块(如SoftHSM)在AEAD标签校验失败时返回CKR_GENERAL_ERROR，归一化为认证失败。 */
+                    if(rv==CKR_GENERAL_ERROR) err=HHSM_ERR_AUTHENTICATION;
                 }
             }
             else
@@ -2156,6 +2158,12 @@ static hhsm_error_t hhsm_pkcs11_export_public_blob(hhsm_pkcs11_state_t *state,CK
     {
         return HHSM_ERR_POLICY;
     }
+    CK_OBJECT_HANDLE attr_handle=object->ck_handle;
+    if((object->object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY) &&
+            (object->ck_public_handle!=CK_INVALID_HANDLE))
+    {
+        attr_handle=object->ck_public_handle;
+    }
     hhsm_mechanism_t algorithm=object->algorithm;
     if((algorithm==HHSM_MECH_RSA_PKCS1_V15) || (algorithm==HHSM_MECH_RSA_PSS) ||
             (algorithm==HHSM_MECH_RSA_OAEP) || (algorithm==HHSM_MECH_RSA_RSASVE))
@@ -2163,10 +2171,10 @@ static hhsm_error_t hhsm_pkcs11_export_public_blob(hhsm_pkcs11_state_t *state,CK
         uint8_t modulus[512];
         uint8_t exponent[64];
         size_t modulus_length=0U,exponent_length=0U;
-        hhsm_error_t err=hhsm_pkcs11_mech_get_attr(state,ck_session,object->ck_handle,CKA_MODULUS,
+        hhsm_error_t err=hhsm_pkcs11_mech_get_attr(state,ck_session,attr_handle,CKA_MODULUS,
                 modulus,sizeof(modulus),&modulus_length);
         if(err!=HHSM_OK) return err;
-        err=hhsm_pkcs11_mech_get_attr(state,ck_session,object->ck_handle,CKA_PUBLIC_EXPONENT,
+        err=hhsm_pkcs11_mech_get_attr(state,ck_session,attr_handle,CKA_PUBLIC_EXPONENT,
                 exponent,sizeof(exponent),&exponent_length);
         if(err!=HHSM_OK) return err;
         const uint8_t *np=modulus;
@@ -2194,23 +2202,32 @@ static hhsm_error_t hhsm_pkcs11_export_public_blob(hhsm_pkcs11_state_t *state,CK
     if((algorithm==HHSM_MECH_ECDSA) || (algorithm==HHSM_MECH_ECDH))
     {
         hhsm_curve_t curve=HHSM_CURVE_NONE;
-        hhsm_error_t err=hhsm_pkcs11_object_curve(state,ck_session,object->ck_handle,&curve);
+        hhsm_error_t err=hhsm_pkcs11_object_curve(state,ck_session,attr_handle,&curve);
         if(err!=HHSM_OK) return err;
         size_t curve_bytes=hhsm_ec_curve_bytes(curve);
         if(curve_bytes==0U) return HHSM_ERR_NOT_SUPPORTED;
-        uint8_t point_der[256];
-        size_t point_der_length=0U;
-        err=hhsm_pkcs11_mech_get_attr(state,ck_session,object->ck_handle,CKA_EC_POINT,
-                point_der,sizeof(point_der),&point_der_length);
-        if(err!=HHSM_OK) return err;
-        size_t raw_length=0U;
-        const uint8_t *raw=hhsm_pkcs11_der_unwrap_octet_string(point_der,point_der_length,&raw_length);
-        if(raw==NULL) return HHSM_ERR_PROVIDER_FAILURE;
         uint8_t compressed[160];
         size_t compressed_length=0U;
-        if(!hhsm_pkcs11_compress_point(curve,raw,raw_length,compressed,sizeof(compressed),&compressed_length))
+        if((object->object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY) &&
+                (object->cached_public_point_length>0U))
         {
-            return HHSM_ERR_PROVIDER_FAILURE;
+            compressed_length=object->cached_public_point_length;
+            memcpy(compressed,object->cached_public_point,compressed_length);
+        }
+        else
+        {
+            uint8_t point_der[256];
+            size_t point_der_length=0U;
+            err=hhsm_pkcs11_mech_get_attr(state,ck_session,attr_handle,CKA_EC_POINT,
+                    point_der,sizeof(point_der),&point_der_length);
+            if(err!=HHSM_OK) return err;
+            size_t raw_length=0U;
+            const uint8_t *raw=hhsm_pkcs11_der_unwrap_octet_string(point_der,point_der_length,&raw_length);
+            if(raw==NULL) return HHSM_ERR_PROVIDER_FAILURE;
+            if(!hhsm_pkcs11_compress_point(curve,raw,raw_length,compressed,sizeof(compressed),&compressed_length))
+            {
+                return HHSM_ERR_PROVIDER_FAILURE;
+            }
         }
         uint8_t curve_le[4];
         hhsm_asym_put_u32_le(curve_le,(uint32_t)curve);
@@ -2234,7 +2251,7 @@ static hhsm_error_t hhsm_pkcs11_export_public_blob(hhsm_pkcs11_state_t *state,CK
     {
         uint8_t point_der[256];
         size_t point_der_length=0U;
-        hhsm_error_t err=hhsm_pkcs11_mech_get_attr(state,ck_session,object->ck_handle,CKA_EC_POINT,
+        hhsm_error_t err=hhsm_pkcs11_mech_get_attr(state,ck_session,attr_handle,CKA_EC_POINT,
                 point_der,sizeof(point_der),&point_der_length);
         if(err!=HHSM_OK) return err;
         size_t raw_length=0U;
@@ -2249,7 +2266,7 @@ static hhsm_error_t hhsm_pkcs11_export_public_blob(hhsm_pkcs11_state_t *state,CK
     {
         uint8_t point_der[128];
         size_t point_der_length=0U;
-        hhsm_error_t err=hhsm_pkcs11_mech_get_attr(state,ck_session,object->ck_handle,CKA_EC_POINT,
+        hhsm_error_t err=hhsm_pkcs11_mech_get_attr(state,ck_session,attr_handle,CKA_EC_POINT,
                 point_der,sizeof(point_der),&point_der_length);
         if(err!=HHSM_OK) return err;
         size_t raw_length=0U;
@@ -2271,7 +2288,7 @@ static hhsm_error_t hhsm_pkcs11_export_public_blob(hhsm_pkcs11_state_t *state,CK
         attr.type=CKA_PUBLIC_KEY_INFO;
         attr.pValue=NULL;
         attr.ulValueLen=0U;
-        CK_RV rv=state->fn->C_GetAttributeValue(ck_session,object->ck_handle,&attr,1U);
+        CK_RV rv=state->fn->C_GetAttributeValue(ck_session,attr_handle,&attr,1U);
         if(rv!=CKR_OK) return hhsm_pkcs11_map_rv(rv);
         if(attr.ulValueLen==CK_UNAVAILABLE_INFORMATION) return HHSM_ERR_NOT_SUPPORTED;
         size_t needed=(size_t)attr.ulValueLen;
@@ -2280,7 +2297,7 @@ static hhsm_error_t hhsm_pkcs11_export_public_blob(hhsm_pkcs11_state_t *state,CK
         if((output==NULL) || (output_capacity<needed)) return HHSM_ERR_BUFFER_TOO_SMALL;
         attr.pValue=output;
         attr.ulValueLen=(CK_ULONG)output_capacity;
-        rv=state->fn->C_GetAttributeValue(ck_session,object->ck_handle,&attr,1U);
+        rv=state->fn->C_GetAttributeValue(ck_session,attr_handle,&attr,1U);
         if(rv!=CKR_OK) return hhsm_pkcs11_map_rv(rv);
         if((attr.ulValueLen==CK_UNAVAILABLE_INFORMATION) ||
                 (!hhsm_pkcs11_ck_length_le(attr.ulValueLen,output_capacity)))
@@ -2748,10 +2765,7 @@ hhsm_error_t hhsm_pkcs11_object_unwrap_ex(void *usr,void *session_usr,hhsm_sessi
         {
             err=HHSM_ERR_INVALID_ARGUMENT;
         }
-        else
-        {
-            hhsm_pkcs11_template_add_ulong(builder,CKA_VALUE_LEN,(CK_ULONG)normalized.material_length);
-        }
+        /* C_UnwrapKey模板不携带CKA_VALUE_LEN，由模块根据解包结果确定长度。 */
     }
     CK_MECHANISM_TYPE ckm=0U;
     if(err==HHSM_OK)
@@ -2773,6 +2787,8 @@ hhsm_error_t hhsm_pkcs11_object_unwrap_ex(void *usr,void *session_usr,hhsm_sessi
                     builder->attrs,(CK_ULONG)builder->count,&new_ck):
             CKR_FUNCTION_NOT_SUPPORTED;
         err=hhsm_pkcs11_map_rv(rv);
+        /* 部分真实模块对包装完整性校验失败返回CKR_GENERAL_ERROR，归一化为认证失败。 */
+        if(rv==CKR_GENERAL_ERROR) err=HHSM_ERR_AUTHENTICATION;
         if(err==HHSM_OK && new_ck==CK_INVALID_HANDLE) err=HHSM_ERR_PROVIDER_FAILURE;
     }
     if(err==HHSM_OK)

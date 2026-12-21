@@ -178,6 +178,50 @@ if(TARGET hhsm_pkcs11_test)
     endif()
 endif()
 
+# 可选真实PKCS#11模块互操作测试:支持通过CMake变量/环境变量指定模块，或探测SoftHSM2/OpenSC常见路径。
+set(HHSM_PKCS11_REAL_MODULE "" CACHE FILEPATH "Optional real PKCS#11 module path for hhsm_pkcs11_real_test")
+set(HBOX_HHSM_PKCS11_REAL_MODULE_DEFAULT "")
+if(HHSM_PKCS11_REAL_MODULE)
+    if(EXISTS "${HHSM_PKCS11_REAL_MODULE}")
+        set(HBOX_HHSM_PKCS11_REAL_MODULE_DEFAULT "${HHSM_PKCS11_REAL_MODULE}")
+    else()
+        message(WARNING "hhsm_pkcs11_real_test: HHSM_PKCS11_REAL_MODULE=${HHSM_PKCS11_REAL_MODULE} does not exist")
+    endif()
+else()
+    if(DEFINED ENV{HHSM_PKCS11_REAL_MODULE} AND EXISTS "$ENV{HHSM_PKCS11_REAL_MODULE}")
+        set(HBOX_HHSM_PKCS11_REAL_MODULE_DEFAULT "$ENV{HHSM_PKCS11_REAL_MODULE}")
+    elseif(DEFINED ENV{PKCS11_MODULE_PATH} AND EXISTS "$ENV{PKCS11_MODULE_PATH}")
+        set(HBOX_HHSM_PKCS11_REAL_MODULE_DEFAULT "$ENV{PKCS11_MODULE_PATH}")
+    else()
+        foreach(HBOX_HHSM_PKCS11_REAL_MODULE_CANDIDATE
+            /usr/lib/softhsm/libsofthsm2.so
+            /usr/lib/x86_64-linux-gnu/softhsm/libsofthsm2.so
+            /usr/lib64/softhsm/libsofthsm2.so
+            /usr/local/lib/softhsm/libsofthsm2.so
+            /usr/lib/x86_64-linux-gnu/opensc-pkcs11.so
+            /usr/lib/aarch64-linux-gnu/opensc-pkcs11.so
+            /usr/lib/opensc-pkcs11.so
+            /usr/lib64/opensc-pkcs11.so
+            /usr/lib/x86_64-linux-gnu/pkcs11/opensc-pkcs11.so
+            /usr/lib/pkcs11/opensc-pkcs11.so)
+            if(EXISTS "${HBOX_HHSM_PKCS11_REAL_MODULE_CANDIDATE}")
+                set(HBOX_HHSM_PKCS11_REAL_MODULE_DEFAULT "${HBOX_HHSM_PKCS11_REAL_MODULE_CANDIDATE}")
+                break()
+            endif()
+        endforeach()
+    endif()
+endif()
+if(TARGET hhsm_pkcs11_real_test)
+    if(HBOX_HHSM_PKCS11_REAL_MODULE_DEFAULT)
+        message(STATUS "hhsm_pkcs11_real_test: default PKCS#11 module ${HBOX_HHSM_PKCS11_REAL_MODULE_DEFAULT}")
+        target_compile_definitions(hhsm_pkcs11_real_test PRIVATE
+            HHSM_PKCS11_REAL_MODULE_DEFAULT="${HBOX_HHSM_PKCS11_REAL_MODULE_DEFAULT}")
+    else()
+        message(STATUS "hhsm_pkcs11_real_test: no default PKCS#11 module found; runtime environment may provide one")
+    endif()
+    set_tests_properties(hhsm_pkcs11_real_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+endif()
+
 # hhsm回调/并发单元测试使用线程与标准互斥量。
 if(TARGET hhsm_api_test)
     if(TARGET Threads::Threads)

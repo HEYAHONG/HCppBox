@@ -722,6 +722,7 @@ static void mock_apply_common_template(const CK_ATTRIBUTE *attrs,CK_ULONG count,
             }
             break;
         case CKA_ID:
+        case CKA_OBJECT_ID:
             if(attr->ulValueLen<=sizeof(object->id))
             {
                 memcpy(object->id,attr->pValue,attr->ulValueLen);
@@ -872,7 +873,6 @@ static void mock_apply_common_template(const CK_ATTRIBUTE *attrs,CK_ULONG count,
         case CKA_ALWAYS_SENSITIVE:
         case CKA_ALWAYS_AUTHENTICATE:
         case CKA_APPLICATION:
-        case CKA_OBJECT_ID:
         case CKA_VALUE_BITS:
         case CKA_PRIME:
         case CKA_SUBPRIME:
@@ -1044,6 +1044,7 @@ static CK_RV mock_get_attr_value(const mock_object_t *object,CK_ATTRIBUTE *attr)
     case CKA_LABEL:
         source=object->label; size=object->label_len; break;
     case CKA_ID:
+    case CKA_OBJECT_ID:
         source=object->id; size=object->id_len; break;
     case CKA_SENSITIVE:
         bool_value=object->sensitive; source=(const uint8_t *)&bool_value; size=sizeof(CK_BBOOL); use_bool=true; break;
@@ -2116,6 +2117,7 @@ static CK_RV mock_C_SetAttributeValue(CK_SESSION_HANDLE hSession,CK_OBJECT_HANDL
             object->label_len=attr->ulValueLen;
             break;
         case CKA_ID:
+        case CKA_OBJECT_ID:
             if(attr->ulValueLen>sizeof(object->id)) return CKR_ATTRIBUTE_VALUE_INVALID;
             memset(object->id,0,sizeof(object->id));
             memcpy(object->id,attr->pValue,(size_t)attr->ulValueLen);
@@ -2176,7 +2178,7 @@ static CK_RV mock_C_FindObjectsInit(CK_SESSION_HANDLE hSession,CK_ATTRIBUTE_PTR 
             memcpy(session->filter_label,attr->pValue,(size_t)attr->ulValueLen);
             session->filter_label_length=attr->ulValueLen;
         }
-        else if(attr->type==CKA_ID)
+        else if((attr->type==CKA_ID) || (attr->type==CKA_OBJECT_ID))
         {
             if(attr->ulValueLen>sizeof(session->filter_id_value)) return CKR_ATTRIBUTE_VALUE_INVALID;
             session->filter_id=true;
@@ -2551,6 +2553,7 @@ static CK_RV mock_C_Decrypt(CK_SESSION_HANDLE hSession,CK_BYTE_PTR pEncryptedDat
     CK_RV begin=mock_begin();
     if(begin!=CKR_OK) return begin;
     if(mock_fault(HHSM_PKCS11_MOCK_FAULT_DECRYPT)) return CKR_GENERAL_ERROR;
+    if(mock_fault(HHSM_PKCS11_MOCK_FAULT_DECRYPT_DATA)) return CKR_GENERAL_ERROR;
     if(pulDataLen==NULL) return CKR_ARGUMENTS_BAD;
     mock_session_t *session=NULL;
     CK_RV rv=mock_get_session_rw(hSession,&session);
