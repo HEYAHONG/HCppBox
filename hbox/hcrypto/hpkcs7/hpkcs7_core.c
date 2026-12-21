@@ -39,6 +39,8 @@ void hpkcs7_limits_init(hpkcs7_limits_t *limits)
     limits->max_attribute_values=HPKCS7_MAX_ATTRIBUTE_VALUES;
     limits->max_certificates=HPKCS7_MAX_CERTIFICATES;
     limits->max_crls=HPKCS7_MAX_CRLS;
+    limits->max_signers=HPKCS7_MAX_SIGNERS;
+    limits->max_signature_length=HPKCS7_MAX_SIGNATURE_LENGTH;
 }
 
 const char *hpkcs7_status_string(hpkcs7_status_t status)
@@ -85,6 +87,20 @@ const char *hpkcs7_status_string(hpkcs7_status_t status)
         return "unknown content type OID";
     case HPKCS7_ERROR_UNEXPECTED_TAG:
         return "unexpected tag";
+    case HPKCS7_ERROR_INVALID_SIGNATURE:
+        return "invalid signature";
+    case HPKCS7_ERROR_INVALID_ATTRIBUTE:
+        return "invalid attribute";
+    case HPKCS7_ERROR_CERTIFICATE_NOT_FOUND:
+        return "certificate not found";
+    case HPKCS7_ERROR_INVALID_CERTIFICATE:
+        return "invalid certificate";
+    case HPKCS7_ERROR_WEAK_ALGORITHM:
+        return "weak algorithm";
+    case HPKCS7_ERROR_UNSUPPORTED_ALGORITHM:
+        return "unsupported algorithm";
+    case HPKCS7_ERROR_SIGNING_FAILED:
+        return "signing failed";
     default:
         return "unknown status";
     }

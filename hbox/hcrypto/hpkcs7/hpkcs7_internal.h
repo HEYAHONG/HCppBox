@@ -67,6 +67,58 @@ void hpkcs7_free_buffer(uint8_t **data,size_t *length);
 hpkcs7_status_t hpkcs7_encode_attribute_internal(const hpkcs7_attribute_t *attribute,const hpkcs7_limits_t *limits,uint8_t **output,size_t *output_length);
 hpkcs7_status_t hpkcs7_parse_attribute_internal(hpkcs7_parse_state_t *state,const hpkcs7_tlv_t *tlv,size_t depth,const hpkcs7_limits_t *limits,hpkcs7_attribute_t *attribute);
 
+typedef struct
+{
+    uint8_t *data;
+    size_t length;
+    size_t capacity;
+}   hpkcs7_buffer_t;
+
+void hpkcs7_buffer_init(hpkcs7_buffer_t *buffer);
+void hpkcs7_buffer_free(hpkcs7_buffer_t *buffer);
+hpkcs7_status_t hpkcs7_buffer_append(hpkcs7_buffer_t *buffer,const uint8_t *data,size_t length);
+hpkcs7_status_t hpkcs7_buffer_append_tlv(hpkcs7_buffer_t *buffer,uint8_t tag,const uint8_t *content,size_t content_length);
+hpkcs7_status_t hpkcs7_buffer_append_integer(hpkcs7_buffer_t *buffer,uint32_t value);
+hpkcs7_status_t hpkcs7_buffer_append_oid(hpkcs7_buffer_t *buffer,const uint8_t *oid,size_t oid_length);
+
+typedef struct
+{
+    const uint8_t *issuer;
+    size_t issuer_length;
+    const uint8_t *serial_number;
+    size_t serial_number_length;
+    const uint8_t *subject_public_key_info;
+    size_t subject_public_key_info_length;
+    const uint8_t *subject_key_identifier;
+    size_t subject_key_identifier_length;
+    bool has_subject_key_identifier;
+}   hpkcs7_certificate_info_t;
+
+hpkcs7_status_t hpkcs7_internal_parse_certificate(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_certificate_info_t *info);
+
+const uint8_t *hpkcs7_internal_oid_content_type_attribute(size_t *length);
+const uint8_t *hpkcs7_internal_oid_message_digest_attribute(size_t *length);
+const uint8_t *hpkcs7_internal_oid_signing_time_attribute(size_t *length);
+const uint8_t *hpkcs7_internal_oid_signed_data(size_t *length);
+
+const uint8_t *hpkcs7_internal_digest_oid(hx509_digest_algorithm_t digest,size_t *length);
+bool hpkcs7_internal_digest_from_oid(const uint8_t *oid,size_t length,hx509_digest_algorithm_t *digest);
+size_t hpkcs7_internal_digest_length(hx509_digest_algorithm_t digest);
+bool hpkcs7_internal_digest_is_weak(hx509_digest_algorithm_t digest);
+hpkcs7_status_t hpkcs7_internal_digest_compute(hx509_digest_algorithm_t digest,const uint8_t *data,size_t length,uint8_t *output,size_t *output_length);
+
+hpkcs7_status_t hpkcs7_internal_validate_digest_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hx509_digest_algorithm_t *digest);
+hpkcs7_status_t hpkcs7_internal_validate_signature_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hx509_signature_algorithm_t *signature_algorithm,hx509_pss_parameters_t *pss,bool *is_pss,bool *is_generic_rsa);
+bool hpkcs7_internal_signature_required_digest(hx509_signature_algorithm_t algorithm,hx509_digest_algorithm_t *digest);
+bool hpkcs7_internal_rsa_combined_algorithm(hx509_digest_algorithm_t digest,hx509_signature_algorithm_t *algorithm);
+const uint8_t *hpkcs7_internal_signature_oid(hx509_signature_algorithm_t algorithm,size_t *length);
+hpkcs7_status_t hpkcs7_internal_build_signature_algorithm(hx509_signature_algorithm_t algorithm,const hx509_pss_parameters_t *pss,hpkcs7_algorithm_identifier_t *algorithm_identifier,const hpkcs7_limits_t *limits);
+
+hpkcs7_status_t hpkcs7_internal_validate_signed_attributes(const hpkcs7_attributes_t *attributes,const hpkcs7_oid_t *content_type,hx509_digest_algorithm_t digest,const hpkcs7_limits_t *limits);
+hpkcs7_status_t hpkcs7_internal_validate_unsigned_attributes(const hpkcs7_attributes_t *attributes,const hpkcs7_limits_t *limits);
+hpkcs7_status_t hpkcs7_internal_encode_attributes_der(const hpkcs7_attributes_t *attributes,uint8_t tag,hpkcs7_buffer_t *output,const hpkcs7_limits_t *limits);
+hpkcs7_status_t hpkcs7_internal_encode_time(int64_t unix_time,uint8_t *output,size_t output_capacity,size_t *output_length);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

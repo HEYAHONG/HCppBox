@@ -13,6 +13,8 @@
 #include "stdlib.h"
 #include "stdbool.h"
 #include "hasn1.h"
+#include "hx509/hx509_types.h"
+#include "hx509/hx509_sign.h"
 
 #ifdef __cplusplus
 extern "C"
@@ -59,6 +61,18 @@ extern "C"
 #define HPKCS7_MAX_CRLS                             64u                 /**< CRL集合中CRL数量上限 */
 #endif // HPKCS7_MAX_CRLS
 
+#ifndef HPKCS7_MAX_SIGNERS
+#define HPKCS7_MAX_SIGNERS                          16u                 /**< SignedData签名者数量上限 */
+#endif // HPKCS7_MAX_SIGNERS
+
+#ifndef HPKCS7_MAX_SIGNATURE_LENGTH
+#define HPKCS7_MAX_SIGNATURE_LENGTH                 65536u              /**< 单签名值最大长度 */
+#endif // HPKCS7_MAX_SIGNATURE_LENGTH
+
+#ifndef HPKCS7_ALLOW_WEAK_ALGORITHMS
+#define HPKCS7_ALLOW_WEAK_ALGORITHMS                0                   /**< 默认是否允许MD5/SHA-1等弱摘要算法 */
+#endif // HPKCS7_ALLOW_WEAK_ALGORITHMS
+
 #ifndef HPKCS7_PEM_MAX_LABEL_LENGTH
 #define HPKCS7_PEM_MAX_LABEL_LENGTH                 64u                 /**< PEM标签最大长度 */
 #endif // HPKCS7_PEM_MAX_LABEL_LENGTH
@@ -94,7 +108,14 @@ typedef enum
     HPKCS7_ERROR_ALLOCATION                     = -16,  /**< 内存分配失败 */
     HPKCS7_ERROR_PEM                            = -17,  /**< PEM装甲格式错误 */
     HPKCS7_ERROR_UNKNOWN_OID                    = -18,  /**< 未知内容类型OID */
-    HPKCS7_ERROR_UNEXPECTED_TAG                 = -19   /**< 标签与期望字段不符 */
+    HPKCS7_ERROR_UNEXPECTED_TAG                 = -19,  /**< 标签与期望字段不符 */
+    HPKCS7_ERROR_INVALID_SIGNATURE              = -20,  /**< 签名验证失败 */
+    HPKCS7_ERROR_INVALID_ATTRIBUTE              = -21,  /**< 属性内容或组合不合要求 */
+    HPKCS7_ERROR_CERTIFICATE_NOT_FOUND          = -22,  /**< 未找到匹配签名者的证书 */
+    HPKCS7_ERROR_INVALID_CERTIFICATE            = -23,  /**< 证书或证书链校验失败 */
+    HPKCS7_ERROR_WEAK_ALGORITHM                 = -24,  /**< 算法过弱且未显式允许 */
+    HPKCS7_ERROR_UNSUPPORTED_ALGORITHM          = -25,  /**< 不支持的摘要或签名算法 */
+    HPKCS7_ERROR_SIGNING_FAILED                 = -26   /**< 签名运算失败 */
 }   hpkcs7_status_t;
 
 /** \brief 解析与编码上限
@@ -113,6 +134,8 @@ typedef struct
     size_t max_attribute_values;                /**< 单属性值数量上限 */
     size_t max_certificates;                    /**< 证书数量上限 */
     size_t max_crls;                            /**< CRL数量上限 */
+    size_t max_signers;                         /**< SignedData签名者数量上限 */
+    size_t max_signature_length;                /**< 单个签名值长度上限 */
 }   hpkcs7_limits_t;
 
 /** \brief ASN.1编码规则
@@ -622,6 +645,226 @@ hpkcs7_status_t hpkcs7_revocation_set_parse(const uint8_t *der,size_t der_length
 /** \brief 编码[1] IMPLICIT SET OF RevocationInfoChoices
  */
 hpkcs7_status_t hpkcs7_revocation_set_encode(const hpkcs7_revocation_set_t *set,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+/** \brief 签名者标识类型
+ */
+typedef enum
+{
+    HPKCS7_SIGNER_IDENTIFIER_ISSUER_AND_SERIAL      = 0,    /**< IssuerAndSerialNumber */
+    HPKCS7_SIGNER_IDENTIFIER_SUBJECT_KEY_IDENTIFIER = 1     /**< SubjectKeyIdentifier */
+}   hpkcs7_signer_identifier_type_t;
+
+/** \brief 签名者标识
+ *
+ * IssuerAndSerialNumber模式下issuer为Name完整DER TLV，serial_number为
+ * INTEGER完整DER TLV；SubjectKeyIdentifier模式下subject_key_identifier
+ * 为OCTET STRING内容字节。
+ */
+typedef struct
+{
+    hpkcs7_signer_identifier_type_t type;       /**< 标识类型 */
+    uint8_t *issuer;                            /**< 签发者Name完整DER TLV */
+    size_t issuer_length;                       /**< 签发者Name DER长度 */
+    uint8_t *serial_number;                     /**< 序列号完整DER INTEGER TLV */
+    size_t serial_number_length;                /**< 序列号DER长度 */
+    uint8_t *subject_key_identifier;            /**< SubjectKeyIdentifier内容 */
+    size_t subject_key_identifier_length;       /**< SubjectKeyIdentifier长度 */
+}   hpkcs7_signer_identifier_t;
+
+/** \brief 签名者标识初始化
+ */
+void hpkcs7_signer_identifier_init(hpkcs7_signer_identifier_t *identifier);
+
+/** \brief 签名者标识释放并清零
+ */
+void hpkcs7_signer_identifier_free(hpkcs7_signer_identifier_t *identifier);
+
+/** \brief 解析DER SignerIdentifier
+ */
+hpkcs7_status_t hpkcs7_signer_identifier_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_signer_identifier_t *identifier);
+
+/** \brief 编码DER SignerIdentifier
+ *
+ * output为NULL时仅计算所需长度。
+ */
+hpkcs7_status_t hpkcs7_signer_identifier_encode(const hpkcs7_signer_identifier_t *identifier,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+/** \brief 算法标识集合(SET OF AlgorithmIdentifier)
+ */
+typedef struct
+{
+    hpkcs7_algorithm_identifier_t *items;       /**< 算法标识数组 */
+    size_t count;                               /**< 数量 */
+}   hpkcs7_algorithm_identifier_set_t;
+
+/** \brief 算法标识集合初始化
+ */
+void hpkcs7_algorithm_identifier_set_init(hpkcs7_algorithm_identifier_set_t *set);
+
+/** \brief 算法标识集合释放并清零
+ */
+void hpkcs7_algorithm_identifier_set_free(hpkcs7_algorithm_identifier_set_t *set);
+
+/** \brief 封装内容信息
+ *
+ * content为eContent OCTET STRING的内容字节(不含TLV标签与长度)。
+ */
+typedef struct
+{
+    hpkcs7_oid_t content_type;                  /**< eContentType OID */
+    bool has_content;                           /**< 是否携带eContent */
+    uint8_t *content;                           /**< eContent内容字节 */
+    size_t content_length;                      /**< eContent内容长度 */
+}   hpkcs7_encapsulated_content_info_t;
+
+/** \brief 封装内容信息初始化
+ */
+void hpkcs7_encapsulated_content_info_init(hpkcs7_encapsulated_content_info_t *info);
+
+/** \brief 封装内容信息释放并清零
+ */
+void hpkcs7_encapsulated_content_info_free(hpkcs7_encapsulated_content_info_t *info);
+
+/** \brief SignerInfo
+ */
+typedef struct
+{
+    uint32_t version;                           /**< SignerInfo版本(1或3) */
+    hpkcs7_signer_identifier_t sid;             /**< 签名者标识 */
+    hpkcs7_algorithm_identifier_t digest_algorithm;     /**< 摘要算法 */
+    bool has_signed_attributes;                 /**< 是否携带signedAttrs */
+    hpkcs7_attributes_t signed_attributes;      /**< signedAttrs */
+    hpkcs7_algorithm_identifier_t signature_algorithm;  /**< 签名算法 */
+    uint8_t *signature;                         /**< 签名值(OCTET STRING内容) */
+    size_t signature_length;                    /**< 签名值长度 */
+    bool has_unsigned_attributes;               /**< 是否携带unsignedAttrs */
+    hpkcs7_attributes_t unsigned_attributes;    /**< unsignedAttrs */
+}   hpkcs7_signer_info_t;
+
+/** \brief SignerInfo初始化
+ */
+void hpkcs7_signer_info_init(hpkcs7_signer_info_t *info);
+
+/** \brief SignerInfo释放并清零
+ */
+void hpkcs7_signer_info_free(hpkcs7_signer_info_t *info);
+
+/** \brief SignedData
+ */
+typedef struct
+{
+    uint32_t version;                           /**< SignedData版本 */
+    hpkcs7_algorithm_identifier_set_t digest_algorithms;    /**< digestAlgorithms */
+    hpkcs7_encapsulated_content_info_t encapsulated_content_info;   /**< encapContentInfo */
+    bool has_certificates;                      /**< 是否携带certificates */
+    hpkcs7_certificate_set_t certificates;      /**< certificates */
+    bool has_crls;                              /**< 是否携带crls */
+    hpkcs7_revocation_set_t crls;               /**< crls */
+    hpkcs7_signer_info_t *signer_infos;         /**< signerInfos数组 */
+    size_t signer_info_count;                   /**< signerInfos数量 */
+}   hpkcs7_signed_data_t;
+
+/** \brief SignedData初始化
+ */
+void hpkcs7_signed_data_init(hpkcs7_signed_data_t *signed_data);
+
+/** \brief SignedData释放并清零
+ */
+void hpkcs7_signed_data_free(hpkcs7_signed_data_t *signed_data);
+
+/** \brief 解析DER ContentInfo(签名数据)
+ *
+ * 输入为完整ContentInfo DER, contentType必须为id-signedData。
+ */
+hpkcs7_status_t hpkcs7_signed_data_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_signed_data_t *signed_data);
+
+/** \brief 严格PEM解码并解析ContentInfo(签名数据)
+ */
+hpkcs7_status_t hpkcs7_signed_data_parse_pem(const uint8_t *pem,size_t pem_length,const char *expected_label,const hpkcs7_limits_t *limits,hpkcs7_signed_data_t *signed_data);
+
+/** \brief 编码DER ContentInfo(签名数据)
+ *
+ * 生成规范DER并排序SET OF字段；output为NULL时仅计算所需长度。
+ */
+hpkcs7_status_t hpkcs7_signed_data_encode(const hpkcs7_signed_data_t *signed_data,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
+/** \brief 单个签名者配置
+ */
+typedef struct
+{
+    const uint8_t *certificate;                 /**< 签名者X.509证书DER */
+    size_t certificate_length;                  /**< 证书DER长度 */
+    const hx509_private_key_t *private_key;     /**< 私钥，可绑定HSM密钥 */
+    hx509_signature_algorithm_t signature_algorithm;    /**< 签名算法 */
+    hx509_digest_algorithm_t digest_algorithm;  /**< 摘要算法，NONE时按签名算法或默认值推导 */
+    hpkcs7_signer_identifier_type_t identifier_type;    /**< 签名者标识类型 */
+    bool omit_signed_attributes;                /**< 是否省略signedAttrs */
+    bool include_signing_time;                  /**< 是否添加signing-time属性 */
+    int64_t signing_time;                       /**< signing-time Unix时间，0表示当前时间 */
+    const hpkcs7_attributes_t *additional_signed_attributes;    /**< 额外signedAttrs，不得与自动属性重复 */
+    const hpkcs7_attributes_t *unsigned_attributes;     /**< unsignedAttrs，可为NULL */
+    bool omit_certificate;                      /**< 是否不将签名者证书嵌入certificates */
+}   hpkcs7_signer_params_t;
+
+/** \brief SignedData签名配置
+ */
+typedef struct
+{
+    const uint8_t *content_type;                /**< 封装内容类型OID内容，NULL表示id-data */
+    size_t content_type_length;                 /**< 封装内容类型OID长度 */
+    const uint8_t *content;                     /**< 待签名内容 */
+    size_t content_length;                      /**< 内容长度 */
+    bool detached;                              /**< 是否生成detached SignedData */
+    const hpkcs7_signer_params_t *signers;      /**< 签名者配置数组 */
+    size_t signer_count;                        /**< 签名者数量 */
+    const hpkcs7_certificate_choice_t *certificates;    /**< 额外嵌入证书 */
+    size_t certificate_count;                   /**< 额外证书数量 */
+    const hpkcs7_revocation_choice_t *crls;     /**< 嵌入CRL */
+    size_t crl_count;                           /**< CRL数量 */
+    bool allow_weak_algorithms;                 /**< 是否允许弱摘要算法 */
+}   hpkcs7_signed_data_sign_params_t;
+
+/** \brief 生成SignedData签名
+ *
+ * 每个签名者必须提供证书与私钥；签名算法与摘要算法须兼容。
+ * HSM绑定的私钥仅通过HSM完成签名，失败时不回落软件私钥。
+ */
+hpkcs7_status_t hpkcs7_signed_data_sign(const hpkcs7_signed_data_sign_params_t *params,hpkcs7_signed_data_t *signed_data,const hpkcs7_limits_t *limits);
+
+/** \brief DER数据切片
+ */
+typedef struct
+{
+    const uint8_t *data;                        /**< 数据地址 */
+    size_t length;                              /**< 数据长度 */
+}   hpkcs7_slice_t;
+
+/** \brief SignedData验签配置
+ */
+typedef struct
+{
+    const uint8_t *detached_content;            /**< detached内容，仅detached SignedData使用 */
+    size_t detached_content_length;             /**< detached内容长度 */
+    const hpkcs7_slice_t *extra_certificates;   /**< 外部候选证书 */
+    size_t extra_certificate_count;             /**< 外部候选证书数量 */
+    const hpkcs7_slice_t *extra_crls;           /**< 外部CRL */
+    size_t extra_crl_count;                     /**< 外部CRL数量 */
+    const hpkcs7_slice_t *trusted_certificates; /**< 链路验证信任锚 */
+    size_t trusted_certificate_count;           /**< 信任锚数量 */
+    bool validate_certificate_chain;            /**< 是否校验证书链 */
+    bool check_revocation;                      /**< 链路验证时是否检查CRL吊销 */
+    bool revocation_soft_fail;                  /**< 无法确定吊销状态时是否容忍 */
+    int64_t validation_time;                    /**< 链验证Unix时间，0表示当前时间 */
+    hx509_key_purpose_t purpose;                /**< 链验证用途 */
+    bool allow_weak_algorithms;                 /**< 是否允许弱摘要算法 */
+}   hpkcs7_signed_data_verify_options_t;
+
+/** \brief SignedData验签
+ *
+ * 验证所有签名者：signerIdentifier匹配证书、signedAttrs(若存在)的
+ * content-type/message-digest、签名值及可选的证书链/吊销状态。
+ */
+hpkcs7_status_t hpkcs7_signed_data_verify(const hpkcs7_signed_data_t *signed_data,const hpkcs7_signed_data_verify_options_t *options,const hpkcs7_limits_t *limits);
 
 #ifdef __cplusplus
 }

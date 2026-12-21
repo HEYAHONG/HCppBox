@@ -22,13 +22,20 @@ int main(int argc,const char *argv[])
     ok=ok && (HPKCS7_MAX_ATTRIBUTE_VALUES>0U);
     ok=ok && (HPKCS7_MAX_CERTIFICATES>0U);
     ok=ok && (HPKCS7_MAX_CRLS>0U);
+    ok=ok && (HPKCS7_MAX_SIGNERS>0U);
+    ok=ok && (HPKCS7_MAX_SIGNATURE_LENGTH>0U);
+    ok=ok && (HPKCS7_ALLOW_WEAK_ALGORITHMS==0 || HPKCS7_ALLOW_WEAK_ALGORITHMS==1);
     ok=ok && (HPKCS7_PEM_MAX_LABEL_LENGTH>0U);
     ok=ok && (HPKCS7_PEM_MAX_LINE_LENGTH>0U);
     ok=ok && (HPKCS7_PEM_LINE_LENGTH>0U);
     ok=ok && (hpkcs7_status_string(HPKCS7_OK)!=NULL);
+    ok=ok && (hpkcs7_status_string(HPKCS7_ERROR_INVALID_SIGNATURE)!=NULL);
+    ok=ok && (hpkcs7_status_string(HPKCS7_ERROR_WEAK_ALGORITHM)!=NULL);
     hpkcs7_limits_t limits;
     hpkcs7_limits_init(&limits);
     ok=ok && (limits.max_depth==HPKCS7_MAX_DEPTH);
+    ok=ok && (limits.max_signers==HPKCS7_MAX_SIGNERS);
+    ok=ok && (limits.max_signature_length==HPKCS7_MAX_SIGNATURE_LENGTH);
     hpkcs7_content_info_t info;
     hpkcs7_content_info_init(&info);
     const uint8_t data[]={'h','e','l','l','o'};
@@ -45,6 +52,13 @@ int main(int argc,const char *argv[])
     hpkcs7_content_info_free(&info);
     hpkcs7_content_info_free(&parsed);
     hpkcs7_content_info_free(&info);
+    hpkcs7_signed_data_t signed_data;
+    hpkcs7_signed_data_init(&signed_data);
+    ok=ok && (hpkcs7_signed_data_verify(&signed_data,NULL,&limits)==HPKCS7_ERROR_MISSING);
+    hpkcs7_signed_data_free(&signed_data);
+    hpkcs7_signer_identifier_t identifier;
+    hpkcs7_signer_identifier_init(&identifier);
+    hpkcs7_signer_identifier_free(&identifier);
     printf("hpkcs7_header_test: %s\r\n",ok?"ok":"failed");
     return ok?0:1;
 }

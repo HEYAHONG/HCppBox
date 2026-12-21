@@ -9,3 +9,5 @@
 #include "hpkcs7.h"
 
 #include "hpkcs7/hpkcs7_core.c"
+#include "hpkcs7/hpkcs7_signed.c"
+#include "hpkcs7/hpkcs7_sign.c"

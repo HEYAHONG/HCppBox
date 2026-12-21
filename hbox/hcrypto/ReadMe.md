@@ -622,7 +622,7 @@ X.509证书解析、签名与验证，支持RFC 3779地址扩展与RSA/ECDSA/EdD
 
 ## PKCS#7 / CMS
 
-支持CMS/PKCS#7 ContentInfo与Data内容、版本/算法标识/属性/证书与CRL引用结构及严格DER/BER/PEM编解码，其余内容类型以不透明DER容器保留。
+支持CMS/PKCS#7 ContentInfo、SignedData签名/验签与严格DER/BER/PEM编解码，支持附加/分离内容、多签名者、属性、证书/CRL及HSM密钥签名绑定；其余内容类型以不透明DER容器保留。
 
 - [hpkcs7.h](hpkcs7.h)
 - [hpkcs7.c](hpkcs7.c)
@@ -752,6 +752,9 @@ X.509证书解析、签名与验证，支持RFC 3779地址扩展与RSA/ECDSA/EdD
 | `HPKCS7_PEM_MAX_LABEL_LENGTH` | PKCS#7/CMS PEM标签最大长度 | 默认 `64` |
 | `HPKCS7_PEM_MAX_LINE_LENGTH` | PKCS#7/CMS PEM输入行最大长度 | 默认 `255` |
 | `HPKCS7_PEM_LINE_LENGTH` | PKCS#7/CMS PEM编码每行字符数 | 默认 `64` |
+| `HPKCS7_MAX_SIGNERS` | PKCS#7/CMS SignedData签名者数量上限 | 默认 `16` |
+| `HPKCS7_MAX_SIGNATURE_LENGTH` | PKCS#7/CMS 单签名值长度上限 | 默认 `65536` |
+| `HPKCS7_ALLOW_WEAK_ALGORITHMS` | PKCS#7/CMS 默认是否允许MD5/SHA-1等弱摘要 | 默认 `0` |
 | `HHKDF_MAX_HASH_LENGTH` | HKDF 最大摘要长度 | 默认 `64` |
 | `HHKDF_MAX_OUTPUT_LENGTH` | HKDF 最大输出长度 | 默认 `255*HHKDF_MAX_HASH_LENGTH` |
 | `HPRF_MAX_OUTPUT_LENGTH` | TLS PRF 最大输出长度 | 默认 `64*1024` |
