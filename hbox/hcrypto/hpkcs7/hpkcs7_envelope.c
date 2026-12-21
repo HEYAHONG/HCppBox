@@ -83,32 +83,8 @@ static hpkcs7_limits_t hpkcs7_env_limits(const hpkcs7_limits_t *limits)
     return effective;
 }
 
-const uint8_t *hpkcs7_internal_oid_enveloped_data(size_t *length)
-{
-    if(length!=NULL)
-    {
-        *length=sizeof(hpkcs7_env_oid_enveloped_data);
-    }
-    return hpkcs7_env_oid_enveloped_data;
-}
 
-const uint8_t *hpkcs7_internal_oid_auth_enveloped_data(size_t *length)
-{
-    if(length!=NULL)
-    {
-        *length=sizeof(hpkcs7_env_oid_auth_enveloped_data);
-    }
-    return hpkcs7_env_oid_auth_enveloped_data;
-}
 
-const uint8_t *hpkcs7_internal_oid_encrypted_data(size_t *length)
-{
-    if(length!=NULL)
-    {
-        *length=sizeof(hpkcs7_env_oid_encrypted_data);
-    }
-    return hpkcs7_env_oid_encrypted_data;
-}
 
 static bool hpkcs7_env_algorithm_oid(const hpkcs7_algorithm_identifier_t *algorithm,const uint8_t *oid,size_t oid_length)
 {
@@ -169,7 +145,7 @@ static hpkcs7_status_t hpkcs7_env_validate_integer_nonnegative(const hpkcs7_tlv_
     return HPKCS7_OK;
 }
 
-size_t hpkcs7_internal_content_cipher_key_length(hpkcs7_content_cipher_t cipher)
+static size_t hpkcs7_internal_content_cipher_key_length(hpkcs7_content_cipher_t cipher)
 {
     switch(cipher)
     {
@@ -192,7 +168,7 @@ size_t hpkcs7_internal_content_cipher_key_length(hpkcs7_content_cipher_t cipher)
     }
 }
 
-bool hpkcs7_internal_content_cipher_is_aead(hpkcs7_content_cipher_t cipher)
+static bool hpkcs7_internal_content_cipher_is_aead(hpkcs7_content_cipher_t cipher)
 {
     switch(cipher)
     {
@@ -302,7 +278,7 @@ static hpkcs7_status_t hpkcs7_env_decode_cipher_oid(const hpkcs7_algorithm_ident
     return HPKCS7_OK;
 }
 
-hpkcs7_status_t hpkcs7_internal_resolve_content_cipher(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_content_cipher_params_t *params)
+static hpkcs7_status_t hpkcs7_internal_resolve_content_cipher(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_content_cipher_params_t *params)
 {
     if((algorithm==NULL) || (params==NULL))
     {
@@ -447,7 +423,7 @@ static const uint8_t *hpkcs7_env_content_cipher_oid(hpkcs7_content_cipher_t ciph
     }
 }
 
-hpkcs7_status_t hpkcs7_internal_build_content_cipher_algorithm(hpkcs7_content_cipher_t cipher,const uint8_t *iv,size_t iv_length,uint8_t tag_length,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm)
+static hpkcs7_status_t hpkcs7_internal_build_content_cipher_algorithm(hpkcs7_content_cipher_t cipher,const uint8_t *iv,size_t iv_length,uint8_t tag_length,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm)
 {
     if((iv==NULL) || (algorithm==NULL))
     {
@@ -1342,7 +1318,7 @@ hpkcs7_status_t hpkcs7_originator_identifier_encode(const hpkcs7_originator_iden
 
 /* 算法参数解析与构造 */
 
-void hpkcs7_internal_oaep_params_init(hpkcs7_oaep_params_t *params)
+static void hpkcs7_internal_oaep_params_init(hpkcs7_oaep_params_t *params)
 {
     if(params==NULL)
     {
@@ -1353,7 +1329,7 @@ void hpkcs7_internal_oaep_params_init(hpkcs7_oaep_params_t *params)
     params->mgf_hash=HX509_DIGEST_ALGORITHM_SHA1;
 }
 
-void hpkcs7_internal_oaep_params_free(hpkcs7_oaep_params_t *params)
+static void hpkcs7_internal_oaep_params_free(hpkcs7_oaep_params_t *params)
 {
     if(params==NULL)
     {
@@ -1398,7 +1374,7 @@ static hpkcs7_status_t hpkcs7_env_parse_explicit_algorithm(const hpkcs7_parse_st
     return hpkcs7_algorithm_identifier_parse(inner.raw,inner.length,algorithm,limits);
 }
 
-hpkcs7_status_t hpkcs7_internal_parse_oaep_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_oaep_params_t *params)
+static hpkcs7_status_t hpkcs7_internal_parse_oaep_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_oaep_params_t *params)
 {
     if((algorithm==NULL) || (params==NULL))
     {
@@ -1576,7 +1552,7 @@ static hpkcs7_status_t hpkcs7_env_build_digest_algorithm(hx509_digest_algorithm_
     return hpkcs7_algorithm_identifier_set(algorithm,oid,oid_length,NULL,0,limits);
 }
 
-hpkcs7_status_t hpkcs7_internal_build_oaep_algorithm(hx509_digest_algorithm_t hash,hx509_digest_algorithm_t mgf_hash,const uint8_t *label,size_t label_length,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm)
+static hpkcs7_status_t hpkcs7_internal_build_oaep_algorithm(hx509_digest_algorithm_t hash,hx509_digest_algorithm_t mgf_hash,const uint8_t *label,size_t label_length,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm)
 {
     if((algorithm==NULL) || (label_length>0 && label==NULL))
     {
@@ -1744,7 +1720,7 @@ hpkcs7_status_t hpkcs7_internal_build_oaep_algorithm(hx509_digest_algorithm_t ha
     return status;
 }
 
-hpkcs7_status_t hpkcs7_internal_resolve_key_wrap_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_key_wrap_info_t *info)
+static hpkcs7_status_t hpkcs7_internal_resolve_key_wrap_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_key_wrap_info_t *info)
 {
     if((algorithm==NULL) || (info==NULL))
     {
@@ -1800,7 +1776,7 @@ hpkcs7_status_t hpkcs7_internal_resolve_key_wrap_algorithm(const hpkcs7_algorith
     return HPKCS7_ERROR_UNSUPPORTED_ALGORITHM;
 }
 
-hpkcs7_status_t hpkcs7_internal_build_key_wrap_algorithm(hpkcs7_key_wrap_algorithm_t wrap,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm)
+static hpkcs7_status_t hpkcs7_internal_build_key_wrap_algorithm(hpkcs7_key_wrap_algorithm_t wrap,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm)
 {
     if(algorithm==NULL)
     {
@@ -1956,7 +1932,7 @@ static hpkcs7_status_t hpkcs7_env_resolve_hpke_kem_parameters(const hpkcs7_algor
     return status;
 }
 
-hpkcs7_status_t hpkcs7_internal_resolve_key_agreement_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_key_agreement_scheme_t *scheme)
+static hpkcs7_status_t hpkcs7_internal_resolve_key_agreement_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_key_agreement_scheme_t *scheme)
 {
     if((algorithm==NULL) || (scheme==NULL))
     {
@@ -2056,7 +2032,7 @@ hpkcs7_status_t hpkcs7_internal_resolve_key_agreement_algorithm(const hpkcs7_alg
     return status;
 }
 
-hpkcs7_status_t hpkcs7_internal_build_key_agreement_algorithm(const hpkcs7_key_agreement_scheme_t *scheme,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm)
+static hpkcs7_status_t hpkcs7_internal_build_key_agreement_algorithm(const hpkcs7_key_agreement_scheme_t *scheme,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm)
 {
     if((scheme==NULL) || (algorithm==NULL))
     {
@@ -2229,7 +2205,7 @@ hpkcs7_status_t hpkcs7_internal_build_key_agreement_algorithm(const hpkcs7_key_a
     return status;
 }
 
-void hpkcs7_internal_pbkdf2_params_init(hpkcs7_pbkdf2_params_t *params)
+static void hpkcs7_internal_pbkdf2_params_init(hpkcs7_pbkdf2_params_t *params)
 {
     if(params==NULL)
     {
@@ -2239,7 +2215,7 @@ void hpkcs7_internal_pbkdf2_params_init(hpkcs7_pbkdf2_params_t *params)
     params->prf=HPBKDF2_HASH_SHA1;
 }
 
-void hpkcs7_internal_pbkdf2_params_free(hpkcs7_pbkdf2_params_t *params)
+static void hpkcs7_internal_pbkdf2_params_free(hpkcs7_pbkdf2_params_t *params)
 {
     if(params==NULL)
     {
@@ -2284,7 +2260,7 @@ static const uint8_t *hpkcs7_env_pbkdf2_prf_oid(hpbkdf2_hash_t prf,size_t *oid_l
     }
 }
 
-hpkcs7_status_t hpkcs7_internal_parse_pbkdf2_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_pbkdf2_params_t *params)
+static hpkcs7_status_t hpkcs7_internal_parse_pbkdf2_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_pbkdf2_params_t *params)
 {
     if((algorithm==NULL) || (params==NULL))
     {
@@ -2422,7 +2398,7 @@ hpkcs7_status_t hpkcs7_internal_parse_pbkdf2_algorithm(const hpkcs7_algorithm_id
     return HPKCS7_OK;
 }
 
-hpkcs7_status_t hpkcs7_internal_build_pbkdf2_algorithm(hpbkdf2_hash_t prf,const uint8_t *salt,size_t salt_length,uint32_t iterations,uint32_t key_length,bool include_key_length,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm)
+static hpkcs7_status_t hpkcs7_internal_build_pbkdf2_algorithm(hpbkdf2_hash_t prf,const uint8_t *salt,size_t salt_length,uint32_t iterations,uint32_t key_length,bool include_key_length,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm)
 {
     if((algorithm==NULL) || (salt==NULL) || (salt_length==0) || (iterations==0))
     {
@@ -2485,7 +2461,7 @@ hpkcs7_status_t hpkcs7_internal_build_pbkdf2_algorithm(hpbkdf2_hash_t prf,const 
     return status;
 }
 
-hpkcs7_status_t hpkcs7_internal_parse_pwri_kek_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *inner)
+static hpkcs7_status_t hpkcs7_internal_parse_pwri_kek_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *inner)
 {
     if((algorithm==NULL) || (inner==NULL))
     {
@@ -2516,7 +2492,7 @@ hpkcs7_status_t hpkcs7_internal_parse_pwri_kek_algorithm(const hpkcs7_algorithm_
     return HPKCS7_OK;
 }
 
-hpkcs7_status_t hpkcs7_internal_build_pwri_kek_algorithm(const hpkcs7_algorithm_identifier_t *inner,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm)
+static hpkcs7_status_t hpkcs7_internal_build_pwri_kek_algorithm(const hpkcs7_algorithm_identifier_t *inner,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm)
 {
     if((inner==NULL) || (algorithm==NULL))
     {
@@ -2676,7 +2652,7 @@ static hpkcs7_status_t hpkcs7_env_validate_rsa_kem_parameters(const hpkcs7_algor
     return status;
 }
 
-hpkcs7_status_t hpkcs7_internal_validate_key_encryption_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits)
+static hpkcs7_status_t hpkcs7_internal_validate_key_encryption_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits)
 {
     if(algorithm==NULL)
     {
@@ -2712,7 +2688,7 @@ hpkcs7_status_t hpkcs7_internal_validate_key_encryption_algorithm(const hpkcs7_a
     return status;
 }
 
-hpkcs7_status_t hpkcs7_internal_validate_key_derivation_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits)
+static hpkcs7_status_t hpkcs7_internal_validate_key_derivation_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits)
 {
     if(algorithm==NULL)
     {

@@ -122,7 +122,7 @@ const char *hpkcs7_status_string(hpkcs7_status_t status)
     }
 }
 
-void hpkcs7_state_init(hpkcs7_parse_state_t *state,const hpkcs7_limits_t *limits)
+static void hpkcs7_state_init(hpkcs7_parse_state_t *state,const hpkcs7_limits_t *limits)
 {
     if(state==NULL)
     {
@@ -150,17 +150,8 @@ static hpkcs7_limits_t hpkcs7_effective_limits(const hpkcs7_limits_t *limits)
     return result;
 }
 
-hpkcs7_status_t hpkcs7_check_input_length(const hpkcs7_limits_t *limits,size_t length)
-{
-    hpkcs7_limits_t effective=hpkcs7_effective_limits(limits);
-    if(length > effective.max_input_length)
-    {
-        return HPKCS7_ERROR_TOO_LARGE;
-    }
-    return HPKCS7_OK;
-}
 
-bool hpkcs7_size_add(size_t a,size_t b,size_t *result)
+static bool hpkcs7_size_add(size_t a,size_t b,size_t *result)
 {
     if(result==NULL)
     {
@@ -174,7 +165,7 @@ bool hpkcs7_size_add(size_t a,size_t b,size_t *result)
     return true;
 }
 
-bool hpkcs7_size_mul(size_t a,size_t b,size_t *result)
+static bool hpkcs7_size_mul(size_t a,size_t b,size_t *result)
 {
     if(result==NULL)
     {
@@ -188,7 +179,7 @@ bool hpkcs7_size_mul(size_t a,size_t b,size_t *result)
     return true;
 }
 
-int hpkcs7_der_compare(const uint8_t *left,size_t left_length,const uint8_t *right,size_t right_length)
+static int hpkcs7_der_compare(const uint8_t *left,size_t left_length,const uint8_t *right,size_t right_length)
 {
     size_t common=(left_length<right_length)?left_length:right_length;
     if(common>0)
@@ -376,7 +367,7 @@ static hpkcs7_status_t hpkcs7_parse_ber_length(const uint8_t *data,size_t length
     return HPKCS7_OK;
 }
 
-hpkcs7_status_t hpkcs7_oid_validate_content(const uint8_t *data,size_t length,const hpkcs7_limits_t *limits)
+static hpkcs7_status_t hpkcs7_oid_validate_content(const uint8_t *data,size_t length,const hpkcs7_limits_t *limits)
 {
     if((data==NULL) || (length==0))
     {
@@ -550,7 +541,7 @@ static hpkcs7_status_t hpkcs7_check_universal(const hpkcs7_parse_state_t *state,
     return HPKCS7_OK;
 }
 
-hpkcs7_status_t hpkcs7_read_der_shallow(hpkcs7_parse_state_t *state,const uint8_t *data,size_t length,size_t depth,hpkcs7_tlv_t *tlv,size_t *consumed)
+static hpkcs7_status_t hpkcs7_read_der_shallow(hpkcs7_parse_state_t *state,const uint8_t *data,size_t length,size_t depth,hpkcs7_tlv_t *tlv,size_t *consumed)
 {
     if((state==NULL) || (data==NULL) || (tlv==NULL) || (consumed==NULL))
     {
@@ -626,7 +617,7 @@ hpkcs7_status_t hpkcs7_read_der_shallow(hpkcs7_parse_state_t *state,const uint8_
     return HPKCS7_OK;
 }
 
-hpkcs7_status_t hpkcs7_validate_der_children(hpkcs7_parse_state_t *state,const hpkcs7_tlv_t *tlv,size_t depth)
+static hpkcs7_status_t hpkcs7_validate_der_children(hpkcs7_parse_state_t *state,const hpkcs7_tlv_t *tlv,size_t depth)
 {
     if((state==NULL) || (tlv==NULL))
     {
@@ -670,7 +661,7 @@ hpkcs7_status_t hpkcs7_validate_der_children(hpkcs7_parse_state_t *state,const h
     return HPKCS7_OK;
 }
 
-hpkcs7_status_t hpkcs7_validate_der_prefix(hpkcs7_parse_state_t *state,const uint8_t *data,size_t length,size_t depth,hpkcs7_tlv_t *tlv,size_t *consumed)
+static hpkcs7_status_t hpkcs7_validate_der_prefix(hpkcs7_parse_state_t *state,const uint8_t *data,size_t length,size_t depth,hpkcs7_tlv_t *tlv,size_t *consumed)
 {
     hpkcs7_status_t status=hpkcs7_read_der_shallow(state,data,length,depth,tlv,consumed);
     if(status!=HPKCS7_OK)
@@ -685,7 +676,7 @@ hpkcs7_status_t hpkcs7_validate_der_prefix(hpkcs7_parse_state_t *state,const uin
     return HPKCS7_OK;
 }
 
-hpkcs7_status_t hpkcs7_validate_ber_one(hpkcs7_parse_state_t *state,const uint8_t *data,size_t length,size_t depth,hpkcs7_tlv_t *tlv,size_t *consumed)
+static hpkcs7_status_t hpkcs7_validate_ber_one(hpkcs7_parse_state_t *state,const uint8_t *data,size_t length,size_t depth,hpkcs7_tlv_t *tlv,size_t *consumed)
 {
     if((state==NULL) || (data==NULL) || (tlv==NULL) || (consumed==NULL))
     {
@@ -927,7 +918,7 @@ hpkcs7_status_t hpkcs7_tlv_parse(const uint8_t *data,size_t length,hpkcs7_asn1_e
     return HPKCS7_ERROR_INVALID_ARGUMENT;
 }
 
-void hpkcs7_cursor_init(hpkcs7_cursor_t *cursor,hpkcs7_parse_state_t *state,const uint8_t *data,size_t length,size_t depth)
+static void hpkcs7_cursor_init(hpkcs7_cursor_t *cursor,hpkcs7_parse_state_t *state,const uint8_t *data,size_t length,size_t depth)
 {
     if(cursor==NULL)
     {
@@ -940,12 +931,12 @@ void hpkcs7_cursor_init(hpkcs7_cursor_t *cursor,hpkcs7_parse_state_t *state,cons
     cursor->depth=depth;
 }
 
-bool hpkcs7_cursor_has_more(const hpkcs7_cursor_t *cursor)
+static bool hpkcs7_cursor_has_more(const hpkcs7_cursor_t *cursor)
 {
     return (cursor!=NULL) && (cursor->offset < cursor->length);
 }
 
-hpkcs7_status_t hpkcs7_cursor_next(hpkcs7_cursor_t *cursor,hpkcs7_tlv_t *tlv)
+static hpkcs7_status_t hpkcs7_cursor_next(hpkcs7_cursor_t *cursor,hpkcs7_tlv_t *tlv)
 {
     if((cursor==NULL) || (cursor->state==NULL) || (tlv==NULL))
     {
@@ -965,7 +956,7 @@ hpkcs7_status_t hpkcs7_cursor_next(hpkcs7_cursor_t *cursor,hpkcs7_tlv_t *tlv)
     return HPKCS7_OK;
 }
 
-hpkcs7_status_t hpkcs7_read_sequence(hpkcs7_cursor_t *cursor,hpkcs7_tlv_t *tlv)
+static hpkcs7_status_t hpkcs7_read_sequence(hpkcs7_cursor_t *cursor,hpkcs7_tlv_t *tlv)
 {
     if(!hpkcs7_cursor_has_more(cursor))
     {
@@ -983,7 +974,7 @@ hpkcs7_status_t hpkcs7_read_sequence(hpkcs7_cursor_t *cursor,hpkcs7_tlv_t *tlv)
     return HPKCS7_OK;
 }
 
-hpkcs7_status_t hpkcs7_read_oid(hpkcs7_cursor_t *cursor,const hpkcs7_parse_state_t *state,hpkcs7_tlv_t *tlv)
+static hpkcs7_status_t hpkcs7_read_oid(hpkcs7_cursor_t *cursor,const hpkcs7_parse_state_t *state,hpkcs7_tlv_t *tlv)
 {
     if(!hpkcs7_cursor_has_more(cursor))
     {
@@ -1001,7 +992,7 @@ hpkcs7_status_t hpkcs7_read_oid(hpkcs7_cursor_t *cursor,const hpkcs7_parse_state
     return hpkcs7_oid_validate_content(tlv->value,tlv->value_length,(state!=NULL)?&state->limits:NULL);
 }
 
-hpkcs7_status_t hpkcs7_read_integer_tlv(hpkcs7_cursor_t *cursor,hpkcs7_tlv_t *tlv)
+static hpkcs7_status_t hpkcs7_read_integer_tlv(hpkcs7_cursor_t *cursor,hpkcs7_tlv_t *tlv)
 {
     if(!hpkcs7_cursor_has_more(cursor))
     {
@@ -1019,7 +1010,7 @@ hpkcs7_status_t hpkcs7_read_integer_tlv(hpkcs7_cursor_t *cursor,hpkcs7_tlv_t *tl
     return HPKCS7_OK;
 }
 
-hpkcs7_status_t hpkcs7_integer_tlv_to_u32(const hpkcs7_tlv_t *tlv,uint32_t *value)
+static hpkcs7_status_t hpkcs7_integer_tlv_to_u32(const hpkcs7_tlv_t *tlv,uint32_t *value)
 {
     if((tlv==NULL) || (value==NULL))
     {
@@ -1052,7 +1043,7 @@ hpkcs7_status_t hpkcs7_integer_tlv_to_u32(const hpkcs7_tlv_t *tlv,uint32_t *valu
     return HPKCS7_OK;
 }
 
-hpkcs7_status_t hpkcs7_validate_der_blob(const uint8_t *data,size_t length,const hpkcs7_limits_t *limits)
+static hpkcs7_status_t hpkcs7_validate_der_blob(const uint8_t *data,size_t length,const hpkcs7_limits_t *limits)
 {
     if((data==NULL) || (length==0))
     {
@@ -1061,7 +1052,7 @@ hpkcs7_status_t hpkcs7_validate_der_blob(const uint8_t *data,size_t length,const
     return hpkcs7_der_validate(data,length,limits);
 }
 
-size_t hpkcs7_der_header_size(size_t content_length)
+static size_t hpkcs7_der_header_size(size_t content_length)
 {
     if(content_length < 0x80u)
     {
@@ -1077,7 +1068,7 @@ size_t hpkcs7_der_header_size(size_t content_length)
     return 2+bytes;
 }
 
-size_t hpkcs7_der_write_header(uint8_t tag,size_t content_length,uint8_t *output)
+static size_t hpkcs7_der_write_header(uint8_t tag,size_t content_length,uint8_t *output)
 {
     if(output==NULL)
     {
@@ -1104,7 +1095,7 @@ size_t hpkcs7_der_write_header(uint8_t tag,size_t content_length,uint8_t *output
     return 2+bytes;
 }
 
-hpkcs7_status_t hpkcs7_der_encode_wrap(uint8_t tag,const uint8_t *content,size_t content_length,uint8_t *output,size_t output_capacity,size_t *output_length)
+static hpkcs7_status_t hpkcs7_der_encode_wrap(uint8_t tag,const uint8_t *content,size_t content_length,uint8_t *output,size_t output_capacity,size_t *output_length)
 {
     if(output_length==NULL)
     {
@@ -1141,7 +1132,7 @@ hpkcs7_status_t hpkcs7_der_encode_wrap(uint8_t tag,const uint8_t *content,size_t
     return HPKCS7_OK;
 }
 
-hpkcs7_status_t hpkcs7_alloc_copy(const uint8_t *data,size_t length,uint8_t **output)
+static hpkcs7_status_t hpkcs7_alloc_copy(const uint8_t *data,size_t length,uint8_t **output)
 {
     if(output==NULL)
     {
@@ -1166,7 +1157,7 @@ hpkcs7_status_t hpkcs7_alloc_copy(const uint8_t *data,size_t length,uint8_t **ou
     return HPKCS7_OK;
 }
 
-void hpkcs7_free_buffer(uint8_t **data,size_t *length)
+static void hpkcs7_free_buffer(uint8_t **data,size_t *length)
 {
     if(data==NULL)
     {
@@ -2090,7 +2081,7 @@ void hpkcs7_attribute_free(hpkcs7_attribute_t *attribute)
     memset(attribute,0,sizeof(*attribute));
 }
 
-hpkcs7_status_t hpkcs7_parse_attribute_internal(hpkcs7_parse_state_t *state,const hpkcs7_tlv_t *tlv,size_t depth,const hpkcs7_limits_t *limits,hpkcs7_attribute_t *attribute)
+static hpkcs7_status_t hpkcs7_parse_attribute_internal(hpkcs7_parse_state_t *state,const hpkcs7_tlv_t *tlv,size_t depth,const hpkcs7_limits_t *limits,hpkcs7_attribute_t *attribute)
 {
     if((state==NULL) || (tlv==NULL) || (attribute==NULL))
     {
@@ -2239,7 +2230,7 @@ hpkcs7_status_t hpkcs7_attribute_parse(const uint8_t *der,size_t der_length,cons
     return HPKCS7_OK;
 }
 
-hpkcs7_status_t hpkcs7_encode_attribute_internal(const hpkcs7_attribute_t *attribute,const hpkcs7_limits_t *limits,uint8_t **output,size_t *output_length)
+static hpkcs7_status_t hpkcs7_encode_attribute_internal(const hpkcs7_attribute_t *attribute,const hpkcs7_limits_t *limits,uint8_t **output,size_t *output_length)
 {
     if((attribute==NULL) || (output==NULL) || (output_length==NULL))
     {
