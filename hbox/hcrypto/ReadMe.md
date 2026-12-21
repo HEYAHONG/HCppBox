@@ -45,7 +45,7 @@ Base64编解码。
 
 ## ASN.1
 
-ASN.1 BER/DER与PEM编解码。
+ASN.1 BER/DER与PEM编解码，支持BOOLEAN原始值保留、DER规范化校验与无模板TLV重编码。
 
 - [hasn1.c](hasn1.c)
 - [hasn1.h](hasn1.h)
@@ -801,6 +801,8 @@ X.509证书解析、签名与验证，支持RFC 3779地址扩展与RSA/ECDSA/EdD
 | `HHMAC_DRBG_MAX_OUTPUT_LENGTH` | HMAC-DRBG 最大单次输出长度 | 默认 `64KiB` |
 | `HHMAC_DRBG_RESEED_INTERVAL` | HMAC-DRBG 重播种间隔 | 默认 `1<<48` |
 | `HASN1_BER_TYPE_TAG_MAX_LENGTH` | ASN.1 BER 标签最大编码长度 | 默认 `10` |
+| `HASN1_BER_DER_MAX_DEPTH` | ASN.1 TLV/DER 递归深度上限 | 默认 `64` |
+| `HASN1_BER_DER_MAX_ELEMENTS` | ASN.1 TLV/DER 元素总数上限 | 默认 `4096` |
 | `HASN1_FILE_PEM_LABEL_MAX_LENGTH` | PEM 标签最大长度 | 默认 `64` |
 | `HASN1_FILE_PEM_LINE_MAX_LENGTH` | PEM 输入行最大长度 | 默认 `255` |
 | `HASN1_FILE_PEM_LINE_LENGTH` | PEM 编码每行字符数 | 默认 `64` |
