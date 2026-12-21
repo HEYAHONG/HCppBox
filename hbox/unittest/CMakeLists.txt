@@ -67,6 +67,9 @@ endif()
 if(NOT DEFINED HBOX_HTLS_DISABLE_NGTCP2)
     set(HBOX_HTLS_DISABLE_NGTCP2 OFF)
 endif()
+if(NOT DEFINED HBOX_HTLS_NGTCP2_PREFER_STATIC)
+    set(HBOX_HTLS_NGTCP2_PREFER_STATIC ON)
+endif()
 if(NOT DEFINED HBOX_HTLS_DISABLE_WOLFSSL)
     set(HBOX_HTLS_DISABLE_WOLFSSL OFF)
 endif()
@@ -290,12 +293,32 @@ if(OPENSSL_FOUND AND Threads_FOUND)
     target_compile_definitions(HBox PRIVATE HTLS_ENABLE_INTERNAL_TEST_API=1)
 
     set(HBOX_HTLS_HAVE_NGTCP2 FALSE)
+    set(HBOX_HTLS_NGTCP2_STATIC FALSE)
     if(PkgConfig_FOUND AND NOT HBOX_HTLS_DISABLE_NGTCP2 AND NOT WIN32)
         pkg_check_modules(NGTCP2 QUIET IMPORTED_TARGET libngtcp2)
         pkg_check_modules(NGTCP2_CRYPTO_OSSL QUIET IMPORTED_TARGET libngtcp2_crypto_ossl)
         if(NGTCP2_FOUND AND NGTCP2_CRYPTO_OSSL_FOUND)
             set(HBOX_HTLS_HAVE_NGTCP2 TRUE)
-            message(STATUS "htls_test: libngtcp2 interop enabled (${NGTCP2_VERSION})")
+            # 优先直接链接静态库，避免 crypto_ossl 动态库携带的 libssl/libcrypto
+            # 与所选用 OpenSSL 主版本不一致时在同一进程混用。
+            if(HBOX_HTLS_NGTCP2_PREFER_STATIC)
+                find_file(HBOX_HTLS_NGTCP2_LIBRARY
+                    NAMES libngtcp2.a
+                    PATHS ${NGTCP2_LIBRARY_DIRS} ${NGTCP2_LIBDIR}
+                    NO_DEFAULT_PATH)
+                find_file(HBOX_HTLS_NGTCP2_CRYPTO_OSSL_LIBRARY
+                    NAMES libngtcp2_crypto_ossl.a
+                    PATHS ${NGTCP2_CRYPTO_OSSL_LIBRARY_DIRS} ${NGTCP2_CRYPTO_OSSL_LIBDIR}
+                    NO_DEFAULT_PATH)
+                if(HBOX_HTLS_NGTCP2_LIBRARY AND HBOX_HTLS_NGTCP2_CRYPTO_OSSL_LIBRARY)
+                    set(HBOX_HTLS_NGTCP2_STATIC TRUE)
+                endif()
+            endif()
+            if(HBOX_HTLS_NGTCP2_STATIC)
+                message(STATUS "htls_test: libngtcp2 interop enabled (${NGTCP2_VERSION}, static)")
+            else()
+                message(STATUS "htls_test: libngtcp2 interop enabled (${NGTCP2_VERSION})")
+            endif()
         else()
             message(STATUS "htls_test: libngtcp2 not found; QUIC ngtcp2 interop tests will skip")
         endif()
@@ -378,7 +401,20 @@ if(OPENSSL_FOUND AND Threads_FOUND)
         endif()
         if(HBOX_HTLS_HAVE_NGTCP2)
             target_compile_definitions(${HBOX_HTLS_TEST_TARGET} PRIVATE HTLS_HAVE_NGTCP2=1)
-            target_link_libraries(${HBOX_HTLS_TEST_TARGET} PkgConfig::NGTCP2 PkgConfig::NGTCP2_CRYPTO_OSSL)
+            if(HBOX_HTLS_NGTCP2_STATIC)
+                target_include_directories(${HBOX_HTLS_TEST_TARGET} PRIVATE
+                    ${NGTCP2_INCLUDE_DIRS} ${NGTCP2_CRYPTO_OSSL_INCLUDE_DIRS})
+                if(NGTCP2_CFLAGS_OTHER OR NGTCP2_CRYPTO_OSSL_CFLAGS_OTHER)
+                    target_compile_options(${HBOX_HTLS_TEST_TARGET} PRIVATE
+                        ${NGTCP2_CFLAGS_OTHER} ${NGTCP2_CRYPTO_OSSL_CFLAGS_OTHER})
+                endif()
+                target_link_libraries(${HBOX_HTLS_TEST_TARGET}
+                    ${HBOX_HTLS_NGTCP2_CRYPTO_OSSL_LIBRARY}
+                    ${HBOX_HTLS_NGTCP2_LIBRARY}
+                    OpenSSL::SSL OpenSSL::Crypto)
+            else()
+                target_link_libraries(${HBOX_HTLS_TEST_TARGET} PkgConfig::NGTCP2 PkgConfig::NGTCP2_CRYPTO_OSSL)
+            endif()
         endif()
         if(HBOX_HTLS_HAVE_WOLFSSL)
             target_compile_definitions(${HBOX_HTLS_TEST_TARGET} PRIVATE HTLS_HAVE_WOLFSSL=1)
