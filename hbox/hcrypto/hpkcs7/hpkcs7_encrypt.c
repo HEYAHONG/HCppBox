@@ -4755,7 +4755,7 @@ hpkcs7_status_t hpkcs7_enveloped_data_encrypt(const hpkcs7_enveloped_encrypt_par
     {
         default_iv=12U;
     }
-    uint8_t iv_buffer[HPKCS7_MAX_IV_LENGTH];
+    uint8_t iv_buffer[16];
     memset(iv_buffer,0,sizeof(iv_buffer));
     const uint8_t *iv=NULL;
     size_t iv_length=default_iv;
