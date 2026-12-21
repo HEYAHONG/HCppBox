@@ -153,8 +153,11 @@ int hhsm_symbol_test(int argc,const char *argv[])
         {"hx509_certificate_request_verify",(uintptr_t)&hx509_certificate_request_verify},
 #if HHSM_PKCS11_ENABLE
         {"hhsm_pkcs11_config_init",(uintptr_t)&hhsm_pkcs11_config_init},
+        {"hhsm_pkcs11_extension_init",(uintptr_t)&hhsm_pkcs11_extension_init},
+        {"hhsm_pkcs11_mechanism_map_init",(uintptr_t)&hhsm_pkcs11_mechanism_map_init},
         {"hhsm_pkcs11_provider_create",(uintptr_t)&hhsm_pkcs11_provider_create},
         {"hhsm_pkcs11_error_from_ckr",(uintptr_t)&hhsm_pkcs11_error_from_ckr},
+        {"hhsm_provider_vendor_call",(uintptr_t)&hhsm_provider_vendor_call},
 #endif
     };
     bool ok=true;

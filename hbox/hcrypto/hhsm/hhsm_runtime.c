@@ -1885,6 +1885,44 @@ hhsm_error_t hhsm_operation_release(hhsm_operation_t *operation)
     return err;
 }
 
+#if HHSM_PKCS11_ENABLE
+hhsm_error_t hhsm_provider_vendor_call(hhsm_provider_t *provider,uint32_t operation,
+                                       const uint8_t *input,size_t input_length,
+                                       uint8_t *output,size_t output_capacity,size_t *output_length)
+{
+    if(output_length==NULL)
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    *output_length=0U;
+    if((provider==NULL) || ((input==NULL)&&(input_length>0U)) ||
+            ((output==NULL)&&(output_capacity>0U)))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_error_t err=hhsm_provider_acquire(provider);
+    if(err!=HHSM_OK)
+    {
+        return err;
+    }
+    if(provider->ops.vendor_call==NULL)
+    {
+        err=HHSM_ERR_NOT_SUPPORTED;
+    }
+    else
+    {
+        err=provider->ops.vendor_call(provider->usr,operation,input,input_length,output,output_capacity,output_length);
+    }
+    hhsm_provider_release(provider);
+    if((err!=HHSM_OK) && (err!=HHSM_ERR_BUFFER_TOO_SMALL))
+    {
+        if((output!=NULL) && (output_capacity>0U)) hsecure_zero(output,output_capacity);
+        *output_length=0U;
+    }
+    return err;
+}
+#endif
+
 const char *hhsm_error_string(hhsm_error_t error)
 {
     switch(error)

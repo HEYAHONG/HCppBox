@@ -56,6 +56,7 @@
 | `HHSM_PKCS11_MAX_SESSIONS` | PKCS#11 provider 最大会话数 | 默认 `32` |
 | `HHSM_PKCS11_MAX_OBJECTS` | PKCS#11 provider 单上下文最大对象映射数 | 默认 `128` |
 | `HHSM_PKCS11_MAX_MECHANISM_OPERATIONS` | PKCS#11 provider 并发机制操作上下文上限 | 默认 `16` |
+| `HHSM_PKCS11_MAX_MECHANISM_MAPS` | PKCS#11 provider 自定义机制映射条目上限 | 默认 `8` |
 | `HHSM_MOCK_MAX_OBJECTS` | mock provider 单槽位最大对象数 | 默认 `16` |
 | `HHSM_MEMORY_STORE_MAX_ENTRIES` | 内存存储默认最大条目数 | 默认 `16` |
 | `HHSM_MEMORY_STORE_MAX_VALUE_BYTES` | 内存存储默认单条目最大字节数 | 默认 `1048576` |

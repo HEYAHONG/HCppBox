@@ -191,6 +191,64 @@ hhsm_error_t hhsm_pkcs11_audit(hhsm_pkcs11_state_t *state,uint32_t event_type,hh
     return HHSM_OK;
 }
 
+bool hhsm_pkcs11_extension_ready(const hhsm_pkcs11_state_t *state)
+{
+    return (state!=NULL)&&(state->has_extension);
+}
+
+bool hhsm_pkcs11_ext_has_token_uninit(const hhsm_pkcs11_state_t *state)
+{
+    return hhsm_pkcs11_extension_ready(state) && (state->extension.token_uninit!=NULL);
+}
+
+bool hhsm_pkcs11_ext_has_factory_reset(const hhsm_pkcs11_state_t *state)
+{
+    return hhsm_pkcs11_extension_ready(state) && (state->extension.token_factory_reset!=NULL);
+}
+
+bool hhsm_pkcs11_ext_has_user_pin_unblock(const hhsm_pkcs11_state_t *state)
+{
+    return hhsm_pkcs11_extension_ready(state) && (state->extension.user_pin_unblock!=NULL);
+}
+
+bool hhsm_pkcs11_ext_has_async(const hhsm_pkcs11_state_t *state)
+{
+    return hhsm_pkcs11_extension_ready(state) && (state->extension.async_submit!=NULL) &&
+           (state->extension.async_poll!=NULL) && (state->extension.async_release!=NULL);
+}
+
+bool hhsm_pkcs11_ext_has_state(const hhsm_pkcs11_state_t *state)
+{
+    return hhsm_pkcs11_extension_ready(state) && (state->extension.state_open!=NULL) &&
+           (state->extension.state_read!=NULL) && (state->extension.state_compare_and_swap!=NULL);
+}
+
+bool hhsm_pkcs11_ext_has_backup(const hhsm_pkcs11_state_t *state)
+{
+    return hhsm_pkcs11_extension_ready(state) && ((state->extension.backup_export!=NULL) ||
+           (state->extension.backup_restore!=NULL));
+}
+
+bool hhsm_pkcs11_ext_has_stateful(const hhsm_pkcs11_state_t *state)
+{
+    return hhsm_pkcs11_extension_ready(state) && (state->extension.stateful_sign!=NULL) &&
+           (state->extension.stateful_info!=NULL);
+}
+
+bool hhsm_pkcs11_ext_has_hpke(const hhsm_pkcs11_state_t *state)
+{
+    return hhsm_pkcs11_extension_ready(state) && (state->extension.hpke_sender_setup!=NULL) &&
+           (state->extension.hpke_receiver_setup!=NULL) && (state->extension.hpke_seal!=NULL) &&
+           (state->extension.hpke_open!=NULL) && (state->extension.hpke_export!=NULL) &&
+           (state->extension.hpke_release!=NULL);
+}
+
+bool hhsm_pkcs11_ext_has_kem(const hhsm_pkcs11_state_t *state)
+{
+    return hhsm_pkcs11_extension_ready(state) && (state->extension.kem_encapsulate!=NULL) &&
+           (state->extension.kem_decapsulate!=NULL);
+}
+
 /* ------------------------------------------------------------------------- */
 /* 模板构造                                                                   */
 /* ------------------------------------------------------------------------- */
@@ -679,6 +737,14 @@ bool hhsm_pkcs11_key_type(hhsm_object_class_t object_class,hhsm_mechanism_t mech
         *out_type=CKK_ML_DSA; return true;
     case HHSM_MECH_SLH_DSA:
         *out_type=CKK_SLH_DSA; return true;
+    case HHSM_MECH_FALCON:
+        *out_type=CKK_FALCON; return true;
+    case HHSM_MECH_LMS:
+        *out_type=CKK_LMS; return true;
+    case HHSM_MECH_HSS:
+        *out_type=CKK_HSS; return true;
+    case HHSM_MECH_XMSS:
+        *out_type=CKK_XMSS; return true;
     default:
         return false;
     }
@@ -706,6 +772,224 @@ bool hhsm_pkcs11_mechanism_to_ckm(hhsm_mechanism_t mechanism,CK_MECHANISM_TYPE *
     case HHSM_MECH_SLH_DSA: *out_mech=CKM_SLH_DSA; return true;
     default: return false;
     }
+}
+
+bool hhsm_pkcs11_key_type_state(const hhsm_pkcs11_state_t *state,hhsm_object_class_t object_class,
+        hhsm_mechanism_t mechanism,CK_KEY_TYPE *out_type)
+{
+    CK_KEY_TYPE dummy_type=0U;
+    if(out_type==NULL) out_type=&dummy_type;
+    hhsm_pkcs11_mech_binding_t binding;
+    if(hhsm_pkcs11_mechanism_binding(state,mechanism,&binding) &&
+            ((binding.flags&(HHSM_PKCS11_MECH_BINDING_FLAG_SIGN|
+                             HHSM_PKCS11_MECH_BINDING_FLAG_KEM|
+                             HHSM_PKCS11_MECH_BINDING_FLAG_STATEFUL))!=0U) &&
+            ((object_class==HHSM_OBJECT_CLASS_PUBLIC_KEY)||(object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY)))
+    {
+        *out_type=binding.key_type;
+        return true;
+    }
+    return hhsm_pkcs11_key_type(object_class,mechanism,out_type);
+}
+
+bool hhsm_pkcs11_mechanism_binding(const hhsm_pkcs11_state_t *state,hhsm_mechanism_t mechanism,
+        hhsm_pkcs11_mech_binding_t *binding)
+{
+    if((binding==NULL) || (!hhsm_mechanism_is_valid(mechanism)) || (mechanism==HHSM_MECH_NONE))
+    {
+        return false;
+    }
+    memset(binding,0,sizeof(*binding));
+    binding->mechanism=mechanism;
+    if(state!=NULL)
+    {
+        for(uint32_t i=0U;i<state->mechanism_map_count;i++)
+        {
+            const hhsm_pkcs11_mechanism_map_t *map=&state->mechanism_maps[i];
+            if(map->mechanism!=mechanism) continue;
+            binding->operation_mechanism=map->operation_mechanism;
+            binding->keygen_mechanism=map->keygen_mechanism;
+            binding->key_type=map->key_type;
+            binding->parameter_set=map->parameter_set;
+            if(map->keygen_mechanism!=0U) binding->flags|=HHSM_PKCS11_MECH_BINDING_FLAG_KEYGEN;
+            if(map->operation_mechanism!=0U)
+            {
+                if(hhsm_mech_stateful_handles(mechanism))
+                {
+                    binding->flags|=HHSM_PKCS11_MECH_BINDING_FLAG_STATEFUL;
+                }
+                else if(mechanism==HHSM_MECH_HPKE)
+                {
+                    binding->flags|=HHSM_PKCS11_MECH_BINDING_FLAG_HPKE;
+                }
+                else if(hhsm_mechanism_is_post_quantum(mechanism) &&
+                        (hhsm_mech_lookup_info(mechanism,NULL)))
+                {
+                    hhsm_mechanism_info_t info;
+                    memset(&info,0,sizeof(info));
+                    if(hhsm_mech_lookup_info(mechanism,&info))
+                    {
+                        if((info.flags&HHSM_MECH_FLAG_KEM)!=0U)
+                            binding->flags|=HHSM_PKCS11_MECH_BINDING_FLAG_KEM;
+                        else if((info.flags&HHSM_MECH_FLAG_SIGNATURE)!=0U)
+                            binding->flags|=HHSM_PKCS11_MECH_BINDING_FLAG_SIGN;
+                    }
+                }
+                else if(hhsm_mech_lookup_info(mechanism,NULL))
+                {
+                    hhsm_mechanism_info_t info;
+                    memset(&info,0,sizeof(info));
+                    if(hhsm_mech_lookup_info(mechanism,&info))
+                    {
+                        if((info.flags&HHSM_MECH_FLAG_KEM)!=0U)
+                            binding->flags|=HHSM_PKCS11_MECH_BINDING_FLAG_KEM;
+                        else if((info.flags&HHSM_MECH_FLAG_SIGNATURE)!=0U)
+                            binding->flags|=HHSM_PKCS11_MECH_BINDING_FLAG_SIGN;
+                        else if((info.flags&HHSM_MECH_FLAG_HPKE)!=0U)
+                            binding->flags|=HHSM_PKCS11_MECH_BINDING_FLAG_HPKE;
+                    }
+                }
+            }
+            if((binding->flags&HHSM_PKCS11_MECH_BINDING_FLAG_PARAM_SET)==0U &&
+                    (mechanism==HHSM_MECH_ML_KEM || mechanism==HHSM_MECH_ML_DSA ||
+                     mechanism==HHSM_MECH_SLH_DSA || mechanism==HHSM_MECH_FALCON))
+            {
+                binding->flags|=HHSM_PKCS11_MECH_BINDING_FLAG_PARAM_SET;
+            }
+            return true;
+        }
+    }
+    switch(mechanism)
+    {
+    case HHSM_MECH_ML_KEM:
+        binding->operation_mechanism=CKM_ML_KEM;
+        binding->keygen_mechanism=CKM_ML_KEM_KEY_PAIR_GEN;
+        binding->key_type=CKK_ML_KEM;
+        binding->flags=HHSM_PKCS11_MECH_BINDING_FLAG_KEM|HHSM_PKCS11_MECH_BINDING_FLAG_KEYGEN|
+                       HHSM_PKCS11_MECH_BINDING_FLAG_PARAM_SET;
+        return true;
+    case HHSM_MECH_ML_DSA:
+        binding->operation_mechanism=CKM_ML_DSA;
+        binding->keygen_mechanism=CKM_ML_DSA_KEY_PAIR_GEN;
+        binding->key_type=CKK_ML_DSA;
+        binding->flags=HHSM_PKCS11_MECH_BINDING_FLAG_SIGN|HHSM_PKCS11_MECH_BINDING_FLAG_KEYGEN|
+                       HHSM_PKCS11_MECH_BINDING_FLAG_PARAM_SET;
+        return true;
+    case HHSM_MECH_SLH_DSA:
+        binding->operation_mechanism=CKM_SLH_DSA;
+        binding->keygen_mechanism=CKM_SLH_DSA_KEY_PAIR_GEN;
+        binding->key_type=CKK_SLH_DSA;
+        binding->flags=HHSM_PKCS11_MECH_BINDING_FLAG_SIGN|HHSM_PKCS11_MECH_BINDING_FLAG_KEYGEN|
+                       HHSM_PKCS11_MECH_BINDING_FLAG_PARAM_SET;
+        return true;
+    case HHSM_MECH_FALCON:
+        binding->operation_mechanism=CKM_FALCON;
+        binding->keygen_mechanism=CKM_FALCON_KEY_PAIR_GEN;
+        binding->key_type=CKK_FALCON;
+        binding->flags=HHSM_PKCS11_MECH_BINDING_FLAG_SIGN|HHSM_PKCS11_MECH_BINDING_FLAG_KEYGEN|
+                       HHSM_PKCS11_MECH_BINDING_FLAG_PARAM_SET;
+        return true;
+    case HHSM_MECH_LMS:
+        binding->operation_mechanism=CKM_LMS;
+        binding->keygen_mechanism=CKM_LMS_KEY_PAIR_GEN;
+        binding->key_type=CKK_LMS;
+        binding->flags=HHSM_PKCS11_MECH_BINDING_FLAG_STATEFUL|HHSM_PKCS11_MECH_BINDING_FLAG_KEYGEN;
+        return true;
+    case HHSM_MECH_HSS:
+        binding->operation_mechanism=CKM_HSS;
+        binding->keygen_mechanism=CKM_HSS_KEY_PAIR_GEN;
+        binding->key_type=CKK_HSS;
+        binding->flags=HHSM_PKCS11_MECH_BINDING_FLAG_STATEFUL|HHSM_PKCS11_MECH_BINDING_FLAG_KEYGEN;
+        return true;
+    case HHSM_MECH_XMSS:
+        binding->operation_mechanism=CKM_XMSS;
+        binding->keygen_mechanism=CKM_XMSS_KEY_PAIR_GEN;
+        binding->key_type=CKK_XMSS;
+        binding->flags=HHSM_PKCS11_MECH_BINDING_FLAG_STATEFUL|HHSM_PKCS11_MECH_BINDING_FLAG_KEYGEN;
+        return true;
+    case HHSM_MECH_HPKE:
+        binding->operation_mechanism=CKM_HPKE;
+        binding->flags=HHSM_PKCS11_MECH_BINDING_FLAG_HPKE;
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool hhsm_pkcs11_mechanism_parameter_set(const hhsm_pkcs11_state_t *state,hhsm_mechanism_t mechanism,
+        const hhsm_mechanism_params_t *params,CK_ULONG *out_parameter_set,
+        const hhsm_pkcs11_mech_binding_t *binding)
+{
+    if(out_parameter_set==NULL)
+    {
+        return false;
+    }
+    *out_parameter_set=0U;
+    uint32_t variant=(params!=NULL)?params->variant:0U;
+    CK_ULONG builtin=0U;
+    switch(mechanism)
+    {
+    case HHSM_MECH_ML_KEM:
+        if(variant==0U) variant=HHSM_MLKEM_768;
+        if(variant==HHSM_MLKEM_512) builtin=CKP_ML_KEM_512;
+        else if(variant==HHSM_MLKEM_768) builtin=CKP_ML_KEM_768;
+        else if(variant==HHSM_MLKEM_1024) builtin=CKP_ML_KEM_1024;
+        else return false;
+        break;
+    case HHSM_MECH_ML_DSA:
+        if(variant==0U) variant=HHSM_MLDSA_65;
+        if(variant==HHSM_MLDSA_44) builtin=CKP_ML_DSA_44;
+        else if(variant==HHSM_MLDSA_65) builtin=CKP_ML_DSA_65;
+        else if(variant==HHSM_MLDSA_87) builtin=CKP_ML_DSA_87;
+        else return false;
+        break;
+    case HHSM_MECH_SLH_DSA:
+        if(variant==0U) variant=HHSM_SLHDSA_SHA2_128S;
+        switch(variant)
+        {
+        case HHSM_SLHDSA_SHA2_128S: builtin=CKP_SLH_DSA_SHA2_128S; break;
+        case HHSM_SLHDSA_SHAKE_128S: builtin=CKP_SLH_DSA_SHAKE_128S; break;
+        case HHSM_SLHDSA_SHA2_128F: builtin=CKP_SLH_DSA_SHA2_128F; break;
+        case HHSM_SLHDSA_SHAKE_128F: builtin=CKP_SLH_DSA_SHAKE_128F; break;
+        case HHSM_SLHDSA_SHA2_192S: builtin=CKP_SLH_DSA_SHA2_192S; break;
+        case HHSM_SLHDSA_SHAKE_192S: builtin=CKP_SLH_DSA_SHAKE_192S; break;
+        case HHSM_SLHDSA_SHA2_192F: builtin=CKP_SLH_DSA_SHA2_192F; break;
+        case HHSM_SLHDSA_SHAKE_192F: builtin=CKP_SLH_DSA_SHAKE_192F; break;
+        case HHSM_SLHDSA_SHA2_256S: builtin=CKP_SLH_DSA_SHA2_256S; break;
+        case HHSM_SLHDSA_SHAKE_256S: builtin=CKP_SLH_DSA_SHAKE_256S; break;
+        case HHSM_SLHDSA_SHA2_256F: builtin=CKP_SLH_DSA_SHA2_256F; break;
+        case HHSM_SLHDSA_SHAKE_256F: builtin=CKP_SLH_DSA_SHAKE_256F; break;
+        default: return false;
+        }
+        break;
+    case HHSM_MECH_FALCON:
+        if(variant==0U) variant=HHSM_FALCON_512;
+        if(variant==HHSM_FALCON_512) builtin=CKP_FALCON_512;
+        else if(variant==HHSM_FALCON_1024) builtin=CKP_FALCON_1024;
+        else return false;
+        break;
+    default:
+        break;
+    }
+    if(binding==NULL)
+    {
+        hhsm_pkcs11_mech_binding_t resolved;
+        if(hhsm_pkcs11_mechanism_binding(state,mechanism,&resolved))
+        {
+            binding=&resolved;
+        }
+    }
+    if((binding!=NULL) && (binding->parameter_set!=0U))
+    {
+        *out_parameter_set=binding->parameter_set;
+        return true;
+    }
+    if(builtin==0U)
+    {
+        return false;
+    }
+    *out_parameter_set=builtin;
+    return true;
 }
 
 static hhsm_error_t hhsm_pkcs11_slot_has_mechanism_locked_query(hhsm_pkcs11_state_t *state,uint32_t slot_index,
@@ -848,13 +1132,39 @@ bool hhsm_pkcs11_supports_mechanism(hhsm_pkcs11_state_t *state,hhsm_mechanism_t 
         return hhsm_pkcs11_any_slot_has(state,CKM_HKDF_DERIVE);
     case HHSM_MECH_RANDOM:
         return state->fn->C_GenerateRandom!=NULL;
-    case HHSM_MECH_ML_DSA:
-    case HHSM_MECH_ML_KEM:
-    case HHSM_MECH_SLH_DSA:
-        return false;
     default:
+        break;
+    }
+    hhsm_pkcs11_mech_binding_t binding;
+    if(!hhsm_pkcs11_mechanism_binding(state,mechanism,&binding))
+    {
         return false;
     }
+    if(binding.operation_mechanism==0U)
+    {
+        return false;
+    }
+    if(!hhsm_pkcs11_any_slot_has(state,binding.operation_mechanism))
+    {
+        return false;
+    }
+    if((binding.flags&HHSM_PKCS11_MECH_BINDING_FLAG_STATEFUL)!=0U)
+    {
+        return hhsm_pkcs11_ext_has_stateful(state);
+    }
+    if((binding.flags&HHSM_PKCS11_MECH_BINDING_FLAG_HPKE)!=0U)
+    {
+        return hhsm_pkcs11_ext_has_hpke(state);
+    }
+    if((binding.flags&HHSM_PKCS11_MECH_BINDING_FLAG_KEM)!=0U)
+    {
+        return hhsm_pkcs11_ext_has_kem(state);
+    }
+    if((binding.flags&HHSM_PKCS11_MECH_BINDING_FLAG_SIGN)!=0U)
+    {
+        return true;
+    }
+    return false;
 }
 
 hhsm_error_t hhsm_pkcs11_mechanism_info_from_ck(hhsm_mechanism_t mechanism,hhsm_mechanism_info_t *info)
@@ -1352,7 +1662,8 @@ static void hhsm_pkcs11_usage_attrs(hhsm_pkcs11_template_t *builder,uint32_t usa
     hhsm_pkcs11_template_add_bool(builder,CKA_DERIVE,(usage&HHSM_OBJECT_USAGE_DERIVE)!=0U);
 }
 
-static bool hhsm_pkcs11_object_common_attrs(hhsm_pkcs11_template_t *builder,const hhsm_pkcs11_object_t *object)
+static bool hhsm_pkcs11_object_common_attrs(const hhsm_pkcs11_state_t *state,
+        hhsm_pkcs11_template_t *builder,const hhsm_pkcs11_object_t *object)
 {
     CK_OBJECT_CLASS ck_class=CKO_DATA;
     switch(object->object_class)
@@ -1386,7 +1697,7 @@ static bool hhsm_pkcs11_object_common_attrs(hhsm_pkcs11_template_t *builder,cons
     if(hhsm_pkcs11_class_is_key(object->object_class))
     {
         CK_KEY_TYPE key_type=CKK_GENERIC_SECRET;
-        if(!hhsm_pkcs11_key_type(object->object_class,object->algorithm,&key_type)) return false;
+        if(!hhsm_pkcs11_key_type_state(state,object->object_class,object->algorithm,&key_type)) return false;
         if(!hhsm_pkcs11_template_add_ulong(builder,CKA_KEY_TYPE,(CK_ULONG)key_type)) return false;
         if(!hhsm_pkcs11_template_add_bool(builder,CKA_SENSITIVE,(object->flags&HHSM_OBJECT_FLAG_SENSITIVE)!=0U)) return false;
         if(!hhsm_pkcs11_template_add_bool(builder,CKA_EXTRACTABLE,(object->flags&HHSM_OBJECT_FLAG_EXTRACTABLE)!=0U)) return false;
@@ -1407,7 +1718,8 @@ typedef struct hhsm_pkcs11_import_ctx
     hhsm_curve_t curve;
 } hhsm_pkcs11_import_ctx_t;
 
-static hhsm_error_t hhsm_pkcs11_import_key_attrs(hhsm_pkcs11_template_t *builder,
+static hhsm_error_t hhsm_pkcs11_import_key_attrs(const hhsm_pkcs11_state_t *state,
+        hhsm_pkcs11_template_t *builder,
         const hhsm_pkcs11_object_t *object,const hhsm_object_template_t *tmpl,
         const uint8_t *material,size_t material_length)
 {
@@ -1674,20 +1986,37 @@ static hhsm_error_t hhsm_pkcs11_import_key_attrs(hhsm_pkcs11_template_t *builder
         }
         return HHSM_OK;
     }
-    if(algorithm==HHSM_MECH_ML_DSA)
+    hhsm_pkcs11_mech_binding_t binding;
+    if(hhsm_pkcs11_mechanism_binding(state,algorithm,&binding) &&
+            ((binding.flags&(HHSM_PKCS11_MECH_BINDING_FLAG_SIGN|
+                             HHSM_PKCS11_MECH_BINDING_FLAG_KEM))!=0U))
     {
-        if(!hhsm_pkcs11_template_add_raw(builder,is_private?CKA_VALUE:CKA_VALUE,material,material_length))
+        const hhsm_mechanism_params_t *mechanism_params=NULL;
+        if(tmpl!=NULL && (tmpl->struct_size==0U ||
+                tmpl->struct_size>=offsetof(hhsm_object_template_t,parameters)+sizeof(tmpl->parameters)) &&
+                (tmpl->parameters!=NULL))
+        {
+            if(!hhsm_struct_size_ok(tmpl->parameters->struct_size,sizeof(hhsm_mechanism_params_t)))
+            {
+                return HHSM_ERR_INVALID_ARGUMENT;
+            }
+            mechanism_params=tmpl->parameters;
+        }
+        CK_ULONG parameter_set=0U;
+        if(!hhsm_pkcs11_mechanism_parameter_set(state,algorithm,mechanism_params,
+                &parameter_set,&binding))
+        {
+            return HHSM_ERR_NOT_SUPPORTED;
+        }
+        if(!hhsm_pkcs11_template_add_raw(builder,CKA_VALUE,material,material_length))
         {
             return HHSM_ERR_INVALID_ARGUMENT;
         }
-        if(tmpl!=NULL && (tmpl->struct_size==0U || tmpl->struct_size>=offsetof(hhsm_object_template_t,parameters)+sizeof(tmpl->parameters)) &&
-                (tmpl->parameters!=NULL))
+        if(!hhsm_pkcs11_template_add_ulong(builder,CKA_PARAMETER_SET,parameter_set))
         {
-            CK_ULONG parameter_set=CKP_ML_DSA_65;
-            if(tmpl->parameters->variant==HHSM_MLDSA_44) parameter_set=CKP_ML_DSA_44;
-            else if(tmpl->parameters->variant==HHSM_MLDSA_87) parameter_set=CKP_ML_DSA_87;
-            hhsm_pkcs11_template_add_ulong(builder,CKA_PARAMETER_SET,parameter_set);
+            return HHSM_ERR_INVALID_ARGUMENT;
         }
+        (void)is_private;
         return HHSM_OK;
     }
     return HHSM_ERR_NOT_SUPPORTED;
@@ -1748,7 +2077,8 @@ static hhsm_error_t hhsm_pkcs11_import_object(hhsm_pkcs11_state_t *state,void *s
         memcpy(record->label,params->label,sizeof(record->label));
         uint64_t now=hhsm_pkcs11_now(state);
         err=hhsm_object_normalize_record(record,params->material,params->material_length,true,now);
-        if(err==HHSM_OK)
+        if((err==HHSM_OK) && (!hhsm_mech_pq_handles(record->algorithm)) &&
+                (!hhsm_mech_stateful_handles(record->algorithm)))
         {
             err=hhsm_mech_validate_key(record);
         }
@@ -1780,13 +2110,13 @@ static hhsm_error_t hhsm_pkcs11_import_object(hhsm_pkcs11_state_t *state,void *s
         if(params->flags&HHSM_OBJECT_FLAG_SENSITIVE) meta.flags|=HHSM_OBJECT_FLAG_SENSITIVE;
         meta.material_length=(uint32_t)params->material_length;
     }
-    if(!hhsm_pkcs11_object_common_attrs(builder,&meta))
+    if(!hhsm_pkcs11_object_common_attrs(state,builder,&meta))
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     if(hhsm_pkcs11_class_is_key(meta.object_class))
     {
-        err=hhsm_pkcs11_import_key_attrs(builder,&meta,params,params->material,params->material_length);
+        err=hhsm_pkcs11_import_key_attrs(state,builder,&meta,params,params->material,params->material_length);
         if(err!=HHSM_OK)
         {
             return err;
@@ -1917,7 +2247,7 @@ static hhsm_error_t hhsm_pkcs11_generate_object(hhsm_pkcs11_state_t *state,void 
             state->services.free(builder,state->services.mem_usr);
             return HHSM_ERR_INVALID_ARGUMENT;
         }
-        if(!hhsm_pkcs11_object_common_attrs(builder,&meta))
+        if(!hhsm_pkcs11_object_common_attrs(state,builder,&meta))
         {
             state->services.free(builder,state->services.mem_usr);
             return HHSM_ERR_INVALID_ARGUMENT;
@@ -1961,8 +2291,8 @@ static hhsm_error_t hhsm_pkcs11_generate_object(hhsm_pkcs11_state_t *state,void 
         if(meta.usage&HHSM_OBJECT_USAGE_DERIVE) public_meta.usage|=HHSM_OBJECT_USAGE_NONE;
         public_meta.flags=HHSM_OBJECT_FLAG_EXTRACTABLE|HHSM_OBJECT_FLAG_MODIFIABLE|
                           HHSM_OBJECT_FLAG_COPYABLE|HHSM_OBJECT_FLAG_DESTROYABLE;
-        if(!hhsm_pkcs11_object_common_attrs(public_builder,&public_meta) ||
-                !hhsm_pkcs11_object_common_attrs(builder,&meta))
+        if(!hhsm_pkcs11_object_common_attrs(state,public_builder,&public_meta) ||
+                !hhsm_pkcs11_object_common_attrs(state,builder,&meta))
         {
             state->services.free(public_builder,state->services.mem_usr);
             state->services.free(builder,state->services.mem_usr);
@@ -1972,11 +2302,28 @@ static hhsm_error_t hhsm_pkcs11_generate_object(hhsm_pkcs11_state_t *state,void 
         CK_OBJECT_HANDLE pub_handle=CK_INVALID_HANDLE;
         CK_OBJECT_HANDLE priv_handle=CK_INVALID_HANDLE;
         CK_KEY_TYPE key_type=CKK_RSA;
-        if(!hhsm_pkcs11_key_type(HHSM_OBJECT_CLASS_PRIVATE_KEY,algorithm,&key_type))
+        hhsm_pkcs11_mech_binding_t binding;
+        bool has_binding=hhsm_pkcs11_mechanism_binding(state,algorithm,&binding);
+        if(!hhsm_pkcs11_key_type_state(state,HHSM_OBJECT_CLASS_PRIVATE_KEY,algorithm,&key_type))
         {
             state->services.free(public_builder,state->services.mem_usr);
             state->services.free(builder,state->services.mem_usr);
             return HHSM_ERR_NOT_SUPPORTED;
+        }
+        const hhsm_mechanism_params_t *mechanism_params=NULL;
+        if((params->struct_size==0U) ||
+                (params->struct_size>=offsetof(hhsm_object_template_t,parameters)+sizeof(params->parameters)))
+        {
+            if(params->parameters!=NULL)
+            {
+                if(!hhsm_struct_size_ok(params->parameters->struct_size,sizeof(hhsm_mechanism_params_t)))
+                {
+                    state->services.free(public_builder,state->services.mem_usr);
+                    state->services.free(builder,state->services.mem_usr);
+                    return HHSM_ERR_INVALID_ARGUMENT;
+                }
+                mechanism_params=params->parameters;
+            }
         }
         if(key_type==CKK_RSA)
         {
@@ -2088,20 +2435,107 @@ static hhsm_error_t hhsm_pkcs11_generate_object(hhsm_pkcs11_state_t *state,void 
             mechanism.mechanism=CKM_EC_MONTGOMERY_KEY_PAIR_GEN;
             meta.material_length=(algorithm==HHSM_MECH_X448)?56U:32U;
         }
-        else if(key_type==CKK_ML_DSA)
+        else if(has_binding && (binding.flags&(HHSM_PKCS11_MECH_BINDING_FLAG_SIGN|
+                                              HHSM_PKCS11_MECH_BINDING_FLAG_KEM|
+                                              HHSM_PKCS11_MECH_BINDING_FLAG_STATEFUL))!=0U)
         {
-            CK_ULONG parameter_set=CKP_ML_DSA_65;
-            if((params->struct_size==0U) || (params->struct_size>=offsetof(hhsm_object_template_t,parameters)+sizeof(params->parameters)))
+            if((binding.keygen_mechanism==0U) ||
+                    ((binding.flags&HHSM_PKCS11_MECH_BINDING_FLAG_KEYGEN)==0U))
             {
-                if(params->parameters!=NULL)
+                state->services.free(public_builder,state->services.mem_usr);
+                state->services.free(builder,state->services.mem_usr);
+                return HHSM_ERR_NOT_SUPPORTED;
+            }
+            if(!hhsm_pkcs11_any_slot_has(state,binding.keygen_mechanism))
+            {
+                state->services.free(public_builder,state->services.mem_usr);
+                state->services.free(builder,state->services.mem_usr);
+                return HHSM_ERR_NOT_SUPPORTED;
+            }
+            bool attributes_ok=true;
+            if((binding.flags&HHSM_PKCS11_MECH_BINDING_FLAG_PARAM_SET)!=0U)
+            {
+                CK_ULONG parameter_set=0U;
+                if(!hhsm_pkcs11_mechanism_parameter_set(state,algorithm,mechanism_params,
+                        &parameter_set,&binding))
                 {
-                    if(params->parameters->variant==HHSM_MLDSA_44) parameter_set=CKP_ML_DSA_44;
-                    else if(params->parameters->variant==HHSM_MLDSA_87) parameter_set=CKP_ML_DSA_87;
+                    state->services.free(public_builder,state->services.mem_usr);
+                    state->services.free(builder,state->services.mem_usr);
+                    return HHSM_ERR_NOT_SUPPORTED;
+                }
+                attributes_ok=attributes_ok &&
+                    hhsm_pkcs11_template_add_ulong(public_builder,CKA_PARAMETER_SET,parameter_set) &&
+                    hhsm_pkcs11_template_add_ulong(builder,CKA_PARAMETER_SET,parameter_set);
+            }
+            else if((binding.flags&HHSM_PKCS11_MECH_BINDING_FLAG_STATEFUL)!=0U)
+            {
+                if(binding.parameter_set!=0U)
+                {
+                    attributes_ok=attributes_ok &&
+                        hhsm_pkcs11_template_add_ulong(public_builder,CKA_PARAMETER_SET,binding.parameter_set) &&
+                        hhsm_pkcs11_template_add_ulong(builder,CKA_PARAMETER_SET,binding.parameter_set);
+                }
+                if(algorithm==HHSM_MECH_HSS)
+                {
+                    CK_ULONG levels=(mechanism_params!=NULL)?(CK_ULONG)mechanism_params->hss_levels:0U;
+                    if(levels==0U) levels=2U;
+                    attributes_ok=attributes_ok &&
+                        hhsm_pkcs11_template_add_ulong(public_builder,CKA_HSS_LEVELS,levels) &&
+                        hhsm_pkcs11_template_add_ulong(builder,CKA_HSS_LEVELS,levels);
+                    if((mechanism_params!=NULL)&&(mechanism_params->lms_type!=0U))
+                    {
+                        attributes_ok=attributes_ok &&
+                            hhsm_pkcs11_template_add_ulong(public_builder,CKA_HSS_LMS_TYPE,
+                                    (CK_ULONG)mechanism_params->lms_type) &&
+                            hhsm_pkcs11_template_add_ulong(builder,CKA_HSS_LMS_TYPE,
+                                    (CK_ULONG)mechanism_params->lms_type);
+                    }
+                    if((mechanism_params!=NULL)&&(mechanism_params->ots_type!=0U))
+                    {
+                        attributes_ok=attributes_ok &&
+                            hhsm_pkcs11_template_add_ulong(public_builder,CKA_HSS_LMOTS_TYPE,
+                                    (CK_ULONG)mechanism_params->ots_type) &&
+                            hhsm_pkcs11_template_add_ulong(builder,CKA_HSS_LMOTS_TYPE,
+                                    (CK_ULONG)mechanism_params->ots_type);
+                    }
+                }
+                else if(algorithm==HHSM_MECH_XMSS)
+                {
+                    CK_ULONG oid=(mechanism_params!=NULL)?(CK_ULONG)mechanism_params->variant:0U;
+                    if(oid!=0U)
+                    {
+                        attributes_ok=attributes_ok &&
+                            hhsm_pkcs11_template_add_ulong(public_builder,CKA_PARAMETER_SET,oid) &&
+                            hhsm_pkcs11_template_add_ulong(builder,CKA_PARAMETER_SET,oid);
+                    }
+                }
+                else if(algorithm==HHSM_MECH_LMS)
+                {
+                    if((mechanism_params!=NULL)&&(mechanism_params->lms_type!=0U))
+                    {
+                        attributes_ok=attributes_ok &&
+                            hhsm_pkcs11_template_add_ulong(public_builder,CKA_HSS_LMS_TYPE,
+                                    (CK_ULONG)mechanism_params->lms_type) &&
+                            hhsm_pkcs11_template_add_ulong(builder,CKA_HSS_LMS_TYPE,
+                                    (CK_ULONG)mechanism_params->lms_type);
+                    }
+                    if((mechanism_params!=NULL)&&(mechanism_params->ots_type!=0U))
+                    {
+                        attributes_ok=attributes_ok &&
+                            hhsm_pkcs11_template_add_ulong(public_builder,CKA_HSS_LMOTS_TYPE,
+                                    (CK_ULONG)mechanism_params->ots_type) &&
+                            hhsm_pkcs11_template_add_ulong(builder,CKA_HSS_LMOTS_TYPE,
+                                    (CK_ULONG)mechanism_params->ots_type);
+                    }
                 }
             }
-            hhsm_pkcs11_template_add_ulong(public_builder,CKA_PARAMETER_SET,parameter_set);
-            hhsm_pkcs11_template_add_ulong(builder,CKA_PARAMETER_SET,parameter_set);
-            mechanism.mechanism=CKM_ML_DSA_KEY_PAIR_GEN;
+            if(!attributes_ok)
+            {
+                state->services.free(public_builder,state->services.mem_usr);
+                state->services.free(builder,state->services.mem_usr);
+                return HHSM_ERR_INVALID_ARGUMENT;
+            }
+            mechanism.mechanism=binding.keygen_mechanism;
             meta.material_length=0U;
         }
         else
@@ -2273,17 +2707,63 @@ static hhsm_error_t hhsm_pkcs11_get_info(void *usr,hhsm_provider_info_t *info)
     info->struct_size=(uint32_t)sizeof(*info);
     info->abi_version=HHSM_ABI_VERSION;
     info->capabilities=HHSM_CAP_SESSION_RO|HHSM_CAP_SESSION_RW|
-                       HHSM_CAP_SO_PIN|HHSM_CAP_USER_PIN|
                        HHSM_CAP_OBJECT_STORE|HHSM_CAP_SYMMETRIC|
                        HHSM_CAP_ASYMMETRIC|HHSM_CAP_KEY_AGREEMENT|
                        HHSM_CAP_RANDOM|HHSM_CAP_AUDIT;
+    if(state->fn->C_SetPIN!=NULL)
+    {
+        info->capabilities|=HHSM_CAP_SO_PIN;
+    }
+    if((state->fn->C_SetPIN!=NULL)&&(state->fn->C_InitPIN!=NULL))
+    {
+        info->capabilities|=HHSM_CAP_USER_PIN;
+    }
     if(state->fn->C_InitToken!=NULL)
     {
         info->capabilities|=HHSM_CAP_TOKEN_INIT;
     }
+    if(hhsm_pkcs11_ext_has_token_uninit(state))
+    {
+        info->capabilities|=HHSM_CAP_TOKEN_UNINIT;
+    }
+    if(hhsm_pkcs11_ext_has_factory_reset(state))
+    {
+        info->capabilities|=HHSM_CAP_FACTORY_RESET;
+    }
+    if(hhsm_pkcs11_ext_has_user_pin_unblock(state))
+    {
+        info->capabilities|=HHSM_CAP_USER_PIN_UNBLOCK;
+    }
+    if(hhsm_pkcs11_ext_has_async(state))
+    {
+        info->capabilities|=HHSM_CAP_ASYNC;
+    }
+    if(hhsm_pkcs11_ext_has_stateful(state) &&
+            (hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_LMS) ||
+             hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_HSS) ||
+             hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_XMSS)))
+    {
+        info->capabilities|=HHSM_CAP_STATEFUL_SIGNATURE;
+    }
+    if(hhsm_pkcs11_ext_has_hpke(state) &&
+            hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_HPKE))
+    {
+        info->capabilities|=HHSM_CAP_HPKE;
+    }
+    if((hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_ML_KEM) ||
+        hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_FRODO_KEM) ||
+        hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_SNTRUP_KEM) ||
+        hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_HYBRID_KEM)))
+    {
+        info->capabilities|=HHSM_CAP_KEM;
+    }
     if(hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_ML_DSA) ||
             hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_SLH_DSA) ||
-            hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_ML_KEM))
+            hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_FALCON) ||
+            hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_ML_KEM) ||
+            hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_LMS) ||
+            hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_HSS) ||
+            hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_XMSS))
     {
         info->capabilities|=HHSM_CAP_POST_QUANTUM;
     }
@@ -2684,7 +3164,8 @@ static hhsm_error_t hhsm_pkcs11_get_session_info(void *usr,void *session_usr,hhs
     bool expired=false;
     hhsm_pkcs11_lock(state);
     hhsm_pkcs11_session_t *entry=(hhsm_pkcs11_session_t *)session_usr;
-    if((!entry->in_use) || (entry->session_id!=session_id))
+    if((!entry->in_use) || (entry->session_id!=session_id) ||
+            (entry->state==HHSM_SESSION_STATE_CLOSED))
     {
         hhsm_pkcs11_unlock(state);
         return HHSM_ERR_SESSION_CLOSED;
@@ -2862,6 +3343,28 @@ static hhsm_error_t hhsm_pkcs11_logout(void *usr,void *session_usr,hhsm_session_
     return err;
 }
 
+static void hhsm_pkcs11_invalidate_slot_locked(hhsm_pkcs11_state_t *state,hhsm_slot_id_t slot_id)
+{
+    if(state==NULL) return;
+    for(size_t i=0;i<HHSM_PKCS11_MAX_SESSIONS;i++)
+    {
+        hhsm_pkcs11_session_t *session=&state->sessions[i];
+        if(session->in_use && session->slot_id==slot_id)
+        {
+            session->state=HHSM_SESSION_STATE_CLOSED;
+            session->role=HHSM_ROLE_PUBLIC;
+        }
+    }
+    for(size_t i=0;i<HHSM_PKCS11_MAX_OBJECTS;i++)
+    {
+        hhsm_pkcs11_object_t *object=&state->objects[i];
+        if(object->in_use && object->slot_id==slot_id)
+        {
+            hsecure_zero(object,sizeof(*object));
+        }
+    }
+}
+
 static hhsm_error_t hhsm_pkcs11_token_init(void *usr,hhsm_slot_id_t slot_id,
         const uint8_t *so_pin,size_t so_pin_length,const char *label)
 {
@@ -2901,15 +3404,7 @@ static hhsm_error_t hhsm_pkcs11_token_init(void *usr,hhsm_slot_id_t slot_id,
     if(err==HHSM_OK)
     {
         hhsm_pkcs11_lock(state);
-        for(size_t i=0;i<HHSM_PKCS11_MAX_SESSIONS;i++)
-        {
-            hhsm_pkcs11_session_t *session=&state->sessions[i];
-            if(session->in_use && session->slot_id==slot_id)
-            {
-                session->state=HHSM_SESSION_STATE_CLOSED;
-                session->role=HHSM_ROLE_PUBLIC;
-            }
-        }
+        hhsm_pkcs11_invalidate_slot_locked(state,slot_id);
         hhsm_pkcs11_unlock(state);
     }
     hhsm_pkcs11_audit(state,HHSM_AUDIT_EVENT_TOKEN_INIT,err,HHSM_ROLE_SO,slot_id,slot_id+1U,0U,0U,now);
@@ -2935,9 +3430,16 @@ static hhsm_error_t hhsm_pkcs11_pin_change_common(hhsm_pkcs11_state_t *state,voi
     CK_RV rv=CKR_OK;
     if(err==HHSM_OK)
     {
-        rv=state->fn->C_SetPIN(session.ck_session,(CK_UTF8CHAR_PTR)(uintptr_t)old_pin,(CK_ULONG)old_pin_length,
-                (CK_UTF8CHAR_PTR)(uintptr_t)new_pin,(CK_ULONG)new_pin_length);
-        err=hhsm_pkcs11_map_rv(rv);
+        if(state->fn->C_SetPIN==NULL)
+        {
+            err=HHSM_ERR_NOT_SUPPORTED;
+        }
+        else
+        {
+            rv=state->fn->C_SetPIN(session.ck_session,(CK_UTF8CHAR_PTR)(uintptr_t)old_pin,(CK_ULONG)old_pin_length,
+                    (CK_UTF8CHAR_PTR)(uintptr_t)new_pin,(CK_ULONG)new_pin_length);
+            err=hhsm_pkcs11_map_rv(rv);
+        }
     }
     hhsm_pkcs11_audit(state,audit_event,err,session.role,session.slot_id,session.token_id,session_id,0U,now);
     return err;
@@ -2992,24 +3494,76 @@ static hhsm_error_t hhsm_pkcs11_user_pin_set(void *usr,void *session_usr,hhsm_se
     return err;
 }
 
+static hhsm_error_t hhsm_pkcs11_token_admin_extension(void *usr,void *session_usr,
+        hhsm_session_id_t session_id,uint32_t action,uint32_t audit_event)
+{
+    if((usr==NULL) || (session_usr==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_pkcs11_state_t *state=(hhsm_pkcs11_state_t *)usr;
+    if(!hhsm_pkcs11_state_valid(state)) return HHSM_ERR_INVALID_HANDLE;
+    uint64_t now=hhsm_pkcs11_now(state);
+    hhsm_pkcs11_session_t session;
+    memset(&session,0,sizeof(session));
+    hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
+    if((err==HHSM_OK) && (session.role!=HHSM_ROLE_SO))
+    {
+        err=HHSM_ERR_ACCESS_DENIED;
+    }
+    if(err==HHSM_OK)
+    {
+        bool available=false;
+        if(action==0U) available=hhsm_pkcs11_ext_has_token_uninit(state);
+        else if(action==1U) available=hhsm_pkcs11_ext_has_factory_reset(state);
+        else if(action==2U) available=hhsm_pkcs11_ext_has_user_pin_unblock(state);
+        if(!available)
+        {
+            err=HHSM_ERR_NOT_SUPPORTED;
+        }
+    }
+    if(err==HHSM_OK)
+    {
+        if(action==0U)
+        {
+            err=state->extension.token_uninit(state->extension.usr,session_usr,session_id);
+        }
+        else if(action==1U)
+        {
+            err=state->extension.token_factory_reset(state->extension.usr,session_usr,session_id);
+        }
+        else
+        {
+            err=state->extension.user_pin_unblock(state->extension.usr,session_usr,session_id);
+        }
+    }
+    if((err==HHSM_OK) && (action==0U || action==1U))
+    {
+        hhsm_pkcs11_lock(state);
+        hhsm_pkcs11_invalidate_slot_locked(state,session.slot_id);
+        hhsm_pkcs11_unlock(state);
+    }
+    hhsm_pkcs11_audit(state,audit_event,err,session.role,session.slot_id,session.token_id,
+            session_id,0U,now);
+    return err;
+}
+
 static hhsm_error_t hhsm_pkcs11_user_pin_unblock(void *usr,void *session_usr,hhsm_session_id_t session_id)
 {
-    (void)usr;
-    (void)session_usr;
-    (void)session_id;
-    return HHSM_ERR_NOT_SUPPORTED;
+    return hhsm_pkcs11_token_admin_extension(usr,session_usr,session_id,2U,
+            HHSM_AUDIT_EVENT_USER_PIN_UNBLOCK);
 }
 
 static hhsm_error_t hhsm_pkcs11_token_uninit(void *usr,void *session_usr,hhsm_session_id_t session_id)
 {
-    (void)usr; (void)session_usr; (void)session_id;
-    return HHSM_ERR_NOT_SUPPORTED;
+    return hhsm_pkcs11_token_admin_extension(usr,session_usr,session_id,0U,
+            HHSM_AUDIT_EVENT_TOKEN_UNINIT);
 }
 
 static hhsm_error_t hhsm_pkcs11_token_factory_reset(void *usr,void *session_usr,hhsm_session_id_t session_id)
 {
-    (void)usr; (void)session_usr; (void)session_id;
-    return HHSM_ERR_NOT_SUPPORTED;
+    return hhsm_pkcs11_token_admin_extension(usr,session_usr,session_id,1U,
+            HHSM_AUDIT_EVENT_TOKEN_FACTORY_RESET);
 }
 
 static hhsm_error_t hhsm_pkcs11_has_mechanism(void *usr,hhsm_mechanism_t mechanism,bool *supported)
@@ -3383,6 +3937,14 @@ static hhsm_mechanism_t hhsm_pkcs11_algorithm_from_attrs(CK_OBJECT_CLASS ck_clas
         return HHSM_MECH_ML_KEM;
     case CKK_SLH_DSA:
         return HHSM_MECH_SLH_DSA;
+    case CKK_FALCON:
+        return HHSM_MECH_FALCON;
+    case CKK_LMS:
+        return HHSM_MECH_LMS;
+    case CKK_HSS:
+        return HHSM_MECH_HSS;
+    case CKK_XMSS:
+        return HHSM_MECH_XMSS;
     case CKK_DES:
         return HHSM_MECH_DES_ECB;
     case CKK_DES3:
@@ -4037,6 +4599,265 @@ static hhsm_error_t hhsm_pkcs11_object_policy_check(void *usr,void *session_usr,
 }
 
 /* ------------------------------------------------------------------------- */
+/* 可选扩展回调适配：异步/状态/备份/厂商操作                                  */
+/* ------------------------------------------------------------------------- */
+
+hhsm_error_t hhsm_pkcs11_ext_async_submit(void *usr,const hhsm_operation_request_t *request,
+        void **out_operation_usr)
+{
+    if((usr==NULL) || (request==NULL) || (out_operation_usr==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    *out_operation_usr=NULL;
+    hhsm_pkcs11_state_t *state=(hhsm_pkcs11_state_t *)usr;
+    if(!hhsm_pkcs11_state_valid(state)) return HHSM_ERR_INVALID_HANDLE;
+    if(!hhsm_pkcs11_ext_has_async(state))
+    {
+        return HHSM_ERR_NOT_SUPPORTED;
+    }
+    hhsm_error_t err=state->extension.async_submit(state->extension.usr,request,out_operation_usr);
+    if((err==HHSM_OK) && (*out_operation_usr==NULL))
+    {
+        err=HHSM_ERR_PROVIDER_FAILURE;
+    }
+    return err;
+}
+
+hhsm_error_t hhsm_pkcs11_ext_async_poll(void *usr,void *operation_usr,hhsm_operation_status_t *status)
+{
+    if((usr==NULL) || (status==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_pkcs11_state_t *state=(hhsm_pkcs11_state_t *)usr;
+    if(!hhsm_pkcs11_state_valid(state)) return HHSM_ERR_INVALID_HANDLE;
+    if(!hhsm_pkcs11_ext_has_async(state))
+    {
+        return HHSM_ERR_NOT_SUPPORTED;
+    }
+    return state->extension.async_poll(state->extension.usr,operation_usr,status);
+}
+
+hhsm_error_t hhsm_pkcs11_ext_async_cancel(void *usr,void *operation_usr)
+{
+    if(usr==NULL)
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_pkcs11_state_t *state=(hhsm_pkcs11_state_t *)usr;
+    if(!hhsm_pkcs11_state_valid(state)) return HHSM_ERR_INVALID_HANDLE;
+    if(!hhsm_pkcs11_ext_has_async(state) || (state->extension.async_cancel==NULL))
+    {
+        return HHSM_ERR_NOT_SUPPORTED;
+    }
+    return state->extension.async_cancel(state->extension.usr,operation_usr);
+}
+
+hhsm_error_t hhsm_pkcs11_ext_async_release(void *usr,void *operation_usr)
+{
+    if(usr==NULL)
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_pkcs11_state_t *state=(hhsm_pkcs11_state_t *)usr;
+    if(!hhsm_pkcs11_state_valid(state)) return HHSM_ERR_INVALID_HANDLE;
+    if(!hhsm_pkcs11_ext_has_async(state))
+    {
+        return HHSM_ERR_NOT_SUPPORTED;
+    }
+    return state->extension.async_release(state->extension.usr,operation_usr);
+}
+
+hhsm_error_t hhsm_pkcs11_ext_state_open(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        uint64_t object_handle)
+{
+    if((usr==NULL) || (session_usr==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_pkcs11_state_t *state=(hhsm_pkcs11_state_t *)usr;
+    if(!hhsm_pkcs11_state_valid(state)) return HHSM_ERR_INVALID_HANDLE;
+    if(!hhsm_pkcs11_ext_has_state(state)) return HHSM_ERR_NOT_SUPPORTED;
+    uint64_t now=hhsm_pkcs11_now(state);
+    hhsm_pkcs11_session_t session;
+    hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
+    if(err!=HHSM_OK) return err;
+    hhsm_pkcs11_object_t object;
+    err=hhsm_pkcs11_object_get(state,session.slot_id,object_handle,&object);
+    if(err!=HHSM_OK) return err;
+    return state->extension.state_open(state->extension.usr,session_usr,session_id,object_handle);
+}
+
+hhsm_error_t hhsm_pkcs11_ext_state_read(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        uint64_t object_handle,uint8_t *data,size_t *length,uint64_t *generation)
+{
+    if((usr==NULL) || (session_usr==NULL) || (length==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    size_t capacity=*length;
+    hhsm_pkcs11_state_t *state=(hhsm_pkcs11_state_t *)usr;
+    if(!hhsm_pkcs11_state_valid(state)) return HHSM_ERR_INVALID_HANDLE;
+    if(!hhsm_pkcs11_ext_has_state(state)) return HHSM_ERR_NOT_SUPPORTED;
+    uint64_t now=hhsm_pkcs11_now(state);
+    hhsm_pkcs11_session_t session;
+    hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
+    if(err!=HHSM_OK) return err;
+    hhsm_pkcs11_object_t object;
+    err=hhsm_pkcs11_object_get(state,session.slot_id,object_handle,&object);
+    if(err!=HHSM_OK) return err;
+    err=state->extension.state_read(state->extension.usr,session_usr,session_id,
+            object_handle,data,length,generation);
+    if((err!=HHSM_OK) && (err!=HHSM_ERR_BUFFER_TOO_SMALL))
+    {
+        if((data!=NULL) && (capacity>0U)) hsecure_zero(data,capacity);
+        *length=0U;
+        if(generation!=NULL) *generation=0U;
+    }
+    return err;
+}
+
+hhsm_error_t hhsm_pkcs11_ext_state_compare_and_swap(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        uint64_t object_handle,uint64_t expected_generation,const uint8_t *data,size_t length,
+        uint64_t *new_generation)
+{
+    if((usr==NULL) || (session_usr==NULL) || ((data==NULL) && (length>0U)))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_pkcs11_state_t *state=(hhsm_pkcs11_state_t *)usr;
+    if(!hhsm_pkcs11_state_valid(state)) return HHSM_ERR_INVALID_HANDLE;
+    if(!hhsm_pkcs11_ext_has_state(state)) return HHSM_ERR_NOT_SUPPORTED;
+    uint64_t now=hhsm_pkcs11_now(state);
+    hhsm_pkcs11_session_t session;
+    hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
+    if(err!=HHSM_OK) return err;
+    hhsm_pkcs11_object_t object;
+    err=hhsm_pkcs11_object_get(state,session.slot_id,object_handle,&object);
+    if(err!=HHSM_OK) return err;
+    if((object.object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY) &&
+            hhsm_mech_stateful_handles(object.algorithm))
+    {
+        return HHSM_ERR_POLICY;
+    }
+    return state->extension.state_compare_and_swap(state->extension.usr,session_usr,session_id,
+            object_handle,expected_generation,data,length,new_generation);
+}
+
+hhsm_error_t hhsm_pkcs11_ext_state_release(void *usr,uint64_t object_handle)
+{
+    if(usr==NULL)
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_pkcs11_state_t *state=(hhsm_pkcs11_state_t *)usr;
+    if(!hhsm_pkcs11_state_valid(state)) return HHSM_ERR_INVALID_HANDLE;
+    if(!hhsm_pkcs11_ext_has_state(state)) return HHSM_ERR_NOT_SUPPORTED;
+    if(state->extension.state_release==NULL)
+    {
+        return HHSM_OK;
+    }
+    return state->extension.state_release(state->extension.usr,object_handle);
+}
+
+hhsm_error_t hhsm_pkcs11_ext_backup_export(void *usr,hhsm_slot_id_t slot_id,
+        const hhsm_backup_params_t *params,uint8_t *output,size_t output_capacity,size_t *output_length)
+{
+    if((usr==NULL) || (params==NULL) || (output_length==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    *output_length=0U;
+    hhsm_pkcs11_state_t *state=(hhsm_pkcs11_state_t *)usr;
+    if(!hhsm_pkcs11_state_valid(state)) return HHSM_ERR_INVALID_HANDLE;
+    uint64_t now=hhsm_pkcs11_now(state);
+    CK_SLOT_ID ck_slot=0U;
+    hhsm_error_t err=hhsm_pkcs11_translate_slot(state,slot_id,&ck_slot);
+    (void)ck_slot;
+    if(err!=HHSM_OK)
+    {
+        hhsm_pkcs11_audit(state,HHSM_AUDIT_EVENT_BACKUP_EXPORT,err,HHSM_ROLE_SO,
+                slot_id,slot_id+1U,0U,0U,now);
+        return err;
+    }
+    if(!hhsm_pkcs11_extension_ready(state) || (state->extension.backup_export==NULL))
+    {
+        err=HHSM_ERR_NOT_SUPPORTED;
+    }
+    else
+    {
+        err=state->extension.backup_export(state->extension.usr,slot_id,params,
+                output,output_capacity,output_length);
+    }
+    if((err!=HHSM_OK) && (err!=HHSM_ERR_BUFFER_TOO_SMALL))
+    {
+        if((output!=NULL) && (output_capacity>0U)) hsecure_zero(output,output_capacity);
+        *output_length=0U;
+    }
+    hhsm_pkcs11_audit(state,HHSM_AUDIT_EVENT_BACKUP_EXPORT,err,HHSM_ROLE_SO,
+            slot_id,slot_id+1U,0U,0U,now);
+    return err;
+}
+
+hhsm_error_t hhsm_pkcs11_ext_backup_restore(void *usr,hhsm_slot_id_t slot_id,
+        const hhsm_backup_params_t *params,const uint8_t *input,size_t input_length)
+{
+    if((usr==NULL) || (params==NULL) || (input==NULL) || (input_length==0U))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_pkcs11_state_t *state=(hhsm_pkcs11_state_t *)usr;
+    if(!hhsm_pkcs11_state_valid(state)) return HHSM_ERR_INVALID_HANDLE;
+    uint64_t now=hhsm_pkcs11_now(state);
+    CK_SLOT_ID ck_slot=0U;
+    hhsm_error_t err=hhsm_pkcs11_translate_slot(state,slot_id,&ck_slot);
+    (void)ck_slot;
+    if(err!=HHSM_OK)
+    {
+        hhsm_pkcs11_audit(state,HHSM_AUDIT_EVENT_BACKUP_RESTORE,err,HHSM_ROLE_SO,
+                slot_id,slot_id+1U,0U,0U,now);
+        return err;
+    }
+    if(!hhsm_pkcs11_extension_ready(state) || (state->extension.backup_restore==NULL))
+    {
+        err=HHSM_ERR_NOT_SUPPORTED;
+    }
+    else
+    {
+        err=state->extension.backup_restore(state->extension.usr,slot_id,params,input,input_length);
+    }
+    hhsm_pkcs11_audit(state,HHSM_AUDIT_EVENT_BACKUP_RESTORE,err,HHSM_ROLE_SO,
+            slot_id,slot_id+1U,0U,0U,now);
+    return err;
+}
+
+hhsm_error_t hhsm_pkcs11_ext_vendor_call(void *usr,uint32_t operation,
+        const uint8_t *input,size_t input_length,uint8_t *output,size_t output_capacity,size_t *output_length)
+{
+    if((usr==NULL) || (output_length==NULL) ||
+            ((input==NULL)&&(input_length>0U)) || ((output==NULL)&&(output_capacity>0U)))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    *output_length=0U;
+    hhsm_pkcs11_state_t *state=(hhsm_pkcs11_state_t *)usr;
+    if(!hhsm_pkcs11_state_valid(state)) return HHSM_ERR_INVALID_HANDLE;
+    if(!hhsm_pkcs11_extension_ready(state) || (state->extension.vendor_call==NULL))
+    {
+        return HHSM_ERR_NOT_SUPPORTED;
+    }
+    hhsm_error_t err=state->extension.vendor_call(state->extension.usr,operation,
+            input,input_length,output,output_capacity,output_length);
+    if((err!=HHSM_OK) && (err!=HHSM_ERR_BUFFER_TOO_SMALL))
+    {
+        if((output!=NULL) && (output_capacity>0U)) hsecure_zero(output,output_capacity);
+        *output_length=0U;
+    }
+    return err;
+}
+
+/* ------------------------------------------------------------------------- */
 /* 未支持能力占位与provider创建/销毁                                          */
 /* ------------------------------------------------------------------------- */
 
@@ -4160,6 +4981,21 @@ void hhsm_pkcs11_config_init(hhsm_pkcs11_config_t *config)
     config->mechanism_policy=HHSM_MECHANISM_POLICY_DEFAULT;
 }
 
+void hhsm_pkcs11_extension_init(hhsm_pkcs11_extension_t *extension)
+{
+    if(extension==NULL) return;
+    memset(extension,0,sizeof(*extension));
+    extension->abi_version=HHSM_PKCS11_EXTENSION_ABI_VERSION;
+    extension->struct_size=(uint32_t)sizeof(*extension);
+}
+
+void hhsm_pkcs11_mechanism_map_init(hhsm_pkcs11_mechanism_map_t *map)
+{
+    if(map==NULL) return;
+    memset(map,0,sizeof(*map));
+    map->struct_size=(uint32_t)sizeof(*map);
+}
+
 static void hhsm_pkcs11_destroy(void *usr)
 {
     hhsm_pkcs11_destroy_state((hhsm_pkcs11_state_t *)usr);
@@ -4186,10 +5022,10 @@ static const hhsm_provider_ops_t hhsm_pkcs11_ops=
     hhsm_pkcs11_user_pin_change,
     hhsm_pkcs11_user_pin_unblock,
     hhsm_pkcs11_has_mechanism,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
+    hhsm_pkcs11_ext_async_submit,
+    hhsm_pkcs11_ext_async_poll,
+    hhsm_pkcs11_ext_async_cancel,
+    hhsm_pkcs11_ext_async_release,
     hhsm_pkcs11_destroy,
     hhsm_pkcs11_object_create,
     hhsm_pkcs11_object_generate,
@@ -4206,12 +5042,12 @@ static const hhsm_provider_ops_t hhsm_pkcs11_ops=
     hhsm_pkcs11_object_use,
     hhsm_pkcs11_object_wrap,
     hhsm_pkcs11_object_unwrap,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
+    hhsm_pkcs11_ext_state_open,
+    hhsm_pkcs11_ext_state_read,
+    hhsm_pkcs11_ext_state_compare_and_swap,
+    hhsm_pkcs11_ext_state_release,
+    hhsm_pkcs11_ext_backup_export,
+    hhsm_pkcs11_ext_backup_restore,
     hhsm_pkcs11_mechanism_get_info,
     hhsm_pkcs11_object_export_public_key,
     hhsm_pkcs11_mechanism_operation_open,
@@ -4221,14 +5057,15 @@ static const hhsm_provider_ops_t hhsm_pkcs11_ops=
     hhsm_pkcs11_object_derive,
     hhsm_pkcs11_object_wrap_ex,
     hhsm_pkcs11_object_unwrap_ex,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL
+    hhsm_pkcs11_ext_hpke_sender_setup,
+    hhsm_pkcs11_ext_hpke_receiver_setup,
+    hhsm_pkcs11_ext_hpke_seal,
+    hhsm_pkcs11_ext_hpke_open,
+    hhsm_pkcs11_ext_hpke_export,
+    hhsm_pkcs11_ext_hpke_release,
+    hhsm_pkcs11_object_stateful_sign,
+    hhsm_pkcs11_object_stateful_info,
+    hhsm_pkcs11_ext_vendor_call
 };
 
 hhsm_error_t hhsm_pkcs11_provider_create(hhsm_context_t *context,const hhsm_pkcs11_config_t *config,
@@ -4243,7 +5080,8 @@ hhsm_error_t hhsm_pkcs11_provider_create(hhsm_context_t *context,const hhsm_pkcs
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    if(!hhsm_struct_size_ok(config->struct_size,sizeof(hhsm_pkcs11_config_t)))
+    if((config->struct_size!=0U) &&
+            ((size_t)config->struct_size<offsetof(hhsm_pkcs11_config_t,extension)))
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
@@ -4256,6 +5094,22 @@ hhsm_error_t hhsm_pkcs11_provider_create(hhsm_context_t *context,const hhsm_pkcs
     }
     memcpy(&effective,config,copy_size);
     effective.struct_size=(uint32_t)sizeof(effective);
+    if(config->struct_size!=0U)
+    {
+        size_t provided=(size_t)config->struct_size;
+        if(provided<(offsetof(hhsm_pkcs11_config_t,extension)+sizeof(effective.extension)))
+        {
+            effective.extension=NULL;
+        }
+        if(provided<(offsetof(hhsm_pkcs11_config_t,mechanism_maps)+sizeof(effective.mechanism_maps)))
+        {
+            effective.mechanism_maps=NULL;
+        }
+        if(provided<(offsetof(hhsm_pkcs11_config_t,mechanism_map_count)+sizeof(effective.mechanism_map_count)))
+        {
+            effective.mechanism_map_count=0U;
+        }
+    }
     if((effective.flags&~HHSM_PKCS11_FLAG_MASK)!=0U)
     {
         return HHSM_ERR_INVALID_ARGUMENT;
@@ -4279,6 +5133,70 @@ hhsm_error_t hhsm_pkcs11_provider_create(hhsm_context_t *context,const hhsm_pkcs
     if(effective.session_timeout_ms==0U)
     {
         effective.session_timeout_ms=HHSM_SOFT_SESSION_TIMEOUT_MS;
+    }
+    hhsm_pkcs11_extension_t effective_extension;
+    memset(&effective_extension,0,sizeof(effective_extension));
+    bool has_extension=false;
+    if(effective.extension!=NULL)
+    {
+        const hhsm_pkcs11_extension_t *source=effective.extension;
+        if(source->abi_version!=HHSM_PKCS11_EXTENSION_ABI_VERSION)
+        {
+            return HHSM_ERR_VERSION;
+        }
+        if((source->struct_size!=0U) &&
+                (((size_t)source->struct_size<offsetof(hhsm_pkcs11_extension_t,token_uninit)) ||
+                 ((size_t)source->struct_size>sizeof(hhsm_pkcs11_extension_t))))
+        {
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
+        size_t extension_size=sizeof(effective_extension);
+        if((source->struct_size!=0U) && ((size_t)source->struct_size<extension_size))
+        {
+            extension_size=source->struct_size;
+        }
+        memcpy(&effective_extension,source,extension_size);
+        effective_extension.abi_version=HHSM_PKCS11_EXTENSION_ABI_VERSION;
+        effective_extension.struct_size=(uint32_t)sizeof(effective_extension);
+        has_extension=true;
+    }
+    hhsm_pkcs11_mechanism_map_t effective_maps[HHSM_PKCS11_MAX_MECHANISM_MAPS];
+    memset(effective_maps,0,sizeof(effective_maps));
+    uint32_t effective_map_count=0U;
+    if((effective.mechanism_map_count>0U) || (effective.mechanism_maps!=NULL))
+    {
+        if((effective.mechanism_maps==NULL) ||
+                (effective.mechanism_map_count>HHSM_PKCS11_MAX_MECHANISM_MAPS))
+        {
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
+        effective_map_count=effective.mechanism_map_count;
+        for(uint32_t i=0U;i<effective_map_count;i++)
+        {
+            const hhsm_pkcs11_mechanism_map_t *source=&effective.mechanism_maps[i];
+            if(!hhsm_struct_size_ok(source->struct_size,sizeof(hhsm_pkcs11_mechanism_map_t)))
+            {
+                return HHSM_ERR_INVALID_ARGUMENT;
+            }
+            if((source->flags!=0U) || (!hhsm_mechanism_is_valid(source->mechanism)) ||
+                    (source->mechanism==HHSM_MECH_NONE) || (source->operation_mechanism==0U))
+            {
+                return HHSM_ERR_INVALID_ARGUMENT;
+            }
+            if(!hhsm_mech_lookup_info(source->mechanism,NULL))
+            {
+                return HHSM_ERR_NOT_SUPPORTED;
+            }
+            for(uint32_t j=0U;j<i;j++)
+            {
+                if(effective_maps[j].mechanism==source->mechanism)
+                {
+                    return HHSM_ERR_INVALID_ARGUMENT;
+                }
+            }
+            memcpy(&effective_maps[i],source,sizeof(effective_maps[i]));
+            effective_maps[i].struct_size=(uint32_t)sizeof(effective_maps[i]);
+        }
     }
     hhsm_services_t services;
     hhsm_error_t err=hhsm_context_copy_services(context,&services);
@@ -4345,6 +5263,10 @@ hhsm_error_t hhsm_pkcs11_provider_create(hhsm_context_t *context,const hhsm_pkcs
     state->max_sessions=effective.max_sessions;
     state->session_timeout_ms=effective.session_timeout_ms;
     state->mechanism_policy=effective.mechanism_policy;
+    state->has_extension=has_extension;
+    state->extension=effective_extension;
+    state->mechanism_map_count=effective_map_count;
+    memcpy(state->mechanism_maps,effective_maps,sizeof(state->mechanism_maps));
     CK_RV rv=CKR_OK;
     if((effective.flags&HHSM_PKCS11_FLAG_INIT_OS_LOCKING)!=0U)
     {

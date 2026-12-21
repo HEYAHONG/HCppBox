@@ -3842,6 +3842,9 @@ static const hhsm_provider_ops_t hhsm_mock_ops=
     hhsm_mock_hpke_release,
     hhsm_mock_object_stateful_sign,
     hhsm_mock_object_stateful_info
+#if HHSM_PKCS11_ENABLE
+    ,NULL
+#endif
 };
 
 void hhsm_mock_config_init(hhsm_mock_config_t *config)

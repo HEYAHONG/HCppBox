@@ -91,6 +91,9 @@ typedef struct mock_object
     CK_BYTE ec_point[512];
     CK_ULONG ec_point_len;
     CK_ULONG parameter_set;
+    CK_ULONG hss_levels;
+    CK_ULONG hss_lms_type;
+    CK_ULONG hss_lmots_type;
 } mock_object_t;
 
 typedef struct mock_session
@@ -389,6 +392,18 @@ static bool mock_is_mac_mech(CK_MECHANISM_TYPE mech)
         return true;
     default: return false;
     }
+}
+
+static bool mock_is_pq_signature_mech(CK_MECHANISM_TYPE mech)
+{
+    return (mech==CKM_ML_DSA)||(mech==CKM_SLH_DSA)||(mech==CKM_FALCON);
+}
+
+static size_t mock_pq_signature_length(CK_MECHANISM_TYPE mech)
+{
+    if(mech==CKM_SLH_DSA) return 4096U;
+    if(mech==CKM_FALCON) return 666U;
+    return 2420U;
 }
 
 static bool mock_is_gcm_mech(CK_MECHANISM_TYPE mech)
@@ -838,6 +853,15 @@ static void mock_apply_common_template(const CK_ATTRIBUTE *attrs,CK_ULONG count,
         case CKA_PARAMETER_SET:
             if(attr->ulValueLen==sizeof(CK_ULONG)) object->parameter_set=*(const CK_ULONG *)attr->pValue;
             break;
+        case CKA_HSS_LEVELS:
+            if(attr->ulValueLen==sizeof(CK_ULONG)) object->hss_levels=*(const CK_ULONG *)attr->pValue;
+            break;
+        case CKA_HSS_LMS_TYPE:
+            if(attr->ulValueLen==sizeof(CK_ULONG)) object->hss_lms_type=*(const CK_ULONG *)attr->pValue;
+            break;
+        case CKA_HSS_LMOTS_TYPE:
+            if(attr->ulValueLen==sizeof(CK_ULONG)) object->hss_lmots_type=*(const CK_ULONG *)attr->pValue;
+            break;
         case CKA_CERTIFICATE_TYPE:
         case CKA_MODULUS_BITS:
         case CKA_SUBJECT:
@@ -874,6 +898,8 @@ static CK_RV mock_check_template_type(CK_ATTRIBUTE_TYPE type)
     case CKA_PRIME_2: case CKA_EXPONENT_1: case CKA_EXPONENT_2:
     case CKA_COEFFICIENT: case CKA_EC_PARAMS: case CKA_EC_POINT:
     case CKA_PARAMETER_SET: case CKA_CERTIFICATE_TYPE: case CKA_MODULUS_BITS:
+    case CKA_HSS_LEVELS: case CKA_HSS_LMS_TYPE: case CKA_HSS_LMOTS_TYPE:
+    case CKA_HSS_LMS_TYPES: case CKA_HSS_LMOTS_TYPES: case CKA_HSS_KEYS_REMAINING:
     case CKA_SUBJECT: case CKA_ISSUER: case CKA_SERIAL_NUMBER: case CKA_LOCAL:
     case CKA_KEY_GEN_MECHANISM: case CKA_ALWAYS_SENSITIVE: case CKA_ALWAYS_AUTHENTICATE:
     case CKA_APPLICATION: case CKA_OBJECT_ID: case CKA_VALUE_BITS:
@@ -943,7 +969,10 @@ static CK_RV mock_make_object_from_template(CK_SLOT_ID slot,const CK_ATTRIBUTE *
             }
             if(object->ec_point_len==0U)
             {
-                if(object->key_type==CKK_ML_DSA)
+                if(object->key_type==CKK_ML_DSA || object->key_type==CKK_SLH_DSA ||
+                        object->key_type==CKK_FALCON || object->key_type==CKK_ML_KEM ||
+                        object->key_type==CKK_HSS || object->key_type==CKK_XMSS ||
+                        object->key_type==CKK_LMS)
                 {
                     size_t public_len=(object->value_len>sizeof(object->ec_point))?sizeof(object->ec_point):object->value_len;
                     if(public_len==0U) public_len=64U;
@@ -968,7 +997,11 @@ static CK_RV mock_make_object_from_template(CK_SLOT_ID slot,const CK_ATTRIBUTE *
             {
                 return CKR_TEMPLATE_INCOMPLETE;
             }
-            if((object->key_type==CKK_ML_DSA) && (object->ec_point_len==0U) && (object->value_len>0U))
+            if((object->key_type==CKK_ML_DSA || object->key_type==CKK_SLH_DSA ||
+                    object->key_type==CKK_FALCON || object->key_type==CKK_ML_KEM ||
+                    object->key_type==CKK_HSS || object->key_type==CKK_XMSS ||
+                    object->key_type==CKK_LMS) &&
+                    (object->ec_point_len==0U) && (object->value_len>0U))
             {
                 size_t public_len=(object->value_len>sizeof(object->ec_point))?sizeof(object->ec_point):object->value_len;
                 memcpy(object->ec_point,object->value,public_len);
@@ -1063,7 +1096,13 @@ static CK_RV mock_get_attr_value(const mock_object_t *object,CK_ATTRIBUTE *attr)
     case CKA_EC_POINT:
         source=object->ec_point; size=object->ec_point_len; break;
     case CKA_PUBLIC_KEY_INFO:
-        if(object->key_type!=CKK_ML_DSA) return CKR_ATTRIBUTE_TYPE_INVALID;
+        if((object->key_type!=CKK_ML_DSA) && (object->key_type!=CKK_SLH_DSA) &&
+                (object->key_type!=CKK_FALCON) && (object->key_type!=CKK_ML_KEM) &&
+                (object->key_type!=CKK_HSS) && (object->key_type!=CKK_XMSS) &&
+                (object->key_type!=CKK_LMS))
+        {
+            return CKR_ATTRIBUTE_TYPE_INVALID;
+        }
         if(object->ec_point_len>0U)
         {
             source=object->ec_point; size=object->ec_point_len;
@@ -1075,6 +1114,15 @@ static CK_RV mock_get_attr_value(const mock_object_t *object,CK_ATTRIBUTE *attr)
         break;
     case CKA_PARAMETER_SET:
         ulong_value=object->parameter_set;
+        source=(const uint8_t *)&ulong_value; size=sizeof(CK_ULONG); use_ulong=true; break;
+    case CKA_HSS_LEVELS:
+        ulong_value=object->hss_levels;
+        source=(const uint8_t *)&ulong_value; size=sizeof(CK_ULONG); use_ulong=true; break;
+    case CKA_HSS_LMS_TYPE:
+        ulong_value=object->hss_lms_type;
+        source=(const uint8_t *)&ulong_value; size=sizeof(CK_ULONG); use_ulong=true; break;
+    case CKA_HSS_LMOTS_TYPE:
+        ulong_value=object->hss_lmots_type;
         source=(const uint8_t *)&ulong_value; size=sizeof(CK_ULONG); use_ulong=true; break;
     case CKA_CERTIFICATE_TYPE:
         ulong_value=0U;
@@ -2786,7 +2834,7 @@ static CK_RV mock_C_SignInit(CK_SESSION_HANDLE hSession,CK_MECHANISM_PTR pMechan
     bool rsa=mock_is_rsa_sign_mech(pMechanism->mechanism,&base);
     bool mac=mock_is_mac_mech(pMechanism->mechanism);
     if(!rsa && !mac && pMechanism->mechanism!=CKM_ECDSA && pMechanism->mechanism!=CKM_EDDSA &&
-            pMechanism->mechanism!=CKM_ML_DSA)
+            !mock_is_pq_signature_mech(pMechanism->mechanism))
     {
         return CKR_MECHANISM_INVALID;
     }
@@ -2876,9 +2924,9 @@ static CK_RV mock_C_Sign(CK_SESSION_HANDLE hSession,CK_BYTE_PTR pData,CK_ULONG u
             *pulSignatureLen=(CK_ULONG)tag_len;
         }
     }
-    else if(session->active_mech==CKM_ML_DSA)
+    else if(mock_is_pq_signature_mech(session->active_mech))
     {
-        size_t sig_len=2420U;
+        size_t sig_len=mock_pq_signature_length(session->active_mech);
         size_t sig_cap=(size_t)*pulSignatureLen;
         if(sig_cap<sig_len)
         {
@@ -2887,7 +2935,7 @@ static CK_RV mock_C_Sign(CK_SESSION_HANDLE hSession,CK_BYTE_PTR pData,CK_ULONG u
         }
         else
         {
-            uint64_t state=0x1D5AULL;
+            uint64_t state=0x1D5AULL+(uint64_t)session->active_mech;
             if(key->ec_point_len>0U) state=mock_mix(state,key->ec_point,key->ec_point_len);
             else state=mock_mix(state,key->value,key->value_len);
             state=mock_mix(state,pData,(size_t)ulDataLen);
@@ -3020,7 +3068,7 @@ static CK_RV mock_C_VerifyInit(CK_SESSION_HANDLE hSession,CK_MECHANISM_PTR pMech
     bool rsa=mock_is_rsa_sign_mech(pMechanism->mechanism,&base);
     bool mac=mock_is_mac_mech(pMechanism->mechanism);
     if(!rsa && !mac && pMechanism->mechanism!=CKM_ECDSA && pMechanism->mechanism!=CKM_EDDSA &&
-            pMechanism->mechanism!=CKM_ML_DSA)
+            !mock_is_pq_signature_mech(pMechanism->mechanism))
     {
         return CKR_MECHANISM_INVALID;
     }
@@ -3102,11 +3150,11 @@ static CK_RV mock_C_Verify(CK_SESSION_HANDLE hSession,CK_BYTE_PTR pData,CK_ULONG
         state=mock_hash_step(state,pData,(size_t)ulDataLen);
         mock_expand(state,expected,expected_len);
     }
-    else if(session->active_mech==CKM_ML_DSA)
+    else if(mock_is_pq_signature_mech(session->active_mech))
     {
-        expected_len=2420U;
+        expected_len=mock_pq_signature_length(session->active_mech);
         if(expected_len>sizeof(expected)) return CKR_KEY_SIZE_RANGE;
-        uint64_t state=0x1D5AULL;
+        uint64_t state=0x1D5AULL+(uint64_t)session->active_mech;
         if(key->cls==CKO_PUBLIC_KEY || key->ec_point_len==0U)
         {
             state=mock_mix(state,key->value,key->value_len);
@@ -3423,15 +3471,47 @@ static CK_RV mock_C_GenerateKeyPair(CK_SESSION_HANDLE hSession,CK_MECHANISM_PTR 
             priv.value_len=(CK_ULONG)bytes;
         }
     }
-    else if(pMechanism->mechanism==CKM_ML_DSA_KEY_PAIR_GEN)
+    else if((pMechanism->mechanism==CKM_ML_DSA_KEY_PAIR_GEN) ||
+            (pMechanism->mechanism==CKM_SLH_DSA_KEY_PAIR_GEN) ||
+            (pMechanism->mechanism==CKM_FALCON_KEY_PAIR_GEN) ||
+            (pMechanism->mechanism==CKM_ML_KEM_KEY_PAIR_GEN) ||
+            (pMechanism->mechanism==CKM_HSS_KEY_PAIR_GEN) ||
+            (pMechanism->mechanism==CKM_XMSS_KEY_PAIR_GEN) ||
+            (pMechanism->mechanism==CKM_LMS_KEY_PAIR_GEN))
     {
-        pub.key_type=CKK_ML_DSA;
-        priv.key_type=CKK_ML_DSA;
-        pub.parameter_set=priv.parameter_set=pub.parameter_set?pub.parameter_set:CKP_ML_DSA_65;
+        CK_KEY_TYPE pq_type=CKK_ML_DSA;
+        CK_ULONG default_param=CKP_ML_DSA_65;
+        if(pMechanism->mechanism==CKM_SLH_DSA_KEY_PAIR_GEN)
+        {
+            pq_type=CKK_SLH_DSA; default_param=CKP_SLH_DSA_SHA2_128S;
+        }
+        else if(pMechanism->mechanism==CKM_FALCON_KEY_PAIR_GEN)
+        {
+            pq_type=CKK_FALCON; default_param=CKP_FALCON_512;
+        }
+        else if(pMechanism->mechanism==CKM_ML_KEM_KEY_PAIR_GEN)
+        {
+            pq_type=CKK_ML_KEM; default_param=CKP_ML_KEM_768;
+        }
+        else if(pMechanism->mechanism==CKM_HSS_KEY_PAIR_GEN)
+        {
+            pq_type=CKK_HSS; default_param=0U;
+        }
+        else if(pMechanism->mechanism==CKM_XMSS_KEY_PAIR_GEN)
+        {
+            pq_type=CKK_XMSS; default_param=0U;
+        }
+        else if(pMechanism->mechanism==CKM_LMS_KEY_PAIR_GEN)
+        {
+            pq_type=CKK_LMS; default_param=0U;
+        }
+        pub.key_type=pq_type;
+        priv.key_type=pq_type;
+        pub.parameter_set=priv.parameter_set=pub.parameter_set?pub.parameter_set:default_param;
         uint8_t public_value[64];
         uint8_t private_value[64];
-        mock_expand(mock_mix(seed,(const uint8_t *)"MLDSA-PUB",9U),public_value,sizeof(public_value));
-        mock_expand(mock_mix(seed,(const uint8_t *)"MLDSA-PRIV",10U),private_value,sizeof(private_value));
+        mock_expand(mock_mix(seed,(const uint8_t *)"PQ-PUB",6U),public_value,sizeof(public_value));
+        mock_expand(mock_mix(seed,(const uint8_t *)"PQ-PRIV",7U),private_value,sizeof(private_value));
         memcpy(pub.value,public_value,sizeof(public_value)); pub.value_len=sizeof(public_value);
         memcpy(pub.ec_point,public_value,sizeof(public_value)); pub.ec_point_len=sizeof(public_value);
         memcpy(priv.value,private_value,sizeof(private_value)); priv.value_len=sizeof(private_value);

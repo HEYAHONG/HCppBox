@@ -8729,7 +8729,10 @@ static const hruntime_symbol_t hruntime_hbox_symbol[]=
     {hdefaults_str(hhsm_object_stateful_signature_info),(uintptr_t)&hhsm_object_stateful_signature_info},
 #if HHSM_PKCS11_ENABLE
     {hdefaults_str(hhsm_pkcs11_config_init),(uintptr_t)&hhsm_pkcs11_config_init},
+    {hdefaults_str(hhsm_pkcs11_extension_init),(uintptr_t)&hhsm_pkcs11_extension_init},
+    {hdefaults_str(hhsm_pkcs11_mechanism_map_init),(uintptr_t)&hhsm_pkcs11_mechanism_map_init},
     {hdefaults_str(hhsm_pkcs11_provider_create),(uintptr_t)&hhsm_pkcs11_provider_create},
     {hdefaults_str(hhsm_pkcs11_error_from_ckr),(uintptr_t)&hhsm_pkcs11_error_from_ckr},
+    {hdefaults_str(hhsm_provider_vendor_call),(uintptr_t)&hhsm_provider_vendor_call},
 #endif
 };

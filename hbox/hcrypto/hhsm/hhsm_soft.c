@@ -5451,6 +5451,9 @@ static const hhsm_provider_ops_t hhsm_soft_ops=
     hhsm_soft_hpke_release,
     hhsm_soft_object_stateful_sign,
     hhsm_soft_object_stateful_info
+#if HHSM_PKCS11_ENABLE
+    ,NULL
+#endif
 };
 
 void hhsm_soft_config_init(hhsm_soft_config_t *config)

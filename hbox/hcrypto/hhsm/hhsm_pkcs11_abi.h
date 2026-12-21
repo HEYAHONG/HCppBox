@@ -303,6 +303,7 @@ typedef CK_SIGN_ADDITIONAL_CONTEXT *CK_SIGN_ADDITIONAL_CONTEXT_PTR;
 #define CKO_VENDOR_DEFINED              0x80000000UL
 
 /* 密钥类型 */
+#define CKK_VENDOR_DEFINED              0x80000000UL
 #define CKK_RSA                         0x00000000UL
 #define CKK_DSA                         0x00000001UL
 #define CKK_DH                          0x00000002UL
@@ -323,14 +324,26 @@ typedef CK_SIGN_ADDITIONAL_CONTEXT *CK_SIGN_ADDITIONAL_CONTEXT_PTR;
 #define CKK_EC_EDWARDS                  0x00000040UL
 #define CKK_EC_MONTGOMERY               0x00000041UL
 #define CKK_HKDF                        0x00000042UL
+#ifndef CKK_HSS
+#define CKK_HSS                         0x00000046UL
+#endif
+#ifndef CKK_XMSS
+#define CKK_XMSS                        0x00000047UL
+#endif
 #ifndef CKK_ML_KEM
-#define CKK_ML_KEM                      0x0000004BUL
+#define CKK_ML_KEM                      0x00000049UL
 #endif
 #ifndef CKK_ML_DSA
 #define CKK_ML_DSA                      0x0000004AUL
 #endif
 #ifndef CKK_SLH_DSA
-#define CKK_SLH_DSA                     0x0000004CUL
+#define CKK_SLH_DSA                     0x0000004BUL
+#endif
+#ifndef CKK_LMS
+#define CKK_LMS                         (0x80000000UL|0x00000101UL)
+#endif
+#ifndef CKK_FALCON
+#define CKK_FALCON                      (0x80000000UL|0x00000102UL)
 #endif
 
 /* 对象属性 */
@@ -388,6 +401,24 @@ typedef CK_SIGN_ADDITIONAL_CONTEXT *CK_SIGN_ADDITIONAL_CONTEXT_PTR;
 #define CKA_WRAP_TEMPLATE               0x40000211UL
 #define CKA_UNWRAP_TEMPLATE             0x40000212UL
 #define CKA_ALLOWED_MECHANISMS          0x40000600UL
+#ifndef CKA_HSS_LEVELS
+#define CKA_HSS_LEVELS                  0x00000617UL
+#endif
+#ifndef CKA_HSS_LMS_TYPE
+#define CKA_HSS_LMS_TYPE                0x00000618UL
+#endif
+#ifndef CKA_HSS_LMOTS_TYPE
+#define CKA_HSS_LMOTS_TYPE              0x00000619UL
+#endif
+#ifndef CKA_HSS_LMS_TYPES
+#define CKA_HSS_LMS_TYPES               0x0000061AUL
+#endif
+#ifndef CKA_HSS_LMOTS_TYPES
+#define CKA_HSS_LMOTS_TYPES             0x0000061BUL
+#endif
+#ifndef CKA_HSS_KEYS_REMAINING
+#define CKA_HSS_KEYS_REMAINING          0x0000061CUL
+#endif
 #define CKA_PARAMETER_SET               0x0000061DUL
 
 /* 机制 */
@@ -500,10 +531,10 @@ typedef CK_SIGN_ADDITIONAL_CONTEXT *CK_SIGN_ADDITIONAL_CONTEXT_PTR;
 #define CKM_SM3                         0x000001A0UL
 #define CKM_SM3_HMAC                    0x000001A1UL
 #ifndef CKM_ML_KEM_KEY_PAIR_GEN
-#define CKM_ML_KEM_KEY_PAIR_GEN         0x00000067UL
+#define CKM_ML_KEM_KEY_PAIR_GEN         0x0000000FUL
 #endif
 #ifndef CKM_ML_KEM
-#define CKM_ML_KEM                      0x00000068UL
+#define CKM_ML_KEM                      0x00000017UL
 #endif
 #ifndef CKM_ML_DSA_KEY_PAIR_GEN
 #define CKM_ML_DSA_KEY_PAIR_GEN         0x0000001CUL
@@ -515,10 +546,40 @@ typedef CK_SIGN_ADDITIONAL_CONTEXT *CK_SIGN_ADDITIONAL_CONTEXT_PTR;
 #define CKM_HASH_ML_DSA                 0x0000001FUL
 #endif
 #ifndef CKM_SLH_DSA_KEY_PAIR_GEN
-#define CKM_SLH_DSA_KEY_PAIR_GEN        0x0000006FUL
+#define CKM_SLH_DSA_KEY_PAIR_GEN        0x0000002DUL
 #endif
 #ifndef CKM_SLH_DSA
-#define CKM_SLH_DSA                     0x00000070UL
+#define CKM_SLH_DSA                     0x0000002EUL
+#endif
+#ifndef CKM_HSS_KEY_PAIR_GEN
+#define CKM_HSS_KEY_PAIR_GEN            0x00004032UL
+#endif
+#ifndef CKM_HSS
+#define CKM_HSS                         0x00004033UL
+#endif
+#ifndef CKM_XMSS_KEY_PAIR_GEN
+#define CKM_XMSS_KEY_PAIR_GEN           0x00004034UL
+#endif
+#ifndef CKM_XMSS
+#define CKM_XMSS                        0x00004036UL
+#endif
+#ifndef CKM_LMS_KEY_PAIR_GEN
+#define CKM_LMS_KEY_PAIR_GEN            (0x80000000UL|0x00000101UL)
+#endif
+#ifndef CKM_LMS
+#define CKM_LMS                         (0x80000000UL|0x00000102UL)
+#endif
+#ifndef CKM_FALCON_KEY_PAIR_GEN
+#define CKM_FALCON_KEY_PAIR_GEN         (0x80000000UL|0x00000111UL)
+#endif
+#ifndef CKM_FALCON
+#define CKM_FALCON                      (0x80000000UL|0x00000112UL)
+#endif
+#ifndef CKM_HPKE
+#define CKM_HPKE                        (0x80000000UL|0x00000121UL)
+#endif
+#ifndef CKM_VENDOR_DEFINED
+#define CKM_VENDOR_DEFINED              0x80000000UL
 #endif
 
 /* 签名/加解密机制参数常量 */
@@ -536,6 +597,57 @@ typedef CK_SIGN_ADDITIONAL_CONTEXT *CK_SIGN_ADDITIONAL_CONTEXT_PTR;
 #define CKP_ML_DSA_44                   0x00000001UL
 #define CKP_ML_DSA_65                   0x00000002UL
 #define CKP_ML_DSA_87                   0x00000003UL
+#ifndef CKP_ML_KEM_512
+#define CKP_ML_KEM_512                  0x00000001UL
+#endif
+#ifndef CKP_ML_KEM_768
+#define CKP_ML_KEM_768                  0x00000002UL
+#endif
+#ifndef CKP_ML_KEM_1024
+#define CKP_ML_KEM_1024                 0x00000003UL
+#endif
+#ifndef CKP_SLH_DSA_SHA2_128S
+#define CKP_SLH_DSA_SHA2_128S           0x00000001UL
+#endif
+#ifndef CKP_SLH_DSA_SHAKE_128S
+#define CKP_SLH_DSA_SHAKE_128S          0x00000002UL
+#endif
+#ifndef CKP_SLH_DSA_SHA2_128F
+#define CKP_SLH_DSA_SHA2_128F           0x00000003UL
+#endif
+#ifndef CKP_SLH_DSA_SHAKE_128F
+#define CKP_SLH_DSA_SHAKE_128F          0x00000004UL
+#endif
+#ifndef CKP_SLH_DSA_SHA2_192S
+#define CKP_SLH_DSA_SHA2_192S           0x00000005UL
+#endif
+#ifndef CKP_SLH_DSA_SHAKE_192S
+#define CKP_SLH_DSA_SHAKE_192S          0x00000006UL
+#endif
+#ifndef CKP_SLH_DSA_SHA2_192F
+#define CKP_SLH_DSA_SHA2_192F           0x00000007UL
+#endif
+#ifndef CKP_SLH_DSA_SHAKE_192F
+#define CKP_SLH_DSA_SHAKE_192F          0x00000008UL
+#endif
+#ifndef CKP_SLH_DSA_SHA2_256S
+#define CKP_SLH_DSA_SHA2_256S           0x00000009UL
+#endif
+#ifndef CKP_SLH_DSA_SHAKE_256S
+#define CKP_SLH_DSA_SHAKE_256S          0x0000000AUL
+#endif
+#ifndef CKP_SLH_DSA_SHA2_256F
+#define CKP_SLH_DSA_SHA2_256F           0x0000000BUL
+#endif
+#ifndef CKP_SLH_DSA_SHAKE_256F
+#define CKP_SLH_DSA_SHAKE_256F          0x0000000CUL
+#endif
+#ifndef CKP_FALCON_512
+#define CKP_FALCON_512                  (0x80000000UL|0x00000102UL)
+#endif
+#ifndef CKP_FALCON_1024
+#define CKP_FALCON_1024                 (0x80000000UL|0x00000103UL)
+#endif
 
 /* 错误码 */
 #define CKR_OK                          0x00000000UL

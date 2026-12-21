@@ -866,3 +866,4 @@ X.509证书解析、签名与验证，支持RFC 3779地址扩展与RSA/ECDSA/EdD
 | `HHSM_PKCS11_MAX_SESSIONS` | PKCS#11 provider 最大会话数 | 默认 `32` |
 | `HHSM_PKCS11_MAX_OBJECTS` | PKCS#11 provider 单上下文最大对象映射数 | 默认 `128` |
 | `HHSM_PKCS11_MAX_MECHANISM_OPERATIONS` | PKCS#11 provider 并发机制操作上下文上限 | 默认 `16` |
+| `HHSM_PKCS11_MAX_MECHANISM_MAPS` | PKCS#11 provider 自定义机制映射条目上限 | 默认 `8` |

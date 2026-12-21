@@ -182,6 +182,9 @@
 #ifndef HHSM_PKCS11_MAX_MECHANISM_OPERATIONS
 #define HHSM_PKCS11_MAX_MECHANISM_OPERATIONS    (16U)
 #endif
+#ifndef HHSM_PKCS11_MAX_MECHANISM_MAPS
+#define HHSM_PKCS11_MAX_MECHANISM_MAPS          (8U)
+#endif
 
 #ifdef __cplusplus
 extern "C"

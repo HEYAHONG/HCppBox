@@ -34,6 +34,13 @@ int main(int argc,const char *argv[])
     hhsm_pkcs11_config_init(&pkcs11_config);
     ok=ok && (pkcs11_config.struct_size==(uint32_t)sizeof(pkcs11_config));
     ok=ok && (hhsm_pkcs11_error_from_ckr(CKR_OK)==HHSM_OK);
+    hhsm_pkcs11_extension_t pkcs11_extension;
+    hhsm_pkcs11_extension_init(&pkcs11_extension);
+    ok=ok && (pkcs11_extension.abi_version==HHSM_PKCS11_EXTENSION_ABI_VERSION);
+    ok=ok && (pkcs11_extension.struct_size==(uint32_t)sizeof(pkcs11_extension));
+    hhsm_pkcs11_mechanism_map_t pkcs11_map;
+    hhsm_pkcs11_mechanism_map_init(&pkcs11_map);
+    ok=ok && (pkcs11_map.struct_size==(uint32_t)sizeof(pkcs11_map));
 #endif
     hhsm_backup_params_t backup_params;
     hhsm_backup_params_init(&backup_params);
@@ -56,6 +63,11 @@ int main(int argc,const char *argv[])
         {
             const char *name=hhsm_provider_get_name(provider);
             ok=ok && (name!=NULL) && (strcmp(name,"stub")==0);
+#if HHSM_PKCS11_ENABLE
+            uint8_t vendor_output[4];
+            size_t vendor_length=0U;
+            ok=ok && (hhsm_provider_vendor_call(provider,1U,NULL,0U,vendor_output,sizeof(vendor_output),&vendor_length)==HHSM_ERR_NOT_SUPPORTED);
+#endif
             ok=ok && (hhsm_context_unregister_provider(context,provider)==HHSM_OK);
         }
         hhsm_context_destroy(context);

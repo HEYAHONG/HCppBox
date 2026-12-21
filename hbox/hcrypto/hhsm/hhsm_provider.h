@@ -169,6 +169,12 @@ typedef struct hhsm_provider_ops
             uint64_t handle,const hhsm_object_operation_request_t *request);
     hhsm_error_t (*object_stateful_info)(void *usr,void *session_usr,hhsm_session_id_t session_id,
             uint64_t handle,hhsm_stateful_signature_info_t *info);
+#if HHSM_PKCS11_ENABLE
+    /* PKCS#11适配层厂商扩展操作（追加字段，旧provider未实现时置NULL）。 */
+    hhsm_error_t (*vendor_call)(void *usr,uint32_t operation,
+                                const uint8_t *input,size_t input_length,
+                                uint8_t *output,size_t output_capacity,size_t *output_length);
+#endif
     /* 后续扩展回调只能追加在此行之后。 */
 } hhsm_provider_ops_t;
 
@@ -226,6 +232,13 @@ hhsm_error_t hhsm_operation_poll(hhsm_operation_t *operation,hhsm_operation_stat
 hhsm_error_t hhsm_operation_cancel(hhsm_operation_t *operation);
 hhsm_error_t hhsm_operation_wait(hhsm_operation_t *operation,uint64_t timeout_ms,hhsm_operation_status_t *status);
 hhsm_error_t hhsm_operation_release(hhsm_operation_t *operation);
+
+#if HHSM_PKCS11_ENABLE
+/* 厂商扩展操作：无对应能力时返回HHSM_ERR_NOT_SUPPORTED。 */
+hhsm_error_t hhsm_provider_vendor_call(hhsm_provider_t *provider,uint32_t operation,
+                                       const uint8_t *input,size_t input_length,
+                                       uint8_t *output,size_t output_capacity,size_t *output_length);
+#endif
 
 #ifdef __cplusplus
 }

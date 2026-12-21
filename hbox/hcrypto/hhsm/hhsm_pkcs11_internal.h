@@ -129,7 +129,28 @@ typedef struct hhsm_pkcs11_state
     uint64_t next_session_id;
     uint64_t next_object_id;
     uint32_t next_handle_generation;
+    bool has_extension;
+    hhsm_pkcs11_extension_t extension;
+    hhsm_pkcs11_mechanism_map_t mechanism_maps[HHSM_PKCS11_MAX_MECHANISM_MAPS];
+    uint32_t mechanism_map_count;
 } hhsm_pkcs11_state_t;
+
+#define HHSM_PKCS11_MECH_BINDING_FLAG_SIGN        (1U << 0)
+#define HHSM_PKCS11_MECH_BINDING_FLAG_KEYGEN      (1U << 1)
+#define HHSM_PKCS11_MECH_BINDING_FLAG_PARAM_SET   (1U << 2)
+#define HHSM_PKCS11_MECH_BINDING_FLAG_KEM         (1U << 3)
+#define HHSM_PKCS11_MECH_BINDING_FLAG_HPKE        (1U << 4)
+#define HHSM_PKCS11_MECH_BINDING_FLAG_STATEFUL    (1U << 5)
+
+typedef struct hhsm_pkcs11_mech_binding
+{
+    hhsm_mechanism_t mechanism;
+    CK_MECHANISM_TYPE operation_mechanism;
+    CK_MECHANISM_TYPE keygen_mechanism;
+    CK_KEY_TYPE key_type;
+    CK_ULONG parameter_set;
+    uint32_t flags;
+} hhsm_pkcs11_mech_binding_t;
 
 typedef struct hhsm_pkcs11_template
 {
@@ -186,6 +207,13 @@ bool hhsm_pkcs11_hmac_to_ckm(hhsm_mechanism_t mechanism,CK_MECHANISM_TYPE *out_m
 bool hhsm_pkcs11_mac_to_ckm(hhsm_mechanism_t mechanism,CK_MECHANISM_TYPE *out_mech);
 bool hhsm_pkcs11_cipher_to_ckm(hhsm_mechanism_t mechanism,CK_MECHANISM_TYPE *out_mech);
 bool hhsm_pkcs11_key_type(hhsm_object_class_t object_class,hhsm_mechanism_t mechanism,CK_KEY_TYPE *out_type);
+bool hhsm_pkcs11_key_type_state(const hhsm_pkcs11_state_t *state,hhsm_object_class_t object_class,
+        hhsm_mechanism_t mechanism,CK_KEY_TYPE *out_type);
+bool hhsm_pkcs11_mechanism_binding(const hhsm_pkcs11_state_t *state,hhsm_mechanism_t mechanism,
+        hhsm_pkcs11_mech_binding_t *binding);
+bool hhsm_pkcs11_mechanism_parameter_set(const hhsm_pkcs11_state_t *state,hhsm_mechanism_t mechanism,
+        const hhsm_mechanism_params_t *params, CK_ULONG *out_parameter_set,
+        const hhsm_pkcs11_mech_binding_t *binding);
 bool hhsm_pkcs11_mechanism_to_ckm(hhsm_mechanism_t mechanism,CK_MECHANISM_TYPE *out_mech);
 hhsm_error_t hhsm_pkcs11_slot_has_mechanism(hhsm_pkcs11_state_t *state,uint32_t slot_index,
         CK_MECHANISM_TYPE ckm,bool *supported);
@@ -238,6 +266,52 @@ hhsm_error_t hhsm_pkcs11_object_stateful_sign(void *usr,void *session_usr,hhsm_s
         uint64_t handle,const hhsm_object_operation_request_t *request);
 hhsm_error_t hhsm_pkcs11_object_stateful_info(void *usr,void *session_usr,hhsm_session_id_t session_id,
         uint64_t handle,hhsm_stateful_signature_info_t *info);
+hhsm_error_t hhsm_pkcs11_resolve_request(const hhsm_object_operation_request_t *request,
+        hhsm_mechanism_params_t *out_params);
+bool hhsm_pkcs11_extension_ready(const hhsm_pkcs11_state_t *state);
+bool hhsm_pkcs11_ext_has_token_uninit(const hhsm_pkcs11_state_t *state);
+bool hhsm_pkcs11_ext_has_factory_reset(const hhsm_pkcs11_state_t *state);
+bool hhsm_pkcs11_ext_has_user_pin_unblock(const hhsm_pkcs11_state_t *state);
+bool hhsm_pkcs11_ext_has_async(const hhsm_pkcs11_state_t *state);
+bool hhsm_pkcs11_ext_has_state(const hhsm_pkcs11_state_t *state);
+bool hhsm_pkcs11_ext_has_backup(const hhsm_pkcs11_state_t *state);
+bool hhsm_pkcs11_ext_has_stateful(const hhsm_pkcs11_state_t *state);
+bool hhsm_pkcs11_ext_has_hpke(const hhsm_pkcs11_state_t *state);
+bool hhsm_pkcs11_ext_has_kem(const hhsm_pkcs11_state_t *state);
+
+/* 扩展回调适配（hhsm_pkcs11.c / hhsm_pkcs11_mech.c）。 */
+hhsm_error_t hhsm_pkcs11_ext_async_submit(void *usr,const hhsm_operation_request_t *request,void **out_operation_usr);
+hhsm_error_t hhsm_pkcs11_ext_async_poll(void *usr,void *operation_usr,hhsm_operation_status_t *status);
+hhsm_error_t hhsm_pkcs11_ext_async_cancel(void *usr,void *operation_usr);
+hhsm_error_t hhsm_pkcs11_ext_async_release(void *usr,void *operation_usr);
+hhsm_error_t hhsm_pkcs11_ext_state_open(void *usr,void *session_usr,hhsm_session_id_t session_id,uint64_t object_handle);
+hhsm_error_t hhsm_pkcs11_ext_state_read(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        uint64_t object_handle,uint8_t *data,size_t *length,uint64_t *generation);
+hhsm_error_t hhsm_pkcs11_ext_state_compare_and_swap(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        uint64_t object_handle,uint64_t expected_generation,const uint8_t *data,size_t length,uint64_t *new_generation);
+hhsm_error_t hhsm_pkcs11_ext_state_release(void *usr,uint64_t object_handle);
+hhsm_error_t hhsm_pkcs11_ext_backup_export(void *usr,hhsm_slot_id_t slot_id,const hhsm_backup_params_t *params,
+        uint8_t *output,size_t output_capacity,size_t *output_length);
+hhsm_error_t hhsm_pkcs11_ext_backup_restore(void *usr,hhsm_slot_id_t slot_id,const hhsm_backup_params_t *params,
+        const uint8_t *input,size_t input_length);
+hhsm_error_t hhsm_pkcs11_ext_hpke_sender_setup(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        uint64_t recipient_handle,uint64_t sender_handle,const hhsm_hpke_params_t *params,
+        uint8_t *enc,size_t enc_capacity,size_t *enc_length,void **out_context);
+hhsm_error_t hhsm_pkcs11_ext_hpke_receiver_setup(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        uint64_t recipient_handle,uint64_t sender_handle,const hhsm_hpke_params_t *params,
+        const uint8_t *enc,size_t enc_length,void **out_context);
+hhsm_error_t hhsm_pkcs11_ext_hpke_seal(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        void *context,const uint8_t *aad,size_t aad_length,const uint8_t *plaintext,size_t plaintext_length,
+        uint8_t *ciphertext,size_t ciphertext_capacity,size_t *ciphertext_length);
+hhsm_error_t hhsm_pkcs11_ext_hpke_open(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        void *context,const uint8_t *aad,size_t aad_length,const uint8_t *ciphertext,size_t ciphertext_length,
+        uint8_t *plaintext,size_t plaintext_capacity,size_t *plaintext_length);
+hhsm_error_t hhsm_pkcs11_ext_hpke_export(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        void *context,const uint8_t *exporter_context,size_t exporter_context_length,
+        uint8_t *output,size_t output_capacity,size_t *output_length);
+hhsm_error_t hhsm_pkcs11_ext_hpke_release(void *usr,void *context);
+hhsm_error_t hhsm_pkcs11_ext_vendor_call(void *usr,uint32_t operation,const uint8_t *input,size_t input_length,
+        uint8_t *output,size_t output_capacity,size_t *output_length);
 
 #endif // HHSM_PKCS11_ENABLE
 
