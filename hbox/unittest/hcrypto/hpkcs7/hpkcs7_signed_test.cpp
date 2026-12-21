@@ -9,6 +9,7 @@
 #include <vector>
 #include "hbox.h"
 #include "hpkcs7_signed_test_vectors.h"
+#include "hpkcs7_openssl42_test_vectors.h"
 
 static bool hs_decode_hex(const char *hex,std::vector<uint8_t> &output)
 {
@@ -290,6 +291,7 @@ static bool hs_test_openssl_vectors(void)
     ok=hs_verify_der(hpkcs7_vec_sm2_att,content,content_length,true,"openssl sm2") && ok;
     ok=hs_verify_der(hpkcs7_vec_mldsa_att,content,content_length,true,"openssl ml-dsa") && ok;
     ok=hs_verify_der(hpkcs7_vec_multi_att,content,content_length,true,"openssl multi signer") && ok;
+    ok=hs_verify_der(hpkcs7_openssl42_vec_signed_att,content,content_length,true,"openssl42 rsa attached") && ok;
     {
         std::vector<uint8_t> der=hs_bytes(hpkcs7_vec_rsa_nocerts_att);
         hpkcs7_signed_data_t data;

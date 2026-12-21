@@ -204,6 +204,12 @@ if(TARGET hhsm_fuzz_test)
     set_tests_properties(hhsm_fuzz_test PROPERTIES TIMEOUT 120)
 endif()
 
+# hpkcs7外部配置宏覆盖测试:仅对该测试目标定义HBOX_CONFIG_HEADER。
+if(TARGET hpkcs7_config_header_test)
+    target_compile_definitions(hpkcs7_config_header_test PRIVATE HBOX_CONFIG_HEADER=hpkcs7_config_header_test.h)
+    target_include_directories(hpkcs7_config_header_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/hcrypto/hpkcs7)
+endif()
+
 # hcrypto常量时间内部测试接口:单独编译带统计钩子的hcrypto实现,不影响HBox库。
 if(TARGET hcrypto_constant_time_test)
     target_sources(hcrypto_constant_time_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../hcrypto.c)

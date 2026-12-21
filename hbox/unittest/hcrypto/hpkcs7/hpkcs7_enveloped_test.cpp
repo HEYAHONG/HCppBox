@@ -14,6 +14,7 @@
 #include "hcrypto/hx509/hx509_hsm.h"
 #include "hpkcs7_enveloped_test_vectors.h"
 #include "hpkcs7_signed_test_vectors.h"
+#include "hpkcs7_openssl42_test_vectors.h"
 
 static bool ev_decode_hex(const char *hex,std::vector<uint8_t> &output)
 {
@@ -618,6 +619,32 @@ static bool ev_test_openssl_vectors(void)
                                              bad_plaintext.data(),bad_plaintext.size(),&bad_length,NULL);
         ok=ev_expect(status!=HPKCS7_OK,"openssl encrypted data bad key size") && ok;
         ok=ev_expect(ev_buffer_untouched(bad_plaintext,0xA5U),"openssl encrypted data bad untouched") && ok;
+        std::vector<uint8_t> der42=ev_bytes(hpkcs7_openssl42_vec_encd);
+        ok=ev_expect(!der42.empty(),"openssl42 encrypted data vector") && ok;
+        ok=ev_check_encrypted_parse_reencode(der42,"openssl42 encrypted data") && ok;
+        std::vector<uint8_t> plaintext42(message_length,0U);
+        size_t length42=message_length;
+        status=hpkcs7_encrypted_data_decrypt(der42.data(),der42.size(),key,sizeof(key),
+                                             plaintext42.data(),plaintext42.size(),&length42,NULL);
+        ok=ev_expect_status(status,HPKCS7_OK,"openssl42 encrypted data decrypt") && ok;
+        ok=ev_expect((length42==message_length)
+                     && (memcmp(plaintext42.data(),message,message_length)==0),
+                     "openssl42 encrypted data match") && ok;
+    }
+    {
+        std::vector<uint8_t> der=ev_bytes(hpkcs7_openssl42_vec_env_cbc);
+        ok=ev_expect(!der.empty(),"openssl42 env cbc vector") && ok;
+        ok=ev_check_enveloped_parse_reencode(der,"openssl42 env cbc") && ok;
+        hpkcs7_recipient_decrypt_options_t options;
+        memset(&options,0,sizeof(options));
+        options.private_key=&rsa.key;
+        ok=ev_expect_plaintext(der,&options,message,message_length,true,"openssl42 env cbc decrypt") && ok;
+        der=ev_bytes(hpkcs7_openssl42_vec_auth_gcm);
+        ok=ev_expect(!der.empty(),"openssl42 auth gcm vector") && ok;
+        ok=ev_check_auth_parse_reencode(der,"openssl42 auth gcm") && ok;
+        memset(&options,0,sizeof(options));
+        options.private_key=&rsa.key;
+        ok=ev_expect_plaintext(der,&options,message,message_length,true,"openssl42 auth gcm decrypt") && ok;
     }
     return ok;
 }

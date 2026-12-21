@@ -346,7 +346,7 @@ static uint64_t hp_fuzz_random(uint64_t *state)
 
 static bool hp_fuzz_status_valid(hpkcs7_status_t status)
 {
-    return ((int)status<=0) && ((int)status>=-19);
+    return ((int)status<=0) && ((int)status>=(int)HPKCS7_ERROR_KEY_AGREEMENT_FAILED);
 }
 
 int hpkcs7_fuzz_test(int argc,const char *argv[])
