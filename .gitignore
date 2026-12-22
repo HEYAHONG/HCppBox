@@ -3,3 +3,5 @@ build
 *~
 .scon*
 __pycache__
+.agent
+.agent.*
