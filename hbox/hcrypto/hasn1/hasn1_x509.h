@@ -92,6 +92,26 @@ typedef struct
  */
 bool hasn1_x509_crl_parse(const uint8_t *der,size_t der_length,hasn1_x509_crl_t *crl);
 
+/** \brief CRL条目状态
+ */
+typedef enum
+{
+    HASN1_X509_CRL_ENTRY_NOT_LISTED     = 0,    /**< 未列出 */
+    HASN1_X509_CRL_ENTRY_REVOKED        = 1,    /**< 已吊销 */
+    HASN1_X509_CRL_ENTRY_REMOVED        = 2     /**< removeFromCRL移除 */
+}   hasn1_x509_crl_entry_status_t;
+
+/** \brief 查询序列号在CRL中的条目状态
+ *
+ * \param der const uint8_t* CRL DER
+ * \param der_length size_t CRL DER长度
+ * \param serial const uint8_t* 证书序列号,大端模式
+ * \param serial_length size_t 序列号长度
+ * \param status hasn1_x509_crl_entry_status_t* 条目状态
+ * \return bool 是否成功
+ */
+bool hasn1_x509_crl_entry_status(const uint8_t *der,size_t der_length,const uint8_t *serial,size_t serial_length,hasn1_x509_crl_entry_status_t *status);
+
 /** \brief 判断序列号是否在CRL中
  *
  * \param der const uint8_t* CRL DER

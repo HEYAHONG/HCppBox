@@ -587,6 +587,166 @@ static bool xh509_hsm_params_copy(hhsm_mechanism_params_t *output,const hhsm_mec
     return true;
 }
 
+static bool xh509_hsm_pss_digest_to_hash(hx509_digest_algorithm_t digest,hhsm_hash_algorithm_t *hash)
+{
+    if(hash==NULL)
+    {
+        return false;
+    }
+    switch(digest)
+    {
+    case HX509_DIGEST_ALGORITHM_SHA1: *hash=HHSM_HASH_SHA1; return true;
+    case HX509_DIGEST_ALGORITHM_SHA224: *hash=HHSM_HASH_SHA224; return true;
+    case HX509_DIGEST_ALGORITHM_SHA256: *hash=HHSM_HASH_SHA256; return true;
+    case HX509_DIGEST_ALGORITHM_SHA384: *hash=HHSM_HASH_SHA384; return true;
+    case HX509_DIGEST_ALGORITHM_SHA512: *hash=HHSM_HASH_SHA512; return true;
+    default: break;
+    }
+    return false;
+}
+
+static bool xh509_hsm_rsa_algorithm_parse(const hasn1_file_pem_slice_t *algorithm,bool *is_pss,hx509_pss_parameters_t *pss)
+{
+    static const uint8_t oid_rsa_encryption[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x01};
+    static const uint8_t oid_rsa_pss[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0A};
+    if((is_pss==NULL)||(pss==NULL))
+    {
+        return false;
+    }
+    *is_pss=false;
+    memset(pss,0,sizeof(*pss));
+    if((algorithm==NULL)||(algorithm->data==NULL)||(algorithm->length==0U))
+    {
+        return true;
+    }
+    hx509_cursor_t cursor={algorithm->data,algorithm->length};
+    hx509_tlv_t sequence;
+    if(!hx509_cursor_next(&cursor,&sequence)||(cursor.length!=0U)||!hx509_tlv_is_sequence(&sequence))
+    {
+        return false;
+    }
+    hx509_cursor_t algorithm_cursor={sequence.value,sequence.value_length};
+    hx509_tlv_t oid;
+    if(!hx509_cursor_next(&algorithm_cursor,&oid)||!hx509_tlv_is_oid(&oid))
+    {
+        return false;
+    }
+    if(hx509_oid_equals(oid.value,oid.value_length,oid_rsa_pss,sizeof(oid_rsa_pss)))
+    {
+        if(!hx509_pss_parameters_parse(algorithm->data,algorithm->length,pss))
+        {
+            return false;
+        }
+        *is_pss=true;
+        return true;
+    }
+    if(hx509_oid_equals(oid.value,oid.value_length,oid_rsa_encryption,sizeof(oid_rsa_encryption)))
+    {
+        return true;
+    }
+    return false;
+}
+
+static hhsm_error_t xh509_hsm_pss_template_prepare(const hhsm_object_template_t *key_template,hhsm_object_template_t *local,const hhsm_object_template_t **effective)
+{
+    if((local==NULL)||(effective==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    if(key_template!=NULL)
+    {
+        if((key_template->algorithm!=HHSM_MECH_NONE)&&(key_template->algorithm!=HHSM_MECH_RSA_PSS))
+        {
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
+        memset(local,0,sizeof(*local));
+        size_t copy_size=sizeof(*local);
+        if((key_template->struct_size!=0U)&&((size_t)key_template->struct_size<copy_size))
+        {
+            copy_size=key_template->struct_size;
+        }
+        if(copy_size>0U)
+        {
+            memcpy(local,key_template,copy_size);
+        }
+        local->struct_size=(uint32_t)sizeof(*local);
+        if(local->allowed_mechanism_count>0U)
+        {
+            for(uint32_t i=0U;i<local->allowed_mechanism_count;i++)
+            {
+                if(local->allowed_mechanisms[i]!=HHSM_MECH_RSA_PSS)
+                {
+                    return HHSM_ERR_INVALID_ARGUMENT;
+                }
+            }
+        }
+        else
+        {
+            local->allowed_mechanisms[0]=HHSM_MECH_RSA_PSS;
+            local->allowed_mechanism_count=1U;
+        }
+    }
+    else
+    {
+        hhsm_object_template_init(local);
+        local->allowed_mechanisms[0]=HHSM_MECH_RSA_PSS;
+        local->allowed_mechanism_count=1U;
+    }
+    local->algorithm=HHSM_MECH_RSA_PSS;
+    *effective=local;
+    return HHSM_OK;
+}
+
+static hhsm_error_t xh509_hsm_pss_params_prepare(const hx509_pss_parameters_t *pss,const hhsm_object_template_t *key_template,hhsm_mechanism_params_t *params)
+{
+    if((pss==NULL)||(params==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_mechanism_params_init(params);
+    if((key_template!=NULL)&&(key_template->parameters!=NULL))
+    {
+        if(!xh509_hsm_params_copy(params,key_template->parameters))
+        {
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
+        if((params->mechanism!=HHSM_MECH_NONE)&&(params->mechanism!=HHSM_MECH_RSA_PSS))
+        {
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
+    }
+    if(pss->has_parameters)
+    {
+        hhsm_hash_algorithm_t hash=HHSM_HASH_NONE;
+        hhsm_hash_algorithm_t mgf_hash=HHSM_HASH_NONE;
+        if(!xh509_hsm_pss_digest_to_hash(pss->hash,&hash)||
+                !xh509_hsm_pss_digest_to_hash(pss->mgf_hash,&mgf_hash))
+        {
+            return HHSM_ERR_NOT_SUPPORTED;
+        }
+        if((params->hash!=HHSM_HASH_NONE)&&(params->hash!=hash))
+        {
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
+        if((params->mgf_hash!=HHSM_HASH_NONE)&&(params->mgf_hash!=mgf_hash))
+        {
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
+        if(((params->flags&HHSM_PARAM_FLAG_PSS_EXPLICIT_SALT)!=0U)&&
+                (params->pss_salt_length!=pss->salt_length))
+        {
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
+        params->hash=hash;
+        params->mgf_hash=mgf_hash;
+        params->flags|=HHSM_PARAM_FLAG_PSS_EXPLICIT_SALT;
+        params->pss_salt_length=pss->salt_length;
+    }
+    params->mechanism=HHSM_MECH_RSA_PSS;
+    params->struct_size=(uint32_t)sizeof(*params);
+    return HHSM_OK;
+}
+
 static bool xh509_hsm_signature_params(hx509_signature_algorithm_t algorithm,const hx509_private_key_t *key,
         hhsm_mechanism_params_t *params)
 {
@@ -1047,6 +1207,11 @@ static uint32_t xh509_hsm_default_allowed_mechanisms(hhsm_object_class_t object_
     {
         return 0U;
     }
+    if(mechanism==HHSM_MECH_RSA_PSS)
+    {
+        allowed[0]=HHSM_MECH_RSA_PSS;
+        return 1U;
+    }
     if(xh509_hsm_mechanism_is_rsa(mechanism))
     {
         allowed[0]=HHSM_MECH_RSA_PKCS1_V15;
@@ -1203,7 +1368,14 @@ static bool xh509_hsm_infer_mechanism(const hx509_private_key_t *key,hx509_signa
     }
     if((key->rsa_n!=NULL)&&(key->rsa_n_length>0U))
     {
-        *mechanism=HHSM_MECH_RSA_PKCS1_V15;
+        if((key->pss_hash!=0)||(key->pss_mgf1_hash!=0)||(key->pss_salt_length>0U))
+        {
+            *mechanism=HHSM_MECH_RSA_PSS;
+        }
+        else
+        {
+            *mechanism=HHSM_MECH_RSA_PKCS1_V15;
+        }
         return true;
     }
     if((key->ec_private_key!=NULL)&&(key->ec_private_key_length>0U))
@@ -1332,6 +1504,53 @@ hhsm_error_t hx509_hsm_import_private_key_struct(hhsm_session_t *session,const h
         if(!xh509_hsm_params_copy(&params,key_template->parameters))
         {
             return HHSM_ERR_INVALID_ARGUMENT;
+        }
+    }
+    if(mechanism==HHSM_MECH_RSA_PSS)
+    {
+        if(key->pss_hash!=0)
+        {
+            hhsm_hash_algorithm_t hash=xh509_hsm_pss_hash(key->pss_hash);
+            if(hash==HHSM_HASH_NONE)
+            {
+                return HHSM_ERR_INVALID_ARGUMENT;
+            }
+            if((params.hash!=HHSM_HASH_NONE)&&(params.hash!=hash))
+            {
+                return HHSM_ERR_INVALID_ARGUMENT;
+            }
+            params.hash=hash;
+            if(key->pss_mgf1_hash==0)
+            {
+                if((params.mgf_hash!=HHSM_HASH_NONE)&&(params.mgf_hash!=hash))
+                {
+                    return HHSM_ERR_INVALID_ARGUMENT;
+                }
+                params.mgf_hash=hash;
+            }
+        }
+        if(key->pss_mgf1_hash!=0)
+        {
+            hhsm_hash_algorithm_t mgf=xh509_hsm_pss_hash(key->pss_mgf1_hash);
+            if(mgf==HHSM_HASH_NONE)
+            {
+                return HHSM_ERR_INVALID_ARGUMENT;
+            }
+            if((params.mgf_hash!=HHSM_HASH_NONE)&&(params.mgf_hash!=mgf))
+            {
+                return HHSM_ERR_INVALID_ARGUMENT;
+            }
+            params.mgf_hash=mgf;
+        }
+        if(key->pss_salt_length>0U)
+        {
+            if(((params.flags&HHSM_PARAM_FLAG_PSS_EXPLICIT_SALT)!=0U)&&
+                    (params.pss_salt_length!=key->pss_salt_length))
+            {
+                return HHSM_ERR_INVALID_ARGUMENT;
+            }
+            params.flags|=HHSM_PARAM_FLAG_PSS_EXPLICIT_SALT;
+            params.pss_salt_length=key->pss_salt_length;
         }
     }
     params.mechanism=mechanism;
@@ -1686,7 +1905,7 @@ static bool xh509_hsm_unwrap_octet_string(const uint8_t *data,size_t length,cons
 }
 
 static hhsm_error_t xh509_hsm_import_rsa_fields(hhsm_session_t *session,const hasn1_file_pem_rsa_private_key_t *rsa,
-        const hhsm_object_template_t *key_template,hhsm_object_t **out_object)
+        const hasn1_file_pem_slice_t *outer_algorithm,const hhsm_object_template_t *key_template,hhsm_object_t **out_object)
 {
     const uint8_t *n=NULL; size_t n_length=0U;
     const uint8_t *e=NULL; size_t e_length=0U;
@@ -1722,10 +1941,39 @@ static hhsm_error_t xh509_hsm_import_rsa_fields(hhsm_session_t *session,const ha
         fields[7].tag=8U; fields[7].data=qinv; fields[7].length=qinv_length;
         count=8U;
     }
-    hhsm_mechanism_t mechanism=HHSM_MECH_RSA_PKCS1_V15;
-    if((key_template!=NULL)&&xh509_hsm_mechanism_is_rsa(key_template->algorithm))
+    bool pss_input=false;
+    hx509_pss_parameters_t pss;
+    if(!xh509_hsm_rsa_algorithm_parse(outer_algorithm,&pss_input,&pss))
     {
-        mechanism=key_template->algorithm;
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_mechanism_t mechanism=HHSM_MECH_RSA_PKCS1_V15;
+    hhsm_mechanism_params_t params;
+    hhsm_mechanism_params_init(&params);
+    hhsm_object_template_t local_template;
+    memset(&local_template,0,sizeof(local_template));
+    const hhsm_object_template_t *effective_template=key_template;
+    if(pss_input)
+    {
+        hhsm_error_t err=xh509_hsm_pss_template_prepare(key_template,&local_template,&effective_template);
+        if(err!=HHSM_OK)
+        {
+            return err;
+        }
+        err=xh509_hsm_pss_params_prepare(&pss,key_template,&params);
+        if(err!=HHSM_OK)
+        {
+            return err;
+        }
+        mechanism=HHSM_MECH_RSA_PSS;
+    }
+    else
+    {
+        if((key_template!=NULL)&&xh509_hsm_mechanism_is_rsa(key_template->algorithm))
+        {
+            mechanism=key_template->algorithm;
+        }
+        params.mechanism=mechanism;
     }
     uint8_t *blob=NULL;
     size_t blob_length=0U;
@@ -1733,11 +1981,8 @@ static hhsm_error_t xh509_hsm_import_rsa_fields(hhsm_session_t *session,const ha
     {
         return HHSM_ERR_NO_MEMORY;
     }
-    hhsm_mechanism_params_t params;
-    hhsm_mechanism_params_init(&params);
-    params.mechanism=mechanism;
     hhsm_error_t err=xh509_hsm_import_material_common(session,mechanism,&params,blob,blob_length,
-            key_template,HHSM_OBJECT_CLASS_PRIVATE_KEY,out_object);
+            effective_template,HHSM_OBJECT_CLASS_PRIVATE_KEY,out_object);
     xh509_hsm_scrub_free(blob,blob_length);
     return err;
 }
@@ -1917,7 +2162,7 @@ static hhsm_error_t xh509_hsm_import_der_impl(hhsm_session_t *session,const uint
     }
     if(object.type==HASN1_FILE_PEM_OBJECT_TYPE_RSA_PRIVATE_KEY)
     {
-        return xh509_hsm_import_rsa_fields(session,&object.data.rsa_private_key,key_template,out_object);
+        return xh509_hsm_import_rsa_fields(session,&object.data.rsa_private_key,NULL,key_template,out_object);
     }
     if(object.type==HASN1_FILE_PEM_OBJECT_TYPE_EC_PRIVATE_KEY)
     {
@@ -1937,7 +2182,8 @@ static hhsm_error_t xh509_hsm_import_der_impl(hhsm_session_t *session,const uint
         hasn1_file_pem_slice_t inner;
         if(object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_RSA)
         {
-            return xh509_hsm_import_rsa_fields(session,&object.data.rsa_private_key,key_template,out_object);
+            return xh509_hsm_import_rsa_fields(session,&object.data.rsa_private_key,
+                    &object.data.pkey.algorithm,key_template,out_object);
         }
         if((object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_EC)||
                 (object.data.pkey.algorithm_type==HASN1_FILE_PEM_PKEY_ALGORITHM_SM2))
@@ -2353,10 +2599,39 @@ static hhsm_error_t xh509_hsm_import_public_key_spki_der(hhsm_session_t *session
         {
             return HHSM_ERR_INVALID_ARGUMENT;
         }
-        hhsm_mechanism_t mechanism=HHSM_MECH_RSA_PKCS1_V15;
-        if((key_template!=NULL)&&xh509_hsm_mechanism_is_rsa(key_template->algorithm))
+        bool pss_input=false;
+        hx509_pss_parameters_t pss;
+        if(!xh509_hsm_rsa_algorithm_parse(&object.data.pkey.algorithm,&pss_input,&pss))
         {
-            mechanism=key_template->algorithm;
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
+        hhsm_mechanism_t mechanism=HHSM_MECH_RSA_PKCS1_V15;
+        hhsm_mechanism_params_t params;
+        hhsm_mechanism_params_init(&params);
+        hhsm_object_template_t local_template;
+        memset(&local_template,0,sizeof(local_template));
+        const hhsm_object_template_t *effective_template=key_template;
+        if(pss_input)
+        {
+            hhsm_error_t err=xh509_hsm_pss_template_prepare(key_template,&local_template,&effective_template);
+            if(err!=HHSM_OK)
+            {
+                return err;
+            }
+            err=xh509_hsm_pss_params_prepare(&pss,key_template,&params);
+            if(err!=HHSM_OK)
+            {
+                return err;
+            }
+            mechanism=HHSM_MECH_RSA_PSS;
+        }
+        else
+        {
+            if((key_template!=NULL)&&xh509_hsm_mechanism_is_rsa(key_template->algorithm))
+            {
+                mechanism=key_template->algorithm;
+            }
+            params.mechanism=mechanism;
         }
         xh509_hsm_field_t fields[2];
         memset(fields,0,sizeof(fields));
@@ -2368,11 +2643,8 @@ static hhsm_error_t xh509_hsm_import_public_key_spki_der(hhsm_session_t *session
         {
             return HHSM_ERR_NO_MEMORY;
         }
-        hhsm_mechanism_params_t params;
-        hhsm_mechanism_params_init(&params);
-        params.mechanism=mechanism;
         hhsm_error_t err=xh509_hsm_import_material_common(session,mechanism,&params,blob,blob_length,
-                key_template,HHSM_OBJECT_CLASS_PUBLIC_KEY,out_object);
+                effective_template,HHSM_OBJECT_CLASS_PUBLIC_KEY,out_object);
         xh509_hsm_scrub_free(blob,blob_length);
         return err;
     }
@@ -2858,9 +3130,12 @@ hhsm_error_t hx509_hsm_export_public_key_spki(hhsm_object_t *key,uint8_t *spki,s
             memset(&rsa_content,0,sizeof(rsa_content));
             memset(&rsa_public,0,sizeof(rsa_public));
             static const uint8_t rsa_oid[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x01};
+            static const uint8_t rsa_pss_oid[]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0A};
+            bool pss_key=(attributes.algorithm==HHSM_MECH_RSA_PSS);
             if((n!=NULL)&&(e!=NULL)
-                    &&xh509_hsm_der_append_oid(&alg_content,rsa_oid,sizeof(rsa_oid))
-                    &&xh509_hsm_der_append_null(&alg_content)
+                    &&xh509_hsm_der_append_oid(&alg_content,pss_key?rsa_pss_oid:rsa_oid,
+                            pss_key?sizeof(rsa_pss_oid):sizeof(rsa_oid))
+                    &&(pss_key||xh509_hsm_der_append_null(&alg_content))
                     &&xh509_hsm_der_append_sequence(&algorithm,&alg_content)
                     &&xh509_hsm_der_append_integer(&rsa_content,n->data,n->length)
                     &&xh509_hsm_der_append_integer(&rsa_content,e->data,e->length)

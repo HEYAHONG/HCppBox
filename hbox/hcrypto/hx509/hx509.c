@@ -191,6 +191,7 @@ static const uint8_t hx509_oid_dsa_sha224[] = {0x60,0x86,0x48,0x01,0x65,0x03,0x0
 static const uint8_t hx509_oid_dsa_sha256[] = {0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x03,0x02};
 static const uint8_t hx509_oid_dsa_sha384[] = {0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x03,0x03};
 static const uint8_t hx509_oid_dsa_sha512[] = {0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x03,0x04};
+static const uint8_t hx509_oid_rsa_encryption[] = {0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x01};
 static const uint8_t hx509_oid_rsa_pss[] = {0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0A};
 static const uint8_t hx509_oid_mgf1[] = {0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x08};
 static const uint8_t hx509_oid_ed25519[] = {0x2B,0x65,0x70};
@@ -2021,12 +2022,62 @@ static bool hx509_pss_params_parse(const hasn1_file_pem_slice_t *algorithm,hx509
     return true;
 }
 
+static bool hx509_key_rsa_pss_restriction_get(const hasn1_file_pem_object_t *key,bool *is_pss,hx509_pss_params_t *params)
+{
+    if((is_pss==NULL) || (params==NULL))
+    {
+        return false;
+    }
+    *is_pss=false;
+    memset(params,0,sizeof(*params));
+    if((key==NULL) || (key->data.pkey.algorithm_type!=HASN1_FILE_PEM_PKEY_ALGORITHM_RSA))
+    {
+        return true;
+    }
+    const uint8_t *oid=NULL;
+    size_t oid_length=0;
+    hx509_tlv_t parameters;
+    bool has_parameters=false;
+    if(!hx509_algorithm_identifier_parse(&key->data.pkey.algorithm,&oid,&oid_length,&parameters,&has_parameters))
+    {
+        return false;
+    }
+    if(hx509_oid_equals(oid,oid_length,hx509_oid_rsa_pss,sizeof(hx509_oid_rsa_pss)))
+    {
+        if(!hx509_pss_params_parse(&key->data.pkey.algorithm,params,false))
+        {
+            return false;
+        }
+        *is_pss=true;
+        return true;
+    }
+    if(hx509_oid_equals(oid,oid_length,hx509_oid_rsa_encryption,sizeof(hx509_oid_rsa_encryption)))
+    {
+        return true;
+    }
+    return false;
+}
+
 static bool hx509_rsa_pss_verify(const hasn1_file_pem_slice_t *signature_algorithm,const hasn1_file_pem_slice_t *signature,const hasn1_file_pem_object_t *key,const uint8_t *message,size_t message_length)
 {
     hx509_pss_params_t params;
     if(!hx509_pss_params_parse(signature_algorithm,&params,true))
     {
         return false;
+    }
+    bool key_pss=false;
+    hx509_pss_params_t key_params;
+    if(!hx509_key_rsa_pss_restriction_get(key,&key_pss,&key_params))
+    {
+        return false;
+    }
+    if(key_pss && key_params.has_parameters)
+    {
+        if((params.hash!=key_params.hash) || (params.mgf_hash!=key_params.mgf_hash)
+                || (params.salt_length<key_params.salt_length))
+        {
+            return false;
+        }
     }
     hpss_hash_algorithm_t hash;
     switch(params.hash)
@@ -2372,6 +2423,16 @@ static bool hx509_signature_algorithm_parameters_valid(hx509_signature_algorithm
 static bool hx509_verify_signature_core(hasn1_file_pem_object_t *key,hx509_signature_algorithm_t algorithm,const hasn1_file_pem_slice_t *signature_algorithm,const hasn1_file_pem_slice_t *signature,const uint8_t *message,size_t message_length)
 {
     if(!hx509_signature_algorithm_parameters_valid(algorithm,signature_algorithm))
+    {
+        return false;
+    }
+    bool key_pss=false;
+    hx509_pss_params_t key_pss_params;
+    if(!hx509_key_rsa_pss_restriction_get(key,&key_pss,&key_pss_params))
+    {
+        return false;
+    }
+    if(key_pss && (algorithm!=HX509_SIGNATURE_ALGORITHM_RSA_PSS))
     {
         return false;
     }

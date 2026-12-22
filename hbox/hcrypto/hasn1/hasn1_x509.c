@@ -139,6 +139,23 @@ static int hasn1_x509_digit(const uint8_t *data,size_t length,size_t offset)
     return (data[offset]-'0')*10+(data[offset+1]-'0');
 }
 
+static bool hasn1_x509_time_fields_valid(int year,int month,int day,int hour,int minute,int second)
+{
+    if((month<1) || (month>12) || (day<1) || (hour<0) || (hour>23)
+            || (minute<0) || (minute>59) || (second<0) || (second>59))
+    {
+        return false;
+    }
+    static const uint8_t days_in_month[]={31,28,31,30,31,30,31,31,30,31,30,31};
+    int max_day=days_in_month[month-1];
+    bool leap=((year%4)==0) && (((year%100)!=0) || ((year%400)==0));
+    if((month==2) && leap)
+    {
+        max_day=29;
+    }
+    return day<=max_day;
+}
+
 bool hasn1_x509_time_parse(const uint8_t *data,size_t length,hasn1_x509_time_t *time)
 {
     if((data==NULL) || (time==NULL))
@@ -147,13 +164,26 @@ bool hasn1_x509_time_parse(const uint8_t *data,size_t length,hasn1_x509_time_t *
     }
     hasn1_x509_cursor_t cursor={data,length};
     hasn1_x509_tlv_t tlv;
-    if(!hasn1_x509_cursor_next(&cursor,&tlv) || !hasn1_x509_is_time(&tlv))
+    if(!hasn1_x509_cursor_next(&cursor,&tlv) || (cursor.length!=0) || !hasn1_x509_is_time(&tlv))
     {
         return false;
     }
+    bool utc=hasn1_x509_is_universal(&tlv,23);
+    size_t expected_length=utc?13:15;
+    if((tlv.value_length!=expected_length) || (tlv.value[expected_length-1]!='Z'))
+    {
+        return false;
+    }
+    for(size_t i=0; i<(expected_length-1); i++)
+    {
+        if((tlv.value[i]<'0') || (tlv.value[i]>'9'))
+        {
+            return false;
+        }
+    }
     size_t offset=0;
     int year=0;
-    if(hasn1_x509_is_universal(&tlv,23))
+    if(utc)
     {
         int yy=hasn1_x509_digit(tlv.value,tlv.value_length,0);
         if(yy<0)
@@ -174,15 +204,22 @@ bool hasn1_x509_time_parse(const uint8_t *data,size_t length,hasn1_x509_time_t *
         year=y0*100+y1;
         offset=2;
     }
+    int month=hasn1_x509_digit(tlv.value,tlv.value_length,offset+2);
+    int day=hasn1_x509_digit(tlv.value,tlv.value_length,offset+4);
+    int hour=hasn1_x509_digit(tlv.value,tlv.value_length,offset+6);
+    int minute=hasn1_x509_digit(tlv.value,tlv.value_length,offset+8);
+    int second=hasn1_x509_digit(tlv.value,tlv.value_length,offset+10);
+    if(!hasn1_x509_time_fields_valid(year,month,day,hour,minute,second))
+    {
+        return false;
+    }
     time->year=year;
-    time->month=hasn1_x509_digit(tlv.value,tlv.value_length,offset+2);
-    time->day=hasn1_x509_digit(tlv.value,tlv.value_length,offset+4);
-    time->hour=hasn1_x509_digit(tlv.value,tlv.value_length,offset+6);
-    time->minute=hasn1_x509_digit(tlv.value,tlv.value_length,offset+8);
-    time->second=hasn1_x509_digit(tlv.value,tlv.value_length,offset+10);
-    return (time->month>=1) && (time->month<=12) && (time->day>=1) && (time->day<=31)
-           && (time->hour>=0) && (time->hour<=23) && (time->minute>=0) && (time->minute<=59)
-           && (time->second>=0) && (time->second<=60);
+    time->month=month;
+    time->day=day;
+    time->hour=hour;
+    time->minute=minute;
+    time->second=second;
+    return true;
 }
 
 static bool hasn1_x509_integer_content_bytes(const uint8_t *raw,size_t raw_length,const uint8_t **value,size_t *length)
@@ -1665,12 +1702,87 @@ static bool hasn1_x509_crl_get_revoked(const uint8_t *der,size_t der_length,hasn
     return false;
 }
 
-bool hasn1_x509_crl_is_revoked(const uint8_t *der,size_t der_length,const uint8_t *serial,size_t serial_length,bool *revoked)
+static bool hasn1_x509_crl_entry_reason_parse(const hasn1_x509_tlv_t *extensions,bool *has_reason,size_t *reason)
 {
-    if((der==NULL) || (serial==NULL) || (revoked==NULL))
+    static const uint8_t oid_reason_code[]={0x55,0x1D,0x15};
+    if((extensions==NULL) || (has_reason==NULL) || (reason==NULL) || !hasn1_x509_is_sequence(extensions))
     {
         return false;
     }
+    hasn1_x509_cursor_t cursor={extensions->value,extensions->value_length};
+    hasn1_x509_tlv_t extension;
+    while(hasn1_x509_cursor_next(&cursor,&extension))
+    {
+        if(!hasn1_x509_is_sequence(&extension))
+        {
+            return false;
+        }
+        hasn1_x509_cursor_t fields={extension.value,extension.value_length};
+        hasn1_x509_tlv_t oid;
+        hasn1_x509_tlv_t field;
+        if(!hasn1_x509_cursor_next(&fields,&oid) || !hasn1_x509_is_oid(&oid))
+        {
+            return false;
+        }
+        if(!hasn1_x509_cursor_next(&fields,&field))
+        {
+            return false;
+        }
+        if(hasn1_x509_is_universal(&field,1))
+        {
+            if(field.constructed || (field.value_length!=1) || !hasn1_x509_cursor_next(&fields,&field))
+            {
+                return false;
+            }
+        }
+        if((fields.length!=0) || !hasn1_x509_is_octet_string(&field))
+        {
+            return false;
+        }
+        if((oid.value_length==sizeof(oid_reason_code))
+                && (memcmp(oid.value,oid_reason_code,sizeof(oid_reason_code))==0))
+        {
+            if(*has_reason)
+            {
+                return false;
+            }
+            hasn1_x509_cursor_t value_cursor={field.value,field.value_length};
+            hasn1_x509_tlv_t enumerated;
+            if(!hasn1_x509_cursor_next(&value_cursor,&enumerated) || (value_cursor.length!=0)
+                    || !hasn1_x509_is_universal(&enumerated,10) || enumerated.constructed)
+            {
+                return false;
+            }
+            const uint8_t *value=NULL;
+            size_t value_length=0;
+            if(!hasn1_x509_integer_content_bytes(enumerated.value,enumerated.value_length,&value,&value_length)
+                    || (value_length>sizeof(size_t)))
+            {
+                return false;
+            }
+            size_t result=0;
+            for(size_t i=0; i<value_length; i++)
+            {
+                result=(result<<8)|value[i];
+            }
+            if((result>10) || (result==7))
+            {
+                return false;
+            }
+            *has_reason=true;
+            *reason=result;
+        }
+    }
+    return cursor.length==0;
+}
+
+bool hasn1_x509_crl_entry_status(const uint8_t *der,size_t der_length,const uint8_t *serial,size_t serial_length,hasn1_x509_crl_entry_status_t *status)
+{
+    if((der==NULL) || (serial==NULL) || (status==NULL))
+    {
+        return false;
+    }
+    *status=HASN1_X509_CRL_ENTRY_NOT_LISTED;
     hasn1_x509_tlv_t revoked_list;
     bool has_revoked=false;
     if(!hasn1_x509_crl_get_revoked(der,der_length,&revoked_list,&has_revoked))
@@ -1679,7 +1791,6 @@ bool hasn1_x509_crl_is_revoked(const uint8_t *der,size_t der_length,const uint8_
     }
     if(!has_revoked)
     {
-        *revoked=false;
         return true;
     }
     const uint8_t *serial_value=serial;
@@ -1699,9 +1810,30 @@ bool hasn1_x509_crl_is_revoked(const uint8_t *der,size_t der_length,const uint8_
         }
         hasn1_x509_cursor_t entry_cursor={entry.value,entry.value_length};
         hasn1_x509_tlv_t serial_tlv;
+        hasn1_x509_tlv_t revocation_date;
         if(!hasn1_x509_cursor_next(&entry_cursor,&serial_tlv) || !hasn1_x509_is_integer(&serial_tlv))
         {
             return false;
+        }
+        if(!hasn1_x509_cursor_next(&entry_cursor,&revocation_date) || !hasn1_x509_is_time(&revocation_date))
+        {
+            return false;
+        }
+        hasn1_x509_time_t parsed_time;
+        if(!hasn1_x509_time_parse(revocation_date.raw,revocation_date.raw_length,&parsed_time))
+        {
+            return false;
+        }
+        bool has_reason=false;
+        size_t reason=0;
+        if(entry_cursor.length!=0)
+        {
+            hasn1_x509_tlv_t extensions;
+            if(!hasn1_x509_cursor_next(&entry_cursor,&extensions) || (entry_cursor.length!=0)
+                    || !hasn1_x509_crl_entry_reason_parse(&extensions,&has_reason,&reason))
+            {
+                return false;
+            }
         }
         const uint8_t *current_serial=NULL;
         size_t current_serial_length=0;
@@ -1712,11 +1844,25 @@ bool hasn1_x509_crl_is_revoked(const uint8_t *der,size_t der_length,const uint8_
         if((current_serial_length==serial_value_length)
                 && (memcmp(current_serial,serial_value,serial_value_length)==0))
         {
-            *revoked=true;
+            *status=(has_reason && (reason==8))?HASN1_X509_CRL_ENTRY_REMOVED:HASN1_X509_CRL_ENTRY_REVOKED;
             return true;
         }
     }
-    *revoked=false;
+    return cursor.length==0;
+}
+
+bool hasn1_x509_crl_is_revoked(const uint8_t *der,size_t der_length,const uint8_t *serial,size_t serial_length,bool *revoked)
+{
+    if((der==NULL) || (serial==NULL) || (revoked==NULL))
+    {
+        return false;
+    }
+    hasn1_x509_crl_entry_status_t status=HASN1_X509_CRL_ENTRY_NOT_LISTED;
+    if(!hasn1_x509_crl_entry_status(der,der_length,serial,serial_length,&status))
+    {
+        return false;
+    }
+    *revoked=(status==HASN1_X509_CRL_ENTRY_REVOKED);
     return true;
 }
 

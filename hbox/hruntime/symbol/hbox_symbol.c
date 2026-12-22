@@ -1776,6 +1776,7 @@ static const hruntime_symbol_t hruntime_hbox_symbol[]=
     {hdefaults_str(hasn1_file_pem_hsm4_key_write),(uintptr_t)&hasn1_file_pem_hsm4_key_write},
     {hdefaults_str(hasn1_x509_time_parse),(uintptr_t)&hasn1_x509_time_parse},
     {hdefaults_str(hasn1_x509_crl_parse),(uintptr_t)&hasn1_x509_crl_parse},
+    {hdefaults_str(hasn1_x509_crl_entry_status),(uintptr_t)&hasn1_x509_crl_entry_status},
     {hdefaults_str(hasn1_x509_crl_is_revoked),(uintptr_t)&hasn1_x509_crl_is_revoked},
     {hdefaults_str(hasn1_x509_ocsp_cert_status),(uintptr_t)&hasn1_x509_ocsp_cert_status},
     {hdefaults_str(hasn1_x509_ocsp_basic_response_parse),(uintptr_t)&hasn1_x509_ocsp_basic_response_parse},

@@ -7,7 +7,9 @@
 
 NameConstraints/SAN扩展严格解析：重复、尾随、畸形或空值扩展拒绝验证；URI/email/DNS IA5String
 中嵌入NUL拒绝匹配；BasicConstraints `pathLenConstraint` 范围为0..255，超出范围拒绝；
-OCSP响应要求 `nextUpdate >= thisUpdate`。
+OCSP响应要求 `nextUpdate >= thisUpdate`。证书/CRL/OCSP 时间按 UTCTime(13)/GeneralizedTime(15) 严格校验；
+CRL 条目支持 `hasn1_x509_crl_entry_status` 三态（未列出/吊销/移除），完整 CRL 拒绝 delta，base+delta 需编号匹配后联合判断；
+路径策略按 RFC 5280 维护 `explicit_policy` 与 `requireExplicitPolicy`。
 
 ## RFC 3779 IPAddrBlocks/ASIdentifiers
 
@@ -46,6 +48,7 @@ RSA-PSS 使用动态 PSS 接口（`hpss_dynamic_*`，上下文按 key_bytes 初�
 `hx509_pss_parameters_parse` 按 DER 校验 PSS 参数：拒绝尾部数据、重复或乱序字段、显式编码默认值
 （SHA1 摘要/MGF1、saltLength=20、trailerField=1）、负数/非最小编码整数及非 NULL 的摘要参数；
 签名验证要求 RSA-PSS 参数存在，签名算法参数按算法校验且不允许尾随。证书 SPKI 中缺省 PSS 参数仍解析为默认值。
+SPKI/PKCS#8 使用 `id-RSASSA-PSS` 时仅允许参数兼容的 RSA-PSS 签名并拒绝 PKCS#1 v1.5；HSM 导入保留 PSS 机制，拒绝与显式模板算法冲突。
 
 RSA 私钥字段（n/e/d/p/q/dp/dq/qinv）统一允许前导 0x00（跳过前导零后按有效值长度校验
 不超过 key_bytes，保留真正超长值与全零非空字段拒绝）。RSA-PSS 与 PKCS#1 在 CRT 字段

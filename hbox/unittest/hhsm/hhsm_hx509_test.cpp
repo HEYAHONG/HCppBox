@@ -9,6 +9,7 @@
 #include <vector>
 #include <string>
 #include "hbox.h"
+#include "../hcrypto/hx509/x509_strict_pki_vectors.h"
 
 #define CHECK(cond) \
     do \
@@ -1323,6 +1324,111 @@ static bool test_raw_import_and_cert_csr(void)
     return true;
 }
 
+static bool test_pss_pkcs8_import(void)
+{
+    Env env;
+    CHECK(env_init(&env));
+    std::vector<uint8_t> pkcs8,spki;
+    CHECK(hex_to_bytes(x509_vec_pss_restricted_pkcs8,pkcs8));
+    CHECK(hex_to_bytes(x509_vec_pss_restricted_spki,spki));
+    hhsm_object_t *private_object=NULL;
+    hhsm_object_template_t tmpl;
+    hhsm_object_template_init(&tmpl);
+    tmpl.algorithm=HHSM_MECH_RSA_PKCS1_V15;
+    CHECK(hx509_hsm_import_private_key_der(env.session,pkcs8.data(),pkcs8.size(),
+            NULL,0U,&tmpl,&private_object)==HHSM_ERR_INVALID_ARGUMENT);
+    CHECK(private_object==NULL);
+    hhsm_object_template_init(&tmpl);
+    tmpl.allowed_mechanisms[0]=HHSM_MECH_RSA_PKCS1_V15;
+    tmpl.allowed_mechanism_count=1U;
+    CHECK(hx509_hsm_import_private_key_der(env.session,pkcs8.data(),pkcs8.size(),
+            NULL,0U,&tmpl,&private_object)==HHSM_ERR_INVALID_ARGUMENT);
+    CHECK(private_object==NULL);
+    /* 缺省模板必须推导为PSS机制，不得降级为PKCS#1 v1.5 */
+    CHECK(hx509_hsm_import_private_key_der(env.session,pkcs8.data(),pkcs8.size(),
+            NULL,0U,NULL,&private_object)==HHSM_OK);
+    hhsm_object_attributes_t attrs;
+    CHECK(hhsm_object_get_attributes(private_object,&attrs)==HHSM_OK);
+    CHECK(attrs.algorithm==HHSM_MECH_RSA_PSS);
+    CHECK(attrs.allowed_mechanism_count==1U&&attrs.allowed_mechanisms[0]==HHSM_MECH_RSA_PSS);
+    CHECK(close_object(private_object));
+    private_object=NULL;
+    hhsm_object_template_init(&tmpl);
+    tmpl.algorithm=HHSM_MECH_RSA_PSS;
+    CHECK(hx509_hsm_import_private_key_der(env.session,pkcs8.data(),pkcs8.size(),
+            NULL,0U,&tmpl,&private_object)==HHSM_OK);
+    CHECK(hhsm_object_get_attributes(private_object,&attrs)==HHSM_OK);
+    CHECK(attrs.algorithm==HHSM_MECH_RSA_PSS);
+    CHECK(attrs.allowed_mechanism_count==1U&&attrs.allowed_mechanisms[0]==HHSM_MECH_RSA_PSS);
+
+    hx509_hsm_key_binding_t binding;
+    hx509_hsm_key_binding_init(&binding,env.session,private_object);
+    hx509_private_key_t key;
+    memset(&key,0,sizeof(key));
+    hx509_private_key_bind_hsm(&key,&binding);
+    static const uint8_t message[]="hsm pss pkcs8 message";
+    size_t message_length=sizeof(message)-1U;
+    std::vector<uint8_t> signature(512,0xAAU);
+    size_t signature_length=signature.size();
+    CHECK(hx509_hsm_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_SHA256,message,message_length,
+            &key,signature.data(),&signature_length)==HHSM_ERR_POLICY);
+    CHECK(signature_length==0U&&all_zero(signature.data(),signature.size()));
+
+    key.pss_hash=HPSS_HASH_SHA256;
+    key.pss_mgf1_hash=HPSS_HASH_SHA256;
+    key.pss_salt_length=32U;
+    signature.assign(512,0xAAU);
+    signature_length=signature.size();
+    CHECK(hx509_hsm_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_PSS,message,message_length,
+            &key,signature.data(),&signature_length)==HHSM_OK);
+    signature.resize(signature_length);
+    static const uint8_t pss_alg[]=
+    {
+        0x30,0x41,0x06,0x09,0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0A,0x30,0x34,
+        0xA0,0x0F,0x30,0x0D,0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01,0x05,0x00,
+        0xA1,0x1C,0x30,0x1A,0x06,0x09,0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x08,0x30,0x0D,
+        0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01,0x05,0x00,
+        0xA2,0x03,0x02,0x01,0x20
+    };
+    CHECK(hx509_public_key_verify(spki.data(),spki.size(),pss_alg,sizeof(pss_alg),
+            signature.data(),signature.size(),message,message_length));
+
+    std::vector<uint8_t> exported(1024,0U);
+    size_t exported_length=0U;
+    CHECK(hx509_hsm_export_public_key_spki(private_object,exported.data(),exported.size(),
+            &exported_length)==HHSM_OK);
+    exported.resize(exported_length);
+    CHECK(hx509_public_key_verify(exported.data(),exported.size(),pss_alg,sizeof(pss_alg),
+            signature.data(),signature.size(),message,message_length));
+
+    hhsm_object_t *public_object=NULL;
+    hhsm_object_template_t pub_tmpl;
+    hhsm_object_template_init(&pub_tmpl);
+    pub_tmpl.algorithm=HHSM_MECH_RSA_PKCS1_V15;
+    CHECK(hx509_hsm_import_public_key_spki(env.session,spki.data(),spki.size(),
+            &pub_tmpl,&public_object)==HHSM_ERR_INVALID_ARGUMENT);
+    CHECK(public_object==NULL);
+    hhsm_object_template_init(&pub_tmpl);
+    CHECK(hx509_hsm_import_public_key_spki(env.session,spki.data(),spki.size(),
+            &pub_tmpl,&public_object)==HHSM_OK);
+    CHECK(hhsm_object_get_attributes(public_object,&attrs)==HHSM_OK);
+    CHECK(attrs.algorithm==HHSM_MECH_RSA_PSS);
+    CHECK(attrs.allowed_mechanism_count==1U&&attrs.allowed_mechanisms[0]==HHSM_MECH_RSA_PSS);
+    hx509_hsm_key_binding_t pub_binding;
+    hx509_hsm_key_binding_init(&pub_binding,env.session,public_object);
+    bool valid=false;
+    CHECK(hx509_hsm_key_verify(&pub_binding,HX509_SIGNATURE_ALGORITHM_RSA_PSS,
+            signature.data(),signature.size(),message,message_length,&valid)==HHSM_OK&&valid);
+    valid=true;
+    CHECK(hx509_hsm_key_verify(&pub_binding,HX509_SIGNATURE_ALGORITHM_RSA_SHA256,
+            signature.data(),signature.size(),message,message_length,&valid)==HHSM_ERR_POLICY&&!valid);
+
+    CHECK(close_object(public_object));
+    CHECK(close_object(private_object));
+    CHECK(env_destroy(&env));
+    return true;
+}
+
 int main(void)
 {
     bool ok=true;
@@ -1334,6 +1440,7 @@ int main(void)
     ok=test_pkcs12_import()&&ok;
     ok=test_wrap_and_policy()&&ok;
     ok=test_raw_import_and_cert_csr()&&ok;
+    ok=test_pss_pkcs8_import()&&ok;
     printf("hhsm_hx509_test: %s\r\n",ok?"ok":"failed");
     return ok?0:1;
 }
