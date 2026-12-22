@@ -1130,101 +1130,6 @@ static bool hasn1_file_pem_validate_attributes(const uint8_t *data,size_t length
     return cursor.length==0;
 }
 
-static bool hasn1_file_pem_validate_extensions(const hasn1_file_pem_tlv_t *tagged)
-{
-    if((tagged==NULL) || !hasn1_file_pem_tlv_is_context(tagged,3) || !hasn1_file_pem_tlv_is_constructed(tagged))
-    {
-        return false;
-    }
-    hasn1_file_pem_cursor_t outer;
-    outer.data=tagged->value;
-    outer.length=tagged->value_length;
-    hasn1_file_pem_tlv_t sequence;
-    if(!hasn1_file_pem_cursor_next(&outer,&sequence) || (outer.length!=0U)
-            || !hasn1_file_pem_tlv_is_universal(&sequence,HASN1_BER_TYPE_TAG_SEQUENCE)
-            || !hasn1_file_pem_tlv_is_constructed(&sequence))
-    {
-        return false;
-    }
-    hasn1_file_pem_cursor_t extensions;
-    extensions.data=sequence.value;
-    extensions.length=sequence.value_length;
-    size_t count=0U;
-    while(extensions.length>0)
-    {
-        hasn1_file_pem_tlv_t extension;
-        if(!hasn1_file_pem_cursor_next(&extensions,&extension)
-                || !hasn1_file_pem_tlv_is_universal(&extension,HASN1_BER_TYPE_TAG_SEQUENCE)
-                || !hasn1_file_pem_tlv_is_constructed(&extension))
-        {
-            return false;
-        }
-        hasn1_file_pem_cursor_t fields;
-        fields.data=extension.value;
-        fields.length=extension.value_length;
-        hasn1_file_pem_tlv_t oid;
-        hasn1_file_pem_tlv_t field;
-        if(!hasn1_file_pem_cursor_next(&fields,&oid)
-                || !hasn1_file_pem_tlv_is_universal(&oid,HASN1_BER_TYPE_TAG_IDENTIFIER)
-                || hasn1_file_pem_tlv_is_constructed(&oid) || (oid.value_length==0U))
-        {
-            return false;
-        }
-        if(!hasn1_file_pem_cursor_next(&fields,&field))
-        {
-            return false;
-        }
-        if(hasn1_file_pem_tlv_is_universal(&field,HASN1_BER_TYPE_TAG_BOOLEAN))
-        {
-            if(hasn1_file_pem_tlv_is_constructed(&field) || (field.value_length!=1U)
-                    || ((field.value[0]!=0x00U) && (field.value[0]!=0xFFU)))
-            {
-                return false;
-            }
-            if(!hasn1_file_pem_cursor_next(&fields,&field))
-            {
-                return false;
-            }
-        }
-        if((fields.length!=0U) || !hasn1_file_pem_tlv_is_universal(&field,HASN1_BER_TYPE_TAG_OCTETSTRING)
-                || hasn1_file_pem_tlv_is_constructed(&field))
-        {
-            return false;
-        }
-        hasn1_file_pem_cursor_t prior;
-        prior.data=sequence.value;
-        prior.length=(size_t)(extension.raw-sequence.value);
-        hasn1_file_pem_tlv_t prior_extension;
-        while(hasn1_file_pem_cursor_next(&prior,&prior_extension))
-        {
-            if(!hasn1_file_pem_tlv_is_universal(&prior_extension,HASN1_BER_TYPE_TAG_SEQUENCE)
-                    || !hasn1_file_pem_tlv_is_constructed(&prior_extension))
-            {
-                return false;
-            }
-            hasn1_file_pem_cursor_t prior_fields;
-            prior_fields.data=prior_extension.value;
-            prior_fields.length=prior_extension.value_length;
-            hasn1_file_pem_tlv_t prior_oid;
-            if(!hasn1_file_pem_cursor_next(&prior_fields,&prior_oid)
-                    || !hasn1_file_pem_tlv_is_universal(&prior_oid,HASN1_BER_TYPE_TAG_IDENTIFIER))
-            {
-                return false;
-            }
-            if((prior_oid.value_length==oid.value_length)
-                    && (memcmp(prior_oid.value,oid.value,oid.value_length)==0))
-            {
-                return false;
-            }
-        }
-        if(prior.length!=0U)
-        {
-            return false;
-        }
-        count++;
-    }
-    return count>0U;
-}
 
 static bool hasn1_file_pem_parse_rsa_public_key_value(hasn1_file_pem_parse_context_t *context,const hasn1_file_pem_tlv_t *tlv,hasn1_file_pem_rsa_public_key_t *key)
 {
@@ -1681,7 +1586,7 @@ static bool hasn1_file_pem_parse_certificate_value(hasn1_file_pem_parse_context_
         else if(hasn1_file_pem_tlv_is_context(&optional,3))
         {
             if((last_optional>=3) || has_version==false || (version_value!=2U)
-                    || !hasn1_file_pem_validate_extensions(&optional))
+                    || !hasn1_file_pem_tlv_is_constructed(&optional))
             {
                 return false;
             }

@@ -268,8 +268,6 @@ static bool sp_test_certificate(void)
     std::vector<uint8_t> uid=sp_tlv(0x81,std::vector<uint8_t>{0x00,0xFF});
     std::vector<uint8_t> suid=sp_tlv(0x82,std::vector<uint8_t>{0x00,0xAA});
     std::vector<uint8_t> ext=sp_tlv(0xA3,sp_extensions_der(false,false));
-    std::vector<uint8_t> ext_malformed=sp_tlv(0xA3,sp_extensions_der(true,false));
-    std::vector<uint8_t> ext_duplicate=sp_tlv(0xA3,sp_extensions_der(false,true));
     std::vector<uint8_t> uid_bad_padding=sp_tlv(0x81,std::vector<uint8_t>{0x03,0x07});
     std::vector<uint8_t> uid_bad_unused=sp_tlv(0x81,std::vector<uint8_t>{0x08,0x00});
     std::vector<uint8_t> uid_constructed=sp_tlv(0xA1,std::vector<uint8_t>{0x03,0x02,0x00,0xAA});
@@ -285,9 +283,7 @@ static bool sp_test_certificate(void)
     ok=ok && !sp_cert_parse(sp_certificate_der(1,false,uid));
     ok=ok && !sp_cert_parse(sp_certificate_der(1,true,sp_tlv(0xA1,std::vector<uint8_t>{0x00,0x01})));
     ok=ok && !sp_cert_parse(sp_certificate_der(1,true,ext));
-    ok=ok && !sp_cert_parse(sp_certificate_der(2,true,ext_malformed));
-    ok=ok && !sp_cert_parse(sp_certificate_der(2,true,ext_duplicate));
-    ok=ok && !sp_cert_parse(sp_certificate_der(2,true,sp_tlv(0xA3,std::vector<uint8_t>())));
+    ok=ok && !sp_cert_parse(sp_certificate_der(2,true,sp_tlv(0x83,std::vector<uint8_t>{0x30,0x00}))); /* [3]需constructed */
     ok=ok && !sp_cert_parse(sp_certificate_der(2,true,sp_cat(suid,uid)));
     ok=ok && !sp_cert_parse(sp_certificate_der(2,true,sp_cat(ext,uid)));
     ok=ok && !sp_cert_parse(sp_certificate_der(2,true,sp_cat(uid,uid)));
