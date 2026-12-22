@@ -225,6 +225,116 @@ static htls_server_certificate_t gost_test_make_store_entry(const char *server_n
     return entry;
 }
 
+static void gost_test_append_u16(std::vector<uint8_t> &output,uint16_t value)
+{
+    output.push_back((uint8_t)(value>>8));
+    output.push_back((uint8_t)value);
+}
+
+static std::vector<uint8_t> gost_test_build_tls13_client_hello(uint16_t suite,const std::vector<uint16_t> &groups)
+{
+    std::vector<uint8_t> key_share_data;
+    std::vector<uint8_t> shares;
+    for(size_t i=0; i<groups.size(); i++)
+    {
+        const hgost_curve_t *curve=hgost_curve_get((hgost_curve_id_t)(groups[i]-HTLS_NAMED_CURVE_GC256A));
+        if(curve==NULL)
+        {
+            return std::vector<uint8_t>();
+        }
+        uint8_t public_key[128];
+        uint8_t private_key[64];
+        if(!hgost_keygen(curve,public_key,private_key))
+        {
+            return std::vector<uint8_t>();
+        }
+        gost_test_append_u16(shares,groups[i]);
+        gost_test_append_u16(shares,(uint16_t)(2*curve->bytes));
+        shares.insert(shares.end(),public_key,public_key+2*curve->bytes);
+    }
+    gost_test_append_u16(key_share_data,(uint16_t)shares.size());
+    key_share_data.insert(key_share_data.end(),shares.begin(),shares.end());
+
+    std::vector<uint8_t> extensions;
+    auto append_extension=[&](uint16_t type,const std::vector<uint8_t> &data)
+    {
+        gost_test_append_u16(extensions,type);
+        gost_test_append_u16(extensions,(uint16_t)data.size());
+        extensions.insert(extensions.end(),data.begin(),data.end());
+    };
+    static const uint8_t supported_versions[]={2,0x03,0x04};
+    append_extension(HTLS_EXTENSION_SUPPORTED_VERSIONS,std::vector<uint8_t>(supported_versions,supported_versions+sizeof(supported_versions)));
+    std::vector<uint8_t> supported_groups;
+    gost_test_append_u16(supported_groups,(uint16_t)(groups.size()*2));
+    for(size_t i=0; i<groups.size(); i++)
+    {
+        gost_test_append_u16(supported_groups,groups[i]);
+    }
+    append_extension(HTLS_EXTENSION_SUPPORTED_GROUPS,supported_groups);
+    static const uint8_t signature_algorithms[]={0x00,0x02,0x07,0x09};
+    append_extension(HTLS_EXTENSION_SIGNATURE_ALGORITHMS,std::vector<uint8_t>(signature_algorithms,signature_algorithms+sizeof(signature_algorithms)));
+    append_extension(HTLS_EXTENSION_KEY_SHARE,key_share_data);
+
+    std::vector<uint8_t> body;
+    gost_test_append_u16(body,0x0303);
+    for(size_t i=0; i<32; i++)
+    {
+        body.push_back((uint8_t)(0x40+i));
+    }
+    body.push_back(0);
+    gost_test_append_u16(body,2);
+    gost_test_append_u16(body,suite);
+    body.push_back(1);
+    body.push_back(0);
+    gost_test_append_u16(body,(uint16_t)extensions.size());
+    body.insert(body.end(),extensions.begin(),extensions.end());
+    return body;
+}
+
+static bool test_gost_tls13_key_share_preference(const char *cert_hex,const char *priv_hex)
+{
+    std::vector<uint8_t> cert=parse_hex(cert_hex),priv=parse_hex(priv_hex);
+    uint16_t suite=HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_MGM_L;
+    std::vector<uint16_t> groups;
+    groups.push_back(HTLS_NAMED_CURVE_GC256B);
+    groups.push_back(HTLS_NAMED_CURVE_GC256A);
+    std::vector<uint8_t> body=gost_test_build_tls13_client_hello(suite,groups);
+    if(body.empty())
+    {
+        return false;
+    }
+    htls_tls_config_t config;
+    htls_tls_config_init(&config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_FULL);
+    config.net.read_callback=gost_test_dummy_read;
+    config.net.write_callback=gost_test_dummy_write;
+    config.cipher_suites=&suite;
+    config.cipher_suite_count=1;
+    config.min_version=HTLS_VERSION_TLS13;
+    config.max_version=HTLS_VERSION_TLS13;
+    htls_tls_config_set_certificate(&config,cert.data(),cert.size(),NULL,0);
+    htls_tls_config_set_gost_private_key(&config,HTLS_GOST_CURVE_GC256A,priv.data(),priv.size());
+    if(!htls_tls_config_check(&config))
+    {
+        printf("gost key_share preference config check failed\n");
+        return false;
+    }
+    htls_context_t *server=htls_context_create(&config);
+    if(server==NULL)
+    {
+        return false;
+    }
+    bool ok=htls_internal_test_parse_tls13_client_hello(server,body.data(),body.size())
+            && (server->tls13_peer_group==HTLS_NAMED_CURVE_GC256A)
+            && (server->tls13_peer_public_key_length==64);
+    if(!ok)
+    {
+        printf("gost key_share preference failed group=%u length=%zu\n",
+               (unsigned)server->tls13_peer_group,server->tls13_peer_public_key_length);
+    }
+    htls_context_free(server);
+    return ok;
+}
+
 static bool test_gost_cert_store_sni_tls12(const char *c256_hex,const char *d256_hex,const char *c512_hex,const char *d512_hex)
 {
     std::vector<uint8_t> c256=parse_hex(c256_hex),d256=parse_hex(d256_hex);
@@ -972,6 +1082,7 @@ int main(void)
     ok=run_one(HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_CTR_OMAC,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,c256,d256,HTLS_GOST_CURVE_GC256A,true)&&ok;
     ok=run_one(HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_CTR_OMAC,HTLS_VERSION_TLS12,HTLS_VERSION_TLS12,c512,d512,HTLS_GOST_CURVE_GC512_TEST,true)&&ok;
     ok=run_one(HTLS_CIPHER_GOSTR341112_256_WITH_KUZNYECHIK_MGM_L,HTLS_VERSION_TLS13,HTLS_VERSION_TLS13,c256,d256,HTLS_GOST_CURVE_GC256A,true)&&ok;
+    ok=test_gost_tls13_key_share_preference(c256,d256)&&ok;
     ok=test_gost_cert_store_sni_tls12(c256,d256,c512,d512)&&ok;
     ok=test_gost_cert_store_sni_tls13(c256,d256,c512,d512)&&ok;
     ok=test_gost_tls13_resumption(c256,d256)&&ok;

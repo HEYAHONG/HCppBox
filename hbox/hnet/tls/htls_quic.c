@@ -5305,8 +5305,10 @@ static bool htls_quic_handle_new_session_ticket(htls_quic_context_t *context,con
     {
         return true;
     }
-    (void)htls_session_cache_store_tls13_new_session_ticket(context->htls_quic_tls,data+4,length-4);
-    htls_ops_emit_ticket_received(context->htls_quic_tls);
+    if(htls_session_cache_store_tls13_new_session_ticket(context->htls_quic_tls,data+4,length-4))
+    {
+        htls_ops_emit_ticket_received(context->htls_quic_tls);
+    }
     return true;
 }
 

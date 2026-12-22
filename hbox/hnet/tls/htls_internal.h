@@ -209,6 +209,7 @@ bool htls_internal_test_dtls13_out_of_order_message(htls_context_t *context,uint
 void htls_internal_test_dtls13_sequences(htls_context_t *context,uint64_t *read_epoch,uint64_t *read_sequence,uint64_t *write_epoch,uint64_t *write_sequence);
 bool htls_internal_test_dtls13_old_local_cid(htls_context_t *context,const uint8_t **cid,size_t *length);
 bool htls_internal_test_dtls13_post_handshake_bounds(htls_context_t *context,const uint8_t *content,size_t content_length);
+bool htls_internal_test_tls13_process_post_handshake(htls_context_t *context,const uint8_t *content,size_t content_length);
 bool htls_internal_test_dtls13_process_post_handshake(htls_context_t *context,const uint8_t *content,size_t content_length);
 bool htls_internal_test_dtls13_replay_key_update(htls_context_t *context,bool force);
 bool htls_internal_test_dtls13_ack_record(htls_context_t *context,uint64_t epoch,uint64_t sequence);

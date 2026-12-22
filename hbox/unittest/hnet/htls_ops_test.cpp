@@ -1446,6 +1446,65 @@ static bool htls_ops_test_mtls_pha(void)
     return true;
 }
 
+#if HTLS_ENABLE_INTERNAL_TEST_API
+static bool htls_ops_test_pha_failure_single_event(void)
+{
+    OpsCollector client_collector;
+    OpsCollector server_collector;
+    htls_ops_hooks_t client_hooks=htls_ops_test_make_hooks(&client_collector);
+    htls_ops_hooks_t server_hooks=htls_ops_test_make_hooks(&server_collector);
+    OpsTlsOptions options;
+    options.version=HTLS_VERSION_TLS13;
+    options.client_hooks=&client_hooks;
+    options.server_hooks=&server_hooks;
+    options.client_certificate=true;
+    options.client_pha=true;
+    options.server_pha=true;
+    OpsTlsPair pair;
+    CHECK(ops_tls_pair_create(pair,options));
+    CHECK(ops_tls_pair_connect(pair));
+    htls_internal_test_force_client_certificate_verify_scheme(pair.client,0x1234);
+    CHECK(htls_request_post_handshake_auth(pair.server));
+    bool failed=false;
+    uint8_t scratch[8];
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+    while(!failed && (std::chrono::steady_clock::now()<deadline))
+    {
+        size_t read_length=0;
+        htls_result_t client_result=htls_read(pair.client,scratch,sizeof(scratch),&read_length);
+        if((client_result!=HTLS_OK) && (client_result!=HTLS_WANT_READ) && (client_result!=HTLS_WANT_WRITE))
+        {
+            failed=true;
+            break;
+        }
+        read_length=0;
+        htls_result_t server_result=htls_read(pair.server,scratch,sizeof(scratch),&read_length);
+        if((server_result!=HTLS_OK) && (server_result!=HTLS_WANT_READ) && (server_result!=HTLS_WANT_WRITE))
+        {
+            failed=true;
+            break;
+        }
+        htls_ops_test_poll_backoff();
+    }
+    CHECK(failed);
+    ops_tls_pair_free(pair);
+    CHECK(client_collector.bad_lock_depth.load()==0);
+    CHECK(client_collector.bad_event_fields.load()==0);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_POST_HANDSHAKE_AUTH)==1);
+    htls_ops_event_t event;
+    CHECK(client_collector.last_event_of_type(HTLS_OPS_EVENT_POST_HANDSHAKE_AUTH,&event));
+    CHECK(event.severity==HTLS_OPS_LOG_ERROR);
+    CHECK(event.value==0);
+    CHECK(event.error_code!=0);
+#endif
+#if HTLS_ENABLE_LOG_HOOK
+    CHECK(client_collector.count_log_event(HTLS_OPS_EVENT_POST_HANDSHAKE_AUTH)==1);
+#endif
+    return true;
+}
+#endif
+
 static bool htls_ops_test_partial_and_null(void)
 {
     /* 全NULL回调表：行为不变且无事件/遥测输出。 */
@@ -1654,6 +1713,276 @@ static bool htls_ops_test_quic(void)
     return true;
 }
 
+#if HTLS_ENABLE_INTERNAL_TEST_API
+static void htls_ops_test_append_u16(std::vector<uint8_t> &output,uint16_t value)
+{
+    output.push_back((uint8_t)(value>>8));
+    output.push_back((uint8_t)value);
+}
+
+static std::vector<uint8_t> htls_ops_test_build_nst_body(uint32_t lifetime,uint8_t seed)
+{
+    std::vector<uint8_t> body;
+    body.push_back((uint8_t)(lifetime>>24));
+    body.push_back((uint8_t)(lifetime>>16));
+    body.push_back((uint8_t)(lifetime>>8));
+    body.push_back((uint8_t)lifetime);
+    body.push_back(0x11);
+    body.push_back(0x22);
+    body.push_back(0x33);
+    body.push_back(0x44);
+    body.push_back(8);
+    for(size_t i=0; i<8; i++)
+    {
+        body.push_back((uint8_t)(seed+i));
+    }
+    htls_ops_test_append_u16(body,16);
+    for(size_t i=0; i<16; i++)
+    {
+        body.push_back((uint8_t)(seed+0x10+i));
+    }
+    htls_ops_test_append_u16(body,0);
+    return body;
+}
+
+static std::vector<uint8_t> htls_ops_test_wrap_handshake(uint8_t type,const std::vector<uint8_t> &body)
+{
+    std::vector<uint8_t> message(4,0);
+    message[0]=type;
+    message[1]=(uint8_t)(body.size()>>16);
+    message[2]=(uint8_t)(body.size()>>8);
+    message[3]=(uint8_t)body.size();
+    message.insert(message.end(),body.begin(),body.end());
+    return message;
+}
+
+static bool htls_ops_test_ticket_received_semantics(void)
+{
+    /* TLS1.3：损坏NST不产生接收事件，合法NST仅成功存储时产生一次事件，缓存满失败不产生事件。 */
+    OpsCollector tls_collector;
+    htls_ops_hooks_t tls_hooks=htls_ops_test_make_hooks(&tls_collector);
+    htls_session_cache_t *tls_cache=htls_session_cache_create(1);
+    CHECK(tls_cache!=NULL);
+    OpsStreamLink tls_link;
+    OpsStreamEndpoint tls_endpoint={&tls_link,true};
+    htls_tls_config_t tls_config;
+    htls_tls_config_init(&tls_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_FULL);
+    htls_tls_config_set_io(&tls_config,htls_ops_test_stream_read,htls_ops_test_stream_write,&tls_endpoint);
+    tls_config.verify_mode=HTLS_VERIFY_NONE;
+    tls_config.min_version=HTLS_VERSION_TLS13;
+    tls_config.max_version=HTLS_VERSION_TLS13;
+    tls_config.server_name="localhost";
+    htls_tls_config_set_session_cache(&tls_config,tls_cache);
+    htls_tls_config_set_session_ticket(&tls_config,true,NULL,0);
+    CHECK(htls_tls_config_set_ops_hooks(&tls_config,&tls_hooks));
+    htls_context_t *tls_context=htls_context_create(&tls_config);
+    CHECK(tls_context!=NULL);
+    CHECK(tls_context->tls13_state!=NULL);
+    CHECK(tls_context->tls13_state->psk_state!=NULL);
+    tls_context->cipher_suite=HTLS_CIPHER_AES_128_GCM_SHA256;
+    tls_context->prf_hash=HTLS_PRF_SHA256;
+    tls_context->tls13_resumption_secret_length=32;
+    memset(tls_context->tls13_resumption_secret,0x5a,32);
+    tls_context->flags.tls13=true;
+    tls_context->flags.read_encrypted=false;
+    tls_context->htls_tls_state=HTLS_STATE_CONNECTED;
+    tls_context->negotiated_version=HTLS_VERSION_TLS13;
+    std::vector<uint8_t> corrupted=htls_ops_test_build_nst_body(3600,0x20);
+    corrupted.resize(10);
+    std::vector<uint8_t> corrupted_message=htls_ops_test_wrap_handshake(HTLS_HANDSHAKE_NEW_SESSION_TICKET,corrupted);
+    CHECK(htls_internal_test_tls13_process_post_handshake(tls_context,corrupted_message.data(),corrupted_message.size()));
+    (void)htls_get_error(tls_context);
+    CHECK(htls_session_cache_count(tls_cache)==0);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(tls_collector.count_event(HTLS_OPS_EVENT_SESSION_TICKET_RECEIVED)==0);
+#endif
+    std::vector<uint8_t> valid_body=htls_ops_test_build_nst_body(3600,0x30);
+    std::vector<uint8_t> valid_message=htls_ops_test_wrap_handshake(HTLS_HANDSHAKE_NEW_SESSION_TICKET,valid_body);
+    CHECK(htls_internal_test_tls13_process_post_handshake(tls_context,valid_message.data(),valid_message.size()));
+    (void)htls_get_error(tls_context);
+    CHECK(htls_session_cache_count(tls_cache)==1);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(tls_collector.count_event(HTLS_OPS_EVENT_SESSION_TICKET_RECEIVED)==1);
+#endif
+    std::vector<uint8_t> full_body=htls_ops_test_build_nst_body(3600,0x70);
+    std::vector<uint8_t> full_message=htls_ops_test_wrap_handshake(HTLS_HANDSHAKE_NEW_SESSION_TICKET,full_body);
+    CHECK(htls_internal_test_tls13_process_post_handshake(tls_context,full_message.data(),full_message.size()));
+    (void)htls_get_error(tls_context);
+    CHECK(htls_session_cache_count(tls_cache)==1);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(tls_collector.count_event(HTLS_OPS_EVENT_SESSION_TICKET_RECEIVED)==2);
+#endif
+    corrupted=htls_ops_test_build_nst_body(3600,0x55);
+    corrupted.resize(10);
+    corrupted_message=htls_ops_test_wrap_handshake(HTLS_HANDSHAKE_NEW_SESSION_TICKET,corrupted);
+    CHECK(htls_internal_test_tls13_process_post_handshake(tls_context,corrupted_message.data(),corrupted_message.size()));
+    (void)htls_get_error(tls_context);
+    CHECK(htls_session_cache_count(tls_cache)==1);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(tls_collector.count_event(HTLS_OPS_EVENT_SESSION_TICKET_RECEIVED)==2);
+#endif
+    htls_context_free(tls_context);
+    htls_session_cache_free(tls_cache);
+    CHECK(tls_collector.bad_event_fields.load()==0);
+
+    /* QUIC：使用同一NST存储语义。 */
+    OpsCollector quic_collector;
+    htls_ops_hooks_t quic_hooks=htls_ops_test_make_hooks(&quic_collector);
+    htls_session_cache_t *quic_cache=htls_session_cache_create(1);
+    CHECK(quic_cache!=NULL);
+    OpsDatagramLink quic_link;
+    OpsDatagramEndpoint quic_endpoint={&quic_link,true};
+    static const char *quic_alpn[]={"h3"};
+    htls_quic_config_t quic_config;
+    htls_quic_config_init(&quic_config,HTLS_ROLE_CLIENT);
+    htls_quic_config_set_io(&quic_config,htls_ops_test_datagram_read,htls_ops_test_datagram_write,&quic_endpoint);
+    quic_config.tls.verify_mode=HTLS_VERIFY_NONE;
+    quic_config.tls.server_name="localhost";
+    quic_config.tls.alpn_protocols=quic_alpn;
+    quic_config.tls.alpn_protocol_count=1;
+    htls_tls_config_set_session_cache(&quic_config.tls,quic_cache);
+    CHECK(htls_quic_config_set_ops_hooks(&quic_config,&quic_hooks));
+    htls_quic_context_t *quic_context=htls_quic_context_create(&quic_config);
+    CHECK(quic_context!=NULL);
+    uint8_t quic_secret[32];
+    memset(quic_secret,0x6b,sizeof(quic_secret));
+    CHECK(htls_internal_test_quic_prepare_nst_state(quic_context,HTLS_CIPHER_AES_128_GCM_SHA256,HTLS_PRF_SHA256,"h3",quic_secret,sizeof(quic_secret)));
+    std::vector<uint8_t> quic_corrupted=htls_ops_test_build_nst_body(3600,0x21);
+    quic_corrupted.resize(10);
+    std::vector<uint8_t> quic_corrupted_message=htls_ops_test_wrap_handshake(HTLS_HANDSHAKE_NEW_SESSION_TICKET,quic_corrupted);
+    CHECK(htls_internal_test_quic_handle_new_session_ticket(quic_context,quic_corrupted_message.data(),quic_corrupted_message.size()));
+    (void)htls_quic_get_state(quic_context);
+    CHECK(htls_session_cache_count(quic_cache)==0);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(quic_collector.count_event(HTLS_OPS_EVENT_SESSION_TICKET_RECEIVED)==0);
+#endif
+    std::vector<uint8_t> quic_valid_body=htls_ops_test_build_nst_body(3600,0x31);
+    std::vector<uint8_t> quic_valid_message=htls_ops_test_wrap_handshake(HTLS_HANDSHAKE_NEW_SESSION_TICKET,quic_valid_body);
+    CHECK(htls_internal_test_quic_handle_new_session_ticket(quic_context,quic_valid_message.data(),quic_valid_message.size()));
+    (void)htls_quic_get_state(quic_context);
+    CHECK(htls_session_cache_count(quic_cache)==1);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(quic_collector.count_event(HTLS_OPS_EVENT_SESSION_TICKET_RECEIVED)==1);
+#endif
+    std::vector<uint8_t> quic_full_body=htls_ops_test_build_nst_body(3600,0x71);
+    std::vector<uint8_t> quic_full_message=htls_ops_test_wrap_handshake(HTLS_HANDSHAKE_NEW_SESSION_TICKET,quic_full_body);
+    CHECK(htls_internal_test_quic_handle_new_session_ticket(quic_context,quic_full_message.data(),quic_full_message.size()));
+    (void)htls_quic_get_state(quic_context);
+    CHECK(htls_session_cache_count(quic_cache)==1);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(quic_collector.count_event(HTLS_OPS_EVENT_SESSION_TICKET_RECEIVED)==2);
+#endif
+    quic_corrupted=htls_ops_test_build_nst_body(3600,0x56);
+    quic_corrupted.resize(10);
+    quic_corrupted_message=htls_ops_test_wrap_handshake(HTLS_HANDSHAKE_NEW_SESSION_TICKET,quic_corrupted);
+    CHECK(htls_internal_test_quic_handle_new_session_ticket(quic_context,quic_corrupted_message.data(),quic_corrupted_message.size()));
+    (void)htls_quic_get_state(quic_context);
+    CHECK(htls_session_cache_count(quic_cache)==1);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(quic_collector.count_event(HTLS_OPS_EVENT_SESSION_TICKET_RECEIVED)==2);
+#endif
+    htls_quic_context_free(quic_context);
+    htls_session_cache_free(quic_cache);
+    CHECK(quic_collector.bad_event_fields.load()==0);
+    return true;
+}
+#endif
+
+static bool htls_ops_test_resumption_rejected(void)
+{
+    static const uint8_t ticket_key_a[32]={1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32};
+    static const uint8_t ticket_key_b[32]={32,31,30,29,28,27,26,25,24,23,22,21,20,19,18,17,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1};
+    htls_session_cache_t *client_cache=htls_session_cache_create(4);
+    CHECK(client_cache!=NULL);
+    OpsCollector round1_server;
+    htls_ops_hooks_t round1_hooks=htls_ops_test_make_hooks(&round1_server);
+    OpsTlsOptions options;
+    options.version=HTLS_VERSION_TLS13;
+    options.server_hooks=&round1_hooks;
+    options.client_cache=client_cache;
+    options.server_ticket=true;
+    options.server_ticket_key=ticket_key_a;
+    options.server_ticket_key_length=sizeof(ticket_key_a);
+    OpsTlsPair pair1;
+    CHECK(ops_tls_pair_create(pair1,options));
+    CHECK(ops_tls_pair_connect(pair1));
+    uint8_t buffer[32];
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+    while((htls_session_cache_count(client_cache)==0) && (std::chrono::steady_clock::now()<deadline))
+    {
+        size_t read_length=0;
+        htls_result_t result=htls_read(pair1.client,buffer,sizeof(buffer),&read_length);
+        if((result!=HTLS_OK) && (result!=HTLS_WANT_READ) && (result!=HTLS_WANT_WRITE))
+        {
+            break;
+        }
+        htls_ops_test_poll_backoff();
+    }
+    ops_tls_pair_free(pair1);
+    CHECK(htls_session_cache_count(client_cache)>0);
+
+    /* 服务端票据密钥不匹配：客户端offer被拒绝，服务端仅发一次恢复拒绝事件。 */
+    OpsCollector reject_client;
+    OpsCollector reject_server;
+    htls_ops_hooks_t reject_client_hooks=htls_ops_test_make_hooks(&reject_client);
+    htls_ops_hooks_t reject_server_hooks=htls_ops_test_make_hooks(&reject_server);
+    OpsTlsOptions reject_options=options;
+    reject_options.client_hooks=&reject_client_hooks;
+    reject_options.server_hooks=&reject_server_hooks;
+    reject_options.server_ticket_key=ticket_key_b;
+    OpsTlsPair pair2;
+    CHECK(ops_tls_pair_create(pair2,reject_options));
+    CHECK(ops_tls_pair_connect(pair2));
+    CHECK(!htls_is_session_reused(pair2.client));
+    CHECK(!htls_is_session_reused(pair2.server));
+    CHECK(pair2.client->tls13_psk_source==HTLS_TLS13_PSK_SOURCE_NONE);
+    CHECK(pair2.server->tls13_psk_source==HTLS_TLS13_PSK_SOURCE_NONE);
+    CHECK(ops_tls_pair_exchange(pair2,(const uint8_t *)"reject",6,buffer));
+    ops_tls_pair_free(pair2);
+    CHECK(reject_client.bad_event_fields.load()==0);
+    CHECK(reject_server.bad_event_fields.load()==0);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(reject_client.count_event(HTLS_OPS_EVENT_SESSION_RESUMPTION_REJECTED)>=1);
+    CHECK(reject_server.count_event(HTLS_OPS_EVENT_SESSION_RESUMPTION_REJECTED)==1);
+    CHECK(reject_server.count_event(HTLS_OPS_EVENT_SESSION_RESUMED)==0);
+    htls_ops_event_t reject_event;
+    CHECK(reject_server.last_event_of_type(HTLS_OPS_EVENT_SESSION_RESUMPTION_REJECTED,&reject_event));
+    CHECK(reject_event.severity==HTLS_OPS_LOG_WARN);
+    CHECK(reject_event.reason_code==HTLS_OPS_REASON_POLICY);
+#endif
+#if HTLS_ENABLE_LOG_HOOK
+    CHECK(reject_server.count_log_event(HTLS_OPS_EVENT_SESSION_RESUMPTION_REJECTED)==1);
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(reject_client.metric_total(HTLS_OPS_METRIC_SESSION_RESUMPTION_REJECTED)>=1);
+    CHECK(reject_server.metric_total(HTLS_OPS_METRIC_SESSION_RESUMPTION_REJECTED)==1);
+    CHECK(reject_server.metric_total(HTLS_OPS_METRIC_SESSION_RESUMED)==0);
+#endif
+
+    /* 服务端不再启用票据：客户端ticket offer仍记为恢复拒绝。 */
+    OpsCollector disabled_server;
+    htls_ops_hooks_t disabled_hooks=htls_ops_test_make_hooks(&disabled_server);
+    OpsTlsOptions disabled_options=options;
+    disabled_options.server_hooks=&disabled_hooks;
+    disabled_options.server_ticket=false;
+    disabled_options.server_ticket_key=NULL;
+    disabled_options.server_ticket_key_length=0;
+    OpsTlsPair pair3;
+    CHECK(ops_tls_pair_create(pair3,disabled_options));
+    CHECK(ops_tls_pair_connect(pair3));
+    CHECK(!htls_is_session_reused(pair3.client));
+    CHECK(!htls_is_session_reused(pair3.server));
+    ops_tls_pair_free(pair3);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(disabled_server.count_event(HTLS_OPS_EVENT_SESSION_RESUMPTION_REJECTED)==1);
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(disabled_server.metric_total(HTLS_OPS_METRIC_SESSION_RESUMPTION_REJECTED)==1);
+#endif
+    htls_session_cache_free(client_cache);
+    return true;
+}
+
 static bool htls_ops_test_resumption_early_data(void)
 {
     htls_session_cache_t *client_cache=htls_session_cache_create(4);
@@ -1727,6 +2056,8 @@ static bool htls_ops_test_resumption_early_data(void)
 #if HTLS_ENABLE_AUDIT_HOOK
     CHECK(round2_client.count_event(HTLS_OPS_EVENT_SESSION_RESUMED)>=1);
     CHECK(round2_server.count_event(HTLS_OPS_EVENT_SESSION_RESUMED)>=1);
+    CHECK(round2_client.count_event(HTLS_OPS_EVENT_SESSION_RESUMPTION_REJECTED)==0);
+    CHECK(round2_server.count_event(HTLS_OPS_EVENT_SESSION_RESUMPTION_REJECTED)==0);
     CHECK((round2_client.count_event(HTLS_OPS_EVENT_EARLY_DATA_ACCEPTED)+round2_client.count_event(HTLS_OPS_EVENT_EARLY_DATA_REJECTED))>=1);
 #endif
 #if HTLS_ENABLE_TELEMETRY_HOOK
@@ -2378,6 +2709,12 @@ int htls_ops_test(int argc,const char *argv[])
     {
         return 1;
     }
+#if HTLS_ENABLE_INTERNAL_TEST_API
+    if(!htls_ops_test_pha_failure_single_event())
+    {
+        return 1;
+    }
+#endif
     if(!htls_ops_test_partial_and_null())
     {
         return 1;
@@ -2387,6 +2724,16 @@ int htls_ops_test(int argc,const char *argv[])
         return 1;
     }
     if(!htls_ops_test_quic())
+    {
+        return 1;
+    }
+#if HTLS_ENABLE_INTERNAL_TEST_API
+    if(!htls_ops_test_ticket_received_semantics())
+    {
+        return 1;
+    }
+#endif
+    if(!htls_ops_test_resumption_rejected())
     {
         return 1;
     }

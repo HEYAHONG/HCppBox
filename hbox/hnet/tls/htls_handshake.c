@@ -14238,7 +14238,8 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
                             htls_set_error(context,HTLS_ERROR_ILLEGAL_PARAMETER);
                             return false;
                         }
-                        bool have_preferred=(context->htls_tls_config.gost_private_key!=NULL)
+                        bool have_preferred=((context->htls_tls_config.gost_private_key!=NULL)
+                                             || (context->htls_tls_config.hsm_key!=NULL))
                                              && ((uint8_t)context->htls_tls_config.gost_curve<=(uint8_t)HTLS_GOST_CURVE_GC512C);
                         if(!has_key_share || (have_preferred && ((uint16_t)context->tls13_peer_group!=(uint16_t)(HTLS_NAMED_CURVE_GC256A+context->htls_tls_config.gost_curve))
                                 && (group==(uint16_t)(HTLS_NAMED_CURVE_GC256A+context->htls_tls_config.gost_curve))))
@@ -14807,6 +14808,11 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
     bool psk_verified=false;
     bool external_psk_verified=false;
     uint16_t psk_suite=0;
+    if(has_psk && !has_external_psk
+            && !((context->htls_tls_config.psk_length>0) || (context->htls_tls_config.psk_entry_count>0)))
+    {
+        htls_ops_note_resume_offered(context);
+    }
     if(has_psk && (psk_binder_length>0))
     {
         if(has_external_psk)
@@ -14851,7 +14857,12 @@ static bool htls_tls13_parse_client_hello(htls_context_t *context,const uint8_t 
         {
             htls_session_entry_t psk_entry;
             memset(&psk_entry,0,sizeof(psk_entry));
-            if(htls_ticket_decrypt(context,psk_ticket,psk_ticket_length,&psk_entry)
+            bool ticket_decrypted=htls_ticket_decrypt(context,psk_ticket,psk_ticket_length,&psk_entry);
+            if(ticket_decrypted && psk_entry.flags.tls13 && psk_entry.flags.valid)
+            {
+                htls_ops_note_resume_offered(context);
+            }
+            if(ticket_decrypted
                     && psk_entry.flags.tls13 && psk_entry.flags.valid
                     && htls_session_revocation_valid(context,&psk_entry)
                     && htls_session_entry_binding_matches(context,&psk_entry)
@@ -18086,7 +18097,6 @@ static htls_result_t htls_tls13_pha_client_continue(htls_context_t *context)
                 if(!htls_tls13_build_certificate(context,context->message_buffer+4,context->message_capacity-4,&body_length))
                 {
                     context->flags.tls13_pha_active=false;
-                    htls_ops_emit_pha(context,false,(uint32_t)((context->htls_tls_error!=HTLS_ERROR_NONE)?context->htls_tls_error:HTLS_ERROR_INTERNAL));
                     return HTLS_ERROR;
                 }
             }
@@ -18096,7 +18106,6 @@ static htls_result_t htls_tls13_pha_client_continue(htls_context_t *context)
                 if(((size_t)1+request_context_length+3)>context->message_capacity)
                 {
                     context->flags.tls13_pha_active=false;
-                    htls_ops_emit_pha(context,false,(uint32_t)((context->htls_tls_error!=HTLS_ERROR_NONE)?context->htls_tls_error:HTLS_ERROR_INTERNAL));
                     return HTLS_ERROR;
                 }
                 body[0]=request_context_length;
@@ -18123,7 +18132,6 @@ static htls_result_t htls_tls13_pha_client_continue(htls_context_t *context)
                 if(!htls_tls13_build_certificate_verify(context,"TLS 1.3, client CertificateVerify",context->message_buffer+4,context->message_capacity-4,&body_length))
                 {
                     context->flags.tls13_pha_active=false;
-                    htls_ops_emit_pha(context,false,(uint32_t)((context->htls_tls_error!=HTLS_ERROR_NONE)?context->htls_tls_error:HTLS_ERROR_INTERNAL));
                     return HTLS_ERROR;
                 }
                 result=htls_send_handshake(context,HTLS_HANDSHAKE_CERTIFICATE_VERIFY,context->message_buffer+4,body_length);
@@ -18225,7 +18233,6 @@ static bool htls_tls13_pha_client_handle(htls_context_t *context,const uint8_t *
     htls_result_t result=htls_tls13_pha_client_continue(context);
     if(result==HTLS_ERROR)
     {
-        htls_ops_emit_pha(context,false,(uint32_t)((context->htls_tls_error!=HTLS_ERROR_NONE)?context->htls_tls_error:HTLS_ERROR_INTERNAL));
         return false;
     }
     return true;

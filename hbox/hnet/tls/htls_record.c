@@ -4159,8 +4159,10 @@ static int htls_process_record(htls_context_t *context,uint8_t type,uint16_t ver
                             && (context->htls_tls_config.session_cache!=NULL)
                             && (context->htls_tls_config.server_name!=NULL))
                     {
-                        (void)htls_session_cache_store_tls13_new_session_ticket(context,data+offset+4,handshake_length);
-                        htls_ops_emit_ticket_received(context);
+                        if(htls_session_cache_store_tls13_new_session_ticket(context,data+offset+4,handshake_length))
+                        {
+                            htls_ops_emit_ticket_received(context);
+                        }
                     }
                     offset+=4+handshake_length;
                 }
@@ -4995,6 +4997,18 @@ bool htls_internal_test_dtls13_post_handshake_bounds(htls_context_t *context,con
     (void)htls_dtls13_prepare_inner_content(context,HTLS_CONTENT_HANDSHAKE,&prepared,&prepared_length);
     context->htls_tls_state=saved;
     return (prepared==content) && (prepared_length==content_length);
+}
+
+bool htls_internal_test_tls13_process_post_handshake(htls_context_t *context,const uint8_t *content,size_t content_length)
+{
+    if((context==NULL) || !context->flags.tls13 || context->flags.dtls
+            || (context->htls_tls_state!=HTLS_STATE_CONNECTED)
+            || (content==NULL) || (content_length==0))
+    {
+        return false;
+    }
+    int result=htls_process_record(context,HTLS_CONTENT_HANDSHAKE,HTLS_VERSION_TLS12,0,content,content_length);
+    return result==0;
 }
 
 bool htls_internal_test_dtls13_process_post_handshake(htls_context_t *context,const uint8_t *content,size_t content_length)
