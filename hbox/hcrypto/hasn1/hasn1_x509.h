@@ -67,6 +67,27 @@ bool hasn1_x509_name_constraints_check(const uint8_t *name_constraints,size_t na
  */
 bool hasn1_x509_name_constraints_check_ex(const uint8_t *name_constraints,size_t name_constraints_length,const uint8_t *subject_alt_names,size_t subject_alt_names_length,const uint8_t *subject_dn,size_t subject_dn_length);
 
+typedef bool (*hasn1_x509_general_name_callback_t)(void *usr,uint8_t type,const uint8_t *value,size_t value_length);
+
+typedef struct
+{
+    bool has_distribution_point;
+    const uint8_t *distribution_point;
+    size_t distribution_point_length;
+    bool only_contains_user_certs;
+    bool only_contains_ca_certs;
+    bool only_some_reasons;
+    uint16_t reasons;
+    bool indirect_crl;
+    bool only_contains_attribute_certs;
+}   hasn1_x509_issuing_distribution_point_t;
+
+/** \brief 解析IssuingDistributionPoint扩展值 */
+bool hasn1_x509_issuing_distribution_point_parse(const uint8_t *der,size_t der_length,hasn1_x509_issuing_distribution_point_t *idp);
+
+/** \brief 遍历IssuingDistributionPoint中的DistributionPointName */
+bool hasn1_x509_issuing_distribution_point_names_parse(const hasn1_x509_issuing_distribution_point_t *idp,hasn1_x509_general_name_callback_t callback,void *usr);
+
 typedef struct
 {
     hasn1_x509_slice_t tbs_cert_list;
@@ -81,6 +102,8 @@ typedef struct
     bool is_delta;
     bool has_delta_crl_indicator;
     size_t base_crl_number;
+    bool has_issuing_distribution_point;
+    hasn1_x509_issuing_distribution_point_t issuing_distribution_point;
 }   hasn1_x509_crl_t;
 
 /** \brief 解析CRL
@@ -154,7 +177,6 @@ typedef struct
 typedef bool (*hasn1_x509_policy_callback_t)(void *usr,const uint8_t *oid,size_t oid_length);
 typedef bool (*hasn1_x509_policy_mapping_callback_t)(void *usr,const uint8_t *issuer_oid,size_t issuer_oid_length,const uint8_t *subject_oid,size_t subject_oid_length);
 
-typedef bool (*hasn1_x509_general_name_callback_t)(void *usr,uint8_t type,const uint8_t *value,size_t value_length);
 typedef bool (*hasn1_x509_aia_callback_t)(void *usr,const uint8_t *method_oid,size_t method_oid_length,uint8_t type,const uint8_t *value,size_t value_length);
 
 /** \brief 解析CRL Distribution Points

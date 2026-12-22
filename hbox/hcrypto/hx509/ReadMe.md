@@ -9,6 +9,7 @@ NameConstraints/SAN扩展严格解析：重复、尾随、畸形或空值扩展�
 中嵌入NUL拒绝匹配；BasicConstraints `pathLenConstraint` 范围为0..255，超出范围拒绝；
 OCSP响应要求 `nextUpdate >= thisUpdate`。证书/CRL/OCSP 时间按 UTCTime(13)/GeneralizedTime(15) 严格校验；
 CRL 条目支持 `hasn1_x509_crl_entry_status` 三态（未列出/吊销/移除），完整 CRL 拒绝 delta，base+delta 需编号匹配后联合判断；
+CRL扩展校验critical标志、拒绝未知critical与重复扩展并检查issuingDistributionPoint范围，OCSP委托响应者按validation_time校验证书有效期；AuthorityKeyIdentifier保留以0x04开头的原始keyIdentifier。
 路径策略按 RFC 5280 维护 `explicit_policy` 与 `requireExplicitPolicy`。
 
 ## RFC 3779 IPAddrBlocks/ASIdentifiers

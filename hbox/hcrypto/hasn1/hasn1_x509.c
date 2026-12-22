@@ -1471,13 +1471,194 @@ static bool hasn1_x509_crl_integer_value(const hasn1_x509_tlv_t *tlv,size_t *val
     return true;
 }
 
+static bool hasn1_x509_general_names_iterate(const uint8_t *data,size_t length,hasn1_x509_general_name_callback_t callback,void *usr);
+
+static bool hasn1_x509_crl_dp_name_noop_callback(void *usr,uint8_t type,const uint8_t *value,size_t value_length)
+{
+    (void)usr;
+    (void)type;
+    (void)value;
+    (void)value_length;
+    return true;
+}
+
+static bool hasn1_x509_crl_dp_name_iterate(const uint8_t *field_value,size_t field_length,hasn1_x509_general_name_callback_t callback,void *usr)
+{
+    hasn1_x509_cursor_t cursor={field_value,field_length};
+    hasn1_x509_tlv_t name;
+    if(!hasn1_x509_cursor_next(&cursor,&name) || (cursor.length!=0) || (name.type_class!=2) || !name.constructed)
+    {
+        return false;
+    }
+    if(name.type_tag==0)
+    {
+        return hasn1_x509_general_names_iterate(name.value,name.value_length,callback,usr);
+    }
+    if(name.type_tag==1)
+    {
+        return callback(usr,1,name.value,name.value_length);
+    }
+    return false;
+}
+
+bool hasn1_x509_issuing_distribution_point_parse(const uint8_t *der,size_t der_length,hasn1_x509_issuing_distribution_point_t *idp)
+{
+    if((der==NULL) || (idp==NULL))
+    {
+        return false;
+    }
+    memset(idp,0,sizeof(*idp));
+    hasn1_x509_cursor_t cursor={der,der_length};
+    hasn1_x509_tlv_t sequence;
+    if(!hasn1_x509_cursor_next(&cursor,&sequence) || (cursor.length!=0) || !hasn1_x509_is_sequence(&sequence))
+    {
+        return false;
+    }
+    hasn1_x509_cursor_t fields={sequence.value,sequence.value_length};
+    hasn1_x509_tlv_t field;
+    uint32_t last_tag=0;
+    bool has_last=false;
+    while(hasn1_x509_cursor_next(&fields,&field))
+    {
+        if((field.type_class!=2) || (field.type_tag>5) || (has_last && (field.type_tag<=last_tag)))
+        {
+            return false;
+        }
+        has_last=true;
+        last_tag=field.type_tag;
+        switch(field.type_tag)
+        {
+        case 0:
+            if(!field.constructed || (field.value_length==0))
+            {
+                return false;
+            }
+            if(!hasn1_x509_crl_dp_name_iterate(field.value,field.value_length,hasn1_x509_crl_dp_name_noop_callback,NULL))
+            {
+                return false;
+            }
+            idp->has_distribution_point=true;
+            idp->distribution_point=field.raw;
+            idp->distribution_point_length=field.raw_length;
+            break;
+        case 1:
+        case 2:
+        case 4:
+        case 5:
+            if(field.constructed || (field.value_length!=1) || ((field.value[0]!=0x00) && (field.value[0]!=0xFF)))
+            {
+                return false;
+            }
+            if(field.type_tag==1) idp->only_contains_user_certs=(field.value[0]!=0);
+            else if(field.type_tag==2) idp->only_contains_ca_certs=(field.value[0]!=0);
+            else if(field.type_tag==4) idp->indirect_crl=(field.value[0]!=0);
+            else idp->only_contains_attribute_certs=(field.value[0]!=0);
+            break;
+        case 3:
+        {
+            if(field.constructed || (field.value_length<2))
+            {
+                return false;
+            }
+            uint8_t unused=field.value[0];
+            if(unused>7)
+            {
+                return false;
+            }
+            size_t content_length=field.value_length-1U;
+            if((content_length>2U) || (unused!=0 && ((field.value[field.value_length-1U]&((1U<<unused)-1U))!=0)))
+            {
+                return false;
+            }
+            size_t bit_count=content_length*8U-unused;
+            if(bit_count>9U)
+            {
+                return false;
+            }
+            uint16_t reasons=0;
+            for(size_t i=0; i<bit_count; i++)
+            {
+                uint8_t byte=field.value[1U+(i/8U)];
+                if((byte&(uint8_t)(0x80U>>(i%8U)))!=0)
+                {
+                    reasons|=(uint16_t)(1U<<i);
+                }
+            }
+            idp->only_some_reasons=true;
+            idp->reasons=reasons;
+            break;
+        }
+        default:
+            return false;
+        }
+    }
+    if(fields.length!=0)
+    {
+        return false;
+    }
+    size_t exclusive=(idp->only_contains_user_certs?1U:0U)
+                    +(idp->only_contains_ca_certs?1U:0U)
+                    +(idp->only_contains_attribute_certs?1U:0U);
+    return exclusive<=1U;
+}
+
+bool hasn1_x509_issuing_distribution_point_names_parse(const hasn1_x509_issuing_distribution_point_t *idp,hasn1_x509_general_name_callback_t callback,void *usr)
+{
+    if((idp==NULL) || (callback==NULL))
+    {
+        return false;
+    }
+    if(!idp->has_distribution_point)
+    {
+        return true;
+    }
+    if((idp->distribution_point==NULL) || (idp->distribution_point_length==0))
+    {
+        return false;
+    }
+    hasn1_x509_cursor_t cursor={idp->distribution_point,idp->distribution_point_length};
+    hasn1_x509_tlv_t field;
+    if(!hasn1_x509_cursor_next(&cursor,&field) || (cursor.length!=0)
+            || (field.type_class!=2) || (field.type_tag!=0) || !field.constructed)
+    {
+        return false;
+    }
+    return hasn1_x509_crl_dp_name_iterate(field.value,field.value_length,callback,usr);
+}
+
+static bool hasn1_x509_crl_is_known_extension(const uint8_t *oid,size_t oid_length)
+{
+    static const uint8_t known[][3] =
+    {
+        {0x55,0x1D,0x12},
+        {0x55,0x1D,0x14},
+        {0x55,0x1D,0x1B},
+        {0x55,0x1D,0x1C},
+        {0x55,0x1D,0x23},
+        {0x55,0x1D,0x2E}
+    };
+    for(size_t i=0; i<sizeof(known)/sizeof(known[0]); i++)
+    {
+        if((oid_length==sizeof(known[i])) && (memcmp(oid,known[i],oid_length)==0))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool hasn1_x509_crl_parse_extensions(const hasn1_x509_tlv_t *tagged,hasn1_x509_crl_t *crl)
 {
     static const uint8_t oid_crl_number[]={0x55,0x1D,0x14};
     static const uint8_t oid_delta_crl_indicator[]={0x55,0x1D,0x1B};
+    static const uint8_t oid_issuing_distribution_point[]={0x55,0x1D,0x1C};
+    if((tagged==NULL) || (crl==NULL) || !tagged->constructed)
+    {
+        return false;
+    }
     hasn1_x509_cursor_t cursor={tagged->value,tagged->value_length};
     hasn1_x509_tlv_t sequence;
-    if(!hasn1_x509_cursor_next(&cursor,&sequence) || !hasn1_x509_is_sequence(&sequence))
+    if(!hasn1_x509_cursor_next(&cursor,&sequence) || (cursor.length!=0) || !hasn1_x509_is_sequence(&sequence))
     {
         return false;
     }
@@ -1492,7 +1673,7 @@ static bool hasn1_x509_crl_parse_extensions(const hasn1_x509_tlv_t *tagged,hasn1
         hasn1_x509_cursor_t fields={extension.value,extension.value_length};
         hasn1_x509_tlv_t oid;
         hasn1_x509_tlv_t field;
-        if(!hasn1_x509_cursor_next(&fields,&oid) || !hasn1_x509_is_oid(&oid))
+        if(!hasn1_x509_cursor_next(&fields,&oid) || !hasn1_x509_is_oid(&oid) || (oid.value_length==0))
         {
             return false;
         }
@@ -1500,40 +1681,126 @@ static bool hasn1_x509_crl_parse_extensions(const hasn1_x509_tlv_t *tagged,hasn1
         {
             return false;
         }
+        bool critical=false;
         if((field.type_class==0) && (field.type_tag==1))
         {
+            if(field.constructed || (field.value_length!=1)
+                    || ((field.value[0]!=0x00) && (field.value[0]!=0xFF)))
+            {
+                return false;
+            }
+            critical=(field.value[0]!=0);
             if(!hasn1_x509_cursor_next(&fields,&field))
             {
                 return false;
             }
         }
-        if(!hasn1_x509_is_octet_string(&field))
+        if((fields.length!=0) || !hasn1_x509_is_octet_string(&field))
         {
             return false;
         }
-        hasn1_x509_cursor_t value_cursor={field.value,field.value_length};
-        hasn1_x509_tlv_t integer;
-        if(!hasn1_x509_cursor_next(&value_cursor,&integer) || !hasn1_x509_is_integer(&integer))
+        hasn1_x509_cursor_t prior={sequence.value,(size_t)(extension.raw-sequence.value)};
+        hasn1_x509_tlv_t prior_extension;
+        while(hasn1_x509_cursor_next(&prior,&prior_extension))
         {
-            continue;
+            if(!hasn1_x509_is_sequence(&prior_extension))
+            {
+                return false;
+            }
+            hasn1_x509_cursor_t prior_fields={prior_extension.value,prior_extension.value_length};
+            hasn1_x509_tlv_t prior_oid;
+            if(!hasn1_x509_cursor_next(&prior_fields,&prior_oid) || !hasn1_x509_is_oid(&prior_oid))
+            {
+                return false;
+            }
+            if((prior_oid.value_length==oid.value_length)
+                    && (memcmp(prior_oid.value,oid.value,oid.value_length)==0))
+            {
+                return false;
+            }
+        }
+        if((prior.length!=0) || (critical && !hasn1_x509_crl_is_known_extension(oid.value,oid.value_length)))
+        {
+            return false;
         }
         if((oid.value_length==sizeof(oid_crl_number)) && (memcmp(oid.value,oid_crl_number,sizeof(oid_crl_number))==0))
         {
-            if(hasn1_x509_crl_integer_value(&integer,&crl->crl_number))
+            hasn1_x509_cursor_t value_cursor={field.value,field.value_length};
+            hasn1_x509_tlv_t integer;
+            if(!hasn1_x509_cursor_next(&value_cursor,&integer) || (value_cursor.length!=0)
+                    || !hasn1_x509_is_integer(&integer)
+                    || !hasn1_x509_crl_integer_value(&integer,&crl->crl_number))
             {
-                crl->has_crl_number=true;
+                return false;
             }
+            crl->has_crl_number=true;
         }
         else if((oid.value_length==sizeof(oid_delta_crl_indicator)) && (memcmp(oid.value,oid_delta_crl_indicator,sizeof(oid_delta_crl_indicator))==0))
         {
-            if(hasn1_x509_crl_integer_value(&integer,&crl->base_crl_number))
+            hasn1_x509_cursor_t value_cursor={field.value,field.value_length};
+            hasn1_x509_tlv_t integer;
+            if(!hasn1_x509_cursor_next(&value_cursor,&integer) || (value_cursor.length!=0)
+                    || !hasn1_x509_is_integer(&integer)
+                    || !hasn1_x509_crl_integer_value(&integer,&crl->base_crl_number))
             {
-                crl->is_delta=true;
-                crl->has_delta_crl_indicator=true;
+                return false;
+            }
+            crl->is_delta=true;
+            crl->has_delta_crl_indicator=true;
+        }
+        else if((oid.value_length==sizeof(oid_issuing_distribution_point))
+                && (memcmp(oid.value,oid_issuing_distribution_point,sizeof(oid_issuing_distribution_point))==0))
+        {
+            if(!hasn1_x509_issuing_distribution_point_parse(field.value,field.value_length,&crl->issuing_distribution_point))
+            {
+                return false;
+            }
+            crl->has_issuing_distribution_point=true;
+        }
+    }
+    return extensions.length==0;
+}
+
+static bool hasn1_x509_crl_validate_revoked(const hasn1_x509_tlv_t *revoked)
+{
+    if((revoked==NULL) || !hasn1_x509_is_sequence(revoked))
+    {
+        return false;
+    }
+    hasn1_x509_cursor_t cursor={revoked->value,revoked->value_length};
+    hasn1_x509_tlv_t entry;
+    while(hasn1_x509_cursor_next(&cursor,&entry))
+    {
+        if(!hasn1_x509_is_sequence(&entry))
+        {
+            return false;
+        }
+        hasn1_x509_cursor_t fields={entry.value,entry.value_length};
+        hasn1_x509_tlv_t serial;
+        hasn1_x509_tlv_t time;
+        if(!hasn1_x509_cursor_next(&fields,&serial) || !hasn1_x509_is_integer(&serial))
+        {
+            return false;
+        }
+        if(!hasn1_x509_cursor_next(&fields,&time) || !hasn1_x509_is_time(&time))
+        {
+            return false;
+        }
+        hasn1_x509_time_t parsed;
+        if(!hasn1_x509_time_parse(time.raw,time.raw_length,&parsed))
+        {
+            return false;
+        }
+        if(fields.length>0)
+        {
+            hasn1_x509_tlv_t extensions;
+            if(!hasn1_x509_cursor_next(&fields,&extensions) || (fields.length!=0) || !hasn1_x509_is_sequence(&extensions))
+            {
+                return false;
             }
         }
     }
-    return true;
+    return cursor.length==0;
 }
 
 bool hasn1_x509_crl_parse(const uint8_t *der,size_t der_length,hasn1_x509_crl_t *crl)
@@ -1603,41 +1870,53 @@ bool hasn1_x509_crl_parse(const uint8_t *der,size_t der_length,hasn1_x509_crl_t 
     {
         return false;
     }
-    if(!hasn1_x509_cursor_next(&tbs_cursor,&field))
+    bool has_revoked=false;
+    bool has_extensions=false;
+    while(hasn1_x509_cursor_next(&tbs_cursor,&field))
     {
-        return true;
-    }
-    if(hasn1_x509_is_time(&field))
-    {
-        if(!hasn1_x509_time_parse(field.raw,field.raw_length,&crl->next_update))
+        if(hasn1_x509_is_time(&field))
         {
-            return false;
-        }
-        crl->has_next_update=true;
-        if(!hasn1_x509_cursor_next(&tbs_cursor,&field))
-        {
-            return true;
-        }
-    }
-    while(true)
-    {
-        if(hasn1_x509_is_context(&field,0))
-        {
-            if(!hasn1_x509_crl_parse_extensions(&field,crl))
+            if(crl->has_next_update || has_revoked || has_extensions)
             {
                 return false;
             }
+            if(!hasn1_x509_time_parse(field.raw,field.raw_length,&crl->next_update))
+            {
+                return false;
+            }
+            crl->has_next_update=true;
         }
-        if(!hasn1_x509_cursor_next(&tbs_cursor,&field))
+        else if(hasn1_x509_is_sequence(&field))
         {
-            break;
+            if(has_revoked || has_extensions || !hasn1_x509_crl_validate_revoked(&field))
+            {
+                return false;
+            }
+            has_revoked=true;
+        }
+        else if(hasn1_x509_is_context(&field,0))
+        {
+            if(has_extensions || !field.constructed || !hasn1_x509_crl_parse_extensions(&field,crl))
+            {
+                return false;
+            }
+            has_extensions=true;
+        }
+        else
+        {
+            return false;
         }
     }
-    return true;
+    return tbs_cursor.length==0;
 }
 
 static bool hasn1_x509_crl_get_revoked(const uint8_t *der,size_t der_length,hasn1_x509_tlv_t *revoked,bool *has_revoked)
 {
+    hasn1_x509_crl_t parsed;
+    if(!hasn1_x509_crl_parse(der,der_length,&parsed))
+    {
+        return false;
+    }
     hasn1_x509_cursor_t cursor={der,der_length};
     hasn1_x509_tlv_t sequence;
     if(!hasn1_x509_cursor_next(&cursor,&sequence) || !hasn1_x509_is_sequence(&sequence))
@@ -2451,33 +2730,77 @@ bool hasn1_x509_authority_key_identifier_parse(const uint8_t *der,size_t der_len
     }
     hasn1_x509_cursor_t cursor={der,der_length};
     hasn1_x509_tlv_t sequence;
-    if(!hasn1_x509_cursor_next(&cursor,&sequence) || !hasn1_x509_is_sequence(&sequence))
+    if(!hasn1_x509_cursor_next(&cursor,&sequence) || (cursor.length!=0) || !hasn1_x509_is_sequence(&sequence))
     {
         return false;
     }
     hasn1_x509_cursor_t fields={sequence.value,sequence.value_length};
     hasn1_x509_tlv_t field;
+    bool found=false;
+    uint32_t last_tag=0;
+    bool has_last=false;
     while(hasn1_x509_cursor_next(&fields,&field))
     {
-        if(hasn1_x509_is_context(&field,0))
+        if((field.type_class!=2) || (field.type_tag>2) || (has_last && (field.type_tag<=last_tag)))
         {
-            if(field.value_length>0 && field.value[0]==0x04)
+            return false;
+        }
+        has_last=true;
+        last_tag=field.type_tag;
+        if(field.type_tag==0)
+        {
+            const uint8_t *value=field.value;
+            size_t value_length=field.value_length;
+            if(field.constructed)
             {
                 hasn1_x509_cursor_t inner={field.value,field.value_length};
                 hasn1_x509_tlv_t octet;
-                if(hasn1_x509_cursor_next(&inner,&octet) && hasn1_x509_is_octet_string(&octet))
+                if(hasn1_x509_cursor_next(&inner,&octet) && (inner.length==0)
+                        && hasn1_x509_is_octet_string(&octet))
                 {
-                    *key_identifier=octet.value;
-                    *key_identifier_length=octet.value_length;
-                    return true;
+                    value=octet.value;
+                    value_length=octet.value_length;
                 }
             }
-            *key_identifier=field.value;
-            *key_identifier_length=field.value_length;
-            return true;
+            *key_identifier=value;
+            *key_identifier_length=value_length;
+            found=true;
+        }
+        else if(field.type_tag==1)
+        {
+            if(!field.constructed || (field.value_length==0))
+            {
+                return false;
+            }
+            hasn1_x509_cursor_t names={field.value,field.value_length};
+            hasn1_x509_tlv_t name;
+            while(hasn1_x509_cursor_next(&names,&name))
+            {
+                if(name.type_class!=2)
+                {
+                    return false;
+                }
+            }
+            if(names.length!=0)
+            {
+                return false;
+            }
+        }
+        else if(field.type_tag==2)
+        {
+            if(field.constructed || (field.value_length==0))
+            {
+                return false;
+            }
+            const uint8_t *integer=NULL;
+            size_t integer_length=0;
+            if(!hasn1_x509_integer_content_bytes(field.value,field.value_length,&integer,&integer_length))
+            {
+                return false;
+            }
         }
     }
-    return false;
+    return found && (fields.length==0);
 }
 
 bool hasn1_x509_subject_key_identifier_parse(const uint8_t *der,size_t der_length,const uint8_t **key_identifier,size_t *key_identifier_length)
@@ -2488,7 +2811,7 @@ bool hasn1_x509_subject_key_identifier_parse(const uint8_t *der,size_t der_lengt
     }
     hasn1_x509_cursor_t cursor={der,der_length};
     hasn1_x509_tlv_t octet;
-    if(!hasn1_x509_cursor_next(&cursor,&octet) || !hasn1_x509_is_octet_string(&octet))
+    if(!hasn1_x509_cursor_next(&cursor,&octet) || (cursor.length!=0) || !hasn1_x509_is_octet_string(&octet))
     {
         return false;
     }

@@ -9,6 +9,7 @@
 #include <vector>
 #include "hbox.h"
 #include "x509_strict_pki_vectors.h"
+#include "../pki_vectors.h"
 
 static bool crl_test_decode(const char *hex,size_t binary_length,std::vector<uint8_t> &out)
 {
@@ -128,9 +129,23 @@ struct crl_test_options_t
     bool next_update_generalized;
 };
 
+static bool crl_test_decode_any(const char *hex,std::vector<uint8_t> &out)
+{
+    if(hex==NULL)
+    {
+        return false;
+    }
+    size_t hex_length=strlen(hex);
+    if((hex_length%2U)!=0U)
+    {
+        return false;
+    }
+    return crl_test_decode(hex,hex_length/2U,out);
+}
+
 static std::vector<uint8_t> crl_test_build(const std::vector<uint8_t> &ca_issuer,
         const std::vector<uint8_t> &ca_n,const std::vector<uint8_t> &ca_d,
-        const crl_test_options_t &options)
+        const crl_test_options_t &options,const std::vector<uint8_t> &extra_extensions=std::vector<uint8_t>())
 {
     crl_test_options_t opt=options;
     if(opt.this_update==NULL) opt.this_update="270101000000Z";
@@ -168,6 +183,10 @@ static std::vector<uint8_t> crl_test_build(const std::vector<uint8_t> &ca_issuer
         std::vector<uint8_t> integer=crl_test_integer(opt.base_crl_number);
         crl_test_append(extensions_content,crl_test_extension(crl_test_oid_delta_indicator,
                 sizeof(crl_test_oid_delta_indicator),true,integer));
+    }
+    if(!extra_extensions.empty())
+    {
+        crl_test_append(extensions_content,extra_extensions);
     }
     if(!extensions_content.empty())
     {
@@ -449,6 +468,297 @@ static bool ocsp_test_make_response(const crl_test_env_t &env,const char *this_t
     return true;
 }
 
+static bool ocsp_test_make_delegated_response(const crl_test_env_t &env,
+        const std::vector<uint8_t> &responder_cert,
+        const std::vector<uint8_t> &responder_n,const std::vector<uint8_t> &responder_d,
+        const char *this_time,const char *next_time,std::vector<uint8_t> &response)
+{
+    hasn1_file_pem_object_t ca_cert;
+    if(!hasn1_file_pem_parse_object(env.ca_der.data(),env.ca_der.size(),"CERTIFICATE",&ca_cert,NULL,NULL)
+            || (ca_cert.type!=HASN1_FILE_PEM_OBJECT_TYPE_CERTIFICATE))
+    {
+        return false;
+    }
+    hasn1_file_pem_object_t leaf_cert;
+    if(!hasn1_file_pem_parse_object(env.leaf_der.data(),env.leaf_der.size(),"CERTIFICATE",&leaf_cert,NULL,NULL)
+            || (leaf_cert.type!=HASN1_FILE_PEM_OBJECT_TYPE_CERTIFICATE))
+    {
+        return false;
+    }
+    hasn1_file_pem_object_t ca_key_object;
+    if(!hasn1_file_pem_parse_object(ca_cert.data.certificate.subject_public_key_info.data,
+            ca_cert.data.certificate.subject_public_key_info.length,"PUBLIC KEY",&ca_key_object,NULL,NULL)
+            || (ca_key_object.type!=HASN1_FILE_PEM_OBJECT_TYPE_PUBLIC_KEY))
+    {
+        return false;
+    }
+    hasn1_file_pem_slice_t public_key_raw;
+    if(!hasn1_file_pem_slice_value(&ca_key_object.data.pkey.public_key,&public_key_raw)
+            || (public_key_raw.length<2U) || (public_key_raw.data[0]!=0))
+    {
+        return false;
+    }
+    const uint8_t *public_key=public_key_raw.data+1;
+    size_t public_key_length=public_key_raw.length-1U;
+    uint8_t name_hash[20];
+    uint8_t key_hash[20];
+    if((hsha1_sha(ca_cert.data.certificate.subject.data,ca_cert.data.certificate.subject.length,name_hash)!=0)
+            || (hsha1_sha(public_key,public_key_length,key_hash)!=0))
+    {
+        return false;
+    }
+    static const uint8_t oid_sha1[]={0x2B,0x0E,0x03,0x02,0x1A};
+    static const uint8_t oid_basic[]={0x2B,0x06,0x01,0x05,0x05,0x07,0x30,0x01,0x01};
+    std::vector<uint8_t> sha1_alg_content=crl_test_tlv(0x06,std::vector<uint8_t>(oid_sha1,oid_sha1+sizeof(oid_sha1)));
+    crl_test_append(sha1_alg_content,crl_test_tlv(0x05,std::vector<uint8_t>()));
+    std::vector<uint8_t> cert_id_content=crl_test_tlv(0x30,sha1_alg_content);
+    crl_test_append(cert_id_content,crl_test_tlv(0x04,std::vector<uint8_t>(name_hash,name_hash+sizeof(name_hash))));
+    crl_test_append(cert_id_content,crl_test_tlv(0x04,std::vector<uint8_t>(key_hash,key_hash+sizeof(key_hash))));
+    crl_test_append(cert_id_content,std::vector<uint8_t>(
+            leaf_cert.data.certificate.serial_number.data,
+            leaf_cert.data.certificate.serial_number.data+leaf_cert.data.certificate.serial_number.length));
+    std::vector<uint8_t> single_content=crl_test_tlv(0x30,cert_id_content);
+    single_content.push_back(0x80);
+    single_content.push_back(0x00);
+    crl_test_append(single_content,crl_test_time(this_time,true));
+    if(next_time!=NULL)
+    {
+        crl_test_append(single_content,crl_test_tlv(0xA0,crl_test_time(next_time,true)));
+    }
+    std::vector<uint8_t> responses=crl_test_tlv(0x30,crl_test_tlv(0x30,single_content));
+    std::vector<uint8_t> tbs_content=crl_test_tlv(0xA1,
+            std::vector<uint8_t>(ca_cert.data.certificate.subject.data,
+                    ca_cert.data.certificate.subject.data+ca_cert.data.certificate.subject.length));
+    crl_test_append(tbs_content,crl_test_time(this_time,true));
+    crl_test_append(tbs_content,responses);
+    std::vector<uint8_t> tbs=crl_test_tlv(0x30,tbs_content);
+    hx509_private_key_t key;
+    memset(&key,0,sizeof(key));
+    key.rsa_n=responder_n.data();
+    key.rsa_n_length=responder_n.size();
+    key.rsa_d=responder_d.data();
+    key.rsa_d_length=responder_d.size();
+    uint8_t signature[256];
+    size_t signature_length=sizeof(signature);
+    if(!hx509_tbs_sign(HX509_SIGNATURE_ALGORITHM_RSA_SHA256,tbs.data(),tbs.size(),
+            &key,signature,&signature_length))
+    {
+        return false;
+    }
+    std::vector<uint8_t> bit_string_value(1,0);
+    bit_string_value.insert(bit_string_value.end(),signature,signature+signature_length);
+    std::vector<uint8_t> basic_content=tbs;
+    crl_test_append(basic_content,std::vector<uint8_t>(crl_test_rsa_sha256_alg,
+            crl_test_rsa_sha256_alg+sizeof(crl_test_rsa_sha256_alg)));
+    crl_test_append(basic_content,crl_test_tlv(0x03,bit_string_value));
+    crl_test_append(basic_content,crl_test_tlv(0xA0,crl_test_tlv(0x30,responder_cert)));
+    std::vector<uint8_t> basic=crl_test_tlv(0x30,basic_content);
+    std::vector<uint8_t> response_bytes_content=crl_test_tlv(0x06,
+            std::vector<uint8_t>(oid_basic,oid_basic+sizeof(oid_basic)));
+    crl_test_append(response_bytes_content,crl_test_tlv(0x04,basic));
+    std::vector<uint8_t> response_bytes=crl_test_tlv(0x30,response_bytes_content);
+    std::vector<uint8_t> response_content=crl_test_tlv(0x0A,std::vector<uint8_t>{0});
+    crl_test_append(response_content,crl_test_tlv(0xA0,response_bytes));
+    response=crl_test_tlv(0x30,response_content);
+    return true;
+}
+
+static bool ocsp_validation_time_run(const crl_test_env_t &env)
+{
+    std::vector<uint8_t> responder_cert;
+    std::vector<uint8_t> responder_long_cert;
+    std::vector<uint8_t> responder_n;
+    std::vector<uint8_t> responder_d;
+    if(!crl_test_decode(p2_vec_ocsp_responder_cert,p2_vec_ocsp_responder_cert_length,responder_cert)
+            || !crl_test_decode(p2_vec_ocsp_responder_long_cert,p2_vec_ocsp_responder_long_cert_length,responder_long_cert)
+            || !crl_test_decode_any(p2_vec_ocsp_responder_n,responder_n)
+            || !crl_test_decode_any(p2_vec_ocsp_responder_d,responder_d))
+    {
+        printf("hcrypto x509 ocsp responder: vector decode failed\r\n");
+        return false;
+    }
+    std::vector<uint8_t> response_2025;
+    std::vector<uint8_t> response_long;
+    if(!ocsp_test_make_delegated_response(env,responder_cert,responder_n,responder_d,
+            "20200101000000Z","20350101000000Z",response_2025)
+            || !ocsp_test_make_delegated_response(env,responder_long_cert,responder_n,responder_d,
+            "20200101000000Z","20350101000000Z",response_long))
+    {
+        printf("hcrypto x509 ocsp responder: build failed\r\n");
+        return false;
+    }
+    const int64_t t_2024=(int64_t)1718409600;
+    const int64_t t_2025=(int64_t)1749945600;
+    const int64_t t_2026=(int64_t)1781481600;
+    hx509_ocsp_cert_status_t status=HX509_OCSP_STATUS_UNKNOWN;
+    bool historical=hx509_certificate_check_ocsp_at(env.leaf_der.data(),env.leaf_der.size(),
+            env.ca_der.data(),env.ca_der.size(),response_2025.data(),response_2025.size(),
+            t_2025,&status) && (status==HX509_OCSP_STATUS_GOOD);
+    status=HX509_OCSP_STATUS_UNKNOWN;
+    bool not_yet=hx509_certificate_check_ocsp_at(env.leaf_der.data(),env.leaf_der.size(),
+            env.ca_der.data(),env.ca_der.size(),response_2025.data(),response_2025.size(),
+            t_2024,&status);
+    status=HX509_OCSP_STATUS_UNKNOWN;
+    bool expired=hx509_certificate_check_ocsp_at(env.leaf_der.data(),env.leaf_der.size(),
+            env.ca_der.data(),env.ca_der.size(),response_2025.data(),response_2025.size(),
+            t_2026,&status);
+    status=HX509_OCSP_STATUS_UNKNOWN;
+    bool now_long=hx509_certificate_check_ocsp_at(env.leaf_der.data(),env.leaf_der.size(),
+            env.ca_der.data(),env.ca_der.size(),response_long.data(),response_long.size(),
+            0,&status) && (status==HX509_OCSP_STATUS_GOOD);
+    bool ok=historical && !not_yet && !expired && now_long;
+    printf("hcrypto x509 ocsp responder validation_time=%d\r\n",(int)ok);
+    return ok;
+}
+
+static bool crl_test_extensions_run(const crl_test_env_t &env)
+{
+    const int64_t time=(int64_t)1798761600;
+    static const uint8_t oid_idp[]={0x55,0x1D,0x1C};
+    static const uint8_t oid_unknown[]={0x2A,0x03,0x04};
+    crl_test_options_t base_ok_opt;
+    memset(&base_ok_opt,0,sizeof(base_ok_opt));
+    base_ok_opt.has_crl_number=true;
+    base_ok_opt.crl_number=10;
+    base_ok_opt.has_revoked_entry=false;
+    base_ok_opt.reason=-1;
+    base_ok_opt.this_update="270101000000Z";
+    base_ok_opt.next_update="280101000000Z";
+    crl_test_options_t base_revoked_opt=base_ok_opt;
+    base_revoked_opt.has_revoked_entry=true;
+    base_revoked_opt.revoked_serial=0x1234;
+    base_revoked_opt.reason=1;
+    auto check_cert=[&](const std::vector<uint8_t> &cert,const std::vector<uint8_t> &crl,
+                        bool expect_result,bool expect_revoked)->bool
+    {
+        bool revoked=false;
+        bool result=hx509_certificate_check_crl_at(cert.data(),cert.size(),
+                crl.data(),crl.size(),env.ca_spki.data(),env.ca_spki.size(),time,&revoked);
+        return (result==expect_result) && (revoked==expect_revoked);
+    };
+    auto idp_ext=[&](const std::vector<uint8_t> &content)->std::vector<uint8_t>
+    {
+        return crl_test_extension(oid_idp,sizeof(oid_idp),true,crl_test_tlv(0x30,content));
+    };
+    auto make_crl=[&](const crl_test_options_t &opt,const std::vector<uint8_t> &extras)->std::vector<uint8_t>
+    {
+        return crl_test_build(env.ca_issuer,env.ca_n,env.ca_d,opt,extras);
+    };
+    bool ok=true;
+    {
+        std::vector<uint8_t> unknown=crl_test_extension(oid_unknown,sizeof(oid_unknown),true,
+                crl_test_tlv(0x05,std::vector<uint8_t>()));
+        std::vector<uint8_t> crl=make_crl(base_ok_opt,unknown);
+        hasn1_x509_crl_t parsed;
+        bool parse_ok=!crl.empty() && !hasn1_x509_crl_parse(crl.data(),crl.size(),&parsed);
+        bool check_ok=!crl.empty() && check_cert(env.leaf_der,crl,false,false);
+        bool path_ok=!crl.empty() && crl_test_path(env,&crl,NULL,time,HX509_PATH_VALIDATION_ERROR_REVOCATION_UNKNOWN);
+        ok=parse_ok&&check_ok&&path_ok&&ok;
+    }
+    {
+        std::vector<uint8_t> integer=crl_test_integer(10);
+        std::vector<uint8_t> duplicate=crl_test_extension(crl_test_oid_crl_number,
+                sizeof(crl_test_oid_crl_number),false,integer);
+        std::vector<uint8_t> crl=make_crl(base_ok_opt,duplicate);
+        hasn1_x509_crl_t parsed;
+        bool parse_ok=!crl.empty() && !hasn1_x509_crl_parse(crl.data(),crl.size(),&parsed);
+        ok=parse_ok&&ok;
+    }
+    {
+        std::vector<uint8_t> content=crl_test_tlv(0x06,
+                std::vector<uint8_t>(crl_test_oid_crl_number,crl_test_oid_crl_number+sizeof(crl_test_oid_crl_number)));
+        crl_test_append(content,crl_test_tlv(0x04,crl_test_integer(10)));
+        crl_test_append(content,crl_test_tlv(0x02,std::vector<uint8_t>{0}));
+        std::vector<uint8_t> malformed=crl_test_tlv(0x30,content);
+        std::vector<uint8_t> crl=make_crl(base_ok_opt,malformed);
+        hasn1_x509_crl_t parsed;
+        bool parse_ok=!crl.empty() && !hasn1_x509_crl_parse(crl.data(),crl.size(),&parsed);
+        ok=parse_ok&&ok;
+    }
+    {
+        std::vector<uint8_t> crl=make_crl(base_ok_opt,std::vector<uint8_t>());
+        if(!crl.empty())
+        {
+            crl.push_back(0x00);
+            hasn1_x509_crl_t parsed;
+            ok=(!hasn1_x509_crl_parse(crl.data(),crl.size(),&parsed))&&ok;
+        }
+    }
+    {
+        std::vector<uint8_t> indirect=idp_ext(crl_test_tlv(0x84,std::vector<uint8_t>{0xFF}));
+        std::vector<uint8_t> crl=make_crl(base_ok_opt,indirect);
+        hasn1_x509_crl_t parsed;
+        bool parse_ok=!crl.empty() && hasn1_x509_crl_parse(crl.data(),crl.size(),&parsed)
+                      && parsed.has_issuing_distribution_point
+                      && parsed.issuing_distribution_point.indirect_crl;
+        bool check_ok=!crl.empty() && check_cert(env.leaf_der,crl,false,false);
+        bool path_ok=!crl.empty() && crl_test_path(env,&crl,NULL,time,HX509_PATH_VALIDATION_ERROR_REVOCATION_UNKNOWN);
+        ok=parse_ok&&check_ok&&path_ok&&ok;
+    }
+    {
+        std::vector<uint8_t> user_only=idp_ext(crl_test_tlv(0x81,std::vector<uint8_t>{0xFF}));
+        std::vector<uint8_t> crl=make_crl(base_ok_opt,user_only);
+        bool leaf_ok=!crl.empty() && check_cert(env.leaf_der,crl,true,false);
+        bool ca_reject=!crl.empty() && check_cert(env.ca_der,crl,false,false);
+        ok=leaf_ok&&ca_reject&&ok;
+    }
+    {
+        std::vector<uint8_t> ca_only=idp_ext(crl_test_tlv(0x82,std::vector<uint8_t>{0xFF}));
+        std::vector<uint8_t> crl=make_crl(base_ok_opt,ca_only);
+        bool leaf_reject=!crl.empty() && check_cert(env.leaf_der,crl,false,false);
+        bool ca_ok=!crl.empty() && check_cert(env.ca_der,crl,true,false);
+        ok=leaf_reject&&ca_ok&&ok;
+    }
+    {
+        std::vector<uint8_t> attr_only=idp_ext(crl_test_tlv(0x85,std::vector<uint8_t>{0xFF}));
+        std::vector<uint8_t> crl=make_crl(base_ok_opt,attr_only);
+        bool leaf_reject=!crl.empty() && check_cert(env.leaf_der,crl,false,false);
+        bool ca_reject=!crl.empty() && check_cert(env.ca_der,crl,false,false);
+        ok=leaf_reject&&ca_reject&&ok;
+    }
+    {
+        std::vector<uint8_t> leaf_crldp;
+        ok=crl_test_decode(p2_vec_leaf_crldp,p2_vec_leaf_crldp_length,leaf_crldp)&&ok;
+        const char *uri="http://crl.example/p2.crl";
+        const char *other_uri="http://crl.example/other.crl";
+        auto dp_field=[&](const char *text)->std::vector<uint8_t>
+        {
+            std::vector<uint8_t> uri_bytes((const uint8_t *)text,(const uint8_t *)text+strlen(text));
+            return crl_test_tlv(0xA0,crl_test_tlv(0xA0,crl_test_tlv(0x86,uri_bytes)));
+        };
+        std::vector<uint8_t> match_crl=make_crl(base_ok_opt,idp_ext(dp_field(uri)));
+        std::vector<uint8_t> mismatch_crl=make_crl(base_ok_opt,idp_ext(dp_field(other_uri)));
+        bool match_ok=!leaf_crldp.empty()&&!match_crl.empty()&&check_cert(leaf_crldp,match_crl,true,false);
+        bool no_dp_reject=!match_crl.empty()&&check_cert(env.leaf_der,match_crl,false,false);
+        bool mismatch_reject=!leaf_crldp.empty()&&!mismatch_crl.empty()&&check_cert(leaf_crldp,mismatch_crl,false,false);
+        ok=match_ok&&no_dp_reject&&mismatch_reject&&ok;
+    }
+    {
+        std::vector<uint8_t> reasons=idp_ext(crl_test_tlv(0x83,std::vector<uint8_t>{0x07,0x40,0x00}));
+        std::vector<uint8_t> crl_ok=make_crl(base_ok_opt,reasons);
+        std::vector<uint8_t> crl_revoked=make_crl(base_revoked_opt,reasons);
+        bool not_listed_reject=!crl_ok.empty()&&check_cert(env.leaf_der,crl_ok,false,false);
+        bool revoked_ok=!crl_revoked.empty()&&check_cert(env.leaf_der,crl_revoked,true,true);
+        ok=not_listed_reject&&revoked_ok&&ok;
+    }
+    {
+        std::vector<uint8_t> content=crl_test_tlv(0x82,std::vector<uint8_t>{0xFF});
+        crl_test_append(content,crl_test_tlv(0x81,std::vector<uint8_t>{0xFF}));
+        std::vector<uint8_t> order_idp=crl_test_tlv(0x30,content);
+        hasn1_x509_issuing_distribution_point_t idp;
+        bool order_reject=!hasn1_x509_issuing_distribution_point_parse(order_idp.data(),
+                order_idp.size(),&idp);
+        content=crl_test_tlv(0x81,std::vector<uint8_t>{0xFF});
+        crl_test_append(content,crl_test_tlv(0x81,std::vector<uint8_t>{0xFF}));
+        std::vector<uint8_t> duplicate_idp=crl_test_tlv(0x30,content);
+        bool duplicate_reject=!hasn1_x509_issuing_distribution_point_parse(duplicate_idp.data(),
+                duplicate_idp.size(),&idp);
+        ok=order_reject&&duplicate_reject&&ok;
+    }
+    printf("hcrypto x509 crl extensions: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 static bool crl_test_run(void)
 {
     crl_test_env_t env;
@@ -632,6 +942,8 @@ static bool crl_test_run(void)
         printf("hcrypto x509 crl strict: path=%d\r\n",(int)path);
         ok=path&&ok;
     }
+    ok=crl_test_extensions_run(env)&&ok;
+    ok=ocsp_validation_time_run(env)&&ok;
     return ok;
 }
 

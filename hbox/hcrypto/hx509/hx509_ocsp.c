@@ -58,6 +58,7 @@ typedef struct
     size_t issuer_spki_length;
     const uint8_t *issuer_der;
     size_t issuer_der_length;
+    int64_t validation_time;
     bool verified;
 } hx509_ocsp_responder_context_t;
 
@@ -69,7 +70,8 @@ static bool hx509_ocsp_responder_callback(void *usr,const uint8_t *der,size_t de
     {
         return true;
     }
-    if(!hx509_certificate_is_valid_now(der,der_length))
+    int64_t validation_time=(context->validation_time!=0)?context->validation_time:hx509_time_now();
+    if(!hx509_certificate_is_valid_at(der,der_length,validation_time))
     {
         return true;
     }
@@ -120,6 +122,7 @@ bool hx509_certificate_check_ocsp_at(const uint8_t *cert_der,size_t cert_length,
         return false;
     }
 
+    int64_t now=(validation_time!=0)?validation_time:hx509_time_now();
     bool verified=hx509_ocsp_verify_with_spki(&basic,issuer.data.certificate.subject_public_key_info.data,issuer.data.certificate.subject_public_key_info.length);
     if(!verified)
     {
@@ -130,6 +133,7 @@ bool hx509_certificate_check_ocsp_at(const uint8_t *cert_der,size_t cert_length,
             issuer.data.certificate.subject_public_key_info.length,
             issuer_der,
             issuer_length,
+            validation_time,
             false
         };
         hasn1_x509_ocsp_certificates_parse(ocsp_der,ocsp_length,hx509_ocsp_responder_callback,&context);
@@ -156,7 +160,6 @@ bool hx509_certificate_check_ocsp_at(const uint8_t *cert_der,size_t cert_length,
         return false;
     }
 
-    int64_t now=(validation_time!=0)?validation_time:hx509_time_now();
     int64_t this_update=hx509_ocsp_time_to_unix(&single.this_update);
     if(this_update>(now+300))
     {

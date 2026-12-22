@@ -209,6 +209,8 @@ int hcrypto_symbol_test(int argc,const char *argv[])
         {"hseed_cbc_encrypt",(uintptr_t)&hseed_cbc_encrypt},
         {"hseed_cbc_encrypt_ex",(uintptr_t)&hseed_cbc_encrypt_ex},
         {"hasn1_x509_crl_entry_status",(uintptr_t)&hasn1_x509_crl_entry_status},
+        {"hasn1_x509_issuing_distribution_point_parse",(uintptr_t)&hasn1_x509_issuing_distribution_point_parse},
+        {"hasn1_x509_issuing_distribution_point_names_parse",(uintptr_t)&hasn1_x509_issuing_distribution_point_names_parse},
         {"hasn1_x509_name_constraints_check",(uintptr_t)&hasn1_x509_name_constraints_check},
         {"hasn1_x509_name_constraints_check_ex",(uintptr_t)&hasn1_x509_name_constraints_check_ex},
         {"hx509_certificate_name_constraints_check",(uintptr_t)&hx509_certificate_name_constraints_check},

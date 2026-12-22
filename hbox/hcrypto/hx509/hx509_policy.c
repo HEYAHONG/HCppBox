@@ -920,6 +920,105 @@ static bool hx509_crl_time_valid(const hasn1_x509_crl_t *crl,int64_t unix_time)
     return true;
 }
 
+typedef struct
+{
+    uint8_t type;
+    const uint8_t *value;
+    size_t length;
+    bool matched;
+} hx509_idp_probe_t;
+
+static bool hx509_idp_probe_callback(void *usr,uint8_t type,const uint8_t *value,size_t value_length)
+{
+    hx509_idp_probe_t *probe=(hx509_idp_probe_t *)usr;
+    if((type==probe->type) && (value_length==probe->length)
+            && ((value_length==0) || ((value!=NULL) && (probe->value!=NULL) && (memcmp(value,probe->value,value_length)==0))))
+    {
+        probe->matched=true;
+    }
+    return true;
+}
+
+typedef struct
+{
+    const hasn1_x509_issuing_distribution_point_t *idp;
+    bool matched;
+    bool invalid;
+} hx509_idp_cert_dp_context_t;
+
+static bool hx509_idp_cert_dp_callback(void *usr,uint8_t type,const uint8_t *value,size_t value_length)
+{
+    hx509_idp_cert_dp_context_t *context=(hx509_idp_cert_dp_context_t *)usr;
+    hx509_idp_probe_t probe={type,value,value_length,false};
+    if(!hasn1_x509_issuing_distribution_point_names_parse(context->idp,hx509_idp_probe_callback,&probe))
+    {
+        context->invalid=true;
+        return true;
+    }
+    if(probe.matched)
+    {
+        context->matched=true;
+    }
+    return true;
+}
+
+static bool hx509_crl_idp_matches_certificate(const hasn1_x509_crl_t *crl,const hasn1_file_pem_object_t *certificate,const uint8_t *cert_der,size_t cert_length)
+{
+    if((crl==NULL) || (certificate==NULL) || (cert_der==NULL) || (cert_length==0))
+    {
+        return false;
+    }
+    if(!crl->has_issuing_distribution_point)
+    {
+        return true;
+    }
+    const hasn1_x509_issuing_distribution_point_t *idp=&crl->issuing_distribution_point;
+    if(idp->indirect_crl || idp->only_contains_attribute_certs)
+    {
+        return false;
+    }
+    bool is_ca=false;
+    int path_length=-1;
+    const uint8_t *bc_value=NULL;
+    size_t bc_length=0;
+    bool bc_critical=false;
+    bool has_bc=false;
+    if(!hx509_extension_get_ex(&certificate->data.certificate.extensions,hx509_oid_basic_constraints,
+            sizeof(hx509_oid_basic_constraints),&bc_value,&bc_length,&bc_critical,&has_bc))
+    {
+        return false;
+    }
+    if(has_bc && !hx509_certificate_basic_constraints_get(cert_der,cert_length,&is_ca,&path_length))
+    {
+        return false;
+    }
+    if((idp->only_contains_user_certs && is_ca) || (idp->only_contains_ca_certs && !is_ca))
+    {
+        return false;
+    }
+    if(idp->has_distribution_point)
+    {
+        static const uint8_t oid_crl_distribution_points[]={0x55,0x1D,0x1F};
+        const uint8_t *dp_value=NULL;
+        size_t dp_length=0;
+        bool dp_critical=false;
+        bool has_dp=false;
+        if(!hx509_extension_get_ex(&certificate->data.certificate.extensions,oid_crl_distribution_points,
+                sizeof(oid_crl_distribution_points),&dp_value,&dp_length,&dp_critical,&has_dp)
+                || !has_dp)
+        {
+            return false;
+        }
+        hx509_idp_cert_dp_context_t context={idp,false,false};
+        if(!hasn1_x509_crl_distribution_points_parse(dp_value,dp_length,hx509_idp_cert_dp_callback,&context)
+                || context.invalid || !context.matched)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool hx509_crl_validate_certificate(const uint8_t *cert_der,size_t cert_length,
         const hasn1_x509_crl_t *crl,
         const uint8_t *issuer_spki,size_t issuer_spki_length,int64_t unix_time,
@@ -937,6 +1036,10 @@ static bool hx509_crl_validate_certificate(const uint8_t *cert_der,size_t cert_l
     hasn1_file_pem_object_t certificate;
     if(!hasn1_file_pem_parse_object(cert_der,cert_length,"CERTIFICATE",&certificate,NULL,NULL)
             || (certificate.type!=HASN1_FILE_PEM_OBJECT_TYPE_CERTIFICATE))
+    {
+        return false;
+    }
+    if(!hx509_crl_idp_matches_certificate(crl,&certificate,cert_der,cert_length))
     {
         return false;
     }
@@ -986,6 +1089,11 @@ bool hx509_certificate_check_crl_at(const uint8_t *cert_der,size_t cert_length,c
     {
         return false;
     }
+    if(crl.has_issuing_distribution_point && crl.issuing_distribution_point.only_some_reasons
+            && (status!=HASN1_X509_CRL_ENTRY_REVOKED))
+    {
+        return false;
+    }
     *revoked=(status==HASN1_X509_CRL_ENTRY_REVOKED);
     return true;
 }
@@ -1013,9 +1121,11 @@ static bool hx509_oid_is_known_critical(const uint8_t *oid,size_t oid_length)
         {0x55,0x1D,0x1F},
         {0x55,0x1D,0x2E},
         {0x2B,0x06,0x01,0x05,0x05,0x07,0x01,0x01},
-        {0x2B,0x06,0x01,0x05,0x05,0x07,0x01,0x0B}
+        {0x2B,0x06,0x01,0x05,0x05,0x07,0x01,0x0B},
+        {0x2B,0x06,0x01,0x05,0x05,0x07,0x01,0x07},
+        {0x2B,0x06,0x01,0x05,0x05,0x07,0x01,0x08}
     };
-    static const size_t known_lengths[] = {3,3,3,3,3,3,3,3,3,3,3,3,3,8,8};
+    static const size_t known_lengths[] = {3,3,3,3,3,3,3,3,3,3,3,3,3,8,8,8,8};
     for(size_t i=0; i<sizeof(known_lengths)/sizeof(known_lengths[0]); i++)
     {
         if((oid_length==known_lengths[i]) && (memcmp(oid,known[i],oid_length)==0))
@@ -1189,6 +1299,12 @@ bool hx509_certificate_check_crl_delta_at(const uint8_t *cert_der,size_t cert_le
     else
     {
         *revoked=(base_status==HASN1_X509_CRL_ENTRY_REVOKED);
+    }
+    if(((delta_crl.has_issuing_distribution_point && delta_crl.issuing_distribution_point.only_some_reasons)
+            || (base_crl.has_issuing_distribution_point && base_crl.issuing_distribution_point.only_some_reasons))
+            && !*revoked)
+    {
+        return false;
     }
     return true;
 }
