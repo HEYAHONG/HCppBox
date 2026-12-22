@@ -137,22 +137,9 @@ int hkbkdf(hhkdf_hash_t hash,hkbkdf_mode_t mode,const uint8_t *key,size_t key_le
         if((ret==0)&&(mode==HKBKDF_MODE_DOUBLE_PIPELINE))
         {
             /*
-             * A(i)=PRF(KI,A(i-1))。
+             * K(i)使用当前的A(i)。
              */
             ret=hkdf_common_hmac_update(&ctx,hash,pipeline,pipeline_length);
-            if(ret==0)
-            {
-                ret=hkdf_common_hmac_finish(&ctx,hash,pipeline);
-            }
-            if(ret==0)
-            {
-                pipeline_length=hash_length;
-                ret=hkdf_common_hmac_starts(&ctx,hash,key,key_length);
-            }
-            if(ret==0)
-            {
-                ret=hkdf_common_hmac_update(&ctx,hash,pipeline,pipeline_length);
-            }
         }
         if(ret==0)
         {
@@ -176,13 +163,29 @@ int hkbkdf(hhkdf_hash_t hash,hkbkdf_mode_t mode,const uint8_t *key,size_t key_le
                     memcpy(feedback,block,hash_length);
                     feedback_length=hash_length;
                 }
+                if((mode==HKBKDF_MODE_DOUBLE_PIPELINE)&&(done<output_length))
+                {
+                    /*
+                     * K(i)生成后再推进A(i+1)=PRF(KI,A(i))。
+                     */
+                    ret=hkdf_common_hmac_starts(&ctx,hash,key,key_length);
+                    if(ret==0)
+                    {
+                        ret=hkdf_common_hmac_update(&ctx,hash,pipeline,pipeline_length);
+                    }
+                    if(ret==0)
+                    {
+                        ret=hkdf_common_hmac_finish(&ctx,hash,pipeline);
+                    }
+                    if(ret==0)
+                    {
+                        pipeline_length=hash_length;
+                    }
+                }
             }
             hsecure_zero(block,sizeof(block));
         }
-        else
-        {
-            hsecure_zero(&ctx,sizeof(ctx));
-        }
+        hsecure_zero(&ctx,sizeof(ctx));
         if(ret!=0)
         {
             goto cleanup;

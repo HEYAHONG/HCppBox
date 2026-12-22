@@ -36,7 +36,7 @@ typedef enum hkbkdf_mode
  *
  * Fixed Input Data按Label[||0x00][||Context][||L]拼接,0x00由include_separator控制,
  * L为输出比特数,由include_l控制。Feedback Mode的IV作为K(0),长度必须为0或摘要长度。
- * Double-Pipeline Mode的A(0)为Fixed Input Data。
+ * Double-Pipeline Mode的A(0)为Fixed Input Data,A(i)=PRF(KI,A(i-1)),K(i)使用A(i)。
  *
  * \param hash hhkdf_hash_t HMAC使用的摘要
  * \param mode hkbkdf_mode_t 迭代模式
