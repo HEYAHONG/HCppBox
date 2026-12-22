@@ -79,6 +79,11 @@ int hripemd160_finish(hripemd160_context_t *ctx,hripemd160_ripemd160_t output);
 int hripemd160_ripemd160(const uint8_t *input,size_t ilen,hripemd160_ripemd160_t output);
 
 
+#if defined(HCRYPTO_ENABLE_INTERNAL_TEST_API) && HCRYPTO_ENABLE_INTERNAL_TEST_API
+/* 内部测试接口：仅累计消息长度计数，不处理输入数据。 */
+void hripemd160_test_add_length(hripemd160_context_t *ctx,size_t ilen);
+#endif
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

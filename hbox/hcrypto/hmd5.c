@@ -167,6 +167,17 @@ static int hmd5_internal_process(hmd5_context_t *ctx,const hmd5_message_block_t 
     return 0;
 }
 
+static void s_hmd5_add_length(hmd5_context_t *ctx,size_t ilen)
+{
+    uint32_t low=(uint32_t)ilen;
+    ctx->total[0]+=low;
+    if(ctx->total[0]<low)
+    {
+        ctx->total[1]++;
+    }
+    ctx->total[1]+=(uint32_t)(((uint64_t)ilen)>>32);
+}
+
 int hmd5_update(hmd5_context_t *ctx,const uint8_t *input,size_t ilen)
 {
     int ret = -1;
@@ -177,21 +188,19 @@ int hmd5_update(hmd5_context_t *ctx,const uint8_t *input,size_t ilen)
     size_t fill=0;
     uint32_t left=0;
 
-    if (input ==NULL || ilen == 0)
+    if (ilen == 0)
     {
         return 0;
+    }
+    if (input == NULL)
+    {
+        return -1;
     }
 
     left = ctx->total[0] & (sizeof(ctx->buffer)-1);
     fill = (sizeof(ctx->buffer)) - left;
 
-    ctx->total[0] += (uint32_t) ilen;
-    ctx->total[0] &= 0xFFFFFFFF;
-
-    if (ctx->total[0] < (uint32_t) ilen)
-    {
-        ctx->total[1]++;
-    }
+    s_hmd5_add_length(ctx,ilen);
 
     if (left && ilen >= fill)
     {
@@ -344,3 +353,12 @@ exit:
     return ret;
 }
 
+#if defined(HCRYPTO_ENABLE_INTERNAL_TEST_API) && HCRYPTO_ENABLE_INTERNAL_TEST_API
+void hmd5_test_add_length(hmd5_context_t *ctx,size_t ilen)
+{
+    if(ctx!=NULL)
+    {
+        s_hmd5_add_length(ctx,ilen);
+    }
+}
+#endif

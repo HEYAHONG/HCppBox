@@ -278,6 +278,12 @@ if(TARGET haes_aesni_test)
     endif()
 endif()
 
+# hcrypto摘要内部测试接口:单独编译带长度计数钩子的hcrypto实现。
+if(TARGET hdigest_update_test)
+    target_sources(hdigest_update_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../hcrypto.c)
+    target_compile_definitions(hdigest_update_test PRIVATE HCRYPTO_ENABLE_INTERNAL_TEST_API=1)
+endif()
+
 # htls动态RSA独立测试使用内部测试接口(不依赖OpenSSL库/可执行文件)。
 if(TARGET htls_dynamic_rsa_test)
     target_compile_definitions(HBox PRIVATE HTLS_ENABLE_INTERNAL_TEST_API=1)

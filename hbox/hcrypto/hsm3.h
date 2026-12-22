@@ -82,6 +82,11 @@ int hsm3_finish(hsm3_context_t *ctx,hsm3_sm3_t output);
 int hsm3_sm3(const uint8_t *input,size_t ilen,hsm3_sm3_t output);
 
 
+#if defined(HCRYPTO_ENABLE_INTERNAL_TEST_API) && HCRYPTO_ENABLE_INTERNAL_TEST_API
+/* 内部测试接口：仅累计消息长度计数，不处理输入数据。 */
+void hsm3_test_add_length(hsm3_context_t *ctx,size_t ilen);
+#endif
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

@@ -79,6 +79,11 @@ int hmd4_finish(hmd4_context_t *ctx,hmd4_md4_t output);
  */
 int hmd4_md4(const uint8_t *input,size_t ilen,hmd4_md4_t output);
 
+#if defined(HCRYPTO_ENABLE_INTERNAL_TEST_API) && HCRYPTO_ENABLE_INTERNAL_TEST_API
+/* 内部测试接口：仅累计消息长度计数，不处理输入数据。 */
+void hmd4_test_add_length(hmd4_context_t *ctx,size_t ilen);
+#endif
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus
