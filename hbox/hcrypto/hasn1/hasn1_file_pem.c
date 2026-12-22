@@ -1033,6 +1033,199 @@ static bool hasn1_file_pem_tlv_integer_canonical(const hasn1_file_pem_tlv_t *tlv
     return true;
 }
 
+static bool hasn1_file_pem_tlv_integer_u32(const hasn1_file_pem_tlv_t *tlv,uint32_t *value)
+{
+    if((tlv==NULL) || (value==NULL) || !hasn1_file_pem_tlv_integer_canonical(tlv))
+    {
+        return false;
+    }
+    const uint8_t *bytes=tlv->value;
+    size_t length=tlv->value_length;
+    if((length>1U) && (bytes[0]==0U))
+    {
+        bytes++;
+        length--;
+    }
+    if(length>sizeof(uint32_t))
+    {
+        return false;
+    }
+    uint32_t result=0;
+    for(size_t i=0; i<length; i++)
+    {
+        result=(result<<8)|bytes[i];
+    }
+    *value=result;
+    return true;
+}
+
+static bool hasn1_file_pem_bit_string_content_valid(const uint8_t *value,size_t length,bool allow_empty)
+{
+    if((value==NULL) || (length==0U))
+    {
+        return allow_empty;
+    }
+    if(value[0]>7U)
+    {
+        return false;
+    }
+    if(length==1U)
+    {
+        return value[0]==0U;
+    }
+    uint8_t mask=(uint8_t)((1U<<value[0])-1U);
+    return (value[length-1U]&mask)==0U;
+}
+
+static bool hasn1_file_pem_bit_string_tlv_valid(const hasn1_file_pem_tlv_t *tlv,bool allow_empty)
+{
+    return (tlv!=NULL) && hasn1_file_pem_tlv_is_universal(tlv,HASN1_BER_TYPE_TAG_BITSTRING)
+           && !hasn1_file_pem_tlv_is_constructed(tlv)
+           && hasn1_file_pem_bit_string_content_valid(tlv->value,tlv->value_length,allow_empty);
+}
+
+static bool hasn1_file_pem_validate_attributes(const uint8_t *data,size_t length)
+{
+    hasn1_file_pem_cursor_t cursor;
+    cursor.data=data;
+    cursor.length=length;
+    while(cursor.length>0)
+    {
+        hasn1_file_pem_tlv_t attribute;
+        if(!hasn1_file_pem_cursor_next(&cursor,&attribute)
+                || !hasn1_file_pem_tlv_is_universal(&attribute,HASN1_BER_TYPE_TAG_SEQUENCE)
+                || !hasn1_file_pem_tlv_is_constructed(&attribute))
+        {
+            return false;
+        }
+        hasn1_file_pem_cursor_t fields;
+        fields.data=attribute.value;
+        fields.length=attribute.value_length;
+        hasn1_file_pem_tlv_t oid;
+        hasn1_file_pem_tlv_t values;
+        if(!hasn1_file_pem_cursor_next(&fields,&oid)
+                || !hasn1_file_pem_tlv_is_universal(&oid,HASN1_BER_TYPE_TAG_IDENTIFIER)
+                || hasn1_file_pem_tlv_is_constructed(&oid) || (oid.value_length==0U))
+        {
+            return false;
+        }
+        if(!hasn1_file_pem_cursor_next(&fields,&values)
+                || !hasn1_file_pem_tlv_is_universal(&values,HASN1_BER_TYPE_TAG_SET)
+                || !hasn1_file_pem_tlv_is_constructed(&values) || (fields.length!=0U))
+        {
+            return false;
+        }
+        hasn1_file_pem_cursor_t values_cursor;
+        values_cursor.data=values.value;
+        values_cursor.length=values.value_length;
+        while(values_cursor.length>0)
+        {
+            hasn1_file_pem_tlv_t value;
+            if(!hasn1_file_pem_cursor_next(&values_cursor,&value))
+            {
+                return false;
+            }
+        }
+    }
+    return cursor.length==0;
+}
+
+static bool hasn1_file_pem_validate_extensions(const hasn1_file_pem_tlv_t *tagged)
+{
+    if((tagged==NULL) || !hasn1_file_pem_tlv_is_context(tagged,3) || !hasn1_file_pem_tlv_is_constructed(tagged))
+    {
+        return false;
+    }
+    hasn1_file_pem_cursor_t outer;
+    outer.data=tagged->value;
+    outer.length=tagged->value_length;
+    hasn1_file_pem_tlv_t sequence;
+    if(!hasn1_file_pem_cursor_next(&outer,&sequence) || (outer.length!=0U)
+            || !hasn1_file_pem_tlv_is_universal(&sequence,HASN1_BER_TYPE_TAG_SEQUENCE)
+            || !hasn1_file_pem_tlv_is_constructed(&sequence))
+    {
+        return false;
+    }
+    hasn1_file_pem_cursor_t extensions;
+    extensions.data=sequence.value;
+    extensions.length=sequence.value_length;
+    size_t count=0U;
+    while(extensions.length>0)
+    {
+        hasn1_file_pem_tlv_t extension;
+        if(!hasn1_file_pem_cursor_next(&extensions,&extension)
+                || !hasn1_file_pem_tlv_is_universal(&extension,HASN1_BER_TYPE_TAG_SEQUENCE)
+                || !hasn1_file_pem_tlv_is_constructed(&extension))
+        {
+            return false;
+        }
+        hasn1_file_pem_cursor_t fields;
+        fields.data=extension.value;
+        fields.length=extension.value_length;
+        hasn1_file_pem_tlv_t oid;
+        hasn1_file_pem_tlv_t field;
+        if(!hasn1_file_pem_cursor_next(&fields,&oid)
+                || !hasn1_file_pem_tlv_is_universal(&oid,HASN1_BER_TYPE_TAG_IDENTIFIER)
+                || hasn1_file_pem_tlv_is_constructed(&oid) || (oid.value_length==0U))
+        {
+            return false;
+        }
+        if(!hasn1_file_pem_cursor_next(&fields,&field))
+        {
+            return false;
+        }
+        if(hasn1_file_pem_tlv_is_universal(&field,HASN1_BER_TYPE_TAG_BOOLEAN))
+        {
+            if(hasn1_file_pem_tlv_is_constructed(&field) || (field.value_length!=1U)
+                    || ((field.value[0]!=0x00U) && (field.value[0]!=0xFFU)))
+            {
+                return false;
+            }
+            if(!hasn1_file_pem_cursor_next(&fields,&field))
+            {
+                return false;
+            }
+        }
+        if((fields.length!=0U) || !hasn1_file_pem_tlv_is_universal(&field,HASN1_BER_TYPE_TAG_OCTETSTRING)
+                || hasn1_file_pem_tlv_is_constructed(&field))
+        {
+            return false;
+        }
+        hasn1_file_pem_cursor_t prior;
+        prior.data=sequence.value;
+        prior.length=(size_t)(extension.raw-sequence.value);
+        hasn1_file_pem_tlv_t prior_extension;
+        while(hasn1_file_pem_cursor_next(&prior,&prior_extension))
+        {
+            if(!hasn1_file_pem_tlv_is_universal(&prior_extension,HASN1_BER_TYPE_TAG_SEQUENCE)
+                    || !hasn1_file_pem_tlv_is_constructed(&prior_extension))
+            {
+                return false;
+            }
+            hasn1_file_pem_cursor_t prior_fields;
+            prior_fields.data=prior_extension.value;
+            prior_fields.length=prior_extension.value_length;
+            hasn1_file_pem_tlv_t prior_oid;
+            if(!hasn1_file_pem_cursor_next(&prior_fields,&prior_oid)
+                    || !hasn1_file_pem_tlv_is_universal(&prior_oid,HASN1_BER_TYPE_TAG_IDENTIFIER))
+            {
+                return false;
+            }
+            if((prior_oid.value_length==oid.value_length)
+                    && (memcmp(prior_oid.value,oid.value,oid.value_length)==0))
+            {
+                return false;
+            }
+        }
+        if(prior.length!=0U)
+        {
+            return false;
+        }
+        count++;
+    }
+    return count>0U;
+}
+
 static bool hasn1_file_pem_parse_rsa_public_key_value(hasn1_file_pem_parse_context_t *context,const hasn1_file_pem_tlv_t *tlv,hasn1_file_pem_rsa_public_key_t *key)
 {
     hasn1_file_pem_cursor_t cursor;
@@ -1197,15 +1390,64 @@ static bool hasn1_file_pem_parse_pkcs8(hasn1_file_pem_parse_context_t *context,c
     {
         return false;
     }
-    if(!hasn1_file_pem_cursor_next(&cursor,&version) || !hasn1_file_pem_tlv_is_universal(&version,HASN1_BER_TYPE_TAG_INTEGER))
+    if(!hasn1_file_pem_cursor_next(&cursor,&version))
     {
         return false;
     }
-    if(!hasn1_file_pem_cursor_next(&cursor,&algorithm) || !hasn1_file_pem_tlv_is_universal(&algorithm,HASN1_BER_TYPE_TAG_SEQUENCE))
+    uint32_t version_value=0U;
+    if(!hasn1_file_pem_tlv_integer_u32(&version,&version_value) || (version_value>1U))
     {
         return false;
     }
-    if(!hasn1_file_pem_cursor_next(&cursor,&private_key) || !hasn1_file_pem_tlv_is_universal(&private_key,HASN1_BER_TYPE_TAG_OCTETSTRING))
+    if(!hasn1_file_pem_cursor_next(&cursor,&algorithm)
+            || !hasn1_file_pem_tlv_is_universal(&algorithm,HASN1_BER_TYPE_TAG_SEQUENCE)
+            || !hasn1_file_pem_tlv_is_constructed(&algorithm))
+    {
+        return false;
+    }
+    if(!hasn1_file_pem_cursor_next(&cursor,&private_key)
+            || !hasn1_file_pem_tlv_is_universal(&private_key,HASN1_BER_TYPE_TAG_OCTETSTRING)
+            || hasn1_file_pem_tlv_is_constructed(&private_key) || (private_key.value_length==0U))
+    {
+        return false;
+    }
+    bool has_attributes=false;
+    bool has_public_key=false;
+    while(cursor.length>0)
+    {
+        hasn1_file_pem_tlv_t optional;
+        if(!hasn1_file_pem_cursor_next(&cursor,&optional))
+        {
+            return false;
+        }
+        if(hasn1_file_pem_tlv_is_context(&optional,0))
+        {
+            if(has_attributes || has_public_key || !hasn1_file_pem_tlv_is_constructed(&optional)
+                    || !hasn1_file_pem_validate_attributes(optional.value,optional.value_length))
+            {
+                return false;
+            }
+            has_attributes=true;
+        }
+        else if(hasn1_file_pem_tlv_is_context(&optional,1))
+        {
+            if(has_public_key || (version_value!=1U) || hasn1_file_pem_tlv_is_constructed(&optional)
+                    || !hasn1_file_pem_bit_string_content_valid(optional.value,optional.value_length,false))
+            {
+                return false;
+            }
+            has_public_key=true;
+        }
+        else
+        {
+            return false;
+        }
+    }
+    if((version_value==1U) && !has_public_key)
+    {
+        return false;
+    }
+    if((version_value==0U) && has_public_key)
     {
         return false;
     }
@@ -1229,16 +1471,14 @@ static bool hasn1_file_pem_parse_pkcs8(hasn1_file_pem_parse_context_t *context,c
     {
         return true;
     }
-    if(private_key.value_length == 0)
-    {
-        return false;
-    }
 
     hasn1_file_pem_cursor_t key_cursor;
     key_cursor.data = private_key.value;
     key_cursor.length = private_key.value_length;
     hasn1_file_pem_tlv_t key_tlv;
-    if(!hasn1_file_pem_cursor_next(&key_cursor,&key_tlv) || (key_cursor.length != 0))
+    if(!hasn1_file_pem_cursor_next(&key_cursor,&key_tlv) || (key_cursor.length != 0)
+            || !hasn1_file_pem_tlv_is_universal(&key_tlv,HASN1_BER_TYPE_TAG_SEQUENCE)
+            || !hasn1_file_pem_tlv_is_constructed(&key_tlv))
     {
         return false;
     }
@@ -1326,13 +1566,22 @@ static bool hasn1_file_pem_parse_certificate_value(hasn1_file_pem_parse_context_
 
     hasn1_file_pem_tlv_t version;
     bool has_version = false;
+    uint32_t version_value = 0U;
     hasn1_file_pem_tlv_t serial_number;
     if(hasn1_file_pem_tlv_is_context(&tlv_tmp,0))
     {
+        if(!hasn1_file_pem_tlv_is_constructed(&tlv_tmp))
+        {
+            return false;
+        }
         hasn1_file_pem_cursor_t version_cursor;
         version_cursor.data = tlv_tmp.value;
         version_cursor.length = tlv_tmp.value_length;
-        if(!hasn1_file_pem_cursor_next(&version_cursor,&version) || !hasn1_file_pem_tlv_is_universal(&version,HASN1_BER_TYPE_TAG_INTEGER))
+        if(!hasn1_file_pem_cursor_next(&version_cursor,&version))
+        {
+            return false;
+        }
+        if(!hasn1_file_pem_tlv_integer_u32(&version,&version_value) || (version_value>2U))
         {
             return false;
         }
@@ -1341,14 +1590,17 @@ static bool hasn1_file_pem_parse_certificate_value(hasn1_file_pem_parse_context_
             return false;
         }
         has_version = true;
-        if(!hasn1_file_pem_cursor_next(&cursor,&serial_number) || !hasn1_file_pem_tlv_is_universal(&serial_number,HASN1_BER_TYPE_TAG_INTEGER))
+        if(!hasn1_file_pem_cursor_next(&cursor,&serial_number)
+                || !hasn1_file_pem_tlv_is_universal(&serial_number,HASN1_BER_TYPE_TAG_INTEGER)
+                || hasn1_file_pem_tlv_is_constructed(&serial_number))
         {
             return false;
         }
     }
     else
     {
-        if(!hasn1_file_pem_tlv_is_universal(&tlv_tmp,HASN1_BER_TYPE_TAG_INTEGER))
+        if(!hasn1_file_pem_tlv_is_universal(&tlv_tmp,HASN1_BER_TYPE_TAG_INTEGER)
+                || hasn1_file_pem_tlv_is_constructed(&tlv_tmp))
         {
             return false;
         }
@@ -1396,6 +1648,7 @@ static bool hasn1_file_pem_parse_certificate_value(hasn1_file_pem_parse_context_
         return false;
     }
 
+    int last_optional = 0;
     while(cursor.length > 0)
     {
         hasn1_file_pem_tlv_t optional;
@@ -1405,15 +1658,35 @@ static bool hasn1_file_pem_parse_certificate_value(hasn1_file_pem_parse_context_
         }
         if(hasn1_file_pem_tlv_is_context(&optional,1))
         {
+            if((last_optional>=1) || has_version==false || (version_value<1U)
+                    || hasn1_file_pem_tlv_is_constructed(&optional)
+                    || !hasn1_file_pem_bit_string_content_valid(optional.value,optional.value_length,false))
+            {
+                return false;
+            }
             hasn1_file_pem_slice_set(&certificate->issuer_unique_id,&optional);
+            last_optional=1;
         }
         else if(hasn1_file_pem_tlv_is_context(&optional,2))
         {
+            if((last_optional>=2) || has_version==false || (version_value<1U)
+                    || hasn1_file_pem_tlv_is_constructed(&optional)
+                    || !hasn1_file_pem_bit_string_content_valid(optional.value,optional.value_length,false))
+            {
+                return false;
+            }
             hasn1_file_pem_slice_set(&certificate->subject_unique_id,&optional);
+            last_optional=2;
         }
         else if(hasn1_file_pem_tlv_is_context(&optional,3))
         {
+            if((last_optional>=3) || has_version==false || (version_value!=2U)
+                    || !hasn1_file_pem_validate_extensions(&optional))
+            {
+                return false;
+            }
             hasn1_file_pem_slice_set(&certificate->extensions,&optional);
+            last_optional=3;
         }
         else
         {
