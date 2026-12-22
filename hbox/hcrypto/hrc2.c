@@ -42,7 +42,7 @@ static int s_hrc2_setup_ex(const unsigned char *key, int keylen, int bits, int n
    int i;
 
 
-   if (keylen == 0 || keylen > 128 || bits > 1024) {
+   if (key == NULL || ctx == NULL || keylen <= 0 || keylen > 128 || bits < 0 || bits > 1024) {
       return CRYPT_INVALID_KEYSIZE;
    }
    if (bits == 0) {
@@ -77,9 +77,7 @@ static int s_hrc2_setup_ex(const unsigned char *key, int keylen, int bits, int n
       xkey[i] =  (unsigned)tmp[2*i] + ((unsigned)tmp[2*i+1] << 8);
    }
 
-#ifdef LTC_CLEAN_STACK
    zeromem(tmp, sizeof(tmp));
-#endif
 
    return CRYPT_OK;
 }
@@ -244,7 +242,15 @@ static int s_hrc2_decrypt(const unsigned char *ct,unsigned char *pt,const hrc2_c
 */
 bool hrc2_set_key(hrc2_context_t *ctx,const uint8_t *key,size_t key_length,size_t effective_bits)
 {
-    return (ctx!=NULL) && (key!=NULL) && s_hrc2_setup_ex(key,(int)key_length,(int)effective_bits,0,ctx)==CRYPT_OK;
+    if((ctx==NULL) || (key==NULL))
+    {
+        return false;
+    }
+    if((key_length==0) || (key_length>128) || (effective_bits>1024))
+    {
+        return false;
+    }
+    return s_hrc2_setup_ex(key,(int)key_length,(int)effective_bits,0,ctx)==CRYPT_OK;
 }
 bool hrc2_encrypt_block(const hrc2_context_t *ctx,const uint8_t in[8],uint8_t out[8])
 {

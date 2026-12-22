@@ -286,6 +286,13 @@ int hrc2_test(int argc,const char *argv[])
         bool parameter_ok=!hrc2_set_key(&ctx,key,0,128);
         parameter_ok=parameter_ok && !hrc2_set_key(&ctx,key,sizeof(key),128);
         parameter_ok=parameter_ok && !hrc2_set_key(&ctx,key,8,1025);
+        parameter_ok=parameter_ok && !hrc2_set_key(&ctx,key,(size_t)SIZE_MAX,128);
+        parameter_ok=parameter_ok && !hrc2_set_key(&ctx,key,8,(size_t)SIZE_MAX);
+        if(sizeof(size_t)>4)
+        {
+            parameter_ok=parameter_ok && !hrc2_set_key(&ctx,key,(size_t)0x80000000u,128);
+            parameter_ok=parameter_ok && !hrc2_set_key(&ctx,key,8,(size_t)0x80000000u);
+        }
         bool argument_ok=!hrc2_set_key(NULL,key,8,128) && !hrc2_set_key(&ctx,NULL,8,128);
         printf("hcrypto rc2: invalid key length/effective bits %s\r\n",parameter_ok?"ok":"failed");
         printf("hcrypto rc2: invalid argument %s\r\n",argument_ok?"ok":"failed");
