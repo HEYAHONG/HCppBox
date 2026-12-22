@@ -4812,9 +4812,15 @@ static int htls_pump(htls_context_t *context)
                 }
                 if((result<0) && ((context->htls_tls_error==HTLS_ERROR_DECRYPT) || (context->htls_tls_error==HTLS_ERROR_NONE)))
                 {
-                    /* RFC 9147 §11：无法解密的DTLS记录静默丢弃，不关闭连接。 */
-                    context->htls_tls_error=HTLS_ERROR_NONE;
-                    result=0;
+                    bool handshake_decrypt_failure=(context->htls_tls_error==HTLS_ERROR_DECRYPT)
+                                                   && (context->htls_tls_state!=HTLS_STATE_CONNECTED)
+                                                   && (header.type==HTLS_CONTENT_HANDSHAKE);
+                    if(!handshake_decrypt_failure)
+                    {
+                        /* RFC 9147 §11：无法解密的DTLS记录静默丢弃，不关闭连接。 */
+                        context->htls_tls_error=HTLS_ERROR_NONE;
+                        result=0;
+                    }
                 }
                 size_t consumed=total;
                 if(context->rx_length > consumed)

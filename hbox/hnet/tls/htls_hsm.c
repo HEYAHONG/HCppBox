@@ -285,6 +285,78 @@ static bool htls_hsm_sign_gost(htls_context_t *context,bool is512,const uint8_t 
     return false;
 }
 
+static bool htls_hsm_rsa_modulus_length(const htls_tls_config_t *config,size_t *modulus_length)
+{
+    if((config==NULL) || (modulus_length==NULL))
+    {
+        return false;
+    }
+    *modulus_length=0;
+    if((config->rsa_n!=NULL) && (config->rsa_n_length>0)
+            && htls_rsa_key_size(config->rsa_n,config->rsa_n_length,modulus_length)
+            && (*modulus_length>0))
+    {
+        return true;
+    }
+    const uint8_t *leaf=config->certificate;
+    size_t leaf_length=config->certificate_length;
+    if((config->certificate_chain!=NULL) && (config->certificate_chain_count>0))
+    {
+        leaf=config->certificate_chain[0].der;
+        leaf_length=config->certificate_chain[0].length;
+    }
+    if((leaf==NULL) || (leaf_length==0))
+    {
+        return false;
+    }
+    hasn1_file_pem_object_t certificate_object;
+    if(!hasn1_file_pem_parse_object(leaf,leaf_length,"CERTIFICATE",&certificate_object,NULL,NULL)
+            || (certificate_object.type!=HASN1_FILE_PEM_OBJECT_TYPE_CERTIFICATE))
+    {
+        return false;
+    }
+    const hasn1_file_pem_slice_t *spki=&certificate_object.data.certificate.subject_public_key_info;
+    hasn1_file_pem_object_t key_object;
+    if(!hasn1_file_pem_parse_object(spki->data,spki->length,"PUBLIC KEY",&key_object,NULL,NULL)
+            || (key_object.type!=HASN1_FILE_PEM_OBJECT_TYPE_PUBLIC_KEY)
+            || (key_object.data.pkey.algorithm_type!=HASN1_FILE_PEM_PKEY_ALGORITHM_RSA))
+    {
+        return false;
+    }
+    const hasn1_file_pem_slice_t *modulus=&key_object.data.rsa_public_key.modulus;
+    if((modulus->data==NULL) || (modulus->length==0))
+    {
+        return false;
+    }
+    const uint8_t *data=modulus->data;
+    size_t data_length=modulus->length;
+    if(data[0]==0x02)
+    {
+        hasn1_ber_type_t type;
+        hasn1_ber_length_t ber_length;
+        size_t type_length=hasn1_ber_type_get(&type,modulus->data,modulus->length);
+        size_t length_length=hasn1_ber_length_get(&ber_length,modulus->data,modulus->length);
+        size_t header_length=type_length+length_length;
+        if((type_length>0) && (length_length>0) && (header_length<=modulus->length)
+                && (ber_length.length==(uint64_t)(modulus->length-header_length)))
+        {
+            data=modulus->data+header_length;
+            data_length=(size_t)ber_length.length;
+        }
+    }
+    while((data_length>0) && (data[0]==0))
+    {
+        data++;
+        data_length--;
+    }
+    if(data_length==0)
+    {
+        return false;
+    }
+    *modulus_length=data_length;
+    return true;
+}
+
 static bool htls_hsm_rsa_decrypt_premaster(htls_context_t *context,const uint8_t *cipher,size_t cipher_length,
                                            uint8_t *premaster,hhsm_error_t *error_out)
 {
@@ -318,6 +390,17 @@ static bool htls_hsm_rsa_decrypt_premaster(htls_context_t *context,const uint8_t
     {
         error=HHSM_ERR_AUTHENTICATION;
     }
+    bool padding_failure=(error==HHSM_ERR_AUTHENTICATION);
+    if(error==HHSM_ERR_INVALID_ARGUMENT)
+    {
+        size_t modulus_length=0;
+        if(htls_hsm_rsa_modulus_length(&context->htls_tls_config,&modulus_length)
+                && (modulus_length>0) && (cipher_length!=modulus_length))
+        {
+            error=HHSM_ERR_AUTHENTICATION;
+            padding_failure=true;
+        }
+    }
     if(error==HHSM_OK)
     {
         memcpy(premaster,plaintext,48U);
@@ -326,7 +409,10 @@ static bool htls_hsm_rsa_decrypt_premaster(htls_context_t *context,const uint8_t
     else
     {
         htls_secure_zero(premaster,48U);
-        htls_hsm_record_error(context,error);
+        if(!padding_failure)
+        {
+            htls_hsm_record_error(context,error);
+        }
     }
     htls_secure_zero(plaintext,sizeof(plaintext));
     if(error_out!=NULL)

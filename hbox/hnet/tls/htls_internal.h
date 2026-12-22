@@ -547,6 +547,22 @@ typedef struct htls_ops_destroy_capture
 #define HTLS_SIGNATURE_SCHEME_HSM_HSS 0xFE02
 #define HTLS_SIGNATURE_SCHEME_HSM_XMSS 0xFE03
 
+/* 证书存储内部扩展的能力位，不改变公共8位掩码ABI。 */
+#define HTLS_CERTIFICATE_KEY_MASK_STATEFUL_LMS  0x0100U
+#define HTLS_CERTIFICATE_KEY_MASK_STATEFUL_HSS  0x0200U
+#define HTLS_CERTIFICATE_KEY_MASK_STATEFUL_XMSS 0x0400U
+#define HTLS_CERTIFICATE_KEY_MASK_STATEFUL      (HTLS_CERTIFICATE_KEY_MASK_STATEFUL_LMS \
+                                                 |HTLS_CERTIFICATE_KEY_MASK_STATEFUL_HSS \
+                                                 |HTLS_CERTIFICATE_KEY_MASK_STATEFUL_XMSS)
+
+/* TLS1.3 PSK来源，用于区分票据恢复与外部配置PSK。 */
+typedef enum
+{
+    HTLS_TLS13_PSK_SOURCE_NONE = 0,
+    HTLS_TLS13_PSK_SOURCE_EXTERNAL = 1,
+    HTLS_TLS13_PSK_SOURCE_RESUMPTION = 2
+}   htls_tls13_psk_source_t;
+
 /* TLS 1.2中对新签名算法使用intrinsic hash值(8) */
 #define HTLS_SIGNATURE_ALGORITHM_INTRINSIC_HASH 0x08
 
@@ -2117,6 +2133,7 @@ struct htls_context
     htls_tls13_state_t *tls13_state;
     htls_ticket_state_t *ticket_state;
     uint8_t certificate_key_type;
+    uint8_t tls13_psk_source; /**< htls_tls13_psk_source_t */
     uint16_t certificate_ec_named_curve;
     htls_rsa_pss_info_t certificate_pss;
     htls_pq_signature_algorithm_t certificate_pq_algorithm;
@@ -2329,7 +2346,7 @@ struct htls_context
     size_t total_size;
     size_t max_record_size;
     size_t peer_max_record_size;
-    uint8_t peer_certificate_key_types;
+    uint16_t peer_certificate_key_types;
     uint8_t peer_gost_sig_capabilities;
     bool peer_certificate_key_types_mismatch;
     uint8_t peer_max_fragment_length_code;

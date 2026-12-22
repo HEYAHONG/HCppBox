@@ -257,6 +257,7 @@ static bool htls_tls13_cert_sig_alg_match(uint16_t scheme,hx509_signature_algori
                && (digest==HX509_DIGEST_ALGORITHM_STREEBOG_512);
     case 0xFE01:
     case 0xFE02:
+    case 0xFE03:
         return algorithm==HX509_SIGNATURE_ALGORITHM_HSS_LMS;
     default:
     {

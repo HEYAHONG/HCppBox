@@ -41,6 +41,88 @@
         } \
     } while(0)
 
+#if HTLS_ENABLE_OPS_HOOKS
+struct HsmOpsCollector
+{
+    int hsm_error_events=0;
+    int handshake_failure_events=0;
+    uint32_t last_handshake_failure_error=0;
+    uint64_t hsm_errors_metric=0;
+
+    void reset()
+    {
+        hsm_error_events=0;
+        handshake_failure_events=0;
+        last_handshake_failure_error=0;
+        hsm_errors_metric=0;
+    }
+
+    void on_event(const htls_ops_event_t *event)
+    {
+        if(event==NULL) return;
+        if(event->type==HTLS_OPS_EVENT_HSM_ERROR)
+        {
+            hsm_error_events++;
+        }
+        else if(event->type==HTLS_OPS_EVENT_HANDSHAKE_FAILURE)
+        {
+            handshake_failure_events++;
+            last_handshake_failure_error=event->error_code;
+        }
+    }
+};
+
+#if HTLS_ENABLE_AUDIT_HOOK
+static void hsm_ops_audit_cb(void *user_data,const htls_ops_event_t *event)
+{
+    HsmOpsCollector *collector=(HsmOpsCollector *)user_data;
+    if(collector!=NULL) collector->on_event(event);
+}
+#endif
+
+#if HTLS_ENABLE_LOG_HOOK
+static void hsm_ops_log_cb(void *user_data,htls_ops_log_level_t level,uint32_t event_code,const char *message,const htls_ops_event_t *event)
+{
+    (void)level;
+    (void)event_code;
+    (void)message;
+    HsmOpsCollector *collector=(HsmOpsCollector *)user_data;
+    if(collector!=NULL) collector->on_event(event);
+}
+#endif
+
+#if HTLS_ENABLE_TELEMETRY_HOOK
+static void hsm_ops_telemetry_cb(void *user_data,htls_ops_metric_t metric,uint64_t delta,const htls_ops_event_t *event)
+{
+    (void)event;
+    HsmOpsCollector *collector=(HsmOpsCollector *)user_data;
+    if((collector!=NULL)&&(metric==HTLS_OPS_METRIC_HSM_ERRORS))
+    {
+        collector->hsm_errors_metric+=delta;
+    }
+}
+#endif
+
+static htls_ops_hooks_t hsm_ops_make_hooks(HsmOpsCollector *collector)
+{
+    htls_ops_hooks_t hooks;
+    htls_ops_hooks_init(&hooks);
+#if HTLS_ENABLE_AUDIT_HOOK
+    hooks.audit_callback=hsm_ops_audit_cb;
+    hooks.audit_user_data=collector;
+#endif
+#if HTLS_ENABLE_LOG_HOOK
+    hooks.log_callback=hsm_ops_log_cb;
+    hooks.log_user_data=collector;
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    hooks.telemetry_callback=hsm_ops_telemetry_cb;
+    hooks.telemetry_user_data=collector;
+#endif
+    return hooks;
+}
+#endif
+
 static bool hex_to_bytes(const char *hex,std::vector<uint8_t> &out)
 {
     if(hex==NULL) return false;
@@ -760,6 +842,94 @@ static bool make_custom_leaf_cert(TestCert &leaf,TestCert &ca,const std::vector<
     return true;
 }
 
+static bool make_xmss_signed_leaf_cert(TestCert &leaf,TestCert &ca,const std::vector<uint8_t> &spki,
+                                       long serial,const char *san)
+{
+    if((ca.x509==NULL)||spki.empty()) return false;
+    std::vector<uint8_t> issuer_name;
+    if(!x509_name_to_der(X509_get_subject_name(ca.x509),issuer_name)) return false;
+    X509_NAME *subject=X509_NAME_new();
+    if(subject==NULL) return false;
+    bool ok=(X509_NAME_add_entry_by_txt(subject,"CN",MBSTRING_ASC,
+              (const unsigned char *)"localhost",-1,-1,0)==1);
+    std::vector<uint8_t> subject_name;
+    ok=ok&&x509_name_to_der(subject,subject_name);
+    X509_NAME_free(subject);
+    if(!ok) return false;
+    static const uint8_t sig_alg[]={
+        0x30,0x0d,0x06,0x0b,0x2a,0x86,0x48,0x86,0xf7,0x0d,0x01,0x09,0x10,0x03,0x11
+    };
+    static const uint8_t version[]={0xa0,0x03,0x02,0x01,0x02};
+    static const uint8_t not_before[]={0x17,0x0d,'2','6','0','1','0','1','0','0','0','0','0','0','Z'};
+    static const uint8_t not_after[]={0x17,0x0d,'3','6','0','1','0','1','0','0','0','0','0','0','Z'};
+    std::vector<uint8_t> validity_content;
+    validity_content.insert(validity_content.end(),not_before,not_before+sizeof(not_before));
+    validity_content.insert(validity_content.end(),not_after,not_after+sizeof(not_after));
+    std::vector<uint8_t> validity=der_tlv(0x30U,validity_content);
+    std::vector<uint8_t> extensions;
+    if((san!=NULL)&&(san[0]!='\0'))
+    {
+        size_t san_length=strlen(san);
+        std::vector<uint8_t> dns;
+        dns.push_back(0x82U);
+        dns.push_back((uint8_t)san_length);
+        dns.insert(dns.end(),(const uint8_t *)san,(const uint8_t *)san+san_length);
+        std::vector<uint8_t> general_names=der_tlv(0x30U,dns);
+        std::vector<uint8_t> ext_content={0x06,0x03,0x55,0x1d,0x11};
+        std::vector<uint8_t> ext_octet=der_tlv(0x04U,general_names);
+        ext_content.insert(ext_content.end(),ext_octet.begin(),ext_octet.end());
+        std::vector<uint8_t> extension=der_tlv(0x30U,ext_content);
+        std::vector<uint8_t> extensions_seq=der_tlv(0x30U,extension);
+        extensions=der_tlv(0xa3U,extensions_seq);
+    }
+    std::vector<uint8_t> serial_vec;
+    uint64_t serial_value=(uint64_t)serial;
+    int shift=56;
+    while((shift>0)&&((serial_value>>shift)==0U))
+    {
+        shift-=8;
+    }
+    for(int s=shift;s>=0;s-=8)
+    {
+        serial_vec.push_back((uint8_t)(serial_value>>s));
+    }
+    std::vector<uint8_t> tbs_content;
+    tbs_content.insert(tbs_content.end(),version,version+sizeof(version));
+    std::vector<uint8_t> serial_int=der_integer_unsigned(serial_vec);
+    tbs_content.insert(tbs_content.end(),serial_int.begin(),serial_int.end());
+    tbs_content.insert(tbs_content.end(),sig_alg,sig_alg+sizeof(sig_alg));
+    tbs_content.insert(tbs_content.end(),issuer_name.begin(),issuer_name.end());
+    tbs_content.insert(tbs_content.end(),validity.begin(),validity.end());
+    tbs_content.insert(tbs_content.end(),subject_name.begin(),subject_name.end());
+    tbs_content.insert(tbs_content.end(),spki.begin(),spki.end());
+    tbs_content.insert(tbs_content.end(),extensions.begin(),extensions.end());
+    std::vector<uint8_t> tbs=der_tlv(0x30U,tbs_content);
+    uint32_t oid=HXMSS_OID_SHA2_10_256;
+    size_t public_key_size=hxmss_public_key_size(oid);
+    size_t private_key_size=hxmss_private_key_size(oid);
+    size_t signature_size=hxmss_signature_size(oid);
+    if((public_key_size==0U)||(private_key_size==0U)||(signature_size==0U)) return false;
+    std::vector<uint8_t> public_key(public_key_size,0U);
+    std::vector<uint8_t> private_key(private_key_size,0U);
+    if(!hxmss_keypair(oid,public_key.data(),public_key.size(),private_key.data(),private_key.size()))
+    {
+        return false;
+    }
+    std::vector<uint8_t> signature(signature_size,0U);
+    ok=hxmss_sign(signature.data(),signature.size(),tbs.data(),tbs.size(),
+                  private_key.data(),private_key.size());
+    if(!ok) return false;
+    std::vector<uint8_t> bit_content(1U,0U);
+    bit_content.insert(bit_content.end(),signature.begin(),signature.end());
+    std::vector<uint8_t> bit_string=der_tlv(0x03U,bit_content);
+    std::vector<uint8_t> cert_content;
+    cert_content.insert(cert_content.end(),tbs.begin(),tbs.end());
+    cert_content.insert(cert_content.end(),sig_alg,sig_alg+sizeof(sig_alg));
+    cert_content.insert(cert_content.end(),bit_string.begin(),bit_string.end());
+    leaf.der=der_tlv(0x30U,cert_content);
+    return true;
+}
+
 static bool make_dh_spki(const std::vector<uint8_t> &p,const std::vector<uint8_t> &g,
                          const std::vector<uint8_t> &y,std::vector<uint8_t> &spki)
 {
@@ -818,6 +988,8 @@ struct MemoryLink
     bool block_client_write=false;
     bool block_server_write=false;
     size_t block_server_count=0;
+    bool tamper_client_key_exchange=false;
+    bool tamper_applied=false;
 };
 
 struct MemoryEndpoint
@@ -857,6 +1029,15 @@ static int memory_write(htls_net_t *net,const uint8_t *buffer,size_t length)
     std::vector<uint8_t> &q=ep->client?link->a_to_b:link->b_to_a;
     if(q.size()>200000) return 0;
     size_t n=length<19?length:19;
+    if(ep->client && link->tamper_client_key_exchange && !link->tamper_applied
+            && (n>=12) && (buffer[0]==22) && (buffer[5]==16))
+    {
+        std::vector<uint8_t> modified(buffer,buffer+n);
+        modified[11]^=0x01;
+        q.insert(q.end(),modified.begin(),modified.end());
+        link->tamper_applied=true;
+        return (int)n;
+    }
     q.insert(q.end(),buffer,buffer+n);
     return (int)n;
 }
@@ -887,6 +1068,16 @@ struct ConfigOptions
     const char *server_name="localhost";
     const uint16_t *client_sig_algs=NULL;
     size_t client_sig_alg_count=0;
+    const uint16_t *client_cert_sig_algs=NULL;
+    size_t client_cert_sig_alg_count=0;
+    htls_verify_callback_t verify_callback=NULL;
+    void *verify_usr=NULL;
+    bool tamper_client_key_exchange=false;
+    bool dtls=false;
+    htls_verify_mode_t verify_mode=HTLS_VERIFY_PEER;
+#if HTLS_ENABLE_OPS_HOOKS
+    const htls_ops_hooks_t *ops_hooks=NULL;
+#endif
 };
 
 static bool config_init_server(htls_tls_config_t &config,const ConfigOptions &opt)
@@ -919,6 +1110,12 @@ static bool config_init_server(htls_tls_config_t &config,const ConfigOptions &op
             htls_tls_config_set_hsm_stateful_signature(&config,opt.server_stateful);
         }
     }
+#if HTLS_ENABLE_OPS_HOOKS
+    if(opt.ops_hooks!=NULL)
+    {
+        htls_tls_config_set_ops_hooks(&config,opt.ops_hooks);
+    }
+#endif
     if(((opt.server_binding==NULL)||opt.include_software_with_hsm)
             && opt.server_hsm && opt.server_cert!=NULL)
     {
@@ -970,6 +1167,7 @@ static bool config_init_client(htls_tls_config_t &config,const ConfigOptions &op
         config.trust_anchor=opt.trust_anchor->der.data();
         config.trust_anchor_length=opt.trust_anchor->der.size();
     }
+    config.verify_mode=opt.verify_mode;
     htls_tls_config_set_encrypt_then_mac(&config,HTLS_ETM_REQUIRE);
     if(opt.client_set_gost_curve)
     {
@@ -1032,6 +1230,21 @@ static bool config_init_client(htls_tls_config_t &config,const ConfigOptions &op
         config.signature_algorithms=opt.client_sig_algs;
         config.signature_algorithm_count=opt.client_sig_alg_count;
     }
+    if(opt.client_cert_sig_algs!=NULL)
+    {
+        config.certificate_signature_algorithms=opt.client_cert_sig_algs;
+        config.certificate_signature_algorithm_count=opt.client_cert_sig_alg_count;
+    }
+    if(opt.verify_callback!=NULL)
+    {
+        htls_tls_config_set_verify_callback(&config,opt.verify_callback,opt.verify_usr);
+    }
+#if HTLS_ENABLE_OPS_HOOKS
+    if(opt.ops_hooks!=NULL)
+    {
+        htls_tls_config_set_ops_hooks(&config,opt.ops_hooks);
+    }
+#endif
     return true;
 }
 
@@ -1061,6 +1274,7 @@ static bool run_pair_handshake(const ConfigOptions &opt)
         htls_tls_config_set_client_auth(&server_config,opt.require_client_cert,opt.require_client_cert,&client_anchor,1);
     }
     MemoryLink link;
+    link.tamper_client_key_exchange=opt.tamper_client_key_exchange;
     MemoryEndpoint cep{&link,true};
     MemoryEndpoint sep{&link,false};
     htls_tls_config_set_io(&client_config,memory_read,memory_write,&cep);
@@ -1237,10 +1451,74 @@ static bool run_pair_expect_fail(const ConfigOptions &opt,htls_error_t expected_
     return ok;
 }
 
+struct TamperResult
+{
+    bool server_failed=false;
+    bool tamper_applied=false;
+    htls_error_t server_error=HTLS_ERROR_NONE;
+    hhsm_error_t server_hsm_error=HHSM_OK;
+    bool has_hsm_error_history=false;
+    bool alert_valid=false;
+    uint8_t alert_level=0;
+    uint8_t alert_description=0;
+};
+
+static bool run_pair_tampered_rsa_key_exchange(const ConfigOptions &opt,TamperResult &result)
+{
+    htls_tls_config_t client_config;
+    htls_tls_config_t server_config;
+    config_init_client(client_config,opt);
+    config_init_server(server_config,opt);
+    MemoryLink link;
+    link.tamper_client_key_exchange=true;
+    MemoryEndpoint cep{&link,true};
+    MemoryEndpoint sep{&link,false};
+    htls_tls_config_set_io(&client_config,memory_read,memory_write,&cep);
+    htls_tls_config_set_io(&server_config,memory_read,memory_write,&sep);
+    if(!htls_tls_config_check(&client_config)||!htls_tls_config_check(&server_config))
+    {
+        return false;
+    }
+    htls_context_t *client=htls_context_create(&client_config);
+    htls_context_t *server=htls_context_create(&server_config);
+    bool ok=(client!=NULL)&&(server!=NULL);
+    bool client_failed=false;
+    for(int i=0;(i<200000)&&ok&&!result.server_failed;i++)
+    {
+        if(!client_failed)
+        {
+            htls_result_t rc=htls_connect(client);
+            if(rc==HTLS_ERROR) client_failed=true;
+            else if(rc==HTLS_OK) client_failed=true;
+        }
+        htls_result_t rs=htls_connect(server);
+        if(rs==HTLS_ERROR) result.server_failed=true;
+        else if(rs==HTLS_OK) break;
+    }
+    if(client!=NULL) htls_context_free(client);
+    if(server!=NULL)
+    {
+        result.tamper_applied=link.tamper_applied;
+        result.server_error=htls_get_error(server);
+        result.server_hsm_error=htls_get_hsm_error(server);
+        result.alert_valid=htls_internal_test_last_alert(server,&result.alert_level,&result.alert_description);
+        htls_error_t history[HTLS_ERROR_QUEUE_CAPACITY];
+        size_t count=htls_get_error_history(server,history,HTLS_ERROR_QUEUE_CAPACITY);
+        for(size_t i=0;i<count;i++)
+        {
+            if(history[i]==HTLS_ERROR_HSM) result.has_hsm_error_history=true;
+        }
+        htls_context_free(server);
+    }
+    return ok;
+}
+
 struct DtlsLink
 {
     std::vector<std::vector<uint8_t> > a_to_b;
     std::vector<std::vector<uint8_t> > b_to_a;
+    bool tamper_client_key_exchange=false;
+    bool tamper_applied=false;
 };
 
 struct DtlsEndpoint
@@ -1269,6 +1547,15 @@ static int dtls_memory_write(htls_net_t *net,const uint8_t *buffer,size_t length
     if((ep==NULL)||(ep->link==NULL)) return -1;
     std::vector<std::vector<uint8_t> > &q=ep->client?ep->link->a_to_b:ep->link->b_to_a;
     if(q.size()>2000U) return 0;
+    if(ep->client && ep->link->tamper_client_key_exchange && !ep->link->tamper_applied
+            && (length>=28) && (buffer[0]==22) && (buffer[13]==16))
+    {
+        std::vector<uint8_t> modified(buffer,buffer+length);
+        modified[27]^=0x01;
+        q.push_back(modified);
+        ep->link->tamper_applied=true;
+        return (int)length;
+    }
     q.push_back(std::vector<uint8_t>(buffer,buffer+length));
     return (int)length;
 }
@@ -1375,6 +1662,82 @@ static bool run_dtls_pair(const ConfigOptions &opt,bool dtls13)
     if(client!=NULL) htls_dtls_context_free(client);
     if(server!=NULL) htls_dtls_context_free(server);
     return ok&&cd&&sd;
+}
+
+static bool run_dtls_tampered_rsa_key_exchange(const ConfigOptions &opt,TamperResult &result)
+{
+    htls_dtls_config_t client_config;
+    htls_dtls_config_t server_config;
+    htls_dtls_config_init(&client_config,HTLS_ROLE_CLIENT,HTLS_TLS_PROFILE_DEFAULT);
+    htls_dtls_config_init(&server_config,HTLS_ROLE_SERVER,HTLS_TLS_PROFILE_DEFAULT);
+    config_init_client(client_config.tls,opt);
+    config_init_server(server_config.tls,opt);
+    client_config.tls.min_version=HTLS_VERSION_TLS12;
+    client_config.tls.max_version=HTLS_VERSION_TLS12;
+    server_config.tls.min_version=HTLS_VERSION_TLS12;
+    server_config.tls.max_version=HTLS_VERSION_TLS12;
+    htls_dtls_config_set_version(&client_config,HTLS_DTLS_VERSION_1_2);
+    htls_dtls_config_set_version(&server_config,HTLS_DTLS_VERSION_1_2);
+    if(opt.server_binding!=NULL)
+    {
+        htls_dtls_config_set_hsm_binding(&server_config,opt.server_binding,opt.server_stateful);
+    }
+    DtlsLink link;
+    link.tamper_client_key_exchange=true;
+    DtlsEndpoint cep{&link,true};
+    DtlsEndpoint sep{&link,false};
+    client_config.tls.net.read_callback=dtls_memory_read;
+    client_config.tls.net.write_callback=dtls_memory_write;
+    client_config.tls.net.user=&cep;
+    server_config.tls.net.read_callback=dtls_memory_read;
+    server_config.tls.net.write_callback=dtls_memory_write;
+    server_config.tls.net.user=&sep;
+    htls_dtls_config_set_retransmit(&client_config,10,3);
+    htls_dtls_config_set_retransmit(&server_config,10,3);
+    if(!htls_dtls_config_check(&client_config)||!htls_dtls_config_check(&server_config))
+    {
+        return false;
+    }
+    htls_dtls_context_t *client=htls_dtls_context_create(&client_config);
+    htls_dtls_context_t *server=htls_dtls_context_create(&server_config);
+    bool ok=(client!=NULL)&&(server!=NULL);
+    bool client_failed=false;
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(2);
+    for(int i=0;(i<200000)&&ok&&!result.server_failed
+            &&(std::chrono::steady_clock::now()<deadline);i++)
+    {
+        if(!client_failed)
+        {
+            htls_result_t rc=htls_dtls_connect(client);
+            if((rc==HTLS_ERROR)||(rc==HTLS_OK)) client_failed=true;
+        }
+        htls_result_t rs=htls_dtls_connect(server);
+        if(rs==HTLS_ERROR) result.server_failed=true;
+        else if(rs==HTLS_OK) break;
+        if(!result.server_failed)
+        {
+            (void)htls_dtls_check_timers(client);
+            (void)htls_dtls_check_timers(server);
+        }
+        std::this_thread::sleep_for(std::chrono::microseconds(50));
+    }
+    if(server!=NULL)
+    {
+        htls_context_t *tls=htls_dtls_get_tls_context(server);
+        result.tamper_applied=link.tamper_applied;
+        result.server_error=htls_get_error(tls);
+        result.server_hsm_error=htls_dtls_get_hsm_error(server);
+        result.alert_valid=htls_internal_test_last_alert(tls,&result.alert_level,&result.alert_description);
+        htls_error_t history[HTLS_ERROR_QUEUE_CAPACITY];
+        size_t count=htls_get_error_history(tls,history,HTLS_ERROR_QUEUE_CAPACITY);
+        for(size_t i=0;i<count;i++)
+        {
+            if(history[i]==HTLS_ERROR_HSM) result.has_hsm_error_history=true;
+        }
+    }
+    if(client!=NULL) htls_dtls_context_free(client);
+    if(server!=NULL) htls_dtls_context_free(server);
+    return ok;
 }
 
 struct QuicLink
@@ -1978,6 +2341,120 @@ static bool test_wrong_key_type_fails_closed(void)
     return ok;
 }
 
+
+static bool test_hsm_rsa_padding_failure(void)
+{
+    TestCert rsa_cert;
+    HsmEnv env;
+    CHECK(make_rsa_cert(rsa_cert));
+    CHECK(hsm_env_init(env));
+    hhsm_object_t *obj=NULL;
+    CHECK(hsm_import_rsa(env,rsa_cert,&obj));
+    hx509_hsm_key_binding_t binding;
+    hx509_hsm_key_binding_init(&binding,env.session,obj);
+    ConfigOptions opt;
+    opt.min_version=HTLS_VERSION_TLS12;
+    opt.max_version=HTLS_VERSION_TLS12;
+    opt.cipher=HTLS_CIPHER_RSA_AES128_GCM_SHA256;
+    opt.server_cert=&rsa_cert;
+    opt.trust_anchor=&rsa_cert;
+#if HTLS_ENABLE_OPS_HOOKS
+    HsmOpsCollector collector;
+    htls_ops_hooks_t hooks=hsm_ops_make_hooks(&collector);
+    opt.ops_hooks=&hooks;
+#endif
+    TamperResult software_result;
+    CHECK(run_pair_tampered_rsa_key_exchange(opt,software_result));
+    CHECK(software_result.tamper_applied);
+    CHECK(software_result.server_failed);
+    CHECK(software_result.server_error==HTLS_ERROR_DECRYPT);
+    CHECK(software_result.server_hsm_error==HHSM_OK);
+    CHECK(!software_result.has_hsm_error_history);
+    CHECK(software_result.alert_valid);
+    CHECK(software_result.alert_level==2);
+    CHECK(software_result.alert_description==20);
+#if HTLS_ENABLE_OPS_HOOKS
+    CHECK(collector.hsm_error_events==0);
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(collector.hsm_errors_metric==0);
+#endif
+    collector.reset();
+#endif
+    opt.server_binding=&binding;
+    TamperResult hsm_result;
+    CHECK(run_pair_tampered_rsa_key_exchange(opt,hsm_result));
+    CHECK(hsm_result.tamper_applied);
+    CHECK(hsm_result.server_failed);
+    CHECK(hsm_result.server_error==HTLS_ERROR_DECRYPT);
+    CHECK(hsm_result.server_hsm_error==HHSM_OK);
+    CHECK(!hsm_result.has_hsm_error_history);
+    CHECK(hsm_result.alert_valid);
+    CHECK(hsm_result.alert_level==2);
+    CHECK(hsm_result.alert_description==20);
+#if HTLS_ENABLE_OPS_HOOKS
+    CHECK(collector.hsm_error_events==0);
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(collector.hsm_errors_metric==0);
+#endif
+    collector.reset();
+#endif
+    opt.server_binding=NULL;
+    TamperResult dtls_software_result;
+    CHECK(run_dtls_tampered_rsa_key_exchange(opt,dtls_software_result));
+    CHECK(dtls_software_result.tamper_applied);
+    CHECK(dtls_software_result.server_failed);
+    CHECK(dtls_software_result.server_error==HTLS_ERROR_DECRYPT);
+    CHECK(dtls_software_result.server_hsm_error==HHSM_OK);
+    CHECK(!dtls_software_result.has_hsm_error_history);
+    CHECK(dtls_software_result.alert_valid);
+    CHECK(dtls_software_result.alert_level==2);
+    CHECK(dtls_software_result.alert_description==51);
+#if HTLS_ENABLE_OPS_HOOKS
+    CHECK(collector.hsm_error_events==0);
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(collector.hsm_errors_metric==0);
+#endif
+    collector.reset();
+#endif
+    opt.server_binding=&binding;
+    TamperResult dtls_hsm_result;
+    CHECK(run_dtls_tampered_rsa_key_exchange(opt,dtls_hsm_result));
+    CHECK(dtls_hsm_result.tamper_applied);
+    CHECK(dtls_hsm_result.server_failed);
+    CHECK(dtls_hsm_result.server_error==HTLS_ERROR_DECRYPT);
+    CHECK(dtls_hsm_result.server_hsm_error==HHSM_OK);
+    CHECK(!dtls_hsm_result.has_hsm_error_history);
+    CHECK(dtls_hsm_result.alert_valid);
+    CHECK(dtls_hsm_result.alert_level==2);
+    CHECK(dtls_hsm_result.alert_description==51);
+#if HTLS_ENABLE_OPS_HOOKS
+    CHECK(collector.hsm_error_events==0);
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(collector.hsm_errors_metric==0);
+#endif
+    collector.reset();
+#endif
+    /* 策略拒绝（对象未授予DECRYPT用途）仍为HSM失败，不得回落随机premaster。 */
+    const hhsm_mechanism_t sign_only[]={HHSM_MECH_RSA_PKCS1_V15};
+    hhsm_object_t *restricted=NULL;
+    CHECK(hsm_import_pem(env,rsa_cert.key_pem,HHSM_MECH_RSA_PKCS1_V15,
+                         HHSM_OBJECT_USAGE_SIGN,sign_only,1U,NULL,"rsa-sign-only",&restricted));
+    hx509_hsm_key_binding_t restricted_binding;
+    hx509_hsm_key_binding_init(&restricted_binding,env.session,restricted);
+    opt.server_binding=&restricted_binding;
+    opt.include_software_with_hsm=true;
+    bool ok=run_pair_expect_fail(opt,HTLS_ERROR_HSM,HHSM_ERR_POLICY);
+#if HTLS_ENABLE_OPS_HOOKS
+    CHECK(collector.hsm_error_events>=1);
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(collector.hsm_errors_metric>=1);
+#endif
+#endif
+    ok=hsm_env_destroy(env)&&ok;
+    cert_free(rsa_cert);
+    return ok;
+}
+
 static bool test_nonblocking_and_write_retry(void)
 {
     TestCert cert;
@@ -2482,7 +2959,7 @@ static bool hsm_generate_stateful_key(HsmEnv &env,htls_hsm_stateful_algorithm_t 
                                "stateful",out);
 }
 
-static bool hsm_stateful_spki(hhsm_object_t *object,std::vector<uint8_t> &spki)
+static bool hsm_stateful_public_key(hhsm_object_t *object,std::vector<uint8_t> &public_key)
 {
     std::vector<uint8_t> blob(65536U,0U);
     size_t blob_length=0U;
@@ -2491,8 +2968,12 @@ static bool hsm_stateful_spki(hhsm_object_t *object,std::vector<uint8_t> &spki)
         return false;
     }
     blob.resize(blob_length);
-    std::vector<uint8_t> public_key;
-    if(!hsm_blob_field(blob,2U,public_key)||public_key.empty()) return false;
+    return hsm_blob_field(blob,2U,public_key)&&!public_key.empty();
+}
+
+static bool hsm_stateful_spki_from_public_key(const std::vector<uint8_t> &public_key,std::vector<uint8_t> &spki)
+{
+    if(public_key.empty()) return false;
     static const uint8_t oid[]={0x06,0x0b,0x2a,0x86,0x48,0x86,0xf7,0x0d,0x01,0x09,0x10,0x03,0x11};
     std::vector<uint8_t> oid_tlv(oid,oid+sizeof(oid));
     std::vector<uint8_t> algorithm=der_tlv(0x30U,oid_tlv);
@@ -2504,6 +2985,12 @@ static bool hsm_stateful_spki(hhsm_object_t *object,std::vector<uint8_t> &spki)
     content.insert(content.end(),bit_string.begin(),bit_string.end());
     spki=der_tlv(0x30U,content);
     return true;
+}
+
+static bool hsm_stateful_spki(hhsm_object_t *object,std::vector<uint8_t> &spki)
+{
+    std::vector<uint8_t> public_key;
+    return hsm_stateful_public_key(object,public_key)&&hsm_stateful_spki_from_public_key(public_key,spki);
 }
 
 static bool test_stateful_hsm(void)
@@ -2573,6 +3060,359 @@ static bool test_stateful_hsm(void)
         if(!ok) return false;
     }
     cert_free(ca_cert);
+    return true;
+}
+
+struct VerifyCertExpect
+{
+    const std::vector<uint8_t> *der=NULL;
+    bool called=false;
+    bool matched=false;
+};
+
+static bool verify_cert_expect_cb(htls_context_t *context,const uint8_t *certificate,size_t certificate_length,void *usr)
+{
+    (void)context;
+    VerifyCertExpect *expect=(VerifyCertExpect *)usr;
+    if((expect==NULL)||(expect->der==NULL)||(certificate==NULL)) return false;
+    expect->called=true;
+    expect->matched=(expect->der->size()==certificate_length)
+                    && (memcmp(expect->der->data(),certificate,certificate_length)==0);
+    return true;
+}
+
+static bool test_stateful_store_sni(void)
+{
+    TestCert ca_cert;
+    TestCert rsa_cert;
+    TestCert ec_cert;
+    CHECK(make_rsa_cert(ca_cert,"Stateful Store CA","localhost",true));
+    CHECK(make_rsa_cert(rsa_cert,"other.example","other.example"));
+    CHECK(make_ec_cert(ec_cert,HTLS_EC_CURVE_P256,NID_X9_62_prime256v1,"localhost","localhost"));
+    const htls_hsm_stateful_algorithm_t algorithms[]={
+        HTLS_HSM_STATEFUL_LMS,HTLS_HSM_STATEFUL_HSS,HTLS_HSM_STATEFUL_XMSS
+    };
+    for(size_t i=0;i<sizeof(algorithms)/sizeof(algorithms[0]);i++)
+    {
+        HsmEnv env;
+        CHECK(hsm_env_init(env));
+        hhsm_object_t *stateful_obj=NULL;
+        hhsm_object_t *rsa_obj=NULL;
+        CHECK(hsm_generate_stateful_key(env,algorithms[i],&stateful_obj));
+        CHECK(hsm_import_rsa(env,rsa_cert,&rsa_obj,"store-rsa"));
+        std::vector<uint8_t> spki;
+        CHECK(hsm_stateful_spki(stateful_obj,spki));
+        TestCert leaf_cert;
+        CHECK(make_custom_leaf_cert(leaf_cert,ca_cert,spki,(long)(90+i),"stateful.example"));
+        hx509_hsm_key_binding_t stateful_binding;
+        hx509_hsm_key_binding_t rsa_binding;
+        hx509_hsm_key_binding_init(&stateful_binding,env.session,stateful_obj);
+        hx509_hsm_key_binding_init(&rsa_binding,env.session,rsa_obj);
+        htls_certificate_store_t *store=htls_certificate_store_create(4);
+        CHECK(store!=NULL);
+        htls_server_certificate_t entry;
+        memset(&entry,0,sizeof(entry));
+        entry.certificate=rsa_cert.der.data();
+        entry.certificate_length=rsa_cert.der.size();
+        htls_server_certificate_set_hsm_binding(&entry,&rsa_binding,HTLS_HSM_STATEFUL_NONE);
+        CHECK(htls_certificate_store_add_server_certificate(store,&entry));
+        memset(&entry,0,sizeof(entry));
+        entry.server_name="stateful.example";
+        entry.certificate=leaf_cert.der.data();
+        entry.certificate_length=leaf_cert.der.size();
+        htls_server_certificate_set_hsm_binding(&entry,&stateful_binding,HTLS_HSM_STATEFUL_NONE);
+        CHECK(htls_certificate_store_add_server_certificate(store,&entry));
+        CHECK(htls_certificate_store_build_chains(store));
+        VerifyCertExpect expect;
+        expect.der=&leaf_cert.der;
+        ConfigOptions opt;
+        opt.min_version=HTLS_VERSION_TLS13;
+        opt.max_version=HTLS_VERSION_TLS13;
+        opt.cipher=HTLS_CIPHER_AES_128_GCM_SHA256;
+        opt.server_hsm=false;
+        opt.store=store;
+        opt.server_name="stateful.example";
+        opt.trust_anchor=&ca_cert;
+        opt.verify_callback=verify_cert_expect_cb;
+        opt.verify_usr=&expect;
+        bool ok=run_pair_handshake(opt);
+        hhsm_stateful_signature_info_t info;
+        ok=(hhsm_object_stateful_signature_info(stateful_obj,&info)==HHSM_OK)
+           &&(info.leaf_index==1U)&&expect.called&&expect.matched&&ok;
+        /* 其他SNI应选默认RSA证书且不推进有状态密钥状态。 */
+        VerifyCertExpect default_expect;
+        default_expect.der=&rsa_cert.der;
+        opt.server_name="other.example";
+        opt.trust_anchor=&rsa_cert;
+        opt.verify_usr=&default_expect;
+        ok=run_pair_handshake(opt)&&ok;
+        ok=(hhsm_object_stateful_signature_info(stateful_obj,&info)==HHSM_OK)
+           &&(info.leaf_index==1U)&&default_expect.called&&default_expect.matched&&ok;
+        if(i==0)
+        {
+            /* 存储中仅有带SNI的有状态证书条目时也可按SNI完成握手。 */
+            htls_certificate_store_t *only_store=htls_certificate_store_create(2);
+            ok=(only_store!=NULL)&&ok;
+            if(only_store!=NULL)
+            {
+                memset(&entry,0,sizeof(entry));
+                entry.server_name="stateful.example";
+                entry.certificate=leaf_cert.der.data();
+                entry.certificate_length=leaf_cert.der.size();
+                htls_server_certificate_set_hsm_binding(&entry,&stateful_binding,HTLS_HSM_STATEFUL_NONE);
+                ok=htls_certificate_store_add_server_certificate(only_store,&entry)&&ok;
+                ok=htls_certificate_store_build_chains(only_store)&&ok;
+                VerifyCertExpect only_expect;
+                only_expect.der=&leaf_cert.der;
+                opt.store=only_store;
+                opt.server_name="stateful.example";
+                opt.trust_anchor=&ca_cert;
+                opt.verify_callback=verify_cert_expect_cb;
+                opt.verify_usr=&only_expect;
+                opt.client_sig_algs=NULL;
+                opt.client_sig_alg_count=0;
+                ok=run_pair_handshake(opt)&&ok;
+                ok=(hhsm_object_stateful_signature_info(stateful_obj,&info)==HHSM_OK)
+                   &&(info.leaf_index==2U)&&only_expect.called&&only_expect.matched&&ok;
+                htls_certificate_store_free(only_store);
+                opt.store=store;
+            }
+        }
+        /* 同名条目存在但客户端能力不兼容时不得回退到默认证书。 */
+        const uint16_t rsa_only[]={
+            HTLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA256,
+            HTLS_SIGNATURE_ALGORITHM_RSA_SHA256
+        };
+        opt.server_name="stateful.example";
+        opt.trust_anchor=&ca_cert;
+        opt.verify_callback=NULL;
+        opt.verify_usr=NULL;
+        opt.client_sig_algs=rsa_only;
+        opt.client_sig_alg_count=sizeof(rsa_only)/sizeof(rsa_only[0]);
+        ok=run_pair_expect_fail(opt,HTLS_ERROR_BAD_CERTIFICATE,HHSM_OK)&&ok;
+        htls_certificate_store_free(store);
+        ok=hsm_env_destroy(env)&&ok;
+        cert_free(leaf_cert);
+        if(!ok) return false;
+    }
+    cert_free(ca_cert);
+    cert_free(rsa_cert);
+    cert_free(ec_cert);
+    return true;
+}
+
+static bool test_stateful_store_mixed_selection(void)
+{
+    TestCert ca_cert;
+    TestCert rsa_cert;
+    TestCert ec_cert;
+    CHECK(make_rsa_cert(ca_cert,"Stateful Mixed CA","localhost",true));
+    CHECK(make_rsa_cert(rsa_cert,"localhost","localhost"));
+    CHECK(make_ec_cert(ec_cert,HTLS_EC_CURVE_P256,NID_X9_62_prime256v1,"localhost","localhost"));
+    HsmEnv env;
+    CHECK(hsm_env_init(env));
+    hhsm_object_t *stateful_obj=NULL;
+    hhsm_object_t *rsa_obj=NULL;
+    hhsm_object_t *ec_obj=NULL;
+    CHECK(hsm_generate_stateful_key(env,HTLS_HSM_STATEFUL_LMS,&stateful_obj));
+    CHECK(hsm_import_rsa(env,rsa_cert,&rsa_obj,"mixed-rsa"));
+    CHECK(hsm_import_ec(env,ec_cert,&ec_obj,"mixed-ec"));
+    std::vector<uint8_t> spki;
+    CHECK(hsm_stateful_spki(stateful_obj,spki));
+    TestCert stateful_cert;
+    CHECK(make_custom_leaf_cert(stateful_cert,ca_cert,spki,120,"localhost"));
+    hx509_hsm_key_binding_t stateful_binding,rsa_binding,ec_binding;
+    hx509_hsm_key_binding_init(&stateful_binding,env.session,stateful_obj);
+    hx509_hsm_key_binding_init(&rsa_binding,env.session,rsa_obj);
+    hx509_hsm_key_binding_init(&ec_binding,env.session,ec_obj);
+    htls_certificate_store_t *store=htls_certificate_store_create(4);
+    CHECK(store!=NULL);
+    htls_server_certificate_t entry;
+    memset(&entry,0,sizeof(entry));
+    entry.server_name="localhost";
+    entry.certificate=stateful_cert.der.data();
+    entry.certificate_length=stateful_cert.der.size();
+    htls_server_certificate_set_hsm_binding(&entry,&stateful_binding,HTLS_HSM_STATEFUL_LMS);
+    CHECK(htls_certificate_store_add_server_certificate(store,&entry));
+    memset(&entry,0,sizeof(entry));
+    entry.server_name="localhost";
+    entry.certificate=rsa_cert.der.data();
+    entry.certificate_length=rsa_cert.der.size();
+    htls_server_certificate_set_hsm_binding(&entry,&rsa_binding,HTLS_HSM_STATEFUL_NONE);
+    CHECK(htls_certificate_store_add_server_certificate(store,&entry));
+    memset(&entry,0,sizeof(entry));
+    entry.server_name="localhost";
+    entry.certificate=ec_cert.der.data();
+    entry.certificate_length=ec_cert.der.size();
+    htls_server_certificate_set_hsm_binding(&entry,&ec_binding,HTLS_HSM_STATEFUL_NONE);
+    CHECK(htls_certificate_store_add_server_certificate(store,&entry));
+    memset(&entry,0,sizeof(entry));
+    entry.certificate=rsa_cert.der.data();
+    entry.certificate_length=rsa_cert.der.size();
+    htls_server_certificate_set_hsm_binding(&entry,&rsa_binding,HTLS_HSM_STATEFUL_NONE);
+    CHECK(htls_certificate_store_add_server_certificate(store,&entry));
+    CHECK(htls_certificate_store_build_chains(store));
+    static const uint16_t rsa_sigalgs[]={
+        HTLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA256,
+        HTLS_SIGNATURE_ALGORITHM_RSA_SHA256
+    };
+    static const uint16_t ec_sigalgs[]={
+        HTLS_SIGNATURE_ALGORITHM_ECDSA_SHA256
+    };
+    static const uint16_t lms_sigalgs[]={
+        HTLS_SIGNATURE_SCHEME_HSM_LMS
+    };
+    struct SelectionCase
+    {
+        const uint16_t *sigalgs;
+        size_t count;
+        const std::vector<uint8_t> *expected;
+        const TestCert *trust_anchor;
+    };
+    const SelectionCase cases[]={
+        {rsa_sigalgs,sizeof(rsa_sigalgs)/sizeof(rsa_sigalgs[0]),&rsa_cert.der,&rsa_cert},
+        {ec_sigalgs,sizeof(ec_sigalgs)/sizeof(ec_sigalgs[0]),&ec_cert.der,&ec_cert},
+        {lms_sigalgs,sizeof(lms_sigalgs)/sizeof(lms_sigalgs[0]),&stateful_cert.der,&ca_cert}
+    };
+    bool ok=true;
+    for(size_t i=0;i<sizeof(cases)/sizeof(cases[0]);i++)
+    {
+        VerifyCertExpect expect;
+        expect.der=cases[i].expected;
+        ConfigOptions opt;
+        opt.min_version=HTLS_VERSION_TLS13;
+        opt.max_version=HTLS_VERSION_TLS13;
+        opt.cipher=HTLS_CIPHER_AES_128_GCM_SHA256;
+        opt.server_hsm=false;
+        opt.store=store;
+        opt.server_name="localhost";
+        opt.trust_anchor=cases[i].trust_anchor;
+        opt.client_sig_algs=cases[i].sigalgs;
+        opt.client_sig_alg_count=cases[i].count;
+        opt.verify_callback=verify_cert_expect_cb;
+        opt.verify_usr=&expect;
+        ok=run_pair_handshake(opt)&&ok;
+        ok=expect.called&&expect.matched&&ok;
+        if(!ok) break;
+    }
+    ok=hsm_env_destroy(env)&&ok;
+    htls_certificate_store_free(store);
+    cert_free(ca_cert);
+    cert_free(rsa_cert);
+    cert_free(ec_cert);
+    cert_free(stateful_cert);
+    return ok;
+}
+
+static bool test_stateful_mtls(void)
+{
+    TestCert ca_cert;
+    TestCert rsa_cert;
+    CHECK(make_rsa_cert(ca_cert,"Stateful MTLS CA","localhost",true));
+    CHECK(make_rsa_cert(rsa_cert,"localhost","localhost"));
+    const htls_hsm_stateful_algorithm_t algorithms[]={
+        HTLS_HSM_STATEFUL_LMS,HTLS_HSM_STATEFUL_HSS,HTLS_HSM_STATEFUL_XMSS
+    };
+    for(size_t i=0;i<sizeof(algorithms)/sizeof(algorithms[0]);i++)
+    {
+        HsmEnv env;
+        CHECK(hsm_env_init(env));
+        hhsm_object_t *server_obj=NULL;
+        hhsm_object_t *client_obj=NULL;
+        CHECK(hsm_import_rsa(env,rsa_cert,&server_obj,"mtls-server"));
+        CHECK(hsm_generate_stateful_key(env,algorithms[i],&client_obj));
+        std::vector<uint8_t> spki;
+        CHECK(hsm_stateful_spki(client_obj,spki));
+        TestCert client_cert;
+        CHECK(make_custom_leaf_cert(client_cert,ca_cert,spki,(long)(140+i),"client"));
+        hx509_hsm_key_binding_t server_binding,client_binding;
+        hx509_hsm_key_binding_init(&server_binding,env.session,server_obj);
+        hx509_hsm_key_binding_init(&client_binding,env.session,client_obj);
+        ConfigOptions opt;
+        opt.min_version=HTLS_VERSION_TLS13;
+        opt.max_version=HTLS_VERSION_TLS13;
+        opt.cipher=HTLS_CIPHER_AES_128_GCM_SHA256;
+        opt.server_cert=&rsa_cert;
+        opt.trust_anchor=&rsa_cert;
+        opt.server_binding=&server_binding;
+        opt.client_cert=&client_cert;
+        opt.client_binding=&client_binding;
+        opt.client_hsm=true;
+        opt.client_stateful=algorithms[i];
+        opt.client_trust_anchor=&ca_cert;
+        opt.require_client_cert=true;
+        bool ok=run_pair_handshake(opt);
+        hhsm_stateful_signature_info_t info;
+        ok=(hhsm_object_stateful_signature_info(client_obj,&info)==HHSM_OK)
+           &&(info.leaf_index==1U)&&ok;
+        ok=hsm_env_destroy(env)&&ok;
+        cert_free(client_cert);
+        if(!ok) return false;
+    }
+    /* 反向：服务端有状态证书，普通客户端不配置任何有状态私钥。 */
+    for(size_t i=0;i<sizeof(algorithms)/sizeof(algorithms[0]);i++)
+    {
+        HsmEnv env;
+        CHECK(hsm_env_init(env));
+        hhsm_object_t *server_obj=NULL;
+        CHECK(hsm_generate_stateful_key(env,algorithms[i],&server_obj));
+        std::vector<uint8_t> spki;
+        CHECK(hsm_stateful_spki(server_obj,spki));
+        TestCert server_cert;
+        CHECK(make_custom_leaf_cert(server_cert,ca_cert,spki,(long)(160+i),"localhost"));
+        hx509_hsm_key_binding_t server_binding;
+        hx509_hsm_key_binding_init(&server_binding,env.session,server_obj);
+        ConfigOptions opt;
+        opt.min_version=HTLS_VERSION_TLS13;
+        opt.max_version=HTLS_VERSION_TLS13;
+        opt.cipher=HTLS_CIPHER_AES_128_GCM_SHA256;
+        opt.server_cert=&server_cert;
+        opt.trust_anchor=&ca_cert;
+        opt.server_binding=&server_binding;
+        opt.server_stateful=algorithms[i];
+        bool ok=run_pair_handshake(opt);
+        hhsm_stateful_signature_info_t info;
+        ok=(hhsm_object_stateful_signature_info(server_obj,&info)==HHSM_OK)
+           &&(info.leaf_index==1U)&&ok;
+        ok=hsm_env_destroy(env)&&ok;
+        cert_free(server_cert);
+        if(!ok) return false;
+    }
+    /* XMSS签名的证书链配合signature_algorithms_cert 0xFE03。 */
+    {
+        HsmEnv env;
+        CHECK(hsm_env_init(env));
+        hhsm_object_t *server_obj=NULL;
+        CHECK(hsm_generate_stateful_key(env,HTLS_HSM_STATEFUL_XMSS,&server_obj));
+        std::vector<uint8_t> public_key;
+        CHECK(hsm_stateful_public_key(server_obj,public_key));
+        std::vector<uint8_t> spki;
+        CHECK(hsm_stateful_spki_from_public_key(public_key,spki));
+        TestCert server_cert;
+        CHECK(make_xmss_signed_leaf_cert(server_cert,ca_cert,spki,180,"localhost"));
+        hx509_hsm_key_binding_t server_binding;
+        hx509_hsm_key_binding_init(&server_binding,env.session,server_obj);
+        static const uint16_t cert_sigalgs[]={HTLS_SIGNATURE_SCHEME_HSM_XMSS};
+        ConfigOptions opt;
+        opt.min_version=HTLS_VERSION_TLS13;
+        opt.max_version=HTLS_VERSION_TLS13;
+        opt.cipher=HTLS_CIPHER_AES_128_GCM_SHA256;
+        opt.server_cert=&server_cert;
+        opt.server_binding=&server_binding;
+        opt.server_stateful=HTLS_HSM_STATEFUL_XMSS;
+        opt.verify_mode=HTLS_VERIFY_NONE;
+        opt.client_cert_sig_algs=cert_sigalgs;
+        opt.client_cert_sig_alg_count=sizeof(cert_sigalgs)/sizeof(cert_sigalgs[0]);
+        bool ok=run_pair_handshake(opt);
+        hhsm_stateful_signature_info_t info;
+        ok=(hhsm_object_stateful_signature_info(server_obj,&info)==HHSM_OK)
+           &&(info.leaf_index==1U)&&ok;
+        ok=hsm_env_destroy(env)&&ok;
+        cert_free(server_cert);
+        if(!ok) return false;
+    }
+    cert_free(ca_cert);
+    cert_free(rsa_cert);
     return true;
 }
 
@@ -2727,6 +3567,7 @@ int main(int argc,const char *argv[])
         {"sni_store_tls12_tls13",test_sni_store_tls12_tls13},
         {"policy_no_fallback",test_policy_no_fallback},
         {"wrong_key_type_fails_closed",test_wrong_key_type_fails_closed},
+        {"hsm_rsa_padding_failure",test_hsm_rsa_padding_failure},
         {"nonblocking_and_write_retry",test_nonblocking_and_write_retry},
         {"dtls_hsm",test_dtls_hsm},
         {"quic_hsm",test_quic_hsm},
@@ -2735,6 +3576,9 @@ int main(int argc,const char *argv[])
         {"gost_hsm",test_gost_hsm},
         {"pq_hsm",test_pq_hsm},
         {"stateful_hsm",test_stateful_hsm},
+        {"stateful_store_sni",test_stateful_store_sni},
+        {"stateful_store_mixed_selection",test_stateful_store_mixed_selection},
+        {"stateful_mtls",test_stateful_mtls},
         {"pkcs11_mock_hsm",test_pkcs11_mock_hsm},
         {"credentials_hsm_api",test_credentials_hsm_api},
         {"default_path_regression",test_default_path_regression}

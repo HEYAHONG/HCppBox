@@ -1160,16 +1160,26 @@ htls_context_t *htls_context_init(void *buffer,size_t buffer_size,const htls_tls
         selected_server_certificate=htls_certificate_store_select(config->certificate_store,NULL);
         if(selected_server_certificate==NULL)
         {
-            return NULL;
+            if(htls_certificate_store_count(config->certificate_store)==0)
+            {
+                return NULL;
+            }
         }
-        htls_tls_config_apply_server_certificate(&effective_config,selected_server_certificate);
+        else
+        {
+            htls_tls_config_apply_server_certificate(&effective_config,selected_server_certificate);
+        }
     }
     uint8_t certificate_key_type=HTLS_CERTIFICATE_KEY_NONE;
     uint16_t certificate_ec_named_curve=0;
     htls_rsa_pss_info_t certificate_pss;
     htls_pq_signature_algorithm_t certificate_pq_algorithm=HTLS_PQ_SIGNATURE_ALGORITHM_NONE;
     memset(&certificate_pss,0,sizeof(certificate_pss));
-    if(!htls_tls_config_get_certificate_info(&effective_config,&certificate_key_type,&certificate_ec_named_curve,&certificate_pss,&certificate_pq_algorithm))
+    bool deferred_certificate_info=(config->role==HTLS_ROLE_SERVER)
+                                   && (config->certificate_store!=NULL)
+                                   && (selected_server_certificate==NULL);
+    if(!deferred_certificate_info
+            && !htls_tls_config_get_certificate_info(&effective_config,&certificate_key_type,&certificate_ec_named_curve,&certificate_pss,&certificate_pq_algorithm))
     {
         return NULL;
     }
@@ -2199,7 +2209,9 @@ static bool h_htls_is_session_reused(const htls_context_t *context)
     {
         return false;
     }
-    return context->flags.resuming || (context->flags.tls13 && context->flags.tls13_psk_selected);
+    return context->flags.resuming
+           || (context->flags.tls13 && context->flags.tls13_psk_selected
+               && (context->tls13_psk_source==HTLS_TLS13_PSK_SOURCE_RESUMPTION));
 }
 
 static const char *h_htls_get_server_name(const htls_context_t *context)

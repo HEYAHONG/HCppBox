@@ -121,7 +121,9 @@ static void htls_ops_make_event(htls_context_t *context,htls_ops_event_t *event,
     event->event_code=type;
     event->cipher_suite=context->cipher_suite;
     event->value=value;
-    if(context->flags.resuming || (context->flags.tls13 && context->flags.tls13_psk_selected))
+    if(context->flags.resuming
+            || (context->flags.tls13 && context->flags.tls13_psk_selected
+                && (context->tls13_psk_source==HTLS_TLS13_PSK_SOURCE_RESUMPTION)))
     {
         event->flags|=HTLS_OPS_FLAG_RESUMED;
     }
@@ -423,7 +425,8 @@ static void htls_ops_emit_handshake_complete(htls_context_t *context)
     }
     context->ops_flags|=HTLS_OPS_STATE_DECISIONS_EMITTED;
     bool resumed=context->flags.resuming
-                 || (context->flags.tls13 && context->flags.tls13_psk_selected);
+                 || (context->flags.tls13 && context->flags.tls13_psk_selected
+                     && (context->tls13_psk_source==HTLS_TLS13_PSK_SOURCE_RESUMPTION));
     if(resumed)
     {
         htls_ops_metric_add(context,HTLS_OPS_METRIC_SESSION_RESUMED,1);

@@ -12,7 +12,8 @@ FFDHE、PSK/0-RTT/会话恢复/NST、KeyUpdate、Exporter、证书压缩、PQ �
 传输/流控/恢复/CID/迁移/Retry；GOST 7 套件默认关闭、需显式配置。支持证书链验证、ALPN、SNI、
 多证书/证书存储、OCSP stapling、PKCS#12 与加密私钥加载。支持通过 `hx509_hsm_key_binding_t`
 将 TLS/DTLS/QUIC 证书私钥绑定到 HSM（签名、RSA 解密、静态密钥协商及有状态签名原子推进），
-未配置绑定时保持原有软件私钥路径。
+未配置绑定时保持原有软件私钥路径；有状态 LMS/HSS/XMSS 证书可经证书存储按 SNI 与客户端能力选择，
+TLS1.3 mTLS 与证书链签名算法匹配支持 0xFE01~0xFE03；外部 PSK 与会话恢复分别记录恢复状态和 OPS 事件。
 
 网络回调返回 0 时按非阻塞语义返回 `HTLS_WANT_READ`/`HTLS_WANT_WRITE`；DTLS/QUIC 使用显式
 定时器接口。支持上下文锁定/解锁回调、0-RTT 持久化回调、主动 fatal alert 等可选能力；

@@ -625,6 +625,14 @@ struct OpsTlsOptions
     bool server_require_client_certificate=false;
     bool client_pha=false;
     bool server_pha=false;
+    const uint8_t *client_psk=NULL;
+    size_t client_psk_length=0;
+    const uint8_t *client_psk_identity=NULL;
+    size_t client_psk_identity_length=0;
+    const uint8_t *server_psk=NULL;
+    size_t server_psk_length=0;
+    const uint8_t *server_psk_identity=NULL;
+    size_t server_psk_identity_length=0;
 };
 
 struct OpsTlsPair
@@ -696,6 +704,11 @@ static bool ops_tls_pair_create(OpsTlsPair &pair,const OpsTlsOptions &options)
     }
     pair.server_config.max_early_data_size=options.server_max_early_data;
     htls_tls_config_set_early_data_replay_check(&pair.server_config,options.replay_check,options.replay_usr);
+    if((options.server_psk!=NULL)&&(options.server_psk_length>0))
+    {
+        htls_tls_config_set_psk(&pair.server_config,options.server_psk,options.server_psk_length,
+                                options.server_psk_identity,options.server_psk_identity_length);
+    }
     if(options.server_lock!=NULL)
     {
         htls_tls_config_set_lock(&pair.server_config,htls_ops_test_lock_callback,htls_ops_test_unlock_callback,options.server_lock);
@@ -729,6 +742,11 @@ static bool ops_tls_pair_create(OpsTlsPair &pair,const OpsTlsOptions &options)
         htls_tls_config_set_session_ticket(&pair.client_config,true,NULL,0);
     }
     pair.client_config.flags.early_data=options.client_early_data;
+    if((options.client_psk!=NULL)&&(options.client_psk_length>0))
+    {
+        htls_tls_config_set_psk(&pair.client_config,options.client_psk,options.client_psk_length,
+                                options.client_psk_identity,options.client_psk_identity_length);
+    }
     if(options.client_lock!=NULL)
     {
         htls_tls_config_set_lock(&pair.client_config,htls_ops_test_lock_callback,htls_ops_test_unlock_callback,options.client_lock);
@@ -1659,6 +1677,8 @@ static bool htls_ops_test_resumption_early_data(void)
     OpsTlsPair pair1;
     CHECK(ops_tls_pair_create(pair1,options));
     CHECK(ops_tls_pair_connect(pair1));
+    CHECK(!htls_is_session_reused(pair1.client));
+    CHECK(!htls_is_session_reused(pair1.server));
     uint8_t buffer[32];
     memset(buffer,0,sizeof(buffer));
     CHECK(ops_tls_pair_exchange(pair1,(const uint8_t *)"tls13",5,buffer));
@@ -1696,6 +1716,10 @@ static bool htls_ops_test_resumption_early_data(void)
     OpsTlsPair pair2;
     CHECK(ops_tls_pair_create(pair2,round2_options));
     CHECK(ops_tls_pair_connect(pair2));
+    CHECK(htls_is_session_reused(pair2.client));
+    CHECK(htls_is_session_reused(pair2.server));
+    CHECK(pair2.client->tls13_psk_source==HTLS_TLS13_PSK_SOURCE_RESUMPTION);
+    CHECK(pair2.server->tls13_psk_source==HTLS_TLS13_PSK_SOURCE_RESUMPTION);
     CHECK(ops_tls_pair_exchange(pair2,(const uint8_t *)"resume",6,buffer));
     ops_tls_pair_free(pair2);
     CHECK(round2_client.bad_event_fields.load()==0);
@@ -1710,6 +1734,103 @@ static bool htls_ops_test_resumption_early_data(void)
     CHECK((round2_client.metric_total(HTLS_OPS_METRIC_EARLY_DATA_ACCEPTED)+round2_client.metric_total(HTLS_OPS_METRIC_EARLY_DATA_REJECTED))>=1);
 #endif
     htls_session_cache_free(client_cache);
+    return true;
+}
+
+static bool htls_ops_test_external_psk(void)
+{
+    static const uint8_t psk[]={0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88,
+                                0x99,0xaa,0xbb,0xcc,0xdd,0xee,0xff,0x10};
+    static const uint8_t identity[]="ops-ext-psk";
+    static const uint8_t wrong_identity[]="ops-other-psk";
+    OpsCollector client_collector;
+    OpsCollector server_collector;
+    htls_ops_hooks_t client_hooks=htls_ops_test_make_hooks(&client_collector);
+    htls_ops_hooks_t server_hooks=htls_ops_test_make_hooks(&server_collector);
+    OpsTlsOptions options;
+    options.version=HTLS_VERSION_TLS13;
+    options.client_hooks=&client_hooks;
+    options.server_hooks=&server_hooks;
+    options.client_ticket_request=false;
+    options.client_psk=psk;
+    options.client_psk_length=sizeof(psk);
+    options.client_psk_identity=identity;
+    options.client_psk_identity_length=sizeof(identity)-1;
+    options.server_psk=psk;
+    options.server_psk_length=sizeof(psk);
+    options.server_psk_identity=identity;
+    options.server_psk_identity_length=sizeof(identity)-1;
+    OpsTlsPair pair;
+    CHECK(ops_tls_pair_create(pair,options));
+    CHECK(ops_tls_pair_connect(pair));
+    CHECK(!htls_is_session_reused(pair.client));
+    CHECK(!htls_is_session_reused(pair.server));
+    CHECK(pair.client->flags.tls13_psk_selected);
+    CHECK(pair.server->flags.tls13_psk_selected);
+    CHECK(pair.client->tls13_psk_source==HTLS_TLS13_PSK_SOURCE_EXTERNAL);
+    CHECK(pair.server->tls13_psk_source==HTLS_TLS13_PSK_SOURCE_EXTERNAL);
+    uint8_t buffer[16];
+    CHECK(ops_tls_pair_exchange(pair,(const uint8_t *)"extpsk",6,buffer));
+    ops_tls_pair_free(pair);
+    CHECK(client_collector.bad_event_fields.load()==0);
+    CHECK(server_collector.bad_event_fields.load()==0);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_SESSION_RESUMED)==0);
+    CHECK(server_collector.count_event(HTLS_OPS_EVENT_SESSION_RESUMED)==0);
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_SESSION_RESUMPTION_REJECTED)==0);
+    CHECK(server_collector.count_event(HTLS_OPS_EVENT_SESSION_RESUMPTION_REJECTED)==0);
+    htls_ops_event_t event;
+    CHECK(client_collector.last_event_of_type(HTLS_OPS_EVENT_HANDSHAKE_COMPLETE,&event));
+    CHECK((event.flags&HTLS_OPS_FLAG_PSK)!=0);
+    CHECK((event.flags&HTLS_OPS_FLAG_RESUMED)==0);
+    CHECK(server_collector.last_event_of_type(HTLS_OPS_EVENT_HANDSHAKE_COMPLETE,&event));
+    CHECK((event.flags&HTLS_OPS_FLAG_PSK)!=0);
+    CHECK((event.flags&HTLS_OPS_FLAG_RESUMED)==0);
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_SESSION_RESUMED)==0);
+    CHECK(server_collector.metric_total(HTLS_OPS_METRIC_SESSION_RESUMED)==0);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_SESSION_RESUMPTION_REJECTED)==0);
+    CHECK(server_collector.metric_total(HTLS_OPS_METRIC_SESSION_RESUMPTION_REJECTED)==0);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_HANDSHAKE_SUCCESS)==1);
+    CHECK(server_collector.metric_total(HTLS_OPS_METRIC_HANDSHAKE_SUCCESS)==1);
+#endif
+    /* 外部PSK被拒绝后回退完整握手，不应产生恢复成功/恢复被拒事件。 */
+    OpsCollector reject_client_collector;
+    OpsCollector reject_server_collector;
+    htls_ops_hooks_t reject_client_hooks=htls_ops_test_make_hooks(&reject_client_collector);
+    htls_ops_hooks_t reject_server_hooks=htls_ops_test_make_hooks(&reject_server_collector);
+    OpsTlsOptions reject_options=options;
+    reject_options.client_hooks=&reject_client_hooks;
+    reject_options.server_hooks=&reject_server_hooks;
+    reject_options.client_psk_identity=wrong_identity;
+    reject_options.client_psk_identity_length=sizeof(wrong_identity)-1;
+    OpsTlsPair reject_pair;
+    CHECK(ops_tls_pair_create(reject_pair,reject_options));
+    CHECK(ops_tls_pair_connect(reject_pair));
+    CHECK(!htls_is_session_reused(reject_pair.client));
+    CHECK(!htls_is_session_reused(reject_pair.server));
+    CHECK(!reject_pair.client->flags.tls13_psk_selected);
+    CHECK(!reject_pair.server->flags.tls13_psk_selected);
+    CHECK(reject_pair.client->tls13_psk_source==HTLS_TLS13_PSK_SOURCE_NONE);
+    CHECK(reject_pair.server->tls13_psk_source==HTLS_TLS13_PSK_SOURCE_NONE);
+    CHECK(ops_tls_pair_exchange(reject_pair,(const uint8_t *)"full",4,buffer));
+    ops_tls_pair_free(reject_pair);
+#if HTLS_ENABLE_AUDIT_HOOK
+    CHECK(reject_client_collector.count_event(HTLS_OPS_EVENT_SESSION_RESUMED)==0);
+    CHECK(reject_server_collector.count_event(HTLS_OPS_EVENT_SESSION_RESUMED)==0);
+    CHECK(reject_client_collector.count_event(HTLS_OPS_EVENT_SESSION_RESUMPTION_REJECTED)==0);
+    CHECK(reject_server_collector.count_event(HTLS_OPS_EVENT_SESSION_RESUMPTION_REJECTED)==0);
+    htls_ops_event_t reject_event;
+    CHECK(reject_client_collector.last_event_of_type(HTLS_OPS_EVENT_HANDSHAKE_COMPLETE,&reject_event));
+    CHECK((reject_event.flags&HTLS_OPS_FLAG_RESUMED)==0);
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(reject_client_collector.metric_total(HTLS_OPS_METRIC_SESSION_RESUMED)==0);
+    CHECK(reject_server_collector.metric_total(HTLS_OPS_METRIC_SESSION_RESUMED)==0);
+    CHECK(reject_client_collector.metric_total(HTLS_OPS_METRIC_SESSION_RESUMPTION_REJECTED)==0);
+    CHECK(reject_server_collector.metric_total(HTLS_OPS_METRIC_SESSION_RESUMPTION_REJECTED)==0);
+#endif
     return true;
 }
 
@@ -2270,6 +2391,10 @@ int htls_ops_test(int argc,const char *argv[])
         return 1;
     }
     if(!htls_ops_test_resumption_early_data())
+    {
+        return 1;
+    }
+    if(!htls_ops_test_external_psk())
     {
         return 1;
     }
