@@ -36,6 +36,8 @@ list(REMOVE_ITEM HBOX_UNITTEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_tes
 list(REMOVE_ITEM HBOX_UNITTEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_hsm_test.cpp)
 # hpkcs7 OAEP混合摘要互操作测试依赖OpenSSL库。
 list(REMOVE_ITEM HBOX_UNITTEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/hcrypto/hpkcs7/hpkcs7_oaep_interop_test.cpp)
+# hgf2m宏组合测试使用独立编译单元，单独在下方创建多个目标。
+list(REMOVE_ITEM HBOX_UNITTEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/hcrypto/hgf2m/hgf2m_macro_test.c)
 
 # 带第三方依赖的测试:依赖不存在时仅移除对应测试,不能影响其余测试编译。
 # htls互操作测试依赖OpenSSL与Threads
@@ -264,6 +266,41 @@ if(TARGET hhsm_fault_concurrency_test)
 endif()
 if(TARGET hhsm_fuzz_test)
     set_tests_properties(hhsm_fuzz_test PROPERTIES TIMEOUT 120)
+endif()
+
+# hgf2m独立宏组合编译与路径一致性测试。
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/hcrypto/hgf2m/hgf2m_macro_test.c)
+    set(HBOX_HGF2M_MACRO_CONFIGS "default;bin_off;bin_on_ct_off;ct_off")
+    foreach(HBOX_HGF2M_MACRO_CONFIG ${HBOX_HGF2M_MACRO_CONFIGS})
+        set(HBOX_HGF2M_MACRO_TARGET hgf2m_macro_${HBOX_HGF2M_MACRO_CONFIG}_test)
+        add_executable(${HBOX_HGF2M_MACRO_TARGET}
+            ${CMAKE_CURRENT_SOURCE_DIR}/hcrypto/hgf2m/hgf2m_macro_test.c
+            ${CMAKE_CURRENT_SOURCE_DIR}/../hcrypto/hgf2m.c)
+        set_property(TARGET ${HBOX_HGF2M_MACRO_TARGET} PROPERTY C_STANDARD 11)
+        target_include_directories(${HBOX_HGF2M_MACRO_TARGET} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/..
+            ${CMAKE_CURRENT_SOURCE_DIR}/../hcrypto)
+        target_compile_definitions(${HBOX_HGF2M_MACRO_TARGET} PRIVATE
+            HCRYPTO_ENABLE_INTERNAL_TEST_API=1)
+        if(HBOX_HGF2M_MACRO_CONFIG STREQUAL "default")
+            target_compile_definitions(${HBOX_HGF2M_MACRO_TARGET} PRIVATE
+                HGF2M_TEST_EXPECT_BIN=1 HGF2M_TEST_EXPECT_HCRYPTO=1)
+        elseif(HBOX_HGF2M_MACRO_CONFIG STREQUAL "bin_off")
+            target_compile_definitions(${HBOX_HGF2M_MACRO_TARGET} PRIVATE
+                HECDSA_BIN_CONSTANT_TIME=0
+                HGF2M_TEST_EXPECT_BIN=0 HGF2M_TEST_EXPECT_HCRYPTO=1)
+        elseif(HBOX_HGF2M_MACRO_CONFIG STREQUAL "bin_on_ct_off")
+            target_compile_definitions(${HBOX_HGF2M_MACRO_TARGET} PRIVATE
+                HCRYPTO_CONSTANT_TIME=0 HECDSA_BIN_CONSTANT_TIME=1
+                HGF2M_TEST_EXPECT_BIN=1 HGF2M_TEST_EXPECT_HCRYPTO=0)
+        elseif(HBOX_HGF2M_MACRO_CONFIG STREQUAL "ct_off")
+            target_compile_definitions(${HBOX_HGF2M_MACRO_TARGET} PRIVATE
+                HCRYPTO_CONSTANT_TIME=0
+                HGF2M_TEST_EXPECT_BIN=0 HGF2M_TEST_EXPECT_HCRYPTO=0)
+        endif()
+        add_test(NAME ${HBOX_HGF2M_MACRO_TARGET} COMMAND ${HBOX_HGF2M_MACRO_TARGET})
+        list(APPEND HBOX_UNITTEST_TARGETS ${HBOX_HGF2M_MACRO_TARGET})
+    endforeach()
 endif()
 
 # hpkcs7外部配置宏覆盖测试:仅对该测试目标定义HBOX_CONFIG_HEADER。

@@ -149,7 +149,7 @@ void hgf2m_set_one(hgf2m_t *result)
     result->limb[0] = 1;
 }
 
-#if HCRYPTO_CONSTANT_TIME
+#if HECDSA_BIN_CONSTANT_TIME
 bool hgf2m_is_zero(const hgf2m_t *value)
 {
     if(value == NULL)
@@ -163,6 +163,12 @@ bool hgf2m_is_zero(const hgf2m_t *value)
     }
     return hconstant_time_is_zero_u64(aggregate)!=0;
 }
+#if HCRYPTO_ENABLE_INTERNAL_TEST_API
+bool hgf2m_internal_test_constant_time_path(void)
+{
+    return true;
+}
+#endif
 #else
 bool hgf2m_is_zero(const hgf2m_t *value)
 {
@@ -181,6 +187,12 @@ bool hgf2m_is_zero(const hgf2m_t *value)
     }
     return true;
 }
+#if HCRYPTO_ENABLE_INTERNAL_TEST_API
+bool hgf2m_internal_test_constant_time_path(void)
+{
+    return false;
+}
+#endif
 #endif
 
 bool hgf2m_is_one(const hgf2m_t *value)
@@ -214,7 +226,7 @@ bool hgf2m_is_odd(const hgf2m_t *value)
     return (value->limb[0] & 1u) != 0;
 }
 
-#if HCRYPTO_CONSTANT_TIME
+#if HECDSA_BIN_CONSTANT_TIME
 bool hgf2m_equal(const hgf2m_t *left,const hgf2m_t *right)
 {
     if((left == NULL) || (right == NULL))
@@ -288,7 +300,7 @@ static void hgf2m_xor_shifted(uint64_t *result,const uint64_t *value,uint32_t li
     }
 }
 
-#if HCRYPTO_CONSTANT_TIME
+#if HECDSA_BIN_CONSTANT_TIME
 static void hgf2m_reduce(const hgf2m_field_t *field,uint64_t *value)
 {
     int low=(int)field->m;
@@ -342,7 +354,7 @@ static void hgf2m_reduce(const hgf2m_field_t *field,uint64_t *value)
 }
 #endif
 
-#if HCRYPTO_CONSTANT_TIME
+#if HECDSA_BIN_CONSTANT_TIME
 void hgf2m_mul(hgf2m_t *result,const hgf2m_field_t *field,const hgf2m_t *left,const hgf2m_t *right)
 {
     uint64_t product[2 * HGF2M_MAX_LIMBS];
