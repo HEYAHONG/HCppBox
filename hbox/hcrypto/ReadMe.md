@@ -83,6 +83,8 @@ CRC校验计算，包含多种预置参数表。
 
 支持AES-CBC、AES-GCM、AES-CCM/CCM8等模式及TLS CBC-HMAC。
 
+`haes_xts_context_t`与`hsm4_xts_context_t`末尾追加`key_set`字段（ABI变化，下游需重新编译）；未设置密钥或设置失败时XTS加解密失败并清零输出。
+
 - [haes.h](haes.h)
 - [haes.c](haes.c)
 - [hccm.h](hccm.h)

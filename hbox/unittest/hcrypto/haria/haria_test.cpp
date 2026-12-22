@@ -293,6 +293,25 @@ int haria_test(int argc,const char *argv[])
         printf("hcrypto aria: invalid key length %s\r\n",key_length_ok?"ok":"failed");
         printf("hcrypto aria: invalid argument %s\r\n",argument_ok?"ok":"failed");
         ok=ok && key_length_ok && argument_ok;
+
+        haria_context_t zero_ctx;
+        uint8_t input[16]={0},output[16]={0},iv[16]={0};
+        memset(&zero_ctx,0,sizeof(zero_ctx));
+        memset(output,0xAA,sizeof(output));
+        bool zero_ok=!haria_encrypt_block(&zero_ctx,input,output)
+                     && !haria_decrypt_block(&zero_ctx,input,output)
+                     && (haria_cbc_encrypt_ex(&zero_ctx,iv,input,output,16,true)==-1);
+        zero_ctx.R=1;
+        zero_ok=zero_ok && !haria_encrypt_block(&zero_ctx,input,output)
+                         && !haria_decrypt_block(&zero_ctx,input,output);
+        memset(&ctx,0xAA,sizeof(ctx));
+        zero_ok=zero_ok && !haria_set_key(&ctx,key,15);
+        for(size_t i=0; i<sizeof(ctx); i++)
+        {
+            zero_ok=zero_ok && (((const uint8_t *)&ctx)[i]==0);
+        }
+        printf("hcrypto aria: zero rounds reject %s\r\n",zero_ok?"ok":"failed");
+        ok=ok && zero_ok;
     }
 
     return ok?0:1;

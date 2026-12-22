@@ -556,6 +556,52 @@ static bool haes_gcm_key_state(void)
 
 static bool haes_test_cbc_inplace(void);
 
+static bool haes_xts_key_state(void)
+{
+    uint8_t key[64],tweak[16],data[32],output[32];
+    for(size_t i=0; i<sizeof(key); i++) key[i]=(uint8_t)(i*5+1);
+    for(size_t i=0; i<sizeof(tweak); i++) tweak[i]=(uint8_t)(i*3+2);
+    for(size_t i=0; i<sizeof(data); i++) data[i]=(uint8_t)(i*7+3);
+    bool ok=true;
+    haes_xts_context_t zero_ctx;
+    memset(&zero_ctx,0,sizeof(zero_ctx));
+    memset(output,0xAA,sizeof(output));
+    ok=ok && (haes_xts_encrypt_ex(data,output,sizeof(output),&zero_ctx,tweak)==-1);
+    for(size_t i=0; i<sizeof(output); i++) ok=ok && (output[i]==0);
+    memset(output,0xAA,sizeof(output));
+    ok=ok && (haes_xts_decrypt_ex(data,output,sizeof(output),&zero_ctx,tweak)==-1);
+    for(size_t i=0; i<sizeof(output); i++) ok=ok && (output[i]==0);
+
+    haes_xts_context_t ctx;
+    memset(&ctx,0xAA,sizeof(ctx));
+    ok=ok && (haes_xts_set_key(&ctx,key,192)==-1);
+    for(size_t i=0; i<sizeof(ctx); i++) ok=ok && (((const uint8_t *)&ctx)[i]==0);
+    memset(output,0xAA,sizeof(output));
+    ok=ok && (haes_xts_encrypt_ex(data,output,sizeof(output),&ctx,tweak)==-1);
+    for(size_t i=0; i<sizeof(output); i++) ok=ok && (output[i]==0);
+    memset(&ctx,0xAA,sizeof(ctx));
+    ok=ok && (haes_xts_set_key(&ctx,NULL,128)==-1);
+    for(size_t i=0; i<sizeof(ctx); i++) ok=ok && (((const uint8_t *)&ctx)[i]==0);
+    memset(&ctx,0xAA,sizeof(ctx));
+    ok=ok && (haes_xts_set_key(&ctx,key,64)==-1);
+    for(size_t i=0; i<sizeof(ctx); i++) ok=ok && (((const uint8_t *)&ctx)[i]==0);
+
+    ok=ok && (haes_xts_set_key(&ctx,key,128)==0);
+    memset(output,0xAA,sizeof(output));
+    ok=ok && (haes_xts_encrypt_ex(data,output,sizeof(output),&ctx,tweak)==0);
+    ok=ok && (haes_xts_set_key(&ctx,key,512)==-1);
+    for(size_t i=0; i<sizeof(ctx); i++) ok=ok && (((const uint8_t *)&ctx)[i]==0);
+    memset(output,0xAA,sizeof(output));
+    ok=ok && (haes_xts_decrypt_ex(data,output,sizeof(output),&ctx,tweak)==-1);
+    for(size_t i=0; i<sizeof(output); i++) ok=ok && (output[i]==0);
+    ok=ok && (haes_xts_set_key(&ctx,key,128)==0)
+         && (haes_xts_encrypt_ex(data,output,sizeof(output),&ctx,tweak)==0)
+         && (haes_xts_decrypt_ex(output,output,sizeof(output),&ctx,tweak)==0)
+         && (memcmp(output,data,sizeof(data))==0);
+    printf("hcrypto aes-xts key state: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int haes_test(int argc,const char *argv[])
 {
     (void)argc;
@@ -907,6 +953,7 @@ int haes_test(int argc,const char *argv[])
     }
 
     ok=(ok && haes_gcm_key_state());
+    ok=(ok && haes_xts_key_state());
     ok=(ok && haes_test_cbc_inplace());
 
     return ok?0:1;

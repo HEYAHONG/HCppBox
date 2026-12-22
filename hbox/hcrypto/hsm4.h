@@ -268,6 +268,7 @@ struct hsm4_xts_context
     hsm4_key_t key1;                        /**< 数据密钥K1加密密钥 */
     hsm4_key_t key1_dec;                    /**< 数据密钥K1解密密钥 */
     hsm4_key_t key2;                        /**< tweak密钥K2 */
+    bool key_set;                           /**< 是否已成功设置密钥 */
 };
 
 /** \brief SM4-XTS初始化密钥（IEEE P1619）

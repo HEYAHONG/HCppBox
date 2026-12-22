@@ -330,6 +330,40 @@ static bool hsm4_key_state(void)
     return ok;
 }
 
+static bool hsm4_xts_key_state(void)
+{
+    uint8_t key[32],tweak[16],data[32],output[32];
+    for(size_t i=0; i<sizeof(key); i++) key[i]=(uint8_t)(i*5+1);
+    for(size_t i=0; i<sizeof(tweak); i++) tweak[i]=(uint8_t)(i*3+2);
+    for(size_t i=0; i<sizeof(data); i++) data[i]=(uint8_t)(i*7+3);
+    bool ok=true;
+    hsm4_xts_context_t zero_ctx;
+    memset(&zero_ctx,0,sizeof(zero_ctx));
+    memset(output,0xAA,sizeof(output));
+    ok=ok && (hsm4_xts_encrypt(data,output,sizeof(output),&zero_ctx,tweak)!=0)
+         && hsm4_buffer_zero(output,sizeof(output));
+    memset(output,0xAA,sizeof(output));
+    ok=ok && (hsm4_xts_decrypt(data,output,sizeof(output),&zero_ctx,tweak)!=0)
+         && hsm4_buffer_zero(output,sizeof(output));
+    hsm4_xts_context_t ctx;
+    memset(&ctx,0xAA,sizeof(ctx));
+    ok=ok && (hsm4_xts_set_key(&ctx,NULL)!=0) && hsm4_buffer_zero(&ctx,sizeof(ctx));
+    memset(output,0xAA,sizeof(output));
+    ok=ok && (hsm4_xts_encrypt(data,output,sizeof(output),&ctx,tweak)!=0)
+         && hsm4_buffer_zero(output,sizeof(output));
+    ok=ok && (hsm4_xts_set_key(&ctx,key)==0)
+         && (hsm4_xts_encrypt(data,output,sizeof(output),&ctx,tweak)==0)
+         && (hsm4_xts_decrypt(output,output,sizeof(output),&ctx,tweak)==0)
+         && (memcmp(output,data,sizeof(data))==0);
+    memset(&ctx,0xAA,sizeof(ctx));
+    ok=ok && (hsm4_xts_set_key(&ctx,NULL)!=0) && hsm4_buffer_zero(&ctx,sizeof(ctx));
+    memset(output,0xAA,sizeof(output));
+    ok=ok && (hsm4_xts_decrypt(data,output,sizeof(output),&ctx,tweak)!=0)
+         && hsm4_buffer_zero(output,sizeof(output));
+    printf("hcrypto sm4-xts key state: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 int main(int argc,const char *argv[])
 {
     (void)argc;
@@ -343,5 +377,6 @@ int main(int argc,const char *argv[])
     bool negative=hsm4_negative();
     printf("hcrypto sm4 negative %s\r\n",negative?"ok":"failed");
     bool state=hsm4_key_state();
-    return (gcm && ccm && xts && negative && state)?0:1;
+    bool xts_state=hsm4_xts_key_state();
+    return (gcm && ccm && xts && negative && state && xts_state)?0:1;
 }

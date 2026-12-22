@@ -1690,8 +1690,13 @@ static bool haes_xts_tweak_encrypt(const void *ctx,const uint8_t in[HAES_BLOCK_S
 
 int haes_xts_set_key(haes_xts_context_t *ctx,const uint8_t *userKey,const int bits)
 {
-    if(ctx==NULL || userKey==NULL || (bits!=128 && bits!=256))
+    if(ctx==NULL)
     {
+        return -1;
+    }
+    if(userKey==NULL || (bits!=128 && bits!=256))
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     const size_t half_length=(size_t)bits/8;
@@ -1709,6 +1714,7 @@ int haes_xts_set_key(haes_xts_context_t *ctx,const uint8_t *userKey,const int bi
         hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
+    ctx->key_set=true;
     return 0;
 }
 
@@ -1719,8 +1725,12 @@ void haes_xts_encrypt(const uint8_t *in,uint8_t *out,const size_t length,const h
 
 int haes_xts_encrypt_ex(const uint8_t *in,uint8_t *out,const size_t length,const haes_xts_context_t *ctx,const uint8_t tweak[HAES_BLOCK_SIZE])
 {
-    if(ctx==NULL)
+    if((ctx==NULL) || (!ctx->key_set))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return -1;
     }
     return haead_xts_encrypt(haes_xts_data_crypt,ctx,haes_xts_tweak_encrypt,&ctx->key2,in,out,length,tweak)?0:-1;
@@ -1733,8 +1743,12 @@ void haes_xts_decrypt(const uint8_t *in,uint8_t *out,const size_t length,const h
 
 int haes_xts_decrypt_ex(const uint8_t *in,uint8_t *out,const size_t length,const haes_xts_context_t *ctx,const uint8_t tweak[HAES_BLOCK_SIZE])
 {
-    if(ctx==NULL)
+    if((ctx==NULL) || (!ctx->key_set))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return -1;
     }
     return haead_xts_decrypt(haes_xts_data_crypt,ctx,haes_xts_tweak_encrypt,&ctx->key2,in,out,length,tweak)?0:-1;

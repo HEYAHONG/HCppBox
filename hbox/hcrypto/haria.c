@@ -216,17 +216,36 @@ static int s_haria_decrypt(const unsigned char *ct, unsigned char *pt, const har
 }
 
 
+static bool s_haria_context_valid(const haria_context_t *ctx)
+{
+    return (ctx!=NULL) && ((ctx->R==12) || (ctx->R==14) || (ctx->R==16));
+}
+
 bool haria_set_key(haria_context_t *ctx,const uint8_t *key,size_t key_length)
 {
-    return (ctx!=NULL) && (key!=NULL) && s_haria_setup(key,(int)key_length,0,ctx)==CRYPT_OK;
+    if(ctx==NULL)
+    {
+        return false;
+    }
+    if((key==NULL) || ((key_length!=16) && (key_length!=24) && (key_length!=32)))
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
+        return false;
+    }
+    if(s_haria_setup(key,(int)key_length,0,ctx)!=CRYPT_OK)
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
+        return false;
+    }
+    return true;
 }
 bool haria_encrypt_block(const haria_context_t *ctx,const uint8_t in[16],uint8_t out[16])
 {
-    return (ctx!=NULL) && (in!=NULL) && (out!=NULL) && s_haria_encrypt(in,out,ctx)==CRYPT_OK;
+    return s_haria_context_valid(ctx) && (in!=NULL) && (out!=NULL) && s_haria_encrypt(in,out,ctx)==CRYPT_OK;
 }
 bool haria_decrypt_block(const haria_context_t *ctx,const uint8_t in[16],uint8_t out[16])
 {
-    return (ctx!=NULL) && (in!=NULL) && (out!=NULL) && s_haria_decrypt(in,out,ctx)==CRYPT_OK;
+    return s_haria_context_valid(ctx) && (in!=NULL) && (out!=NULL) && s_haria_decrypt(in,out,ctx)==CRYPT_OK;
 }
 
 void haria_cbc_encrypt(const haria_context_t *ctx,const uint8_t *iv,const uint8_t *in,uint8_t *out,size_t length,bool enc)

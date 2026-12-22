@@ -190,6 +190,7 @@ struct haes_xts_context
     haes_key_t key1;                        /**< 数据密钥K1加密密钥 */
     haes_key_t key1_dec;                    /**< 数据密钥K1解密密钥 */
     haes_key_t key2;                        /**< tweak密钥K2加密密钥 */
+    bool key_set;                           /**< 是否已成功设置密钥 */
 };
 
 /** \brief AES-XTS初始化密钥（IEEE P1619 / SP 800-38E）

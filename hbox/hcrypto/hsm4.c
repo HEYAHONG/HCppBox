@@ -512,8 +512,13 @@ static bool hsm4_xts_tweak_encrypt(const void *ctx,const uint8_t in[16],uint8_t 
 
 int hsm4_xts_set_key(hsm4_xts_context_t *ctx,const uint8_t *userKey)
 {
-    if((ctx==NULL) || (userKey==NULL))
+    if(ctx==NULL)
     {
+        return -1;
+    }
+    if(userKey==NULL)
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
     if((hsm4_set_encrypt_key(userKey,&ctx->key1)!=0)
@@ -523,13 +528,18 @@ int hsm4_xts_set_key(hsm4_xts_context_t *ctx,const uint8_t *userKey)
         hsecure_zero(ctx,sizeof(*ctx));
         return -1;
     }
+    ctx->key_set=true;
     return 0;
 }
 
 int hsm4_xts_encrypt(const uint8_t *in,uint8_t *out,const size_t length,const hsm4_xts_context_t *ctx,const uint8_t tweak[16])
 {
-    if(ctx==NULL)
+    if((ctx==NULL) || (!ctx->key_set))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return -1;
     }
     return haead_xts_encrypt(hsm4_xts_data_crypt,ctx,hsm4_xts_tweak_encrypt,&ctx->key2,in,out,length,tweak)?0:-1;
@@ -537,8 +547,12 @@ int hsm4_xts_encrypt(const uint8_t *in,uint8_t *out,const size_t length,const hs
 
 int hsm4_xts_decrypt(const uint8_t *in,uint8_t *out,const size_t length,const hsm4_xts_context_t *ctx,const uint8_t tweak[16])
 {
-    if(ctx==NULL)
+    if((ctx==NULL) || (!ctx->key_set))
     {
+        if((out!=NULL) && (length>0))
+        {
+            memset(out,0,length);
+        }
         return -1;
     }
     return haead_xts_decrypt(hsm4_xts_data_crypt,ctx,hsm4_xts_tweak_encrypt,&ctx->key2,in,out,length,tweak)?0:-1;

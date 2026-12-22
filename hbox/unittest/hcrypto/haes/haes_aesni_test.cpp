@@ -567,6 +567,46 @@ static bool haes_aesni_test_invalid_parameters(void)
     return ok;
 }
 
+static bool haes_aesni_test_xts_key_state(void)
+{
+    uint8_t key[32],tweak[16],data[32],output[32],recovered[32];
+    haes_aesni_test_fill(key,sizeof(key),0x41);
+    haes_aesni_test_fill(tweak,sizeof(tweak),0x43);
+    haes_aesni_test_fill(data,sizeof(data),0x45);
+    bool ok=true;
+    haes_aesni_test_path_t paths[3]={HAES_AESNI_TEST_PATH_AUTO,HAES_AESNI_TEST_PATH_SOFTWARE,HAES_AESNI_TEST_PATH_HARDWARE};
+    for(size_t p=0; p<sizeof(paths)/sizeof(paths[0]); p++)
+    {
+        if((paths[p]==HAES_AESNI_TEST_PATH_HARDWARE) && !haes_aesni_test_hardware_available())
+        {
+            continue;
+        }
+        ok=ok && (haes_aesni_test_set_path(paths[p])==0);
+        haes_xts_context_t zero_ctx;
+        memset(&zero_ctx,0,sizeof(zero_ctx));
+        memset(output,0xAA,sizeof(output));
+        ok=ok && (haes_xts_encrypt_ex(data,output,sizeof(output),&zero_ctx,tweak)==-1);
+        for(size_t i=0; i<sizeof(output); i++) ok=ok && (output[i]==0);
+        memset(output,0xAA,sizeof(output));
+        ok=ok && (haes_xts_decrypt_ex(data,output,sizeof(output),&zero_ctx,tweak)==-1);
+        for(size_t i=0; i<sizeof(output); i++) ok=ok && (output[i]==0);
+        haes_xts_context_t ctx;
+        memset(&ctx,0xAA,sizeof(ctx));
+        ok=ok && (haes_xts_set_key(&ctx,key,192)==-1);
+        for(size_t i=0; i<sizeof(ctx); i++) ok=ok && (((const uint8_t *)&ctx)[i]==0);
+        memset(output,0xAA,sizeof(output));
+        ok=ok && (haes_xts_encrypt_ex(data,output,sizeof(output),&ctx,tweak)==-1);
+        for(size_t i=0; i<sizeof(output); i++) ok=ok && (output[i]==0);
+        ok=ok && (haes_xts_set_key(&ctx,key,128)==0)
+             && (haes_xts_encrypt_ex(data,output,sizeof(output),&ctx,tweak)==0)
+             && (haes_xts_decrypt_ex(output,recovered,sizeof(recovered),&ctx,tweak)==0)
+             && (memcmp(recovered,data,sizeof(data))==0);
+    }
+    ok=ok && (haes_aesni_test_set_path(HAES_AESNI_TEST_PATH_AUTO)==0);
+    printf("hcrypto aesni xts key state: %s\r\n",ok?"ok":"failed");
+    return ok;
+}
+
 static bool haes_aesni_test_threads(void)
 {
     const size_t thread_count=4;
@@ -720,6 +760,7 @@ int main(int argc,const char *argv[])
     ok=haes_aesni_test_key_schedule_and_kat() && ok;
     ok=haes_aesni_test_mode_consistency() && ok;
     ok=haes_aesni_test_invalid_parameters() && ok;
+    ok=haes_aesni_test_xts_key_state() && ok;
     ok=haes_aesni_test_threads() && ok;
     haes_aesni_test_set_path(HAES_AESNI_TEST_PATH_AUTO);
     haes_aesni_test_benchmark();
