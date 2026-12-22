@@ -859,6 +859,43 @@ static bool hhsm_pq_parse_blob(const uint8_t *data,size_t length,bool require_pr
     return true;
 }
 
+static bool hhsm_pq_falcon_public_check(uint32_t variant,const uint8_t *pub)
+{
+    if(pub==NULL) return false;
+    unsigned int logn=0U;
+    if(variant==HHSM_FALCON_512) logn=9U;
+    else if(variant==HHSM_FALCON_1024) logn=10U;
+    else return false;
+    if(pub[0]!=(uint8_t)logn) return false;
+    size_t n=(size_t)1U<<logn;
+    size_t in_len=((n*14U)+7U)>>3;
+    const uint8_t *buf=pub+1;
+    size_t read=0U;
+    uint32_t acc=0U;
+    int acc_len=0;
+    size_t u=0U;
+    while(u<n)
+    {
+        if(read>=in_len) return false;
+        acc=(acc<<8)|(*buf++);
+        read++;
+        acc_len+=8;
+        if(acc_len>=14)
+        {
+            acc_len-=14;
+            unsigned int w=(acc>>acc_len)&0x3FFFU;
+            if(w>=12289U) return false;
+            u++;
+        }
+    }
+    if(acc_len>0)
+    {
+        uint32_t mask=(((uint32_t)1U<<acc_len)-1U);
+        if((acc&mask)!=0U) return false;
+    }
+    return read==in_len;
+}
+
 static bool hhsm_pq_public_valid(hhsm_mechanism_t mechanism,uint32_t variant,const uint8_t *pub)
 {
     if(pub==NULL) return false;
@@ -873,7 +910,7 @@ static bool hhsm_pq_public_valid(hhsm_mechanism_t mechanism,uint32_t variant,con
     }
     if(mechanism==HHSM_MECH_FALCON)
     {
-        return (pub[0]==0x00U+((variant==HHSM_FALCON_1024)?10U:9U));
+        return hhsm_pq_falcon_public_check(variant,pub);
     }
     return true;
 }

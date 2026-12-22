@@ -878,6 +878,25 @@ static bool test_falcon_deterministic_and_raw_import(Env *env)
         const uint8_t ctx[1]={1};
         bad.context=ctx; bad.context_length=1U;
         CHECK(sign_data(priv,&bad,message,sizeof(message)-1U,sig.data(),sig.size(),&sig_len)==HHSM_ERR_INVALID_ARGUMENT);
+        /* 公钥导入校验所有系数小于q并拒绝非法编码。 */
+        hhsm_object_t *bad_pub=NULL;
+        std::vector<uint8_t> bad_pk=raw_pk;
+        bad_pk[0]=(uint8_t)((variants[i]==HHSM_FALCON_1024)?0x0AU:0x09U);
+        bad_pk[1]=0xC0U; bad_pk[2]=0x04U; /* 系数12289 */
+        CHECK(!import_key(env,HHSM_OBJECT_CLASS_PUBLIC_KEY,HHSM_MECH_FALCON,HHSM_OBJECT_USAGE_VERIFY,
+                allowed,1U,"FalconBadCoeff1",bad_pk.data(),bad_pk.size(),&gp,&bad_pub));
+        CHECK(bad_pub==NULL);
+        bad_pk=raw_pk;
+        bad_pk[0]=(uint8_t)((variants[i]==HHSM_FALCON_1024)?0x0AU:0x09U);
+        bad_pk[1]=0xFFU; bad_pk[2]=0xFCU; /* 系数16383 */
+        CHECK(!import_key(env,HHSM_OBJECT_CLASS_PUBLIC_KEY,HHSM_MECH_FALCON,HHSM_OBJECT_USAGE_VERIFY,
+                allowed,1U,"FalconBadCoeff2",bad_pk.data(),bad_pk.size(),&gp,&bad_pub));
+        CHECK(bad_pub==NULL);
+        bad_pk=raw_pk;
+        bad_pk[0]=(uint8_t)((variants[i]==HHSM_FALCON_1024)?0x0BU:0x0AU);
+        CHECK(!import_key(env,HHSM_OBJECT_CLASS_PUBLIC_KEY,HHSM_MECH_FALCON,HHSM_OBJECT_USAGE_VERIFY,
+                allowed,1U,"FalconBadHeader",bad_pk.data(),bad_pk.size(),&gp,&bad_pub));
+        CHECK(bad_pub==NULL);
         CHECK(close_object(raw_priv));
         CHECK(close_object(pub));
         CHECK(close_object(priv));
