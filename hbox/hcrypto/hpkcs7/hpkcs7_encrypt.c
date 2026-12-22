@@ -25,6 +25,7 @@
 #include "../hecdh.h"
 #include "../hx963kdf.h"
 #include "../hkdf.h"
+#include "../hmlkem.h"
 #include "../hx942kdf.h"
 #include "../hpbkdf2.h"
 #include "../hx509/hx509.h"
@@ -1508,7 +1509,10 @@ typedef enum
     HPKCS7_SPKI_X448,
     HPKCS7_SPKI_SM2,
     HPKCS7_SPKI_DH,
-    HPKCS7_SPKI_GOST
+    HPKCS7_SPKI_GOST,
+    HPKCS7_SPKI_ML_KEM_512,
+    HPKCS7_SPKI_ML_KEM_768,
+    HPKCS7_SPKI_ML_KEM_1024
 } hpkcs7_spki_type_t;
 
 typedef struct
@@ -1517,7 +1521,7 @@ typedef struct
     hrsa_key_t rsa;
     hx509_ec_curve_t ec_curve;
     hgost_curve_id_t gost_curve;
-    uint8_t key_bytes[HDH_MAX_KEY_BYTES];
+    uint8_t key_bytes[HPKCS7_SPKI_KEY_BYTES];
     size_t key_length;
 } hpkcs7_spki_info_t;
 
@@ -1899,6 +1903,51 @@ static hpkcs7_status_t hpkcs7_parse_spki(const uint8_t *spki,size_t spki_length,
             }
         }
     }
+    else if(hpkcs7_alg_oid_equals(&algorithm,hpkcs7_env_oid_ml_kem_512,sizeof(hpkcs7_env_oid_ml_kem_512))
+            || hpkcs7_alg_oid_equals(&algorithm,hpkcs7_env_oid_ml_kem_768,sizeof(hpkcs7_env_oid_ml_kem_768))
+            || hpkcs7_alg_oid_equals(&algorithm,hpkcs7_env_oid_ml_kem_1024,sizeof(hpkcs7_env_oid_ml_kem_1024)))
+    {
+        hpkcs7_spki_type_t kem_type=HPKCS7_SPKI_ML_KEM_512;
+        size_t expected_length=HMLKEM512_PUBLIC_KEY_BYTES;
+        bool public_ok=false;
+        if(hpkcs7_alg_oid_equals(&algorithm,hpkcs7_env_oid_ml_kem_768,sizeof(hpkcs7_env_oid_ml_kem_768)))
+        {
+            kem_type=HPKCS7_SPKI_ML_KEM_768;
+            expected_length=HMLKEM768_PUBLIC_KEY_BYTES;
+        }
+        else if(hpkcs7_alg_oid_equals(&algorithm,hpkcs7_env_oid_ml_kem_1024,sizeof(hpkcs7_env_oid_ml_kem_1024)))
+        {
+            kem_type=HPKCS7_SPKI_ML_KEM_1024;
+            expected_length=HMLKEM1024_PUBLIC_KEY_BYTES;
+        }
+        if((!hpkcs7_alg_parameters_absent(&algorithm))
+                && !((algorithm.has_parameters) && (algorithm.parameters_length==2U)
+                        && (algorithm.parameters[0]==0x05U) && (algorithm.parameters[1]==0x00U)))
+        {
+            status=HPKCS7_ERROR_INVALID_PARAMETERS;
+        }
+        else if((key_length!=expected_length) || (key_length>sizeof(info->key_bytes)))
+        {
+            status=HPKCS7_ERROR_INVALID_PARAMETERS;
+        }
+        else
+        {
+            if(kem_type==HPKCS7_SPKI_ML_KEM_512) public_ok=hmlkem512_check_encapsulation_key(key_data);
+            else if(kem_type==HPKCS7_SPKI_ML_KEM_768) public_ok=hmlkem768_check_encapsulation_key(key_data);
+            else public_ok=hmlkem1024_check_encapsulation_key(key_data);
+            if(!public_ok)
+            {
+                status=HPKCS7_ERROR_INVALID_PARAMETERS;
+            }
+            else
+            {
+                memcpy(info->key_bytes,key_data,key_length);
+                info->key_length=key_length;
+                info->type=kem_type;
+                parsed=true;
+            }
+        }
+    }
     else
     {
         status=HPKCS7_ERROR_UNSUPPORTED_ALGORITHM;
@@ -2245,6 +2294,105 @@ static hpkcs7_status_t hpkcs7_unwrap_cek(const hpkcs7_key_wrap_info_t *wrap,cons
     hsecure_zero(result,wrapped_length);
     hfree(result);
     return HPKCS7_OK;
+}
+
+typedef struct
+{
+    size_t public_key_bytes;
+    size_t secret_key_bytes;
+    size_t ciphertext_bytes;
+    size_t shared_secret_bytes;
+    uint32_t hsm_variant;
+} hpkcs7_kem_params_t;
+
+static bool hpkcs7_kem_params(hpkcs7_kem_algorithm_t kem,hpkcs7_kem_params_t *params)
+{
+    if(params==NULL)
+    {
+        return false;
+    }
+    memset(params,0,sizeof(*params));
+    switch(kem)
+    {
+    case HPKCS7_KEM_ALGORITHM_ML_KEM_512:
+        params->public_key_bytes=HMLKEM512_PUBLIC_KEY_BYTES;
+        params->secret_key_bytes=HMLKEM512_SECRET_KEY_BYTES;
+        params->ciphertext_bytes=HMLKEM512_CIPHERTEXT_BYTES;
+        params->shared_secret_bytes=HMLKEM512_SHARED_SECRET_BYTES;
+        params->hsm_variant=HHSM_MLKEM_512;
+        return true;
+    case HPKCS7_KEM_ALGORITHM_ML_KEM_768:
+        params->public_key_bytes=HMLKEM768_PUBLIC_KEY_BYTES;
+        params->secret_key_bytes=HMLKEM768_SECRET_KEY_BYTES;
+        params->ciphertext_bytes=HMLKEM768_CIPHERTEXT_BYTES;
+        params->shared_secret_bytes=HMLKEM768_SHARED_SECRET_BYTES;
+        params->hsm_variant=HHSM_MLKEM_768;
+        return true;
+    case HPKCS7_KEM_ALGORITHM_ML_KEM_1024:
+        params->public_key_bytes=HMLKEM1024_PUBLIC_KEY_BYTES;
+        params->secret_key_bytes=HMLKEM1024_SECRET_KEY_BYTES;
+        params->ciphertext_bytes=HMLKEM1024_CIPHERTEXT_BYTES;
+        params->shared_secret_bytes=HMLKEM1024_SHARED_SECRET_BYTES;
+        params->hsm_variant=HHSM_MLKEM_1024;
+        return true;
+    default:
+        return false;
+    }
+}
+
+static hpkcs7_status_t hpkcs7_build_kem_other_info(const hpkcs7_algorithm_identifier_t *wrap,uint32_t kek_length,const uint8_t *ukm,size_t ukm_length,bool include_ukm,hpkcs7_buffer_t *output,const hpkcs7_limits_t *limits)
+{
+    if((wrap==NULL) || (output==NULL) || (limits==NULL))
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    if((kek_length==0U) || (kek_length>65535U))
+    {
+        return HPKCS7_ERROR_INVALID_PARAMETERS;
+    }
+    if(include_ukm && (ukm_length>0U) && (ukm==NULL))
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    if(ukm_length>limits->max_content_length)
+    {
+        return HPKCS7_ERROR_TOO_LARGE;
+    }
+    uint8_t *wrap_der=NULL;
+    size_t wrap_der_length=0;
+    hpkcs7_status_t status=hpkcs7_env_algorithm_to_der(wrap,limits,&wrap_der,&wrap_der_length);
+    hpkcs7_buffer_t content;
+    hpkcs7_buffer_init(&content);
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_buffer_append(&content,wrap_der,wrap_der_length);
+    }
+    if(wrap_der!=NULL)
+    {
+        hsecure_zero(wrap_der,wrap_der_length);
+        hfree(wrap_der);
+    }
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_buffer_append_integer(&content,kek_length);
+    }
+    if((status==HPKCS7_OK) && include_ukm)
+    {
+        hpkcs7_buffer_t octet;
+        hpkcs7_buffer_init(&octet);
+        status=hpkcs7_buffer_append_tlv(&octet,0x04,ukm,ukm_length);
+        if(status==HPKCS7_OK)
+        {
+            status=hpkcs7_buffer_append_tlv(&content,0xA0,octet.data,octet.length);
+        }
+        hpkcs7_buffer_free(&octet);
+    }
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_buffer_append_tlv(output,0x30,content.data,content.length);
+    }
+    hpkcs7_buffer_free(&content);
+    return status;
 }
 
 static hpkcs7_status_t hpkcs7_build_ecdh_shared_info(const hpkcs7_key_wrap_info_t *wrap,const uint8_t *ukm,size_t ukm_length,size_t kek_length,hpkcs7_buffer_t *output,const hpkcs7_limits_t *limits)
@@ -4482,6 +4630,211 @@ static hpkcs7_status_t hpkcs7_recipient_encrypt_key_agree(const hpkcs7_recipient
     return status;
 }
 
+static hpkcs7_status_t hpkcs7_recipient_encrypt_kem(const hpkcs7_recipient_encrypt_params_t *rp,const uint8_t *cek,size_t cek_length,bool allow_weak,const hpkcs7_limits_t *limits,hpkcs7_recipient_info_t *info)
+{
+    if((rp==NULL) || (cek==NULL) || (cek_length==0U) || (limits==NULL) || (info==NULL))
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    info->type=HPKCS7_RECIPIENT_INFO_OTHER;
+    hpkcs7_kem_recipient_info_t *kem=&info->content.other;
+    hpkcs7_kem_recipient_info_init(kem);
+    const uint8_t *spki_data=NULL;
+    size_t spki_length=0;
+    hpkcs7_recipient_identifier_t rid;
+    hpkcs7_recipient_identifier_init(&rid);
+    hpkcs7_status_t status=hpkcs7_recipient_encrypt_prepare(rp,limits,&spki_data,&spki_length,&rid);
+    if(status!=HPKCS7_OK)
+    {
+        hpkcs7_recipient_info_free(info);
+        return status;
+    }
+    hpkcs7_spki_info_t spki;
+    status=hpkcs7_parse_spki(spki_data,spki_length,limits,&spki);
+    if(status!=HPKCS7_OK)
+    {
+        hpkcs7_recipient_identifier_free(&rid);
+        hpkcs7_recipient_info_free(info);
+        return status;
+    }
+    hpkcs7_kem_algorithm_t kem_algorithm=HPKCS7_KEM_ALGORITHM_NONE;
+    switch(spki.type)
+    {
+    case HPKCS7_SPKI_ML_KEM_512: kem_algorithm=HPKCS7_KEM_ALGORITHM_ML_KEM_512; break;
+    case HPKCS7_SPKI_ML_KEM_768: kem_algorithm=HPKCS7_KEM_ALGORITHM_ML_KEM_768; break;
+    case HPKCS7_SPKI_ML_KEM_1024: kem_algorithm=HPKCS7_KEM_ALGORITHM_ML_KEM_1024; break;
+    default:
+        hsecure_zero(&spki,sizeof(spki));
+        hpkcs7_recipient_identifier_free(&rid);
+        hpkcs7_recipient_info_free(info);
+        return HPKCS7_ERROR_UNSUPPORTED_ALGORITHM;
+    }
+    hpkcs7_kem_params_t kem_params;
+    if(!hpkcs7_kem_params(kem_algorithm,&kem_params)
+            || (spki.key_length!=kem_params.public_key_bytes))
+    {
+        hsecure_zero(&spki,sizeof(spki));
+        hpkcs7_recipient_identifier_free(&rid);
+        hpkcs7_recipient_info_free(info);
+        return HPKCS7_ERROR_INVALID_PARAMETERS;
+    }
+    bool public_ok=false;
+    if(kem_algorithm==HPKCS7_KEM_ALGORITHM_ML_KEM_512) public_ok=hmlkem512_check_encapsulation_key(spki.key_bytes);
+    else if(kem_algorithm==HPKCS7_KEM_ALGORITHM_ML_KEM_768) public_ok=hmlkem768_check_encapsulation_key(spki.key_bytes);
+    else public_ok=hmlkem1024_check_encapsulation_key(spki.key_bytes);
+    if(!public_ok)
+    {
+        hsecure_zero(&spki,sizeof(spki));
+        hpkcs7_recipient_identifier_free(&rid);
+        hpkcs7_recipient_info_free(info);
+        return HPKCS7_ERROR_INVALID_PARAMETERS;
+    }
+    hx509_digest_algorithm_t digest=(rp->hash_algorithm==HX509_DIGEST_ALGORITHM_NONE)?HX509_DIGEST_ALGORITHM_SHA256:rp->hash_algorithm;
+    hhkdf_hash_t kdf_hash=HHKDF_HASH_SHA256;
+    status=hpkcs7_digest_weak_check(digest,allow_weak);
+    if((status==HPKCS7_OK) && !hpkcs7_hkdf_hash_from_digest(digest,&kdf_hash))
+    {
+        status=HPKCS7_ERROR_UNSUPPORTED_ALGORITHM;
+    }
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_internal_build_kem_algorithm(kem_algorithm,limits,&kem->kem);
+    }
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_internal_build_kem_kdf(digest,limits,&kem->kdf);
+    }
+    hpkcs7_key_wrap_algorithm_t wrap_algorithm=rp->key_wrap_algorithm;
+    if((status==HPKCS7_OK) && (wrap_algorithm==HPKCS7_KEY_WRAP_AUTO))
+    {
+        if(cek_length==16U) wrap_algorithm=HPKCS7_KEY_WRAP_AES128;
+        else if(cek_length==24U) wrap_algorithm=HPKCS7_KEY_WRAP_AES192;
+        else if(cek_length==32U) wrap_algorithm=HPKCS7_KEY_WRAP_AES256;
+        else status=HPKCS7_ERROR_INVALID_PARAMETERS;
+    }
+    hpkcs7_key_wrap_info_t wrap_info;
+    memset(&wrap_info,0,sizeof(wrap_info));
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_internal_build_key_wrap_algorithm(wrap_algorithm,limits,&kem->wrap);
+    }
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_internal_resolve_key_wrap_algorithm(&kem->wrap,limits,&wrap_info);
+    }
+    const uint8_t *ukm=NULL;
+    size_t ukm_length=0;
+    if(status==HPKCS7_OK)
+    {
+        if(rp->user_keying_material!=NULL)
+        {
+            if((rp->user_keying_material_length==0U) || (rp->user_keying_material_length>limits->max_content_length))
+            {
+                status=(rp->user_keying_material_length>limits->max_content_length)?HPKCS7_ERROR_TOO_LARGE:HPKCS7_ERROR_INVALID_ARGUMENT;
+            }
+            else
+            {
+                ukm=rp->user_keying_material;
+                ukm_length=rp->user_keying_material_length;
+            }
+        }
+        else if(rp->user_keying_material_length!=0U)
+        {
+            status=HPKCS7_ERROR_INVALID_ARGUMENT;
+        }
+    }
+    uint8_t shared[HMLKEM1024_SHARED_SECRET_BYTES];
+    memset(shared,0,sizeof(shared));
+    if((status==HPKCS7_OK) && (kem_params.shared_secret_bytes>sizeof(shared)))
+    {
+        status=HPKCS7_ERROR_INVALID_PARAMETERS;
+    }
+    if(status==HPKCS7_OK)
+    {
+        uint8_t *kem_ciphertext=(uint8_t *)hmalloc(kem_params.ciphertext_bytes);
+        if(kem_ciphertext==NULL)
+        {
+            status=HPKCS7_ERROR_ALLOCATION;
+        }
+        else
+        {
+            memset(kem_ciphertext,0,kem_params.ciphertext_bytes);
+            bool ok=false;
+            if(kem_algorithm==HPKCS7_KEM_ALGORITHM_ML_KEM_512) ok=hmlkem512_encaps(kem_ciphertext,shared,spki.key_bytes);
+            else if(kem_algorithm==HPKCS7_KEM_ALGORITHM_ML_KEM_768) ok=hmlkem768_encaps(kem_ciphertext,shared,spki.key_bytes);
+            else ok=hmlkem1024_encaps(kem_ciphertext,shared,spki.key_bytes);
+            if(!ok)
+            {
+                hsecure_zero(kem_ciphertext,kem_params.ciphertext_bytes);
+                hfree(kem_ciphertext);
+                status=HPKCS7_ERROR_KEY_OPERATION_FAILED;
+            }
+            else
+            {
+                kem->kem_ciphertext=kem_ciphertext;
+                kem->kem_ciphertext_length=kem_params.ciphertext_bytes;
+            }
+        }
+    }
+    hpkcs7_buffer_t other_info;
+    hpkcs7_buffer_init(&other_info);
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_build_kem_other_info(&kem->wrap,(uint32_t)wrap_info.key_length,ukm,ukm_length,ukm_length>0U,&other_info,limits);
+    }
+    uint8_t kek[32];
+    memset(kek,0,sizeof(kek));
+    if((status==HPKCS7_OK) && (wrap_info.key_length>sizeof(kek)))
+    {
+        status=HPKCS7_ERROR_INVALID_PARAMETERS;
+    }
+    if((status==HPKCS7_OK)
+            && (hhkdf(kdf_hash,NULL,0U,shared,kem_params.shared_secret_bytes,other_info.data,other_info.length,kek,wrap_info.key_length)!=0))
+    {
+        status=HPKCS7_ERROR_KEY_OPERATION_FAILED;
+    }
+    uint8_t *wrapped_cek=NULL;
+    size_t wrapped_cek_length=0;
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_wrap_cek(&wrap_info,kek,wrap_info.key_length,cek,cek_length,&wrapped_cek,&wrapped_cek_length,limits);
+    }
+    if(status==HPKCS7_OK)
+    {
+        kem->version=0U;
+        kem->rid=rid;
+        hpkcs7_recipient_identifier_init(&rid);
+        kem->kek_length=(uint32_t)wrap_info.key_length;
+        kem->encrypted_key=wrapped_cek;
+        kem->encrypted_key_length=wrapped_cek_length;
+        wrapped_cek=NULL;
+        if(ukm_length>0U)
+        {
+            status=hpkcs7_alloc_copy(ukm,ukm_length,&kem->ukm);
+            if(status==HPKCS7_OK)
+            {
+                kem->ukm_length=ukm_length;
+                kem->has_ukm=true;
+            }
+        }
+    }
+    if(wrapped_cek!=NULL)
+    {
+        hsecure_zero(wrapped_cek,wrapped_cek_length);
+        hfree(wrapped_cek);
+    }
+    hsecure_zero(kek,sizeof(kek));
+    hsecure_zero(shared,sizeof(shared));
+    hsecure_zero(&spki,sizeof(spki));
+    hpkcs7_buffer_free(&other_info);
+    hpkcs7_recipient_identifier_free(&rid);
+    if(status!=HPKCS7_OK)
+    {
+        hpkcs7_recipient_info_free(info);
+    }
+    return status;
+}
+
 /* 结构与属性克隆 */
 
 static hpkcs7_status_t hpkcs7_clone_attributes(const hpkcs7_attributes_t *source,const hpkcs7_limits_t *limits,hpkcs7_attributes_t *destination)
@@ -4744,6 +5097,10 @@ static hpkcs7_status_t hpkcs7_recipient_set_build(const hpkcs7_recipient_encrypt
         {
             status=hpkcs7_recipient_encrypt_password(rp,cek,cek_length,allow_weak,limits,&set->items[i]);
         }
+        else if(rp->type==HPKCS7_RECIPIENT_INFO_OTHER)
+        {
+            status=hpkcs7_recipient_encrypt_kem(rp,cek,cek_length,allow_weak,limits,&set->items[i]);
+        }
         else
         {
             status=HPKCS7_ERROR_UNSUPPORTED;
@@ -4790,7 +5147,7 @@ static uint32_t hpkcs7_encrypt_enveloped_version(const hpkcs7_enveloped_data_t *
     for(size_t i=0; i<data->recipient_infos.count; i++)
     {
         const hpkcs7_recipient_info_t *ri=&data->recipient_infos.items[i];
-        if(ri->type==HPKCS7_RECIPIENT_INFO_PASSWORD)
+        if((ri->type==HPKCS7_RECIPIENT_INFO_PASSWORD) || (ri->type==HPKCS7_RECIPIENT_INFO_OTHER))
         {
             if(required<3) required=3;
         }
@@ -6711,6 +7068,200 @@ static hpkcs7_status_t hpkcs7_password_decrypt_cek(const hpkcs7_recipient_info_t
     return status;
 }
 
+static hpkcs7_status_t hpkcs7_kem_decrypt_cek(const hpkcs7_recipient_info_t *ri,const hpkcs7_recipient_decrypt_options_t *options,const hpkcs7_limits_t *limits,uint8_t *cek,size_t expected_cek_length,size_t *cek_length)
+{
+    if((ri==NULL) || (options==NULL) || (limits==NULL) || (cek==NULL) || (cek_length==NULL))
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    *cek_length=0;
+    const hpkcs7_kem_recipient_info_t *kem=&ri->content.other;
+    if((options->certificate!=NULL) || (options->certificate_length!=0U))
+    {
+        if((options->certificate==NULL) || (options->certificate_length==0U))
+        {
+            return HPKCS7_ERROR_INVALID_ARGUMENT;
+        }
+        hpkcs7_certificate_info_t cert_info;
+        if(hpkcs7_internal_parse_certificate(options->certificate,options->certificate_length,limits,&cert_info)!=HPKCS7_OK)
+        {
+            return HPKCS7_ERROR_INVALID_CERTIFICATE;
+        }
+        if(!hpkcs7_recipient_rid_matches_info(&kem->rid,&cert_info))
+        {
+            return HPKCS7_ERROR_RECIPIENT_NOT_FOUND;
+        }
+    }
+    else if((options->extra_certificates!=NULL) && (options->extra_certificate_count>0U))
+    {
+        bool matched=false;
+        for(size_t i=0; i<options->extra_certificate_count; i++)
+        {
+            const hpkcs7_slice_t *slice=&options->extra_certificates[i];
+            if((slice->data==NULL) || (slice->length==0U) || (slice->length>limits->max_input_length))
+            {
+                return HPKCS7_ERROR_INVALID_CERTIFICATE;
+            }
+            hpkcs7_certificate_info_t cert_info;
+            if(hpkcs7_internal_parse_certificate(slice->data,slice->length,limits,&cert_info)!=HPKCS7_OK)
+            {
+                return HPKCS7_ERROR_INVALID_CERTIFICATE;
+            }
+            if(hpkcs7_recipient_rid_matches_info(&kem->rid,&cert_info))
+            {
+                matched=true;
+                break;
+            }
+        }
+        if(!matched)
+        {
+            return HPKCS7_ERROR_RECIPIENT_NOT_FOUND;
+        }
+    }
+    hpkcs7_kem_algorithm_t kem_algorithm=HPKCS7_KEM_ALGORITHM_NONE;
+    hpkcs7_status_t status=hpkcs7_internal_resolve_kem_algorithm(&kem->kem,limits,&kem_algorithm);
+    if(status!=HPKCS7_OK)
+    {
+        return status;
+    }
+    hpkcs7_kem_params_t kem_params;
+    if(!hpkcs7_kem_params(kem_algorithm,&kem_params)
+            || (kem->kem_ciphertext_length!=kem_params.ciphertext_bytes))
+    {
+        return HPKCS7_ERROR_INVALID_PARAMETERS;
+    }
+    hx509_digest_algorithm_t digest=HX509_DIGEST_ALGORITHM_NONE;
+    status=hpkcs7_internal_resolve_kem_kdf(&kem->kdf,limits,&digest);
+    if(status!=HPKCS7_OK)
+    {
+        return status;
+    }
+    hhkdf_hash_t kdf_hash=HHKDF_HASH_SHA256;
+    if(!hpkcs7_hkdf_hash_from_digest(digest,&kdf_hash))
+    {
+        return HPKCS7_ERROR_UNSUPPORTED_ALGORITHM;
+    }
+    hpkcs7_key_wrap_info_t wrap_info;
+    memset(&wrap_info,0,sizeof(wrap_info));
+    status=hpkcs7_internal_resolve_key_wrap_algorithm(&kem->wrap,limits,&wrap_info);
+    if(status!=HPKCS7_OK)
+    {
+        return status;
+    }
+    if((kem->kek_length!=wrap_info.key_length) || (wrap_info.key_length>32U))
+    {
+        return HPKCS7_ERROR_INVALID_PARAMETERS;
+    }
+    if(!kem->has_ukm && ((kem->ukm!=NULL) || (kem->ukm_length!=0U)))
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    if(kem->has_ukm && (kem->ukm_length>0U) && (kem->ukm==NULL))
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    uint8_t shared[HMLKEM1024_SHARED_SECRET_BYTES];
+    memset(shared,0,sizeof(shared));
+    if(kem_params.shared_secret_bytes>sizeof(shared))
+    {
+        return HPKCS7_ERROR_INVALID_PARAMETERS;
+    }
+    if((options->private_key!=NULL) && (options->private_key->hsm_key!=NULL))
+    {
+        const hx509_private_key_t *key=options->private_key;
+        if(!hx509_hsm_key_binding_valid(key->hsm_key))
+        {
+            return HPKCS7_ERROR_POLICY_DENIED;
+        }
+        hhsm_mechanism_params_t params;
+        hhsm_mechanism_params_init(&params);
+        params.mechanism=HHSM_MECH_ML_KEM;
+        params.variant=kem_params.hsm_variant;
+        size_t shared_length=sizeof(shared);
+        params.shared_secret=shared;
+        params.shared_secret_capacity=sizeof(shared);
+        params.shared_secret_length=&shared_length;
+        uint8_t *dummy=(uint8_t *)hmalloc(1U);
+        if(dummy==NULL)
+        {
+            return HPKCS7_ERROR_ALLOCATION;
+        }
+        size_t dummy_length=0U;
+        hhsm_error_t err=hx509_hsm_key_use(key->hsm_key,HHSM_OPERATION_KIND_DECRYPT,&params,
+                                           kem->kem_ciphertext,kem->kem_ciphertext_length,
+                                           NULL,0U,dummy,0U,&dummy_length);
+        hfree(dummy);
+        if(err!=HHSM_OK)
+        {
+            hsecure_zero(shared,sizeof(shared));
+            return hpkcs7_hsm_error_to_status(err,HPKCS7_ERROR_KEY_OPERATION_FAILED);
+        }
+        if(shared_length!=kem_params.shared_secret_bytes)
+        {
+            hsecure_zero(shared,sizeof(shared));
+            return HPKCS7_ERROR_KEY_OPERATION_FAILED;
+        }
+    }
+    else if((options->raw_private_key!=NULL) && (options->raw_private_key_length==kem_params.secret_key_bytes))
+    {
+        bool ok=false;
+        if(kem_algorithm==HPKCS7_KEM_ALGORITHM_ML_KEM_512) ok=hmlkem512_decaps(shared,kem->kem_ciphertext,options->raw_private_key);
+        else if(kem_algorithm==HPKCS7_KEM_ALGORITHM_ML_KEM_768) ok=hmlkem768_decaps(shared,kem->kem_ciphertext,options->raw_private_key);
+        else ok=hmlkem1024_decaps(shared,kem->kem_ciphertext,options->raw_private_key);
+        if(!ok)
+        {
+            hsecure_zero(shared,sizeof(shared));
+            return HPKCS7_ERROR_KEY_OPERATION_FAILED;
+        }
+    }
+    else
+    {
+        return HPKCS7_ERROR_RECIPIENT_NOT_FOUND;
+    }
+    hpkcs7_buffer_t other_info;
+    hpkcs7_buffer_init(&other_info);
+    status=hpkcs7_build_kem_other_info(&kem->wrap,kem->kek_length,
+            kem->has_ukm?kem->ukm:NULL,kem->has_ukm?kem->ukm_length:0U,
+            kem->has_ukm,&other_info,limits);
+    uint8_t kek[32];
+    memset(kek,0,sizeof(kek));
+    if((status==HPKCS7_OK)
+            && (hhkdf(kdf_hash,NULL,0U,shared,kem_params.shared_secret_bytes,other_info.data,other_info.length,kek,wrap_info.key_length)!=0))
+    {
+        status=HPKCS7_ERROR_KEY_OPERATION_FAILED;
+    }
+    uint8_t candidate[64];
+    memset(candidate,0,sizeof(candidate));
+    size_t candidate_length=0U;
+    if(status==HPKCS7_OK)
+    {
+        if(expected_cek_length<=sizeof(candidate))
+        {
+            status=hpkcs7_unwrap_cek(&wrap_info,kek,wrap_info.key_length,
+                                     kem->encrypted_key,kem->encrypted_key_length,
+                                     candidate,sizeof(candidate),&candidate_length);
+            if((status==HPKCS7_OK) && (candidate_length!=expected_cek_length))
+            {
+                status=HPKCS7_ERROR_DECRYPTION_FAILED;
+            }
+            if(status==HPKCS7_OK)
+            {
+                memcpy(cek,candidate,candidate_length);
+                *cek_length=candidate_length;
+            }
+        }
+        else
+        {
+            status=HPKCS7_ERROR_INVALID_PARAMETERS;
+        }
+    }
+    hsecure_zero(candidate,sizeof(candidate));
+    hsecure_zero(kek,sizeof(kek));
+    hsecure_zero(shared,sizeof(shared));
+    hpkcs7_buffer_free(&other_info);
+    return status;
+}
+
 static hpkcs7_status_t hpkcs7_decrypt_recipient_set(const hpkcs7_recipient_info_set_t *set,const hpkcs7_originator_info_t *originator_info,const hpkcs7_recipient_decrypt_options_t *options,const hpkcs7_limits_t *limits,uint8_t *cek,size_t expected_cek_length,size_t *cek_length)
 {
     if((set==NULL) || (options==NULL) || (limits==NULL) || (cek==NULL) || (cek_length==NULL))
@@ -6761,6 +7312,10 @@ static hpkcs7_status_t hpkcs7_decrypt_recipient_set(const hpkcs7_recipient_info_
         else if(ri->type==HPKCS7_RECIPIENT_INFO_PASSWORD)
         {
             status=hpkcs7_password_decrypt_cek(ri,options,limits,candidate,expected_cek_length,&candidate_length);
+        }
+        else if(ri->type==HPKCS7_RECIPIENT_INFO_OTHER)
+        {
+            status=hpkcs7_kem_decrypt_cek(ri,options,limits,candidate,expected_cek_length,&candidate_length);
         }
         else
         {

@@ -624,7 +624,7 @@ X.509证书解析、签名与验证，支持RFC 3779地址扩展与RSA/ECDSA/EdD
 
 ## PKCS#7 / CMS
 
-支持CMS/PKCS#7 ContentInfo、SignedData签名/验签、EnvelopedData/AuthEnvelopedData/EncryptedData加解密与严格DER/BER/PEM编解码，支持附加/分离内容、多签名者/接收者、属性、证书/CRL、RSA/ECDH/X25519/X448/SM2/DH/GOST/KEM/HPKE、KEK/口令接收者及HSM密钥绑定；RSA-OAEP支持独立hash/MGF1摘要，KeyAgree校验originator证书私钥匹配，SignedData按RFC 5652计算版本；其余内容类型以不透明DER容器保留。
+支持CMS/PKCS#7 ContentInfo、SignedData签名/验签、EnvelopedData/AuthEnvelopedData/EncryptedData加解密与严格DER/BER/PEM编解码，支持附加/分离内容、多签名者/接收者、属性、证书/CRL、RSA/ECDH/X25519/X448/SM2/DH/GOST/KEM/HPKE、KEK/口令/OtherRecipientInfo(id-ori-kem)接收者及HSM密钥绑定；RSA-OAEP支持独立hash/MGF1摘要，KeyAgree校验originator证书私钥匹配，SignedData按RFC 5652计算版本；KEMRecipientInfo按RFC 9629支持ML-KEM-512/768/1024、HKDF与AES密钥包装，`hpkcs7_recipient_info_t`联合体末尾追加`other`字段（ABI变化）；其余内容类型以不透明DER容器保留。
 
 - [hpkcs7.h](hpkcs7.h)
 - [hpkcs7.c](hpkcs7.c)

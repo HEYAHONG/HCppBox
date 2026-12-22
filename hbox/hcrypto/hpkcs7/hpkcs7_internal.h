@@ -13,6 +13,9 @@
 #include "../../hdefaults.h"
 #include "../hsecurezero.h"
 #include "../hpbkdf2.h"
+#include "../hmlkem.h"
+
+#define HPKCS7_SPKI_KEY_BYTES ((HMLKEM1024_PUBLIC_KEY_BYTES > 1024u) ? HMLKEM1024_PUBLIC_KEY_BYTES : 1024u)
 #include "string.h"
 
 #ifdef __cplusplus
@@ -193,6 +196,19 @@ static hpkcs7_status_t hpkcs7_internal_parse_pbkdf2_algorithm(const hpkcs7_algor
 static hpkcs7_status_t hpkcs7_internal_build_pbkdf2_algorithm(hpbkdf2_hash_t prf,const uint8_t *salt,size_t salt_length,uint32_t iterations,uint32_t key_length,bool include_key_length,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm);
 static hpkcs7_status_t hpkcs7_internal_parse_pwri_kek_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *inner);
 static hpkcs7_status_t hpkcs7_internal_build_pwri_kek_algorithm(const hpkcs7_algorithm_identifier_t *inner,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm);
+
+typedef enum
+{
+    HPKCS7_KEM_ALGORITHM_NONE = 0,
+    HPKCS7_KEM_ALGORITHM_ML_KEM_512,
+    HPKCS7_KEM_ALGORITHM_ML_KEM_768,
+    HPKCS7_KEM_ALGORITHM_ML_KEM_1024
+} hpkcs7_kem_algorithm_t;
+
+static hpkcs7_status_t hpkcs7_internal_resolve_kem_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_kem_algorithm_t *kem);
+static hpkcs7_status_t hpkcs7_internal_build_kem_algorithm(hpkcs7_kem_algorithm_t kem,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm);
+static hpkcs7_status_t hpkcs7_internal_resolve_kem_kdf(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hx509_digest_algorithm_t *digest);
+static hpkcs7_status_t hpkcs7_internal_build_kem_kdf(hx509_digest_algorithm_t digest,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm);
 
 static hpkcs7_status_t hpkcs7_internal_validate_key_encryption_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits);
 static hpkcs7_status_t hpkcs7_internal_validate_key_derivation_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits);

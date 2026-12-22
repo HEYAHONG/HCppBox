@@ -909,7 +909,8 @@ typedef enum
     HPKCS7_RECIPIENT_INFO_KEY_TRANS              = 0,    /**< KeyTransRecipientInfo */
     HPKCS7_RECIPIENT_INFO_KEY_AGREE              = 1,    /**< KeyAgreeRecipientInfo */
     HPKCS7_RECIPIENT_INFO_KEK                    = 2,    /**< KEKRecipientInfo */
-    HPKCS7_RECIPIENT_INFO_PASSWORD               = 3     /**< PasswordRecipientInfo */
+    HPKCS7_RECIPIENT_INFO_PASSWORD               = 3,    /**< PasswordRecipientInfo */
+    HPKCS7_RECIPIENT_INFO_OTHER                  = 4     /**< OtherRecipientInfo(id-ori-kem) */
 }   hpkcs7_recipient_info_type_t;
 
 /** \brief 接收者标识类型
@@ -1063,6 +1064,33 @@ typedef struct
     size_t encrypted_key_length;                /**< 加密密钥长度 */
 }   hpkcs7_password_recipient_info_t;
 
+/** \brief KEMRecipientInfo(RFC 9629)
+ *
+ * 位于OtherRecipientInfo(id-ori-kem)内；version固定为0，kek_length为KEK
+ * 字节长度。ukm为可选的[0]显式UserKeyingMaterial。
+ */
+typedef struct
+{
+    uint32_t version;                           /**< 版本(0) */
+    hpkcs7_recipient_identifier_t rid;          /**< 接收者标识 */
+    hpkcs7_algorithm_identifier_t kem;          /**< KEM算法标识(如ML-KEM) */
+    uint8_t *kem_ciphertext;                    /**< KEM封装密文 */
+    size_t kem_ciphertext_length;               /**< KEM密文长度 */
+    hpkcs7_algorithm_identifier_t kdf;          /**< 密钥派生算法标识 */
+    uint32_t kek_length;                        /**< KEK字节长度(1..65535) */
+    bool has_ukm;                               /**< 是否携带ukm */
+    uint8_t *ukm;                               /**< 用户密钥材料 */
+    size_t ukm_length;                          /**< 用户密钥材料长度 */
+    hpkcs7_algorithm_identifier_t wrap;         /**< 内容密钥加密算法标识 */
+    uint8_t *encrypted_key;                     /**< 加密后的内容密钥 */
+    size_t encrypted_key_length;                /**< 加密内容密钥长度 */
+}   hpkcs7_kem_recipient_info_t;
+
+void hpkcs7_kem_recipient_info_init(hpkcs7_kem_recipient_info_t *info);
+void hpkcs7_kem_recipient_info_free(hpkcs7_kem_recipient_info_t *info);
+hpkcs7_status_t hpkcs7_kem_recipient_info_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_kem_recipient_info_t *info);
+hpkcs7_status_t hpkcs7_kem_recipient_info_encode(const hpkcs7_kem_recipient_info_t *info,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+
 /** \brief RecipientInfo
  */
 typedef struct
@@ -1074,6 +1102,7 @@ typedef struct
         hpkcs7_key_agree_recipient_info_t key_agree;
         hpkcs7_kek_recipient_info_t kek;
         hpkcs7_password_recipient_info_t password;
+        hpkcs7_kem_recipient_info_t other;      /**< OtherRecipientInfo(id-ori-kem) */
     } content;
 }   hpkcs7_recipient_info_t;
 
@@ -1307,7 +1336,7 @@ typedef struct
     const uint8_t *certificate;                 /**< 接收者证书DER，用于匹配rid与曲线 */
     size_t certificate_length;                  /**< 证书DER长度 */
     hpkcs7_key_agreement_algorithm_t agreement_algorithm; /**< 密钥协商算法提示 */
-    const uint8_t *raw_private_key;             /**< X25519/X448/DH原始私钥 */
+    const uint8_t *raw_private_key;             /**< X25519/X448/DH/ML-KEM原始私钥 */
     size_t raw_private_key_length;              /**< 原始私钥长度 */
     hdh_group_t dh_group;                       /**< FFDHE组，0表示FFDHE2048 */
     const uint8_t *password;                    /**< PasswordRecipientInfo口令 */

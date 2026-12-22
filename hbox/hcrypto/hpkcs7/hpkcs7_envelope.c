@@ -63,6 +63,14 @@ static const uint8_t hpkcs7_env_oid_gost_agree512[] = {0x2A,0x85,0x03,0x07,0x01,
 static const uint8_t hpkcs7_env_oid_kem_agree[] = {0x2B,0x06,0x01,0x04,0x01,0x81,0xFD,0x59,0x01,0x02};
 static const uint8_t hpkcs7_env_oid_hpke_agree[] = {0x2B,0x06,0x01,0x04,0x01,0x81,0xFD,0x59,0x01,0x01};
 
+static const uint8_t hpkcs7_env_oid_ori_kem[] = {0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x09,0x10,0x0D,0x03};
+static const uint8_t hpkcs7_env_oid_ml_kem_512[] = {0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x04,0x01};
+static const uint8_t hpkcs7_env_oid_ml_kem_768[] = {0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x04,0x02};
+static const uint8_t hpkcs7_env_oid_ml_kem_1024[] = {0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x04,0x03};
+static const uint8_t hpkcs7_env_oid_hkdf_sha256[] = {0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x09,0x10,0x03,0x1C};
+static const uint8_t hpkcs7_env_oid_hkdf_sha384[] = {0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x09,0x10,0x03,0x1D};
+static const uint8_t hpkcs7_env_oid_hkdf_sha512[] = {0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x09,0x10,0x03,0x1E};
+
 static bool hpkcs7_env_oid_equals(const uint8_t *value,size_t value_length,const uint8_t *oid,size_t oid_length)
 {
     return (value!=NULL) && (oid!=NULL) && (value_length==oid_length)
@@ -117,6 +125,129 @@ static hpkcs7_status_t hpkcs7_env_parameters_absent(const hpkcs7_algorithm_ident
         return HPKCS7_ERROR_INVALID_PARAMETERS;
     }
     return HPKCS7_OK;
+}
+
+static hpkcs7_status_t hpkcs7_env_parameters_absent_or_null_alg(const hpkcs7_algorithm_identifier_t *algorithm)
+{
+    if((algorithm==NULL) || (algorithm->algorithm.data==NULL) || (algorithm->algorithm.length==0U))
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    return hpkcs7_env_parameters_absent_or_null(algorithm);
+}
+
+static hpkcs7_status_t hpkcs7_internal_resolve_kem_algorithm(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hpkcs7_kem_algorithm_t *kem)
+{
+    if((algorithm==NULL) || (kem==NULL))
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    hpkcs7_limits_t effective=hpkcs7_env_limits(limits);
+    *kem=HPKCS7_KEM_ALGORITHM_NONE;
+    hpkcs7_status_t status=hpkcs7_oid_validate_content(algorithm->algorithm.data,algorithm->algorithm.length,&effective);
+    if(status!=HPKCS7_OK)
+    {
+        return status;
+    }
+    if(hpkcs7_env_parameters_absent_or_null_alg(algorithm)!=HPKCS7_OK)
+    {
+        return HPKCS7_ERROR_INVALID_PARAMETERS;
+    }
+    if(hpkcs7_env_algorithm_oid(algorithm,hpkcs7_env_oid_ml_kem_512,sizeof(hpkcs7_env_oid_ml_kem_512)))
+    {
+        *kem=HPKCS7_KEM_ALGORITHM_ML_KEM_512;
+        return HPKCS7_OK;
+    }
+    if(hpkcs7_env_algorithm_oid(algorithm,hpkcs7_env_oid_ml_kem_768,sizeof(hpkcs7_env_oid_ml_kem_768)))
+    {
+        *kem=HPKCS7_KEM_ALGORITHM_ML_KEM_768;
+        return HPKCS7_OK;
+    }
+    if(hpkcs7_env_algorithm_oid(algorithm,hpkcs7_env_oid_ml_kem_1024,sizeof(hpkcs7_env_oid_ml_kem_1024)))
+    {
+        *kem=HPKCS7_KEM_ALGORITHM_ML_KEM_1024;
+        return HPKCS7_OK;
+    }
+    return HPKCS7_ERROR_UNSUPPORTED_ALGORITHM;
+}
+
+static hpkcs7_status_t hpkcs7_internal_build_kem_algorithm(hpkcs7_kem_algorithm_t kem,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm)
+{
+    if(algorithm==NULL)
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    const uint8_t *oid=NULL;
+    size_t oid_length=0;
+    switch(kem)
+    {
+    case HPKCS7_KEM_ALGORITHM_ML_KEM_512:
+        oid=hpkcs7_env_oid_ml_kem_512; oid_length=sizeof(hpkcs7_env_oid_ml_kem_512); break;
+    case HPKCS7_KEM_ALGORITHM_ML_KEM_768:
+        oid=hpkcs7_env_oid_ml_kem_768; oid_length=sizeof(hpkcs7_env_oid_ml_kem_768); break;
+    case HPKCS7_KEM_ALGORITHM_ML_KEM_1024:
+        oid=hpkcs7_env_oid_ml_kem_1024; oid_length=sizeof(hpkcs7_env_oid_ml_kem_1024); break;
+    default:
+        return HPKCS7_ERROR_UNSUPPORTED_ALGORITHM;
+    }
+    return hpkcs7_algorithm_identifier_set(algorithm,oid,oid_length,NULL,0U,limits);
+}
+
+static hpkcs7_status_t hpkcs7_internal_resolve_kem_kdf(const hpkcs7_algorithm_identifier_t *algorithm,const hpkcs7_limits_t *limits,hx509_digest_algorithm_t *digest)
+{
+    if((algorithm==NULL) || (digest==NULL))
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    hpkcs7_limits_t effective=hpkcs7_env_limits(limits);
+    *digest=HX509_DIGEST_ALGORITHM_NONE;
+    hpkcs7_status_t status=hpkcs7_oid_validate_content(algorithm->algorithm.data,algorithm->algorithm.length,&effective);
+    if(status!=HPKCS7_OK)
+    {
+        return status;
+    }
+    if(hpkcs7_env_parameters_absent_or_null_alg(algorithm)!=HPKCS7_OK)
+    {
+        return HPKCS7_ERROR_INVALID_PARAMETERS;
+    }
+    if(hpkcs7_env_algorithm_oid(algorithm,hpkcs7_env_oid_hkdf_sha256,sizeof(hpkcs7_env_oid_hkdf_sha256)))
+    {
+        *digest=HX509_DIGEST_ALGORITHM_SHA256;
+        return HPKCS7_OK;
+    }
+    if(hpkcs7_env_algorithm_oid(algorithm,hpkcs7_env_oid_hkdf_sha384,sizeof(hpkcs7_env_oid_hkdf_sha384)))
+    {
+        *digest=HX509_DIGEST_ALGORITHM_SHA384;
+        return HPKCS7_OK;
+    }
+    if(hpkcs7_env_algorithm_oid(algorithm,hpkcs7_env_oid_hkdf_sha512,sizeof(hpkcs7_env_oid_hkdf_sha512)))
+    {
+        *digest=HX509_DIGEST_ALGORITHM_SHA512;
+        return HPKCS7_OK;
+    }
+    return HPKCS7_ERROR_UNSUPPORTED_ALGORITHM;
+}
+
+static hpkcs7_status_t hpkcs7_internal_build_kem_kdf(hx509_digest_algorithm_t digest,const hpkcs7_limits_t *limits,hpkcs7_algorithm_identifier_t *algorithm)
+{
+    if(algorithm==NULL)
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    const uint8_t *oid=NULL;
+    size_t oid_length=0;
+    switch(digest)
+    {
+    case HX509_DIGEST_ALGORITHM_SHA256:
+        oid=hpkcs7_env_oid_hkdf_sha256; oid_length=sizeof(hpkcs7_env_oid_hkdf_sha256); break;
+    case HX509_DIGEST_ALGORITHM_SHA384:
+        oid=hpkcs7_env_oid_hkdf_sha384; oid_length=sizeof(hpkcs7_env_oid_hkdf_sha384); break;
+    case HX509_DIGEST_ALGORITHM_SHA512:
+        oid=hpkcs7_env_oid_hkdf_sha512; oid_length=sizeof(hpkcs7_env_oid_hkdf_sha512); break;
+    default:
+        return HPKCS7_ERROR_UNSUPPORTED_ALGORITHM;
+    }
+    return hpkcs7_algorithm_identifier_set(algorithm,oid,oid_length,NULL,0U,limits);
 }
 
 static hpkcs7_status_t hpkcs7_env_read_single_der(const uint8_t *data,size_t length,const hpkcs7_limits_t *limits,hpkcs7_tlv_t *tlv)
@@ -2802,6 +2933,9 @@ void hpkcs7_recipient_info_free(hpkcs7_recipient_info_t *info)
     case HPKCS7_RECIPIENT_INFO_PASSWORD:
         hpkcs7_password_recipient_info_free(&info->content.password);
         break;
+    case HPKCS7_RECIPIENT_INFO_OTHER:
+        hpkcs7_kem_recipient_info_free(&info->content.other);
+        break;
     default:
         break;
     }
@@ -2934,6 +3068,192 @@ static hpkcs7_status_t hpkcs7_env_parse_encrypted_key_tlv(hpkcs7_parse_state_t *
     return HPKCS7_OK;
 }
 
+void hpkcs7_kem_recipient_info_init(hpkcs7_kem_recipient_info_t *info)
+{
+    if(info==NULL)
+    {
+        return;
+    }
+    memset(info,0,sizeof(*info));
+}
+
+void hpkcs7_kem_recipient_info_free(hpkcs7_kem_recipient_info_t *info)
+{
+    if(info==NULL)
+    {
+        return;
+    }
+    hpkcs7_recipient_identifier_free(&info->rid);
+    hpkcs7_algorithm_identifier_free(&info->kem);
+    hpkcs7_free_buffer(&info->kem_ciphertext,&info->kem_ciphertext_length);
+    hpkcs7_algorithm_identifier_free(&info->kdf);
+    hpkcs7_free_buffer(&info->ukm,&info->ukm_length);
+    hpkcs7_algorithm_identifier_free(&info->wrap);
+    hpkcs7_free_buffer(&info->encrypted_key,&info->encrypted_key_length);
+    memset(info,0,sizeof(*info));
+}
+
+static hpkcs7_status_t hpkcs7_env_parse_kem_recipient_info_tlv(hpkcs7_parse_state_t *state,const hpkcs7_tlv_t *root,size_t depth,const hpkcs7_limits_t *limits,hpkcs7_kem_recipient_info_t *info)
+{
+    if((state==NULL) || (root==NULL) || (limits==NULL) || (info==NULL))
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    if(!hpkcs7_tlv_is_universal(root,HASN1_BER_TYPE_TAG_SEQUENCE,true))
+    {
+        return HPKCS7_ERROR_UNEXPECTED_TAG;
+    }
+    hpkcs7_cursor_t cursor;
+    hpkcs7_cursor_init(&cursor,state,root->value,root->value_length,depth+1);
+    hpkcs7_tlv_t version_tlv;
+    hpkcs7_status_t status=hpkcs7_read_integer_tlv(&cursor,&version_tlv);
+    uint32_t version=0U;
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_integer_tlv_to_u32(&version_tlv,&version);
+    }
+    if((status!=HPKCS7_OK) || (version!=0U))
+    {
+        hpkcs7_kem_recipient_info_free(info);
+        return (status!=HPKCS7_OK)?status:HPKCS7_ERROR_MALFORMED;
+    }
+    info->version=version;
+    if(!hpkcs7_cursor_has_more(&cursor))
+    {
+        hpkcs7_kem_recipient_info_free(info);
+        return HPKCS7_ERROR_MISSING;
+    }
+    hpkcs7_tlv_t rid_tlv;
+    status=hpkcs7_cursor_next(&cursor,&rid_tlv);
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_env_parse_recipient_identifier_inner(state,&rid_tlv,limits,false,&info->rid);
+    }
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_env_parse_algorithm_tlv(state,&cursor,limits,&info->kem);
+    }
+    if(status==HPKCS7_OK)
+    {
+        hpkcs7_kem_algorithm_t kem_algorithm=HPKCS7_KEM_ALGORITHM_NONE;
+        status=hpkcs7_internal_resolve_kem_algorithm(&info->kem,limits,&kem_algorithm);
+    }
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_env_parse_octet_string_tlv(state,&cursor,limits,&info->kem_ciphertext,&info->kem_ciphertext_length,false);
+    }
+    if((status==HPKCS7_OK) && (info->kem_ciphertext_length>limits->max_encrypted_key_length))
+    {
+        status=HPKCS7_ERROR_TOO_LARGE;
+    }
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_env_parse_algorithm_tlv(state,&cursor,limits,&info->kdf);
+    }
+    if(status==HPKCS7_OK)
+    {
+        hx509_digest_algorithm_t kdf_digest=HX509_DIGEST_ALGORITHM_NONE;
+        status=hpkcs7_internal_resolve_kem_kdf(&info->kdf,limits,&kdf_digest);
+    }
+    if(status==HPKCS7_OK)
+    {
+        hpkcs7_tlv_t kek_length_tlv;
+        status=hpkcs7_read_integer_tlv(&cursor,&kek_length_tlv);
+        if(status==HPKCS7_OK)
+        {
+            status=hpkcs7_integer_tlv_to_u32(&kek_length_tlv,&info->kek_length);
+        }
+        if((status==HPKCS7_OK) && ((info->kek_length==0U) || (info->kek_length>65535U)))
+        {
+            status=HPKCS7_ERROR_INVALID_PARAMETERS;
+        }
+    }
+    if((status==HPKCS7_OK) && hpkcs7_cursor_has_more(&cursor))
+    {
+        size_t saved_offset=cursor.offset;
+        hpkcs7_tlv_t next;
+        status=hpkcs7_cursor_next(&cursor,&next);
+        if((status==HPKCS7_OK) && hpkcs7_tlv_is_context(&next,0,true))
+        {
+            hpkcs7_cursor_t ukm_cursor;
+            hpkcs7_cursor_init(&ukm_cursor,state,next.value,next.value_length,depth+2);
+            status=hpkcs7_env_parse_octet_string_tlv(state,&ukm_cursor,limits,&info->ukm,&info->ukm_length,true);
+            if((status==HPKCS7_OK) && hpkcs7_cursor_has_more(&ukm_cursor))
+            {
+                status=HPKCS7_ERROR_TRAILING_DATA;
+            }
+            info->has_ukm=(status==HPKCS7_OK);
+        }
+        else
+        {
+            cursor.offset=saved_offset;
+        }
+    }
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_env_parse_algorithm_tlv(state,&cursor,limits,&info->wrap);
+    }
+    if(status==HPKCS7_OK)
+    {
+        hpkcs7_key_wrap_info_t wrap_info;
+        status=hpkcs7_internal_resolve_key_wrap_algorithm(&info->wrap,limits,&wrap_info);
+        if((status==HPKCS7_OK) && (info->kek_length!=wrap_info.key_length))
+        {
+            status=HPKCS7_ERROR_INVALID_PARAMETERS;
+        }
+    }
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_env_parse_encrypted_key_tlv(state,&cursor,limits,&info->encrypted_key,&info->encrypted_key_length);
+    }
+    if((status==HPKCS7_OK) && hpkcs7_cursor_has_more(&cursor))
+    {
+        status=HPKCS7_ERROR_TRAILING_DATA;
+    }
+    if(status!=HPKCS7_OK)
+    {
+        hpkcs7_kem_recipient_info_free(info);
+    }
+    return status;
+}
+
+hpkcs7_status_t hpkcs7_kem_recipient_info_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_kem_recipient_info_t *info)
+{
+    if(info==NULL)
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    hpkcs7_kem_recipient_info_init(info);
+    if((der==NULL) || (der_length==0U))
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    hpkcs7_limits_t effective=hpkcs7_env_limits(limits);
+    if(der_length>effective.max_input_length)
+    {
+        return HPKCS7_ERROR_TOO_LARGE;
+    }
+    hpkcs7_parse_state_t state;
+    hpkcs7_state_init(&state,&effective);
+    hpkcs7_tlv_t root;
+    size_t consumed=0;
+    hpkcs7_status_t status=hpkcs7_validate_der_prefix(&state,der,der_length,0,&root,&consumed);
+    if(status!=HPKCS7_OK)
+    {
+        return status;
+    }
+    if(consumed!=der_length)
+    {
+        return HPKCS7_ERROR_TRAILING_DATA;
+    }
+    status=hpkcs7_env_parse_kem_recipient_info_tlv(&state,&root,0,&effective,info);
+    if(status!=HPKCS7_OK)
+    {
+        hpkcs7_kem_recipient_info_free(info);
+    }
+    return status;
+}
+
 static hpkcs7_status_t hpkcs7_env_parse_kek_identifier_tlv(hpkcs7_parse_state_t *state,const hpkcs7_tlv_t *tlv,const hpkcs7_limits_t *limits,hpkcs7_kek_identifier_t *identifier)
 {
     if((state==NULL) || (tlv==NULL) || (limits==NULL) || (identifier==NULL))
@@ -3031,7 +3351,7 @@ static hpkcs7_status_t hpkcs7_env_parse_recipient_info_tlv(hpkcs7_parse_state_t 
     else if((root->type.type&0xC0u)==0x80u)
     {
         tag=hasn1_ber_type_tag_get(&root->type);
-        if((tag<1U) || (tag>3U) || !root->constructed)
+        if((tag<1U) || (tag>4U) || !root->constructed)
         {
             return HPKCS7_ERROR_UNEXPECTED_TAG;
         }
@@ -3046,6 +3366,41 @@ static hpkcs7_status_t hpkcs7_env_parse_recipient_info_tlv(hpkcs7_parse_state_t 
     }
     hpkcs7_cursor_t cursor;
     hpkcs7_cursor_init(&cursor,state,root->value,root->value_length,depth+1);
+    if(tag==4)
+    {
+        info->type=HPKCS7_RECIPIENT_INFO_OTHER;
+        hpkcs7_tlv_t ori_type_tlv;
+        hpkcs7_status_t status=hpkcs7_read_oid(&cursor,state,&ori_type_tlv);
+        if(status!=HPKCS7_OK)
+        {
+            return status;
+        }
+        if((ori_type_tlv.value_length!=sizeof(hpkcs7_env_oid_ori_kem))
+                || (memcmp(ori_type_tlv.value,hpkcs7_env_oid_ori_kem,sizeof(hpkcs7_env_oid_ori_kem))!=0))
+        {
+            return HPKCS7_ERROR_UNSUPPORTED_ALGORITHM;
+        }
+        if(!hpkcs7_cursor_has_more(&cursor))
+        {
+            return HPKCS7_ERROR_MISSING;
+        }
+        hpkcs7_tlv_t kem_tlv;
+        status=hpkcs7_cursor_next(&cursor,&kem_tlv);
+        if((status!=HPKCS7_OK) || !hpkcs7_tlv_is_universal(&kem_tlv,HASN1_BER_TYPE_TAG_SEQUENCE,true))
+        {
+            return (status==HPKCS7_OK)?HPKCS7_ERROR_UNEXPECTED_TAG:status;
+        }
+        if(hpkcs7_cursor_has_more(&cursor))
+        {
+            return HPKCS7_ERROR_TRAILING_DATA;
+        }
+        status=hpkcs7_env_parse_kem_recipient_info_tlv(state,&kem_tlv,depth+1,limits,&info->content.other);
+        if(status!=HPKCS7_OK)
+        {
+            hpkcs7_recipient_info_free(info);
+        }
+        return status;
+    }
     hpkcs7_tlv_t version_tlv;
     hpkcs7_status_t status=hpkcs7_read_integer_tlv(&cursor,&version_tlv);
     if(status!=HPKCS7_OK)
@@ -3516,6 +3871,153 @@ static hpkcs7_status_t hpkcs7_env_buffer_append_algorithm(hpkcs7_buffer_t *buffe
     return status;
 }
 
+static hpkcs7_status_t hpkcs7_env_encode_kem_recipient_info(const hpkcs7_kem_recipient_info_t *info,const hpkcs7_limits_t *limits,hpkcs7_buffer_t *output)
+{
+    if((info==NULL) || (limits==NULL) || (output==NULL))
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    if(info->version!=0U)
+    {
+        return HPKCS7_ERROR_MALFORMED;
+    }
+    if((info->kem_ciphertext==NULL) || (info->kem_ciphertext_length==0U)
+            || (info->kem_ciphertext_length>limits->max_encrypted_key_length)
+            || (info->kem_ciphertext_length>limits->max_content_length))
+    {
+        return (info->kem_ciphertext_length>limits->max_encrypted_key_length ||
+                info->kem_ciphertext_length>limits->max_content_length)?HPKCS7_ERROR_TOO_LARGE:HPKCS7_ERROR_MISSING;
+    }
+    if((info->encrypted_key==NULL) || (info->encrypted_key_length==0U)
+            || (info->encrypted_key_length>limits->max_encrypted_key_length)
+            || (info->encrypted_key_length>limits->max_content_length))
+    {
+        return (info->encrypted_key_length>limits->max_encrypted_key_length ||
+                info->encrypted_key_length>limits->max_content_length)?HPKCS7_ERROR_TOO_LARGE:HPKCS7_ERROR_MISSING;
+    }
+    if((info->kek_length==0U) || (info->kek_length>65535U))
+    {
+        return HPKCS7_ERROR_INVALID_PARAMETERS;
+    }
+    if(!info->has_ukm && ((info->ukm!=NULL) || (info->ukm_length!=0U)))
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    if(info->has_ukm && (info->ukm_length>0U) && (info->ukm==NULL))
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    if(info->ukm_length>limits->max_content_length)
+    {
+        return HPKCS7_ERROR_TOO_LARGE;
+    }
+    hpkcs7_kem_algorithm_t kem_algorithm=HPKCS7_KEM_ALGORITHM_NONE;
+    hpkcs7_status_t status=hpkcs7_internal_resolve_kem_algorithm(&info->kem,limits,&kem_algorithm);
+    if(status!=HPKCS7_OK)
+    {
+        return status;
+    }
+    hx509_digest_algorithm_t kdf_digest=HX509_DIGEST_ALGORITHM_NONE;
+    status=hpkcs7_internal_resolve_kem_kdf(&info->kdf,limits,&kdf_digest);
+    if(status!=HPKCS7_OK)
+    {
+        return status;
+    }
+    hpkcs7_key_wrap_info_t wrap_info;
+    status=hpkcs7_internal_resolve_key_wrap_algorithm(&info->wrap,limits,&wrap_info);
+    if(status!=HPKCS7_OK)
+    {
+        return status;
+    }
+    if(info->kek_length!=wrap_info.key_length)
+    {
+        return HPKCS7_ERROR_INVALID_PARAMETERS;
+    }
+    hpkcs7_buffer_t content;
+    hpkcs7_buffer_init(&content);
+    status=hpkcs7_buffer_append_integer(&content,0U);
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_env_encode_recipient_identifier_inner(&content,&info->rid,false,limits);
+    }
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_env_buffer_append_algorithm(&content,&info->kem,limits);
+    }
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_buffer_append_tlv(&content,0x04,info->kem_ciphertext,info->kem_ciphertext_length);
+    }
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_env_buffer_append_algorithm(&content,&info->kdf,limits);
+    }
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_buffer_append_integer(&content,info->kek_length);
+    }
+    if((status==HPKCS7_OK) && info->has_ukm)
+    {
+        hpkcs7_buffer_t ukm;
+        hpkcs7_buffer_init(&ukm);
+        status=hpkcs7_buffer_append_tlv(&ukm,0x04,info->ukm,info->ukm_length);
+        if(status==HPKCS7_OK)
+        {
+            status=hpkcs7_buffer_append_tlv(&content,0xA0,ukm.data,ukm.length);
+        }
+        hpkcs7_buffer_free(&ukm);
+    }
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_env_buffer_append_algorithm(&content,&info->wrap,limits);
+    }
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_buffer_append_tlv(&content,0x04,info->encrypted_key,info->encrypted_key_length);
+    }
+    if(status==HPKCS7_OK)
+    {
+        status=hpkcs7_buffer_append_tlv(output,0x30,content.data,content.length);
+    }
+    hpkcs7_buffer_free(&content);
+    return status;
+}
+
+hpkcs7_status_t hpkcs7_kem_recipient_info_encode(const hpkcs7_kem_recipient_info_t *info,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits)
+{
+    if((info==NULL) || (output_length==NULL))
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    if((output==NULL) && (output_capacity!=0U))
+    {
+        return HPKCS7_ERROR_INVALID_ARGUMENT;
+    }
+    hpkcs7_limits_t effective=hpkcs7_env_limits(limits);
+    hpkcs7_buffer_t encoded;
+    hpkcs7_buffer_init(&encoded);
+    hpkcs7_status_t status=hpkcs7_env_encode_kem_recipient_info(info,&effective,&encoded);
+    if(status==HPKCS7_OK)
+    {
+        if(output==NULL)
+        {
+            *output_length=encoded.length;
+        }
+        else if(output_capacity<encoded.length)
+        {
+            *output_length=encoded.length;
+            status=HPKCS7_ERROR_BUFFER_TOO_SMALL;
+        }
+        else
+        {
+            memcpy(output,encoded.data,encoded.length);
+            *output_length=encoded.length;
+        }
+    }
+    hpkcs7_buffer_free(&encoded);
+    return status;
+}
+
 static hpkcs7_status_t hpkcs7_env_encode_kek_identifier(hpkcs7_buffer_t *output,const hpkcs7_kek_identifier_t *identifier,const hpkcs7_limits_t *limits)
 {
     if((output==NULL) || (identifier==NULL))
@@ -3820,6 +4322,24 @@ hpkcs7_status_t hpkcs7_recipient_info_encode(const hpkcs7_recipient_info_t *info
             status=hpkcs7_env_append_encrypted_key(&content,pw->encrypted_key,pw->encrypted_key_length,&effective);
         }
         tag=0xA3;
+    }
+    break;
+    case HPKCS7_RECIPIENT_INFO_OTHER:
+    {
+        const hpkcs7_kem_recipient_info_t *kem=&info->content.other;
+        hpkcs7_buffer_t kem_der;
+        hpkcs7_buffer_init(&kem_der);
+        status=hpkcs7_env_encode_kem_recipient_info(kem,&effective,&kem_der);
+        if(status==HPKCS7_OK)
+        {
+            status=hpkcs7_buffer_append_oid(&content,hpkcs7_env_oid_ori_kem,sizeof(hpkcs7_env_oid_ori_kem));
+        }
+        if(status==HPKCS7_OK)
+        {
+            status=hpkcs7_buffer_append(&content,kem_der.data,kem_der.length);
+        }
+        hpkcs7_buffer_free(&kem_der);
+        tag=0xA4;
     }
     break;
     default:
@@ -4611,7 +5131,7 @@ static uint32_t hpkcs7_env_required_version(const hpkcs7_enveloped_data_t *data,
     for(size_t i=0; i<data->recipient_infos.count; i++)
     {
         const hpkcs7_recipient_info_t *ri=&data->recipient_infos.items[i];
-        if(ri->type==HPKCS7_RECIPIENT_INFO_PASSWORD)
+        if((ri->type==HPKCS7_RECIPIENT_INFO_PASSWORD) || (ri->type==HPKCS7_RECIPIENT_INFO_OTHER))
         {
             required=hpkcs7_env_max_u32(required,3);
         }

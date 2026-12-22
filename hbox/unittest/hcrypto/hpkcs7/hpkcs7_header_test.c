@@ -91,6 +91,10 @@ int main(int argc,const char *argv[])
     hpkcs7_recipient_info_init(&recipient_info);
     hpkcs7_recipient_info_free(&recipient_info);
     hpkcs7_recipient_info_free(&recipient_info);
+    hpkcs7_kem_recipient_info_t kem_recipient_info;
+    hpkcs7_kem_recipient_info_init(&kem_recipient_info);
+    hpkcs7_kem_recipient_info_free(&kem_recipient_info);
+    hpkcs7_kem_recipient_info_free(&kem_recipient_info);
     hpkcs7_recipient_info_set_t recipient_set;
     hpkcs7_recipient_info_set_init(&recipient_set);
     hpkcs7_recipient_info_set_free(&recipient_set);
