@@ -64,6 +64,7 @@ struct hhsm_object
     uint64_t backend_handle;
     bool closed;
     bool destroyed;
+    uint8_t cleanup_reason;
     struct hhsm_object *next;
 };
 
@@ -80,6 +81,7 @@ struct hhsm_mechanism_operation
     void *backend_operation;
     bool closed;
     bool finished;
+    uint8_t cleanup_reason;
     struct hhsm_mechanism_operation *next;
 };
 
@@ -95,6 +97,7 @@ struct hhsm_hpke_context
     void *backend_context;
     bool sender;
     bool closed;
+    uint8_t cleanup_reason;
     struct hhsm_hpke_context *next;
 };
 
@@ -110,8 +113,20 @@ struct hhsm_atomic_state
     hhsm_object_class_t object_class;
     uint64_t backend_handle;
     bool closed;
+    uint8_t cleanup_reason;
     struct hhsm_atomic_state *next;
 };
+
+#define HHSM_WRAPPER_CLEANUP_NONE    (0U)
+#define HHSM_WRAPPER_CLEANUP_CLOSED  (1U)
+#define HHSM_WRAPPER_CLEANUP_EXPIRED (2U)
+
+static hhsm_error_t hhsm_wrapper_cleanup_error(uint8_t reason)
+{
+    if(reason==HHSM_WRAPPER_CLEANUP_CLOSED) return HHSM_ERR_SESSION_CLOSED;
+    if(reason==HHSM_WRAPPER_CLEANUP_EXPIRED) return HHSM_ERR_SESSION_EXPIRED;
+    return HHSM_ERR_INVALID_HANDLE;
+}
 
 struct hhsm_operation
 {
@@ -710,6 +725,119 @@ static void hhsm_provider_release(hhsm_provider_t *provider)
     hhsm_context_unlock(context);
 }
 
+static void hhsm_runtime_cleanup_session_wrappers(hhsm_context_t *context,hhsm_provider_t *provider,
+        hhsm_session_t *session,uint8_t reason)
+{
+    if((context==NULL)||(provider==NULL)||(session==NULL)||(reason==HHSM_WRAPPER_CLEANUP_NONE))
+    {
+        return;
+    }
+    hhsm_session_id_t session_id=session->session_id;
+    for(;;)
+    {
+        int kind=0;
+        uint64_t backend_handle=0U;
+        void *backend_session=NULL;
+        void *backend_operation=NULL;
+        hhsm_session_id_t target_session_id=0U;
+        hhsm_context_lock(context);
+        for(hhsm_object_t *object=provider->object_handles;object!=NULL;object=object->next)
+        {
+            if((!object->closed)&&(object->session==session)&&(object->session_id==session_id))
+            {
+                kind=1;
+                object->closed=true;
+                object->cleanup_reason=reason;
+                backend_handle=object->backend_handle;
+                object->backend_handle=0U;
+                break;
+            }
+        }
+        if(kind==0)
+        {
+            for(hhsm_atomic_state_t *state=provider->state_handles;state!=NULL;state=state->next)
+            {
+                if((!state->closed)&&(state->session==session)&&(state->session_id==session_id))
+                {
+                    kind=2;
+                    state->closed=true;
+                    state->cleanup_reason=reason;
+                    backend_handle=state->backend_handle;
+                    state->backend_handle=0U;
+                    break;
+                }
+            }
+        }
+        if(kind==0)
+        {
+            for(hhsm_mechanism_operation_t *operation=provider->mechanism_handles;operation!=NULL;operation=operation->next)
+            {
+                if((!operation->closed)&&(operation->session==session)&&(operation->session_id==session_id))
+                {
+                    kind=3;
+                    backend_operation=operation->backend_operation;
+                    backend_session=operation->backend_session;
+                    target_session_id=operation->session_id;
+                    operation->closed=true;
+                    operation->finished=true;
+                    operation->cleanup_reason=reason;
+                    operation->backend_operation=NULL;
+                    break;
+                }
+            }
+        }
+        if(kind==0)
+        {
+            for(hhsm_hpke_context_t *hpke=provider->hpke_handles;hpke!=NULL;hpke=hpke->next)
+            {
+                if((!hpke->closed)&&(hpke->session==session)&&(hpke->session_id==session_id))
+                {
+                    kind=4;
+                    backend_operation=hpke->backend_context;
+                    hpke->closed=true;
+                    hpke->cleanup_reason=reason;
+                    hpke->backend_context=NULL;
+                    break;
+                }
+            }
+        }
+        hhsm_context_unlock(context);
+        if(kind==0)
+        {
+            break;
+        }
+        if(kind==1)
+        {
+            if((backend_handle!=0U)&&(provider->ops.object_release!=NULL))
+            {
+                (void)provider->ops.object_release(provider->usr,backend_handle);
+            }
+        }
+        else if(kind==2)
+        {
+            if((backend_handle!=0U)&&(provider->ops.state_release!=NULL))
+            {
+                (void)provider->ops.state_release(provider->usr,backend_handle);
+            }
+        }
+        else if(kind==3)
+        {
+            if((backend_operation!=NULL)&&(provider->ops.mechanism_operation_abort!=NULL))
+            {
+                (void)provider->ops.mechanism_operation_abort(provider->usr,backend_session,
+                        target_session_id,backend_operation);
+            }
+        }
+        else if(kind==4)
+        {
+            if((backend_operation!=NULL)&&(provider->ops.hpke_release!=NULL))
+            {
+                (void)provider->ops.hpke_release(provider->usr,backend_operation);
+            }
+        }
+    }
+}
+
 hhsm_error_t hhsm_provider_get_info(hhsm_provider_t *provider,hhsm_provider_info_t *info)
 {
     if((provider==NULL) || (info==NULL))
@@ -1038,6 +1166,7 @@ hhsm_error_t hhsm_session_close(hhsm_session_t *session)
     hhsm_session_id_t session_id=session->session_id;
     hhsm_context_unlock(context);
 
+    hhsm_runtime_cleanup_session_wrappers(context,provider,session,HHSM_WRAPPER_CLEANUP_CLOSED);
     hhsm_error_t err=HHSM_OK;
     if(provider->ops.close_session==NULL)
     {
@@ -1093,6 +1222,16 @@ hhsm_error_t hhsm_session_get_info(hhsm_session_t *session,hhsm_session_info_t *
         if(err==HHSM_OK)
         {
             info->struct_size=(uint32_t)sizeof(*info);
+            if(info->state==HHSM_SESSION_STATE_EXPIRED)
+            {
+                hhsm_runtime_cleanup_session_wrappers(session->context,provider,session,
+                        HHSM_WRAPPER_CLEANUP_EXPIRED);
+            }
+        }
+        else if(err==HHSM_ERR_SESSION_CLOSED)
+        {
+            hhsm_runtime_cleanup_session_wrappers(session->context,provider,session,
+                    HHSM_WRAPPER_CLEANUP_CLOSED);
         }
     }
     hhsm_provider_release(provider);
@@ -1242,10 +1381,19 @@ static hhsm_error_t hhsm_session_fetch_info(hhsm_session_t *session,hhsm_provide
     err=provider->ops.get_session_info(provider->usr,backend_session,session->session_id,out_info);
     if(err!=HHSM_OK)
     {
+        if(err==HHSM_ERR_SESSION_CLOSED)
+        {
+            hhsm_runtime_cleanup_session_wrappers(session->context,provider,session,
+                    HHSM_WRAPPER_CLEANUP_CLOSED);
+        }
         hhsm_provider_release(provider);
         return err;
     }
     out_info->struct_size=(uint32_t)sizeof(*out_info);
+    if(out_info->state==HHSM_SESSION_STATE_EXPIRED)
+    {
+        hhsm_runtime_cleanup_session_wrappers(session->context,provider,session,HHSM_WRAPPER_CLEANUP_EXPIRED);
+    }
     if(out_provider!=NULL)
     {
         *out_provider=provider;
@@ -1371,8 +1519,17 @@ static hhsm_error_t hhsm_session_admin_begin(hhsm_session_t *session,hhsm_permis
     err=provider->ops.get_session_info(provider->usr,backend_session,session_id,&info);
     if(err!=HHSM_OK)
     {
+        if(err==HHSM_ERR_SESSION_CLOSED)
+        {
+            hhsm_runtime_cleanup_session_wrappers(session->context,provider,session,
+                    HHSM_WRAPPER_CLEANUP_CLOSED);
+        }
         hhsm_provider_release(provider);
         return err;
+    }
+    if(info.state==HHSM_SESSION_STATE_EXPIRED)
+    {
+        hhsm_runtime_cleanup_session_wrappers(session->context,provider,session,HHSM_WRAPPER_CLEANUP_EXPIRED);
     }
     err=hhsm_permission_evaluate(&info,permission);
     if(err!=HHSM_OK)

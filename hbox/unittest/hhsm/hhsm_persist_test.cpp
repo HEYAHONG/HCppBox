@@ -1235,6 +1235,123 @@ static bool test_pin_lockout_persistence()
     return true;
 }
 
+static bool test_pin_change_failure_lockout_persistence()
+{
+    const uint8_t so_pin[]={'S','O','P','I','N','1'};
+    const uint8_t so_pin_new[]={'S','O','P','I','N','2'};
+    const uint8_t user_pin[]={'U','S','E','R','P','I','N','1'};
+    const uint8_t user_pin_new[]={'U','S','E','R','P','I','N','2'};
+    const uint8_t wrong_pin[]={'W','R','O','N','G','P','I','N'};
+
+    /* SO PIN修改：旧PIN校验失败计数/锁定持久化，重启不能绕过。 */
+    {
+        CallbackStats stats;
+        FaultStore store;
+        CHECK(fault_store_create(&store,&stats,8U,HHSM_MEMORY_STORE_MAX_VALUE_BYTES));
+        hhsm_soft_config_t config;
+        build_persist_config(&config,&store,"so-lock-pass","so-lock-key",1U);
+        config.pin_max_tries=3U;
+        config.pin_lockout_ms=60000U;
+        Env env;
+        CHECK(env_create_provider(&env,&config,NULL)==HHSM_OK);
+        CHECK(hhsm_token_init(env.provider,0U,so_pin,sizeof(so_pin),"SoLockTok")==HHSM_OK);
+        hhsm_session_t *session=NULL;
+        CHECK(open_rw_session(env.provider,0U,&session));
+        CHECK(hhsm_session_login(session,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_OK);
+        CHECK(hhsm_so_pin_change(session,wrong_pin,sizeof(wrong_pin),so_pin_new,sizeof(so_pin_new))==HHSM_ERR_PIN_INCORRECT);
+        CHECK(hhsm_so_pin_change(session,wrong_pin,sizeof(wrong_pin),so_pin_new,sizeof(so_pin_new))==HHSM_ERR_PIN_INCORRECT);
+        CHECK(hhsm_so_pin_change(session,wrong_pin,sizeof(wrong_pin),so_pin_new,sizeof(so_pin_new))==HHSM_ERR_PIN_LOCKED);
+        hhsm_token_info_t info;
+        CHECK(hhsm_token_get_info(env.provider,0U,&info)==HHSM_OK);
+        CHECK((info.flags&HHSM_TOKEN_FLAG_SO_PIN_LOCKED)!=0U && info.so_pin_retries_left==0U);
+        CHECK(hhsm_session_close(session)==HHSM_OK);
+        CHECK(env_destroy(&env));
+
+        Env env2;
+        CHECK(env_create_provider(&env2,&config,NULL)==HHSM_OK);
+        CHECK(hhsm_token_get_info(env2.provider,0U,&info)==HHSM_OK);
+        CHECK((info.flags&HHSM_TOKEN_FLAG_SO_PIN_LOCKED)!=0U && info.so_pin_retries_left==0U);
+        CHECK(open_rw_session(env2.provider,0U,&session));
+        CHECK(hhsm_session_login(session,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_ERR_PIN_LOCKED);
+        CHECK(hhsm_session_close(session)==HHSM_OK);
+        CHECK(env_destroy(&env2));
+        fault_store_destroy(&store);
+    }
+
+    /* User PIN修改：旧PIN校验失败计数/锁定持久化，重启不能绕过。 */
+    {
+        CallbackStats stats;
+        FaultStore store;
+        CHECK(fault_store_create(&store,&stats,8U,HHSM_MEMORY_STORE_MAX_VALUE_BYTES));
+        hhsm_soft_config_t config;
+        build_persist_config(&config,&store,"user-lock-pass","user-lock-key",1U);
+        config.pin_max_tries=3U;
+        config.pin_lockout_ms=60000U;
+        Env env;
+        CHECK(env_create_provider(&env,&config,NULL)==HHSM_OK);
+        CHECK(hhsm_token_init(env.provider,0U,so_pin,sizeof(so_pin),"UserLockTok")==HHSM_OK);
+        hhsm_session_t *session=NULL;
+        CHECK(open_rw_session(env.provider,0U,&session));
+        CHECK(hhsm_session_login(session,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_OK);
+        CHECK(hhsm_user_pin_set(session,user_pin,sizeof(user_pin))==HHSM_OK);
+        CHECK(hhsm_session_logout(session)==HHSM_OK);
+        CHECK(hhsm_session_login(session,HHSM_ROLE_USER,user_pin,sizeof(user_pin))==HHSM_OK);
+        CHECK(hhsm_user_pin_change(session,wrong_pin,sizeof(wrong_pin),user_pin_new,sizeof(user_pin_new))==HHSM_ERR_PIN_INCORRECT);
+        CHECK(hhsm_user_pin_change(session,wrong_pin,sizeof(wrong_pin),user_pin_new,sizeof(user_pin_new))==HHSM_ERR_PIN_INCORRECT);
+        CHECK(hhsm_user_pin_change(session,wrong_pin,sizeof(wrong_pin),user_pin_new,sizeof(user_pin_new))==HHSM_ERR_PIN_LOCKED);
+        hhsm_token_info_t info;
+        CHECK(hhsm_token_get_info(env.provider,0U,&info)==HHSM_OK);
+        CHECK((info.flags&HHSM_TOKEN_FLAG_USER_PIN_LOCKED)!=0U && info.user_pin_retries_left==0U);
+        CHECK(hhsm_session_close(session)==HHSM_OK);
+        CHECK(env_destroy(&env));
+
+        Env env2;
+        CHECK(env_create_provider(&env2,&config,NULL)==HHSM_OK);
+        CHECK(hhsm_token_get_info(env2.provider,0U,&info)==HHSM_OK);
+        CHECK((info.flags&HHSM_TOKEN_FLAG_USER_PIN_LOCKED)!=0U && info.user_pin_retries_left==0U);
+        CHECK(open_rw_session(env2.provider,0U,&session));
+        CHECK(hhsm_session_login(session,HHSM_ROLE_USER,user_pin,sizeof(user_pin))==HHSM_ERR_PIN_LOCKED);
+        CHECK(hhsm_session_close(session)==HHSM_OK);
+        CHECK(env_destroy(&env2));
+        fault_store_destroy(&store);
+    }
+
+    /* 成功修改SO/User PIN同样持久化。 */
+    {
+        CallbackStats stats;
+        FaultStore store;
+        CHECK(fault_store_create(&store,&stats,8U,HHSM_MEMORY_STORE_MAX_VALUE_BYTES));
+        hhsm_soft_config_t config;
+        build_persist_config(&config,&store,"so-change-pass","so-change-key",1U);
+        Env env;
+        CHECK(env_create_provider(&env,&config,NULL)==HHSM_OK);
+        CHECK(hhsm_token_init(env.provider,0U,so_pin,sizeof(so_pin),"SoChangeTok")==HHSM_OK);
+        hhsm_session_t *session=NULL;
+        CHECK(open_rw_session(env.provider,0U,&session));
+        CHECK(hhsm_session_login(session,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_OK);
+        CHECK(hhsm_so_pin_change(session,so_pin,sizeof(so_pin),so_pin_new,sizeof(so_pin_new))==HHSM_OK);
+        CHECK(hhsm_user_pin_set(session,user_pin,sizeof(user_pin))==HHSM_OK);
+        CHECK(hhsm_session_logout(session)==HHSM_OK);
+        CHECK(hhsm_session_login(session,HHSM_ROLE_USER,user_pin,sizeof(user_pin))==HHSM_OK);
+        CHECK(hhsm_user_pin_change(session,user_pin,sizeof(user_pin),user_pin_new,sizeof(user_pin_new))==HHSM_OK);
+        CHECK(hhsm_session_close(session)==HHSM_OK);
+        CHECK(env_destroy(&env));
+
+        Env env2;
+        CHECK(env_create_provider(&env2,&config,NULL)==HHSM_OK);
+        CHECK(open_rw_session(env2.provider,0U,&session));
+        CHECK(hhsm_session_login(session,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_ERR_PIN_INCORRECT);
+        CHECK(hhsm_session_login(session,HHSM_ROLE_SO,so_pin_new,sizeof(so_pin_new))==HHSM_OK);
+        CHECK(hhsm_session_logout(session)==HHSM_OK);
+        CHECK(hhsm_session_login(session,HHSM_ROLE_USER,user_pin,sizeof(user_pin))==HHSM_ERR_PIN_INCORRECT);
+        CHECK(hhsm_session_login(session,HHSM_ROLE_USER,user_pin_new,sizeof(user_pin_new))==HHSM_OK);
+        CHECK(hhsm_session_close(session)==HHSM_OK);
+        CHECK(env_destroy(&env2));
+        fault_store_destroy(&store);
+    }
+    return true;
+}
+
 int main(int argc,const char *argv[])
 {
     (void)argc;
@@ -1243,6 +1360,7 @@ int main(int argc,const char *argv[])
     ok=(test_persistence_roundtrip_and_failures()&&ok);
     ok=(test_backup_restore_migration_rollback()&&ok);
     ok=(test_pin_lockout_persistence()&&ok);
+    ok=(test_pin_change_failure_lockout_persistence()&&ok);
     ok=(test_config_validation_and_abi()&&ok);
     printf("hhsm_persist_test: %s\r\n",ok?"ok":"failed");
     return ok?0:1;

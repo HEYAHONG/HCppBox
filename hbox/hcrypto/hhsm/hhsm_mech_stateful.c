@@ -606,6 +606,89 @@ hhsm_error_t hhsm_mech_stateful_prepare_import(hhsm_object_class_t object_class,
     uint8_t param_blob[4U+8U*HHSM_HSS_MAX_LEVELS];
     size_t param_len=0U;
     memset(param_blob,0,sizeof(param_blob));
+    if(is_private && hhsm_asym_is_blob(material,material_length))
+    {
+        hhsm_asym_blob_t in_blob;
+        hhsm_stateful_params_t in_params;
+        const uint8_t *in_priv=NULL;
+        const uint8_t *in_pub=NULL;
+        const uint8_t *in_params_data=NULL;
+        size_t in_priv_len=0U;
+        size_t in_pub_len=0U;
+        size_t in_params_len=0U;
+        if(!hhsm_stateful_parse_blob(material,material_length,true,algorithm,&in_blob,&in_params,
+                &in_priv,&in_priv_len,&in_pub,&in_pub_len))
+        {
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
+        const hhsm_asym_field_t *in_params_field=hhsm_asym_field_find(&in_blob,HHSM_STATEFUL_TAG_PARAMS);
+        if((in_params_field==NULL)||(in_priv==NULL)||(in_priv_len!=in_params.private_size))
+        {
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
+        in_params_data=in_params_field->data;
+        in_params_len=in_params_field->length;
+        if(!hhsm_stateful_private_embedded_params_match(&in_params,in_priv,in_priv_len))
+        {
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
+        if(params!=NULL)
+        {
+            if((algorithm==HHSM_MECH_XMSS)&&(params->variant!=0U)&&(params->variant!=in_params.variant))
+            {
+                return HHSM_ERR_INVALID_ARGUMENT;
+            }
+            if((algorithm==HHSM_MECH_LMS)&&
+                    (((params->lms_type!=0U)&&(params->lms_type!=in_params.lms.lms_type))||
+                     ((params->ots_type!=0U)&&(params->ots_type!=in_params.lms.ots_type))))
+            {
+                return HHSM_ERR_INVALID_ARGUMENT;
+            }
+            if((algorithm==HHSM_MECH_HSS)&&(params->hss_levels!=0U)&&(params->hss_levels!=in_params.hss.levels))
+            {
+                return HHSM_ERR_INVALID_ARGUMENT;
+            }
+        }
+        uint8_t *derived_pub=(uint8_t *)hhsm_mech_alloc(NULL,in_params.public_size);
+        if(derived_pub==NULL) return HHSM_ERR_NO_MEMORY;
+        size_t derived_len=0U;
+        bool ok=hhsm_stateful_derive_public(&in_params,in_priv,in_priv_len,derived_pub,
+                in_params.public_size,&derived_len);
+        if(ok&&(derived_len!=in_params.public_size)) ok=false;
+        if(ok&&(in_pub!=NULL))
+        {
+            ok=(in_pub_len==in_params.public_size)&&
+               hhsm_stateful_public_matches(&in_params,in_pub,in_pub_len)&&
+               hhsm_constant_time_equal(derived_pub,in_pub,in_params.public_size);
+        }
+        hhsm_error_t blob_err=HHSM_OK;
+        if(!ok)
+        {
+            blob_err=HHSM_ERR_INVALID_ARGUMENT;
+        }
+        else
+        {
+            hhsm_asym_field_t fields[3];
+            memset(fields,0,sizeof(fields));
+            fields[0].tag=HHSM_STATEFUL_TAG_PRIVATE;
+            fields[0].data=in_priv;
+            fields[0].length=in_priv_len;
+            fields[1].tag=HHSM_STATEFUL_TAG_PUBLIC;
+            fields[1].data=derived_pub;
+            fields[1].length=derived_len;
+            fields[2].tag=HHSM_STATEFUL_TAG_PARAMS;
+            fields[2].data=in_params_data;
+            fields[2].length=in_params_len;
+            if(!hhsm_asym_blob_build(HHSM_ASYM_KIND_PRIVATE,(uint16_t)algorithm,fields,3U,
+                    output,output_capacity,output_length))
+            {
+                blob_err=HHSM_ERR_BUFFER_TOO_SMALL;
+            }
+        }
+        hsecure_zero(derived_pub,in_params.public_size);
+        hhsm_mech_free(NULL,derived_pub,in_params.public_size);
+        return blob_err;
+    }
     if(is_private)
     {
         if(!hhsm_stateful_params_from_raw_private(algorithm,material,material_length,params,
@@ -845,20 +928,26 @@ hhsm_error_t hhsm_mech_stateful_validate_key(const hhsm_object_record_t *record)
         if((blob.kind!=HHSM_ASYM_KIND_PRIVATE)||(priv==NULL)) return HHSM_ERR_INVALID_ARGUMENT;
         if(!hhsm_stateful_private_embedded_params_match(&params,priv,priv_len)) return HHSM_ERR_INVALID_ARGUMENT;
         if(leaf>=max_leaves) return HHSM_ERR_INVALID_STATE;
-        if(pub==NULL)
-        {
-            uint8_t *derived=(uint8_t *)hhsm_mech_alloc(NULL,params.public_size);
-            if(derived==NULL) return HHSM_ERR_NO_MEMORY;
-            size_t derived_len=0U;
-            bool ok=hhsm_stateful_derive_public(&params,priv,priv_len,derived,params.public_size,&derived_len);
-            hsecure_zero(derived,params.public_size);
-            hhsm_mech_free(NULL,derived,params.public_size);
-            if(!ok) return HHSM_ERR_INVALID_ARGUMENT;
-        }
-        else if(!hhsm_stateful_public_matches(&params,pub,pub_len))
+        if((pub!=NULL)&&(!hhsm_stateful_public_matches(&params,pub,pub_len)))
         {
             return HHSM_ERR_INVALID_ARGUMENT;
         }
+        uint8_t *derived=(uint8_t *)hhsm_mech_alloc(NULL,params.public_size);
+        if(derived==NULL) return HHSM_ERR_NO_MEMORY;
+        size_t derived_len=0U;
+        bool ok=hhsm_stateful_derive_public(&params,priv,priv_len,derived,params.public_size,&derived_len);
+        if(ok&&(derived_len!=params.public_size))
+        {
+            ok=false;
+        }
+        if(ok&&(pub!=NULL))
+        {
+            ok=(pub_len==params.public_size)&&
+               hhsm_constant_time_equal(derived,pub,params.public_size);
+        }
+        hsecure_zero(derived,params.public_size);
+        hhsm_mech_free(NULL,derived,params.public_size);
+        if(!ok) return HHSM_ERR_INVALID_ARGUMENT;
         return HHSM_OK;
     }
     if((blob.kind!=HHSM_ASYM_KIND_PUBLIC)||(pub==NULL)) return HHSM_ERR_INVALID_ARGUMENT;
@@ -887,21 +976,19 @@ hhsm_error_t hhsm_mech_stateful_export_public_key(const hhsm_object_record_t *re
     }
     (void)leaf;
     (void)max_leaves;
-    uint8_t *derived=NULL;
-    const uint8_t *pub_data=pub;
-    size_t pub_size=pub_len;
-    if(pub_data==NULL)
+    (void)pub;
+    (void)pub_len;
+    uint8_t *derived=(uint8_t *)hhsm_mech_alloc(services,params.public_size);
+    if(derived==NULL) return HHSM_ERR_NO_MEMORY;
+    size_t pub_size=0U;
+    if(!hhsm_stateful_derive_public(&params,priv,priv_len,derived,params.public_size,&pub_size) ||
+            pub_size!=params.public_size)
     {
-        derived=(uint8_t *)hhsm_mech_alloc(services,params.public_size);
-        if(derived==NULL) return HHSM_ERR_NO_MEMORY;
-        if(!hhsm_stateful_derive_public(&params,priv,priv_len,derived,params.public_size,&pub_size))
-        {
-            hsecure_zero(derived,params.public_size);
-            hhsm_mech_free(services,derived,params.public_size);
-            return HHSM_ERR_INVALID_ARGUMENT;
-        }
-        pub_data=derived;
+        hsecure_zero(derived,params.public_size);
+        hhsm_mech_free(services,derived,params.public_size);
+        return HHSM_ERR_INVALID_ARGUMENT;
     }
+    const uint8_t *pub_data=derived;
     hhsm_asym_field_t fields[2];
     memset(fields,0,sizeof(fields));
     fields[0].tag=HHSM_STATEFUL_TAG_PUBLIC; fields[0].data=pub_data; fields[0].length=pub_size;

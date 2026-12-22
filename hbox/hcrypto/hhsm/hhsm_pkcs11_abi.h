@@ -316,6 +316,7 @@ typedef CK_SIGN_ADDITIONAL_CONTEXT *CK_SIGN_ADDITIONAL_CONTEXT_PTR;
 #define CKK_RC5                         0x00000019UL
 #define CKK_IDEA                        0x0000001AUL
 #define CKK_AES                         0x0000001FUL
+#define CKK_CHACHA20                    0x00000033UL
 #define CKK_BLOWFISH                    0x00000020UL
 #define CKK_TWOFISH                     0x00000021UL
 #define CKK_CAMELLIA                    0x00000025UL
@@ -496,6 +497,8 @@ typedef CK_SIGN_ADDITIONAL_CONTEXT *CK_SIGN_ADDITIONAL_CONTEXT_PTR;
 #define CKM_AES_CMAC                    0x0000108AUL
 #define CKM_AES_CMAC_GENERAL            0x0000108BUL
 #define CKM_AES_GMAC                    0x0000108EUL
+#define CKM_AES_OCB                     0x0000108FUL
+#define CKM_CHACHA20_POLY1305           0x00004021UL
 #define CKM_BLOWFISH_KEY_GEN            0x00001090UL
 #define CKM_BLOWFISH_CBC                0x00001091UL
 #define CKM_TWOFISH_KEY_GEN             0x00001092UL

@@ -1349,6 +1349,11 @@ static bool parse_snapshot_offsets(const std::vector<uint8_t> &plaintext,Snapsho
         if(!reader.u32(&material_length)||(material_length>1024U*1024U)) return false;
         std::vector<uint8_t> material_skip(material_length);
         if(!reader.bytes(material_skip.data(),material_length)) return false;
+        if(version>=2U)
+        {
+            uint8_t stateful_failed=0U;
+            if(!reader.u8(&stateful_failed)||(stateful_failed>1U)) return false;
+        }
         (void)object_id; (void)value; (void)generation; (void)timestamp;
         offsets->objects.push_back(object);
     }
@@ -1756,7 +1761,7 @@ static bool test_persistence_fuzz(void)
         mutated[0]^=0x01U;
         snapshot_mutations.push_back(mutated);
         mutated=fixture.plaintext;
-        put_u32_le(mutated,8U,FUZZ_PERSIST_FORMAT_VERSION+1U);
+        put_u32_le(mutated,8U,3U);
         snapshot_mutations.push_back(mutated);
         mutated=fixture.plaintext;
         size_t initialized_offset=12U;

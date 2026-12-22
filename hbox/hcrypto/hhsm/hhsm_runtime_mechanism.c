@@ -311,6 +311,19 @@ static bool hhsm_mechanism_operation_valid(const hhsm_mechanism_operation_t *ope
     return (operation!=NULL)&&(operation->magic==HHSM_MECHANISM_OPERATION_MAGIC)&&(!operation->closed);
 }
 
+static hhsm_error_t hhsm_mechanism_operation_handle_error(const hhsm_mechanism_operation_t *operation)
+{
+    if((operation==NULL)||(operation->magic!=HHSM_MECHANISM_OPERATION_MAGIC))
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    if(operation->closed)
+    {
+        return hhsm_wrapper_cleanup_error(operation->cleanup_reason);
+    }
+    return HHSM_OK;
+}
+
 hhsm_error_t hhsm_mechanism_operation_open(hhsm_session_t *session,hhsm_object_t *key,
         const hhsm_mechanism_params_t *params,hhsm_mechanism_operation_t **out_operation)
 {
@@ -415,14 +428,15 @@ hhsm_error_t hhsm_mechanism_operation_update(hhsm_mechanism_operation_t *operati
     size_t local_output_length=0U;
     if(output_length==NULL) output_length=&local_output_length;
     *output_length=0U;
-    if((!hhsm_mechanism_operation_valid(operation)) ||
+    hhsm_error_t op_error=hhsm_mechanism_operation_handle_error(operation);
+    if((op_error!=HHSM_OK) ||
             ((input==NULL)&&(input_length>0U)) ||
             ((output==NULL)&&(output_capacity>0U)) ||
             operation->finished||(operation->backend_operation==NULL))
     {
         hhsm_fail_output(output,output_capacity,output_length);
-        return (!hhsm_mechanism_operation_valid(operation))?HHSM_ERR_INVALID_HANDLE:
-               (((input==NULL)&&(input_length>0U))||((output==NULL)&&(output_capacity>0U)))?
+        if(op_error!=HHSM_OK) return op_error;
+        return (((input==NULL)&&(input_length>0U))||((output==NULL)&&(output_capacity>0U)))?
                HHSM_ERR_INVALID_ARGUMENT:HHSM_ERR_INVALID_STATE;
     }
     hhsm_session_call_t call;
@@ -462,13 +476,14 @@ hhsm_error_t hhsm_mechanism_operation_final(hhsm_mechanism_operation_t *operatio
     size_t local_output_length=0U;
     if(output_length==NULL) output_length=&local_output_length;
     *output_length=0U;
-    if((!hhsm_mechanism_operation_valid(operation)) ||
+    hhsm_error_t op_error=hhsm_mechanism_operation_handle_error(operation);
+    if((op_error!=HHSM_OK) ||
             ((output==NULL)&&(output_capacity>0U)) ||
             operation->finished||(operation->backend_operation==NULL))
     {
         hhsm_fail_output(output,output_capacity,output_length);
-        return (!hhsm_mechanism_operation_valid(operation))?HHSM_ERR_INVALID_HANDLE:
-               (((output==NULL)&&(output_capacity>0U))?HHSM_ERR_INVALID_ARGUMENT:HHSM_ERR_INVALID_STATE);
+        if(op_error!=HHSM_OK) return op_error;
+        return (((output==NULL)&&(output_capacity>0U))?HHSM_ERR_INVALID_ARGUMENT:HHSM_ERR_INVALID_STATE);
     }
     hhsm_session_call_t call;
     hhsm_error_t err=hhsm_session_admin_begin(operation->session,HHSM_PERM_CRYPTO_USE,&call);
@@ -508,7 +523,17 @@ hhsm_error_t hhsm_mechanism_operation_final(hhsm_mechanism_operation_t *operatio
 
 hhsm_error_t hhsm_mechanism_operation_abort(hhsm_mechanism_operation_t *operation)
 {
-    if(!hhsm_mechanism_operation_valid(operation)) return HHSM_ERR_INVALID_HANDLE;
+    if(operation==NULL) return HHSM_ERR_INVALID_HANDLE;
+    if(operation->magic!=HHSM_MECHANISM_OPERATION_MAGIC) return HHSM_ERR_INVALID_HANDLE;
+    if(operation->closed)
+    {
+        if(operation->cleanup_reason!=HHSM_WRAPPER_CLEANUP_NONE)
+        {
+            operation->cleanup_reason=HHSM_WRAPPER_CLEANUP_NONE;
+            return HHSM_OK;
+        }
+        return HHSM_ERR_INVALID_HANDLE;
+    }
     hhsm_error_t err=HHSM_OK;
     if((!operation->finished)&&(operation->backend_operation!=NULL))
     {

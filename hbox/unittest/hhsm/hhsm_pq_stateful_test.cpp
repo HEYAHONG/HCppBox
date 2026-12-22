@@ -1704,6 +1704,169 @@ static bool persist_soft_login(hhsm_provider_t *provider,hhsm_session_t **out_se
     return hhsm_session_login(*out_session,HHSM_ROLE_USER,pin,sizeof(pin))==HHSM_OK;
 }
 
+static void test_put_le32(uint8_t *out,uint32_t value)
+{
+    out[0]=(uint8_t)(value&0xFFU);
+    out[1]=(uint8_t)((value>>8U)&0xFFU);
+    out[2]=(uint8_t)((value>>16U)&0xFFU);
+    out[3]=(uint8_t)((value>>24U)&0xFFU);
+}
+
+static void test_append_field(std::vector<uint8_t> &blob,uint8_t tag,const uint8_t *data,size_t length)
+{
+    blob.push_back(tag);
+    uint8_t len_le[4];
+    test_put_le32(len_le,(uint32_t)length);
+    blob.insert(blob.end(),len_le,len_le+4U);
+    if(length>0U) blob.insert(blob.end(),data,data+length);
+}
+
+static bool test_build_stateful_private_blob(hhsm_mechanism_t mechanism,
+        const uint8_t *priv,size_t priv_len,const uint8_t *pub,size_t pub_len,
+        const uint8_t *params,size_t params_len,std::vector<uint8_t> &out)
+{
+    out.clear();
+    out.push_back('H'); out.push_back('H'); out.push_back('S'); out.push_back('K');
+    out.push_back(1U); out.push_back(2U);
+    uint16_t alg=(uint16_t)mechanism;
+    out.push_back((uint8_t)(alg&0xFFU));
+    out.push_back((uint8_t)((alg>>8U)&0xFFU));
+    test_append_field(out,1U,priv,priv_len);
+    if(pub!=NULL) test_append_field(out,2U,pub,pub_len);
+    test_append_field(out,3U,params,params_len);
+    return true;
+}
+
+static bool test_stateful_embedded_public_binding(Env *env)
+{
+    const hhsm_mechanism_t lms_allowed[1]={HHSM_MECH_LMS};
+    const hhsm_mechanism_t hss_allowed[1]={HHSM_MECH_HSS};
+    const hhsm_mechanism_t xmss_allowed[1]={HHSM_MECH_XMSS};
+
+    /* LMS：正确私钥blob可导入，嵌入公钥篡改必须拒绝。 */
+    {
+        const uint32_t lms_type=HLMS_LMS_TYPE_SHA256_M32_H5;
+        const uint32_t ots_type=HLMS_LMOTS_TYPE_SHA256_N32_W4;
+        hlms_params_t p;
+        CHECK(hlms_params_init(&p,lms_type,ots_type));
+        size_t pk_len=hlms_public_key_size(&p),sk_len=hlms_private_key_size(&p);
+        uint8_t seed[32],identifier[16];
+        for(size_t i=0;i<sizeof(seed);i++) seed[i]=(uint8_t)(i*3U+1U);
+        for(size_t i=0;i<sizeof(identifier);i++) identifier[i]=(uint8_t)(0x40U+i);
+        std::vector<uint8_t> raw_pk(pk_len),raw_sk(sk_len);
+        CHECK(hlms_keypair_derand(&p,raw_pk.data(),pk_len,raw_sk.data(),sk_len,seed,identifier));
+        uint8_t params_blob[8];
+        test_put_le32(params_blob,lms_type);
+        test_put_le32(params_blob+4U,ots_type);
+        hhsm_mechanism_params_t ip;
+        make_lms_params(&ip,lms_type,ots_type);
+        std::vector<uint8_t> blob;
+        CHECK(test_build_stateful_private_blob(HHSM_MECH_LMS,raw_sk.data(),raw_sk.size(),
+                raw_pk.data(),raw_pk.size(),params_blob,sizeof(params_blob),blob));
+        hhsm_object_t *priv=NULL,*pub=NULL;
+        CHECK(import_key(env,HHSM_OBJECT_CLASS_PRIVATE_KEY,HHSM_MECH_LMS,HHSM_OBJECT_USAGE_SIGN,
+                lms_allowed,1U,"LmsBlobPriv",blob.data(),blob.size(),&ip,&priv));
+        CHECK(export_public_import(env,priv,HHSM_MECH_LMS,HHSM_OBJECT_USAGE_VERIFY,
+                lms_allowed,1U,"LmsBlobPub",&ip,&pub));
+        std::vector<uint8_t> msg(32);
+        for(size_t i=0;i<msg.size();i++) msg[i]=(uint8_t)(i*7U+5U);
+        std::vector<uint8_t> sig(hlms_signature_size(&p));
+        size_t sig_len=0U;
+        CHECK(stateful_sign(priv,&ip,msg.data(),msg.size(),sig.data(),sig.size(),&sig_len,true)==HHSM_OK);
+        CHECK(verify_data(pub,&ip,msg.data(),msg.size(),sig.data(),sig_len)==HHSM_OK);
+        CHECK(close_object(pub));
+        CHECK(close_object(priv));
+        std::vector<uint8_t> tampered_pub=raw_pk;
+        tampered_pub.back()^=0x01U;
+        CHECK(test_build_stateful_private_blob(HHSM_MECH_LMS,raw_sk.data(),raw_sk.size(),
+                tampered_pub.data(),tampered_pub.size(),params_blob,sizeof(params_blob),blob));
+        hhsm_object_t *bad=NULL;
+        CHECK(import_key(env,HHSM_OBJECT_CLASS_PRIVATE_KEY,HHSM_MECH_LMS,HHSM_OBJECT_USAGE_SIGN,
+                lms_allowed,1U,"LmsBadPub",blob.data(),blob.size(),&ip,&bad)==false);
+        CHECK(bad==NULL);
+    }
+
+    /* HSS：正确blob导入与公钥篡改拒绝。 */
+    {
+        const uint32_t lms_type=HLMS_LMS_TYPE_SHA256_M32_H5;
+        const uint32_t ots_type=HLMS_LMOTS_TYPE_SHA256_N32_W8;
+        hlms_params_t levels[2];
+        CHECK(hlms_params_init(&levels[0],lms_type,ots_type));
+        CHECK(hlms_params_init(&levels[1],lms_type,ots_type));
+        hhss_params_t hp;
+        CHECK(hhss_params_init(&hp,2U,levels));
+        size_t pk_len=hhss_public_key_size(&hp),sk_len=hhss_private_key_size(&hp);
+        std::vector<uint8_t> raw_pk(pk_len),raw_sk(sk_len);
+        CHECK(hhss_keypair(&hp,raw_pk.data(),pk_len,raw_sk.data(),sk_len));
+        uint8_t params_blob[4U+16U];
+        test_put_le32(params_blob,2U);
+        for(size_t i=0;i<2U;i++)
+        {
+            test_put_le32(params_blob+4U+i*8U,lms_type);
+            test_put_le32(params_blob+8U+i*8U,ots_type);
+        }
+        hhsm_mechanism_params_t ip;
+        hhsm_mechanism_params_init(&ip);
+        ip.mechanism=HHSM_MECH_HSS;
+        ip.hss_levels=2U;
+        for(size_t i=0;i<2U;i++){ip.hss_lms_types[i]=lms_type;ip.hss_ots_types[i]=ots_type;}
+        std::vector<uint8_t> blob;
+        CHECK(test_build_stateful_private_blob(HHSM_MECH_HSS,raw_sk.data(),raw_sk.size(),
+                raw_pk.data(),raw_pk.size(),params_blob,sizeof(params_blob),blob));
+        hhsm_object_t *priv=NULL,*pub=NULL;
+        CHECK(import_key(env,HHSM_OBJECT_CLASS_PRIVATE_KEY,HHSM_MECH_HSS,HHSM_OBJECT_USAGE_SIGN,
+                hss_allowed,1U,"HssBlobPriv",blob.data(),blob.size(),&ip,&priv));
+        CHECK(export_public_import(env,priv,HHSM_MECH_HSS,HHSM_OBJECT_USAGE_VERIFY,
+                hss_allowed,1U,"HssBlobPub",&ip,&pub));
+        CHECK(close_object(pub));
+        CHECK(close_object(priv));
+        std::vector<uint8_t> tampered_pub=raw_pk;
+        tampered_pub[10]^=0x80U;
+        CHECK(test_build_stateful_private_blob(HHSM_MECH_HSS,raw_sk.data(),raw_sk.size(),
+                tampered_pub.data(),tampered_pub.size(),params_blob,sizeof(params_blob),blob));
+        hhsm_object_t *bad=NULL;
+        CHECK(import_key(env,HHSM_OBJECT_CLASS_PRIVATE_KEY,HHSM_MECH_HSS,HHSM_OBJECT_USAGE_SIGN,
+                hss_allowed,1U,"HssBadPub",blob.data(),blob.size(),&ip,&bad)==false);
+        CHECK(bad==NULL);
+    }
+
+    /* XMSS：正确blob导入与公钥篡改拒绝。 */
+    {
+        const uint32_t oid=HXMSS_OID_SHA2_10_256;
+        size_t pk_len=hxmss_public_key_size(oid),sk_len=hxmss_private_key_size(oid);
+        size_t n=(pk_len-4U)/2U;
+        std::vector<uint8_t> seed(3U*n);
+        for(size_t i=0;i<seed.size();i++) seed[i]=(uint8_t)(i*5U+7U);
+        std::vector<uint8_t> raw_pk(pk_len),raw_sk(sk_len);
+        CHECK(hxmss_keypair_derand(oid,raw_pk.data(),pk_len,raw_sk.data(),sk_len,seed.data()));
+        uint8_t params_blob[4];
+        test_put_le32(params_blob,oid);
+        hhsm_mechanism_params_t ip;
+        hhsm_mechanism_params_init(&ip);
+        ip.mechanism=HHSM_MECH_XMSS;
+        ip.variant=oid;
+        std::vector<uint8_t> blob;
+        CHECK(test_build_stateful_private_blob(HHSM_MECH_XMSS,raw_sk.data(),raw_sk.size(),
+                raw_pk.data(),raw_pk.size(),params_blob,sizeof(params_blob),blob));
+        hhsm_object_t *priv=NULL,*pub=NULL;
+        CHECK(import_key(env,HHSM_OBJECT_CLASS_PRIVATE_KEY,HHSM_MECH_XMSS,HHSM_OBJECT_USAGE_SIGN,
+                xmss_allowed,1U,"XmssBlobPriv",blob.data(),blob.size(),&ip,&priv));
+        CHECK(export_public_import(env,priv,HHSM_MECH_XMSS,HHSM_OBJECT_USAGE_VERIFY,
+                xmss_allowed,1U,"XmssBlobPub",&ip,&pub));
+        CHECK(close_object(pub));
+        CHECK(close_object(priv));
+        std::vector<uint8_t> tampered_pub=raw_pk;
+        tampered_pub[pk_len-1U]^=0x01U;
+        CHECK(test_build_stateful_private_blob(HHSM_MECH_XMSS,raw_sk.data(),raw_sk.size(),
+                tampered_pub.data(),tampered_pub.size(),params_blob,sizeof(params_blob),blob));
+        hhsm_object_t *bad=NULL;
+        CHECK(import_key(env,HHSM_OBJECT_CLASS_PRIVATE_KEY,HHSM_MECH_XMSS,HHSM_OBJECT_USAGE_SIGN,
+                xmss_allowed,1U,"XmssBadPub",blob.data(),blob.size(),&ip,&bad)==false);
+        CHECK(bad==NULL);
+    }
+    return true;
+}
+
 static bool test_stateful_persistence_failure_and_rollback()
 {
     SimpleFaultStore store;
@@ -1861,11 +2024,86 @@ static bool test_stateful_persistence_failure_and_rollback()
     CHECK(out_len==0U && is_all_zero(sig.data(),sig.size()));
     CHECK(hhsm_object_stateful_signature_info(reloaded_priv,&fail_info)==HHSM_OK);
     CHECK(fail_info.leaf_index==3U && fail_info.state_generation==3U && fail_info.failed);
+    /* 失败标志持久化：备份导出包含失败状态。 */
+    const uint8_t backup_pass[]={'s','t','a','t','e','f','u','l','-','b','a','c','k','u','p'};
+    std::vector<uint8_t> failed_backup;
+    {
+        hhsm_session_open_params_t sop;
+        hhsm_session_open_params_init(&sop);
+        sop.slot_id=0U;
+        sop.flags=HHSM_SESSION_FLAG_READ_WRITE;
+        hhsm_session_t *so_session=NULL;
+        CHECK(hhsm_session_open(provider2,&sop,&so_session)==HHSM_OK);
+        CHECK(hhsm_session_login(so_session,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_OK);
+        hhsm_backup_params_t bp;
+        hhsm_backup_params_init(&bp);
+        bp.passphrase=backup_pass;
+        bp.passphrase_length=sizeof(backup_pass);
+        bp.kdf_iterations=100U;
+        size_t required=0U;
+        CHECK(hhsm_session_backup_export(so_session,0U,&bp,NULL,0U,&required)==HHSM_ERR_BUFFER_TOO_SMALL);
+        failed_backup.resize(required);
+        size_t produced=required;
+        CHECK(hhsm_session_backup_export(so_session,0U,&bp,failed_backup.data(),failed_backup.size(),&produced)==HHSM_OK);
+        failed_backup.resize(produced);
+        CHECK(hhsm_session_logout(so_session)==HHSM_OK);
+        CHECK(hhsm_session_close(so_session)==HHSM_OK);
+    }
     CHECK(close_object(reloaded_pub));
-    CHECK(close_object(reloaded_priv));
+    CHECK(hhsm_object_close(reloaded_priv)==HHSM_OK);
     CHECK(hhsm_session_close(session2)==HHSM_OK);
     CHECK(hhsm_context_unregister_provider(context2,provider2)==HHSM_OK);
     hhsm_context_destroy(context2);
+
+    /* 重启后失败关闭状态仍有效，禁止继续签名。 */
+    hhsm_context_t *context3=NULL;
+    hhsm_provider_t *provider3=NULL;
+    hhsm_session_t *session3=NULL;
+    CHECK(persist_soft_setup(&context3,&provider3,&session3,&cfg));
+    CHECK(persist_soft_login(provider3,&session3));
+    hhsm_object_t *restarted_priv=NULL;
+    CHECK(hhsm_object_open(session3,attrs.object_id,&restarted_priv)==HHSM_OK);
+    hhsm_stateful_signature_info_t restart_info;
+    CHECK(hhsm_object_stateful_signature_info(restarted_priv,&restart_info)==HHSM_OK);
+    CHECK(restart_info.failed && restart_info.leaf_index==3U && restart_info.state_generation==3U);
+    memset(sig.data(),0xAA,sig.size());
+    out_len=0U;
+    CHECK(stateful_sign(restarted_priv,&sp,msg2,sizeof(msg2)-1U,sig.data(),sig.size(),&out_len,true)==HHSM_ERR_INVALID_STATE);
+    CHECK(out_len==0U && is_all_zero(sig.data(),sig.size()));
+    CHECK(hhsm_object_close(restarted_priv)==HHSM_OK);
+
+    /* 备份恢复不得清除失败标志。 */
+    {
+        hhsm_session_open_params_t sop;
+        hhsm_session_open_params_init(&sop);
+        sop.slot_id=0U;
+        sop.flags=HHSM_SESSION_FLAG_READ_WRITE;
+        hhsm_session_t *so_session=NULL;
+        CHECK(hhsm_session_open(provider3,&sop,&so_session)==HHSM_OK);
+        CHECK(hhsm_session_login(so_session,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_OK);
+        hhsm_backup_params_t bp;
+        hhsm_backup_params_init(&bp);
+        bp.flags=HHSM_BACKUP_FLAG_OVERWRITE;
+        bp.passphrase=backup_pass;
+        bp.passphrase_length=sizeof(backup_pass);
+        bp.kdf_iterations=100U;
+        CHECK(hhsm_session_backup_restore(so_session,0U,&bp,failed_backup.data(),failed_backup.size())==HHSM_OK);
+        CHECK(hhsm_session_close(so_session)==HHSM_OK);
+    }
+    CHECK(hhsm_session_close(session3)==HHSM_OK);
+    CHECK(persist_soft_login(provider3,&session3));
+    hhsm_object_t *restored_priv=NULL;
+    CHECK(hhsm_object_open(session3,attrs.object_id,&restored_priv)==HHSM_OK);
+    CHECK(hhsm_object_stateful_signature_info(restored_priv,&restart_info)==HHSM_OK);
+    CHECK(restart_info.failed && restart_info.leaf_index==3U && restart_info.state_generation==3U);
+    memset(sig.data(),0xAA,sig.size());
+    out_len=0U;
+    CHECK(stateful_sign(restored_priv,&sp,msg2,sizeof(msg2)-1U,sig.data(),sig.size(),&out_len,true)==HHSM_ERR_INVALID_STATE);
+    CHECK(out_len==0U && is_all_zero(sig.data(),sig.size()));
+    CHECK(close_object(restored_priv));
+    CHECK(hhsm_session_close(session3)==HHSM_OK);
+    CHECK(hhsm_context_unregister_provider(context3,provider3)==HHSM_OK);
+    hhsm_context_destroy(context3);
     simple_store_destroy(&store);
     return true;
 }
@@ -2059,6 +2297,81 @@ static bool test_rng_failure_handling()
     CHECK(close_object(mldsa_pub));
     CHECK(close_object(mldsa_priv));
     CHECK(env_destroy(&env));
+#else
+    (void)0;
+#endif
+    return true;
+}
+
+static bool test_rng_salt_failure_closed()
+{
+#if HSM_TEST_RNG_SUPPORTED
+    hhsm_runtime_config_t runtime;
+    hhsm_runtime_config_init(&runtime);
+    hhsm_context_t *context=NULL;
+    CHECK(hhsm_context_create(&runtime,&context)==HHSM_OK);
+    hhsm_soft_config_t cfg;
+    hhsm_soft_config_init(&cfg);
+    cfg.pin_hash_iterations=100U;
+    hhsm_provider_t *provider=NULL;
+    CHECK(hhsm_soft_provider_create(context,&cfg,&provider)==HHSM_OK);
+    const uint8_t so_pin[]={'S','O','P','I','N','1'};
+    const uint8_t so_pin_new[]={'S','O','P','I','N','2'};
+    const uint8_t user_pin[]={'U','S','E','R','1'};
+    const uint8_t user_pin_new[]={'U','S','E','R','2'};
+    const uint8_t wrong_pin[]={'W','R','O','N','G','1'};
+    hsm_test_rng_fail_begin();
+    hhsm_error_t err=hhsm_token_init(provider,0U,so_pin,sizeof(so_pin),"SaltTok");
+    hsm_test_rng_fail_end();
+    CHECK(err==HHSM_ERR_INTERNAL);
+    hhsm_token_info_t info;
+    CHECK(hhsm_token_get_info(provider,0U,&info)==HHSM_ERR_TOKEN_NOT_INITIALIZED);
+    CHECK(hhsm_token_init(provider,0U,so_pin,sizeof(so_pin),"SaltTok")==HHSM_OK);
+    hhsm_session_open_params_t op;
+    hhsm_session_open_params_init(&op);
+    op.slot_id=0U;
+    op.flags=HHSM_SESSION_FLAG_READ_WRITE;
+    hhsm_session_t *session=NULL;
+    CHECK(hhsm_session_open(provider,&op,&session)==HHSM_OK);
+    CHECK(hhsm_session_login(session,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_OK);
+    hsm_test_rng_fail_begin();
+    err=hhsm_user_pin_set(session,user_pin,sizeof(user_pin));
+    hsm_test_rng_fail_end();
+    CHECK(err==HHSM_ERR_INTERNAL);
+    CHECK(hhsm_token_get_info(provider,0U,&info)==HHSM_OK);
+    CHECK((info.flags&HHSM_TOKEN_FLAG_USER_PIN_INITIALIZED)==0U);
+    CHECK(hhsm_user_pin_set(session,user_pin,sizeof(user_pin))==HHSM_OK);
+    /* SO改PIN RNG失败：不校验/不修改计数。 */
+    hsm_test_rng_fail_begin();
+    err=hhsm_so_pin_change(session,wrong_pin,sizeof(wrong_pin),so_pin_new,sizeof(so_pin_new));
+    hsm_test_rng_fail_end();
+    CHECK(err==HHSM_ERR_INTERNAL);
+    CHECK(hhsm_token_get_info(provider,0U,&info)==HHSM_OK);
+    CHECK(info.so_pin_retries_left==5U);
+    hsm_test_rng_fail_begin();
+    err=hhsm_so_pin_change(session,so_pin,sizeof(so_pin),so_pin_new,sizeof(so_pin_new));
+    hsm_test_rng_fail_end();
+    CHECK(err==HHSM_ERR_INTERNAL);
+    CHECK(hhsm_session_logout(session)==HHSM_OK);
+    CHECK(hhsm_session_login(session,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_OK);
+    CHECK(hhsm_session_logout(session)==HHSM_OK);
+    /* User改PIN RNG失败：不校验/不修改计数。 */
+    CHECK(hhsm_session_login(session,HHSM_ROLE_USER,user_pin,sizeof(user_pin))==HHSM_OK);
+    hsm_test_rng_fail_begin();
+    err=hhsm_user_pin_change(session,wrong_pin,sizeof(wrong_pin),user_pin_new,sizeof(user_pin_new));
+    hsm_test_rng_fail_end();
+    CHECK(err==HHSM_ERR_INTERNAL);
+    CHECK(hhsm_token_get_info(provider,0U,&info)==HHSM_OK);
+    CHECK(info.user_pin_retries_left==5U);
+    hsm_test_rng_fail_begin();
+    err=hhsm_user_pin_change(session,user_pin,sizeof(user_pin),user_pin_new,sizeof(user_pin_new));
+    hsm_test_rng_fail_end();
+    CHECK(err==HHSM_ERR_INTERNAL);
+    CHECK(hhsm_session_logout(session)==HHSM_OK);
+    CHECK(hhsm_session_login(session,HHSM_ROLE_USER,user_pin,sizeof(user_pin))==HHSM_OK);
+    CHECK(hhsm_session_close(session)==HHSM_OK);
+    CHECK(hhsm_context_unregister_provider(context,provider)==HHSM_OK);
+    hhsm_context_destroy(context);
 #else
     (void)0;
 #endif
@@ -2649,6 +2962,7 @@ int main(int argc,const char *argv[])
         ok=(test_stateful_lms(&soft)&&ok);
         ok=(test_stateful_hss(&soft)&&ok);
         ok=(test_stateful_xmss(&soft)&&ok);
+        ok=(test_stateful_embedded_public_binding(&soft)&&ok);
         ok=(test_stateful_persistence_failure_and_rollback()&&ok);
         ok=(test_stateful_concurrency()&&ok);
         ok=(env_destroy(&soft)&&ok);
@@ -2667,6 +2981,7 @@ int main(int argc,const char *argv[])
         ok=(env_destroy(&mock)&&ok);
     }
     ok=(test_rng_failure_handling()&&ok);
+    ok=(test_rng_salt_failure_closed()&&ok);
     printf("hhsm_pq_stateful_test: %s\r\n",ok?"ok":"failed");
     return ok?0:1;
 }

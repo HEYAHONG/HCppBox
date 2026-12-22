@@ -40,11 +40,19 @@ typedef struct mock_slot
     CK_ULONG user_pin_len;
 } mock_slot_t;
 
+typedef struct mock_object_binding
+{
+    bool in_use;
+    CK_SESSION_HANDLE session_handle;
+    CK_OBJECT_HANDLE handle;
+} mock_object_binding_t;
+
 typedef struct mock_object
 {
     bool in_use;
     CK_SLOT_ID slot;
     CK_OBJECT_HANDLE handle;
+    mock_object_binding_t bindings[MOCK_MAX_SESSIONS];
     CK_OBJECT_CLASS cls;
     CK_KEY_TYPE key_type;
     bool token_object;
@@ -193,6 +201,8 @@ static void mock_init_mechanisms(void)
         MOCK_MECH(CKM_AES_CTR),
         MOCK_MECH(CKM_AES_GCM),
         MOCK_MECH(CKM_AES_CCM),
+        MOCK_MECH(CKM_AES_OCB),
+        MOCK_MECH(CKM_CHACHA20_POLY1305),
         MOCK_MECH(CKM_AES_CTS),
         MOCK_MECH(CKM_AES_CMAC),
         MOCK_MECH(CKM_AES_GMAC),
@@ -408,7 +418,8 @@ static size_t mock_pq_signature_length(CK_MECHANISM_TYPE mech)
 
 static bool mock_is_gcm_mech(CK_MECHANISM_TYPE mech)
 {
-    return (mech==CKM_AES_GCM)||(mech==CKM_SM4_GCM);
+    return (mech==CKM_AES_GCM)||(mech==CKM_SM4_GCM)||
+           (mech==CKM_AES_OCB)||(mech==CKM_CHACHA20_POLY1305);
 }
 
 static bool mock_is_ccm_mech(CK_MECHANISM_TYPE mech)
@@ -422,6 +433,7 @@ static bool mock_is_symmetric_cipher(CK_MECHANISM_TYPE mech)
     {
     case CKM_AES_ECB: case CKM_AES_CBC: case CKM_AES_CTR:
     case CKM_AES_GCM: case CKM_AES_CCM: case CKM_AES_CTS:
+    case CKM_AES_OCB: case CKM_CHACHA20_POLY1305:
     case CKM_AES_KEY_WRAP: case CKM_AES_KEY_WRAP_PAD:
     case CKM_DES_ECB: case CKM_DES_CBC:
     case CKM_DES3_ECB: case CKM_DES3_CBC:
@@ -579,17 +591,67 @@ static CK_RV mock_get_session_rw(CK_SESSION_HANDLE handle,mock_session_t **out_s
     return CKR_OK;
 }
 
-static mock_object_t *mock_find_object(CK_SLOT_ID slot,CK_OBJECT_HANDLE handle)
+static mock_object_t *mock_find_object_in_session(mock_session_t *session,CK_OBJECT_HANDLE handle)
 {
+    if(session==NULL) return NULL;
     for(size_t i=0;i<MOCK_MAX_OBJECTS;i++)
     {
-        if(g_mock.objects[i].in_use && g_mock.objects[i].slot==slot &&
-                g_mock.objects[i].handle==handle)
+        mock_object_t *object=&g_mock.objects[i];
+        if(!object->in_use || object->slot!=session->slot) continue;
+        for(size_t j=0;j<MOCK_MAX_SESSIONS;j++)
         {
-            return &g_mock.objects[i];
+            if(object->bindings[j].in_use &&
+                    object->bindings[j].session_handle==session->handle &&
+                    object->bindings[j].handle==handle)
+            {
+                return object;
+            }
         }
     }
     return NULL;
+}
+
+static CK_OBJECT_HANDLE mock_bind_object_handle(mock_session_t *session,mock_object_t *object)
+{
+    if((session==NULL)||(object==NULL)) return CK_INVALID_HANDLE;
+    for(size_t j=0;j<MOCK_MAX_SESSIONS;j++)
+    {
+        if(object->bindings[j].in_use &&
+                object->bindings[j].session_handle==session->handle)
+        {
+            return object->bindings[j].handle;
+        }
+    }
+    for(size_t j=0;j<MOCK_MAX_SESSIONS;j++)
+    {
+        if(!object->bindings[j].in_use)
+        {
+            CK_OBJECT_HANDLE handle=g_mock.next_object_handle++;
+            if(handle==CK_INVALID_HANDLE) handle=g_mock.next_object_handle++;
+            if(g_mock.next_object_handle==CK_INVALID_HANDLE) g_mock.next_object_handle=1U;
+            object->bindings[j].in_use=true;
+            object->bindings[j].session_handle=session->handle;
+            object->bindings[j].handle=handle;
+            return handle;
+        }
+    }
+    return CK_INVALID_HANDLE;
+}
+
+static void mock_unbind_session_handles(CK_SESSION_HANDLE session_handle)
+{
+    for(size_t i=0;i<MOCK_MAX_OBJECTS;i++)
+    {
+        mock_object_t *object=&g_mock.objects[i];
+        if(!object->in_use) continue;
+        for(size_t j=0;j<MOCK_MAX_SESSIONS;j++)
+        {
+            if(object->bindings[j].in_use && object->bindings[j].session_handle==session_handle)
+            {
+                memset(&object->bindings[j],0,sizeof(object->bindings[j]));
+            }
+        }
+    }
 }
 
 static CK_RV mock_check_object_access(mock_object_t *object,bool write_access)
@@ -624,8 +686,9 @@ static CK_SESSION_HANDLE mock_alloc_session(CK_SLOT_ID slot,CK_FLAGS flags)
     return CK_INVALID_HANDLE;
 }
 
-static CK_OBJECT_HANDLE mock_alloc_object(CK_SLOT_ID slot,const mock_object_t *object)
+static CK_OBJECT_HANDLE mock_alloc_object(mock_session_t *session,CK_SLOT_ID slot,const mock_object_t *object)
 {
+    if(session==NULL) return CK_INVALID_HANDLE;
     for(size_t i=0;i<MOCK_MAX_OBJECTS;i++)
     {
         if(!g_mock.objects[i].in_use)
@@ -633,9 +696,9 @@ static CK_OBJECT_HANDLE mock_alloc_object(CK_SLOT_ID slot,const mock_object_t *o
             g_mock.objects[i]=*object;
             g_mock.objects[i].in_use=true;
             g_mock.objects[i].slot=slot;
-            g_mock.objects[i].handle=g_mock.next_object_handle++;
-            if(g_mock.next_object_handle==CK_INVALID_HANDLE) g_mock.next_object_handle=1U;
-            return g_mock.objects[i].handle;
+            g_mock.objects[i].handle=CK_INVALID_HANDLE;
+            memset(g_mock.objects[i].bindings,0,sizeof(g_mock.objects[i].bindings));
+            return mock_bind_object_handle(session,&g_mock.objects[i]);
         }
     }
     return CK_INVALID_HANDLE;
@@ -1880,7 +1943,9 @@ static CK_RV mock_C_CloseSession(CK_SESSION_HANDLE hSession)
     if(begin!=CKR_OK) return begin;
     mock_session_t *session=mock_find_session(hSession);
     if(session==NULL) return CKR_SESSION_HANDLE_INVALID;
+    CK_SESSION_HANDLE closing=session->handle;
     memset(session,0,sizeof(*session));
+    mock_unbind_session_handles(closing);
     return CKR_OK;
 }
 
@@ -1893,7 +1958,9 @@ static CK_RV mock_C_CloseAllSessions(CK_SLOT_ID slotID)
     {
         if(g_mock.sessions[i].in_use && g_mock.sessions[i].slot==slotID)
         {
+            CK_SESSION_HANDLE closing=g_mock.sessions[i].handle;
             memset(&g_mock.sessions[i],0,sizeof(g_mock.sessions[i]));
+            mock_unbind_session_handles(closing);
         }
     }
     return CKR_OK;
@@ -1997,7 +2064,7 @@ static CK_RV mock_C_CreateObject(CK_SESSION_HANDLE hSession,CK_ATTRIBUTE_PTR pTe
     mock_object_t object;
     rv=mock_make_object_from_template(session->slot,pTemplate,ulCount,&object);
     if(rv!=CKR_OK) return rv;
-    CK_OBJECT_HANDLE handle=mock_alloc_object(session->slot,&object);
+    CK_OBJECT_HANDLE handle=mock_alloc_object(session,session->slot,&object);
     if(handle==CK_INVALID_HANDLE) return CKR_DEVICE_MEMORY;
     *phObject=handle;
     return CKR_OK;
@@ -2012,15 +2079,16 @@ static CK_RV mock_C_CopyObject(CK_SESSION_HANDLE hSession,CK_OBJECT_HANDLE hObje
     mock_session_t *session=NULL;
     CK_RV rv=mock_get_session_rw(hSession,&session);
     if(rv!=CKR_OK) return rv;
-    mock_object_t *source=mock_find_object(session->slot,hObject);
+    mock_object_t *source=mock_find_object_in_session(session,hObject);
     if(source==NULL) return CKR_OBJECT_HANDLE_INVALID;
     if(!source->copyable) return CKR_ACTION_PROHIBITED;
     if(source->private_object && g_mock.login_role==0U) return CKR_USER_NOT_LOGGED_IN;
     mock_object_t copy=*source;
     copy.in_use=false;
     copy.handle=CK_INVALID_HANDLE;
+    memset(copy.bindings,0,sizeof(copy.bindings));
     mock_apply_common_template(pTemplate,ulCount,&copy,NULL);
-    CK_OBJECT_HANDLE handle=mock_alloc_object(session->slot,&copy);
+    CK_OBJECT_HANDLE handle=mock_alloc_object(session,session->slot,&copy);
     if(handle==CK_INVALID_HANDLE) return CKR_DEVICE_MEMORY;
     *phNewObject=handle;
     return CKR_OK;
@@ -2034,7 +2102,7 @@ static CK_RV mock_C_DestroyObject(CK_SESSION_HANDLE hSession,CK_OBJECT_HANDLE hO
     mock_session_t *session=NULL;
     CK_RV rv=mock_get_session_rw(hSession,&session);
     if(rv!=CKR_OK) return rv;
-    mock_object_t *object=mock_find_object(session->slot,hObject);
+    mock_object_t *object=mock_find_object_in_session(session,hObject);
     if(object==NULL) return CKR_OBJECT_HANDLE_INVALID;
     if(!object->destroyable) return CKR_ACTION_PROHIBITED;
     if(object->private_object && g_mock.login_role==0U) return CKR_USER_NOT_LOGGED_IN;
@@ -2050,7 +2118,7 @@ static CK_RV mock_C_GetObjectSize(CK_SESSION_HANDLE hSession,CK_OBJECT_HANDLE hO
     mock_session_t *session=NULL;
     CK_RV rv=mock_get_session(hSession,&session);
     if(rv!=CKR_OK) return rv;
-    mock_object_t *object=mock_find_object(session->slot,hObject);
+    mock_object_t *object=mock_find_object_in_session(session,hObject);
     if(object==NULL) return CKR_OBJECT_HANDLE_INVALID;
     *pulSize=(CK_ULONG)(object->value_len+object->modulus_len+object->ec_point_len);
     return CKR_OK;
@@ -2065,7 +2133,7 @@ static CK_RV mock_C_GetAttributeValue(CK_SESSION_HANDLE hSession,CK_OBJECT_HANDL
     mock_session_t *session=NULL;
     CK_RV rv=mock_get_session(hSession,&session);
     if(rv!=CKR_OK) return rv;
-    mock_object_t *object=mock_find_object(session->slot,hObject);
+    mock_object_t *object=mock_find_object_in_session(session,hObject);
     if(object==NULL) return CKR_OBJECT_HANDLE_INVALID;
     if(object->private_object && g_mock.login_role==0U) return CKR_USER_NOT_LOGGED_IN;
     CK_RV result=CKR_OK;
@@ -2099,7 +2167,7 @@ static CK_RV mock_C_SetAttributeValue(CK_SESSION_HANDLE hSession,CK_OBJECT_HANDL
     mock_session_t *session=NULL;
     CK_RV rv=mock_get_session_rw(hSession,&session);
     if(rv!=CKR_OK) return rv;
-    mock_object_t *object=mock_find_object(session->slot,hObject);
+    mock_object_t *object=mock_find_object_in_session(session,hObject);
     if(object==NULL) return CKR_OBJECT_HANDLE_INVALID;
     if(object->private_object && g_mock.login_role==0U) return CKR_USER_NOT_LOGGED_IN;
     if(!object->modifiable) return CKR_ACTION_PROHIBITED;
@@ -2221,7 +2289,9 @@ static CK_RV mock_C_FindObjects(CK_SESSION_HANDLE hSession,CK_OBJECT_HANDLE_PTR 
                 continue;
             }
         }
-        phObject[found++]=object->handle;
+        CK_OBJECT_HANDLE bound=mock_bind_object_handle(session,object);
+        if(bound==CK_INVALID_HANDLE) return CKR_DEVICE_MEMORY;
+        phObject[found++]=bound;
     }
     *pulObjectCount=found;
     return CKR_OK;
@@ -2250,7 +2320,7 @@ static CK_RV mock_C_EncryptInit(CK_SESSION_HANDLE hSession,CK_MECHANISM_PTR pMec
     if((pMechanism==NULL) || (pMechanism->pParameter==NULL && pMechanism->ulParameterLen>0U)) return CKR_ARGUMENTS_BAD;
     rv=mock_trace_mechanism(pMechanism);
     if(rv!=CKR_OK) return rv;
-    mock_object_t *key=mock_find_object(session->slot,hKey);
+    mock_object_t *key=mock_find_object_in_session(session,hKey);
     if(key==NULL) return CKR_KEY_HANDLE_INVALID;
     rv=mock_check_object_access(key,false);
     if(rv!=CKR_OK) return rv;
@@ -2305,7 +2375,7 @@ static CK_RV mock_C_Encrypt(CK_SESSION_HANDLE hSession,CK_BYTE_PTR pData,CK_ULON
     CK_RV rv=mock_get_session_rw(hSession,&session);
     if(rv!=CKR_OK) return rv;
     if((session->active_op!=1U)) return CKR_OPERATION_NOT_INITIALIZED;
-    mock_object_t *key=mock_find_object(session->slot,session->active_key);
+    mock_object_t *key=mock_find_object_in_session(session,session->active_key);
     if(key==NULL) return CKR_KEY_HANDLE_INVALID;
     CK_MECHANISM mech;
     memset(&mech,0,sizeof(mech));
@@ -2387,7 +2457,7 @@ static CK_RV mock_C_Encrypt(CK_SESSION_HANDLE hSession,CK_BYTE_PTR pData,CK_ULON
         *pulEncryptedDataLen=key->modulus_len;
         return CKR_OK;
     }
-    if((session->active_mech==CKM_AES_GCM)||(session->active_mech==CKM_SM4_GCM))
+    if(mock_is_gcm_mech(session->active_mech))
     {
         /* AAD内容已在trace中仅保存长度；重建时不使用AAD，因此所有GCM tag仅依赖nonce/cipher/key和长度。 */
         if(ulDataLen+16U>sizeof(temp)) return CKR_DATA_LEN_RANGE;
@@ -2470,10 +2540,10 @@ static CK_RV mock_C_EncryptUpdate(CK_SESSION_HANDLE hSession,CK_BYTE_PTR pPart,C
     CK_RV rv=mock_get_session_rw(hSession,&session);
     if(rv!=CKR_OK) return rv;
     if(session->active_op!=1U) return CKR_OPERATION_NOT_INITIALIZED;
-    mock_object_t *key=mock_find_object(session->slot,session->active_key);
+    mock_object_t *key=mock_find_object_in_session(session,session->active_key);
     if(key==NULL) return CKR_KEY_HANDLE_INVALID;
-    if((session->active_mech==CKM_AES_GCM)||(session->active_mech==CKM_AES_CCM)||
-            (session->active_mech==CKM_SM4_GCM)||(session->active_mech==CKM_AES_KEY_WRAP)||
+    if(mock_is_gcm_mech(session->active_mech)||(session->active_mech==CKM_AES_CCM)||
+            (session->active_mech==CKM_AES_KEY_WRAP)||
             (session->active_mech==CKM_AES_KEY_WRAP_PAD)||(session->active_mech==CKM_RSA_PKCS)||
             (session->active_mech==CKM_RSA_PKCS_OAEP))
     {
@@ -2523,7 +2593,7 @@ static CK_RV mock_C_DecryptInit(CK_SESSION_HANDLE hSession,CK_MECHANISM_PTR pMec
     if((pMechanism==NULL) || (pMechanism->pParameter==NULL && pMechanism->ulParameterLen>0U)) return CKR_ARGUMENTS_BAD;
     rv=mock_trace_mechanism(pMechanism);
     if(rv!=CKR_OK) return rv;
-    mock_object_t *key=mock_find_object(session->slot,hKey);
+    mock_object_t *key=mock_find_object_in_session(session,hKey);
     if(key==NULL) return CKR_KEY_HANDLE_INVALID;
     rv=mock_check_object_access(key,false);
     if(rv!=CKR_OK) return rv;
@@ -2559,7 +2629,7 @@ static CK_RV mock_C_Decrypt(CK_SESSION_HANDLE hSession,CK_BYTE_PTR pEncryptedDat
     CK_RV rv=mock_get_session_rw(hSession,&session);
     if(rv!=CKR_OK) return rv;
     if(session->active_op!=2U) return CKR_OPERATION_NOT_INITIALIZED;
-    mock_object_t *key=mock_find_object(session->slot,session->active_key);
+    mock_object_t *key=mock_find_object_in_session(session,session->active_key);
     if(key==NULL) return CKR_KEY_HANDLE_INVALID;
     uint8_t temp[8192];
     size_t temp_len=0U;
@@ -2596,7 +2666,7 @@ static CK_RV mock_C_Decrypt(CK_SESSION_HANDLE hSession,CK_BYTE_PTR pEncryptedDat
             return CKR_ENCRYPTED_DATA_INVALID;
         }
     }
-    else if((session->active_mech==CKM_AES_GCM)||(session->active_mech==CKM_SM4_GCM) ||
+    else if(mock_is_gcm_mech(session->active_mech) ||
             (session->active_mech==CKM_AES_CCM))
     {
         size_t tag_len=(size_t)(g_mock.trace.gcm_tag_bits/8U);
@@ -2685,8 +2755,8 @@ static CK_RV mock_C_DecryptUpdate(CK_SESSION_HANDLE hSession,CK_BYTE_PTR pEncryp
     CK_RV rv=mock_get_session_rw(hSession,&session);
     if(rv!=CKR_OK) return rv;
     if(session->active_op!=2U) return CKR_OPERATION_NOT_INITIALIZED;
-    if((session->active_mech==CKM_AES_GCM)||(session->active_mech==CKM_AES_CCM)||
-            (session->active_mech==CKM_SM4_GCM)||(session->active_mech==CKM_AES_KEY_WRAP)||
+    if(mock_is_gcm_mech(session->active_mech)||(session->active_mech==CKM_AES_CCM)||
+            (session->active_mech==CKM_AES_KEY_WRAP)||
             (session->active_mech==CKM_AES_KEY_WRAP_PAD)||(session->active_mech==CKM_RSA_PKCS)||
             (session->active_mech==CKM_RSA_PKCS_OAEP))
     {
@@ -2789,7 +2859,7 @@ static CK_RV mock_C_DigestKey(CK_SESSION_HANDLE hSession,CK_OBJECT_HANDLE hKey)
     CK_RV rv=mock_get_session(hSession,&session);
     if(rv!=CKR_OK) return rv;
     if(session->active_op!=3U) return CKR_OPERATION_NOT_INITIALIZED;
-    mock_object_t *object=mock_find_object(session->slot,hKey);
+    mock_object_t *object=mock_find_object_in_session(session,hKey);
     if(object==NULL) return CKR_KEY_HANDLE_INVALID;
     session->hash_state=mock_mix(session->hash_state,object->value,object->value_len);
     return CKR_OK;
@@ -2828,7 +2898,7 @@ static CK_RV mock_C_SignInit(CK_SESSION_HANDLE hSession,CK_MECHANISM_PTR pMechan
     if(pMechanism==NULL) return CKR_ARGUMENTS_BAD;
     rv=mock_trace_mechanism(pMechanism);
     if(rv!=CKR_OK) return rv;
-    mock_object_t *key=mock_find_object(session->slot,hKey);
+    mock_object_t *key=mock_find_object_in_session(session,hKey);
     if(key==NULL) return CKR_KEY_HANDLE_INVALID;
     rv=mock_check_object_access(key,false);
     if(rv!=CKR_OK) return rv;
@@ -2863,7 +2933,7 @@ static CK_RV mock_C_Sign(CK_SESSION_HANDLE hSession,CK_BYTE_PTR pData,CK_ULONG u
     CK_RV rv=mock_get_session_rw(hSession,&session);
     if(rv!=CKR_OK) return rv;
     if(session->active_op!=4U) return CKR_OPERATION_NOT_INITIALIZED;
-    mock_object_t *key=mock_find_object(session->slot,session->active_key);
+    mock_object_t *key=mock_find_object_in_session(session,session->active_key);
     if(key==NULL) return CKR_KEY_HANDLE_INVALID;
     CK_MECHANISM_TYPE base=0U;
     CK_RV sign_rv=CKR_OK;
@@ -2978,7 +3048,7 @@ static CK_RV mock_C_SignFinal(CK_SESSION_HANDLE hSession,CK_BYTE_PTR pSignature,
     CK_RV rv=mock_get_session_rw(hSession,&session);
     if(rv!=CKR_OK) return rv;
     if(session->active_op!=4U) return CKR_OPERATION_NOT_INITIALIZED;
-    mock_object_t *key=mock_find_object(session->slot,session->active_key);
+    mock_object_t *key=mock_find_object_in_session(session,session->active_key);
     if(key==NULL) return CKR_KEY_HANDLE_INVALID;
     CK_RV sign_rv=CKR_OK;
     if(mock_is_mac_mech(session->active_mech))
@@ -3062,7 +3132,7 @@ static CK_RV mock_C_VerifyInit(CK_SESSION_HANDLE hSession,CK_MECHANISM_PTR pMech
     if(pMechanism==NULL) return CKR_ARGUMENTS_BAD;
     rv=mock_trace_mechanism(pMechanism);
     if(rv!=CKR_OK) return rv;
-    mock_object_t *key=mock_find_object(session->slot,hKey);
+    mock_object_t *key=mock_find_object_in_session(session,hKey);
     if(key==NULL) return CKR_KEY_HANDLE_INVALID;
     rv=mock_check_object_access(key,false);
     if(rv!=CKR_OK) return rv;
@@ -3096,7 +3166,7 @@ static CK_RV mock_C_Verify(CK_SESSION_HANDLE hSession,CK_BYTE_PTR pData,CK_ULONG
     CK_RV rv=mock_get_session(hSession,&session);
     if(rv!=CKR_OK) return rv;
     if(session->active_op!=5U) return CKR_OPERATION_NOT_INITIALIZED;
-    mock_object_t *key=mock_find_object(session->slot,session->active_key);
+    mock_object_t *key=mock_find_object_in_session(session,session->active_key);
     if(key==NULL) return CKR_KEY_HANDLE_INVALID;
     uint8_t expected[4096];
     size_t expected_len=0U;
@@ -3205,7 +3275,7 @@ static CK_RV mock_C_VerifyFinal(CK_SESSION_HANDLE hSession,CK_BYTE_PTR pSignatur
     CK_RV rv=mock_get_session(hSession,&session);
     if(rv!=CKR_OK) return rv;
     if(session->active_op!=5U) return CKR_OPERATION_NOT_INITIALIZED;
-    mock_object_t *key=mock_find_object(session->slot,session->active_key);
+    mock_object_t *key=mock_find_object_in_session(session,session->active_key);
     if(key==NULL) return CKR_KEY_HANDLE_INVALID;
     uint8_t expected[4096];
     size_t expected_len=0U;
@@ -3307,7 +3377,7 @@ static CK_RV mock_C_GenerateKey(CK_SESSION_HANDLE hSession,CK_MECHANISM_PTR pMec
     seed=mock_mix(seed,(const uint8_t *)&pMechanism->mechanism,sizeof(pMechanism->mechanism));
     mock_expand(seed,object.value,value_len);
     for(CK_ULONG i=0;i<value_len;i++) if(object.value[i]==0U) object.value[i]=(uint8_t)(i+1U);
-    CK_OBJECT_HANDLE handle=mock_alloc_object(session->slot,&object);
+    CK_OBJECT_HANDLE handle=mock_alloc_object(session,session->slot,&object);
     if(handle==CK_INVALID_HANDLE) return CKR_DEVICE_MEMORY;
     *phKey=handle;
     return CKR_OK;
@@ -3426,10 +3496,41 @@ static CK_RV mock_C_GenerateKeyPair(CK_SESSION_HANDLE hSession,CK_MECHANISM_PTR 
                 0x4f,0xe3,0x42,0xe2,0xfe,0x1a,0x7f,0x9b,0x8e,0xe7,0xeb,0x4a,0x7c,0x0f,0x9e,0x16,
                 0x2b,0xce,0x33,0x57,0x6b,0x31,0x5e,0xce,0xcb,0xb6,0x40,0x68,0x37,0xbf,0x51,0xf5
             };
+            static const uint8_t p384_generator[]={
+                0x04U,
+                0xAA,0x87,0xCA,0x22,0xBE,0x8B,0x05,0x37,0x8E,0xB1,0xC7,0x1E,0xF3,0x20,0xAD,0x74,
+                0x6E,0x1D,0x3B,0x62,0x8B,0xA7,0x9B,0x98,0x59,0xF7,0x41,0xE0,0x82,0x54,0x2A,0x38,
+                0x55,0x02,0xF2,0x5D,0xBF,0x55,0x29,0x6C,0x3A,0x54,0x5E,0x38,0x72,0x76,0x0A,0xB7,
+                0x36,0x17,0xDE,0x4A,0x96,0x26,0x2C,0x6F,0x5D,0x9E,0x98,0xBF,0x92,0x92,0xDC,0x29,
+                0xF8,0xF4,0x1D,0xBD,0x28,0x9A,0x14,0x7C,0xE9,0xDA,0x31,0x13,0xB5,0xF0,0xB8,0xC0,
+                0x0A,0x60,0xB1,0xCE,0x1D,0x7E,0x81,0x9D,0x7A,0x43,0x1D,0x7C,0x90,0xEA,0x0E,0x5F
+            };
+            static const uint8_t p521_generator[]={
+                0x04U,
+                0x00,0xC6,0x85,0x8E,0x06,0xB7,0x04,0x04,0xE9,0xCD,0x9E,0x3E,0xCB,0x66,0x23,0x95,
+                0xB4,0x42,0x9C,0x64,0x81,0x39,0x05,0x3F,0xB5,0x21,0xF8,0x28,0xAF,0x60,0x6B,0x4D,
+                0x3D,0xBA,0xA1,0x4B,0x5E,0x77,0xEF,0xE7,0x59,0x28,0xFE,0x1D,0xC1,0x27,0xA2,0xFF,
+                0xA8,0xDE,0x33,0x48,0xB3,0xC1,0x85,0x6A,0x42,0x9B,0xF9,0x7E,0x7E,0x31,0xC2,0xE5,
+                0xBD,0x66,0x01,0x18,0x39,0x29,0x6A,0x78,0x9A,0x3B,0xC0,0x04,0x5C,0x8A,0x5F,0xB4,
+                0x2C,0x7D,0x1B,0xD9,0x98,0xF5,0x44,0x49,0x57,0x9B,0x44,0x68,0x17,0xAF,0xBD,0x17,
+                0x27,0x3E,0x66,0x2C,0x97,0xEE,0x72,0x99,0x5E,0xF4,0x26,0x40,0xC5,0x50,0xB9,0x01,
+                0x3F,0xAD,0x07,0x61,0x35,0x3C,0x70,0x86,0xA2,0x72,0xC2,0x40,0x88,0xBE,0x94,0x76,
+                0x9F,0xD1,0x66,0x50
+            };
             if(mock_oid_is_p256(pub.ec_params,pub.ec_params_len) && (bytes==32U))
             {
                 memcpy(point_raw,p256_generator,sizeof(p256_generator));
                 point_len=sizeof(p256_generator);
+            }
+            else if((bytes==48U) && true)
+            {
+                memcpy(point_raw,p384_generator,sizeof(p384_generator));
+                point_len=sizeof(p384_generator);
+            }
+            else if((bytes==66U) && true)
+            {
+                memcpy(point_raw,p521_generator,sizeof(p521_generator));
+                point_len=sizeof(p521_generator);
             }
             else
             {
@@ -3524,9 +3625,9 @@ static CK_RV mock_C_GenerateKeyPair(CK_SESSION_HANDLE hSession,CK_MECHANISM_PTR 
     {
         return CKR_MECHANISM_INVALID;
     }
-    CK_OBJECT_HANDLE pub_handle=mock_alloc_object(session->slot,&pub);
+    CK_OBJECT_HANDLE pub_handle=mock_alloc_object(session,session->slot,&pub);
     if(pub_handle==CK_INVALID_HANDLE) return CKR_DEVICE_MEMORY;
-    CK_OBJECT_HANDLE priv_handle=mock_alloc_object(session->slot,&priv);
+    CK_OBJECT_HANDLE priv_handle=mock_alloc_object(session,session->slot,&priv);
     if(priv_handle==CK_INVALID_HANDLE) return CKR_DEVICE_MEMORY;
     *phPublicKey=pub_handle;
     *phPrivateKey=priv_handle;
@@ -3546,10 +3647,10 @@ static CK_RV mock_C_WrapKey(CK_SESSION_HANDLE hSession,CK_MECHANISM_PTR pMechani
     if(rv!=CKR_OK) return rv;
     rv=mock_trace_mechanism(pMechanism);
     if(rv!=CKR_OK) return rv;
-    mock_object_t *wrapping=mock_find_object(session->slot,hWrappingKey);
+    mock_object_t *wrapping=mock_find_object_in_session(session,hWrappingKey);
     if(wrapping==NULL) return CKR_WRAPPING_KEY_HANDLE_INVALID;
     if(!wrapping->can_wrap) return CKR_KEY_FUNCTION_NOT_PERMITTED;
-    mock_object_t *target=mock_find_object(session->slot,hKey);
+    mock_object_t *target=mock_find_object_in_session(session,hKey);
     if(target==NULL) return CKR_KEY_HANDLE_INVALID;
     if(!target->extractable || target->never_extractable) return CKR_KEY_UNEXTRACTABLE;
     uint8_t temp[2048];
@@ -3618,7 +3719,7 @@ static CK_RV mock_C_UnwrapKey(CK_SESSION_HANDLE hSession,CK_MECHANISM_PTR pMecha
     if(rv!=CKR_OK) return rv;
     rv=mock_trace_mechanism(pMechanism);
     if(rv!=CKR_OK) return rv;
-    mock_object_t *unwrapping=mock_find_object(session->slot,hUnwrappingKey);
+    mock_object_t *unwrapping=mock_find_object_in_session(session,hUnwrappingKey);
     if(unwrapping==NULL) return CKR_UNWRAPPING_KEY_HANDLE_INVALID;
     if(!unwrapping->can_unwrap) return CKR_KEY_FUNCTION_NOT_PERMITTED;
     uint8_t plain[2048];
@@ -3703,7 +3804,7 @@ static CK_RV mock_C_UnwrapKey(CK_SESSION_HANDLE hSession,CK_MECHANISM_PTR pMecha
     object.value_len=(CK_ULONG)plain_len;
     object.value_len_attr=(CK_ULONG)plain_len;
     memset(plain,0,sizeof(plain));
-    CK_OBJECT_HANDLE handle=mock_alloc_object(session->slot,&object);
+    CK_OBJECT_HANDLE handle=mock_alloc_object(session,session->slot,&object);
     if(handle==CK_INVALID_HANDLE) return CKR_DEVICE_MEMORY;
     *phKey=handle;
     return CKR_OK;
@@ -3723,7 +3824,7 @@ static CK_RV mock_C_DeriveKey(CK_SESSION_HANDLE hSession,CK_MECHANISM_PTR pMecha
     if(g_mock.login_role==0U) return CKR_USER_NOT_LOGGED_IN;
     rv=mock_trace_mechanism(pMechanism);
     if(rv!=CKR_OK) return rv;
-    mock_object_t *base=mock_find_object(session->slot,hBaseKey);
+    mock_object_t *base=mock_find_object_in_session(session,hBaseKey);
     if(base==NULL) return CKR_KEY_HANDLE_INVALID;
     if(!base->can_derive) return CKR_KEY_FUNCTION_NOT_PERMITTED;
     uint8_t derived[256];
@@ -3824,7 +3925,7 @@ static CK_RV mock_C_DeriveKey(CK_SESSION_HANDLE hSession,CK_MECHANISM_PTR pMecha
     memcpy(object.value,derived,derived_len);
     object.value_len=(CK_ULONG)derived_len;
     object.value_len_attr=(CK_ULONG)derived_len;
-    CK_OBJECT_HANDLE handle=mock_alloc_object(session->slot,&object);
+    CK_OBJECT_HANDLE handle=mock_alloc_object(session,session->slot,&object);
     if(handle==CK_INVALID_HANDLE) return CKR_DEVICE_MEMORY;
     *phKey=handle;
     return CKR_OK;

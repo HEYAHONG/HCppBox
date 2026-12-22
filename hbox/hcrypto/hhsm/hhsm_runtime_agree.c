@@ -14,6 +14,19 @@ static bool hhsm_hpke_context_valid(const hhsm_hpke_context_t *context)
     return (context!=NULL)&&(context->magic==HHSM_HPKE_CONTEXT_MAGIC)&&(!context->closed);
 }
 
+static hhsm_error_t hhsm_hpke_context_error(const hhsm_hpke_context_t *context)
+{
+    if((context==NULL)||(context->magic!=HHSM_HPKE_CONTEXT_MAGIC))
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    if(context->closed)
+    {
+        return hhsm_wrapper_cleanup_error(context->cleanup_reason);
+    }
+    return HHSM_OK;
+}
+
 static hhsm_error_t hhsm_hpke_wrapper_alloc(hhsm_session_call_t *call,hhsm_session_t *session,
         bool sender,void *backend_context,hhsm_hpke_context_t **out_context)
 {
@@ -227,10 +240,11 @@ hhsm_error_t hhsm_hpke_seal(hhsm_hpke_context_t *context,
 {
     if(ciphertext_length==NULL) return HHSM_ERR_INVALID_ARGUMENT;
     *ciphertext_length=0U;
-    if(!hhsm_hpke_context_valid(context)||(!context->sender))
+    hhsm_error_t context_error=hhsm_hpke_context_error(context);
+    if((context_error!=HHSM_OK)||(!context->sender))
     {
         hhsm_fail_output(ciphertext,ciphertext_capacity,ciphertext_length);
-        return HHSM_ERR_INVALID_HANDLE;
+        return (context_error!=HHSM_OK)?context_error:HHSM_ERR_INVALID_HANDLE;
     }
     if((plaintext==NULL)&&(plaintext_length>0U))
     {
@@ -282,10 +296,11 @@ hhsm_error_t hhsm_hpke_open(hhsm_hpke_context_t *context,
 {
     if(plaintext_length==NULL) return HHSM_ERR_INVALID_ARGUMENT;
     *plaintext_length=0U;
-    if(!hhsm_hpke_context_valid(context)||(context->sender))
+    hhsm_error_t context_error=hhsm_hpke_context_error(context);
+    if((context_error!=HHSM_OK)||(context->sender))
     {
         hhsm_fail_output(plaintext,plaintext_capacity,plaintext_length);
-        return HHSM_ERR_INVALID_HANDLE;
+        return (context_error!=HHSM_OK)?context_error:HHSM_ERR_INVALID_HANDLE;
     }
     if((ciphertext==NULL)||(ciphertext_length==0U))
     {
@@ -338,10 +353,11 @@ hhsm_error_t hhsm_hpke_export(hhsm_hpke_context_t *context,
     size_t requested=*output_length;
     if(requested==0U) requested=output_capacity;
     *output_length=0U;
-    if(!hhsm_hpke_context_valid(context))
+    hhsm_error_t context_error=hhsm_hpke_context_error(context);
+    if(context_error!=HHSM_OK)
     {
         hhsm_fail_output(output,output_capacity,output_length);
-        return HHSM_ERR_INVALID_HANDLE;
+        return context_error;
     }
     if(requested==0U)
     {
@@ -393,7 +409,17 @@ hhsm_error_t hhsm_hpke_export(hhsm_hpke_context_t *context,
 
 hhsm_error_t hhsm_hpke_close(hhsm_hpke_context_t *context)
 {
-    if(!hhsm_hpke_context_valid(context)) return HHSM_ERR_INVALID_HANDLE;
+    if(context==NULL) return HHSM_ERR_INVALID_HANDLE;
+    if(context->magic!=HHSM_HPKE_CONTEXT_MAGIC) return HHSM_ERR_INVALID_HANDLE;
+    if(context->closed)
+    {
+        if(context->cleanup_reason!=HHSM_WRAPPER_CLEANUP_NONE)
+        {
+            context->cleanup_reason=HHSM_WRAPPER_CLEANUP_NONE;
+            return HHSM_OK;
+        }
+        return HHSM_ERR_INVALID_HANDLE;
+    }
     hhsm_error_t err=HHSM_OK;
     hhsm_provider_t *provider=context->provider;
     if(hhsm_provider_acquire(provider)==HHSM_OK)

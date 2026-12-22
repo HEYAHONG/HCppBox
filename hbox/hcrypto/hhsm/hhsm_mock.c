@@ -161,6 +161,33 @@ static hhsm_mock_operation_t *hhsm_mock_operation_in_range(hhsm_mock_state_t *st
     return (hhsm_mock_operation_t *)operation_usr;
 }
 
+static void hhsm_mock_cleanup_session_resources_locked(hhsm_mock_state_t *state,void *session_usr,
+        hhsm_session_id_t session_id)
+{
+    if((state==NULL)||(session_usr==NULL))
+    {
+        return;
+    }
+    for(size_t i=0U;i<HHSM_MOCK_MAX_MECHANISM_OPERATIONS;i++)
+    {
+        hhsm_provider_mech_op_t *slot=&state->mech_ops[i];
+        if(slot->in_use&&(slot->session_usr==session_usr)&&(slot->session_id==session_id)&&(!slot->busy))
+        {
+            hhsm_mech_context_cleanup(&slot->context);
+            memset(slot,0,sizeof(*slot));
+        }
+    }
+    for(size_t i=0U;i<HHSM_MOCK_MAX_HPKE_CONTEXTS;i++)
+    {
+        hhsm_provider_hpke_op_t *slot=&state->hpke_ops[i];
+        if(slot->in_use&&(slot->session_usr==session_usr)&&(slot->session_id==session_id)&&(!slot->busy))
+        {
+            hhpke_cleanup_ex(&slot->context);
+            hsecure_zero(slot,sizeof(*slot));
+        }
+    }
+}
+
 static bool hhsm_mock_session_expire_locked(hhsm_mock_state_t *state,hhsm_mock_session_t *session,uint64_t now)
 {
     if((session->state!=HHSM_SESSION_STATE_OPEN) && (session->state!=HHSM_SESSION_STATE_LOGGED_IN))
@@ -175,6 +202,7 @@ static bool hhsm_mock_session_expire_locked(hhsm_mock_state_t *state,hhsm_mock_s
     {
         return false;
     }
+    hhsm_mock_cleanup_session_resources_locked(state,session,session->session_id);
     session->state=HHSM_SESSION_STATE_EXPIRED;
     session->role=HHSM_ROLE_PUBLIC;
     return true;
@@ -243,6 +271,7 @@ static void hhsm_mock_close_sessions_for_slot_locked(hhsm_mock_state_t *state,hh
         hhsm_mock_session_t *session=&state->sessions[i];
         if((session->in_use) && (session->slot_id==slot_id))
         {
+            hhsm_mock_cleanup_session_resources_locked(state,session,session->session_id);
             if(state->active_sessions>0U)
             {
                 state->active_sessions--;
@@ -497,6 +526,7 @@ static hhsm_error_t hhsm_mock_close_session(void *usr,void *session_usr,hhsm_ses
         token_id=session->token_id;
         role=session->role;
         emit_audit=true;
+        hhsm_mock_cleanup_session_resources_locked(state,session,session->session_id);
         if(state->active_sessions>0U)
         {
             state->active_sessions--;
@@ -1987,6 +2017,10 @@ static hhsm_error_t hhsm_mock_state_cas_internal(hhsm_mock_state_t *state,void *
                     {
                         err=HHSM_ERR_POLICY;
                     }
+                    else if(allow_stateful_key&&record->stateful_failed)
+                    {
+                        err=HHSM_ERR_INVALID_STATE;
+                    }
                     else
                     {
                         object_id=record->object_id;
@@ -2746,9 +2780,15 @@ static hhsm_error_t hhsm_mock_mechanism_operation_abort(void *usr,void *session_
     hhsm_mock_lock(state);
     hhsm_provider_mech_op_t *slot=hhsm_mock_mech_op_in_range(state,operation_usr);
     hhsm_error_t err=HHSM_OK;
-    if((slot==NULL)||(!slot->in_use)) err=HHSM_ERR_INVALID_HANDLE;
+    if(slot==NULL) err=HHSM_ERR_INVALID_HANDLE;
+    else if(!slot->in_use) err=HHSM_OK;
     else if(slot->busy) err=HHSM_ERR_BUSY;
     else slot->busy=true;
+    if(err==HHSM_OK&&slot!=NULL&&!slot->in_use)
+    {
+        hhsm_mock_unlock(state);
+        return HHSM_OK;
+    }
     hhsm_mock_unlock(state);
     if(err!=HHSM_OK) return err;
     hhsm_mech_context_cleanup(&slot->context);
@@ -3435,7 +3475,12 @@ static hhsm_error_t hhsm_mock_hpke_release(void *usr,void *context)
     hhsm_mock_lock(state);
     hhsm_provider_hpke_op_t *slot=hhsm_mock_hpke_in_range(state,context);
     hhsm_error_t err=HHSM_OK;
-    if((slot==NULL)||(!slot->in_use)) err=HHSM_ERR_INVALID_HANDLE;
+    if(slot==NULL) err=HHSM_ERR_INVALID_HANDLE;
+    else if(!slot->in_use)
+    {
+        hhsm_mock_unlock(state);
+        return HHSM_OK;
+    }
     else if(slot->busy) err=HHSM_ERR_BUSY;
     else slot->busy=true;
     hhsm_mock_unlock(state);

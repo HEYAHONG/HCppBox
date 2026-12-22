@@ -31,6 +31,7 @@
 
 #if !HHSM_PKCS11_ENABLE
 
+
 int main(int argc,const char *argv[])
 {
     (void)argc;
@@ -574,7 +575,8 @@ static bool test_session_token_pin_and_timeouts()
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_ML_DSA,&supported)==HHSM_OK && supported);
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_ML_KEM,&supported)==HHSM_OK && !supported);
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_SLH_DSA,&supported)==HHSM_OK && supported);
-    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_AES_OCB,&supported)==HHSM_OK && !supported);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_AES_OCB,&supported)==HHSM_OK && supported);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_CHACHA20_POLY1305,&supported)==HHSM_OK && supported);
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_HPKE,&supported)==HHSM_OK && !supported);
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_LMS,&supported)==HHSM_OK && !supported);
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_DES_CBC,&supported)==HHSM_OK && !supported);
@@ -3795,6 +3797,490 @@ static bool test_async_extension_and_config_compat()
     return true;
 }
 
+struct SoftPkcs11Env
+{
+    hhsm_context_t *context;
+    hhsm_provider_t *provider;
+    hhsm_session_t *session;
+};
+
+static bool soft_pkcs11_env_init(SoftPkcs11Env *env)
+{
+    memset(env,0,sizeof(*env));
+    hhsm_runtime_config_t runtime;
+    hhsm_runtime_config_init(&runtime);
+    if(hhsm_context_create(&runtime,&env->context)!=HHSM_OK) return false;
+    hhsm_soft_config_t cfg;
+    hhsm_soft_config_init(&cfg);
+    cfg.pin_hash_iterations=100U;
+    if(hhsm_soft_provider_create(env->context,&cfg,&env->provider)!=HHSM_OK) return false;
+    const uint8_t so_pin[]={'S','O','P','I','N','1'};
+    if(hhsm_token_init(env->provider,0U,so_pin,sizeof(so_pin),"SoftCompare")!=HHSM_OK) return false;
+    hhsm_session_open_params_t op;
+    hhsm_session_open_params_init(&op);
+    op.slot_id=0U;
+    op.flags=HHSM_SESSION_FLAG_READ_WRITE;
+    if(hhsm_session_open(env->provider,&op,&env->session)!=HHSM_OK) return false;
+    return hhsm_session_login(env->session,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_OK;
+}
+
+static bool soft_pkcs11_env_destroy(SoftPkcs11Env *env)
+{
+    bool ok=true;
+    if(env->session!=NULL) ok=ok&&(hhsm_session_close(env->session)==HHSM_OK);
+    if((env->provider!=NULL)&&(env->context!=NULL))
+    {
+        ok=ok&&(hhsm_context_unregister_provider(env->context,env->provider)==HHSM_OK);
+    }
+    if(env->context!=NULL) hhsm_context_destroy(env->context);
+    memset(env,0,sizeof(*env));
+    return ok;
+}
+
+static bool import_secret_on_session(hhsm_session_t *session,hhsm_mechanism_t algorithm,uint32_t usage,
+        const hhsm_mechanism_t *allowed,uint32_t allowed_count,const char *label,
+        const uint8_t *material,size_t material_length,hhsm_object_t **out_object)
+{
+    hhsm_object_template_t tmpl;
+    hhsm_object_template_init(&tmpl);
+    tmpl.object_class=HHSM_OBJECT_CLASS_SECRET_KEY;
+    tmpl.algorithm=algorithm;
+    tmpl.usage=usage;
+    tmpl.allowed_mechanism_count=allowed_count;
+    for(uint32_t i=0;i<allowed_count;i++) tmpl.allowed_mechanisms[i]=allowed[i];
+    snprintf(tmpl.label,sizeof(tmpl.label),"%s",label);
+    tmpl.material=material;
+    tmpl.material_length=material_length;
+    return hhsm_object_import(session,&tmpl,out_object)==HHSM_OK;
+}
+
+static bool test_aead_short_plaintext_and_soft_compare()
+{
+    hhsm_pkcs11_mock_reset();
+    Env env;
+    env_reset(&env);
+    CHECK(env_init(&env)==HHSM_OK);
+    CHECK(open_user(&env));
+    SoftPkcs11Env soft;
+    CHECK(soft_pkcs11_env_init(&soft));
+
+    const hhsm_mechanism_t mechanisms[]={
+        HHSM_MECH_AES_GCM,HHSM_MECH_AES_CCM,HHSM_MECH_AES_OCB,HHSM_MECH_CHACHA20_POLY1305
+    };
+    const uint8_t key_material[32]={
+        0x10,0x21,0x32,0x43,0x54,0x65,0x76,0x87,0x98,0xA9,0xBA,0xCB,0xDC,0xED,0xFE,0x0F,
+        0x01,0x12,0x23,0x34,0x45,0x56,0x67,0x78,0x89,0x9A,0xAB,0xBC,0xCD,0xDE,0xEF,0xF0
+    };
+    const uint8_t nonce[12]={1,2,3,4,5,6,7,8,9,10,11,12};
+    const uint8_t aad[]="aead-short-aad";
+    const size_t lengths[]={0U,1U,8U,16U,17U,32U};
+    for(size_t mi=0;mi<sizeof(mechanisms)/sizeof(mechanisms[0]);mi++)
+    {
+        hhsm_mechanism_t mech=mechanisms[mi];
+        hhsm_object_t *pkey=NULL;
+        hhsm_object_t *skey=NULL;
+        CHECK(import_secret(&env,mech,HHSM_OBJECT_USAGE_ENCRYPT|HHSM_OBJECT_USAGE_DECRYPT,
+                &mech,1U,"AeadP11",key_material,sizeof(key_material),0U,&pkey));
+        CHECK(import_secret_on_session(soft.session,mech,
+                HHSM_OBJECT_USAGE_ENCRYPT|HHSM_OBJECT_USAGE_DECRYPT,
+                &mech,1U,"AeadSoft",key_material,sizeof(key_material),&skey));
+        for(size_t li=0;li<sizeof(lengths)/sizeof(lengths[0]);li++)
+        {
+            size_t length=lengths[li];
+            uint8_t plaintext[32];
+            for(size_t i=0;i<sizeof(plaintext);i++) plaintext[i]=(uint8_t)(i*5U+length);
+            const uint8_t *input=(length>0U)?plaintext:NULL;
+            uint8_t pct[64],pt[64],sct[64],stag[16],st[64];
+            size_t pct_len=0U,pt_len=0U,stag_len=0U,st_len=0U;
+            uint8_t ptag[16];
+            size_t ptag_len=0U;
+            hhsm_mechanism_params_t params;
+            hhsm_mechanism_params_init(&params);
+            params.mechanism=mech;
+            params.nonce=nonce; params.nonce_length=sizeof(nonce);
+            params.aad=aad; params.aad_length=sizeof(aad)-1U;
+            params.tag_out=ptag; params.tag_out_capacity=sizeof(ptag); params.tag_out_length=&ptag_len;
+            CHECK(object_use_simple(pkey,HHSM_OPERATION_KIND_ENCRYPT,mech,&params,
+                    input,length,pct,sizeof(pct),&pct_len)==HHSM_OK);
+            CHECK(pct_len==length && ptag_len==16U);
+            hhsm_mechanism_params_t dec;
+            hhsm_mechanism_params_init(&dec);
+            dec.mechanism=mech;
+            dec.nonce=nonce; dec.nonce_length=sizeof(nonce);
+            dec.aad=aad; dec.aad_length=sizeof(aad)-1U;
+            dec.tag=ptag; dec.tag_length=ptag_len;
+            memset(pt,0xAA,sizeof(pt));
+            CHECK(object_use_simple(pkey,HHSM_OPERATION_KIND_DECRYPT,mech,&dec,
+                    (length>0U)?pct:NULL,length,pt,sizeof(pt),&pt_len)==HHSM_OK);
+            CHECK(pt_len==length && ((length==0U)||(memcmp(pt,plaintext,length)==0)));
+            uint8_t bad_tag[16];
+            memcpy(bad_tag,ptag,sizeof(bad_tag));
+            bad_tag[0]^=0x80U;
+            dec.tag=bad_tag;
+            memset(pt,0x55,sizeof(pt));
+            pt_len=99U;
+            CHECK(object_use_simple(pkey,HHSM_OPERATION_KIND_DECRYPT,mech,&dec,
+                    (length>0U)?pct:NULL,length,pt,sizeof(pt),&pt_len)==HHSM_ERR_AUTHENTICATION);
+            CHECK(pt_len==0U);
+            for(size_t i=0;i<sizeof(pt);i++) CHECK(pt[i]==0U);
+            if(length>0U)
+            {
+                uint8_t bad_ct[64];
+                memcpy(bad_ct,pct,length);
+                bad_ct[length-1U]^=0x01U;
+                dec.tag=ptag;
+                memset(pt,0x66,sizeof(pt));
+                pt_len=88U;
+                CHECK(object_use_simple(pkey,HHSM_OPERATION_KIND_DECRYPT,mech,&dec,
+                        bad_ct,length,pt,sizeof(pt),&pt_len)==HHSM_ERR_AUTHENTICATION);
+                CHECK(pt_len==0U);
+                for(size_t i=0;i<sizeof(pt);i++) CHECK(pt[i]==0U);
+            }
+
+            /* soft后端相同输入对照：长度、明文字节与篡改失败语义一致。 */
+            hhsm_mechanism_params_t sp;
+            hhsm_mechanism_params_init(&sp);
+            sp.mechanism=mech;
+            sp.nonce=nonce; sp.nonce_length=sizeof(nonce);
+            sp.aad=aad; sp.aad_length=sizeof(aad)-1U;
+            sp.tag_out=stag; sp.tag_out_capacity=sizeof(stag); sp.tag_out_length=&stag_len;
+            CHECK(object_use_simple(skey,HHSM_OPERATION_KIND_ENCRYPT,mech,&sp,
+                    input,length,sct,sizeof(sct),&st_len)==HHSM_OK);
+            CHECK(st_len==length && stag_len==16U);
+            hhsm_mechanism_params_t sdec;
+            hhsm_mechanism_params_init(&sdec);
+            sdec.mechanism=mech;
+            sdec.nonce=nonce; sdec.nonce_length=sizeof(nonce);
+            sdec.aad=aad; sdec.aad_length=sizeof(aad)-1U;
+            sdec.tag=stag; sdec.tag_length=stag_len;
+            memset(st,0xAA,sizeof(st));
+            CHECK(object_use_simple(skey,HHSM_OPERATION_KIND_DECRYPT,mech,&sdec,
+                    (length>0U)?sct:NULL,length,st,sizeof(st),&st_len)==HHSM_OK);
+            CHECK(st_len==length && ((length==0U)||(memcmp(st,plaintext,length)==0)));
+            uint8_t sbad_tag[16];
+            memcpy(sbad_tag,stag,sizeof(sbad_tag));
+            sbad_tag[0]^=0x80U;
+            sdec.tag=sbad_tag;
+            CHECK(object_use_simple(skey,HHSM_OPERATION_KIND_DECRYPT,mech,&sdec,
+                    (length>0U)?sct:NULL,length,st,sizeof(st),&st_len)==HHSM_ERR_AUTHENTICATION);
+        }
+        CHECK(close_object(pkey));
+        CHECK(close_object(skey));
+    }
+    CHECK(soft_pkcs11_env_destroy(&soft));
+    CHECK(env_destroy(&env));
+    return true;
+}
+
+static bool test_ecdh_default_lengths_and_curve_check()
+{
+    hhsm_pkcs11_mock_reset();
+    Env env;
+    env_reset(&env);
+    CHECK(env_init(&env)==HHSM_OK);
+    CHECK(open_user(&env));
+    const hhsm_curve_t curves[]={HHSM_CURVE_P256,HHSM_CURVE_SECP384R1,HHSM_CURVE_P521};
+    const size_t lengths[]={32U,48U,66U};
+    for(size_t i=0;i<sizeof(curves)/sizeof(curves[0]);i++)
+    {
+        hhsm_mechanism_params_t gen;
+        hhsm_mechanism_params_init(&gen);
+        gen.mechanism=HHSM_MECH_ECDH;
+        gen.curve=curves[i];
+        hhsm_curve_t wrong=(curves[i]==HHSM_CURVE_P256)?HHSM_CURVE_SECP384R1:HHSM_CURVE_P256;
+        char prefix[32];
+        snprintf(prefix,sizeof(prefix),"EcdhCurve%zu",i);
+        /* 复用本地soft生成对照默认长度；PKCS#11对象由Mock生成。 */
+        const hhsm_mechanism_t allowed[2]={HHSM_MECH_ECDH,HHSM_MECH_AES_GCM};
+        hhsm_object_t *a=NULL,*b=NULL;
+        char la[64],lb[64],ls[64];
+        snprintf(la,sizeof(la),"%sA",prefix);
+        snprintf(lb,sizeof(lb),"%sB",prefix);
+        snprintf(ls,sizeof(ls),"%sS",prefix);
+        CHECK(generate_object(&env,HHSM_OBJECT_CLASS_PRIVATE_KEY,HHSM_MECH_ECDH,
+                HHSM_OBJECT_USAGE_DERIVE,allowed,1U,la,&gen,0U,&a));
+        CHECK(generate_object(&env,HHSM_OBJECT_CLASS_PRIVATE_KEY,HHSM_MECH_ECDH,
+                HHSM_OBJECT_USAGE_DERIVE,allowed,1U,lb,&gen,0U,&b));
+        uint8_t apub[256],bpub[256];
+        size_t apub_len=0U,bpub_len=0U;
+        CHECK(hhsm_object_export_public_key(a,apub,sizeof(apub),&apub_len)==HHSM_OK);
+        CHECK(hhsm_object_export_public_key(b,bpub,sizeof(bpub),&bpub_len)==HHSM_OK);
+        hhsm_object_template_t tmpl;
+        hhsm_object_template_init(&tmpl);
+        tmpl.object_class=HHSM_OBJECT_CLASS_SECRET_KEY;
+        tmpl.algorithm=HHSM_MECH_AES_GCM;
+        tmpl.usage=HHSM_OBJECT_USAGE_ENCRYPT|HHSM_OBJECT_USAGE_DECRYPT;
+        tmpl.allowed_mechanism_count=1U;
+        tmpl.allowed_mechanisms[0]=HHSM_MECH_AES_GCM;
+        snprintf(tmpl.label,sizeof(tmpl.label),"%s",ls);
+        hhsm_mechanism_params_t dp;
+        hhsm_mechanism_params_init(&dp);
+        dp.mechanism=HHSM_MECH_ECDH;
+        dp.kind=HHSM_OPERATION_KIND_DERIVE;
+        dp.curve=curves[i];
+        hhsm_object_operation_request_t req;
+        hhsm_object_operation_request_init(&req);
+        req.kind=HHSM_OPERATION_KIND_DERIVE;
+        req.mechanism=HHSM_MECH_ECDH;
+        req.parameters=&dp;
+        req.input=bpub; req.input_length=bpub_len;
+        hhsm_object_t *shared=NULL;
+        CHECK(hhsm_object_derive_key(a,&req,&tmpl,&shared)==HHSM_OK);
+        hhsm_object_attributes_t attrs;
+        CHECK(hhsm_object_get_attributes(shared,&attrs)==HHSM_OK);
+        CHECK(attrs.material_length==lengths[i]);
+        CHECK(close_object(shared));
+        shared=NULL;
+        /* 错误curve拒绝，且不创建派生对象。 */
+        dp.curve=wrong;
+        req.parameters=&dp;
+        CHECK(hhsm_object_derive_key(a,&req,&tmpl,&shared)==HHSM_ERR_INVALID_ARGUMENT);
+        CHECK(shared==NULL);
+        /* 错误curve与未指定curve但公钥blob曲线不同（通过另一曲线公钥） */
+        hhsm_object_t *ca=NULL,*cb=NULL;
+        hhsm_mechanism_params_t gen2;
+        hhsm_mechanism_params_init(&gen2);
+        gen2.mechanism=HHSM_MECH_ECDH;
+        gen2.curve=wrong;
+        char lca[64],lcb[64];
+        snprintf(lca,sizeof(lca),"%sCA",prefix);
+        snprintf(lcb,sizeof(lcb),"%sCB",prefix);
+        CHECK(generate_object(&env,HHSM_OBJECT_CLASS_PRIVATE_KEY,HHSM_MECH_ECDH,
+                HHSM_OBJECT_USAGE_DERIVE,allowed,1U,lca,&gen2,0U,&ca));
+        CHECK(generate_object(&env,HHSM_OBJECT_CLASS_PRIVATE_KEY,HHSM_MECH_ECDH,
+                HHSM_OBJECT_USAGE_DERIVE,allowed,1U,lcb,&gen2,0U,&cb));
+        uint8_t cpub[256];
+        size_t cpub_len=0U;
+        CHECK(hhsm_object_export_public_key(ca,cpub,sizeof(cpub),&cpub_len)==HHSM_OK);
+        dp.curve=HHSM_CURVE_NONE;
+        req.parameters=&dp;
+        req.input=cpub; req.input_length=cpub_len;
+        CHECK(hhsm_object_derive_key(b,&req,&tmpl,&shared)==HHSM_ERR_INVALID_ARGUMENT);
+        CHECK(shared==NULL);
+        /* 与soft后端派生默认长度一致。 */
+        SoftPkcs11Env soft;
+        CHECK(soft_pkcs11_env_init(&soft));
+        hhsm_object_t *sa=NULL,*sb=NULL;
+        hhsm_object_template_t stmpl;
+        hhsm_object_template_init(&stmpl);
+        stmpl.object_class=HHSM_OBJECT_CLASS_SECRET_KEY;
+        stmpl.algorithm=HHSM_MECH_HMAC_SHA256;
+        stmpl.usage=HHSM_OBJECT_USAGE_SIGN|HHSM_OBJECT_USAGE_VERIFY;
+        stmpl.allowed_mechanism_count=1U;
+        stmpl.allowed_mechanisms[0]=HHSM_MECH_HMAC_SHA256;
+        snprintf(stmpl.label,sizeof(stmpl.label),"SoftEcdhShared");
+        hhsm_object_t *spriv_a=NULL,*spriv_b=NULL;
+        hhsm_object_template_t priv_tmpl;
+        hhsm_object_template_init(&priv_tmpl);
+        priv_tmpl.object_class=HHSM_OBJECT_CLASS_PRIVATE_KEY;
+        priv_tmpl.algorithm=HHSM_MECH_ECDH;
+        priv_tmpl.usage=HHSM_OBJECT_USAGE_DERIVE;
+        priv_tmpl.allowed_mechanism_count=1U;
+        priv_tmpl.allowed_mechanisms[0]=HHSM_MECH_ECDH;
+        priv_tmpl.parameters=&gen;
+        snprintf(priv_tmpl.label,sizeof(priv_tmpl.label),"SoftEcdhA");
+        CHECK(hhsm_object_generate(soft.session,&priv_tmpl,&spriv_a)==HHSM_OK);
+        snprintf(priv_tmpl.label,sizeof(priv_tmpl.label),"SoftEcdhB");
+        CHECK(hhsm_object_generate(soft.session,&priv_tmpl,&spriv_b)==HHSM_OK);
+        uint8_t sapub[256],sbpub[256];
+        size_t sapub_len=0U,sbpub_len=0U;
+        CHECK(hhsm_object_export_public_key(spriv_a,sapub,sizeof(sapub),&sapub_len)==HHSM_OK);
+        CHECK(hhsm_object_export_public_key(spriv_b,sbpub,sizeof(sbpub),&sbpub_len)==HHSM_OK);
+        hhsm_mechanism_params_t sdp;
+        hhsm_mechanism_params_init(&sdp);
+        sdp.mechanism=HHSM_MECH_ECDH;
+        sdp.kind=HHSM_OPERATION_KIND_DERIVE;
+        sdp.curve=curves[i];
+        hhsm_object_operation_request_t sreq;
+        hhsm_object_operation_request_init(&sreq);
+        sreq.kind=HHSM_OPERATION_KIND_DERIVE;
+        sreq.mechanism=HHSM_MECH_ECDH;
+        sreq.parameters=&sdp;
+        sreq.input=sbpub; sreq.input_length=sbpub_len;
+        CHECK(hhsm_object_derive_key(spriv_a,&sreq,&stmpl,&sa)==HHSM_OK);
+        hhsm_object_attributes_t sattrs;
+        CHECK(hhsm_object_get_attributes(sa,&sattrs)==HHSM_OK);
+        CHECK(sattrs.material_length==lengths[i]);
+        sdp.curve=wrong;
+        sreq.parameters=&sdp;
+        CHECK(hhsm_object_derive_key(spriv_a,&sreq,&stmpl,&sb)==HHSM_ERR_INVALID_ARGUMENT);
+        CHECK(sb==NULL);
+        CHECK(close_object(sa));
+        CHECK(close_object(spriv_a));
+        CHECK(close_object(spriv_b));
+        CHECK(soft_pkcs11_env_destroy(&soft));
+        CHECK(close_object(ca));
+        CHECK(close_object(cb));
+        CHECK(close_object(a));
+        CHECK(close_object(b));
+    }
+    CHECK(env_destroy(&env));
+    return true;
+}
+
+static bool test_pkcs11_session_scoped_object_handles()
+{
+    /* 直接验证mock模块句柄会话作用域。 */
+    hhsm_pkcs11_mock_reset();
+    CK_FUNCTION_LIST_PTR fn=hhsm_pkcs11_mock_function_list();
+    CHECK(fn!=NULL);
+    CHECK(fn->C_Initialize(NULL)==CKR_OK);
+    CK_SESSION_HANDLE sa=CK_INVALID_HANDLE,sb=CK_INVALID_HANDLE;
+    CHECK(fn->C_OpenSession(0U,CKF_SERIAL_SESSION|CKF_RW_SESSION,NULL,NULL,&sa)==CKR_OK);
+    CHECK(fn->C_OpenSession(0U,CKF_SERIAL_SESSION|CKF_RW_SESSION,NULL,NULL,&sb)==CKR_OK);
+    const uint8_t pin[]={'1','2','3','4'};
+    CHECK(fn->C_Login(sa,CKU_USER,(CK_UTF8CHAR_PTR)(uintptr_t)pin,sizeof(pin))==CKR_OK);
+    CK_OBJECT_CLASS cls=CKO_DATA;
+    CK_BYTE label[]={'S','c','o','p','e'};
+    CK_BYTE value[]={'v','a','l','u','e'};
+    CK_ATTRIBUTE tmpl[4];
+    memset(tmpl,0,sizeof(tmpl));
+    tmpl[0].type=CKA_CLASS; tmpl[0].pValue=&cls; tmpl[0].ulValueLen=sizeof(cls);
+    tmpl[1].type=CKA_TOKEN; CK_BBOOL token_true=CK_TRUE; tmpl[1].pValue=&token_true; tmpl[1].ulValueLen=sizeof(token_true);
+    tmpl[2].type=CKA_LABEL; tmpl[2].pValue=label; tmpl[2].ulValueLen=sizeof(label);
+    tmpl[3].type=CKA_VALUE; tmpl[3].pValue=value; tmpl[3].ulValueLen=sizeof(value);
+    CK_OBJECT_HANDLE ha=CK_INVALID_HANDLE;
+    CHECK(fn->C_CreateObject(sa,tmpl,4U,&ha)==CKR_OK);
+    CHECK(ha!=CK_INVALID_HANDLE);
+    CK_ATTRIBUTE attr;
+    CK_BYTE out[16];
+    memset(&attr,0,sizeof(attr));
+    attr.type=CKA_VALUE; attr.pValue=out; attr.ulValueLen=sizeof(out);
+    /* 会话A的句柄在会话B无效。 */
+    CHECK(fn->C_GetAttributeValue(sb,ha,&attr,1U)==CKR_OBJECT_HANDLE_INVALID);
+    /* 会话B通过查找获得独立句柄。 */
+    CK_ATTRIBUTE find_attrs[2];
+    memset(find_attrs,0,sizeof(find_attrs));
+    find_attrs[0].type=CKA_CLASS; find_attrs[0].pValue=&cls; find_attrs[0].ulValueLen=sizeof(cls);
+    find_attrs[1].type=CKA_LABEL; find_attrs[1].pValue=label; find_attrs[1].ulValueLen=sizeof(label);
+    CHECK(fn->C_FindObjectsInit(sb,find_attrs,2U)==CKR_OK);
+    CK_OBJECT_HANDLE hb=CK_INVALID_HANDLE;
+    CK_ULONG found=0U;
+    CHECK(fn->C_FindObjects(sb,&hb,1U,&found)==CKR_OK && found==1U && hb!=CK_INVALID_HANDLE);
+    CHECK(fn->C_FindObjectsFinal(sb)==CKR_OK);
+    CHECK(hb!=ha);
+    memset(&attr,0,sizeof(attr));
+    attr.type=CKA_VALUE; attr.pValue=out; attr.ulValueLen=sizeof(out);
+    CHECK(fn->C_GetAttributeValue(sb,hb,&attr,1U)==CKR_OK);
+    /* 关闭源会话A后其句柄失效，会话B句柄仍有效。 */
+    CHECK(fn->C_CloseSession(sa)==CKR_OK);
+    memset(&attr,0,sizeof(attr));
+    attr.type=CKA_VALUE; attr.pValue=out; attr.ulValueLen=sizeof(out);
+    CHECK(fn->C_GetAttributeValue(sb,ha,&attr,1U)==CKR_OBJECT_HANDLE_INVALID);
+    memset(&attr,0,sizeof(attr));
+    attr.type=CKA_VALUE; attr.pValue=out; attr.ulValueLen=sizeof(out);
+    CHECK(fn->C_GetAttributeValue(sb,hb,&attr,1U)==CKR_OK);
+    CHECK(fn->C_CloseSession(sb)==CKR_OK);
+    CHECK(fn->C_Finalize(NULL)==CKR_OK);
+
+    /* 通过适配层跨会话打开同一对象：源会话关闭不影响目标会话，且销毁不被永久BUSY。 */
+    hhsm_pkcs11_mock_reset();
+    Env env;
+    env_reset(&env);
+    CHECK(env_init(&env)==HHSM_OK);
+    CHECK(open_user(&env));
+    const uint8_t key_material[16]={1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16};
+    const hhsm_mechanism_t allowed[1]={HHSM_MECH_AES_GCM};
+    hhsm_object_t *key_a=NULL;
+    CHECK(import_secret(&env,HHSM_MECH_AES_GCM,HHSM_OBJECT_USAGE_ENCRYPT|HHSM_OBJECT_USAGE_DECRYPT,
+            allowed,1U,"CrossSessionKey",key_material,sizeof(key_material),0U,&key_a));
+    hhsm_object_attributes_t attrs;
+    CHECK(hhsm_object_get_attributes(key_a,&attrs)==HHSM_OK);
+    hhsm_session_t *session_b=NULL;
+    hhsm_session_open_params_t op;
+    hhsm_session_open_params_init(&op);
+    op.slot_id=0U;
+    op.flags=HHSM_SESSION_FLAG_READ_WRITE;
+    CHECK(hhsm_session_open(env.provider,&op,&session_b)==HHSM_OK);
+    const uint8_t user_pin[]={'1','2','3','4'};
+    CHECK(hhsm_session_login(session_b,HHSM_ROLE_USER,user_pin,sizeof(user_pin))==HHSM_OK);
+    hhsm_object_t *key_b=NULL;
+    CHECK(hhsm_object_open(session_b,attrs.object_id,&key_b)==HHSM_OK);
+    const uint8_t nonce[12]={0};
+    const uint8_t plain[]="cross session";
+    uint8_t ct[64],pt[64],tag[16];
+    size_t ct_len=0U,pt_len=0U,tag_len=0U;
+    hhsm_mechanism_params_t params;
+    hhsm_mechanism_params_init(&params);
+    params.mechanism=HHSM_MECH_AES_GCM;
+    params.nonce=nonce; params.nonce_length=sizeof(nonce);
+    params.tag_out=tag; params.tag_out_capacity=sizeof(tag); params.tag_out_length=&tag_len;
+    CHECK(object_use_simple(key_b,HHSM_OPERATION_KIND_ENCRYPT,HHSM_MECH_AES_GCM,&params,
+            plain,sizeof(plain)-1U,ct,sizeof(ct),&ct_len)==HHSM_OK);
+    /* 源会话关闭后，目标会话仍可完成解密并销毁对象。 */
+    CHECK(hhsm_session_close(env.session)==HHSM_OK);
+    env.session=NULL;
+    hhsm_mechanism_params_t dec;
+    hhsm_mechanism_params_init(&dec);
+    dec.mechanism=HHSM_MECH_AES_GCM;
+    dec.nonce=nonce; dec.nonce_length=sizeof(nonce);
+    dec.tag=tag; dec.tag_length=tag_len;
+    CHECK(object_use_simple(key_b,HHSM_OPERATION_KIND_DECRYPT,HHSM_MECH_AES_GCM,&dec,
+            ct,ct_len,pt,sizeof(pt),&pt_len)==HHSM_OK);
+    CHECK(pt_len==sizeof(plain)-1U && memcmp(pt,plain,pt_len)==0);
+    CHECK(hhsm_object_destroy(key_b)==HHSM_OK);
+    CHECK(close_object(key_b));
+    CHECK(close_object(key_a)==true); /* 源会话清理后包装已关闭，close幂等返回OK */
+    CHECK(hhsm_session_close(session_b)==HHSM_OK);
+    CHECK(env_destroy(&env));
+    return true;
+}
+
+static bool test_pkcs11_session_cleanup_and_timeout()
+{
+    hhsm_pkcs11_mock_reset();
+    Env env;
+    env_reset(&env);
+    env.stats.now_ms.store(1000U);
+    CHECK(env_init(&env,0U,500U,4U)==HHSM_OK);
+    CHECK(open_user(&env));
+    const uint8_t key_material[16]={1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16};
+    const hhsm_mechanism_t allowed[1]={HHSM_MECH_AES_GCM};
+    hhsm_object_t *key_a=NULL;
+    CHECK(import_secret(&env,HHSM_MECH_AES_GCM,HHSM_OBJECT_USAGE_ENCRYPT|HHSM_OBJECT_USAGE_DECRYPT,
+            allowed,1U,"CleanupKey",key_material,sizeof(key_material),0U,&key_a));
+    hhsm_object_attributes_t attrs;
+    CHECK(hhsm_object_get_attributes(key_a,&attrs)==HHSM_OK);
+    hhsm_mechanism_params_t hash_params;
+    hhsm_mechanism_params_init(&hash_params);
+    hash_params.mechanism=HHSM_MECH_SHA256;
+    hash_params.kind=HHSM_OPERATION_KIND_DIGEST;
+    std::vector<hhsm_mechanism_operation_t *> ops;
+    for(size_t i=0U;i<HHSM_PKCS11_MAX_MECHANISM_OPERATIONS;i++)
+    {
+        hhsm_mechanism_operation_t *op=NULL;
+        CHECK(hhsm_mechanism_operation_open(env.session,NULL,&hash_params,&op)==HHSM_OK);
+        ops.push_back(op);
+    }
+    hhsm_mechanism_operation_t *overflow_op=NULL;
+    CHECK(hhsm_mechanism_operation_open(env.session,NULL,&hash_params,&overflow_op)==HHSM_ERR_BUSY);
+    env.stats.now_ms.fetch_add(600U);
+    hhsm_session_info_t session_info;
+    CHECK(hhsm_session_get_info(env.session,&session_info)==HHSM_OK);
+    CHECK(session_info.state==HHSM_SESSION_STATE_EXPIRED);
+    hhsm_session_t *session_b=NULL;
+    hhsm_session_open_params_t op_params;
+    hhsm_session_open_params_init(&op_params);
+    op_params.slot_id=0U;
+    op_params.flags=HHSM_SESSION_FLAG_READ_WRITE;
+    CHECK(hhsm_session_open(env.provider,&op_params,&session_b)==HHSM_OK);
+    const uint8_t user_pin[]={'1','2','3','4'};
+    CHECK(hhsm_session_login(session_b,HHSM_ROLE_USER,user_pin,sizeof(user_pin))==HHSM_OK);
+    hhsm_mechanism_operation_t *reused_op=NULL;
+    CHECK(hhsm_mechanism_operation_open(session_b,NULL,&hash_params,&reused_op)==HHSM_OK);
+    CHECK(hhsm_mechanism_operation_abort(reused_op)==HHSM_OK);
+    hhsm_object_t *key_b=NULL;
+    CHECK(hhsm_object_open(session_b,attrs.object_id,&key_b)==HHSM_OK);
+    CHECK(hhsm_object_destroy(key_b)==HHSM_OK);
+    CHECK(close_object(key_b));
+    /* 超时包装幂等关闭。 */
+    CHECK(hhsm_mechanism_operation_abort(ops[0])==HHSM_OK);
+    CHECK(close_object(key_a));
+    CHECK(hhsm_session_close(session_b)==HHSM_OK);
+    CHECK(env_destroy(&env));
+    return true;
+}
+
 int main(int argc,const char *argv[])
 {
     (void)argc;
@@ -3813,6 +4299,10 @@ int main(int argc,const char *argv[])
     ok=test_stateful_state_backup_and_vendor()&&ok;
     ok=test_hpke_extension()&&ok;
     ok=test_async_extension_and_config_compat()&&ok;
+    ok=test_aead_short_plaintext_and_soft_compare()&&ok;
+    ok=test_ecdh_default_lengths_and_curve_check()&&ok;
+    ok=test_pkcs11_session_scoped_object_handles()&&ok;
+    ok=test_pkcs11_session_cleanup_and_timeout()&&ok;
     printf("hhsm_pkcs11_test: %s\r\n",ok?"ok":"failed");
     return ok?0:1;
 }

@@ -269,7 +269,8 @@ static bool hhsm_pkcs11_is_aead(hhsm_mechanism_t mechanism)
 {
     switch(mechanism)
     {
-    case HHSM_MECH_AES_GCM: case HHSM_MECH_AES_CCM:
+    case HHSM_MECH_AES_GCM: case HHSM_MECH_AES_CCM: case HHSM_MECH_AES_OCB:
+    case HHSM_MECH_CHACHA20_POLY1305:
     case HHSM_MECH_ARIA_GCM: case HHSM_MECH_CAMELLIA_GCM: case HHSM_MECH_SM4_GCM:
         return true;
     default:
@@ -335,7 +336,9 @@ static hhsm_error_t hhsm_pkcs11_prepare_mechanism(const hhsm_pkcs11_state_t *sta
     if(hhsm_pkcs11_cipher_to_ckm(mechanism,&ckm))
     {
         holder->mech.mechanism=ckm;
-        if((mechanism==HHSM_MECH_AES_GCM) || (mechanism==HHSM_MECH_ARIA_GCM) ||
+        if((mechanism==HHSM_MECH_AES_GCM) || (mechanism==HHSM_MECH_AES_OCB) ||
+                (mechanism==HHSM_MECH_CHACHA20_POLY1305) ||
+                (mechanism==HHSM_MECH_ARIA_GCM) ||
                 (mechanism==HHSM_MECH_CAMELLIA_GCM) || (mechanism==HHSM_MECH_SM4_GCM))
         {
             const uint8_t *nonce=NULL;
@@ -345,7 +348,9 @@ static hhsm_error_t hhsm_pkcs11_prepare_mechanism(const hhsm_pkcs11_state_t *sta
                 return HHSM_ERR_INVALID_ARGUMENT;
             }
             size_t tag_size=(params->tag_size!=0U)?params->tag_size:16U;
-            if((tag_size!=16U) && (mechanism==HHSM_MECH_AES_GCM || mechanism==HHSM_MECH_ARIA_GCM ||
+            if((tag_size!=16U) && (mechanism==HHSM_MECH_AES_GCM || mechanism==HHSM_MECH_AES_OCB ||
+                    mechanism==HHSM_MECH_CHACHA20_POLY1305 ||
+                    mechanism==HHSM_MECH_ARIA_GCM ||
                     mechanism==HHSM_MECH_CAMELLIA_GCM || mechanism==HHSM_MECH_SM4_GCM) && (params->tag_size!=0U))
             {
                 return HHSM_ERR_INVALID_ARGUMENT;
@@ -902,12 +907,13 @@ static hhsm_error_t hhsm_pkcs11_do_operation_once(hhsm_pkcs11_state_t *state,CK_
     if(aead && (kind==HHSM_OPERATION_KIND_DECRYPT))
     {
         aead_tag_size=(params->tag_length>0U)?params->tag_length:((params->tag_size!=0U)?params->tag_size:16U);
-        if((params->tag==NULL) || (params->tag_length==0U) || (input_length<aead_tag_size))
+        if((params->tag==NULL) || (params->tag_length==0U))
         {
             state->services.free(holder,state->services.mem_usr);
             return HHSM_ERR_INVALID_ARGUMENT;
         }
-        data_length=input_length-aead_tag_size;
+        /* input仅包含密文，标签经params->tag单独传入。 */
+        data_length=input_length;
     }
     if(aead && (kind==HHSM_OPERATION_KIND_ENCRYPT))
     {
@@ -1127,7 +1133,7 @@ static hhsm_error_t hhsm_pkcs11_do_operation_once(hhsm_pkcs11_state_t *state,CK_
                 state->services.free(holder,state->services.mem_usr);
                 return HHSM_ERR_NO_MEMORY;
             }
-            memcpy(combined,input,input_length);
+            if(input_length>0U) memcpy(combined,input,input_length);
             memcpy(combined+input_length,params->tag,params->tag_length);
             CK_RV rv=state->fn->C_DecryptInit(ck_session,&holder->mech,ck_key);
             if(rv==CKR_OK)
@@ -1512,7 +1518,7 @@ hhsm_error_t hhsm_pkcs11_object_use(void *usr,void *session_usr,hhsm_session_id_
     hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t object;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,handle,&object);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,handle,&object);
     if(err!=HHSM_OK) return err;
     hhsm_mechanism_params_t params;
     err=hhsm_pkcs11_resolve_request(request,&params);
@@ -1657,7 +1663,7 @@ hhsm_error_t hhsm_pkcs11_mechanism_operation_open(void *usr,void *session_usr,hh
     bool has_key=(handle!=0U);
     if(has_key)
     {
-        err=hhsm_pkcs11_object_get(state,session.slot_id,handle,&object);
+        err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,handle,&object);
         if(err!=HHSM_OK) return err;
         err=hhsm_pkcs11_object_check_usage(&object,params->kind,params->mechanism);
         if(err!=HHSM_OK) return err;
@@ -2322,7 +2328,7 @@ hhsm_error_t hhsm_pkcs11_object_export_public_key(void *usr,void *session_usr,hh
     hhsm_error_t err=hhsm_pkcs11_require_login(state,session_usr,session_id,now,&session);
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t object;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,handle,&object);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,handle,&object);
     if(err!=HHSM_OK) return err;
     return hhsm_pkcs11_export_public_blob(state,session.ck_session,&object,output,output_capacity,output_length);
 }
@@ -2339,7 +2345,7 @@ hhsm_error_t hhsm_pkcs11_object_export(void *usr,void *session_usr,hhsm_session_
     hhsm_error_t err=hhsm_pkcs11_require_login(state,session_usr,session_id,now,&session);
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t object;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,handle,&object);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,handle,&object);
     if(err!=HHSM_OK) return err;
     err=hhsm_pkcs11_object_check_plain_export(&object);
     if(err!=HHSM_OK) return err;
@@ -2540,9 +2546,9 @@ hhsm_error_t hhsm_pkcs11_object_wrap_ex(void *usr,void *session_usr,hhsm_session
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t wrapping;
     hhsm_pkcs11_object_t target;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,wrapping_key_handle,&wrapping);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,wrapping_key_handle,&wrapping);
     if(err!=HHSM_OK) return err;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,target_handle,&target);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,target_handle,&target);
     if(err!=HHSM_OK) return err;
     if(target.object_class!=HHSM_OBJECT_CLASS_SECRET_KEY)
     {
@@ -2686,7 +2692,7 @@ hhsm_error_t hhsm_pkcs11_object_unwrap_ex(void *usr,void *session_usr,hhsm_sessi
     hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t wrapping;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,wrapping_key_handle,&wrapping);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,wrapping_key_handle,&wrapping);
     if(err!=HHSM_OK) return err;
     /* 解析信封头部；头部字段仅用于与调用方完整模板交叉校验，不作为策略来源。 */
     if(wrapped_length<48U) return HHSM_ERR_INTEGRITY;
@@ -2811,8 +2817,12 @@ hhsm_error_t hhsm_pkcs11_object_unwrap_ex(void *usr,void *session_usr,hhsm_sessi
         err=hhsm_pkcs11_object_alloc_handle(state,session.slot_id,&normalized,&new_handle);
         if(err==HHSM_OK)
         {
+            err=hhsm_pkcs11_object_bind_session(state,new_handle,session_usr,session_id,new_ck,CK_INVALID_HANDLE);
+        }
+        if(err==HHSM_OK)
+        {
             hhsm_pkcs11_object_t stored;
-            if(hhsm_pkcs11_object_get(state,session.slot_id,new_handle,&stored)==HHSM_OK)
+            if(hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,new_handle,&stored)==HHSM_OK)
             {
                 *out_handle=new_handle;
                 hhsm_pkcs11_object_attributes(&stored,out_attributes);
@@ -2852,18 +2862,19 @@ hhsm_error_t hhsm_pkcs11_object_unwrap(void *usr,void *session_usr,hhsm_session_
 /* 派生                                                                       */
 /* ------------------------------------------------------------------------- */
 
-static size_t hhsm_pkcs11_default_secret_length(const hhsm_pkcs11_object_t *base,
-        const hhsm_mechanism_params_t *params)
+static size_t hhsm_pkcs11_curve_secret_length(hhsm_curve_t curve)
+{
+    if(curve==HHSM_CURVE_X448) return 56U;
+    if(curve==HHSM_CURVE_X25519) return 32U;
+    return hhsm_ec_curve_bytes(curve);
+}
+
+static size_t hhsm_pkcs11_default_secret_length(const hhsm_mechanism_params_t *params,
+        hhsm_curve_t curve)
 {
     if((params!=NULL) && (params->output_length>0U)) return params->output_length;
-    if((base!=NULL) && (base->algorithm==HHSM_MECH_X448)) return 56U;
-    if((base!=NULL) && (base->algorithm==HHSM_MECH_X25519)) return 32U;
-    if((base!=NULL) && (base->algorithm==HHSM_MECH_ECDH))
-    {
-        if((params!=NULL) && (params->curve==HHSM_CURVE_SECP384R1)) return 48U;
-        if((params!=NULL) && (params->curve==HHSM_CURVE_P521)) return 66U;
-    }
-    return 32U;
+    size_t curve_length=hhsm_pkcs11_curve_secret_length(curve);
+    return (curve_length>0U)?curve_length:32U;
 }
 
 hhsm_error_t hhsm_pkcs11_object_derive(void *usr,void *session_usr,hhsm_session_id_t session_id,
@@ -2888,7 +2899,7 @@ hhsm_error_t hhsm_pkcs11_object_derive(void *usr,void *session_usr,hhsm_session_
     hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t base;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,base_handle,&base);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,base_handle,&base);
     if(err!=HHSM_OK) return err;
     hhsm_mechanism_params_t params;
     err=hhsm_pkcs11_resolve_request(request,&params);
@@ -2907,7 +2918,29 @@ hhsm_error_t hhsm_pkcs11_object_derive(void *usr,void *session_usr,hhsm_session_
     {
         return HHSM_ERR_POLICY;
     }
-    size_t value_length=hhsm_pkcs11_default_secret_length(&base,&params);
+    hhsm_curve_t derive_curve=HHSM_CURVE_NONE;
+    if((mechanism==HHSM_MECH_ECDH)||(mechanism==HHSM_MECH_X25519)||(mechanism==HHSM_MECH_X448))
+    {
+        err=hhsm_pkcs11_object_curve(state,session.ck_session,base.ck_handle,&derive_curve);
+        if(err!=HHSM_OK) return err;
+        if((params.curve!=HHSM_CURVE_NONE)&&(params.curve!=derive_curve))
+        {
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
+        if((mechanism==HHSM_MECH_X25519)&&(derive_curve!=HHSM_CURVE_X25519))
+        {
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
+        if((mechanism==HHSM_MECH_X448)&&(derive_curve!=HHSM_CURVE_X448))
+        {
+            return HHSM_ERR_INVALID_ARGUMENT;
+        }
+        if((mechanism==HHSM_MECH_ECDH)&&(hhsm_ec_curve_bytes(derive_curve)==0U))
+        {
+            return HHSM_ERR_NOT_SUPPORTED;
+        }
+    }
+    size_t value_length=hhsm_pkcs11_default_secret_length(&params,derive_curve);
     if((mechanism==HHSM_MECH_HKDF) && (params.output_length==0U))
     {
         return HHSM_ERR_INVALID_ARGUMENT;
@@ -2966,7 +2999,7 @@ hhsm_error_t hhsm_pkcs11_object_derive(void *usr,void *session_usr,hhsm_session_
             size_t public_length=request->input_length;
             if(mechanism==HHSM_MECH_ECDH)
             {
-                hhsm_curve_t curve=HHSM_CURVE_NONE;
+                hhsm_curve_t curve=derive_curve;
                 if(hhsm_asym_is_blob(public_data,public_length))
                 {
                     hhsm_asym_blob_t blob;
@@ -2979,8 +3012,8 @@ hhsm_error_t hhsm_pkcs11_object_derive(void *usr,void *session_usr,hhsm_session_
                     else
                     {
                         const hhsm_asym_field_t *field=hhsm_asym_field_find(&blob,2);
-                        curve=hhsm_asym_curve_from_key_blob(&blob);
-                        if(field==NULL || curve==HHSM_CURVE_NONE)
+                        hhsm_curve_t blob_curve=hhsm_asym_curve_from_key_blob(&blob);
+                        if(field==NULL || blob_curve==HHSM_CURVE_NONE || blob_curve!=curve)
                         {
                             err=HHSM_ERR_INVALID_ARGUMENT;
                         }
@@ -2990,10 +3023,6 @@ hhsm_error_t hhsm_pkcs11_object_derive(void *usr,void *session_usr,hhsm_session_
                             public_length=field->length;
                         }
                     }
-                }
-                if(err==HHSM_OK && curve==HHSM_CURVE_NONE)
-                {
-                    err=hhsm_pkcs11_object_curve(state,session.ck_session,base.ck_handle,&curve);
                 }
                 if(err==HHSM_OK)
                 {
@@ -3098,8 +3127,12 @@ hhsm_error_t hhsm_pkcs11_object_derive(void *usr,void *session_usr,hhsm_session_
                     err=hhsm_pkcs11_object_alloc_handle(state,session.slot_id,&derived,&new_handle);
                     if(err==HHSM_OK)
                     {
+                        err=hhsm_pkcs11_object_bind_session(state,new_handle,session_usr,session_id,new_ck,CK_INVALID_HANDLE);
+                    }
+                    if(err==HHSM_OK)
+                    {
                         hhsm_pkcs11_object_t stored;
-                        if(hhsm_pkcs11_object_get(state,session.slot_id,new_handle,&stored)==HHSM_OK)
+                        if(hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,new_handle,&stored)==HHSM_OK)
                         {
                             *out_handle=new_handle;
                             hhsm_pkcs11_object_attributes(&stored,out_attributes);
@@ -3140,7 +3173,7 @@ hhsm_error_t hhsm_pkcs11_object_stateful_sign(void *usr,void *session_usr,hhsm_s
     hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t object;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,handle,&object);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,handle,&object);
     if(err!=HHSM_OK) return err;
     hhsm_mechanism_params_t params;
     err=hhsm_pkcs11_resolve_request(request,&params);
@@ -3199,7 +3232,7 @@ hhsm_error_t hhsm_pkcs11_object_stateful_info(void *usr,void *session_usr,hhsm_s
     hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t object;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,handle,&object);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,handle,&object);
     if(err!=HHSM_OK) return err;
     if((object.object_class!=HHSM_OBJECT_CLASS_PRIVATE_KEY) ||
             (!hhsm_mech_stateful_handles(object.algorithm)) ||
@@ -3298,11 +3331,11 @@ hhsm_error_t hhsm_pkcs11_ext_hpke_sender_setup(void *usr,void *session_usr,hhsm_
         return err;
     }
     hhsm_pkcs11_object_t recipient;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,recipient_handle,&recipient);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,recipient_handle,&recipient);
     if((err==HHSM_OK) && (sender_handle!=0U))
     {
         hhsm_pkcs11_object_t sender;
-        err=hhsm_pkcs11_object_get(state,session.slot_id,sender_handle,&sender);
+        err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,sender_handle,&sender);
     }
     if(err!=HHSM_OK)
     {
@@ -3355,11 +3388,11 @@ hhsm_error_t hhsm_pkcs11_ext_hpke_receiver_setup(void *usr,void *session_usr,hhs
     hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t recipient;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,recipient_handle,&recipient);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,recipient_handle,&recipient);
     if((err==HHSM_OK) && (sender_handle!=0U))
     {
         hhsm_pkcs11_object_t sender;
-        err=hhsm_pkcs11_object_get(state,session.slot_id,sender_handle,&sender);
+        err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,sender_handle,&sender);
     }
     if(err!=HHSM_OK) return err;
     void *context=NULL;

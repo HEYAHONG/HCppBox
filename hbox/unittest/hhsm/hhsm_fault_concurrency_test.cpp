@@ -600,10 +600,9 @@ static bool test_closed_session_operation_cleanup(void)
     hash_params.kind=HHSM_OPERATION_KIND_DIGEST;
     hhsm_mechanism_operation_t *operation=NULL;
     CHECK(hhsm_mechanism_operation_open(session,NULL,&hash_params,&operation)==HHSM_OK);
-    /* 关闭会话后未完成操作仍占用provider，注销必须返回BUSY，中止后释放。 */
+    /* 关闭会话立即释放该会话操作槽位与包装引用，注销不再BUSY。 */
     CHECK(hhsm_session_close(session)==HHSM_OK);
     env.session=NULL;
-    CHECK(hhsm_context_unregister_provider(env.context,env.provider)==HHSM_ERR_BUSY);
     uint8_t output[64];
     memset(output,0xCC,sizeof(output));
     size_t output_length=12U;
@@ -615,7 +614,238 @@ static bool test_closed_session_operation_cleanup(void)
     CHECK(hhsm_mechanism_operation_final(operation,output,sizeof(output),&output_length)==HHSM_ERR_SESSION_CLOSED);
     CHECK(output_length==0U && all_zero(output,sizeof(output)));
     CHECK(hhsm_mechanism_operation_abort(operation)==HHSM_OK);
+    CHECK(hhsm_context_unregister_provider(env.context,env.provider)==HHSM_OK);
+    env.provider=NULL;
     CHECK(env_cleanup(&env));
+    return true;
+}
+
+static bool test_session_close_and_timeout_resource_cleanup()
+{
+    /* 显式关闭会话：对象/状态引用、机制与HPKE槽位全部释放并可复用。 */
+    {
+        Env env;
+        CHECK(init_token_and_session(&env,NULL));
+        hhsm_session_t *session_a=env.session;
+        hhsm_object_template_t data_tmpl;
+        hhsm_object_template_init(&data_tmpl);
+        data_tmpl.object_class=HHSM_OBJECT_CLASS_DATA;
+        snprintf(data_tmpl.label,sizeof(data_tmpl.label),"CloseData");
+        const uint8_t data_material[]={'c','l','o','s','e'};
+        data_tmpl.material=data_material;
+        data_tmpl.material_length=sizeof(data_material);
+        hhsm_object_t *data_a=NULL;
+        CHECK(hhsm_object_import(session_a,&data_tmpl,&data_a)==HHSM_OK);
+        hhsm_object_attributes_t data_attrs;
+        CHECK(hhsm_object_get_attributes(data_a,&data_attrs)==HHSM_OK);
+        hhsm_atomic_state_t *state_a=NULL;
+        CHECK(hhsm_atomic_state_open(data_a,&state_a)==HHSM_OK);
+        hhsm_mechanism_params_t hash_params;
+        hhsm_mechanism_params_init(&hash_params);
+        hash_params.mechanism=HHSM_MECH_SHA256;
+        hash_params.kind=HHSM_OPERATION_KIND_DIGEST;
+        std::vector<hhsm_mechanism_operation_t *> ops;
+        for(size_t i=0U;i<HHSM_SOFT_MAX_MECHANISM_OPERATIONS;i++)
+        {
+            hhsm_mechanism_operation_t *op=NULL;
+            CHECK(hhsm_mechanism_operation_open(session_a,NULL,&hash_params,&op)==HHSM_OK);
+            ops.push_back(op);
+        }
+        hhsm_mechanism_operation_t *overflow_op=NULL;
+        CHECK(hhsm_mechanism_operation_open(session_a,NULL,&hash_params,&overflow_op)==HHSM_ERR_BUSY);
+        /* HPKE密钥与满槽位上下文 */
+        hhsm_mechanism_params_t hpke_gen;
+        hhsm_mechanism_params_init(&hpke_gen);
+        hpke_gen.mechanism=HHSM_MECH_HPKE;
+        hpke_gen.curve=HHSM_CURVE_X25519;
+        const hhsm_mechanism_t hpke_allowed[1]={HHSM_MECH_HPKE};
+        hhsm_object_t *rpriv=NULL;
+        CHECK(generate_key(session_a,HHSM_OBJECT_CLASS_PRIVATE_KEY,HHSM_MECH_HPKE,
+                HHSM_OBJECT_USAGE_DECRYPT|HHSM_OBJECT_USAGE_DERIVE,hpke_allowed,1U,
+                "CloseHpkePriv",&hpke_gen,&rpriv));
+        uint8_t pub_blob[256];
+        size_t pub_len=0U;
+        CHECK(hhsm_object_export_public_key(rpriv,pub_blob,sizeof(pub_blob),&pub_len)==HHSM_OK);
+        hhsm_object_template_t pub_tmpl;
+        hhsm_object_template_init(&pub_tmpl);
+        pub_tmpl.object_class=HHSM_OBJECT_CLASS_PUBLIC_KEY;
+        pub_tmpl.algorithm=HHSM_MECH_HPKE;
+        pub_tmpl.usage=HHSM_OBJECT_USAGE_ENCRYPT|HHSM_OBJECT_USAGE_VERIFY;
+        pub_tmpl.allowed_mechanisms[0]=HHSM_MECH_HPKE;
+        pub_tmpl.allowed_mechanism_count=1U;
+        snprintf(pub_tmpl.label,sizeof(pub_tmpl.label),"CloseHpkePub");
+        pub_tmpl.material=pub_blob;
+        pub_tmpl.material_length=pub_len;
+        hhsm_object_t *rpub=NULL;
+        CHECK(hhsm_object_import(session_a,&pub_tmpl,&rpub)==HHSM_OK);
+        hhsm_object_attributes_t rpub_attrs;
+        CHECK(hhsm_object_get_attributes(rpub,&rpub_attrs)==HHSM_OK);
+        hhsm_hpke_params_t hpke;
+        hhsm_hpke_params_init(&hpke);
+        hpke.mode=HHSM_HPKE_MODE_BASE;
+        hpke.kem_id=HHSM_HPKE_KEM_X25519;
+        hpke.kdf_id=HHSM_HPKE_KDF_SHA256;
+        hpke.aead_id=HHSM_HPKE_AEAD_AES128_GCM;
+        std::vector<hhsm_hpke_context_t *> contexts;
+        for(size_t i=0U;i<HHSM_SOFT_MAX_HPKE_CONTEXTS;i++)
+        {
+            uint8_t enc[HHPKE_MAX_KEM_ENC_LENGTH];
+            size_t enc_len=0U;
+            hhsm_hpke_context_t *ctx=NULL;
+            CHECK(hhsm_hpke_sender_setup(session_a,rpub,NULL,&hpke,enc,sizeof(enc),&enc_len,&ctx)==HHSM_OK);
+            contexts.push_back(ctx);
+        }
+        {
+            uint8_t enc[HHPKE_MAX_KEM_ENC_LENGTH];
+            size_t enc_len=0U;
+            hhsm_hpke_context_t *overflow_ctx=NULL;
+            CHECK(hhsm_hpke_sender_setup(session_a,rpub,NULL,&hpke,enc,sizeof(enc),&enc_len,&overflow_ctx)==HHSM_ERR_BUSY);
+        }
+        /* 第二会话打开同一对象与HPKE公钥，源会话关闭后仍可使用。 */
+        hhsm_session_open_params_t op_params;
+        hhsm_session_open_params_init(&op_params);
+        op_params.slot_id=0U;
+        op_params.flags=HHSM_SESSION_FLAG_READ_WRITE;
+        hhsm_session_t *session_b=NULL;
+        CHECK(hhsm_session_open(env.provider,&op_params,&session_b)==HHSM_OK);
+        const uint8_t user_pin[]={'U','S','E','R','1'};
+        CHECK(hhsm_session_login(session_b,HHSM_ROLE_USER,user_pin,sizeof(user_pin))==HHSM_OK);
+        hhsm_object_t *data_b=NULL;
+        CHECK(hhsm_object_open(session_b,data_attrs.object_id,&data_b)==HHSM_OK);
+        hhsm_object_t *rpub_b=NULL;
+        CHECK(hhsm_object_open(session_b,rpub_attrs.object_id,&rpub_b)==HHSM_OK);
+        CHECK(hhsm_session_close(session_a)==HHSM_OK);
+        env.session=NULL;
+        /* 关闭后包装幂等清理返回成功。 */
+        CHECK(hhsm_atomic_state_close(state_a)==HHSM_OK);
+        CHECK(close_object(data_a));
+        CHECK(hhsm_mechanism_operation_abort(ops[0])==HHSM_OK);
+        CHECK(hhsm_hpke_close(contexts[0])==HHSM_OK);
+        /* 引用释放后对象可从另一会话销毁；机制/HPKE槽位可复用。 */
+        CHECK(hhsm_object_destroy(data_b)==HHSM_OK);
+        CHECK(close_object(data_b));
+        hhsm_mechanism_operation_t *reused_op=NULL;
+        CHECK(hhsm_mechanism_operation_open(session_b,NULL,&hash_params,&reused_op)==HHSM_OK);
+        CHECK(hhsm_mechanism_operation_abort(reused_op)==HHSM_OK);
+        uint8_t enc[HHPKE_MAX_KEM_ENC_LENGTH];
+        size_t enc_len=0U;
+        hhsm_hpke_context_t *reused_ctx=NULL;
+        CHECK(hhsm_hpke_sender_setup(session_b,rpub_b,NULL,&hpke,enc,sizeof(enc),&enc_len,&reused_ctx)==HHSM_OK);
+        CHECK(hhsm_hpke_close(reused_ctx)==HHSM_OK);
+        CHECK(close_object(rpub_b));
+        CHECK(hhsm_session_close(session_b)==HHSM_OK);
+        CHECK(env_cleanup(&env));
+    }
+
+    /* 会话超时：同样释放状态/对象引用及机制/HPKE槽位。 */
+    {
+        Env env;
+        hhsm_soft_config_t cfg;
+        hhsm_soft_config_init(&cfg);
+        cfg.pin_hash_iterations=100U;
+        cfg.session_timeout_ms=1000U;
+        CHECK(init_token_and_session(&env,&cfg));
+        hhsm_session_t *session_a=env.session;
+        hhsm_object_template_t data_tmpl;
+        hhsm_object_template_init(&data_tmpl);
+        data_tmpl.object_class=HHSM_OBJECT_CLASS_DATA;
+        snprintf(data_tmpl.label,sizeof(data_tmpl.label),"TimeoutData");
+        const uint8_t data_material[]={'t','i','m','e','o','u','t'};
+        data_tmpl.material=data_material;
+        data_tmpl.material_length=sizeof(data_material);
+        hhsm_object_t *data_a=NULL;
+        CHECK(hhsm_object_import(session_a,&data_tmpl,&data_a)==HHSM_OK);
+        hhsm_object_attributes_t data_attrs;
+        CHECK(hhsm_object_get_attributes(data_a,&data_attrs)==HHSM_OK);
+        hhsm_atomic_state_t *state_a=NULL;
+        CHECK(hhsm_atomic_state_open(data_a,&state_a)==HHSM_OK);
+        hhsm_mechanism_params_t hash_params;
+        hhsm_mechanism_params_init(&hash_params);
+        hash_params.mechanism=HHSM_MECH_SHA256;
+        hash_params.kind=HHSM_OPERATION_KIND_DIGEST;
+        std::vector<hhsm_mechanism_operation_t *> ops;
+        for(size_t i=0U;i<HHSM_SOFT_MAX_MECHANISM_OPERATIONS;i++)
+        {
+            hhsm_mechanism_operation_t *op=NULL;
+            CHECK(hhsm_mechanism_operation_open(session_a,NULL,&hash_params,&op)==HHSM_OK);
+            ops.push_back(op);
+        }
+        hhsm_mechanism_params_t hpke_gen;
+        hhsm_mechanism_params_init(&hpke_gen);
+        hpke_gen.mechanism=HHSM_MECH_HPKE;
+        hpke_gen.curve=HHSM_CURVE_X25519;
+        const hhsm_mechanism_t hpke_allowed[1]={HHSM_MECH_HPKE};
+        hhsm_object_t *rpriv=NULL;
+        CHECK(generate_key(session_a,HHSM_OBJECT_CLASS_PRIVATE_KEY,HHSM_MECH_HPKE,
+                HHSM_OBJECT_USAGE_DECRYPT|HHSM_OBJECT_USAGE_DERIVE,hpke_allowed,1U,
+                "TimeoutHpkePriv",&hpke_gen,&rpriv));
+        uint8_t pub_blob[256];
+        size_t pub_len=0U;
+        CHECK(hhsm_object_export_public_key(rpriv,pub_blob,sizeof(pub_blob),&pub_len)==HHSM_OK);
+        hhsm_object_template_t pub_tmpl;
+        hhsm_object_template_init(&pub_tmpl);
+        pub_tmpl.object_class=HHSM_OBJECT_CLASS_PUBLIC_KEY;
+        pub_tmpl.algorithm=HHSM_MECH_HPKE;
+        pub_tmpl.usage=HHSM_OBJECT_USAGE_ENCRYPT|HHSM_OBJECT_USAGE_VERIFY;
+        pub_tmpl.allowed_mechanisms[0]=HHSM_MECH_HPKE;
+        pub_tmpl.allowed_mechanism_count=1U;
+        snprintf(pub_tmpl.label,sizeof(pub_tmpl.label),"TimeoutHpkePub");
+        pub_tmpl.material=pub_blob;
+        pub_tmpl.material_length=pub_len;
+        hhsm_object_t *rpub=NULL;
+        CHECK(hhsm_object_import(session_a,&pub_tmpl,&rpub)==HHSM_OK);
+        hhsm_object_attributes_t rpub_attrs;
+        CHECK(hhsm_object_get_attributes(rpub,&rpub_attrs)==HHSM_OK);
+        hhsm_hpke_params_t hpke;
+        hhsm_hpke_params_init(&hpke);
+        hpke.mode=HHSM_HPKE_MODE_BASE;
+        hpke.kem_id=HHSM_HPKE_KEM_X25519;
+        hpke.kdf_id=HHSM_HPKE_KDF_SHA256;
+        hpke.aead_id=HHSM_HPKE_AEAD_AES128_GCM;
+        std::vector<hhsm_hpke_context_t *> contexts;
+        for(size_t i=0U;i<HHSM_SOFT_MAX_HPKE_CONTEXTS;i++)
+        {
+            uint8_t enc[HHPKE_MAX_KEM_ENC_LENGTH];
+            size_t enc_len=0U;
+            hhsm_hpke_context_t *ctx=NULL;
+            CHECK(hhsm_hpke_sender_setup(session_a,rpub,NULL,&hpke,enc,sizeof(enc),&enc_len,&ctx)==HHSM_OK);
+            contexts.push_back(ctx);
+        }
+        env.stats.now_ms.fetch_add(2000U);
+        hhsm_session_info_t session_info;
+        CHECK(hhsm_session_get_info(session_a,&session_info)==HHSM_OK);
+        CHECK(session_info.state==HHSM_SESSION_STATE_EXPIRED);
+        hhsm_session_t *session_b=NULL;
+        hhsm_session_open_params_t op_params;
+        hhsm_session_open_params_init(&op_params);
+        op_params.slot_id=0U;
+        op_params.flags=HHSM_SESSION_FLAG_READ_WRITE;
+        CHECK(hhsm_session_open(env.provider,&op_params,&session_b)==HHSM_OK);
+        const uint8_t user_pin[]={'U','S','E','R','1'};
+        CHECK(hhsm_session_login(session_b,HHSM_ROLE_USER,user_pin,sizeof(user_pin))==HHSM_OK);
+        hhsm_object_t *data_b=NULL;
+        CHECK(hhsm_object_open(session_b,data_attrs.object_id,&data_b)==HHSM_OK);
+        CHECK(hhsm_object_destroy(data_b)==HHSM_OK);
+        CHECK(close_object(data_b));
+        hhsm_mechanism_operation_t *reused_op=NULL;
+        CHECK(hhsm_mechanism_operation_open(session_b,NULL,&hash_params,&reused_op)==HHSM_OK);
+        CHECK(hhsm_mechanism_operation_abort(reused_op)==HHSM_OK);
+        hhsm_object_t *rpub_b=NULL;
+        CHECK(hhsm_object_open(session_b,rpub_attrs.object_id,&rpub_b)==HHSM_OK);
+        uint8_t enc[HHPKE_MAX_KEM_ENC_LENGTH];
+        size_t enc_len=0U;
+        hhsm_hpke_context_t *reused_ctx=NULL;
+        CHECK(hhsm_hpke_sender_setup(session_b,rpub_b,NULL,&hpke,enc,sizeof(enc),&enc_len,&reused_ctx)==HHSM_OK);
+        CHECK(hhsm_hpke_close(reused_ctx)==HHSM_OK);
+        CHECK(close_object(rpub_b));
+        /* 超时包装幂等清理。 */
+        CHECK(hhsm_atomic_state_close(state_a)==HHSM_OK);
+        CHECK(close_object(data_a));
+        CHECK(hhsm_mechanism_operation_abort(ops[0])==HHSM_OK);
+        CHECK(hhsm_hpke_close(contexts[0])==HHSM_OK);
+        CHECK(hhsm_session_close(session_b)==HHSM_OK);
+        CHECK(env_cleanup(&env));
+    }
     return true;
 }
 
@@ -1515,6 +1745,7 @@ int main(void)
     bool ok=true;
     ok=(test_expired_session_output_zero()&&ok);
     ok=(test_closed_session_operation_cleanup()&&ok);
+    ok=(test_session_close_and_timeout_resource_cleanup()&&ok);
     ok=(test_mechanism_slots_and_unregister()&&ok);
     ok=(test_async_unregister_inflight()&&ok);
     ok=(test_storage_partial_write_and_conflicts()&&ok);

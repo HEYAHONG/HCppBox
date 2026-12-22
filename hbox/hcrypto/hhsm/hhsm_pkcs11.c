@@ -681,6 +681,8 @@ bool hhsm_pkcs11_cipher_to_ckm(hhsm_mechanism_t mechanism,CK_MECHANISM_TYPE *out
     case HHSM_MECH_AES_CTR: *out_mech=CKM_AES_CTR; return true;
     case HHSM_MECH_AES_GCM: *out_mech=CKM_AES_GCM; return true;
     case HHSM_MECH_AES_CCM: *out_mech=CKM_AES_CCM; return true;
+    case HHSM_MECH_AES_OCB: *out_mech=CKM_AES_OCB; return true;
+    case HHSM_MECH_CHACHA20_POLY1305: *out_mech=CKM_CHACHA20_POLY1305; return true;
     case HHSM_MECH_AES_CTS: *out_mech=CKM_AES_CTS; return true;
     case HHSM_MECH_AES_KEY_WRAP: *out_mech=CKM_AES_KEY_WRAP; return true;
     case HHSM_MECH_AES_KEY_WRAP_PAD: *out_mech=CKM_AES_KEY_WRAP_PAD; return true;
@@ -715,9 +717,12 @@ bool hhsm_pkcs11_key_type(hhsm_object_class_t object_class,hhsm_mechanism_t mech
         {
         case HHSM_MECH_AES_ECB: case HHSM_MECH_AES_CBC: case HHSM_MECH_AES_CTR:
         case HHSM_MECH_AES_GCM: case HHSM_MECH_AES_CCM: case HHSM_MECH_AES_CTS:
+        case HHSM_MECH_AES_OCB:
         case HHSM_MECH_AES_KEY_WRAP: case HHSM_MECH_AES_KEY_WRAP_PAD:
         case HHSM_MECH_CMAC_AES: case HHSM_MECH_GMAC_AES:
             *out_type=CKK_AES; return true;
+        case HHSM_MECH_CHACHA20_POLY1305:
+            *out_type=CKK_CHACHA20; return true;
         case HHSM_MECH_DES_ECB: case HHSM_MECH_DES_CBC:
             *out_type=CKK_DES; return true;
         case HHSM_MECH_DES3_ECB: case HHSM_MECH_DES3_CBC: case HHSM_MECH_DES3_KEY_WRAP:
@@ -1264,6 +1269,48 @@ static hhsm_error_t hhsm_pkcs11_session_require_locked(hhsm_pkcs11_state_t *stat
     return HHSM_OK;
 }
 
+static int hhsm_pkcs11_session_index_locked(hhsm_pkcs11_state_t *state,void *session_usr,
+        hhsm_session_id_t session_id);
+
+static void hhsm_pkcs11_cleanup_session_ops(hhsm_pkcs11_state_t *state,void *session_usr,
+        hhsm_session_id_t session_id)
+{
+    if((state==NULL)||(session_usr==NULL))
+    {
+        return;
+    }
+    hhsm_pkcs11_lock(state);
+    int session_index=hhsm_pkcs11_session_index_locked(state,session_usr,session_id);
+    if(session_index>=0)
+    {
+        for(size_t i=0U;i<HHSM_PKCS11_MAX_OBJECTS;i++)
+        {
+            hhsm_pkcs11_object_t *object=&state->objects[i];
+            if(object->in_use)
+            {
+                object->ck_handles[session_index]=CK_INVALID_HANDLE;
+                object->ck_public_handles[session_index]=CK_INVALID_HANDLE;
+            }
+        }
+    }
+    hhsm_pkcs11_unlock(state);
+    for(size_t i=0U;i<HHSM_PKCS11_MAX_MECHANISM_OPERATIONS;i++)
+    {
+        hhsm_pkcs11_op_t *op=&state->ops[i];
+        bool match=false;
+        hhsm_pkcs11_lock(state);
+        if(op->in_use&&(op->session_usr==session_usr)&&(op->session_id==session_id)&&(!op->busy))
+        {
+            match=true;
+        }
+        hhsm_pkcs11_unlock(state);
+        if(match)
+        {
+            (void)hhsm_pkcs11_mechanism_operation_abort(state,session_usr,session_id,op);
+        }
+    }
+}
+
 hhsm_error_t hhsm_pkcs11_require_session(hhsm_pkcs11_state_t *state,void *session_usr,
         hhsm_session_id_t session_id,uint64_t now,bool require_login,bool require_rw,
         hhsm_pkcs11_session_t *out_session)
@@ -1276,6 +1323,10 @@ hhsm_error_t hhsm_pkcs11_require_session(hhsm_pkcs11_state_t *state,void *sessio
     hhsm_error_t err=hhsm_pkcs11_session_require_locked(state,session_usr,session_id,now,
             require_login,require_rw,out_session);
     hhsm_pkcs11_unlock(state);
+    if(err==HHSM_ERR_SESSION_EXPIRED)
+    {
+        hhsm_pkcs11_cleanup_session_ops(state,session_usr,session_id);
+    }
     return err;
 }
 
@@ -1703,6 +1754,191 @@ static CK_ATTRIBUTE_TYPE hhsm_pkcs11_object_id_attr(hhsm_object_class_t object_c
 {
     /* CKO_DATA使用CKA_OBJECT_ID承载标识；其余对象类使用CKA_ID。 */
     return (object_class==HHSM_OBJECT_CLASS_DATA)?CKA_OBJECT_ID:CKA_ID;
+}
+
+static int hhsm_pkcs11_session_index_locked(hhsm_pkcs11_state_t *state,void *session_usr,
+        hhsm_session_id_t session_id)
+{
+    if((state==NULL)||(!hhsm_pkcs11_range_contains(state->sessions,HHSM_PKCS11_MAX_SESSIONS,
+            sizeof(hhsm_pkcs11_session_t),session_usr)))
+    {
+        return -1;
+    }
+    hhsm_pkcs11_session_t *session=(hhsm_pkcs11_session_t *)session_usr;
+    if((!session->in_use)||(session->session_id!=session_id))
+    {
+        return -1;
+    }
+    return (int)(session-&state->sessions[0]);
+}
+
+static bool hhsm_pkcs11_class_to_ck_class(hhsm_object_class_t object_class,CK_OBJECT_CLASS *out)
+{
+    if(out==NULL) return false;
+    switch(object_class)
+    {
+    case HHSM_OBJECT_CLASS_DATA: *out=CKO_DATA; return true;
+    case HHSM_OBJECT_CLASS_CERTIFICATE: *out=CKO_CERTIFICATE; return true;
+    case HHSM_OBJECT_CLASS_PUBLIC_KEY: *out=CKO_PUBLIC_KEY; return true;
+    case HHSM_OBJECT_CLASS_PRIVATE_KEY: *out=CKO_PRIVATE_KEY; return true;
+    case HHSM_OBJECT_CLASS_SECRET_KEY: *out=CKO_SECRET_KEY; return true;
+    case HHSM_OBJECT_CLASS_DOMAIN_PARAMETERS: *out=CKO_DOMAIN_PARAMETERS; return true;
+    default: return false;
+    }
+}
+
+static hhsm_error_t hhsm_pkcs11_find_ck_object(hhsm_pkcs11_state_t *state,CK_SESSION_HANDLE ck_session,
+        hhsm_object_class_t object_class,const uint8_t *id,size_t id_length,const char *label,
+        CK_OBJECT_HANDLE *out_handle)
+{
+    if((state==NULL)||(out_handle==NULL)) return HHSM_ERR_INVALID_ARGUMENT;
+    *out_handle=CK_INVALID_HANDLE;
+    CK_OBJECT_CLASS ck_class=CKO_DATA;
+    if(!hhsm_pkcs11_class_to_ck_class(object_class,&ck_class)) return HHSM_ERR_NOT_SUPPORTED;
+    if((state->fn->C_FindObjectsInit==NULL)||(state->fn->C_FindObjects==NULL))
+    {
+        return HHSM_ERR_NOT_SUPPORTED;
+    }
+    CK_ATTRIBUTE attrs[3];
+    memset(attrs,0,sizeof(attrs));
+    CK_ULONG count=0U;
+    attrs[count].type=CKA_CLASS;
+    attrs[count].pValue=&ck_class;
+    attrs[count].ulValueLen=sizeof(ck_class);
+    count++;
+    if((id!=NULL)&&(id_length>0U))
+    {
+        attrs[count].type=hhsm_pkcs11_object_id_attr(object_class);
+        attrs[count].pValue=(CK_VOID_PTR)(uintptr_t)id;
+        attrs[count].ulValueLen=(CK_ULONG)id_length;
+        count++;
+    }
+    size_t label_length=hhsm_bounded_string_length(label,HHSM_OBJECT_LABEL_MAX);
+    if(label_length>0U)
+    {
+        attrs[count].type=CKA_LABEL;
+        attrs[count].pValue=(CK_VOID_PTR)(uintptr_t)label;
+        attrs[count].ulValueLen=(CK_ULONG)label_length;
+        count++;
+    }
+    CK_RV rv=state->fn->C_FindObjectsInit(ck_session,attrs,count);
+    if(rv!=CKR_OK) return hhsm_pkcs11_map_rv(rv);
+    CK_OBJECT_HANDLE found=CK_INVALID_HANDLE;
+    CK_ULONG got=0U;
+    rv=state->fn->C_FindObjects(ck_session,&found,1U,&got);
+    if(state->fn->C_FindObjectsFinal!=NULL)
+    {
+        (void)state->fn->C_FindObjectsFinal(ck_session);
+    }
+    if(rv!=CKR_OK) return hhsm_pkcs11_map_rv(rv);
+    if((got==0U)||(found==CK_INVALID_HANDLE)) return HHSM_ERR_INVALID_HANDLE;
+    *out_handle=found;
+    return HHSM_OK;
+}
+
+static void hhsm_pkcs11_clear_session_handles_locked(hhsm_pkcs11_state_t *state,int session_index)
+{
+    if((state==NULL)||(session_index<0)||(session_index>=(int)HHSM_PKCS11_MAX_SESSIONS))
+    {
+        return;
+    }
+    for(size_t i=0U;i<HHSM_PKCS11_MAX_OBJECTS;i++)
+    {
+        hhsm_pkcs11_object_t *object=&state->objects[i];
+        if(object->in_use)
+        {
+            object->ck_handles[session_index]=CK_INVALID_HANDLE;
+            object->ck_public_handles[session_index]=CK_INVALID_HANDLE;
+        }
+    }
+}
+
+static void hhsm_pkcs11_clear_session_handles(hhsm_pkcs11_state_t *state,void *session_usr,
+        hhsm_session_id_t session_id)
+{
+    if((state==NULL)||(session_usr==NULL)) return;
+    hhsm_pkcs11_lock(state);
+    int session_index=hhsm_pkcs11_session_index_locked(state,session_usr,session_id);
+    hhsm_pkcs11_clear_session_handles_locked(state,session_index);
+    hhsm_pkcs11_unlock(state);
+}
+
+hhsm_error_t hhsm_pkcs11_object_get_session(hhsm_pkcs11_state_t *state,void *session_usr,
+        hhsm_session_id_t session_id,CK_SESSION_HANDLE ck_session,hhsm_slot_id_t slot_id,
+        uint64_t handle,hhsm_pkcs11_object_t *out_object)
+{
+    if((state==NULL)||(out_object==NULL)) return HHSM_ERR_INVALID_ARGUMENT;
+    hhsm_pkcs11_lock(state);
+    int session_index=hhsm_pkcs11_session_index_locked(state,session_usr,session_id);
+    hhsm_pkcs11_object_t *entry=hhsm_pkcs11_object_in_range(state,handle);
+    if((entry==NULL)||(entry->slot_id!=slot_id)||(session_index<0))
+    {
+        hhsm_pkcs11_unlock(state);
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    if(entry->ck_handles[session_index]!=CK_INVALID_HANDLE)
+    {
+        hhsm_pkcs11_object_t snapshot=*entry;
+        snapshot.ck_handle=entry->ck_handles[session_index];
+        snapshot.ck_public_handle=entry->ck_public_handles[session_index];
+        hhsm_pkcs11_unlock(state);
+        *out_object=snapshot;
+        return HHSM_OK;
+    }
+    hhsm_pkcs11_object_t base=*entry;
+    hhsm_pkcs11_unlock(state);
+    CK_OBJECT_HANDLE found=CK_INVALID_HANDLE;
+    hhsm_error_t err=hhsm_pkcs11_find_ck_object(state,ck_session,base.object_class,
+            base.id,base.id_length,base.label,&found);
+    if(err!=HHSM_OK) return err;
+    CK_OBJECT_HANDLE public_found=CK_INVALID_HANDLE;
+    if(base.object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY)
+    {
+        if(hhsm_pkcs11_find_ck_object(state,ck_session,HHSM_OBJECT_CLASS_PUBLIC_KEY,
+                base.id,base.id_length,base.label,&public_found)!=HHSM_OK)
+        {
+            public_found=CK_INVALID_HANDLE;
+        }
+    }
+    hhsm_pkcs11_lock(state);
+    session_index=hhsm_pkcs11_session_index_locked(state,session_usr,session_id);
+    entry=hhsm_pkcs11_object_in_range(state,handle);
+    if((entry==NULL)||(entry->slot_id!=slot_id)||(session_index<0))
+    {
+        hhsm_pkcs11_unlock(state);
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    entry->ck_handles[session_index]=found;
+    entry->ck_public_handles[session_index]=public_found;
+    entry->ck_handle=found;
+    entry->ck_public_handle=public_found;
+    hhsm_pkcs11_object_t snapshot=*entry;
+    snapshot.ck_handle=found;
+    snapshot.ck_public_handle=public_found;
+    hhsm_pkcs11_unlock(state);
+    *out_object=snapshot;
+    return HHSM_OK;
+}
+
+hhsm_error_t hhsm_pkcs11_object_bind_session(hhsm_pkcs11_state_t *state,uint64_t handle,
+        void *session_usr,hhsm_session_id_t session_id,CK_OBJECT_HANDLE ck_handle,
+        CK_OBJECT_HANDLE ck_public_handle)
+{
+    if(state==NULL) return HHSM_ERR_INVALID_ARGUMENT;
+    hhsm_pkcs11_lock(state);
+    int session_index=hhsm_pkcs11_session_index_locked(state,session_usr,session_id);
+    hhsm_pkcs11_object_t *entry=hhsm_pkcs11_object_in_range(state,handle);
+    if((entry==NULL)||(session_index<0))
+    {
+        hhsm_pkcs11_unlock(state);
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    entry->ck_handles[session_index]=ck_handle;
+    entry->ck_public_handles[session_index]=ck_public_handle;
+    entry->ck_handle=ck_handle;
+    entry->ck_public_handle=ck_public_handle;
+    hhsm_pkcs11_unlock(state);
+    return HHSM_OK;
 }
 
 static bool hhsm_pkcs11_object_common_attrs(const hhsm_pkcs11_state_t *state,
@@ -2728,8 +2964,12 @@ static hhsm_error_t hhsm_pkcs11_object_create_common(void *usr,void *session_usr
         err=hhsm_pkcs11_object_alloc_handle(state,session.slot_id,&object,&handle);
         if(err==HHSM_OK)
         {
+            err=hhsm_pkcs11_object_bind_session(state,handle,session_usr,session_id,ck_handle,ck_public_handle);
+        }
+        if(err==HHSM_OK)
+        {
             hhsm_pkcs11_object_t stored;
-            if(hhsm_pkcs11_object_get(state,session.slot_id,handle,&stored)==HHSM_OK)
+            if(hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,handle,&stored)==HHSM_OK)
             {
                 *out_handle=handle;
                 object.object_id=stored.object_id;
@@ -3197,6 +3437,7 @@ static hhsm_error_t hhsm_pkcs11_close_session(void *usr,void *session_usr,hhsm_s
     {
         return HHSM_OK;
     }
+    hhsm_pkcs11_cleanup_session_ops(state,session_usr,session_id);
     CK_RV rv=state->fn->C_CloseSession!=NULL?
        state->fn->C_CloseSession(session.ck_session):CKR_FUNCTION_NOT_SUPPORTED;
     hhsm_error_t err=hhsm_pkcs11_map_rv(rv);
@@ -3260,6 +3501,7 @@ static hhsm_error_t hhsm_pkcs11_get_session_info(void *usr,void *session_usr,hhs
     hhsm_pkcs11_unlock(state);
     if(expired)
     {
+        hhsm_pkcs11_cleanup_session_ops(state,session_usr,session_id);
         hhsm_pkcs11_session_to_info(&session,info);
         hhsm_pkcs11_audit(state,HHSM_AUDIT_EVENT_SESSION_EXPIRED,HHSM_ERR_SESSION_EXPIRED,
                 HHSM_ROLE_PUBLIC,session.slot_id,session.token_id,session_id,0U,now);
@@ -3742,7 +3984,7 @@ static hhsm_error_t hhsm_pkcs11_object_get_attributes(void *usr,void *session_us
     hhsm_error_t err=hhsm_pkcs11_require_login(state,session_usr,session_id,now,&session);
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t object;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,handle,&object);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,handle,&object);
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_attributes(&object,out_attributes);
     return HHSM_OK;
@@ -3772,7 +4014,7 @@ static hhsm_error_t hhsm_pkcs11_object_update_attributes(void *usr,void *session
     hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t object;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,handle,&object);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,handle,&object);
     if(err!=HHSM_OK) return err;
     if((object.flags&HHSM_OBJECT_FLAG_MODIFIABLE)==0U) return HHSM_ERR_POLICY;
     hhsm_pkcs11_object_t updated=object;
@@ -3904,7 +4146,7 @@ static hhsm_error_t hhsm_pkcs11_object_update_attributes(void *usr,void *session
                 session.token_id,session_id,object.object_id,now);
         return err;
     }
-    err=hhsm_pkcs11_object_get(state,session.slot_id,handle,&object);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,handle,&object);
     if(err==HHSM_OK)
     {
         updated.generation=object.generation+1U;
@@ -4029,6 +4271,8 @@ static hhsm_mechanism_t hhsm_pkcs11_algorithm_from_attrs(CK_OBJECT_CLASS ck_clas
         return HHSM_MECH_ARIA_GCM;
     case CKK_CAMELLIA:
         return HHSM_MECH_CAMELLIA_GCM;
+    case CKK_CHACHA20:
+        return HHSM_MECH_CHACHA20_POLY1305;
     case CKK_AES:
         if(can_sign && !can_encrypt && !can_decrypt) return HHSM_MECH_CMAC_AES;
         if(can_encrypt || can_decrypt) return HHSM_MECH_AES_GCM;
@@ -4044,9 +4288,11 @@ static hhsm_mechanism_t hhsm_pkcs11_algorithm_from_attrs(CK_OBJECT_CLASS ck_clas
 }
 
 static hhsm_error_t hhsm_pkcs11_sync_object(hhsm_pkcs11_state_t *state,hhsm_slot_id_t slot_id,
-        CK_SESSION_HANDLE ck_session,CK_OBJECT_HANDLE ck_handle,uint64_t now,hhsm_pkcs11_object_t *out_object)
+        int session_index,CK_SESSION_HANDLE ck_session,CK_OBJECT_HANDLE ck_handle,uint64_t now,
+        hhsm_pkcs11_object_t *out_object)
 {
-    if((state==NULL) || (out_object==NULL))
+    if((state==NULL) || (out_object==NULL) || (session_index<0) ||
+            (session_index>=(int)HHSM_PKCS11_MAX_SESSIONS))
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
@@ -4054,9 +4300,12 @@ static hhsm_error_t hhsm_pkcs11_sync_object(hhsm_pkcs11_state_t *state,hhsm_slot
     for(size_t i=0;i<HHSM_PKCS11_MAX_OBJECTS;i++)
     {
         hhsm_pkcs11_object_t *object=&state->objects[i];
-        if(object->in_use && object->slot_id==slot_id && object->ck_handle==ck_handle)
+        if(object->in_use && object->slot_id==slot_id &&
+                object->ck_handles[session_index]==ck_handle)
         {
             hhsm_pkcs11_object_t snapshot=*object;
+            snapshot.ck_handle=ck_handle;
+            snapshot.ck_public_handle=object->ck_public_handles[session_index];
             hhsm_pkcs11_unlock(state);
             if(out_object!=NULL) *out_object=snapshot;
             return HHSM_OK;
@@ -4262,6 +4511,31 @@ static hhsm_error_t hhsm_pkcs11_sync_object(hhsm_pkcs11_state_t *state,hhsm_slot
     }
     object.allowed_mechanism_count=mechanism_count;
     memcpy(object.allowed_mechanisms,mechanisms,sizeof(mechanisms));
+    hhsm_pkcs11_lock(state);
+    for(size_t i=0;i<HHSM_PKCS11_MAX_OBJECTS;i++)
+    {
+        hhsm_pkcs11_object_t *entry=&state->objects[i];
+        if(entry->in_use && entry->slot_id==slot_id &&
+                entry->object_class==object.object_class &&
+                entry->algorithm==object.algorithm &&
+                entry->id_length==object.id_length &&
+                ((object.id_length==0U)||(memcmp(entry->id,object.id,object.id_length)==0)) &&
+                (strcmp(entry->label,object.label)==0))
+        {
+            entry->ck_handles[session_index]=ck_handle;
+            if(entry->ck_public_handles[session_index]==CK_INVALID_HANDLE)
+            {
+                entry->ck_public_handles[session_index]=CK_INVALID_HANDLE;
+            }
+            hhsm_pkcs11_object_t snapshot=*entry;
+            snapshot.ck_handle=ck_handle;
+            snapshot.ck_public_handle=entry->ck_public_handles[session_index];
+            hhsm_pkcs11_unlock(state);
+            if(out_object!=NULL) *out_object=snapshot;
+            return HHSM_OK;
+        }
+    }
+    hhsm_pkcs11_unlock(state);
     uint64_t handle=0U;
     hhsm_error_t err=hhsm_pkcs11_object_alloc_handle(state,slot_id,&object,&handle);
     if(err!=HHSM_OK) return err;
@@ -4274,7 +4548,11 @@ static hhsm_error_t hhsm_pkcs11_sync_object(hhsm_pkcs11_state_t *state,hhsm_slot
         {
             /* 查找同步的对象尚无调用方包装引用，仅在显式打开时计数。 */
             entry->handle_refs=0U;
-            if(out_object!=NULL) *out_object=*entry;
+            entry->ck_handles[session_index]=ck_handle;
+            hhsm_pkcs11_object_t snapshot=*entry;
+            snapshot.ck_handle=ck_handle;
+            snapshot.ck_public_handle=entry->ck_public_handles[session_index];
+            if(out_object!=NULL) *out_object=snapshot;
             break;
         }
     }
@@ -4372,11 +4650,16 @@ static hhsm_error_t hhsm_pkcs11_object_find(void *usr,void *session_usr,hhsm_ses
     hhsm_object_id_t ids[HHSM_PKCS11_MAX_OBJECTS];
     memset(ids,0,sizeof(ids));
     size_t total=0U;
+    int session_index=-1;
+    hhsm_pkcs11_lock(state);
+    session_index=hhsm_pkcs11_session_index_locked(state,session_usr,session_id);
+    hhsm_pkcs11_unlock(state);
+    if(session_index<0) return HHSM_ERR_INVALID_HANDLE;
     for(size_t i=0;i<found_count;i++)
     {
         hhsm_pkcs11_object_t object;
         memset(&object,0,sizeof(object));
-        err=hhsm_pkcs11_sync_object(state,session.slot_id,session.ck_session,found[i],now,&object);
+        err=hhsm_pkcs11_sync_object(state,session.slot_id,session_index,session.ck_session,found[i],now,&object);
         if(err!=HHSM_OK) continue;
         hhsm_pkcs11_object_t filtered=object;
         /* 与filter的本地元数据再做一次匹配（防止令牌忽略某些过滤属性）。 */
@@ -4447,7 +4730,7 @@ static hhsm_error_t hhsm_pkcs11_object_destroy(void *usr,void *session_usr,hhsm_
     hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t object;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,handle,&object);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,handle,&object);
     if(err!=HHSM_OK) return err;
     if(object.handle_refs>1U) return HHSM_ERR_BUSY;
     if((object.flags&HHSM_OBJECT_FLAG_DESTROYABLE)==0U) return HHSM_ERR_POLICY;
@@ -4508,7 +4791,7 @@ static hhsm_error_t hhsm_pkcs11_object_copy(void *usr,void *session_usr,hhsm_ses
     hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t object;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,handle,&object);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,handle,&object);
     if(err!=HHSM_OK) return err;
     if((object.flags&HHSM_OBJECT_FLAG_COPYABLE)==0U) return HHSM_ERR_POLICY;
     if((object.object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY) && hhsm_mech_stateful_handles(object.algorithm))
@@ -4565,13 +4848,17 @@ static hhsm_error_t hhsm_pkcs11_object_copy(void *usr,void *session_usr,hhsm_ses
     copy_meta.generation=1U;
     uint64_t allocated=0U;
     err=hhsm_pkcs11_object_alloc_handle(state,session.slot_id,&copy_meta,&allocated);
+    if(err==HHSM_OK)
+    {
+        err=hhsm_pkcs11_object_bind_session(state,allocated,session_usr,session_id,new_handle,CK_INVALID_HANDLE);
+    }
     if(err!=HHSM_OK)
     {
         if(state->fn->C_DestroyObject!=NULL) (void)state->fn->C_DestroyObject(session.ck_session,new_handle);
         return err;
     }
     hhsm_pkcs11_object_t stored;
-    if(hhsm_pkcs11_object_get(state,session.slot_id,allocated,&stored)==HHSM_OK)
+    if(hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,allocated,&stored)==HHSM_OK)
     {
         *out_handle=allocated;
         hhsm_pkcs11_object_attributes(&stored,out_attributes);
@@ -4599,7 +4886,7 @@ static hhsm_error_t hhsm_pkcs11_object_rotate(void *usr,void *session_usr,hhsm_s
     hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t object;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,handle,&object);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,handle,&object);
     if(err!=HHSM_OK) return err;
     if((params->expected_generation!=0U) && (params->expected_generation!=object.generation))
     {
@@ -4657,6 +4944,14 @@ static hhsm_error_t hhsm_pkcs11_object_rotate(void *usr,void *session_usr,hhsm_s
             }
             else
             {
+                memset(entry->ck_handles,0,sizeof(entry->ck_handles));
+                memset(entry->ck_public_handles,0,sizeof(entry->ck_public_handles));
+                int session_index=hhsm_pkcs11_session_index_locked(state,session_usr,session_id);
+                if(session_index>=0)
+                {
+                    entry->ck_handles[session_index]=new_ck;
+                    entry->ck_public_handles[session_index]=CK_INVALID_HANDLE;
+                }
                 entry->ck_handle=new_ck;
                 entry->ck_public_handle=CK_INVALID_HANDLE;
                 entry->material_length=replacement.material_length;
@@ -4704,7 +4999,7 @@ static hhsm_error_t hhsm_pkcs11_object_policy_check(void *usr,void *session_usr,
     hhsm_error_t err=hhsm_pkcs11_require_login(state,session_usr,session_id,now,&session);
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t object;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,handle,&object);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,handle,&object);
     if(err!=HHSM_OK) return err;
     err=hhsm_pkcs11_object_check_usage(&object,kind,mechanism);
     if(err!=HHSM_OK) return err;
@@ -4798,7 +5093,7 @@ hhsm_error_t hhsm_pkcs11_ext_state_open(void *usr,void *session_usr,hhsm_session
     hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t object;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,object_handle,&object);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,object_handle,&object);
     if(err!=HHSM_OK) return err;
     if(hhsm_object_class_is_key(object.object_class))
     {
@@ -4823,7 +5118,7 @@ hhsm_error_t hhsm_pkcs11_ext_state_read(void *usr,void *session_usr,hhsm_session
     hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t object;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,object_handle,&object);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,object_handle,&object);
     if(err!=HHSM_OK) return err;
     if(hhsm_object_class_is_key(object.object_class))
     {
@@ -4859,7 +5154,7 @@ hhsm_error_t hhsm_pkcs11_ext_state_compare_and_swap(void *usr,void *session_usr,
     hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t object;
-    err=hhsm_pkcs11_object_get(state,session.slot_id,object_handle,&object);
+    err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,object_handle,&object);
     if(err!=HHSM_OK) return err;
     if(hhsm_object_class_is_key(object.object_class))
     {

@@ -75,9 +75,39 @@ static bool hhsm_object_valid(const hhsm_object_t *object)
            (!object->closed) && (!object->destroyed);
 }
 
+static hhsm_error_t hhsm_object_handle_error(const hhsm_object_t *object)
+{
+    if((object==NULL)||(object->magic!=HHSM_OBJECT_MAGIC))
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    if(object->closed)
+    {
+        return hhsm_wrapper_cleanup_error(object->cleanup_reason);
+    }
+    if(object->destroyed)
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    return HHSM_OK;
+}
+
 static bool hhsm_state_valid(const hhsm_atomic_state_t *state)
 {
     return (state!=NULL) && (state->magic==HHSM_STATE_MAGIC) && (!state->closed);
+}
+
+static hhsm_error_t hhsm_state_handle_error(const hhsm_atomic_state_t *state)
+{
+    if((state==NULL)||(state->magic!=HHSM_STATE_MAGIC))
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    if(state->closed)
+    {
+        return hhsm_wrapper_cleanup_error(state->cleanup_reason);
+    }
+    return HHSM_OK;
 }
 
 static hhsm_error_t hhsm_object_call_begin(hhsm_object_t *object,hhsm_permission_t permission,hhsm_session_call_t *call)
@@ -86,9 +116,10 @@ static hhsm_error_t hhsm_object_call_begin(hhsm_object_t *object,hhsm_permission
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    if(!hhsm_object_valid(object))
+    hhsm_error_t object_error=hhsm_object_handle_error(object);
+    if(object_error!=HHSM_OK)
     {
-        return HHSM_ERR_INVALID_HANDLE;
+        return object_error;
     }
     hhsm_error_t err=hhsm_session_admin_begin(object->session,permission,call);
     if(err!=HHSM_OK)
@@ -109,9 +140,10 @@ static hhsm_error_t hhsm_state_call_begin(hhsm_atomic_state_t *state,hhsm_permis
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    if(!hhsm_state_valid(state))
+    hhsm_error_t state_error=hhsm_state_handle_error(state);
+    if(state_error!=HHSM_OK)
     {
-        return HHSM_ERR_INVALID_HANDLE;
+        return state_error;
     }
     hhsm_error_t err=hhsm_session_admin_begin(state->session,permission,call);
     if(err!=HHSM_OK)
@@ -408,8 +440,17 @@ hhsm_error_t hhsm_object_close(hhsm_object_t *object)
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    if((object->magic!=HHSM_OBJECT_MAGIC) || object->closed)
+    if(object->magic!=HHSM_OBJECT_MAGIC)
     {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    if(object->closed)
+    {
+        if(object->cleanup_reason!=HHSM_WRAPPER_CLEANUP_NONE)
+        {
+            object->cleanup_reason=HHSM_WRAPPER_CLEANUP_NONE;
+            return HHSM_OK;
+        }
         return HHSM_ERR_INVALID_HANDLE;
     }
     hhsm_provider_t *provider=object->provider;
@@ -742,10 +783,15 @@ hhsm_error_t hhsm_object_wrap_key(hhsm_object_t *wrapping_key,hhsm_object_t *tar
         hhsm_fail_output(output,output_capacity,output_length);
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    if((!hhsm_object_valid(wrapping_key)) || (!hhsm_object_valid(target)))
+    hhsm_error_t key_error=hhsm_object_handle_error(wrapping_key);
+    if(key_error==HHSM_OK)
+    {
+        key_error=hhsm_object_handle_error(target);
+    }
+    if(key_error!=HHSM_OK)
     {
         hhsm_fail_output(output,output_capacity,output_length);
-        return HHSM_ERR_INVALID_HANDLE;
+        return key_error;
     }
     if((wrapping_key->provider!=target->provider) || (wrapping_key->session!=target->session))
     {
@@ -868,10 +914,15 @@ hhsm_error_t hhsm_object_wrap_key_ex(hhsm_object_t *wrapping_key,hhsm_object_t *
         hhsm_fail_output(output,output_capacity,output_length);
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    if((!hhsm_object_valid(wrapping_key))||(!hhsm_object_valid(target)))
+    hhsm_error_t key_error=hhsm_object_handle_error(wrapping_key);
+    if(key_error==HHSM_OK)
+    {
+        key_error=hhsm_object_handle_error(target);
+    }
+    if(key_error!=HHSM_OK)
     {
         hhsm_fail_output(output,output_capacity,output_length);
-        return HHSM_ERR_INVALID_HANDLE;
+        return key_error;
     }
     if((wrapping_key->provider!=target->provider)||(wrapping_key->session!=target->session))
     {
@@ -1411,8 +1462,17 @@ hhsm_error_t hhsm_atomic_state_close(hhsm_atomic_state_t *state)
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    if((state->magic!=HHSM_STATE_MAGIC) || state->closed)
+    if(state->magic!=HHSM_STATE_MAGIC)
     {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    if(state->closed)
+    {
+        if(state->cleanup_reason!=HHSM_WRAPPER_CLEANUP_NONE)
+        {
+            state->cleanup_reason=HHSM_WRAPPER_CLEANUP_NONE;
+            return HHSM_OK;
+        }
         return HHSM_ERR_INVALID_HANDLE;
     }
     hhsm_provider_t *provider=state->provider;

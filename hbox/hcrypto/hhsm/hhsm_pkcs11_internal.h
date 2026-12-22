@@ -30,6 +30,8 @@ typedef struct hhsm_pkcs11_object
     hhsm_slot_id_t slot_id;
     CK_OBJECT_HANDLE ck_handle;
     CK_OBJECT_HANDLE ck_public_handle;  /* 生成密钥对时关联公钥对象句柄 */
+    CK_OBJECT_HANDLE ck_handles[HHSM_PKCS11_MAX_SESSIONS];
+    CK_OBJECT_HANDLE ck_public_handles[HHSM_PKCS11_MAX_SESSIONS];
     uint8_t cached_public_point[68];    /* 导入EC私钥时缓存的压缩公钥点 */
     uint32_t cached_public_point_length;
     hhsm_object_class_t object_class;
@@ -183,6 +185,12 @@ hhsm_error_t hhsm_pkcs11_object_lookup_locked(hhsm_pkcs11_state_t *state,hhsm_sl
         uint64_t handle,hhsm_pkcs11_object_t *out_object);
 hhsm_error_t hhsm_pkcs11_object_get(hhsm_pkcs11_state_t *state,hhsm_slot_id_t slot_id,
         uint64_t handle,hhsm_pkcs11_object_t *out_object);
+hhsm_error_t hhsm_pkcs11_object_get_session(hhsm_pkcs11_state_t *state,void *session_usr,
+        hhsm_session_id_t session_id,CK_SESSION_HANDLE ck_session,hhsm_slot_id_t slot_id,
+        uint64_t handle,hhsm_pkcs11_object_t *out_object);
+hhsm_error_t hhsm_pkcs11_object_bind_session(hhsm_pkcs11_state_t *state,uint64_t handle,
+        void *session_usr,hhsm_session_id_t session_id,CK_OBJECT_HANDLE ck_handle,
+        CK_OBJECT_HANDLE ck_public_handle);
 hhsm_error_t hhsm_pkcs11_object_alloc_handle(hhsm_pkcs11_state_t *state,hhsm_slot_id_t slot_id,
         const hhsm_pkcs11_object_t *object,uint64_t *out_handle);
 void hhsm_pkcs11_object_attributes(const hhsm_pkcs11_object_t *object,hhsm_object_attributes_t *attributes);
