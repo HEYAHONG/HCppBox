@@ -294,10 +294,28 @@ static bool test_tlv_normalization(void)
 
     const uint8_t ordered_set[]={0x31,0x06,0x02,0x01,0x01,0x02,0x01,0x02};
     ok=ok && (hasn1_ber_tlv_validate(ordered_set,sizeof(ordered_set),HASN1_BER_ENCODING_DER)==HASN1_BER_OK);
+    ok=ok && (hasn1_ber_tlv_normalize(ordered_set,sizeof(ordered_set),normalized,sizeof(normalized),&output_length,&was_canonical)==HASN1_BER_OK);
+    ok=ok && was_canonical && (output_length==sizeof(ordered_set)) && (memcmp(normalized,ordered_set,sizeof(ordered_set))==0);
     const uint8_t unordered_set[]={0x31,0x06,0x02,0x01,0x02,0x02,0x01,0x01};
     ok=ok && (hasn1_ber_tlv_validate(unordered_set,sizeof(unordered_set),HASN1_BER_ENCODING_DER)==HASN1_BER_ERROR_NONCANONICAL);
     ok=ok && (hasn1_ber_tlv_validate(unordered_set,sizeof(unordered_set),HASN1_BER_ENCODING_BER)==HASN1_BER_OK);
     ok=ok && (hasn1_ber_tlv_normalize(unordered_set,sizeof(unordered_set),normalized,sizeof(normalized),&output_length,&was_canonical)==HASN1_BER_ERROR_UNSUPPORTED);
+
+    const uint8_t set_indefinite_children[]={0x31,0x80,0x01,0x01,0x01,0x02,0x02,0x00,0x01,0x00,0x00};
+    ok=ok && (hasn1_ber_tlv_normalize(set_indefinite_children,sizeof(set_indefinite_children),normalized,sizeof(normalized),&output_length,&was_canonical)==HASN1_BER_OK);
+    {
+        const uint8_t expected[]={0x31,0x06,0x01,0x01,0xFF,0x02,0x01,0x01};
+        ok=ok && !was_canonical && (output_length==sizeof(expected)) && (memcmp(normalized,expected,sizeof(expected))==0);
+    }
+    const uint8_t set_long_length_children[]={0x31,0x81,0x08,0x02,0x81,0x01,0x01,0x02,0x02,0x00,0x02};
+    ok=ok && (hasn1_ber_tlv_normalize(set_long_length_children,sizeof(set_long_length_children),normalized,sizeof(normalized),&output_length,&was_canonical)==HASN1_BER_OK);
+    {
+        const uint8_t expected[]={0x31,0x06,0x02,0x01,0x01,0x02,0x01,0x02};
+        ok=ok && !was_canonical && (output_length==sizeof(expected)) && (memcmp(normalized,expected,sizeof(expected))==0);
+    }
+    const uint8_t set_normalized_unordered[]={0x31,0x07,0x02,0x01,0x02,0x02,0x81,0x01,0x01};
+    ok=ok && (hasn1_ber_tlv_validate(set_normalized_unordered,sizeof(set_normalized_unordered),HASN1_BER_ENCODING_BER)==HASN1_BER_OK);
+    ok=ok && (hasn1_ber_tlv_normalize(set_normalized_unordered,sizeof(set_normalized_unordered),normalized,sizeof(normalized),&output_length,&was_canonical)==HASN1_BER_ERROR_UNSUPPORTED);
 
     const uint8_t constructed_octets[]={0x24,0x80,0x04,0x02,0xAA,0xBB,0x04,0x01,0xCC,0x00,0x00};
     ok=ok && (hasn1_ber_tlv_validate(constructed_octets,sizeof(constructed_octets),HASN1_BER_ENCODING_DER)==HASN1_BER_ERROR_NONCANONICAL);

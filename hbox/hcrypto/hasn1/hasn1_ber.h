@@ -383,7 +383,8 @@ hasn1_ber_status_t hasn1_ber_tlv_encode(const hasn1_ber_type_t *type,const uint8
 /** \brief 将单个BER/DER TLV无模板重编码为规范DER
  *
  * 规范化标签、定长/不定长、布尔真值、整数最小符号编码并递归处理构造类型。
- * 通用字符串构造形式与未按DER排序的SET/SET OF返回UNSUPPORTED。
+ * SET/SET OF子项按规范化DER编码的字典序校验，已排序时递归规范化子项并以最短长度输出；
+ * 未排序的SET/SET OF返回UNSUPPORTED（不自动重排）。通用字符串构造形式返回UNSUPPORTED。
  * output为NULL时仅计算所需长度；output不得与输入缓冲区重叠，失败时不写入部分输出。
  * 容量不足时返回BUFFER_TOO_SMALL并在output_length输出所需长度。
  *

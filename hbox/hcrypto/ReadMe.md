@@ -45,7 +45,7 @@ Base64编解码。
 
 ## ASN.1
 
-ASN.1 BER/DER与PEM编解码，支持BOOLEAN原始值保留、DER规范化校验与无模板TLV重编码。
+ASN.1 BER/DER与PEM编解码，支持BOOLEAN原始值保留、DER规范化校验与无模板TLV重编码（含已排序SET的递归规范化）。
 
 - [hasn1.c](hasn1.c)
 - [hasn1.h](hasn1.h)

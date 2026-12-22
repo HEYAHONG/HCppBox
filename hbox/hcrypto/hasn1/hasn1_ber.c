@@ -1886,7 +1886,9 @@ static bool hasn1_ber_is_constructed_string_tag(uint64_t tag)
     return hasn1_ber_tag_is_primitive_string(tag);
 }
 
-static hasn1_ber_status_t hasn1_ber_normalize_size_tlv(const uint8_t *data,size_t length,size_t depth,size_t *out_size,size_t *out_content_size)
+static hasn1_ber_status_t hasn1_ber_normalize_compare_tlv(const uint8_t *left,size_t left_length,size_t left_depth,const uint8_t *right,size_t right_length,size_t right_depth,int *comparison);
+
+static hasn1_ber_status_t hasn1_ber_normalize_size_tlv_internal(const uint8_t *data,size_t length,size_t depth,size_t *out_size,size_t *out_content_size,bool check_set_order)
 {
     if((out_size==NULL) || (data==NULL))
     {
@@ -1905,32 +1907,16 @@ static hasn1_ber_status_t hasn1_ber_normalize_size_tlv(const uint8_t *data,size_
     }
     bool universal=(hasn1_ber_type_class_get(&tlv.type)==HASN1_BER_TYPE_CLASS_UNIVERSAL);
     uint64_t tag=hasn1_ber_type_tag_get(&tlv.type);
-    if(universal && tlv.constructed)
+    if(universal && tlv.constructed && hasn1_ber_is_constructed_string_tag(tag))
     {
-        if(tag==HASN1_BER_TYPE_TAG_SET)
-        {
-            hasn1_ber_tlv_t checked;
-            size_t consumed=0;
-            status=hasn1_ber_tlv_get(&checked,tlv.raw,tlv.raw_length,HASN1_BER_ENCODING_DER,&consumed);
-            if((status!=HASN1_BER_OK) || (consumed!=tlv.raw_length))
-            {
-                return HASN1_BER_ERROR_UNSUPPORTED;
-            }
-            *out_size=tlv.raw_length;
-            if(out_content_size!=NULL)
-            {
-                *out_content_size=tlv.value_length;
-            }
-            return HASN1_BER_OK;
-        }
-        if(hasn1_ber_is_constructed_string_tag(tag))
-        {
-            return HASN1_BER_ERROR_UNSUPPORTED;
-        }
+        return HASN1_BER_ERROR_UNSUPPORTED;
     }
     size_t content_size=0;
     if(tlv.constructed)
     {
+        bool check_children_order=check_set_order && universal && (tag==HASN1_BER_TYPE_TAG_SET);
+        const uint8_t *previous_raw=NULL;
+        size_t previous_length=0;
         size_t position=0;
         while(position < tlv.value_length)
         {
@@ -1945,11 +1931,26 @@ static hasn1_ber_status_t hasn1_ber_normalize_size_tlv(const uint8_t *data,size_
                 return HASN1_BER_ERROR_MALFORMED;
             }
             size_t child_size=0;
-            status=hasn1_ber_normalize_size_tlv(child.raw,child.raw_length,depth+1,&child_size,NULL);
+            status=hasn1_ber_normalize_size_tlv_internal(child.raw,child.raw_length,depth+1,&child_size,NULL,check_set_order);
             if(status!=HASN1_BER_OK)
             {
                 return status;
             }
+            if(check_children_order && (previous_raw!=NULL))
+            {
+                int comparison=0;
+                status=hasn1_ber_normalize_compare_tlv(previous_raw,previous_length,depth+1,child.raw,child.raw_length,depth+1,&comparison);
+                if(status!=HASN1_BER_OK)
+                {
+                    return status;
+                }
+                if(comparison>0)
+                {
+                    return HASN1_BER_ERROR_UNSUPPORTED;
+                }
+            }
+            previous_raw=child.raw;
+            previous_length=child.raw_length;
             if(!hasn1_ber_size_add_safe(content_size,child_size,&content_size))
             {
                 return HASN1_BER_ERROR_TOO_LARGE;
@@ -1987,6 +1988,141 @@ static hasn1_ber_status_t hasn1_ber_normalize_size_tlv(const uint8_t *data,size_
     return HASN1_BER_OK;
 }
 
+static hasn1_ber_status_t hasn1_ber_normalize_size_tlv(const uint8_t *data,size_t length,size_t depth,size_t *out_size,size_t *out_content_size)
+{
+    return hasn1_ber_normalize_size_tlv_internal(data,length,depth,out_size,out_content_size,true);
+}
+
+static hasn1_ber_status_t hasn1_ber_normalize_compare_tlv(const uint8_t *left,size_t left_length,size_t left_depth,const uint8_t *right,size_t right_length,size_t right_depth,int *comparison)
+{
+    if((left==NULL) || (right==NULL) || (comparison==NULL))
+    {
+        return HASN1_BER_ERROR_INVALID_ARGUMENT;
+    }
+    *comparison=0;
+    hasn1_ber_tlv_t left_tlv;
+    hasn1_ber_tlv_t right_tlv;
+    hasn1_ber_status_t status=hasn1_ber_scan_tlv(left,left_length,left_depth,&left_tlv);
+    if(status!=HASN1_BER_OK)
+    {
+        return status;
+    }
+    status=hasn1_ber_scan_tlv(right,right_length,right_depth,&right_tlv);
+    if(status!=HASN1_BER_OK)
+    {
+        return status;
+    }
+    uint8_t left_tag[1+HASN1_BER_TYPE_TAG_MAX_LENGTH];
+    uint8_t right_tag[1+HASN1_BER_TYPE_TAG_MAX_LENGTH];
+    size_t left_tag_length=0;
+    size_t right_tag_length=0;
+    status=hasn1_ber_tag_encode_value((uint8_t)(left_tlv.type.type&0xE0u),hasn1_ber_type_tag_get(&left_tlv.type),left_tag,sizeof(left_tag),&left_tag_length);
+    if(status!=HASN1_BER_OK)
+    {
+        return status;
+    }
+    status=hasn1_ber_tag_encode_value((uint8_t)(right_tlv.type.type&0xE0u),hasn1_ber_type_tag_get(&right_tlv.type),right_tag,sizeof(right_tag),&right_tag_length);
+    if(status!=HASN1_BER_OK)
+    {
+        return status;
+    }
+    int result=hasn1_ber_lexicographic_compare(left_tag,left_tag_length,right_tag,right_tag_length);
+    if(result!=0)
+    {
+        *comparison=result;
+        return HASN1_BER_OK;
+    }
+    size_t left_size=0;
+    size_t right_size=0;
+    size_t left_content_size=0;
+    size_t right_content_size=0;
+    status=hasn1_ber_normalize_size_tlv_internal(left,left_length,left_depth,&left_size,&left_content_size,false);
+    if(status!=HASN1_BER_OK)
+    {
+        return status;
+    }
+    status=hasn1_ber_normalize_size_tlv_internal(right,right_length,right_depth,&right_size,&right_content_size,false);
+    if(status!=HASN1_BER_OK)
+    {
+        return status;
+    }
+    uint8_t left_length_bytes[16];
+    uint8_t right_length_bytes[16];
+    size_t left_length_size=hasn1_ber_length_write_canonical(left_length_bytes,left_content_size);
+    size_t right_length_size=hasn1_ber_length_write_canonical(right_length_bytes,right_content_size);
+    result=hasn1_ber_lexicographic_compare(left_length_bytes,left_length_size,right_length_bytes,right_length_size);
+    if(result!=0)
+    {
+        *comparison=result;
+        return HASN1_BER_OK;
+    }
+    bool universal=(hasn1_ber_type_class_get(&left_tlv.type)==HASN1_BER_TYPE_CLASS_UNIVERSAL);
+    uint64_t tag=hasn1_ber_type_tag_get(&left_tlv.type);
+    if(left_tlv.constructed)
+    {
+        size_t left_position=0;
+        size_t right_position=0;
+        while((left_position<left_tlv.value_length) && (right_position<right_tlv.value_length))
+        {
+            hasn1_ber_tlv_t left_child;
+            hasn1_ber_tlv_t right_child;
+            status=hasn1_ber_scan_tlv(left_tlv.value+left_position,left_tlv.value_length-left_position,left_depth+1,&left_child);
+            if(status!=HASN1_BER_OK)
+            {
+                return status;
+            }
+            status=hasn1_ber_scan_tlv(right_tlv.value+right_position,right_tlv.value_length-right_position,right_depth+1,&right_child);
+            if(status!=HASN1_BER_OK)
+            {
+                return status;
+            }
+            if((left_child.raw_length==0) || (left_child.raw_length>(left_tlv.value_length-left_position))
+                    || (right_child.raw_length==0) || (right_child.raw_length>(right_tlv.value_length-right_position)))
+            {
+                return HASN1_BER_ERROR_MALFORMED;
+            }
+            int child_result=0;
+            status=hasn1_ber_normalize_compare_tlv(left_child.raw,left_child.raw_length,left_depth+1,right_child.raw,right_child.raw_length,right_depth+1,&child_result);
+            if(status!=HASN1_BER_OK)
+            {
+                return status;
+            }
+            if(child_result!=0)
+            {
+                *comparison=child_result;
+                return HASN1_BER_OK;
+            }
+            left_position+=left_child.raw_length;
+            right_position+=right_child.raw_length;
+        }
+        if(left_position<left_tlv.value_length)
+        {
+            *comparison=1;
+        }
+        else if(right_position<right_tlv.value_length)
+        {
+            *comparison=-1;
+        }
+        return HASN1_BER_OK;
+    }
+    if(universal && (tag==HASN1_BER_TYPE_TAG_BOOLEAN))
+    {
+        uint8_t left_value=((left_tlv.value_length>0) && (left_tlv.value[0]!=0x00u))?0xFFu:0x00u;
+        uint8_t right_value=((right_tlv.value_length>0) && (right_tlv.value[0]!=0x00u))?0xFFu:0x00u;
+        *comparison=(left_value<right_value)?-1:((left_value>right_value)?1:0);
+        return HASN1_BER_OK;
+    }
+    if(universal && ((tag==HASN1_BER_TYPE_TAG_INTEGER) || (tag==HASN1_BER_TYPE_TAG_ENUMERATED)))
+    {
+        size_t left_offset=hasn1_ber_der_integer_normalized_offset(left_tlv.value,left_tlv.value_length);
+        size_t right_offset=hasn1_ber_der_integer_normalized_offset(right_tlv.value,right_tlv.value_length);
+        *comparison=hasn1_ber_lexicographic_compare(left_tlv.value+left_offset,left_tlv.value_length-left_offset,right_tlv.value+right_offset,right_tlv.value_length-right_offset);
+        return HASN1_BER_OK;
+    }
+    *comparison=hasn1_ber_lexicographic_compare(left_tlv.value,left_tlv.value_length,right_tlv.value,right_tlv.value_length);
+    return HASN1_BER_OK;
+}
+
 static hasn1_ber_status_t hasn1_ber_normalize_emit_tlv(const uint8_t *data,size_t length,size_t depth,uint8_t *output,size_t output_capacity,size_t *position)
 {
     if((data==NULL) || (output==NULL) || (position==NULL))
@@ -2001,16 +2137,6 @@ static hasn1_ber_status_t hasn1_ber_normalize_emit_tlv(const uint8_t *data,size_
     }
     bool universal=(hasn1_ber_type_class_get(&tlv.type)==HASN1_BER_TYPE_CLASS_UNIVERSAL);
     uint64_t tag=hasn1_ber_type_tag_get(&tlv.type);
-    if(universal && tlv.constructed && (tag==HASN1_BER_TYPE_TAG_SET))
-    {
-        if((*position > output_capacity) || (tlv.raw_length > (output_capacity-*position)))
-        {
-            return HASN1_BER_ERROR_BUFFER_TOO_SMALL;
-        }
-        memcpy(output+*position,tlv.raw,tlv.raw_length);
-        *position+=tlv.raw_length;
-        return HASN1_BER_OK;
-    }
     size_t content_size=0;
     size_t ignored_size=0;
     status=hasn1_ber_normalize_size_tlv(data,length,depth,&ignored_size,&content_size);
