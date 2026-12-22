@@ -1270,6 +1270,10 @@ static bool hasn1_file_pem_parse_rsa_private_key_value(hasn1_file_pem_parse_cont
         hasn1_file_pem_slice_set(&key->other_prime_infos,&other_prime_infos);
         has_other_prime_infos = true;
     }
+    if(cursor.length != 0)
+    {
+        return false;
+    }
 
     for(size_t i = 0; i < sizeof(fields)/sizeof(fields[0]); i++)
     {

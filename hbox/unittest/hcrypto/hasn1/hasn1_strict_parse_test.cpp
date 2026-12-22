@@ -247,6 +247,15 @@ static bool sp_test_pkcs8(void)
     ok=ok && !sp_pkcs8_parse(sp_pkcs8_der(0,sp_oid_ec,sizeof(sp_oid_ec),false,{},attr));
     ok=ok && !sp_pkcs8_parse(sp_pkcs8_der(0,sp_oid_ec,sizeof(sp_oid_ec),false,
             std::vector<uint8_t>{0x01},sp_cat(attr,sp_tlv(0xA2,std::vector<uint8_t>()))));
+    /* RSA私钥内部otherPrimeInfos后尾随字段拒绝 */
+    {
+        std::vector<uint8_t> extra_content;
+        for(size_t i=0;i<9U;i++) sp_append(extra_content,sp_integer(i+1U));
+        sp_append(extra_content,sp_tlv(0x30,std::vector<uint8_t>()));
+        sp_append(extra_content,sp_integer(9));
+        std::vector<uint8_t> extra_key=sp_tlv(0x30,extra_content);
+        ok=ok && !sp_pkcs8_parse(sp_pkcs8_der(0,sp_oid_rsa,sizeof(sp_oid_rsa),true,extra_key,{}));
+    }
     /* version与publicKey必须一致 */
     ok=ok && !sp_pkcs8_parse(sp_pkcs8_der(1,sp_oid_rsa,sizeof(sp_oid_rsa),true,rsa_priv,{}));
     ok=ok && !sp_pkcs8_parse(sp_pkcs8_der(0,sp_oid_rsa,sizeof(sp_oid_rsa),true,rsa_priv,pub_key));
