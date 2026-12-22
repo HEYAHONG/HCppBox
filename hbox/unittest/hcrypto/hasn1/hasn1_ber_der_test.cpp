@@ -575,6 +575,75 @@ static bool test_tlv_encode(void)
     return ok;
 }
 
+
+static bool test_high_tag_encoding(void)
+{
+    bool ok=true;
+    static const uint64_t tags[]=
+    {
+        (uint64_t)31,(uint64_t)127,(uint64_t)128,(uint64_t)0x3FFF,
+        (uint64_t)0x4000,UINT64_MAX
+    };
+    static const size_t encoded_lengths[]={2,2,3,3,4,11};
+    for(size_t i=0; i<sizeof(tags)/sizeof(tags[0]); i++)
+    {
+        hasn1_ber_type_t type;
+        memset(&type,0xA5,sizeof(type));
+        hasn1_ber_type_class_set(&type,HASN1_BER_TYPE_CLASS_CONTEXT_SPECIFIC);
+        hasn1_ber_type_p_c_set(&type,HASN1_BER_TYPE_CONSTRUCTED);
+        hasn1_ber_type_tag_set(&type,tags[i]);
+        ok=ok && (hasn1_ber_type_tag_get(&type)==tags[i]);
+        ok=ok && ((type.type&0x1fU)==0x1fU);
+        ok=ok && ((type.type&0xC0U)==0x80U) && ((type.type&0x20U)==0x20U);
+        uint8_t encoded[32];
+        memset(encoded,0x5A,sizeof(encoded));
+        size_t encoded_length=hasn1_ber_type_set(&type,encoded,sizeof(encoded));
+        ok=ok && (encoded_length==encoded_lengths[i]);
+        if(i+1<sizeof(tags)/sizeof(tags[0]))
+        {
+            ok=ok && (encoded_length<=encoded_lengths[i+1]);
+        }
+        hasn1_ber_type_t parsed;
+        memset(&parsed,0x5A,sizeof(parsed));
+        ok=ok && (hasn1_ber_type_get(&parsed,encoded,encoded_length)==encoded_length);
+        ok=ok && (parsed.type==type.type);
+        ok=ok && (hasn1_ber_type_tag_get(&parsed)==tags[i]);
+        ok=ok && (memcmp(parsed.tag,type.tag,sizeof(type.tag))==0);
+        /* 写入短缓冲区必须返回0且不输出部分标签 */
+        for(size_t short_length=1; short_length<encoded_length; short_length++)
+        {
+            uint8_t short_buffer[32];
+            memset(short_buffer,0x5A,sizeof(short_buffer));
+            ok=ok && (hasn1_ber_type_set(&type,short_buffer,short_length)==0);
+            bool unchanged=true;
+            for(size_t j=0; j<sizeof(short_buffer); j++) unchanged=unchanged && (short_buffer[j]==0x5A);
+            ok=ok && unchanged;
+        }
+    }
+    /* 设置低标签或较短高标签时清理旧tag字节 */
+    hasn1_ber_type_t type;
+    memset(&type,0,sizeof(type));
+    hasn1_ber_type_class_set(&type,HASN1_BER_TYPE_CLASS_APPLICATION);
+    hasn1_ber_type_tag_set(&type,UINT64_MAX);
+    hasn1_ber_type_tag_set(&type,HASN1_BER_TYPE_TAG_INTEGER);
+    ok=ok && (hasn1_ber_type_tag_get(&type)==HASN1_BER_TYPE_TAG_INTEGER);
+    for(size_t i=0; i<sizeof(type.tag); i++) ok=ok && (type.tag[i]==0U);
+    hasn1_ber_type_tag_set(&type,0x4000);
+    hasn1_ber_type_tag_set(&type,128);
+    ok=ok && (hasn1_ber_type_tag_get(&type)==128);
+    for(size_t i=3; i<sizeof(type.tag); i++) ok=ok && (type.tag[i]==0U);
+    uint8_t buffer[4]={0};
+    ok=ok && (hasn1_ber_type_set(&type,buffer,sizeof(buffer))==3);
+    {
+        const uint8_t expected[]={0x5F,0x81,0x00};
+        ok=ok && (memcmp(buffer,expected,sizeof(expected))==0);
+    }
+    ok=ok && (hasn1_ber_type_set(NULL,buffer,sizeof(buffer))==0);
+    ok=ok && (hasn1_ber_type_set(&type,NULL,sizeof(buffer))==0);
+    ok=ok && (hasn1_ber_type_set(&type,buffer,0)==0);
+    return ok;
+}
+
 static bool test_fixed_seed_negative(void)
 {
     bool ok=true;
@@ -683,12 +752,13 @@ int main(int argc,const char *argv[])
     bool normalization=test_tlv_normalization();
     bool tlv_negative=test_tlv_negative();
     bool encode=test_tlv_encode();
+    bool high_tag=test_high_tag_encoding();
     bool fixed_seed=test_fixed_seed_negative();
-    printf("hcrypto asn1 der: boolean-basic=%d boolean-noncanonical=%d boolean-negative=%d raw=%d allocation=%d normalize=%d tlv-negative=%d encode=%d fixed-seed=%d\r\n",
+    printf("hcrypto asn1 der: boolean-basic=%d boolean-noncanonical=%d boolean-negative=%d raw=%d allocation=%d normalize=%d tlv-negative=%d encode=%d high-tag=%d fixed-seed=%d\r\n",
            (int)basic,(int)noncanonical,(int)negative,(int)raw,(int)allocation,
-           (int)normalization,(int)tlv_negative,(int)encode,(int)fixed_seed);
+           (int)normalization,(int)tlv_negative,(int)encode,(int)high_tag,(int)fixed_seed);
     ok=basic && noncanonical && negative && raw && allocation && normalization
-       && tlv_negative && encode && fixed_seed;
+       && tlv_negative && encode && high_tag && fixed_seed;
     printf("hcrypto asn1 der test: %s\r\n",ok?"ok":"failed");
     return ok?0:1;
 }

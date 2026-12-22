@@ -72,38 +72,44 @@ void hasn1_ber_type_tag_set(hasn1_ber_type_t *type,uint64_t tag)
 {
     if(type!=NULL)
     {
-        if(tag <= 0x1F)
+        memset(type->tag,0,sizeof(type->tag));
+        if(tag < 0x1F)
         {
-            type->type &= (~(0x1f));
-            type->type |= tag;
+            type->type &= (uint8_t)(~(0x1fU));
+            type->type |= (uint8_t)tag;
         }
         else
         {
-            //type低五位全部置1
-            type->type |= 0x1f;
-            size_t clz=0;
-            for(size_t i=0; i<8*sizeof(tag); i++)
+            /* 高标签按base-128每7位一组编码，最高位表示后续字节。 */
+            type->type &= (uint8_t)(~(0x1fU));
+            type->type |= 0x1fU;
+            uint8_t groups[HASN1_BER_TYPE_TAG_MAX_LENGTH];
+            memset(groups,0,sizeof(groups));
+            size_t count=0;
+            uint64_t value=tag;
+            do
             {
-                if(((1ULL << (8*sizeof(tag)-1-i)) & tag )!=0)
+                if(count<sizeof(groups))
                 {
-                    clz=i;
-                    break;
+                    groups[count]=(uint8_t)(value&0x7fU);
                 }
+                count++;
+                value>>=7;
             }
-            size_t bytes_need=(8*sizeof(tag)-clz)/8 + (((8*sizeof(tag)-clz)%8!=0)?1:0);
-            if(bytes_need > sizeof(type->tag))
+            while((value!=0U)&&(count<sizeof(groups)));
+            size_t stored=(count>sizeof(type->tag))?sizeof(type->tag):count;
+            if(count>sizeof(groups))
             {
-                //不能超过结构体存储的上限
-                bytes_need=sizeof(type->tag);
+                count=sizeof(groups);
             }
-            for(size_t i=0; i<bytes_need; i++)
+            for(size_t i=0; i<stored; i++)
             {
-                type->tag[i]=(0x80 | (0x7F &(tag >> (((bytes_need-1-i)*7)))));
-                if(i==(bytes_need-1))
+                uint8_t byte=groups[count-1-i];
+                if(i+1<stored)
                 {
-                    //最后一个字节的最高位为0
-                    type->tag[i] &= 0x7f;
+                    byte|=0x80U;
                 }
+                type->tag[i]=byte;
             }
         }
     }
@@ -145,6 +151,7 @@ size_t hasn1_ber_type_get(hasn1_ber_type_t *type,const uint8_t *data,size_t data
     if(type!=NULL)
     {
         type->type=type_field;
+        memset(type->tag,0,sizeof(type->tag));
         if(ret > 1)
         {
             memcpy(type->tag,&data[1],ret-1);
@@ -155,34 +162,39 @@ size_t hasn1_ber_type_get(hasn1_ber_type_t *type,const uint8_t *data,size_t data
 
 size_t hasn1_ber_type_set(const hasn1_ber_type_t *type,uint8_t *data,size_t data_length)
 {
-    size_t ret=0;
     if(type==NULL || data==NULL || data_length==0)
     {
-        return ret;
+        return 0;
     }
 
-    data[ret++]=type->type;
+    size_t total=1;
     if((type->type&0x1F)==HASN1_BER_TYPE_TAG_FOLLOW_BYTES)
     {
+        bool terminated=false;
         for(size_t i=0; i<sizeof(type->tag); i++)
         {
-            if(i+1 < data_length)
+            total++;
+            if((type->tag[i]&0x80)==0)
             {
-                data[ret++]=type->tag[i];
-                if((type->tag[i]&0x80)==0)
-                {
-                    break;
-                }
-            }
-            else
-            {
-                //写入失败
-                return ret;
+                terminated=true;
+                break;
             }
         }
+        if(!terminated || total>data_length)
+        {
+            return 0;
+        }
     }
-
-    return ret;
+    else if(total>data_length)
+    {
+        return 0;
+    }
+    data[0]=type->type;
+    if(total>1)
+    {
+        memcpy(data+1,type->tag,total-1);
+    }
+    return total;
 }
 
 
