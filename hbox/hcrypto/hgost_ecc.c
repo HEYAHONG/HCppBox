@@ -1536,7 +1536,7 @@ static bool s_vko_compute(const hgost_curve_t *curve,const uint8_t *private_key,
     }
     hgost_ecc_context_t ctx;
     s_ecc_ctx_init(&ctx,curve);
-    hgost_bn_t d,ukm_value,scalar;
+    hgost_bn_t d,ukm_value,ukm_reduced,scalar;
     hgost_point_t q_point,shared;
     hgost_bn_t x,y;
     bool result=false;
@@ -1548,8 +1548,17 @@ static bool s_vko_compute(const hgost_curve_t *curve,const uint8_t *private_key,
     {
         goto cleanup;
     }
-    s_bn_from_le(&ukm_value,ukm,ukm_length);
-    s_bn_mod_mul(&scalar,&ukm_value,&d,&ctx.q_ctx);
+    s_bn_zero(&ukm_value);
+    if(ukm_length>0)
+    {
+        s_bn_from_le(&ukm_value,ukm,ukm_length);
+    }
+    s_bn_mod_reduce(&ukm_reduced,&ukm_value,&ctx.q_ctx.mod);
+    if(s_bn_is_zero(&ukm_reduced))
+    {
+        s_bn_one(&ukm_reduced);
+    }
+    s_bn_mod_mul(&scalar,&ukm_reduced,&d,&ctx.q_ctx);
     s_bn_mod_mul_small(&scalar,curve->cofactor,&ctx.q_ctx);
     if(s_bn_is_zero(&scalar))
     {
@@ -1578,6 +1587,7 @@ cleanup:
     }
     hsecure_zero(&d,sizeof(d));
     hsecure_zero(&ukm_value,sizeof(ukm_value));
+    hsecure_zero(&ukm_reduced,sizeof(ukm_reduced));
     hsecure_zero(&scalar,sizeof(scalar));
     hsecure_zero(&q_point,sizeof(q_point));
     hsecure_zero(&shared,sizeof(shared));

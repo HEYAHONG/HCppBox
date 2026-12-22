@@ -239,6 +239,8 @@ bool hgost_curve_id_from_oid(const uint8_t *oid,size_t oid_length,hgost_curve_id
 /*
  * 曲线参数须来自hgost_curve_get返回的内置曲线描述符(或其等价副本),
  * bytes仅支持32/64;以下输出接口失败时清零非NULL输出。
+ * VKO的ukm_length不超过HGOST_CURVE_BYTES_MAX;空或全零UKM按1处理,
+ * 超过曲线字节数的UKM按完整值对曲线阶取模。
  */
 bool hgost_public_key_from_private(const hgost_curve_t *curve,const uint8_t *private_key,uint8_t *public_key);
 bool hgost_public_key_check(const hgost_curve_t *curve,const uint8_t *public_key);

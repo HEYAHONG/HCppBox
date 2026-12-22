@@ -43,6 +43,17 @@ static void expect(const char *name,bool cond)
         g_fails++;
     }
 }
+static bool hgost_test_add_le(uint8_t *dest,size_t dest_length,const uint8_t *add,size_t add_length)
+{
+    unsigned carry=0;
+    for(size_t i=0;i<dest_length;i++)
+    {
+        unsigned value=(unsigned)dest[i]+((i<add_length)?(unsigned)add[i]:0u)+carry;
+        dest[i]=(uint8_t)value;
+        carry=value>>8;
+    }
+    return carry==0;
+}
 static void hgost_test_ctr_inc(uint8_t *counter,size_t block_size)
 {
     for(size_t i=block_size;i>0;i--)
@@ -443,6 +454,48 @@ static int hgost_test_core(void)
         expect("GC256A ecdh",hgost_ecdh(curve256,g256_priv_a.data(),g256_pub_b.data(),ecdh) && memcmp(ecdh,g256_ecdh.data(),32)==0);
         expect("GC256A ecdh reverse",hgost_ecdh(curve256,g256_priv_b.data(),g256_pub_a.data(),ecdh) && memcmp(ecdh,g256_ecdh.data(),32)==0);
         expect("GC256A ecdh different from vko",memcmp(ecdh,g256_vko256.data(),32)!=0);
+
+        // 超过曲线字节数的UKM按完整值模q处理，不截断高位；空/全零UKM按1处理。
+        std::vector<uint8_t> ukm32(32,0);
+        memcpy(ukm32.data(),g256_ukm.data(),g256_ukm.size());
+        expect("GC256A ukm32 vko256",hgost_vko_gost3410_2012_256(curve256,g256_priv_a.data(),g256_pub_b.data(),ukm32.data(),ukm32.size(),out256) && memcmp(out256,g256_vko256.data(),32)==0);
+        expect("GC256A ukm32 vko512",hgost_vko_gost3410_2012_512(curve256,g256_priv_a.data(),g256_pub_b.data(),ukm32.data(),ukm32.size(),out512) && memcmp(out512,g256_vko512.data(),64)==0);
+        std::vector<uint8_t> ukm33(33,0);
+        bool ukm33_ok=true;
+        for(size_t i=0;i<4;i++)
+        {
+            ukm33_ok=ukm33_ok && hgost_test_add_le(ukm33.data(),ukm33.size(),curve256->q,32);
+        }
+        ukm33_ok=ukm33_ok && hgost_test_add_le(ukm33.data(),ukm33.size(),ukm32.data(),ukm32.size());
+        expect("GC256A ukm33 build",ukm33_ok && (ukm33[32]!=0));
+        expect("GC256A ukm33 vko256",hgost_vko_gost3410_2012_256(curve256,g256_priv_a.data(),g256_pub_b.data(),ukm33.data(),ukm33.size(),out256) && memcmp(out256,g256_vko256.data(),32)==0);
+        expect("GC256A ukm33 vko512",hgost_vko_gost3410_2012_512(curve256,g256_priv_a.data(),g256_pub_b.data(),ukm33.data(),ukm33.size(),out512) && memcmp(out512,g256_vko512.data(),64)==0);
+        std::vector<uint8_t> ukm64(64,0);
+        memcpy(ukm64.data(),curve256->q,32);
+        memcpy(ukm64.data()+32,curve256->q,32);
+        expect("GC256A ukm64 build",hgost_test_add_le(ukm64.data(),ukm64.size(),ukm32.data(),ukm32.size()) && (ukm64[63]!=0));
+        expect("GC256A ukm64 vko256",hgost_vko_gost3410_2012_256(curve256,g256_priv_a.data(),g256_pub_b.data(),ukm64.data(),ukm64.size(),out256) && memcmp(out256,g256_vko256.data(),32)==0);
+        expect("GC256A ukm64 vko512",hgost_vko_gost3410_2012_512(curve256,g256_priv_a.data(),g256_pub_b.data(),ukm64.data(),ukm64.size(),out512) && memcmp(out512,g256_vko512.data(),64)==0);
+        uint8_t ukm65[65]={0};
+        ukm65[0]=1;
+        memset(out512,0xAA,sizeof(out512));
+        expect("GC256A ukm65 reject",!hgost_vko_gost3410_2012_512(curve256,g256_priv_a.data(),g256_pub_b.data(),ukm65,sizeof(ukm65),out512));
+        bool ukm65_zero=true;
+        for(size_t i=0;i<sizeof(out512);i++)
+        {
+            ukm65_zero=ukm65_zero && (out512[i]==0);
+        }
+        expect("GC256A ukm65 zero output",ukm65_zero);
+        auto zero_ukm256=ph("0a133a8be9663dfee67d1fdfa381dbe44c00f917fa725bfa13895915113fb0a2");
+        auto zero_ukm512=ph("59e1b9902a71ad8bd49d5568f62bb28f7b65024789001364a5cd77f0d27b34c310bd4f96986ada9bccca7e0586219541587f7223ded926ae410fd19d95abf714");
+        const uint8_t zero_ukm[32]={0};
+        const uint8_t one_ukm[1]={1};
+        expect("GC256A vko zero ukm256",hgost_vko_gost3410_2012_256(curve256,g256_priv_a.data(),g256_pub_b.data(),zero_ukm,sizeof(zero_ukm),out256) && memcmp(out256,zero_ukm256.data(),32)==0);
+        expect("GC256A vko zero ukm512",hgost_vko_gost3410_2012_512(curve256,g256_priv_a.data(),g256_pub_b.data(),zero_ukm,sizeof(zero_ukm),out512) && memcmp(out512,zero_ukm512.data(),64)==0);
+        expect("GC256A vko empty ukm256",hgost_vko_gost3410_2012_256(curve256,g256_priv_a.data(),g256_pub_b.data(),NULL,0,out256) && memcmp(out256,zero_ukm256.data(),32)==0);
+        expect("GC256A vko empty ukm512",hgost_vko_gost3410_2012_512(curve256,g256_priv_a.data(),g256_pub_b.data(),NULL,0,out512) && memcmp(out512,zero_ukm512.data(),64)==0);
+        expect("GC256A vko one ukm256",hgost_vko_gost3410_2012_256(curve256,g256_priv_a.data(),g256_pub_b.data(),one_ukm,sizeof(one_ukm),out256) && memcmp(out256,zero_ukm256.data(),32)==0);
+        expect("GC256A vko one ukm512",hgost_vko_gost3410_2012_512(curve256,g256_priv_a.data(),g256_pub_b.data(),one_ukm,sizeof(one_ukm),out512) && memcmp(out512,zero_ukm512.data(),64)==0);
 
         auto g512c_priv_a=ph("0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f1e");
         auto g512c_priv_b=ph("a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f2d");
