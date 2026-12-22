@@ -94,6 +94,7 @@ typedef struct
 }   hpkcs7_certificate_info_t;
 
 static hpkcs7_status_t hpkcs7_internal_parse_certificate(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_certificate_info_t *info);
+static uint32_t hpkcs7_signed_data_required_version(const hpkcs7_signed_data_t *signed_data);
 
 static const uint8_t *hpkcs7_internal_oid_content_type_attribute(size_t *length);
 static const uint8_t *hpkcs7_internal_oid_message_digest_attribute(size_t *length);

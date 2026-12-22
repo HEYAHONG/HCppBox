@@ -298,6 +298,71 @@ static bool hpkcs7_oid_equals(const uint8_t *value,size_t value_length,const uin
            && (memcmp(value,oid,oid_length)==0);
 }
 
+static uint32_t hpkcs7_signed_data_required_version(const hpkcs7_signed_data_t *signed_data)
+{
+    if(signed_data==NULL)
+    {
+        return 1;
+    }
+    uint32_t required=1;
+    size_t data_oid_length=0;
+    const uint8_t *data_oid=hpkcs7_content_type_oid(HPKCS7_CONTENT_TYPE_DATA,&data_oid_length);
+    if(!hpkcs7_oid_equals(signed_data->encapsulated_content_info.content_type.data,
+                          signed_data->encapsulated_content_info.content_type.length,
+                          data_oid,data_oid_length))
+    {
+        required=3;
+    }
+    if(signed_data->has_certificates && (signed_data->certificates.items!=NULL))
+    {
+        for(size_t i=0; i<signed_data->certificates.count; i++)
+        {
+            switch(signed_data->certificates.items[i].type)
+            {
+            case HPKCS7_CERTIFICATE_CHOICE_OTHER:
+                required=5;
+                break;
+            case HPKCS7_CERTIFICATE_CHOICE_ATTRIBUTE_V2:
+                if(required<4)
+                {
+                    required=4;
+                }
+                break;
+            case HPKCS7_CERTIFICATE_CHOICE_EXTENDED:
+            case HPKCS7_CERTIFICATE_CHOICE_ATTRIBUTE_V1:
+                if(required<3)
+                {
+                    required=3;
+                }
+                break;
+            default:
+                break;
+            }
+        }
+    }
+    if(signed_data->has_crls && (signed_data->crls.items!=NULL))
+    {
+        for(size_t i=0; i<signed_data->crls.count; i++)
+        {
+            if(signed_data->crls.items[i].type!=HPKCS7_REVOCATION_CHOICE_CRL)
+            {
+                required=5;
+            }
+        }
+    }
+    if(signed_data->signer_infos!=NULL)
+    {
+        for(size_t i=0; i<signed_data->signer_info_count; i++)
+        {
+            if(signed_data->signer_infos[i].version==3 && required<3)
+            {
+                required=3;
+            }
+        }
+    }
+    return required;
+}
+
 /* 摘要算法 */
 
 static const uint8_t *hpkcs7_internal_digest_oid(hx509_digest_algorithm_t digest,size_t *length)
@@ -2950,49 +3015,7 @@ static hpkcs7_status_t hpkcs7_parse_signed_data_inner(hpkcs7_parse_state_t *stat
             }
         }
     }
-    uint32_t required_version=1;
-    size_t data_oid_length=0;
-    const uint8_t *data_oid=hpkcs7_content_type_oid(HPKCS7_CONTENT_TYPE_DATA,&data_oid_length);
-    if(!hpkcs7_oid_equals(signed_data->encapsulated_content_info.content_type.data,
-                       signed_data->encapsulated_content_info.content_type.length,
-                       data_oid,data_oid_length))
-    {
-        required_version=3;
-    }
-    if(signed_data->has_certificates)
-    {
-        for(size_t i=0; i<signed_data->certificates.count; i++)
-        {
-            if(signed_data->certificates.items[i].type!=HPKCS7_CERTIFICATE_CHOICE_CERTIFICATE)
-            {
-                if(required_version<3)
-                {
-                    required_version=3;
-                }
-            }
-        }
-    }
-    if(signed_data->has_crls)
-    {
-        for(size_t i=0; i<signed_data->crls.count; i++)
-        {
-            if(signed_data->crls.items[i].type!=HPKCS7_REVOCATION_CHOICE_CRL)
-            {
-                required_version=5;
-            }
-        }
-    }
-    for(size_t i=0; i<signed_data->signer_info_count; i++)
-    {
-        if(signed_data->signer_infos[i].version==3)
-        {
-            if(required_version<3)
-            {
-                required_version=3;
-            }
-        }
-    }
-    if(signed_data->version<required_version)
+    if(signed_data->version<hpkcs7_signed_data_required_version(signed_data))
     {
         hpkcs7_signed_data_free(signed_data);
         return HPKCS7_ERROR_MALFORMED;
@@ -3567,49 +3590,7 @@ hpkcs7_status_t hpkcs7_signed_data_encode(const hpkcs7_signed_data_t *signed_dat
     {
         return HPKCS7_ERROR_INVALID_ARGUMENT;
     }
-    uint32_t required_version=1;
-    size_t data_oid_length=0;
-    const uint8_t *data_oid=hpkcs7_content_type_oid(HPKCS7_CONTENT_TYPE_DATA,&data_oid_length);
-    if(!hpkcs7_oid_equals(signed_data->encapsulated_content_info.content_type.data,
-                       signed_data->encapsulated_content_info.content_type.length,
-                       data_oid,data_oid_length))
-    {
-        required_version=3;
-    }
-    if(signed_data->has_certificates)
-    {
-        for(size_t i=0; i<signed_data->certificates.count; i++)
-        {
-            if(signed_data->certificates.items[i].type!=HPKCS7_CERTIFICATE_CHOICE_CERTIFICATE)
-            {
-                if(required_version<3)
-                {
-                    required_version=3;
-                }
-            }
-        }
-    }
-    if(signed_data->has_crls)
-    {
-        for(size_t i=0; i<signed_data->crls.count; i++)
-        {
-            if(signed_data->crls.items[i].type!=HPKCS7_REVOCATION_CHOICE_CRL)
-            {
-                required_version=5;
-            }
-        }
-    }
-    for(size_t i=0; i<signed_data->signer_info_count; i++)
-    {
-        if(signed_data->signer_infos[i].version==3)
-        {
-            if(required_version<3)
-            {
-                required_version=3;
-            }
-        }
-    }
-    if(signed_data->version<required_version)
+    if(signed_data->version<hpkcs7_signed_data_required_version(signed_data))
     {
         return HPKCS7_ERROR_MALFORMED;
     }

@@ -947,6 +947,14 @@ void hpkcs7_recipient_identifier_init(hpkcs7_recipient_identifier_t *identifier)
 void hpkcs7_recipient_identifier_free(hpkcs7_recipient_identifier_t *identifier);
 hpkcs7_status_t hpkcs7_recipient_identifier_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_recipient_identifier_t *identifier);
 hpkcs7_status_t hpkcs7_recipient_identifier_encode(const hpkcs7_recipient_identifier_t *identifier,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
+/** \brief 按接收者上下文解析/编码RecipientIdentifier
+ *
+ * key_agree为true时按KeyAgreeRecipientIdentifier处理constructed [0]
+ * RecipientKeyIdentifier(可含date/other)；false时按KeyTransRecipientIdentifier
+ * 处理primitive [0] SubjectKeyIdentifier。旧接口等价于key_agree=false。
+ */
+hpkcs7_status_t hpkcs7_recipient_identifier_parse_ex(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,bool key_agree,hpkcs7_recipient_identifier_t *identifier);
+hpkcs7_status_t hpkcs7_recipient_identifier_encode_ex(const hpkcs7_recipient_identifier_t *identifier,bool key_agree,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits);
 
 /** \brief Originator标识类型
  */

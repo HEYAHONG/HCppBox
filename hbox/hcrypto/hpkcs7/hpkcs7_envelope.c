@@ -780,42 +780,50 @@ static hpkcs7_status_t hpkcs7_env_parse_recipient_identifier_inner(hpkcs7_parse_
         identifier->subject_key_identifier_length=ski_tlv.value_length;
         if(hpkcs7_cursor_has_more(&cursor))
         {
-            hpkcs7_tlv_t date_tlv;
-            status=hpkcs7_cursor_next(&cursor,&date_tlv);
+            hpkcs7_tlv_t extra_tlv;
+            status=hpkcs7_cursor_next(&cursor,&extra_tlv);
             if(status!=HPKCS7_OK)
             {
                 hpkcs7_recipient_identifier_free(identifier);
                 return status;
             }
-            if(!hpkcs7_tlv_is_universal(&date_tlv,HASN1_BER_TYPE_TAG_GENERALIZEDTIME,false))
+            if(hpkcs7_tlv_is_universal(&extra_tlv,HASN1_BER_TYPE_TAG_GENERALIZEDTIME,false))
             {
-                hpkcs7_recipient_identifier_free(identifier);
-                return HPKCS7_ERROR_UNEXPECTED_TAG;
+                status=hpkcs7_env_parse_date_tlv(state,&extra_tlv,limits,&identifier->date,&identifier->date_length);
+                if(status!=HPKCS7_OK)
+                {
+                    hpkcs7_recipient_identifier_free(identifier);
+                    return status;
+                }
+                identifier->has_date=true;
+                if(hpkcs7_cursor_has_more(&cursor))
+                {
+                    hpkcs7_tlv_t other_tlv;
+                    status=hpkcs7_cursor_next(&cursor,&other_tlv);
+                    if(status!=HPKCS7_OK)
+                    {
+                        hpkcs7_recipient_identifier_free(identifier);
+                        return status;
+                    }
+                    status=hpkcs7_env_parse_other_key_attribute(state,&other_tlv,limits,&identifier->other,&identifier->other_length);
+                    if(status!=HPKCS7_OK)
+                    {
+                        hpkcs7_recipient_identifier_free(identifier);
+                        return status;
+                    }
+                    identifier->has_other=true;
+                }
             }
-            status=hpkcs7_env_parse_date_tlv(state,&date_tlv,limits,&identifier->date,&identifier->date_length);
-            if(status!=HPKCS7_OK)
+            else
             {
-                hpkcs7_recipient_identifier_free(identifier);
-                return status;
+                status=hpkcs7_env_parse_other_key_attribute(state,&extra_tlv,limits,&identifier->other,&identifier->other_length);
+                if(status!=HPKCS7_OK)
+                {
+                    hpkcs7_recipient_identifier_free(identifier);
+                    return status;
+                }
+                identifier->has_other=true;
             }
-            identifier->has_date=true;
-        }
-        if(hpkcs7_cursor_has_more(&cursor))
-        {
-            hpkcs7_tlv_t other_tlv;
-            status=hpkcs7_cursor_next(&cursor,&other_tlv);
-            if(status!=HPKCS7_OK)
-            {
-                hpkcs7_recipient_identifier_free(identifier);
-                return status;
-            }
-            status=hpkcs7_env_parse_other_key_attribute(state,&other_tlv,limits,&identifier->other,&identifier->other_length);
-            if(status!=HPKCS7_OK)
-            {
-                hpkcs7_recipient_identifier_free(identifier);
-                return status;
-            }
-            identifier->has_other=true;
         }
         if(hpkcs7_cursor_has_more(&cursor))
         {
@@ -843,7 +851,7 @@ static hpkcs7_status_t hpkcs7_env_parse_recipient_identifier_inner(hpkcs7_parse_
     return HPKCS7_ERROR_UNEXPECTED_TAG;
 }
 
-hpkcs7_status_t hpkcs7_recipient_identifier_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_recipient_identifier_t *identifier)
+hpkcs7_status_t hpkcs7_recipient_identifier_parse_ex(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,bool key_agree,hpkcs7_recipient_identifier_t *identifier)
 {
     if(identifier==NULL)
     {
@@ -872,12 +880,17 @@ hpkcs7_status_t hpkcs7_recipient_identifier_parse(const uint8_t *der,size_t der_
     {
         return HPKCS7_ERROR_TRAILING_DATA;
     }
-    status=hpkcs7_env_parse_recipient_identifier_inner(&state,&root,&effective,false,identifier);
+    status=hpkcs7_env_parse_recipient_identifier_inner(&state,&root,&effective,key_agree,identifier);
     if(status!=HPKCS7_OK)
     {
         hpkcs7_recipient_identifier_free(identifier);
     }
     return status;
+}
+
+hpkcs7_status_t hpkcs7_recipient_identifier_parse(const uint8_t *der,size_t der_length,const hpkcs7_limits_t *limits,hpkcs7_recipient_identifier_t *identifier)
+{
+    return hpkcs7_recipient_identifier_parse_ex(der,der_length,limits,false,identifier);
 }
 
 static hpkcs7_status_t hpkcs7_env_encode_issuer_and_serial(hpkcs7_buffer_t *output,const uint8_t *issuer,size_t issuer_length,const uint8_t *serial_number,size_t serial_number_length,const hpkcs7_limits_t *limits)
@@ -1054,7 +1067,7 @@ static hpkcs7_status_t hpkcs7_env_encode_recipient_identifier_inner(hpkcs7_buffe
     return HPKCS7_ERROR_UNSUPPORTED;
 }
 
-hpkcs7_status_t hpkcs7_recipient_identifier_encode(const hpkcs7_recipient_identifier_t *identifier,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits)
+hpkcs7_status_t hpkcs7_recipient_identifier_encode_ex(const hpkcs7_recipient_identifier_t *identifier,bool key_agree,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits)
 {
     if((identifier==NULL) || (output_length==NULL))
     {
@@ -1063,7 +1076,7 @@ hpkcs7_status_t hpkcs7_recipient_identifier_encode(const hpkcs7_recipient_identi
     hpkcs7_limits_t effective=hpkcs7_env_limits(limits);
     hpkcs7_buffer_t encoded;
     hpkcs7_buffer_init(&encoded);
-    hpkcs7_status_t status=hpkcs7_env_encode_recipient_identifier_inner(&encoded,identifier,false,&effective);
+    hpkcs7_status_t status=hpkcs7_env_encode_recipient_identifier_inner(&encoded,identifier,key_agree,&effective);
     if(status==HPKCS7_OK)
     {
         *output_length=encoded.length;
@@ -1081,6 +1094,11 @@ hpkcs7_status_t hpkcs7_recipient_identifier_encode(const hpkcs7_recipient_identi
     }
     hpkcs7_buffer_free(&encoded);
     return status;
+}
+
+hpkcs7_status_t hpkcs7_recipient_identifier_encode(const hpkcs7_recipient_identifier_t *identifier,uint8_t *output,size_t output_capacity,size_t *output_length,const hpkcs7_limits_t *limits)
+{
+    return hpkcs7_recipient_identifier_encode_ex(identifier,false,output,output_capacity,output_length,limits);
 }
 
 static hpkcs7_status_t hpkcs7_env_parse_originator_inner(hpkcs7_parse_state_t *state,const hpkcs7_tlv_t *tlv,const hpkcs7_limits_t *limits,hpkcs7_originator_identifier_t *identifier)

@@ -2075,6 +2075,84 @@ static hpkcs7_status_t hpkcs7_spki_build_gost(const uint8_t *public_key,size_t p
     return status;
 }
 
+static bool hpkcs7_spki_public_keys_equal(const hpkcs7_spki_info_t *left,const hpkcs7_spki_info_t *right)
+{
+    if((left==NULL) || (right==NULL) || (left->type!=right->type))
+    {
+        return false;
+    }
+    if(left->type==HPKCS7_SPKI_EC)
+    {
+        if((left->ec_curve!=right->ec_curve) || (left->ec_curve==HX509_EC_CURVE_UNKNOWN))
+        {
+            return false;
+        }
+        uint8_t left_compressed[160];
+        uint8_t right_compressed[160];
+        size_t left_length=sizeof(left_compressed);
+        size_t right_length=sizeof(right_compressed);
+        if(!hpkcs7_ec_normalize_peer(left->ec_curve,left->key_bytes,left->key_length,left_compressed,&left_length)
+                || !hpkcs7_ec_normalize_peer(right->ec_curve,right->key_bytes,right->key_length,right_compressed,&right_length))
+        {
+            return false;
+        }
+        return (left_length==right_length) && (memcmp(left_compressed,right_compressed,left_length)==0);
+    }
+    if(left->type==HPKCS7_SPKI_DH)
+    {
+        size_t left_offset=0;
+        size_t right_offset=0;
+        while((left_offset<left->key_length) && (left->key_bytes[left_offset]==0U))
+        {
+            left_offset++;
+        }
+        while((right_offset<right->key_length) && (right->key_bytes[right_offset]==0U))
+        {
+            right_offset++;
+        }
+        size_t left_length=left->key_length-left_offset;
+        size_t right_length=right->key_length-right_offset;
+        return (left_length==right_length) && (left_length>0U)
+               && (memcmp(left->key_bytes+left_offset,right->key_bytes+right_offset,left_length)==0);
+    }
+    if(left->type==HPKCS7_SPKI_GOST)
+    {
+        if(left->gost_curve!=right->gost_curve)
+        {
+            return false;
+        }
+    }
+    return (left->key_length==right->key_length) && (left->key_length>0U)
+           && (memcmp(left->key_bytes,right->key_bytes,left->key_length)==0);
+}
+
+static bool hpkcs7_originator_certificate_matches_spki(const uint8_t *certificate,size_t certificate_length,const hpkcs7_buffer_t *originator_spki,const hpkcs7_limits_t *limits)
+{
+    if((certificate==NULL) || (certificate_length==0U) || (originator_spki==NULL)
+            || (originator_spki->data==NULL) || (originator_spki->length==0U))
+    {
+        return false;
+    }
+    hpkcs7_certificate_info_t info;
+    if(hpkcs7_internal_parse_certificate(certificate,certificate_length,limits,&info)!=HPKCS7_OK)
+    {
+        return false;
+    }
+    hpkcs7_spki_info_t certificate_spki;
+    hpkcs7_spki_info_t originator;
+    if((hpkcs7_parse_spki(info.subject_public_key_info,info.subject_public_key_info_length,limits,&certificate_spki)!=HPKCS7_OK)
+            || (hpkcs7_parse_spki(originator_spki->data,originator_spki->length,limits,&originator)!=HPKCS7_OK))
+    {
+        hsecure_zero(&certificate_spki,sizeof(certificate_spki));
+        hsecure_zero(&originator,sizeof(originator));
+        return false;
+    }
+    bool equal=hpkcs7_spki_public_keys_equal(&certificate_spki,&originator);
+    hsecure_zero(&certificate_spki,sizeof(certificate_spki));
+    hsecure_zero(&originator,sizeof(originator));
+    return equal;
+}
+
 /* 密钥包装与派生 */
 
 static hpkcs7_status_t hpkcs7_wrap_cek(const hpkcs7_key_wrap_info_t *wrap,const uint8_t *kek,size_t kek_length,const uint8_t *cek,size_t cek_length,uint8_t **output,size_t *output_length,const hpkcs7_limits_t *limits)
@@ -4324,7 +4402,16 @@ static hpkcs7_status_t hpkcs7_recipient_encrypt_key_agree(const hpkcs7_recipient
         /* Originator标识 */
         if(rp->use_originator_certificate)
         {
-            status=hpkcs7_originator_identifier_from_certificate(rp->originator_certificate,rp->originator_certificate_length,limits,&ka->originator);
+            if((agreement==HPKCS7_KEY_AGREEMENT_HPKE) || (agreement==HPKCS7_KEY_AGREEMENT_KEM)
+                    || (rp->originator_certificate==NULL) || (rp->originator_certificate_length==0U)
+                    || !hpkcs7_originator_certificate_matches_spki(rp->originator_certificate,rp->originator_certificate_length,&originator_spki,limits))
+            {
+                status=HPKCS7_ERROR_INVALID_PARAMETERS;
+            }
+            else
+            {
+                status=hpkcs7_originator_identifier_from_certificate(rp->originator_certificate,rp->originator_certificate_length,limits,&ka->originator);
+            }
         }
         else
         {
