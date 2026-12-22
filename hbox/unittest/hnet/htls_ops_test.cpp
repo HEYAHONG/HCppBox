@@ -206,7 +206,7 @@ static int htls_ops_test_datagram_write(htls_net_t *net,const uint8_t *buffer,si
 
 struct OpsLockTracker
 {
-    std::mutex mutex;
+    std::recursive_mutex mutex;
     std::atomic<int> depth{0};
     std::atomic<int> max_depth{0};
     std::atomic<long> locks{0};
@@ -241,6 +241,20 @@ static void htls_ops_test_unlock_callback(void *usr)
     tracker->mutex.unlock();
 }
 
+struct OpsCallbackGate
+{
+    std::atomic<bool> armed{false};
+    std::atomic<int> target_event{-1};
+    std::atomic<int> target_metric{-1};
+    std::atomic<bool> entered{false};
+    std::atomic<bool> release{false};
+
+    void wait_released(void)
+    {
+        release.store(true,std::memory_order_release);
+    }
+};
+
 struct OpsCollector
 {
     std::mutex mutex;
@@ -267,6 +281,10 @@ struct OpsCollector
     htls_context_t *tls_context=NULL;
     htls_dtls_context_t *dtls_context=NULL;
     htls_quic_context_t *quic_context=NULL;
+    htls_context_t *destroy_reenter_context=NULL;
+    OpsCallbackGate *gate=NULL;
+    std::atomic<bool> reenter_key_update{false};
+    std::atomic<bool> reenter_key_update_done{false};
     std::atomic<int> reentry_attempts{0};
     std::atomic<int> reentry_errors{0};
     std::atomic<int> bad_event_fields{0};
@@ -278,9 +296,14 @@ struct OpsCollector
 
     void check_lock(void)
     {
-        if((lock_tracker!=NULL) && (lock_tracker->depth.load(std::memory_order_relaxed)!=0))
+        if(lock_tracker!=NULL)
         {
-            bad_lock_depth.fetch_add(1,std::memory_order_relaxed);
+            if((lock_tracker->depth.load(std::memory_order_relaxed)!=0)
+                    || (lock_tracker->locks.load(std::memory_order_relaxed)
+                        !=lock_tracker->unlocks.load(std::memory_order_relaxed)))
+            {
+                bad_lock_depth.fetch_add(1,std::memory_order_relaxed);
+            }
         }
     }
 
@@ -293,8 +316,17 @@ struct OpsCollector
         }
     }
 
-    void maybe_query(void)
+    void maybe_query(const htls_ops_event_t *event)
     {
+        if((event!=NULL) && (event->type==HTLS_OPS_EVENT_CONNECTION_DESTROY))
+        {
+            if(destroy_reenter_context!=NULL)
+            {
+                reentry_attempts.fetch_add(1,std::memory_order_relaxed);
+                (void)htls_get_error(destroy_reenter_context);
+            }
+            return;
+        }
         if(!reentrant_query)
         {
             return;
@@ -319,6 +351,59 @@ struct OpsCollector
         }
     }
 
+    void maybe_block_audit(uint16_t type)
+    {
+        if((gate==NULL) || !gate->armed.load(std::memory_order_acquire)
+                || (gate->target_event.load(std::memory_order_relaxed)!=(int)type))
+        {
+            return;
+        }
+        if(!gate->armed.exchange(false,std::memory_order_acq_rel))
+        {
+            return;
+        }
+        gate->entered.store(true,std::memory_order_release);
+        while(!gate->release.load(std::memory_order_acquire))
+        {
+            std::this_thread::yield();
+        }
+    }
+
+    void maybe_block_telemetry(htls_ops_metric_t metric)
+    {
+        if((gate==NULL) || !gate->armed.load(std::memory_order_acquire)
+                || (gate->target_metric.load(std::memory_order_relaxed)!=(int)metric))
+        {
+            return;
+        }
+        if(!gate->armed.exchange(false,std::memory_order_acq_rel))
+        {
+            return;
+        }
+        gate->entered.store(true,std::memory_order_release);
+        while(!gate->release.load(std::memory_order_acquire))
+        {
+            std::this_thread::yield();
+        }
+    }
+
+    void maybe_reenter_key_update(const htls_ops_event_t *event)
+    {
+        if((event==NULL) || (event->type!=HTLS_OPS_EVENT_KEY_UPDATE)
+                || (tls_context==NULL) || !reenter_key_update.load(std::memory_order_acquire))
+        {
+            return;
+        }
+        if(!reenter_key_update_done.exchange(true,std::memory_order_acq_rel))
+        {
+            htls_result_t result=htls_key_update(tls_context,false);
+            if(result==HTLS_ERROR)
+            {
+                reentry_errors.fetch_add(1,std::memory_order_relaxed);
+            }
+        }
+    }
+
     size_t count_event(uint16_t type)
     {
         std::lock_guard<std::mutex> lock(mutex);
@@ -326,6 +411,20 @@ struct OpsCollector
         for(size_t i=0;i<events.size();i++)
         {
             if(events[i].type==type)
+            {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    size_t count_log_event(uint32_t event_code)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        size_t count=0;
+        for(size_t i=0;i<logs.size();i++)
+        {
+            if(logs[i].event_code==event_code)
             {
                 count++;
             }
@@ -367,7 +466,12 @@ static void htls_ops_test_audit_cb(void *user_data,const htls_ops_event_t *event
     }
     collector->check_lock();
     collector->check_event(event);
-    collector->maybe_query();
+    collector->maybe_query(event);
+    collector->maybe_reenter_key_update(event);
+    if(event!=NULL)
+    {
+        collector->maybe_block_audit(event->type);
+    }
     std::lock_guard<std::mutex> lock(collector->mutex);
     if(event!=NULL)
     {
@@ -386,7 +490,11 @@ static void htls_ops_test_log_cb(void *user_data,htls_ops_log_level_t level,uint
     }
     collector->check_lock();
     collector->check_event(event);
-    collector->maybe_query();
+    collector->maybe_query(event);
+    if(event!=NULL)
+    {
+        collector->maybe_block_audit(event->type);
+    }
     if((message==NULL) || (level<HTLS_OPS_LOG_DEBUG) || (level>HTLS_OPS_LOG_ERROR)
             || (strstr(message,"TOPSECRET")!=NULL) || (strstr(message,"PRIVATE KEY")!=NULL)
             || (strstr(message,"PIN")!=NULL) || (strstr(message,"ticket")!=NULL && strstr(message,"secret")!=NULL))
@@ -419,12 +527,13 @@ static void htls_ops_test_telemetry_cb(void *user_data,htls_ops_metric_t metric,
         return;
     }
     collector->check_lock();
-    collector->maybe_query();
+    collector->maybe_query(event);
     if((metric>=HTLS_OPS_METRIC_COUNT) || (delta==0) || (event==NULL)
             || (event->struct_size!=sizeof(htls_ops_event_t)) || (event->abi_version!=HTLS_OPS_ABI_VERSION))
     {
         collector->bad_event_fields.fetch_add(1,std::memory_order_relaxed);
     }
+    collector->maybe_block_telemetry(metric);
     std::lock_guard<std::mutex> lock(collector->mutex);
     if(metric<HTLS_OPS_METRIC_COUNT)
     {
@@ -1652,6 +1761,479 @@ static bool htls_ops_test_concurrency_isolation(void)
     return true;
 }
 
+#if HTLS_ENABLE_AUDIT_HOOK || HTLS_ENABLE_TELEMETRY_HOOK
+static bool htls_ops_test_wait_flag(const std::atomic<bool> &flag,int seconds=10)
+{
+    std::chrono::steady_clock::time_point deadline=std::chrono::steady_clock::now()+std::chrono::seconds(seconds);
+    while(!flag.load(std::memory_order_acquire) && (std::chrono::steady_clock::now()<deadline))
+    {
+        std::this_thread::yield();
+    }
+    return flag.load(std::memory_order_acquire);
+}
+#endif
+
+#if HTLS_ENABLE_AUDIT_HOOK
+static bool htls_ops_test_concurrent_tls13_key_update(void)
+{
+    OpsCollector client_collector;
+    OpsLockTracker client_lock;
+    OpsCallbackGate gate;
+    client_collector.lock_tracker=&client_lock;
+    client_collector.gate=&gate;
+    htls_ops_hooks_t client_hooks=htls_ops_test_make_hooks(&client_collector);
+    OpsTlsOptions options;
+    options.version=HTLS_VERSION_TLS13;
+    options.client_hooks=&client_hooks;
+    options.client_lock=&client_lock;
+    OpsTlsPair pair;
+    CHECK(ops_tls_pair_create(pair,options));
+    CHECK(ops_tls_pair_connect(pair));
+    size_t base_events=client_collector.count_event(HTLS_OPS_EVENT_KEY_UPDATE);
+    size_t base_logs=client_collector.count_log_event(HTLS_OPS_EVENT_KEY_UPDATE);
+    uint64_t base_metrics=client_collector.metric_total(HTLS_OPS_METRIC_KEY_UPDATES);
+    gate.target_event.store((int)HTLS_OPS_EVENT_KEY_UPDATE,std::memory_order_relaxed);
+    gate.armed.store(true,std::memory_order_release);
+    htls_result_t result_a=HTLS_ERROR;
+    htls_result_t result_b=HTLS_ERROR;
+    std::atomic<bool> b_done{false};
+    std::thread thread_a([&]()
+    {
+        result_a=htls_key_update(pair.client,false);
+    });
+    std::thread thread_b([&]()
+    {
+        (void)htls_ops_test_wait_flag(gate.entered);
+        if(gate.entered.load(std::memory_order_acquire))
+        {
+            result_b=htls_key_update(pair.client,false);
+        }
+        b_done.store(true,std::memory_order_release);
+    });
+    bool entered=htls_ops_test_wait_flag(gate.entered);
+    bool b_finished=htls_ops_test_wait_flag(b_done);
+    gate.wait_released();
+    thread_a.join();
+    thread_b.join();
+    CHECK(entered);
+    CHECK(b_finished);
+    CHECK(result_a!=HTLS_ERROR);
+    CHECK(result_b!=HTLS_ERROR);
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_KEY_UPDATE)==base_events+2);
+#if HTLS_ENABLE_LOG_HOOK
+    CHECK(client_collector.count_log_event(HTLS_OPS_EVENT_KEY_UPDATE)==base_logs+2);
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_KEY_UPDATES)==base_metrics+2);
+#endif
+    CHECK(client_collector.bad_lock_depth.load()==0);
+    CHECK(client_collector.bad_event_fields.load()==0);
+    CHECK(client_lock.max_depth.load()<=1);
+    ops_tls_pair_free(pair);
+    CHECK(client_collector.bad_lock_depth.load()==0);
+    CHECK(client_lock.locks.load()==client_lock.unlocks.load());
+    return true;
+}
+#endif
+
+#if HTLS_ENABLE_TELEMETRY_HOOK
+static bool htls_ops_test_concurrent_tls12_write(void)
+{
+    OpsCollector client_collector;
+    OpsLockTracker client_lock;
+    OpsCallbackGate gate;
+    client_collector.lock_tracker=&client_lock;
+    client_collector.gate=&gate;
+    htls_ops_hooks_t client_hooks=htls_ops_test_make_hooks(&client_collector);
+    OpsTlsOptions options;
+    options.version=HTLS_VERSION_TLS12;
+    options.client_hooks=&client_hooks;
+    options.client_lock=&client_lock;
+    OpsTlsPair pair;
+    CHECK(ops_tls_pair_create(pair,options));
+    CHECK(ops_tls_pair_connect(pair));
+    uint64_t base_bytes=client_collector.metric_total(HTLS_OPS_METRIC_BYTES_SENT);
+    uint64_t base_records=client_collector.metric_total(HTLS_OPS_METRIC_RECORDS_SENT);
+    const uint8_t plaintext[]="concurrent-tls12";
+    const size_t plaintext_length=sizeof(plaintext)-1;
+    gate.target_metric.store((int)HTLS_OPS_METRIC_BYTES_SENT,std::memory_order_relaxed);
+    gate.armed.store(true,std::memory_order_release);
+    htls_result_t result_a=HTLS_ERROR;
+    htls_result_t result_b=HTLS_ERROR;
+    size_t written_a=0;
+    size_t written_b=0;
+    std::atomic<bool> b_done{false};
+    std::thread thread_a([&]()
+    {
+        result_a=htls_write(pair.client,plaintext,plaintext_length,&written_a);
+    });
+    std::thread thread_b([&]()
+    {
+        (void)htls_ops_test_wait_flag(gate.entered);
+        if(gate.entered.load(std::memory_order_acquire))
+        {
+            result_b=htls_write(pair.client,plaintext,plaintext_length,&written_b);
+        }
+        b_done.store(true,std::memory_order_release);
+    });
+    bool entered=htls_ops_test_wait_flag(gate.entered);
+    bool b_finished=htls_ops_test_wait_flag(b_done);
+    gate.wait_released();
+    thread_a.join();
+    thread_b.join();
+    CHECK(entered);
+    CHECK(b_finished);
+    CHECK(result_a==HTLS_OK);
+    CHECK(result_b==HTLS_OK);
+    CHECK(written_a==plaintext_length);
+    CHECK(written_b==plaintext_length);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_BYTES_SENT)==base_bytes+written_a+written_b);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_RECORDS_SENT)==base_records+2);
+    CHECK(client_collector.bad_lock_depth.load()==0);
+    CHECK(client_collector.bad_event_fields.load()==0);
+    CHECK(client_lock.max_depth.load()<=1);
+    ops_tls_pair_free(pair);
+    CHECK(client_collector.bad_lock_depth.load()==0);
+    CHECK(client_lock.locks.load()==client_lock.unlocks.load());
+    return true;
+}
+
+static bool htls_ops_test_concurrent_dtls_write(void)
+{
+    const uint16_t versions[2]={HTLS_DTLS_VERSION_1_2,HTLS_DTLS_VERSION_1_3};
+    for(size_t index=0; index<2; index++)
+    {
+        OpsCollector client_collector;
+        OpsLockTracker client_lock;
+        OpsCallbackGate gate;
+        client_collector.lock_tracker=&client_lock;
+        client_collector.gate=&gate;
+        htls_ops_hooks_t client_hooks=htls_ops_test_make_hooks(&client_collector);
+        OpsDtlsOptions options;
+        options.version=versions[index];
+        options.client_hooks=&client_hooks;
+        options.client_lock=&client_lock;
+        OpsDtlsPair pair;
+        CHECK(ops_dtls_pair_create(pair,options));
+        CHECK(ops_dtls_pair_connect(pair));
+        uint64_t base_bytes=client_collector.metric_total(HTLS_OPS_METRIC_BYTES_SENT);
+        uint64_t base_records=client_collector.metric_total(HTLS_OPS_METRIC_RECORDS_SENT);
+        const uint8_t plaintext[]="concurrent-dtls";
+        const size_t plaintext_length=sizeof(plaintext)-1;
+        gate.target_metric.store((int)HTLS_OPS_METRIC_BYTES_SENT,std::memory_order_relaxed);
+        gate.armed.store(true,std::memory_order_release);
+        htls_result_t result_a=HTLS_ERROR;
+        htls_result_t result_b=HTLS_ERROR;
+        size_t written_a=0;
+        size_t written_b=0;
+        std::atomic<bool> b_done{false};
+        std::thread thread_a([&]()
+        {
+            result_a=htls_dtls_write(pair.client,plaintext,plaintext_length,&written_a);
+        });
+        std::thread thread_b([&]()
+        {
+            (void)htls_ops_test_wait_flag(gate.entered);
+            if(gate.entered.load(std::memory_order_acquire))
+            {
+                result_b=htls_dtls_write(pair.client,plaintext,plaintext_length,&written_b);
+            }
+            b_done.store(true,std::memory_order_release);
+        });
+        bool entered=htls_ops_test_wait_flag(gate.entered);
+        bool b_finished=htls_ops_test_wait_flag(b_done);
+        gate.wait_released();
+        thread_a.join();
+        thread_b.join();
+        CHECK(entered);
+        CHECK(b_finished);
+        CHECK(result_a==HTLS_OK);
+        CHECK(result_b==HTLS_OK);
+        CHECK(written_a==plaintext_length);
+        CHECK(written_b==plaintext_length);
+        CHECK(client_collector.metric_total(HTLS_OPS_METRIC_BYTES_SENT)==base_bytes+written_a+written_b);
+        CHECK(client_collector.metric_total(HTLS_OPS_METRIC_RECORDS_SENT)==base_records+2);
+        CHECK(client_collector.bad_lock_depth.load()==0);
+        CHECK(client_collector.bad_event_fields.load()==0);
+        CHECK(client_lock.max_depth.load()<=1);
+        ops_dtls_pair_free(pair);
+        CHECK(client_collector.bad_lock_depth.load()==0);
+        CHECK(client_lock.locks.load()==client_lock.unlocks.load());
+    }
+    return true;
+}
+
+static bool htls_ops_test_concurrent_quic_write(void)
+{
+    OpsCollector client_collector;
+    OpsLockTracker client_lock;
+    OpsCallbackGate gate;
+    client_collector.lock_tracker=&client_lock;
+    client_collector.gate=&gate;
+    htls_ops_hooks_t client_hooks=htls_ops_test_make_hooks(&client_collector);
+    OpsQuicOptions options;
+    options.client_hooks=&client_hooks;
+    options.client_lock=&client_lock;
+    OpsQuicPair pair;
+    CHECK(ops_quic_pair_create(pair,options));
+    CHECK(ops_quic_pair_connect(pair));
+    uint64_t base_bytes=client_collector.metric_total(HTLS_OPS_METRIC_BYTES_SENT);
+    uint64_t base_records=client_collector.metric_total(HTLS_OPS_METRIC_RECORDS_SENT);
+    size_t base_datagrams=pair.link.a_to_b.size();
+    const uint8_t plaintext[]="concurrent-quic";
+    const size_t plaintext_length=sizeof(plaintext)-1;
+    gate.target_metric.store((int)HTLS_OPS_METRIC_BYTES_SENT,std::memory_order_relaxed);
+    gate.armed.store(true,std::memory_order_release);
+    htls_result_t result_a=HTLS_ERROR;
+    htls_result_t result_b=HTLS_ERROR;
+    size_t written_a=0;
+    size_t written_b=0;
+    std::atomic<bool> b_done{false};
+    std::thread thread_a([&]()
+    {
+        result_a=htls_quic_write(pair.client,plaintext,plaintext_length,&written_a);
+    });
+    std::thread thread_b([&]()
+    {
+        (void)htls_ops_test_wait_flag(gate.entered);
+        if(gate.entered.load(std::memory_order_acquire))
+        {
+            result_b=htls_quic_write(pair.client,plaintext,plaintext_length,&written_b);
+        }
+        b_done.store(true,std::memory_order_release);
+    });
+    bool entered=htls_ops_test_wait_flag(gate.entered);
+    bool b_finished=htls_ops_test_wait_flag(b_done);
+    gate.wait_released();
+    thread_a.join();
+    thread_b.join();
+    CHECK(entered);
+    CHECK(b_finished);
+    CHECK(result_a==HTLS_OK);
+    CHECK(result_b==HTLS_OK);
+    CHECK(written_a==plaintext_length);
+    CHECK(written_b==plaintext_length);
+    uint64_t datagram_bytes=0;
+    for(size_t i=base_datagrams; i<pair.link.a_to_b.size(); i++)
+    {
+        datagram_bytes+=(uint64_t)pair.link.a_to_b[i].size();
+    }
+    CHECK(datagram_bytes>0);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_BYTES_SENT)==base_bytes+datagram_bytes);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_RECORDS_SENT)==base_records+2);
+    CHECK(client_collector.bad_lock_depth.load()==0);
+    CHECK(client_collector.bad_event_fields.load()==0);
+    CHECK(client_lock.max_depth.load()<=1);
+    ops_quic_pair_free(pair);
+    CHECK(client_collector.bad_lock_depth.load()==0);
+    CHECK(client_lock.locks.load()==client_lock.unlocks.load());
+    return true;
+}
+#endif
+
+#if HTLS_ENABLE_AUDIT_HOOK
+static bool htls_ops_test_reentrant_event(void)
+{
+    OpsCollector client_collector;
+    OpsLockTracker client_lock;
+    client_collector.lock_tracker=&client_lock;
+    htls_ops_hooks_t client_hooks=htls_ops_test_make_hooks(&client_collector);
+    OpsTlsOptions options;
+    options.version=HTLS_VERSION_TLS13;
+    options.client_hooks=&client_hooks;
+    options.client_lock=&client_lock;
+    OpsTlsPair pair;
+    CHECK(ops_tls_pair_create(pair,options));
+    CHECK(ops_tls_pair_connect(pair));
+    client_collector.tls_context=pair.client;
+    size_t base_events=client_collector.count_event(HTLS_OPS_EVENT_KEY_UPDATE);
+    uint64_t base_metrics=client_collector.metric_total(HTLS_OPS_METRIC_KEY_UPDATES);
+    client_collector.reenter_key_update.store(true,std::memory_order_release);
+    CHECK(htls_key_update(pair.client,false)!=HTLS_ERROR);
+    CHECK(client_collector.reenter_key_update_done.load(std::memory_order_acquire));
+    CHECK(client_collector.reentry_errors.load()==0);
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_KEY_UPDATE)==base_events+2);
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_KEY_UPDATES)==base_metrics+2);
+#endif
+    CHECK(client_collector.bad_lock_depth.load()==0);
+    CHECK(client_collector.bad_event_fields.load()==0);
+    CHECK(client_lock.max_depth.load()<=1);
+    ops_tls_pair_free(pair);
+    CHECK(client_collector.bad_lock_depth.load()==0);
+    CHECK(client_lock.locks.load()==client_lock.unlocks.load());
+    return true;
+}
+
+static bool htls_ops_test_event_queue_full(void)
+{
+    OpsCollector client_collector;
+    OpsLockTracker client_lock;
+    client_collector.lock_tracker=&client_lock;
+    htls_ops_hooks_t client_hooks=htls_ops_test_make_hooks(&client_collector);
+    OpsTlsOptions options;
+    options.version=HTLS_VERSION_TLS13;
+    options.client_hooks=&client_hooks;
+    options.client_lock=&client_lock;
+    OpsTlsPair pair;
+    CHECK(ops_tls_pair_create(pair,options));
+    CHECK(ops_tls_pair_connect(pair));
+    htls_context_t *context=pair.client;
+    CHECK(context->ops_pending_count==0);
+    size_t base_error=client_collector.count_event(HTLS_OPS_EVENT_ERROR);
+    size_t base_key=client_collector.count_event(HTLS_OPS_EVENT_KEY_UPDATE);
+    uint64_t base_metric=client_collector.metric_total(HTLS_OPS_METRIC_KEY_UPDATES);
+    uint16_t base_dropped=context->ops_pending_dropped;
+    for(uint16_t i=0; i<HTLS_OPS_EVENT_QUEUE_CAPACITY; i++)
+    {
+        htls_ops_event_t *event=&context->ops_pending[i];
+        memset(event,0,sizeof(*event));
+        event->struct_size=(uint32_t)sizeof(*event);
+        event->abi_version=(uint16_t)HTLS_OPS_ABI_VERSION;
+        event->type=HTLS_OPS_EVENT_ERROR;
+        event->event_code=HTLS_OPS_EVENT_ERROR;
+        event->timestamp_us=(uint64_t)i+1;
+        event->value=(uint64_t)i;
+    }
+    context->ops_pending_count=(uint16_t)HTLS_OPS_EVENT_QUEUE_CAPACITY;
+    CHECK(htls_key_update(context,false)!=HTLS_ERROR);
+    CHECK(context->ops_pending_count==0);
+    CHECK(context->ops_pending_dropped==(uint16_t)(base_dropped+1));
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_ERROR)==base_error+HTLS_OPS_EVENT_QUEUE_CAPACITY);
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_KEY_UPDATE)==base_key);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_KEY_UPDATES)==base_metric+1);
+    CHECK(htls_key_update(context,false)!=HTLS_ERROR);
+    CHECK(client_collector.count_event(HTLS_OPS_EVENT_KEY_UPDATE)==base_key+1);
+    CHECK(client_collector.metric_total(HTLS_OPS_METRIC_KEY_UPDATES)==base_metric+2);
+    CHECK(client_collector.bad_lock_depth.load()==0);
+    CHECK(client_collector.bad_event_fields.load()==0);
+    CHECK(client_lock.locks.load()==client_lock.unlocks.load());
+    ops_tls_pair_free(pair);
+    CHECK(client_collector.bad_lock_depth.load()==0);
+    CHECK(client_lock.locks.load()==client_lock.unlocks.load());
+    return true;
+}
+
+static bool htls_ops_test_destroy_concurrency(void)
+{
+    OpsCollector victim_collector;
+    OpsCollector peer_collector;
+    OpsLockTracker shared_lock;
+    OpsCallbackGate gate;
+    victim_collector.lock_tracker=&shared_lock;
+    victim_collector.gate=&gate;
+    peer_collector.lock_tracker=&shared_lock;
+    htls_ops_hooks_t victim_hooks=htls_ops_test_make_hooks(&victim_collector);
+    htls_ops_hooks_t peer_hooks=htls_ops_test_make_hooks(&peer_collector);
+    OpsTlsOptions victim_options;
+    victim_options.version=HTLS_VERSION_TLS13;
+    victim_options.client_hooks=&victim_hooks;
+    victim_options.client_lock=&shared_lock;
+    OpsTlsPair victim;
+    CHECK(ops_tls_pair_create(victim,victim_options));
+    CHECK(ops_tls_pair_connect(victim));
+    OpsTlsOptions peer_options;
+    peer_options.version=HTLS_VERSION_TLS13;
+    peer_options.client_hooks=&peer_hooks;
+    peer_options.client_lock=&shared_lock;
+    OpsTlsPair peer;
+    CHECK(ops_tls_pair_create(peer,peer_options));
+    CHECK(ops_tls_pair_connect(peer));
+    victim_collector.destroy_reenter_context=peer.client;
+    gate.target_event.store((int)HTLS_OPS_EVENT_CONNECTION_DESTROY,std::memory_order_relaxed);
+    gate.armed.store(true,std::memory_order_release);
+    htls_context_t *victim_context=victim.client;
+    victim.client=NULL;
+    std::atomic<bool> free_done{false};
+    std::thread free_thread([&]()
+    {
+        htls_context_free(victim_context);
+        free_done.store(true,std::memory_order_release);
+    });
+    bool entered=htls_ops_test_wait_flag(gate.entered);
+    uint16_t peer_version=0;
+    if(entered)
+    {
+        peer_version=htls_get_version(peer.client);
+    }
+    gate.wait_released();
+    bool finished=htls_ops_test_wait_flag(free_done);
+    free_thread.join();
+    CHECK(entered);
+    CHECK(finished);
+    CHECK(peer_version==HTLS_VERSION_TLS13);
+    CHECK(victim_collector.count_event(HTLS_OPS_EVENT_CONNECTION_DESTROY)==1);
+    CHECK(victim_collector.reentry_attempts.load()>0);
+    CHECK(victim_collector.reentry_errors.load()==0);
+    CHECK(victim_collector.bad_lock_depth.load()==0);
+    CHECK(victim_collector.bad_event_fields.load()==0);
+    CHECK(shared_lock.max_depth.load()<=1);
+    CHECK(shared_lock.locks.load()==shared_lock.unlocks.load());
+    ops_tls_pair_free(victim);
+    ops_tls_pair_free(peer);
+    CHECK(victim_collector.bad_lock_depth.load()==0);
+    CHECK(peer_collector.bad_lock_depth.load()==0);
+    CHECK(shared_lock.locks.load()==shared_lock.unlocks.load());
+    return true;
+}
+#endif
+
+#if HTLS_ENABLE_OPS_HOOKS
+static bool htls_ops_test_partial_callbacks_concurrent(void)
+{
+    /* 仅遥测回调：事件队列不累积，并发写仍按调用次数汇总指标。 */
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    OpsCollector collector;
+    OpsLockTracker lock;
+    collector.lock_tracker=&lock;
+    htls_ops_hooks_t hooks;
+    htls_ops_hooks_init(&hooks);
+    hooks.telemetry_callback=htls_ops_test_telemetry_cb;
+    hooks.telemetry_user_data=&collector;
+    OpsTlsOptions options;
+    options.version=HTLS_VERSION_TLS12;
+    options.client_hooks=&hooks;
+    options.client_lock=&lock;
+    OpsTlsPair pair;
+    CHECK(ops_tls_pair_create(pair,options));
+    CHECK(ops_tls_pair_connect(pair));
+    uint64_t base_bytes=collector.metric_total(HTLS_OPS_METRIC_BYTES_SENT);
+    const uint8_t plaintext[]="telemetry-only";
+    const size_t plaintext_length=sizeof(plaintext)-1;
+    size_t total_written=0;
+    for(size_t i=0; i<4; i++)
+    {
+        size_t written=0;
+        CHECK(htls_write(pair.client,plaintext,plaintext_length,&written)==HTLS_OK);
+        total_written+=written;
+    }
+    CHECK(collector.metric_total(HTLS_OPS_METRIC_BYTES_SENT)==base_bytes+total_written);
+    CHECK(collector.events.empty());
+    CHECK(collector.logs.empty());
+    CHECK(collector.bad_lock_depth.load()==0);
+    CHECK(collector.bad_event_fields.load()==0);
+    ops_tls_pair_free(pair);
+    CHECK(lock.locks.load()==lock.unlocks.load());
+#endif
+    /* 未注册任何回调：操作正常完成且无锁/字段错误。 */
+    htls_ops_hooks_t empty_hooks;
+    htls_ops_hooks_init(&empty_hooks);
+    OpsLockTracker empty_lock;
+    OpsTlsOptions empty_options;
+    empty_options.version=HTLS_VERSION_TLS12;
+    empty_options.client_hooks=&empty_hooks;
+    empty_options.client_lock=&empty_lock;
+    OpsTlsPair empty_pair;
+    CHECK(ops_tls_pair_create(empty_pair,empty_options));
+    CHECK(ops_tls_pair_connect(empty_pair));
+    size_t written=0;
+    CHECK(htls_write(empty_pair.client,(const uint8_t *)"none",4,&written)==HTLS_OK);
+    ops_tls_pair_free(empty_pair);
+    CHECK(empty_lock.locks.load()==empty_lock.unlocks.load());
+    return true;
+}
+#endif
+
 #endif // HTLS_ENABLE_OPS_HOOKS
 
 int htls_ops_test(int argc,const char *argv[])
@@ -1695,6 +2277,42 @@ int htls_ops_test(int argc,const char *argv[])
     {
         return 1;
     }
+    if(!htls_ops_test_partial_callbacks_concurrent())
+    {
+        return 1;
+    }
+#if HTLS_ENABLE_AUDIT_HOOK
+    if(!htls_ops_test_concurrent_tls13_key_update())
+    {
+        return 1;
+    }
+    if(!htls_ops_test_reentrant_event())
+    {
+        return 1;
+    }
+    if(!htls_ops_test_event_queue_full())
+    {
+        return 1;
+    }
+    if(!htls_ops_test_destroy_concurrency())
+    {
+        return 1;
+    }
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    if(!htls_ops_test_concurrent_tls12_write())
+    {
+        return 1;
+    }
+    if(!htls_ops_test_concurrent_dtls_write())
+    {
+        return 1;
+    }
+    if(!htls_ops_test_concurrent_quic_write())
+    {
+        return 1;
+    }
+#endif
     return 0;
 #else
     if(hruntime_symbol_find("htls_ops_hooks_init")!=NULL

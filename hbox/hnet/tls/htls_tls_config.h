@@ -638,6 +638,7 @@ void htls_tls_config_set_lock(htls_tls_config_t *config,htls_lock_callback_t loc
  *
  * 钩子表由调用方持有且生命周期覆盖引用它的上下文；配置复制后修改钩子表内容
  * 会影响已创建上下文。返回false表示参数无效或钩子表未通过校验。
+ * 钩子回调在上下文锁释放后分发，不在内部持锁期间调用。
  */
 bool htls_tls_config_set_ops_hooks(htls_tls_config_t *config,const htls_ops_hooks_t *hooks);
 #endif

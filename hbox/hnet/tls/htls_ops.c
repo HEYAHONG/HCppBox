@@ -214,10 +214,6 @@ static htls_ops_event_t *htls_ops_event_reserve(htls_context_t *context)
     {
         return NULL;
     }
-    if((context->ops_flags&HTLS_OPS_STATE_FLUSHING)!=0)
-    {
-        return NULL;
-    }
     if(context->ops_pending_count>=HTLS_OPS_EVENT_QUEUE_CAPACITY)
     {
         if(context->ops_pending_dropped<UINT16_MAX)
@@ -266,13 +262,21 @@ static void htls_ops_metric_add(htls_context_t *context,htls_ops_metric_t metric
 #endif
 }
 
-static void htls_ops_flush(htls_context_t *context)
+static void htls_ops_snapshot_take(htls_context_t *context,htls_ops_dispatch_snapshot_t *snapshot)
 {
-    if(context==NULL)
+    if(snapshot==NULL)
     {
         return;
     }
-    if((context->ops_flags&HTLS_OPS_STATE_FLUSHING)!=0)
+    memset(&snapshot->hooks,0,sizeof(snapshot->hooks));
+#if HTLS_ENABLE_AUDIT_HOOK || HTLS_ENABLE_LOG_HOOK
+    snapshot->event_count=0;
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    snapshot->metrics_valid=false;
+    memset(snapshot->metrics,0,sizeof(snapshot->metrics));
+#endif
+    if(context==NULL)
     {
         return;
     }
@@ -295,16 +299,24 @@ static void htls_ops_flush(htls_context_t *context)
     {
         return;
     }
-    context->ops_flags|=HTLS_OPS_STATE_FLUSHING;
+    snapshot->hooks=*hooks;
+#if HTLS_ENABLE_AUDIT_HOOK || HTLS_ENABLE_LOG_HOOK
     uint16_t count=context->ops_pending_count;
-    for(uint16_t i=0; (i<count) && (i<HTLS_OPS_EVENT_QUEUE_CAPACITY); i++)
+    if(count>HTLS_OPS_EVENT_QUEUE_CAPACITY)
     {
-        htls_ops_dispatch_event(hooks,&context->ops_pending[i]);
+        count=(uint16_t)HTLS_OPS_EVENT_QUEUE_CAPACITY;
     }
+    snapshot->event_count=count;
+    if(count>0)
+    {
+        memcpy(snapshot->events,context->ops_pending,(size_t)count*sizeof(htls_ops_event_t));
+    }
+#endif
     context->ops_pending_count=0;
 #if HTLS_ENABLE_TELEMETRY_HOOK
     if(hooks->telemetry_callback!=NULL)
     {
+        bool any_metric=false;
         for(uint32_t metric=0; metric<(uint32_t)HTLS_OPS_METRIC_COUNT; metric++)
         {
             uint64_t delta=context->ops_metrics[metric];
@@ -312,21 +324,50 @@ static void htls_ops_flush(htls_context_t *context)
             {
                 continue;
             }
-            context->ops_metrics[metric]=0;
-            htls_ops_event_t event;
-            htls_ops_make_event(context,&event,HTLS_OPS_EVENT_METRIC,HTLS_OPS_LOG_DEBUG,0,0,delta);
-            event.value=delta;
-            hooks->telemetry_callback(hooks->telemetry_user_data,(htls_ops_metric_t)metric,delta,&event);
+            snapshot->metrics[metric]=delta;
+            any_metric=true;
+        }
+        if(any_metric)
+        {
+            htls_ops_make_event(context,&snapshot->metric_template,HTLS_OPS_EVENT_METRIC,
+                                HTLS_OPS_LOG_DEBUG,0,0,0);
+            snapshot->metrics_valid=true;
         }
     }
-    else
-    {
-        memset(context->ops_metrics,0,sizeof(context->ops_metrics));
-    }
-#else
-    memset(context->ops_metrics,0,sizeof(context->ops_metrics));
 #endif
-    context->ops_flags&=~HTLS_OPS_STATE_FLUSHING;
+    memset(context->ops_metrics,0,sizeof(context->ops_metrics));
+}
+
+static void htls_ops_snapshot_dispatch(const htls_ops_dispatch_snapshot_t *snapshot)
+{
+    if((snapshot==NULL) || !htls_ops_hooks_valid(&snapshot->hooks))
+    {
+        return;
+    }
+#if HTLS_ENABLE_AUDIT_HOOK || HTLS_ENABLE_LOG_HOOK
+    for(uint16_t i=0; (i<snapshot->event_count) && (i<HTLS_OPS_EVENT_QUEUE_CAPACITY); i++)
+    {
+        htls_ops_dispatch_event(&snapshot->hooks,&snapshot->events[i]);
+    }
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    if(snapshot->metrics_valid && (snapshot->hooks.telemetry_callback!=NULL))
+    {
+        htls_ops_telemetry_callback_t callback=snapshot->hooks.telemetry_callback;
+        void *user_data=snapshot->hooks.telemetry_user_data;
+        for(uint32_t metric=0; metric<(uint32_t)HTLS_OPS_METRIC_COUNT; metric++)
+        {
+            uint64_t delta=snapshot->metrics[metric];
+            if(delta==0)
+            {
+                continue;
+            }
+            htls_ops_event_t event=snapshot->metric_template;
+            event.value=delta;
+            callback(user_data,(htls_ops_metric_t)metric,delta,&event);
+        }
+    }
+#endif
 }
 
 static void htls_ops_emit_handshake_start(htls_context_t *context)
@@ -593,28 +634,34 @@ static void htls_ops_emit_hsm_error(htls_context_t *context,uint32_t hsm_error,b
     }
 }
 
-static void htls_ops_capture_destroy(htls_context_t *context,const htls_ops_hooks_t **hooks_out,htls_ops_event_t *event_out)
+static void htls_ops_capture_destroy(htls_context_t *context,htls_ops_destroy_capture_t *capture)
 {
-    if(hooks_out!=NULL)
+    if(capture==NULL)
     {
-        *hooks_out=NULL;
+        return;
     }
-    if((context==NULL) || (event_out==NULL))
+    memset(capture,0,sizeof(*capture));
+    if(context==NULL)
     {
         return;
     }
     const htls_ops_hooks_t *hooks=context->htls_tls_config.ops_hooks;
-    if(hooks_out!=NULL)
+    if((hooks!=NULL) && htls_ops_hooks_valid(hooks))
     {
-        *hooks_out=hooks;
+        capture->hooks=*hooks;
     }
-    htls_ops_make_event(context,event_out,HTLS_OPS_EVENT_CONNECTION_DESTROY,HTLS_OPS_LOG_INFO,0,HTLS_OPS_REASON_LOCAL,0);
+    htls_ops_make_event(context,&capture->event,HTLS_OPS_EVENT_CONNECTION_DESTROY,
+                        HTLS_OPS_LOG_INFO,0,HTLS_OPS_REASON_LOCAL,0);
     context->ops_flags|=HTLS_OPS_STATE_DESTROY_EMITTED;
 }
 
-static void htls_ops_dispatch_destroy(const htls_ops_hooks_t *hooks,const htls_ops_event_t *event)
+static void htls_ops_dispatch_destroy(const htls_ops_destroy_capture_t *capture)
 {
-    htls_ops_dispatch_event(hooks,event);
+    if(capture==NULL)
+    {
+        return;
+    }
+    htls_ops_dispatch_event(&capture->hooks,&capture->event);
 }
 
 #endif // HTLS_ENABLE_OPS_HOOKS

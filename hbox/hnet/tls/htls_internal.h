@@ -331,9 +331,29 @@ htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 #define HTLS_OPS_STATE_RESUME_OFFERED       0x0020U
 #define HTLS_OPS_STATE_EARLY_OFFERED        0x0040U
 #define HTLS_OPS_STATE_DECISIONS_EMITTED    0x0080U
-#define HTLS_OPS_STATE_FLUSHING             0x0100U
+
+/* 解锁前在持锁期间捕获的事件/指标与回调快照，解锁后仅分发该快照。 */
+typedef struct htls_ops_dispatch_snapshot
+{
+    htls_ops_hooks_t hooks;
+#if HTLS_ENABLE_AUDIT_HOOK || HTLS_ENABLE_LOG_HOOK
+    uint16_t event_count;
+    htls_ops_event_t events[HTLS_OPS_EVENT_QUEUE_CAPACITY];
+#endif
+#if HTLS_ENABLE_TELEMETRY_HOOK
+    bool metrics_valid;
+    htls_ops_event_t metric_template;
+    uint64_t metrics[HTLS_OPS_METRIC_COUNT];
+#endif
+}   htls_ops_dispatch_snapshot_t;
+
+/* 上下文销毁前在持锁期间捕获的回调表与销毁事件。 */
+typedef struct htls_ops_destroy_capture
+{
+    htls_ops_hooks_t hooks;
+    htls_ops_event_t event;
+}   htls_ops_destroy_capture_t;
 #else
-#define htls_ops_flush(context) ((void)0)
 #define htls_ops_event_emit(context,type,severity,error_code,reason_code,value) ((void)0)
 #define htls_ops_metric_add(context,metric,delta) ((void)0)
 #define htls_ops_emit_handshake_start(context) ((void)0)
@@ -352,8 +372,8 @@ htls_result_t htls_internal_dtls_check_timers(htls_context_t *context);
 #define htls_ops_emit_connection_close(context,reason,error_code) ((void)0)
 #define htls_ops_emit_timeout(context,reason,error_code) ((void)0)
 #define htls_ops_emit_hsm_error(context,hsm_error,pending) ((void)0)
-#define htls_ops_capture_destroy(context,hooks_out,event_out) ((void)0)
-#define htls_ops_dispatch_destroy(hooks,event) ((void)0)
+#define htls_ops_capture_destroy(context,capture) ((void)0)
+#define htls_ops_dispatch_destroy(capture) ((void)0)
 #endif
 
 /* TLS1.3仅完整性套件使用与摘要等长的HMAC密钥（SHA384为48字节）。 */
