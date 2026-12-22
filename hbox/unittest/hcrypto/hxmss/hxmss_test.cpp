@@ -217,6 +217,22 @@ int hxmss_test(int argc,const char *argv[])
         boundary_ok=boundary_ok && (hxmss_test_load_be32(sk+4)==0);
         boundary_ok=boundary_ok && !hxmss_sign(sig,sig_len,NULL,1,sk,sk_len);
         boundary_ok=boundary_ok && !hxmss_sign(sig,sig_len,message,sizeof(message),sk,sk_len-1);
+        /* 短私钥缓冲区在读取OID前拒绝并清零签名输出 */
+        for(size_t short_len=0; short_len<4U; short_len++)
+        {
+            uint8_t short_key[4]={0};
+            hxmss_test_store_be32(short_key,HXMSS_OID_SHA2_10_256);
+            memset(sig,0xA5,sig_len);
+            boundary_ok=boundary_ok && !hxmss_sign(sig,sig_len,message,sizeof(message),short_key,short_len);
+            bool zeroed=true;
+            for(size_t j=0; j<sig_len; j++) zeroed=zeroed && (sig[j]==0U);
+            boundary_ok=boundary_ok && zeroed;
+        }
+        memset(sig,0xA5,sig_len);
+        boundary_ok=boundary_ok && !hxmss_sign(sig,sig_len,message,sizeof(message),sk,4U);
+        bool short_zeroed=true;
+        for(size_t j=0; j<sig_len; j++) short_zeroed=short_zeroed && (sig[j]==0U);
+        boundary_ok=boundary_ok && short_zeroed;
         /* 全零签名/full length与正确公钥长度应验签失败 */
         boundary_ok=boundary_ok && !hxmss_verify(sig,sig_len,message,sizeof(message),pk,pk_len);
         boundary_ok=boundary_ok && !hxmss_verify(NULL,sig_len,message,sizeof(message),pk,pk_len);

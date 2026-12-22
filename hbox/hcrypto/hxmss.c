@@ -684,9 +684,15 @@ bool hxmss_sign(uint8_t *signature,size_t signature_length,const uint8_t *messag
     {
         return false;
     }
+    if(private_key_length<4U)
+    {
+        hsecure_zero(signature,signature_length);
+        return false;
+    }
     uint32_t oid=hxmss_load_be32(private_key);
     if(!hxmss_params_init(&params,oid))
     {
+        hsecure_zero(signature,signature_length);
         return false;
     }
     if(signature_length!=params.signature_bytes)
