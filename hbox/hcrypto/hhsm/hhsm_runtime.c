@@ -107,6 +107,7 @@ struct hhsm_atomic_state
     void *backend_session;
     hhsm_session_id_t session_id;
     hhsm_object_id_t object_id;
+    hhsm_object_class_t object_class;
     uint64_t backend_handle;
     bool closed;
     struct hhsm_atomic_state *next;
@@ -1177,7 +1178,7 @@ hhsm_permission_t hhsm_role_permissions(hhsm_role_t role)
                |HHSM_PERM_SO_PIN_CHANGE|HHSM_PERM_USER_PIN_SET|HHSM_PERM_USER_PIN_UNBLOCK
                |HHSM_PERM_SO_LOGIN|HHSM_PERM_FACTORY_RESET
                |HHSM_PERM_OBJECT_READ|HHSM_PERM_OBJECT_WRITE
-               |HHSM_PERM_CRYPTO_USE|HHSM_PERM_KEY_MANAGE;
+               |HHSM_PERM_CRYPTO_USE|HHSM_PERM_KEY_MANAGE|HHSM_PERM_BACKUP;
     default:
         return HHSM_PERM_NONE;
     }

@@ -1118,7 +1118,7 @@ struct BackupFixture
     std::vector<uint8_t> plaintext;
 };
 
-static bool backup_fixture_init(BackupFixture *fixture,hhsm_provider_t *provider,
+static bool backup_fixture_init(BackupFixture *fixture,hhsm_session_t *session,
         const uint8_t *pass,size_t pass_length)
 {
     fixture->blob.clear();
@@ -1132,13 +1132,13 @@ static bool backup_fixture_init(BackupFixture *fixture,hhsm_provider_t *provider
     params.passphrase_length=pass_length;
     params.kdf_iterations=100U;
     size_t required=0U;
-    if(hhsm_backup_export(provider,0U,&params,NULL,0U,&required)!=HHSM_ERR_BUFFER_TOO_SMALL)
+    if(hhsm_session_backup_export(session,0U,&params,NULL,0U,&required)!=HHSM_ERR_BUFFER_TOO_SMALL)
     {
         return false;
     }
     fixture->blob.assign(required,0U);
     size_t length=required;
-    if(hhsm_backup_export(provider,0U,&params,fixture->blob.data(),fixture->blob.size(),&length)!=HHSM_OK)
+    if(hhsm_session_backup_export(session,0U,&params,fixture->blob.data(),fixture->blob.size(),&length)!=HHSM_OK)
     {
         return false;
     }
@@ -1610,6 +1610,16 @@ static bool test_persistence_fuzz(void)
     fill_soft_persist_config(&cfg2,&store2);
     CHECK(create_persist_provider(&context,&provider,&cfg2,&err));
     CHECK(init_persist_token(provider,&session));
+    const uint8_t so_pin[]={'S','O','P','I','N','1'};
+    hhsm_session_t *so_session=NULL;
+    {
+        hhsm_session_open_params_t so_open;
+        hhsm_session_open_params_init(&so_open);
+        so_open.slot_id=0U;
+        so_open.flags=HHSM_SESSION_FLAG_READ_WRITE;
+        CHECK(hhsm_session_open(provider,&so_open,&so_session)==HHSM_OK);
+        CHECK(hhsm_session_login(so_session,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_OK);
+    }
     const uint8_t obj_material[]={'b','a','c','k','u','p','-','f','u','z','z'};
     hhsm_object_template_t btmpl;
     hhsm_object_template_init(&btmpl);
@@ -1641,7 +1651,7 @@ static bool test_persistence_fuzz(void)
     }
     const uint8_t backup_pass[]={'f','u','z','z','-','b','a','c','k','u','p'};
     BackupFixture fixture;
-    CHECK(backup_fixture_init(&fixture,provider,backup_pass,sizeof(backup_pass)));
+    CHECK(backup_fixture_init(&fixture,so_session,backup_pass,sizeof(backup_pass)));
     CHECK((fixture.blob.size()>FUZZ_PERSIST_BLOB_OVERHEAD)&&(fixture.plaintext.size()>256U));
 
     hhsm_backup_params_t restore_params;
@@ -1710,11 +1720,11 @@ static bool test_persistence_fuzz(void)
         const std::vector<uint8_t> &variant=backup_variants[i];
         if(variant.empty())
         {
-            CHECK(hhsm_backup_restore(provider,1U,&restore_params,variant.data(),0U)==HHSM_ERR_INVALID_ARGUMENT);
+            CHECK(hhsm_session_backup_restore(so_session,1U,&restore_params,variant.data(),0U)==HHSM_ERR_INVALID_ARGUMENT);
         }
         else
         {
-            hhsm_error_t restore_err=hhsm_backup_restore(provider,1U,&restore_params,
+            hhsm_error_t restore_err=hhsm_session_backup_restore(so_session,1U,&restore_params,
                     variant.data(),variant.size());
             CHECK(restore_err!=HHSM_OK);
             hhsm_token_info_t info;
@@ -1825,7 +1835,7 @@ static bool test_persistence_fuzz(void)
         {
             CHECK(backup_fixture_rebuild(&fixture,snapshot_mutations[i],&rebuilt));
         }
-        hhsm_error_t restore_err=hhsm_backup_restore(provider,1U,&restore_params,
+        hhsm_error_t restore_err=hhsm_session_backup_restore(so_session,1U,&restore_params,
                 rebuilt.data(),rebuilt.size());
         CHECK(restore_err!=HHSM_OK);
         hhsm_token_info_t info;
@@ -1837,15 +1847,35 @@ static bool test_persistence_fuzz(void)
         CHECK(hhsm_token_get_info(provider,1U,&info)==HHSM_ERR_TOKEN_NOT_INITIALIZED);
         hhsm_backup_params_t overwrite=restore_params;
         overwrite.flags=HHSM_BACKUP_FLAG_ALLOW_MIGRATION|HHSM_BACKUP_FLAG_OVERWRITE;
-        CHECK(hhsm_backup_restore(provider,1U,&overwrite,fixture.blob.data(),fixture.blob.size())==HHSM_OK);
+        CHECK(hhsm_session_backup_restore(so_session,1U,&overwrite,fixture.blob.data(),fixture.blob.size())==HHSM_OK);
         CHECK(hhsm_token_get_info(provider,1U,&info)==HHSM_OK);
+        hhsm_session_t *slot1_so=NULL;
+        {
+            hhsm_session_open_params_t so_open;
+            hhsm_session_open_params_init(&so_open);
+            so_open.slot_id=1U;
+            so_open.flags=HHSM_SESSION_FLAG_READ_WRITE;
+            CHECK(hhsm_session_open(provider,&so_open,&slot1_so)==HHSM_OK);
+            CHECK(hhsm_session_login(slot1_so,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_OK);
+        }
         BackupFixture newer=fixture;
         newer.header.token_generation=fixture.header.token_generation+1U;
         std::vector<uint8_t> newer_blob;
         CHECK(backup_fixture_rebuild(&newer,newer.plaintext,&newer_blob));
-        CHECK(hhsm_backup_restore(provider,1U,&overwrite,newer_blob.data(),newer_blob.size())==HHSM_OK);
-        CHECK(hhsm_backup_restore(provider,1U,&overwrite,fixture.blob.data(),fixture.blob.size())==HHSM_ERR_ROLLBACK);
+        CHECK(hhsm_session_backup_restore(slot1_so,1U,&overwrite,newer_blob.data(),newer_blob.size())==HHSM_OK);
+        CHECK(hhsm_session_close(slot1_so)==HHSM_OK);
+        slot1_so=NULL;
+        {
+            hhsm_session_open_params_t so_open;
+            hhsm_session_open_params_init(&so_open);
+            so_open.slot_id=1U;
+            so_open.flags=HHSM_SESSION_FLAG_READ_WRITE;
+            CHECK(hhsm_session_open(provider,&so_open,&slot1_so)==HHSM_OK);
+            CHECK(hhsm_session_login(slot1_so,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_OK);
+        }
+        CHECK(hhsm_session_backup_restore(slot1_so,1U,&overwrite,fixture.blob.data(),fixture.blob.size())==HHSM_ERR_ROLLBACK);
         CHECK(hhsm_token_get_info(provider,1U,&info)==HHSM_OK);
+        CHECK(hhsm_session_close(slot1_so)==HHSM_OK);
     }
 
     /* 密钥blob（legacy/ex包装）变异、截断与随机字节必须失败关闭。 */
@@ -2019,6 +2049,7 @@ static bool test_persistence_fuzz(void)
 
     CHECK(close_object(bobj1));
     CHECK(close_object(bobj2));
+    CHECK(hhsm_session_close(so_session)==HHSM_OK);
     CHECK(hhsm_session_close(session)==HHSM_OK);
     CHECK(hhsm_context_unregister_provider(context,provider)==HHSM_OK);
     hhsm_context_destroy(context);

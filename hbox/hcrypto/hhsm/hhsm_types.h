@@ -278,6 +278,7 @@ typedef enum hhsm_role
 #define HHSM_CAP_PIN_LOCKOUT            (UINT64_C(1) << 8)
 #define HHSM_CAP_AUDIT                  (UINT64_C(1) << 9)
 #define HHSM_CAP_ASYNC                  (UINT64_C(1) << 10)
+#define HHSM_CAP_BACKUP                 (UINT64_C(1) << 11)
 #define HHSM_CAP_OBJECT_STORE           (UINT64_C(1) << 16)
 #define HHSM_CAP_SYMMETRIC              (UINT64_C(1) << 17)
 #define HHSM_CAP_ASYMMETRIC             (UINT64_C(1) << 18)
@@ -540,6 +541,7 @@ typedef uint32_t hhsm_permission_t;
 #define HHSM_PERM_OBJECT_WRITE          (1U << 12)
 #define HHSM_PERM_CRYPTO_USE            (1U << 13)
 #define HHSM_PERM_KEY_MANAGE            (1U << 14)
+#define HHSM_PERM_BACKUP                (1U << 15)
 #define HHSM_PERM_ALL                   (0xFFFFFFFFU)
 #define HHSM_PERM_REQUIRES_RW           (HHSM_PERM_TOKEN_UNINIT | \
                                          HHSM_PERM_SO_PIN_CHANGE | \
@@ -549,7 +551,8 @@ typedef uint32_t hhsm_permission_t;
                                          HHSM_PERM_FACTORY_RESET | \
                                          HHSM_PERM_OBJECT_WRITE | \
                                          HHSM_PERM_CRYPTO_USE | \
-                                         HHSM_PERM_KEY_MANAGE)
+                                         HHSM_PERM_KEY_MANAGE | \
+                                         HHSM_PERM_BACKUP)
 
 #define HHSM_SESSION_FLAG_READ_WRITE    (1U << 0)
 #define HHSM_SESSION_FLAG_MASK          (HHSM_SESSION_FLAG_READ_WRITE)

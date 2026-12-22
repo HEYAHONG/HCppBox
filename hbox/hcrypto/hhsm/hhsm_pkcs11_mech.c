@@ -2623,6 +2623,43 @@ hhsm_error_t hhsm_pkcs11_object_wrap(void *usr,void *session_usr,hhsm_session_id
             output,output_capacity,output_length);
 }
 
+static bool hhsm_pkcs11_wrap_metadata_matches(const hhsm_pkcs11_object_t *header_meta,
+        const hhsm_pkcs11_object_t *template_meta)
+{
+    if((header_meta==NULL) || (template_meta==NULL)) return false;
+    if((header_meta->object_class!=template_meta->object_class) ||
+            (header_meta->flags!=template_meta->flags) ||
+            (header_meta->usage!=template_meta->usage) ||
+            (header_meta->algorithm!=template_meta->algorithm) ||
+            (header_meta->allowed_mechanism_count!=template_meta->allowed_mechanism_count) ||
+            (header_meta->id_length!=template_meta->id_length) ||
+            (header_meta->material_length!=template_meta->material_length))
+    {
+        return false;
+    }
+    if((header_meta->id_length>0U) &&
+            (memcmp(header_meta->id,template_meta->id,header_meta->id_length)!=0))
+    {
+        return false;
+    }
+    size_t header_label_length=hhsm_bounded_string_length(header_meta->label,HHSM_OBJECT_LABEL_MAX);
+    size_t template_label_length=hhsm_bounded_string_length(template_meta->label,HHSM_OBJECT_LABEL_MAX);
+    if((header_label_length!=template_label_length) ||
+            ((header_label_length>0U) &&
+             (memcmp(header_meta->label,template_meta->label,header_label_length)!=0)))
+    {
+        return false;
+    }
+    for(uint32_t i=0U;i<header_meta->allowed_mechanism_count;i++)
+    {
+        if(header_meta->allowed_mechanisms[i]!=template_meta->allowed_mechanisms[i])
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 hhsm_error_t hhsm_pkcs11_object_unwrap_ex(void *usr,void *session_usr,hhsm_session_id_t session_id,
         uint64_t wrapping_key_handle,const hhsm_mechanism_params_t *mechanism_params,
         const hhsm_object_template_t *params,const uint8_t *wrapped,size_t wrapped_length,
@@ -2640,7 +2677,7 @@ hhsm_error_t hhsm_pkcs11_object_unwrap_ex(void *usr,void *session_usr,hhsm_sessi
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    if(params!=NULL && !hhsm_struct_size_ok(params->struct_size,offsetof(hhsm_object_template_t,parameters)))
+    if(params==NULL || !hhsm_struct_size_ok(params->struct_size,offsetof(hhsm_object_template_t,parameters)))
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
@@ -2651,7 +2688,7 @@ hhsm_error_t hhsm_pkcs11_object_unwrap_ex(void *usr,void *session_usr,hhsm_sessi
     hhsm_pkcs11_object_t wrapping;
     err=hhsm_pkcs11_object_get(state,session.slot_id,wrapping_key_handle,&wrapping);
     if(err!=HHSM_OK) return err;
-    /* 解析信封 */
+    /* 解析信封头部；头部字段仅用于与调用方完整模板交叉校验，不作为策略来源。 */
     if(wrapped_length<48U) return HHSM_ERR_INTEGRITY;
     if(memcmp(wrapped,hhsm_pkcs11_wrap_magic,8U)!=0) return HHSM_ERR_INTEGRITY;
     size_t offset=8U;
@@ -2683,6 +2720,10 @@ hhsm_error_t hhsm_pkcs11_object_unwrap_ex(void *usr,void *session_usr,hhsm_sessi
         return HHSM_ERR_INTEGRITY;
     }
     if((size_t)ck_wrapped_length==0U) return HHSM_ERR_INTEGRITY;
+    if((meta.object_class!=HHSM_OBJECT_CLASS_SECRET_KEY) || (meta.material_length==0U))
+    {
+        return HHSM_ERR_INTEGRITY;
+    }
     meta.allowed_mechanism_count=allowed_count;
     for(uint32_t i=0;i<allowed_count;i++)
     {
@@ -2702,71 +2743,39 @@ hhsm_error_t hhsm_pkcs11_object_unwrap_ex(void *usr,void *session_usr,hhsm_sessi
     }
     meta.label[label_length]='\0';
     const uint8_t *ck_wrapped=wrapped+offset;
-    offset+=ck_wrapped_length;
-    if(meta.object_class!=HHSM_OBJECT_CLASS_SECRET_KEY)
+    /* 调用方模板必须完整指定对象策略与身份字段，并与信封头部完全一致。 */
+    if((params->object_class!=HHSM_OBJECT_CLASS_SECRET_KEY) ||
+            (params->algorithm==HHSM_MECH_NONE) ||
+            (params->usage==HHSM_OBJECT_USAGE_NONE) ||
+            (params->allowed_mechanism_count==0U) ||
+            (params->allowed_mechanism_count>HHSM_OBJECT_MAX_MECHANISMS) ||
+            (params->label[0]=='\0') ||
+            (params->material_length==0U) || (params->material_length>(size_t)UINT32_MAX))
     {
-        return HHSM_ERR_NOT_SUPPORTED;
+        return HHSM_ERR_INVALID_ARGUMENT;
     }
-    /* 应用调用方模板覆盖。 */
-    if(params!=NULL)
+    hhsm_pkcs11_object_t normalized;
+    err=hhsm_pkcs11_normalize_metadata(params,&normalized);
+    if(err!=HHSM_OK) return err;
+    normalized.material_length=(uint32_t)params->material_length;
+    if(!hhsm_pkcs11_wrap_metadata_matches(&meta,&normalized))
     {
-        if((params->object_class!=HHSM_OBJECT_CLASS_NONE) && (params->object_class!=meta.object_class))
-        {
-            return HHSM_ERR_INVALID_ARGUMENT;
-        }
-        if(params->label[0]!='\0')
-        {
-            size_t label_len=hhsm_bounded_string_length(params->label,HHSM_OBJECT_LABEL_MAX);
-            if((label_len==0U) || (label_len>=HHSM_OBJECT_LABEL_MAX)) return HHSM_ERR_INVALID_ARGUMENT;
-            memset(meta.label,0,sizeof(meta.label));
-            memcpy(meta.label,params->label,label_len);
-        }
-        if(params->id_length>0U)
-        {
-            if(params->id_length>HHSM_OBJECT_ID_MAX) return HHSM_ERR_INVALID_ARGUMENT;
-            memset(meta.id,0,sizeof(meta.id));
-            memcpy(meta.id,params->id,params->id_length);
-            meta.id_length=params->id_length;
-        }
-        if((params->flags&HHSM_OBJECT_FLAG_NEVER_EXTRACTABLE)!=0U)
-        {
-            meta.flags|=HHSM_OBJECT_FLAG_NEVER_EXTRACTABLE;
-            meta.flags&=(uint32_t)~HHSM_OBJECT_FLAG_EXTRACTABLE;
-        }
+        return HHSM_ERR_INTEGRITY;
     }
-    /* 校验/规范化元数据，不涉及明文材料。 */
-    hhsm_object_template_t *tmpl=(hhsm_object_template_t *)state->services.alloc(sizeof(*tmpl),state->services.mem_usr);
     hhsm_pkcs11_template_t *builder=(hhsm_pkcs11_template_t *)state->services.alloc(sizeof(*builder),state->services.mem_usr);
     hhsm_pkcs11_mech_holder_t *holder=(hhsm_pkcs11_mech_holder_t *)state->services.alloc(sizeof(*holder),state->services.mem_usr);
-    if((tmpl==NULL) || (builder==NULL) || (holder==NULL))
+    if((builder==NULL) || (holder==NULL))
     {
-        if(tmpl!=NULL) state->services.free(tmpl,state->services.mem_usr);
         if(builder!=NULL) state->services.free(builder,state->services.mem_usr);
         if(holder!=NULL) state->services.free(holder,state->services.mem_usr);
         return HHSM_ERR_NO_MEMORY;
     }
-    hhsm_object_template_init(tmpl);
-    tmpl->object_class=meta.object_class;
-    tmpl->flags=meta.flags;
-    tmpl->usage=meta.usage;
-    tmpl->algorithm=meta.algorithm;
-    tmpl->allowed_mechanism_count=meta.allowed_mechanism_count;
-    memcpy(tmpl->allowed_mechanisms,meta.allowed_mechanisms,sizeof(tmpl->allowed_mechanisms));
-    tmpl->id_length=meta.id_length;
-    memcpy(tmpl->id,meta.id,sizeof(tmpl->id));
-    hhsm_copy_string(tmpl->label,sizeof(tmpl->label),meta.label);
-    hhsm_pkcs11_object_t normalized;
-    err=hhsm_pkcs11_normalize_metadata(tmpl,&normalized);
-    if(err==HHSM_OK)
+    hhsm_pkcs11_template_init(builder);
+    if(!hhsm_pkcs11_object_common_attrs(state,builder,&normalized))
     {
-        normalized.material_length=meta.material_length;
-        hhsm_pkcs11_template_init(builder);
-        if(!hhsm_pkcs11_object_common_attrs(state,builder,&normalized))
-        {
-            err=HHSM_ERR_INVALID_ARGUMENT;
-        }
-        /* C_UnwrapKey模板不携带CKA_VALUE_LEN，由模块根据解包结果确定长度。 */
+        err=HHSM_ERR_INVALID_ARGUMENT;
     }
+    /* C_UnwrapKey模板不携带CKA_VALUE_LEN，由模块根据解包结果确定长度。 */
     CK_MECHANISM_TYPE ckm=0U;
     if(err==HHSM_OK)
     {
@@ -2793,18 +2802,13 @@ hhsm_error_t hhsm_pkcs11_object_unwrap_ex(void *usr,void *session_usr,hhsm_sessi
     }
     if(err==HHSM_OK)
     {
-        meta.ck_handle=new_ck;
-        meta.token_object=true;
-        meta.created_ms=now;
-        meta.modified_ms=now;
-        meta.generation=1U;
-        /* 应用规范化后的安全标志，保留调用方覆盖后的标签/ID。 */
-        meta.flags=normalized.flags;
-        meta.usage=normalized.usage;
-        meta.allowed_mechanism_count=normalized.allowed_mechanism_count;
-        memcpy(meta.allowed_mechanisms,normalized.allowed_mechanisms,sizeof(meta.allowed_mechanisms));
+        normalized.ck_handle=new_ck;
+        normalized.token_object=true;
+        normalized.created_ms=now;
+        normalized.modified_ms=now;
+        normalized.generation=1U;
         uint64_t new_handle=0U;
-        err=hhsm_pkcs11_object_alloc_handle(state,session.slot_id,&meta,&new_handle);
+        err=hhsm_pkcs11_object_alloc_handle(state,session.slot_id,&normalized,&new_handle);
         if(err==HHSM_OK)
         {
             hhsm_pkcs11_object_t stored;
@@ -2825,7 +2829,6 @@ hhsm_error_t hhsm_pkcs11_object_unwrap_ex(void *usr,void *session_usr,hhsm_sessi
             (void)state->fn->C_DestroyObject(session.ck_session,new_ck);
         }
     }
-    state->services.free(tmpl,state->services.mem_usr);
     state->services.free(builder,state->services.mem_usr);
     state->services.free(holder,state->services.mem_usr);
     if(err!=HHSM_OK)

@@ -55,7 +55,10 @@ hhsm_error_t hhsm_memory_store_remove(void *usr,const char *key,uint64_t expecte
 
 /*
  * 加密备份/恢复参数。passphrase仅在该次调用内使用，不保留。
- * restore要求目标令牌未初始化，并通过generation与格式版本防止回滚。
+ * 备份导出与恢复仅允许通过会话级接口执行：会话须为已登录的SO读写会话并具备
+ * HHSM_PERM_BACKUP权限。导出仅允许导出会话所在槽位；恢复已初始化槽位必须指定
+ * HHSM_BACKUP_FLAG_OVERWRITE且会话须位于同一槽位；恢复未初始化槽位可由同一
+ * provider内已认证的SO读写会话授权。restore通过generation与格式版本防止回滚。
  */
 #define HHSM_BACKUP_FLAG_ALLOW_MIGRATION        (1U << 0)
 #define HHSM_BACKUP_FLAG_OVERWRITE              (1U << 1)
@@ -73,6 +76,13 @@ typedef struct hhsm_backup_params
 } hhsm_backup_params_t;
 
 void hhsm_backup_params_init(hhsm_backup_params_t *params);
+hhsm_error_t hhsm_session_backup_export(hhsm_session_t *session,hhsm_slot_id_t slot_id,
+                                        const hhsm_backup_params_t *params,
+                                        uint8_t *output,size_t output_capacity,size_t *output_length);
+hhsm_error_t hhsm_session_backup_restore(hhsm_session_t *session,hhsm_slot_id_t slot_id,
+                                         const hhsm_backup_params_t *params,
+                                         const uint8_t *input,size_t input_length);
+/* 旧provider级接口保留符号与参数布局，默认拒绝并返回HHSM_ERR_ACCESS_DENIED。 */
 hhsm_error_t hhsm_backup_export(hhsm_provider_t *provider,hhsm_slot_id_t slot_id,
                                 const hhsm_backup_params_t *params,
                                 uint8_t *output,size_t output_capacity,size_t *output_length);

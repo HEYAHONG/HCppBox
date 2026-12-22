@@ -392,6 +392,9 @@ static bool test_mock_permissions_and_roles()
     CHECK((hhsm_role_permissions(HHSM_ROLE_USER)&HHSM_PERM_USER_PIN_CHANGE)!=0U);
     CHECK((hhsm_role_permissions(HHSM_ROLE_USER)&HHSM_PERM_TOKEN_UNINIT)==0U);
     CHECK((hhsm_role_permissions(HHSM_ROLE_SO)&HHSM_PERM_TOKEN_UNINIT)!=0U);
+    CHECK((hhsm_role_permissions(HHSM_ROLE_SO)&HHSM_PERM_BACKUP)!=0U);
+    CHECK((hhsm_role_permissions(HHSM_ROLE_USER)&HHSM_PERM_BACKUP)==0U);
+    CHECK((hhsm_role_permissions(HHSM_ROLE_PUBLIC)&HHSM_PERM_BACKUP)==0U);
     CHECK(hhsm_role_permissions((hhsm_role_t)99)==HHSM_PERM_NONE);
 
     const uint8_t pin[]={'1','2','3','4'};

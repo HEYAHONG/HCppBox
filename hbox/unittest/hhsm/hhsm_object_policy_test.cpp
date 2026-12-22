@@ -780,10 +780,10 @@ static bool test_mock_object_policy_and_faults()
     request.mechanism=HHSM_MECH_AES_GCM;
     CHECK(hhsm_object_use(object,&request)==HHSM_ERR_INVALID_ARGUMENT);
 
-    /* mock提供原子状态回调，但未实现备份回调时返回NOT_SUPPORTED。 */
+    /* 密钥对象拒绝通用原子状态读取；未实现备份回调的provider明确拒绝。 */
     hhsm_atomic_state_t *state=NULL;
-    CHECK(hhsm_atomic_state_open(object,&state)==HHSM_OK);
-    CHECK(hhsm_atomic_state_close(state)==HHSM_OK);
+    CHECK(hhsm_atomic_state_open(object,&state)==HHSM_ERR_POLICY);
+    CHECK(state==NULL);
     uint8_t backup_buffer[64];
     size_t backup_length=0U;
     hhsm_backup_params_t backup_params;
@@ -791,7 +791,7 @@ static bool test_mock_object_policy_and_faults()
     const uint8_t passphrase[]={'p','a','s','s'};
     backup_params.passphrase=passphrase;
     backup_params.passphrase_length=sizeof(passphrase);
-    CHECK(hhsm_backup_export(provider,0U,&backup_params,backup_buffer,sizeof(backup_buffer),&backup_length)==HHSM_ERR_NOT_SUPPORTED);
+    CHECK(hhsm_backup_export(provider,0U,&backup_params,backup_buffer,sizeof(backup_buffer),&backup_length)==HHSM_ERR_ACCESS_DENIED);
     hhsm_object_template_t mock_gen_tmpl=tmpl;
     mock_gen_tmpl.material=NULL;
     mock_gen_tmpl.material_length=0U;

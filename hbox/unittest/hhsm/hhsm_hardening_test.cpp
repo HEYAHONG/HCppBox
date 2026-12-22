@@ -297,11 +297,15 @@ static bool test_secure_zero_and_audit_redaction(void)
     backup.passphrase=backup_pass;
     backup.passphrase_length=sizeof(backup_pass);
     backup.kdf_iterations=1000U;
+    hhsm_session_t *so_session=NULL;
+    CHECK(hhsm_session_open(provider,&open,&so_session)==HHSM_OK);
+    CHECK(hhsm_session_login(so_session,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_OK);
     size_t backup_length=0U;
-    CHECK(hhsm_backup_export(provider,0U,&backup,NULL,0U,&backup_length)==HHSM_ERR_BUFFER_TOO_SMALL);
+    CHECK(hhsm_session_backup_export(so_session,0U,&backup,NULL,0U,&backup_length)==HHSM_ERR_BUFFER_TOO_SMALL);
     CHECK(backup_length>64U);
     std::vector<uint8_t> backup_blob(backup_length);
-    CHECK(hhsm_backup_export(provider,0U,&backup,backup_blob.data(),backup_blob.size(),&backup_length)==HHSM_OK);
+    CHECK(hhsm_session_backup_export(so_session,0U,&backup,backup_blob.data(),backup_blob.size(),&backup_length)==HHSM_OK);
+    CHECK(hhsm_session_close(so_session)==HHSM_OK);
     CHECK(!contains_bytes(backup_blob.data(),backup_length,target_material,sizeof(target_material)));
     CHECK(!contains_bytes(backup_blob.data(),backup_length,plaintext_marker,sizeof(plaintext_marker)));
     CHECK(!contains_bytes(backup_blob.data(),backup_length,so_pin,sizeof(so_pin)));
@@ -614,10 +618,21 @@ static bool test_lengths_limits_and_policy(void)
     CHECK(data_object==NULL);
 
     hhsm_atomic_state_t *state=NULL;
-    CHECK(hhsm_atomic_state_open(key,&state)==HHSM_OK);
+    CHECK(hhsm_atomic_state_open(key,&state)==HHSM_ERR_POLICY);
+    CHECK(state==NULL);
+    hhsm_object_template_t state_data_tmpl;
+    hhsm_object_template_init(&state_data_tmpl);
+    state_data_tmpl.object_class=HHSM_OBJECT_CLASS_DATA;
+    snprintf(state_data_tmpl.label,sizeof(state_data_tmpl.label),"LimitStateData");
+    state_data_tmpl.material=&one_byte;
+    state_data_tmpl.material_length=1U;
+    hhsm_object_t *state_data=NULL;
+    CHECK(hhsm_object_import(session,&state_data_tmpl,&state_data)==HHSM_OK);
+    CHECK(hhsm_atomic_state_open(state_data,&state)==HHSM_OK);
     uint64_t new_generation=0U;
     CHECK(hhsm_atomic_state_compare_and_swap(state,0U,&one_byte,HHSM_SOFT_MAX_STATE_BYTES+1U,&new_generation)==HHSM_ERR_INVALID_ARGUMENT);
     CHECK(hhsm_atomic_state_close(state)==HHSM_OK);
+    CHECK(hhsm_object_close(state_data)==HHSM_OK);
 
     hhsm_mechanism_params_t hash_params;
     hhsm_mechanism_params_init(&hash_params);

@@ -1768,6 +1768,22 @@ static bool test_asymmetric_and_derive()
     return true;
 }
 
+static void fill_wrap_target_unwrap_template(hhsm_object_template_t *tmpl,size_t material_length)
+{
+    hhsm_object_template_init(tmpl);
+    tmpl->object_class=HHSM_OBJECT_CLASS_SECRET_KEY;
+    tmpl->flags=HHSM_OBJECT_FLAG_EXTRACTABLE;
+    tmpl->usage=HHSM_OBJECT_USAGE_ENCRYPT|HHSM_OBJECT_USAGE_DECRYPT;
+    tmpl->algorithm=HHSM_MECH_AES_GCM;
+    tmpl->allowed_mechanism_count=1U;
+    tmpl->allowed_mechanisms[0]=HHSM_MECH_AES_GCM;
+    tmpl->id[0]=0x11U;
+    tmpl->id[1]=0x22U;
+    tmpl->id_length=2U;
+    snprintf(tmpl->label,sizeof(tmpl->label),"WrapExTarget");
+    tmpl->material_length=material_length;
+}
+
 static bool test_wrap_unwrap()
 {
     hhsm_pkcs11_mock_reset();
@@ -1789,10 +1805,22 @@ static bool test_wrap_unwrap()
         0x41,0x42,0x43,0x44,0x45,0x46,0x47,0x48,0x49,0x4A,0x4B,0x4C,0x4D,0x4E,0x4F,0x50
     };
     const hhsm_mechanism_t target_allowed[1]={HHSM_MECH_AES_GCM};
+    hhsm_object_template_t target_tmpl;
+    hhsm_object_template_init(&target_tmpl);
+    target_tmpl.object_class=HHSM_OBJECT_CLASS_SECRET_KEY;
+    target_tmpl.flags=HHSM_OBJECT_FLAG_EXTRACTABLE;
+    target_tmpl.usage=HHSM_OBJECT_USAGE_ENCRYPT|HHSM_OBJECT_USAGE_DECRYPT;
+    target_tmpl.algorithm=HHSM_MECH_AES_GCM;
+    target_tmpl.allowed_mechanism_count=1U;
+    target_tmpl.allowed_mechanisms[0]=HHSM_MECH_AES_GCM;
+    target_tmpl.id[0]=0x11U;
+    target_tmpl.id[1]=0x22U;
+    target_tmpl.id_length=2U;
+    snprintf(target_tmpl.label,sizeof(target_tmpl.label),"WrapExTarget");
+    target_tmpl.material=target_material;
+    target_tmpl.material_length=sizeof(target_material);
     hhsm_object_t *target=NULL;
-    CHECK(import_secret(&env,HHSM_MECH_AES_GCM,HHSM_OBJECT_USAGE_ENCRYPT|HHSM_OBJECT_USAGE_DECRYPT,
-            target_allowed,1U,"WrapExTarget",target_material,sizeof(target_material),
-            HHSM_OBJECT_FLAG_EXTRACTABLE,&target));
+    CHECK(hhsm_object_import(env.session,&target_tmpl,&target)==HHSM_OK);
     hhsm_mechanism_params_t params;
     hhsm_object_attributes_t attrs;
     for(size_t mi=0;mi<2U;mi++)
@@ -1811,15 +1839,14 @@ static bool test_wrap_unwrap()
             CHECK(memcmp(wrapped+i,target_material,sizeof(target_material))!=0);
         }
         hhsm_object_template_t unwrap_tmpl;
-        hhsm_object_template_init(&unwrap_tmpl);
-        unwrap_tmpl.object_class=HHSM_OBJECT_CLASS_SECRET_KEY;
-        snprintf(unwrap_tmpl.label,sizeof(unwrap_tmpl.label),"WrapExUnwrapped");
+        fill_wrap_target_unwrap_template(&unwrap_tmpl,sizeof(target_material));
         hhsm_object_t *unwrapped=NULL;
         CHECK(hhsm_object_unwrap_key_ex(wrap_key,&params,&unwrap_tmpl,wrapped,wrapped_len,&unwrapped)==HHSM_OK);
         CHECK(hhsm_object_get_attributes(unwrapped,&attrs)==HHSM_OK);
         CHECK(attrs.object_class==HHSM_OBJECT_CLASS_SECRET_KEY);
         CHECK(attrs.material_length==sizeof(target_material));
-        CHECK(strcmp(attrs.label,"WrapExUnwrapped")==0);
+        CHECK(strcmp(attrs.label,"WrapExTarget")==0);
+        CHECK(attrs.id_length==2U && attrs.id[0]==0x11U && attrs.id[1]==0x22U);
         CHECK(attrs.algorithm==HHSM_MECH_AES_GCM);
         CHECK((attrs.flags&HHSM_OBJECT_FLAG_SENSITIVE)!=0U);
         size_t unwrapped_export_len=0U;
@@ -1861,6 +1888,48 @@ static bool test_wrap_unwrap()
         CHECK(hhsm_object_unwrap_key_ex(wrap_key,&params,&unwrap_tmpl,wrapped,wrapped_len-1U,&bad_unwrapped)==HHSM_ERR_INTEGRITY);
         CHECK(bad_unwrapped==NULL);
         CHECK(hhsm_object_unwrap_key_ex(wrap_key,&params,&unwrap_tmpl,wrapped,10U,&bad_unwrapped)==HHSM_ERR_INTEGRITY);
+        /* 逐头字段单字节篡改必须拒绝，不信任未认证信封元数据。 */
+        {
+            size_t allowed_offset=48U;
+            size_t id_offset=allowed_offset+4U;
+            size_t label_offset=id_offset+2U;
+            const size_t header_offsets[]={12U,16U,20U,24U,28U,32U,36U,40U,44U,
+                                           allowed_offset,id_offset,label_offset};
+            for(size_t ti=0U;ti<sizeof(header_offsets)/sizeof(header_offsets[0]);ti++)
+            {
+                std::vector<uint8_t> header_tampered(wrapped,wrapped+wrapped_len);
+                header_tampered[header_offsets[ti]]^=0x01U;
+                hhsm_object_t *tamper_unwrapped=NULL;
+                CHECK(hhsm_object_unwrap_key_ex(wrap_key,&params,&unwrap_tmpl,
+                        header_tampered.data(),header_tampered.size(),&tamper_unwrapped)!=HHSM_OK);
+                CHECK(tamper_unwrapped==NULL);
+            }
+            /* 调用方模板扩展用途/机制、缺失完整策略或标签不匹配均拒绝。 */
+            hhsm_object_template_t expanded_usage=unwrap_tmpl;
+            expanded_usage.usage|=HHSM_OBJECT_USAGE_SIGN;
+            hhsm_object_t *expanded_unwrapped=NULL;
+            CHECK(hhsm_object_unwrap_key_ex(wrap_key,&params,&expanded_usage,wrapped,wrapped_len,
+                    &expanded_unwrapped)==HHSM_ERR_INTEGRITY);
+            CHECK(expanded_unwrapped==NULL);
+            hhsm_object_template_t expanded_mech=unwrap_tmpl;
+            expanded_mech.allowed_mechanism_count=2U;
+            expanded_mech.allowed_mechanisms[1]=HHSM_MECH_AES_CBC;
+            CHECK(hhsm_object_unwrap_key_ex(wrap_key,&params,&expanded_mech,wrapped,wrapped_len,
+                    &expanded_unwrapped)==HHSM_ERR_INTEGRITY);
+            CHECK(expanded_unwrapped==NULL);
+            hhsm_object_template_t partial_tmpl;
+            hhsm_object_template_init(&partial_tmpl);
+            partial_tmpl.object_class=HHSM_OBJECT_CLASS_SECRET_KEY;
+            snprintf(partial_tmpl.label,sizeof(partial_tmpl.label),"WrapExTarget");
+            CHECK(hhsm_object_unwrap_key_ex(wrap_key,&params,&partial_tmpl,wrapped,wrapped_len,
+                    &expanded_unwrapped)==HHSM_ERR_INVALID_ARGUMENT);
+            CHECK(expanded_unwrapped==NULL);
+            hhsm_object_template_t wrong_label=unwrap_tmpl;
+            snprintf(wrong_label.label,sizeof(wrong_label.label),"OtherLabel");
+            CHECK(hhsm_object_unwrap_key_ex(wrap_key,&params,&wrong_label,wrapped,wrapped_len,
+                    &expanded_unwrapped)==HHSM_ERR_INTEGRITY);
+            CHECK(expanded_unwrapped==NULL);
+        }
         CHECK(hhsm_object_close(unwrapped)==HHSM_OK);
     }
     /* 策略拒绝与不支持机制。 */
@@ -1916,14 +1985,12 @@ static bool test_wrap_unwrap()
     CHECK(wrapped_len<=sizeof(hybrid_wrapped));
     CHECK(hhsm_object_wrap_key_ex(rsa_pub,target,&hybrid,hybrid_wrapped,sizeof(hybrid_wrapped),&wrapped_len)==HHSM_OK);
     hhsm_object_template_t hut;
-    hhsm_object_template_init(&hut);
-    hut.object_class=HHSM_OBJECT_CLASS_SECRET_KEY;
-    snprintf(hut.label,sizeof(hut.label),"RsaUnwrapped");
+    fill_wrap_target_unwrap_template(&hut,sizeof(target_material));
     hhsm_object_t *hunwrapped=NULL;
     CHECK(hhsm_object_unwrap_key_ex(rsa_priv,&hybrid,&hut,hybrid_wrapped,wrapped_len,&hunwrapped)==HHSM_OK);
     CHECK(hhsm_object_get_attributes(hunwrapped,&attrs)==HHSM_OK);
     CHECK(attrs.material_length==sizeof(target_material));
-    CHECK(strcmp(attrs.label,"RsaUnwrapped")==0);
+    CHECK(strcmp(attrs.label,"WrapExTarget")==0);
     hybrid_wrapped[wrapped_len-1U]^=1U;
     hhsm_object_t *hbad=NULL;
     CHECK(hhsm_object_unwrap_key_ex(rsa_priv,&hybrid,&hut,hybrid_wrapped,wrapped_len,&hbad)==HHSM_ERR_AUTHENTICATION);
@@ -1932,9 +1999,7 @@ static bool test_wrap_unwrap()
     wrapped_len=0U;
     CHECK(hhsm_object_wrap_key(wrap_key,target,wrapped_buf,sizeof(wrapped_buf),&wrapped_len)==HHSM_OK);
     hhsm_object_template_t legacy_tmpl;
-    hhsm_object_template_init(&legacy_tmpl);
-    legacy_tmpl.object_class=HHSM_OBJECT_CLASS_SECRET_KEY;
-    snprintf(legacy_tmpl.label,sizeof(legacy_tmpl.label),"LegacyUnwrap");
+    fill_wrap_target_unwrap_template(&legacy_tmpl,sizeof(target_material));
     hhsm_object_t *legacy_unwrapped=NULL;
     CHECK(hhsm_object_unwrap_key(wrap_key,&legacy_tmpl,wrapped_buf,wrapped_len,&legacy_unwrapped)==HHSM_OK);
     CHECK(hhsm_object_get_attributes(legacy_unwrapped,&attrs)==HHSM_OK);
@@ -2019,7 +2084,7 @@ static bool test_faults_fail_closed_and_unsupported()
     memset(&stateful_info,0,sizeof(stateful_info));
     CHECK(hhsm_object_stateful_signature_info(key,&stateful_info)==HHSM_ERR_NOT_SUPPORTED);
     hhsm_atomic_state_t *state=NULL;
-    CHECK(hhsm_atomic_state_open(key,&state)==HHSM_ERR_NOT_SUPPORTED);
+    CHECK(hhsm_atomic_state_open(key,&state)==HHSM_ERR_POLICY);
     CHECK(state==NULL);
     hhsm_backup_params_t backup;
     hhsm_backup_params_init(&backup);
@@ -2027,8 +2092,11 @@ static bool test_faults_fail_closed_and_unsupported()
     backup.passphrase=passphrase; backup.passphrase_length=sizeof(passphrase);
     uint8_t backup_out[64];
     size_t backup_len=0U;
-    CHECK(hhsm_backup_export(env.provider,0U,&backup,backup_out,sizeof(backup_out),&backup_len)==HHSM_ERR_NOT_SUPPORTED);
-    CHECK(hhsm_backup_restore(env.provider,0U,&backup,backup_out,sizeof(backup_out))==HHSM_ERR_NOT_SUPPORTED);
+    CHECK(hhsm_backup_export(env.provider,0U,&backup,backup_out,sizeof(backup_out),&backup_len)==HHSM_ERR_ACCESS_DENIED);
+    CHECK(backup_len==0U);
+    CHECK(hhsm_backup_restore(env.provider,0U,&backup,backup_out,sizeof(backup_out))==HHSM_ERR_ACCESS_DENIED);
+    CHECK(hhsm_session_backup_export(env.session,0U,&backup,backup_out,sizeof(backup_out),&backup_len)==HHSM_ERR_ACCESS_DENIED);
+    CHECK(hhsm_session_backup_restore(env.session,0U,&backup,backup_out,sizeof(backup_out))==HHSM_ERR_ACCESS_DENIED);
     hhsm_operation_request_t async_req;
     hhsm_operation_request_init(&async_req);
     async_req.kind=HHSM_OPERATION_KIND_ENCRYPT;
@@ -2834,6 +2902,7 @@ static bool test_token_admin_extensions_and_recovery()
     CHECK((info.capabilities&HHSM_CAP_SO_PIN)!=0U);
     CHECK((info.capabilities&HHSM_CAP_USER_PIN)!=0U);
     CHECK((info.capabilities&HHSM_CAP_ASYNC)!=0U);
+    CHECK((info.capabilities&HHSM_CAP_BACKUP)!=0U);
     CHECK((info.capabilities&HHSM_CAP_STATEFUL_SIGNATURE)==0U);
     CHECK((info.capabilities&HHSM_CAP_HPKE)==0U);
 
@@ -3331,11 +3400,12 @@ static bool test_stateful_state_backup_and_vendor()
     CHECK(hhsm_atomic_state_compare_and_swap(state,1U,state_conflict,sizeof(state_conflict),&new_generation)==HHSM_ERR_STORAGE);
     ext.fail_state_cas=false;
     CHECK(hhsm_atomic_state_close(state)==HHSM_OK);
-    /* 状态化私钥不得通过通用原子状态接口修改状态。 */
+    /* 密钥对象不得通过通用原子状态接口读取或修改状态。 */
     hhsm_atomic_state_t *stateful_state=NULL;
-    CHECK(hhsm_atomic_state_open(hss_key,&stateful_state)==HHSM_OK);
-    CHECK(hhsm_atomic_state_compare_and_swap(stateful_state,0U,state_v1,sizeof(state_v1),&new_generation)==HHSM_ERR_POLICY);
-    CHECK(hhsm_atomic_state_close(stateful_state)==HHSM_OK);
+    CHECK(hhsm_atomic_state_open(hss_key,&stateful_state)==HHSM_ERR_POLICY);
+    CHECK(stateful_state==NULL);
+    CHECK(hhsm_object_stateful_signature_info(hss_key,&stateful_info)==HHSM_OK);
+    CHECK(stateful_info.leaf_index==3U && stateful_info.state_generation==4U);
 
     /* 备份恢复扩展。 */
     hhsm_backup_params_t backup;
@@ -3345,28 +3415,43 @@ static bool test_stateful_state_backup_and_vendor()
     backup.passphrase_length=sizeof(passphrase);
     uint8_t backup_buffer[128];
     size_t backup_length=0U;
-    CHECK(hhsm_backup_export(env.provider,0U,&backup,NULL,0U,&backup_length)==HHSM_ERR_BUFFER_TOO_SMALL);
+    /* 旧provider级接口与非SO会话均拒绝；SO读写会话经扩展回调执行。 */
+    memset(backup_buffer,0xAA,sizeof(backup_buffer));
+    CHECK(hhsm_backup_export(env.provider,0U,&backup,backup_buffer,sizeof(backup_buffer),&backup_length)==HHSM_ERR_ACCESS_DENIED);
+    CHECK(backup_length==0U);
+    for(size_t i=0;i<sizeof(backup_buffer);i++) CHECK(backup_buffer[i]==0U);
+    CHECK(hhsm_backup_restore(env.provider,0U,&backup,backup_buffer,64U)==HHSM_ERR_ACCESS_DENIED);
+    CHECK(hhsm_session_backup_export(env.session,0U,&backup,backup_buffer,sizeof(backup_buffer),&backup_length)==HHSM_ERR_ACCESS_DENIED);
+    CHECK(hhsm_session_backup_restore(env.session,0U,&backup,backup_buffer,64U)==HHSM_ERR_ACCESS_DENIED);
+    CHECK(ext.backup_export_calls==0 && ext.backup_restore_calls==0);
+    const uint8_t so_pin[]={'1','2','3','4','5','6'};
+    const uint8_t user_pin[]={'1','2','3','4'};
+    CHECK(hhsm_session_logout(env.session)==HHSM_OK);
+    CHECK(hhsm_session_login(env.session,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_OK);
+    CHECK(hhsm_session_backup_export(env.session,0U,&backup,NULL,0U,&backup_length)==HHSM_ERR_BUFFER_TOO_SMALL);
     CHECK(backup_length==64U);
-    CHECK(hhsm_backup_export(env.provider,0U,&backup,backup_buffer,sizeof(backup_buffer),&backup_length)==HHSM_OK);
+    CHECK(hhsm_session_backup_export(env.session,0U,&backup,backup_buffer,sizeof(backup_buffer),&backup_length)==HHSM_OK);
     CHECK(backup_length==64U);
     for(size_t i=0;i+sizeof(passphrase)<=backup_length;i++)
     {
         CHECK(memcmp(backup_buffer+i,passphrase,sizeof(passphrase))!=0);
     }
-    CHECK(hhsm_backup_restore(env.provider,0U,&backup,backup_buffer,backup_length)==HHSM_OK);
+    CHECK(hhsm_session_backup_restore(env.session,0U,&backup,backup_buffer,backup_length)==HHSM_OK);
     backup_buffer[10]^=1U;
-    CHECK(hhsm_backup_restore(env.provider,0U,&backup,backup_buffer,backup_length)==HHSM_ERR_AUTHENTICATION);
+    CHECK(hhsm_session_backup_restore(env.session,0U,&backup,backup_buffer,backup_length)==HHSM_ERR_AUTHENTICATION);
     backup_buffer[10]^=1U;
     ext.fail_backup_export=true;
     memset(backup_buffer,0xAA,sizeof(backup_buffer));
     backup_length=99U;
-    CHECK(hhsm_backup_export(env.provider,0U,&backup,backup_buffer,sizeof(backup_buffer),&backup_length)==HHSM_ERR_STORAGE);
+    CHECK(hhsm_session_backup_export(env.session,0U,&backup,backup_buffer,sizeof(backup_buffer),&backup_length)==HHSM_ERR_STORAGE);
     CHECK(backup_length==0U);
     for(size_t i=0;i<sizeof(backup_buffer);i++) CHECK(backup_buffer[i]==0U);
     ext.fail_backup_export=false;
     ext.fail_backup_restore=true;
-    CHECK(hhsm_backup_restore(env.provider,0U,&backup,backup_buffer,64U)==HHSM_ERR_STORAGE);
+    CHECK(hhsm_session_backup_restore(env.session,0U,&backup,backup_buffer,64U)==HHSM_ERR_STORAGE);
     ext.fail_backup_restore=false;
+    CHECK(hhsm_session_logout(env.session)==HHSM_OK);
+    CHECK(hhsm_session_login(env.session,HHSM_ROLE_USER,user_pin,sizeof(user_pin))==HHSM_OK);
     CHECK(ext.backup_export_calls==3 && ext.backup_restore_calls==3);
     CHECK(audit_has(&env.audit,HHSM_AUDIT_EVENT_BACKUP_EXPORT,HHSM_OK));
     CHECK(audit_has(&env.audit,HHSM_AUDIT_EVENT_BACKUP_RESTORE,HHSM_OK));

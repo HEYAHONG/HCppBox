@@ -8701,6 +8701,8 @@ static const hruntime_symbol_t hruntime_hbox_symbol[]=
     {hdefaults_str(hhsm_memory_store_store),(uintptr_t)&hhsm_memory_store_store},
     {hdefaults_str(hhsm_memory_store_remove),(uintptr_t)&hhsm_memory_store_remove},
     {hdefaults_str(hhsm_backup_params_init),(uintptr_t)&hhsm_backup_params_init},
+    {hdefaults_str(hhsm_session_backup_export),(uintptr_t)&hhsm_session_backup_export},
+    {hdefaults_str(hhsm_session_backup_restore),(uintptr_t)&hhsm_session_backup_restore},
     {hdefaults_str(hhsm_backup_export),(uintptr_t)&hhsm_backup_export},
     {hdefaults_str(hhsm_backup_restore),(uintptr_t)&hhsm_backup_restore},
     {hdefaults_str(hhsm_mechanism_params_init),(uintptr_t)&hhsm_mechanism_params_init},

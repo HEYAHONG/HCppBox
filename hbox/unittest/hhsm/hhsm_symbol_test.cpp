@@ -98,6 +98,8 @@ int hhsm_symbol_test(int argc,const char *argv[])
         {"hhsm_memory_store_store",(uintptr_t)&hhsm_memory_store_store},
         {"hhsm_memory_store_remove",(uintptr_t)&hhsm_memory_store_remove},
         {"hhsm_backup_params_init",(uintptr_t)&hhsm_backup_params_init},
+        {"hhsm_session_backup_export",(uintptr_t)&hhsm_session_backup_export},
+        {"hhsm_session_backup_restore",(uintptr_t)&hhsm_session_backup_restore},
         {"hhsm_backup_export",(uintptr_t)&hhsm_backup_export},
         {"hhsm_backup_restore",(uintptr_t)&hhsm_backup_restore},
         {"hhsm_mechanism_params_init",(uintptr_t)&hhsm_mechanism_params_init},

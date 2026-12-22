@@ -176,7 +176,8 @@ static hhsm_error_t hhsm_object_wrapper_alloc(hhsm_session_call_t *call,hhsm_ses
 }
 
 static hhsm_error_t hhsm_state_wrapper_alloc(hhsm_session_call_t *call,hhsm_session_t *session,
-        hhsm_object_id_t object_id,uint64_t backend_handle,hhsm_atomic_state_t **out_state)
+        hhsm_object_id_t object_id,hhsm_object_class_t object_class,uint64_t backend_handle,
+        hhsm_atomic_state_t **out_state)
 {
     if(out_state==NULL)
     {
@@ -197,6 +198,7 @@ static hhsm_error_t hhsm_state_wrapper_alloc(hhsm_session_call_t *call,hhsm_sess
     state->backend_session=call->backend_session;
     state->session_id=call->session_id;
     state->object_id=object_id;
+    state->object_class=object_class;
     state->backend_handle=backend_handle;
     hhsm_context_lock(context);
     hhsm_provider_t *provider=call->provider;
@@ -805,7 +807,6 @@ hhsm_error_t hhsm_object_unwrap_key(hhsm_object_t *wrapping_key,const hhsm_objec
         memcpy(&local,params,copy_size);
         local.struct_size=(uint32_t)sizeof(local);
         local.material=NULL;
-        local.material_length=0U;
     }
     hhsm_session_call_t call;
     hhsm_error_t err=hhsm_object_call_begin(wrapping_key,HHSM_PERM_CRYPTO_USE,&call);
@@ -939,7 +940,6 @@ hhsm_error_t hhsm_object_unwrap_key_ex(hhsm_object_t *wrapping_key,
         memcpy(&local,params,copy_size);
         local.struct_size=(uint32_t)sizeof(local);
         local.material=NULL;
-        local.material_length=0U;
     }
     hhsm_session_call_t call;
     hhsm_error_t err=hhsm_object_call_begin(wrapping_key,HHSM_PERM_CRYPTO_USE,&call);
@@ -1244,22 +1244,41 @@ hhsm_error_t hhsm_atomic_state_open(hhsm_object_t *object,hhsm_atomic_state_t **
     }
     else
     {
-        err=provider->ops.state_open(provider->usr,call.backend_session,call.session_id,object->backend_handle);
+        hhsm_object_class_t object_class=HHSM_OBJECT_CLASS_NONE;
+        if(provider->ops.object_get_attributes!=NULL)
+        {
+            hhsm_object_attributes_t attributes;
+            memset(&attributes,0,sizeof(attributes));
+            err=provider->ops.object_get_attributes(provider->usr,call.backend_session,call.session_id,
+                    object->backend_handle,&attributes);
+            if(err==HHSM_OK)
+            {
+                object_class=attributes.object_class;
+            }
+        }
+        if((err==HHSM_OK)&&hhsm_object_class_is_key(object_class))
+        {
+            err=HHSM_ERR_POLICY;
+        }
         if(err==HHSM_OK)
         {
-            hhsm_atomic_state_t *state=NULL;
-            err=hhsm_state_wrapper_alloc(&call,object->session,object->object_id,
-                                         object->backend_handle,&state);
-            if(err!=HHSM_OK)
+            err=provider->ops.state_open(provider->usr,call.backend_session,call.session_id,object->backend_handle);
+            if(err==HHSM_OK)
             {
-                if(provider->ops.state_release!=NULL)
+                hhsm_atomic_state_t *state=NULL;
+                err=hhsm_state_wrapper_alloc(&call,object->session,object->object_id,object_class,
+                                             object->backend_handle,&state);
+                if(err!=HHSM_OK)
                 {
-                    (void)provider->ops.state_release(provider->usr,object->backend_handle);
+                    if(provider->ops.state_release!=NULL)
+                    {
+                        (void)provider->ops.state_release(provider->usr,object->backend_handle);
+                    }
                 }
-            }
-            else
-            {
-                *out_state=state;
+                else
+                {
+                    *out_state=state;
+                }
             }
         }
     }
@@ -1280,7 +1299,11 @@ hhsm_error_t hhsm_atomic_state_get_info(hhsm_atomic_state_t *state,hhsm_atomic_s
         return err;
     }
     hhsm_provider_t *provider=call.provider;
-    if(provider->ops.state_read==NULL)
+    if(hhsm_object_class_is_key(state->object_class))
+    {
+        err=HHSM_ERR_POLICY;
+    }
+    else if(provider->ops.state_read==NULL)
     {
         err=HHSM_ERR_NOT_SUPPORTED;
     }
@@ -1323,7 +1346,11 @@ hhsm_error_t hhsm_atomic_state_read(hhsm_atomic_state_t *state,uint8_t *data,siz
         return err;
     }
     hhsm_provider_t *provider=call.provider;
-    if(provider->ops.state_read==NULL)
+    if(hhsm_object_class_is_key(state->object_class))
+    {
+        err=HHSM_ERR_POLICY;
+    }
+    else if(provider->ops.state_read==NULL)
     {
         err=HHSM_ERR_NOT_SUPPORTED;
     }
@@ -1359,7 +1386,11 @@ hhsm_error_t hhsm_atomic_state_compare_and_swap(hhsm_atomic_state_t *state,uint6
         return err;
     }
     hhsm_provider_t *provider=call.provider;
-    if(provider->ops.state_compare_and_swap==NULL)
+    if(hhsm_object_class_is_key(state->object_class))
+    {
+        err=HHSM_ERR_POLICY;
+    }
+    else if(provider->ops.state_compare_and_swap==NULL)
     {
         err=HHSM_ERR_NOT_SUPPORTED;
     }
@@ -1407,6 +1438,111 @@ hhsm_error_t hhsm_atomic_state_close(hhsm_atomic_state_t *state)
     return err;
 }
 
+static hhsm_error_t hhsm_backup_params_validate(const hhsm_backup_params_t *params)
+{
+    if(params==NULL)
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    if(!hhsm_struct_size_ok(params->struct_size,sizeof(hhsm_backup_params_t)))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    if((params->flags & ~HHSM_BACKUP_FLAG_MASK)!=0U)
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    if((params->passphrase==NULL) || (params->passphrase_length==0U) ||
+            (params->passphrase_length>HHSM_SOFT_PERSIST_PASSPHRASE_MAX))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    if((params->kdf_iterations!=0U) &&
+            (params->kdf_iterations>HHSM_SOFT_PERSIST_KDF_ITERATIONS_MAX))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    return HHSM_OK;
+}
+
+hhsm_error_t hhsm_session_backup_export(hhsm_session_t *session,hhsm_slot_id_t slot_id,
+                                        const hhsm_backup_params_t *params,
+                                        uint8_t *output,size_t output_capacity,size_t *output_length)
+{
+    if(output_length==NULL)
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    *output_length=0U;
+    if((session==NULL) || (params==NULL))
+    {
+        hhsm_fail_output(output,output_capacity,output_length);
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_error_t err=hhsm_backup_params_validate(params);
+    if(err!=HHSM_OK)
+    {
+        hhsm_fail_output(output,output_capacity,output_length);
+        return err;
+    }
+    hhsm_session_call_t call;
+    err=hhsm_session_admin_begin(session,HHSM_PERM_BACKUP,&call);
+    if(err!=HHSM_OK)
+    {
+        hhsm_fail_output(output,output_capacity,output_length);
+        return err;
+    }
+    hhsm_provider_t *provider=call.provider;
+    if(provider->ops.session_backup_export==NULL)
+    {
+        err=HHSM_ERR_NOT_SUPPORTED;
+    }
+    else
+    {
+        err=provider->ops.session_backup_export(provider->usr,call.backend_session,call.session_id,
+                slot_id,params,output,output_capacity,output_length);
+    }
+    hhsm_session_admin_end(&call);
+    if((err!=HHSM_OK) && (err!=HHSM_ERR_BUFFER_TOO_SMALL))
+    {
+        hhsm_fail_output(output,output_capacity,output_length);
+    }
+    return err;
+}
+
+hhsm_error_t hhsm_session_backup_restore(hhsm_session_t *session,hhsm_slot_id_t slot_id,
+                                         const hhsm_backup_params_t *params,
+                                         const uint8_t *input,size_t input_length)
+{
+    if((session==NULL) || (params==NULL) || (input==NULL) || (input_length==0U))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    hhsm_error_t err=hhsm_backup_params_validate(params);
+    if(err!=HHSM_OK)
+    {
+        return err;
+    }
+    hhsm_session_call_t call;
+    err=hhsm_session_admin_begin(session,HHSM_PERM_BACKUP,&call);
+    if(err!=HHSM_OK)
+    {
+        return err;
+    }
+    hhsm_provider_t *provider=call.provider;
+    if(provider->ops.session_backup_restore==NULL)
+    {
+        err=HHSM_ERR_NOT_SUPPORTED;
+    }
+    else
+    {
+        err=provider->ops.session_backup_restore(provider->usr,call.backend_session,call.session_id,
+                slot_id,params,input,input_length);
+    }
+    hhsm_session_admin_end(&call);
+    return err;
+}
+
 hhsm_error_t hhsm_backup_export(hhsm_provider_t *provider,hhsm_slot_id_t slot_id,
                                 const hhsm_backup_params_t *params,
                                 uint8_t *output,size_t output_capacity,size_t *output_length)
@@ -1420,44 +1556,9 @@ hhsm_error_t hhsm_backup_export(hhsm_provider_t *provider,hhsm_slot_id_t slot_id
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    if(!hhsm_struct_size_ok(params->struct_size,sizeof(hhsm_backup_params_t)))
-    {
-        return HHSM_ERR_INVALID_ARGUMENT;
-    }
-    if((params->flags & ~HHSM_BACKUP_FLAG_MASK)!=0U)
-    {
-        return HHSM_ERR_INVALID_ARGUMENT;
-    }
-    if((params->passphrase==NULL) || (params->passphrase_length==0U) ||
-            (params->passphrase_length>HHSM_SOFT_PERSIST_PASSPHRASE_MAX))
-    {
-        return HHSM_ERR_INVALID_ARGUMENT;
-    }
-    if((params->kdf_iterations!=0U) &&
-            (params->kdf_iterations>HHSM_SOFT_PERSIST_KDF_ITERATIONS_MAX))
-    {
-        return HHSM_ERR_INVALID_ARGUMENT;
-    }
-    hhsm_error_t err=hhsm_provider_acquire(provider);
-    if(err!=HHSM_OK)
-    {
-        return err;
-    }
-    if(provider->ops.backup_export==NULL)
-    {
-        err=HHSM_ERR_NOT_SUPPORTED;
-    }
-    else
-    {
-        err=provider->ops.backup_export(provider->usr,slot_id,params,output,output_capacity,output_length);
-    }
-    hhsm_provider_release(provider);
-    if((err!=HHSM_OK) && (err!=HHSM_ERR_BUFFER_TOO_SMALL))
-    {
-        if((output!=NULL) && (output_capacity>0U)) hsecure_zero(output,output_capacity);
-        *output_length=0U;
-    }
-    return err;
+    (void)slot_id;
+    hhsm_fail_output(output,output_capacity,output_length);
+    return HHSM_ERR_ACCESS_DENIED;
 }
 
 hhsm_error_t hhsm_backup_restore(hhsm_provider_t *provider,hhsm_slot_id_t slot_id,
@@ -1468,37 +1569,6 @@ hhsm_error_t hhsm_backup_restore(hhsm_provider_t *provider,hhsm_slot_id_t slot_i
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    if(!hhsm_struct_size_ok(params->struct_size,sizeof(hhsm_backup_params_t)))
-    {
-        return HHSM_ERR_INVALID_ARGUMENT;
-    }
-    if((params->flags & ~HHSM_BACKUP_FLAG_MASK)!=0U)
-    {
-        return HHSM_ERR_INVALID_ARGUMENT;
-    }
-    if((params->passphrase==NULL) || (params->passphrase_length==0U) ||
-            (params->passphrase_length>HHSM_SOFT_PERSIST_PASSPHRASE_MAX))
-    {
-        return HHSM_ERR_INVALID_ARGUMENT;
-    }
-    if((params->kdf_iterations!=0U) &&
-            (params->kdf_iterations>HHSM_SOFT_PERSIST_KDF_ITERATIONS_MAX))
-    {
-        return HHSM_ERR_INVALID_ARGUMENT;
-    }
-    hhsm_error_t err=hhsm_provider_acquire(provider);
-    if(err!=HHSM_OK)
-    {
-        return err;
-    }
-    if(provider->ops.backup_restore==NULL)
-    {
-        err=HHSM_ERR_NOT_SUPPORTED;
-    }
-    else
-    {
-        err=provider->ops.backup_restore(provider->usr,slot_id,params,input,input_length);
-    }
-    hhsm_provider_release(provider);
-    return err;
+    (void)slot_id;
+    return HHSM_ERR_ACCESS_DENIED;
 }

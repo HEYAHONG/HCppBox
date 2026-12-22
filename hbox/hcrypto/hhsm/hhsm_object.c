@@ -110,7 +110,7 @@ static bool hhsm_object_class_valid(hhsm_object_class_t object_class)
     return (object_class>=HHSM_OBJECT_CLASS_DATA) && (object_class<=HHSM_OBJECT_CLASS_DOMAIN_PARAMETERS);
 }
 
-static bool hhsm_object_class_is_key(hhsm_object_class_t object_class)
+bool hhsm_object_class_is_key(hhsm_object_class_t object_class)
 {
     return (object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY) ||
            (object_class==HHSM_OBJECT_CLASS_SECRET_KEY) ||

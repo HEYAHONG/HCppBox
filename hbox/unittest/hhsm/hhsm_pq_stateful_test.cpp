@@ -1067,15 +1067,16 @@ static bool test_stateful_lms(Env *env)
     hhsm_object_attributes_t attrs;
     CHECK(hhsm_object_rotate(priv,&rot,&attrs)==HHSM_ERR_POLICY);
     hhsm_atomic_state_t *astate=NULL;
-    CHECK(hhsm_atomic_state_open(priv,&astate)==HHSM_OK);
+    CHECK(hhsm_atomic_state_open(priv,&astate)==HHSM_ERR_POLICY);
+    CHECK(astate==NULL);
     uint8_t state_buf[HHSM_SOFT_MAX_STATE_BYTES];
+    memset(state_buf,0xAA,sizeof(state_buf));
     size_t state_read_len=sizeof(state_buf);
     uint64_t state_gen=0U;
-    CHECK(hhsm_atomic_state_read(astate,state_buf,&state_read_len,&state_gen)==HHSM_OK);
-    CHECK(state_gen==2U && state_read_len>0U);
-    uint64_t new_gen=0U;
-    CHECK(hhsm_atomic_state_compare_and_swap(astate,2U,state_buf,state_read_len,&new_gen)==HHSM_ERR_POLICY);
-    CHECK(hhsm_atomic_state_close(astate)==HHSM_OK);
+    CHECK(hhsm_atomic_state_read(NULL,state_buf,&state_read_len,&state_gen)==HHSM_ERR_INVALID_ARGUMENT);
+    CHECK(state_read_len==0U && state_gen==0U && is_all_zero(state_buf,sizeof(state_buf)));
+    CHECK(hhsm_object_stateful_signature_info(priv,&info)==HHSM_OK);
+    CHECK(info.leaf_index==2U && info.state_generation==2U);
     /* 未提供randomizer的LMS随机签名可验证 */
     CHECK(stateful_sign(priv,&sp,msg1,sizeof(msg1)-1U,sig.data(),sig.size(),&out_len,true)==HHSM_OK);
     CHECK(verify_data(pub,&sp,msg1,sizeof(msg1)-1U,sig.data(),out_len)==HHSM_OK);
@@ -1149,6 +1150,9 @@ static bool test_stateful_hss(Env *env)
     hhsm_stateful_signature_info_t info;
     CHECK(hhsm_object_stateful_signature_info(priv,&info)==HHSM_OK);
     CHECK(info.mechanism==HHSM_MECH_HSS && info.leaf_index==0U && info.max_leaves==32U && info.state_generation==0U);
+    hhsm_atomic_state_t *hss_astate=NULL;
+    CHECK(hhsm_atomic_state_open(priv,&hss_astate)==HHSM_ERR_POLICY);
+    CHECK(hss_astate==NULL);
     /* HSS不支持确定性种子密钥生成 */
     hhsm_mechanism_params_t det=gp;
     uint8_t dummy_seed[16]={0};
@@ -1244,6 +1248,9 @@ static bool test_stateful_xmss(Env *env)
     hhsm_stateful_signature_info_t info;
     CHECK(hhsm_object_stateful_signature_info(priv,&info)==HHSM_OK);
     CHECK(info.mechanism==HHSM_MECH_XMSS && info.leaf_index==0U && info.max_leaves==1024U);
+    hhsm_atomic_state_t *xmss_astate=NULL;
+    CHECK(hhsm_atomic_state_open(priv,&xmss_astate)==HHSM_ERR_POLICY);
+    CHECK(xmss_astate==NULL);
     const uint8_t msg1[]="XMSS stateful message 1";
     const uint8_t msg2[]="XMSS stateful message 2";
     hhsm_mechanism_params_t sp;
@@ -1369,6 +1376,9 @@ static bool test_stateful_mock_and_mock_fault()
     hhsm_stateful_signature_info_t info;
     CHECK(hhsm_object_stateful_signature_info(priv,&info)==HHSM_OK);
     CHECK(info.leaf_index==1U && info.state_generation==1U);
+    hhsm_atomic_state_t *mock_astate=NULL;
+    CHECK(hhsm_atomic_state_open(priv,&mock_astate)==HHSM_ERR_POLICY);
+    CHECK(mock_astate==NULL);
     CHECK(hhsm_object_stateful_signature_info(priv,&info)==HHSM_OK);
     CHECK(close_object(pub));
     CHECK(close_object(priv));

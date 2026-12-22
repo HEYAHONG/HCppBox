@@ -726,7 +726,36 @@ static bool test_persistence_roundtrip_and_failures()
     return true;
 }
 
-static bool export_backup(hhsm_provider_t *provider,hhsm_slot_id_t slot,const uint8_t *passphrase,
+static bool all_zero(const uint8_t *data,size_t length)
+{
+    for(size_t i=0U;i<length;i++)
+    {
+        if(data[i]!=0U) return false;
+    }
+    return true;
+}
+
+static bool open_so_session(hhsm_provider_t *provider,hhsm_slot_id_t slot,bool rw,
+                            const uint8_t *pin,size_t pin_length,hhsm_session_t **out_session)
+{
+    hhsm_session_open_params_t params;
+    hhsm_session_open_params_init(&params);
+    params.slot_id=slot;
+    params.flags=rw?HHSM_SESSION_FLAG_READ_WRITE:0U;
+    if(hhsm_session_open(provider,&params,out_session)!=HHSM_OK)
+    {
+        return false;
+    }
+    if(hhsm_session_login(*out_session,HHSM_ROLE_SO,pin,pin_length)!=HHSM_OK)
+    {
+        (void)hhsm_session_close(*out_session);
+        *out_session=NULL;
+        return false;
+    }
+    return true;
+}
+
+static bool export_backup(hhsm_session_t *session,hhsm_slot_id_t slot,const uint8_t *passphrase,
                           size_t passphrase_length,std::vector<uint8_t> *out_blob)
 {
     hhsm_backup_params_t params;
@@ -735,7 +764,7 @@ static bool export_backup(hhsm_provider_t *provider,hhsm_slot_id_t slot,const ui
     params.passphrase_length=passphrase_length;
     params.kdf_iterations=1000U;
     size_t required=0U;
-    hhsm_error_t err=hhsm_backup_export(provider,slot,&params,NULL,0U,&required);
+    hhsm_error_t err=hhsm_session_backup_export(session,slot,&params,NULL,0U,&required);
     if(err!=HHSM_ERR_BUFFER_TOO_SMALL)
     {
         return false;
@@ -746,7 +775,7 @@ static bool export_backup(hhsm_provider_t *provider,hhsm_slot_id_t slot,const ui
     }
     std::vector<uint8_t> blob(required,0U);
     size_t length=required;
-    if(hhsm_backup_export(provider,slot,&params,blob.data(),blob.size(),&length)!=HHSM_OK)
+    if(hhsm_session_backup_export(session,slot,&params,blob.data(),blob.size(),&length)!=HHSM_OK)
     {
         return false;
     }
@@ -755,7 +784,7 @@ static bool export_backup(hhsm_provider_t *provider,hhsm_slot_id_t slot,const ui
     return true;
 }
 
-static hhsm_error_t restore_backup(hhsm_provider_t *provider,hhsm_slot_id_t slot,const uint8_t *passphrase,
+static hhsm_error_t restore_backup(hhsm_session_t *session,hhsm_slot_id_t slot,const uint8_t *passphrase,
                                    size_t passphrase_length,const std::vector<uint8_t> &blob,uint32_t flags)
 {
     hhsm_backup_params_t params;
@@ -764,7 +793,7 @@ static hhsm_error_t restore_backup(hhsm_provider_t *provider,hhsm_slot_id_t slot
     params.passphrase=passphrase;
     params.passphrase_length=passphrase_length;
     params.kdf_iterations=1000U;
-    return hhsm_backup_restore(provider,slot,&params,blob.data(),blob.size());
+    return hhsm_session_backup_restore(session,slot,&params,blob.data(),blob.size());
 }
 
 static bool test_backup_restore_migration_rollback()
@@ -783,8 +812,7 @@ static bool test_backup_restore_migration_rollback()
     const uint8_t backup_pass[]={'b','a','c','k','u','p','-','p','a','s','s'};
     CHECK(hhsm_token_init(provider,0U,so_pin,sizeof(so_pin),"BackupTok")==HHSM_OK);
     hhsm_session_t *so_session=NULL;
-    CHECK(open_rw_session(provider,0U,&so_session));
-    CHECK(hhsm_session_login(so_session,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_OK);
+    CHECK(open_so_session(provider,0U,true,so_pin,sizeof(so_pin),&so_session));
     CHECK(hhsm_user_pin_set(so_session,user_pin,sizeof(user_pin))==HHSM_OK);
     CHECK(hhsm_session_logout(so_session)==HHSM_OK);
     CHECK(hhsm_session_login(so_session,HHSM_ROLE_USER,user_pin,sizeof(user_pin))==HHSM_OK);
@@ -810,64 +838,166 @@ static bool test_backup_restore_migration_rollback()
     CHECK(hhsm_atomic_state_close(state)==HHSM_OK);
     CHECK(hhsm_object_close(v1_object)==HHSM_OK);
 
+    /* NEVER_EXTRACTABLE私钥对象（默认不可导出）仅能通过SO备份通道保护。 */
+    const uint8_t private_material[32]={
+        0x91,0x82,0x73,0x64,0x55,0x46,0x37,0x28,0x19,0x0A,0xFB,0xEC,0xDD,0xCE,0xBF,0xA0,
+        0x01,0x12,0x23,0x34,0x45,0x56,0x67,0x78,0x89,0x9A,0xAB,0xBC,0xCD,0xDE,0xEF,0xF0
+    };
+    hhsm_object_template_t private_tmpl;
+    hhsm_object_template_init(&private_tmpl);
+    private_tmpl.object_class=HHSM_OBJECT_CLASS_PRIVATE_KEY;
+    private_tmpl.algorithm=HHSM_MECH_ECDSA;
+    private_tmpl.usage=HHSM_OBJECT_USAGE_SIGN;
+    private_tmpl.allowed_mechanisms[0]=HHSM_MECH_ECDSA;
+    private_tmpl.allowed_mechanism_count=1U;
+    set_label(private_tmpl.label,sizeof(private_tmpl.label),"NeverPrivate");
+    private_tmpl.material=private_material;
+    private_tmpl.material_length=sizeof(private_material);
+    hhsm_object_t *private_object=NULL;
+    CHECK(hhsm_object_import(so_session,&private_tmpl,&private_object)==HHSM_OK);
+    hhsm_object_attributes_t private_attrs;
+    CHECK(hhsm_object_get_attributes(private_object,&private_attrs)==HHSM_OK);
+    hhsm_object_id_t private_id=private_attrs.object_id;
+    CHECK((private_attrs.flags&HHSM_OBJECT_FLAG_SENSITIVE)!=0U);
+    CHECK((private_attrs.flags&HHSM_OBJECT_FLAG_NEVER_EXTRACTABLE)!=0U);
+    uint8_t plain_export[64];
+    size_t plain_export_length=0U;
+    CHECK(hhsm_object_export(private_object,plain_export,sizeof(plain_export),&plain_export_length)==HHSM_ERR_POLICY);
+    CHECK(plain_export_length==0U && all_zero(plain_export,sizeof(plain_export)));
+    CHECK(hhsm_object_close(private_object)==HHSM_OK);
+    CHECK(hhsm_session_logout(so_session)==HHSM_OK);
     CHECK(hhsm_session_close(so_session)==HHSM_OK);
+    so_session=NULL;
+
+    /* 无会话/PUBLIC/USER/只读SO会话均不得导出或恢复备份。 */
+    {
+        hhsm_backup_params_t params;
+        hhsm_backup_params_init(&params);
+        params.passphrase=backup_pass;
+        params.passphrase_length=sizeof(backup_pass);
+        params.kdf_iterations=1000U;
+        uint8_t denied_output[128];
+        size_t denied_length=0U;
+        memset(denied_output,0xAA,sizeof(denied_output));
+        CHECK(hhsm_session_backup_export(NULL,0U,&params,denied_output,sizeof(denied_output),&denied_length)==HHSM_ERR_INVALID_ARGUMENT);
+        CHECK(denied_length==0U && all_zero(denied_output,sizeof(denied_output)));
+
+        hhsm_session_open_params_t open_params;
+        hhsm_session_open_params_init(&open_params);
+        open_params.slot_id=0U;
+        open_params.flags=HHSM_SESSION_FLAG_READ_WRITE;
+        hhsm_session_t *public_session=NULL;
+        CHECK(hhsm_session_open(provider,&open_params,&public_session)==HHSM_OK);
+        memset(denied_output,0xAA,sizeof(denied_output));
+        denied_length=0U;
+        CHECK(hhsm_session_backup_export(public_session,0U,&params,denied_output,sizeof(denied_output),&denied_length)==HHSM_ERR_ACCESS_DENIED);
+        CHECK(denied_length==0U && all_zero(denied_output,sizeof(denied_output)));
+        CHECK(hhsm_session_backup_restore(public_session,0U,&params,denied_output,64U)==HHSM_ERR_ACCESS_DENIED);
+        CHECK(hhsm_session_close(public_session)==HHSM_OK);
+
+        hhsm_session_t *user_session=NULL;
+        CHECK(hhsm_session_open(provider,&open_params,&user_session)==HHSM_OK);
+        CHECK(hhsm_session_login(user_session,HHSM_ROLE_USER,user_pin,sizeof(user_pin))==HHSM_OK);
+        memset(denied_output,0xAA,sizeof(denied_output));
+        denied_length=0U;
+        CHECK(hhsm_session_backup_export(user_session,0U,&params,denied_output,sizeof(denied_output),&denied_length)==HHSM_ERR_ACCESS_DENIED);
+        CHECK(denied_length==0U && all_zero(denied_output,sizeof(denied_output)));
+        CHECK(hhsm_session_backup_restore(user_session,0U,&params,denied_output,64U)==HHSM_ERR_ACCESS_DENIED);
+        CHECK(hhsm_session_close(user_session)==HHSM_OK);
+
+        hhsm_session_t *ro_session=NULL;
+        CHECK(open_so_session(provider,0U,false,so_pin,sizeof(so_pin),&ro_session));
+        memset(denied_output,0xAA,sizeof(denied_output));
+        denied_length=0U;
+        CHECK(hhsm_session_backup_export(ro_session,0U,&params,denied_output,sizeof(denied_output),&denied_length)==HHSM_ERR_READ_ONLY);
+        CHECK(denied_length==0U && all_zero(denied_output,sizeof(denied_output)));
+        CHECK(hhsm_session_backup_restore(ro_session,0U,&params,denied_output,64U)==HHSM_ERR_READ_ONLY);
+        CHECK(hhsm_session_close(ro_session)==HHSM_OK);
+
+        /* 旧provider级接口默认拒绝且清零输出。 */
+        memset(denied_output,0xAA,sizeof(denied_output));
+        denied_length=99U;
+        CHECK(hhsm_backup_export(provider,0U,&params,denied_output,sizeof(denied_output),&denied_length)==HHSM_ERR_ACCESS_DENIED);
+        CHECK(denied_length==0U && all_zero(denied_output,sizeof(denied_output)));
+        CHECK(hhsm_backup_restore(provider,0U,&params,denied_output,64U)==HHSM_ERR_ACCESS_DENIED);
+    }
+
+    CHECK(open_so_session(provider,0U,true,so_pin,sizeof(so_pin),&so_session));
     std::vector<uint8_t> backup_a;
-    CHECK(export_backup(provider,0U,backup_pass,sizeof(backup_pass),&backup_a));
+    CHECK(export_backup(so_session,0U,backup_pass,sizeof(backup_pass),&backup_a));
     CHECK(backup_a.size()>100U);
     CHECK(!contains_bytes(backup_a.data(),backup_a.size(),data_v1_material,sizeof(data_v1_material)));
+    CHECK(!contains_bytes(backup_a.data(),backup_a.size(),private_material,sizeof(private_material)));
     CHECK(!contains_bytes(backup_a.data(),backup_a.size(),(const uint8_t *)"BackupV1",strlen("BackupV1")));
+    {
+        hhsm_backup_params_t legacy_params;
+        hhsm_backup_params_init(&legacy_params);
+        legacy_params.passphrase=backup_pass;
+        legacy_params.passphrase_length=sizeof(backup_pass);
+        legacy_params.kdf_iterations=1000U;
+        legacy_params.flags=HHSM_BACKUP_FLAG_OVERWRITE;
+        CHECK(hhsm_backup_restore(provider,0U,&legacy_params,backup_a.data(),backup_a.size())==HHSM_ERR_ACCESS_DENIED);
+    }
 
     /* 备份参数校验。 */
     {
         hhsm_backup_params_t bad_params;
         hhsm_backup_params_init(&bad_params);
+        uint8_t scratch[16];
+        memset(scratch,0xAA,sizeof(scratch));
         size_t length=0U;
-        CHECK(hhsm_backup_export(provider,0U,&bad_params,NULL,0U,&length)==HHSM_ERR_INVALID_ARGUMENT);
+        CHECK(hhsm_session_backup_export(so_session,0U,&bad_params,scratch,sizeof(scratch),&length)==HHSM_ERR_INVALID_ARGUMENT);
+        CHECK(length==0U && all_zero(scratch,sizeof(scratch)));
         bad_params.passphrase=backup_pass;
         bad_params.passphrase_length=sizeof(backup_pass);
         bad_params.flags=0x80000000U;
-        CHECK(hhsm_backup_export(provider,0U,&bad_params,NULL,0U,&length)==HHSM_ERR_INVALID_ARGUMENT);
+        CHECK(hhsm_session_backup_export(so_session,0U,&bad_params,scratch,sizeof(scratch),&length)==HHSM_ERR_INVALID_ARGUMENT);
         bad_params.flags=0U;
         bad_params.kdf_iterations=HHSM_SOFT_PERSIST_KDF_ITERATIONS_MAX+1U;
-        CHECK(hhsm_backup_export(provider,0U,&bad_params,NULL,0U,&length)==HHSM_ERR_INVALID_ARGUMENT);
+        CHECK(hhsm_session_backup_export(so_session,0U,&bad_params,scratch,sizeof(scratch),&length)==HHSM_ERR_INVALID_ARGUMENT);
+        /* 导出必须绑定会话所在槽位。 */
+        CHECK(hhsm_session_backup_export(so_session,1U,&bad_params,NULL,0U,&length)==HHSM_ERR_INVALID_ARGUMENT);
+        bad_params.kdf_iterations=1000U;
+        CHECK(hhsm_session_backup_export(so_session,1U,&bad_params,NULL,0U,&length)==HHSM_ERR_ACCESS_DENIED);
     }
 
-    /* 工厂重置后目标令牌未初始化，可恢复最新备份。 */
-    CHECK(open_rw_session(provider,0U,&so_session));
-    CHECK(hhsm_session_login(so_session,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_OK);
-    CHECK(hhsm_token_factory_reset(so_session)==HHSM_OK);
-    CHECK(hhsm_session_close(so_session)==HHSM_OK);
+    /* 目标槽位1未初始化：错误口令/损坏/截断/版本不符/槽位不匹配均失败关闭。 */
     hhsm_token_info_t token_info;
-    CHECK(hhsm_token_get_info(provider,0U,&token_info)==HHSM_ERR_TOKEN_NOT_INITIALIZED);
-
     const uint8_t wrong_pass[]={'w','r','o','n','g'};
     hhsm_backup_params_t wrong_params;
     hhsm_backup_params_init(&wrong_params);
     wrong_params.passphrase=wrong_pass;
     wrong_params.passphrase_length=sizeof(wrong_pass);
     wrong_params.kdf_iterations=1000U;
-    CHECK(hhsm_backup_restore(provider,0U,&wrong_params,backup_a.data(),backup_a.size())==HHSM_ERR_AUTHENTICATION);
-    CHECK(hhsm_token_get_info(provider,0U,&token_info)==HHSM_ERR_TOKEN_NOT_INITIALIZED);
+    wrong_params.flags=HHSM_BACKUP_FLAG_ALLOW_MIGRATION;
+    CHECK(hhsm_session_backup_restore(so_session,1U,&wrong_params,backup_a.data(),backup_a.size())==HHSM_ERR_AUTHENTICATION);
+    CHECK(hhsm_token_get_info(provider,1U,&token_info)==HHSM_ERR_TOKEN_NOT_INITIALIZED);
 
     std::vector<uint8_t> tampered=backup_a;
     tampered.back()^=0x01U;
-    CHECK(restore_backup(provider,0U,backup_pass,sizeof(backup_pass),tampered,0U)==HHSM_ERR_AUTHENTICATION);
+    CHECK(restore_backup(so_session,1U,backup_pass,sizeof(backup_pass),tampered,HHSM_BACKUP_FLAG_ALLOW_MIGRATION)==HHSM_ERR_AUTHENTICATION);
     std::vector<uint8_t> truncated=backup_a;
     truncated.resize(truncated.size()-10U);
-    CHECK(restore_backup(provider,0U,backup_pass,sizeof(backup_pass),truncated,0U)==HHSM_ERR_INTEGRITY);
+    CHECK(restore_backup(so_session,1U,backup_pass,sizeof(backup_pass),truncated,HHSM_BACKUP_FLAG_ALLOW_MIGRATION)==HHSM_ERR_INTEGRITY);
     std::vector<uint8_t> wrong_version=backup_a;
     wrong_version[8]=2U;
     wrong_version[9]=0U;
     wrong_version[10]=0U;
     wrong_version[11]=0U;
-    CHECK(restore_backup(provider,0U,backup_pass,sizeof(backup_pass),wrong_version,0U)==HHSM_ERR_VERSION);
-    CHECK(hhsm_token_get_info(provider,0U,&token_info)==HHSM_ERR_TOKEN_NOT_INITIALIZED);
+    CHECK(restore_backup(so_session,1U,backup_pass,sizeof(backup_pass),wrong_version,HHSM_BACKUP_FLAG_ALLOW_MIGRATION)==HHSM_ERR_VERSION);
+    CHECK(hhsm_token_get_info(provider,1U,&token_info)==HHSM_ERR_TOKEN_NOT_INITIALIZED);
 
-    CHECK(restore_backup(provider,0U,backup_pass,sizeof(backup_pass),backup_a,0U)==HHSM_OK);
-    CHECK(hhsm_token_get_info(provider,0U,&token_info)==HHSM_OK);
+    /* 未允许迁移时槽位不匹配失败关闭。 */
+    CHECK(restore_backup(so_session,1U,backup_pass,sizeof(backup_pass),backup_a,0U)==HHSM_ERR_INTEGRITY);
+    /* 迁移到未初始化槽位1成功。 */
+    CHECK(restore_backup(so_session,1U,backup_pass,sizeof(backup_pass),backup_a,HHSM_BACKUP_FLAG_ALLOW_MIGRATION)==HHSM_OK);
+    CHECK(hhsm_token_get_info(provider,1U,&token_info)==HHSM_OK);
     CHECK(strcmp(token_info.label,"BackupTok")==0);
+    CHECK(hhsm_session_close(so_session)==HHSM_OK);
+    so_session=NULL;
+
     hhsm_session_t *user_session=NULL;
-    CHECK(open_rw_session(provider,0U,&user_session));
+    CHECK(open_rw_session(provider,1U,&user_session));
     CHECK(hhsm_session_login(user_session,HHSM_ROLE_USER,user_pin,sizeof(user_pin))==HHSM_OK);
     hhsm_object_t *restored_v1=NULL;
     CHECK(hhsm_object_open(user_session,v1_id,&restored_v1)==HHSM_OK);
@@ -883,60 +1013,73 @@ static bool test_backup_restore_migration_rollback()
     CHECK(hhsm_atomic_state_read(state,NULL,&read_length,&state_generation)==HHSM_OK);
     CHECK((read_length==sizeof(state_payload)) && (state_generation==1U));
     CHECK(hhsm_atomic_state_close(state)==HHSM_OK);
+    hhsm_object_t *restored_private=NULL;
+    CHECK(hhsm_object_open(user_session,private_id,&restored_private)==HHSM_OK);
+    hhsm_object_attributes_t restored_private_attrs;
+    CHECK(hhsm_object_get_attributes(restored_private,&restored_private_attrs)==HHSM_OK);
+    CHECK((restored_private_attrs.flags&HHSM_OBJECT_FLAG_SENSITIVE)!=0U);
+    CHECK((restored_private_attrs.flags&HHSM_OBJECT_FLAG_NEVER_EXTRACTABLE)!=0U);
+    hhsm_atomic_state_t *private_state=NULL;
+    CHECK(hhsm_atomic_state_open(restored_private,&private_state)==HHSM_ERR_POLICY);
+    CHECK(private_state==NULL);
+    CHECK(hhsm_object_close(restored_private)==HHSM_OK);
+    CHECK(hhsm_object_close(restored_v1)==HHSM_OK);
+    CHECK(hhsm_session_close(user_session)==HHSM_OK);
 
-    /* 已初始化令牌无overwrite标志拒绝恢复。 */
-    CHECK(restore_backup(provider,0U,backup_pass,sizeof(backup_pass),backup_a,0U)==HHSM_ERR_ALREADY_EXISTS);
+    /* 已初始化令牌无overwrite标志拒绝恢复；非SO会话不能overwrite恢复。 */
+    hhsm_session_t *slot1_so=NULL;
+    CHECK(open_so_session(provider,1U,true,so_pin,sizeof(so_pin),&slot1_so));
+    CHECK(restore_backup(slot1_so,1U,backup_pass,sizeof(backup_pass),backup_a,HHSM_BACKUP_FLAG_ALLOW_MIGRATION)==HHSM_ERR_ALREADY_EXISTS);
+    hhsm_session_t *slot1_ro_so=NULL;
+    CHECK(open_so_session(provider,1U,false,so_pin,sizeof(so_pin),&slot1_ro_so));
+    CHECK(restore_backup(slot1_ro_so,1U,backup_pass,sizeof(backup_pass),backup_a,HHSM_BACKUP_FLAG_ALLOW_MIGRATION|HHSM_BACKUP_FLAG_OVERWRITE)==HHSM_ERR_READ_ONLY);
+    CHECK(hhsm_session_close(slot1_ro_so)==HHSM_OK);
+    hhsm_session_t *slot1_user=NULL;
+    CHECK(open_rw_session(provider,1U,&slot1_user));
+    CHECK(hhsm_session_login(slot1_user,HHSM_ROLE_USER,user_pin,sizeof(user_pin))==HHSM_OK);
+    CHECK(restore_backup(slot1_user,1U,backup_pass,sizeof(backup_pass),backup_a,HHSM_BACKUP_FLAG_ALLOW_MIGRATION|HHSM_BACKUP_FLAG_OVERWRITE)==HHSM_ERR_ACCESS_DENIED);
+    CHECK(hhsm_session_close(slot1_user)==HHSM_OK);
+    /* 不同槽位的SO会话不得覆盖已初始化槽位。 */
+    CHECK(open_so_session(provider,0U,true,so_pin,sizeof(so_pin),&so_session));
+    CHECK(restore_backup(so_session,1U,backup_pass,sizeof(backup_pass),backup_a,HHSM_BACKUP_FLAG_ALLOW_MIGRATION|HHSM_BACKUP_FLAG_OVERWRITE)==HHSM_ERR_ACCESS_DENIED);
 
-    /* 进一步修改并导出备份B；旧备份A恢复触发回滚保护。 */
+    /* 进一步修改槽位0并导出备份B。 */
+    CHECK(hhsm_session_logout(so_session)==HHSM_OK);
+    CHECK(hhsm_session_login(so_session,HHSM_ROLE_USER,user_pin,sizeof(user_pin))==HHSM_OK);
     const uint8_t data_v2_material[]={'B','A','C','K','U','P','-','V','2'};
     tmpl.material=data_v2_material;
     tmpl.material_length=sizeof(data_v2_material);
     set_label(tmpl.label,sizeof(tmpl.label),"BackupV2");
     hhsm_object_t *v2_object=NULL;
-    CHECK(hhsm_object_create(user_session,&tmpl,&v2_object)==HHSM_OK);
+    CHECK(hhsm_object_create(so_session,&tmpl,&v2_object)==HHSM_OK);
     CHECK(hhsm_object_get_attributes(v2_object,&attrs)==HHSM_OK);
     hhsm_object_id_t v2_id=attrs.object_id;
     CHECK(hhsm_object_close(v2_object)==HHSM_OK);
-    CHECK(hhsm_object_close(restored_v1)==HHSM_OK);
-    CHECK(hhsm_session_close(user_session)==HHSM_OK);
-    std::vector<uint8_t> backup_b;
-    CHECK(export_backup(provider,0U,backup_pass,sizeof(backup_pass),&backup_b));
-
-    CHECK(open_rw_session(provider,0U,&so_session));
+    CHECK(hhsm_session_logout(so_session)==HHSM_OK);
     CHECK(hhsm_session_login(so_session,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_OK);
-    CHECK(hhsm_token_factory_reset(so_session)==HHSM_OK);
+    std::vector<uint8_t> backup_b;
+    CHECK(export_backup(so_session,0U,backup_pass,sizeof(backup_pass),&backup_b));
     CHECK(hhsm_session_close(so_session)==HHSM_OK);
+    so_session=NULL;
 
-    hhsm_backup_params_t rollback_params;
-    hhsm_backup_params_init(&rollback_params);
-    rollback_params.passphrase=backup_pass;
-    rollback_params.passphrase_length=sizeof(backup_pass);
-    rollback_params.kdf_iterations=1000U;
-    CHECK(hhsm_backup_restore(provider,0U,&rollback_params,backup_a.data(),backup_a.size())==HHSM_ERR_ROLLBACK);
-    CHECK(hhsm_token_get_info(provider,0U,&token_info)==HHSM_ERR_TOKEN_NOT_INITIALIZED);
-    CHECK(hhsm_backup_restore(provider,0U,&rollback_params,backup_b.data(),backup_b.size())==HHSM_OK);
-    CHECK(hhsm_token_get_info(provider,0U,&token_info)==HHSM_OK);
-
-    /* 迁移到槽位1必须显式允许；未允许时因槽位不匹配失败关闭。 */
-    CHECK(hhsm_backup_restore(provider,1U,&rollback_params,backup_a.data(),backup_a.size())==HHSM_ERR_INTEGRITY);
-    hhsm_backup_params_t migrate_params=rollback_params;
-    migrate_params.flags=HHSM_BACKUP_FLAG_ALLOW_MIGRATION;
-    CHECK(hhsm_backup_restore(provider,1U,&migrate_params,backup_a.data(),backup_a.size())==HHSM_OK);
+    /* 防回滚：槽位1恢复较新备份B后拒绝旧备份A。 */
+    CHECK(hhsm_session_close(slot1_so)==HHSM_OK);
+    slot1_so=NULL;
+    CHECK(open_so_session(provider,1U,true,so_pin,sizeof(so_pin),&slot1_so));
+    CHECK(restore_backup(slot1_so,1U,backup_pass,sizeof(backup_pass),backup_b,HHSM_BACKUP_FLAG_ALLOW_MIGRATION|HHSM_BACKUP_FLAG_OVERWRITE)==HHSM_OK);
+    CHECK(hhsm_session_close(slot1_so)==HHSM_OK);
+    slot1_so=NULL;
+    CHECK(open_so_session(provider,1U,true,so_pin,sizeof(so_pin),&slot1_so));
+    CHECK(restore_backup(slot1_so,1U,backup_pass,sizeof(backup_pass),backup_a,HHSM_BACKUP_FLAG_ALLOW_MIGRATION|HHSM_BACKUP_FLAG_OVERWRITE)==HHSM_ERR_ROLLBACK);
     CHECK(hhsm_token_get_info(provider,1U,&token_info)==HHSM_OK);
-    CHECK(strcmp(token_info.label,"BackupTok")==0);
-    CHECK(open_rw_session(provider,1U,&user_session));
-    CHECK(hhsm_session_login(user_session,HHSM_ROLE_USER,user_pin,sizeof(user_pin))==HHSM_OK);
-    hhsm_object_t *slot1_v1=NULL;
-    CHECK(hhsm_object_open(user_session,v1_id,&slot1_v1)==HHSM_OK);
-    CHECK(hhsm_object_export(slot1_v1,exported,sizeof(exported),&export_length)==HHSM_OK);
-    CHECK(memcmp(exported,data_v1_material,export_length)==0);
-    CHECK(hhsm_object_close(slot1_v1)==HHSM_OK);
-    CHECK(hhsm_session_close(user_session)==HHSM_OK);
+    CHECK(hhsm_session_close(slot1_so)==HHSM_OK);
+    slot1_so=NULL;
 
-    /* overwrite标志允许覆盖已初始化槽位。 */
-    hhsm_backup_params_t overwrite_params=rollback_params;
-    overwrite_params.flags=HHSM_BACKUP_FLAG_OVERWRITE;
-    CHECK(hhsm_backup_restore(provider,0U,&overwrite_params,backup_b.data(),backup_b.size())==HHSM_OK);
+    /* overwrite标志允许SO会话覆盖已初始化槽位。 */
+    CHECK(open_so_session(provider,0U,true,so_pin,sizeof(so_pin),&so_session));
+    CHECK(restore_backup(so_session,0U,backup_pass,sizeof(backup_pass),backup_b,HHSM_BACKUP_FLAG_OVERWRITE)==HHSM_OK);
+    CHECK(hhsm_session_close(so_session)==HHSM_OK);
+    so_session=NULL;
     CHECK(hhsm_token_get_info(provider,0U,&token_info)==HHSM_OK);
 
     CHECK(env_destroy(&env));

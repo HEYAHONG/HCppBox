@@ -88,6 +88,7 @@ static inline uint64_t hhsm_get_u64_le(const uint8_t *in)
     return value;
 }
 
+bool hhsm_object_class_is_key(hhsm_object_class_t object_class);
 bool hhsm_mechanism_is_valid(hhsm_mechanism_t mechanism);
 bool hhsm_object_kind_usage(hhsm_operation_kind_t kind,uint32_t *usage);
 hhsm_error_t hhsm_object_normalize_mechanisms(const hhsm_mechanism_t *input,uint32_t count,

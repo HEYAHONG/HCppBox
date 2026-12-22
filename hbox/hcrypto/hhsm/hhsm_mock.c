@@ -1983,8 +1983,7 @@ static hhsm_error_t hhsm_mock_state_cas_internal(hhsm_mock_state_t *state,void *
                 err=hhsm_mock_object_lookup_locked(state,slot_id,object_handle,&record);
                 if(err==HHSM_OK)
                 {
-                    if((!allow_stateful_key)&&(record->object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY)&&
-                            hhsm_mech_stateful_handles(record->algorithm))
+                    if((!allow_stateful_key)&&hhsm_object_class_is_key(record->object_class))
                     {
                         err=HHSM_ERR_POLICY;
                     }
@@ -2308,7 +2307,17 @@ static hhsm_error_t hhsm_mock_state_open(void *usr,void *session_usr,hhsm_sessio
             {
                 hhsm_object_record_t *record=NULL;
                 err=hhsm_mock_object_lookup_locked(state,slot_id,object_handle,&record);
-                if(err==HHSM_OK) record->state_refs++;
+                if(err==HHSM_OK)
+                {
+                    if(hhsm_object_class_is_key(record->object_class))
+                    {
+                        err=HHSM_ERR_POLICY;
+                    }
+                    else
+                    {
+                        record->state_refs++;
+                    }
+                }
             }
         }
     }
@@ -2346,6 +2355,10 @@ static hhsm_error_t hhsm_mock_state_read(void *usr,void *session_usr,hhsm_sessio
             {
                 hhsm_object_record_t *record=NULL;
                 err=hhsm_mock_object_lookup_locked(state,slot_id,object_handle,&record);
+                if((err==HHSM_OK)&&hhsm_object_class_is_key(record->object_class))
+                {
+                    err=HHSM_ERR_POLICY;
+                }
                 if(err==HHSM_OK)
                 {
                     hhsm_state_record_t *state_record=hhsm_state_record_lookup(state->states[slot_id],
@@ -3845,6 +3858,8 @@ static const hhsm_provider_ops_t hhsm_mock_ops=
 #if HHSM_PKCS11_ENABLE
     ,NULL
 #endif
+    ,NULL,
+    NULL
 };
 
 void hhsm_mock_config_init(hhsm_mock_config_t *config)

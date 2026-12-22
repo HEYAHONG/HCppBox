@@ -225,8 +225,11 @@ bool hhsm_pkcs11_ext_has_state(const hhsm_pkcs11_state_t *state)
 
 bool hhsm_pkcs11_ext_has_backup(const hhsm_pkcs11_state_t *state)
 {
-    return hhsm_pkcs11_extension_ready(state) && ((state->extension.backup_export!=NULL) ||
-           (state->extension.backup_restore!=NULL));
+    return hhsm_pkcs11_extension_ready(state) &&
+           ((state->extension.session_backup_export!=NULL) ||
+            (state->extension.session_backup_restore!=NULL) ||
+            (state->extension.backup_export!=NULL) ||
+            (state->extension.backup_restore!=NULL));
 }
 
 bool hhsm_pkcs11_ext_has_stateful(const hhsm_pkcs11_state_t *state)
@@ -2802,6 +2805,10 @@ static hhsm_error_t hhsm_pkcs11_get_info(void *usr,hhsm_provider_info_t *info)
     {
         info->capabilities|=HHSM_CAP_USER_PIN_UNBLOCK;
     }
+    if(hhsm_pkcs11_ext_has_backup(state))
+    {
+        info->capabilities|=HHSM_CAP_BACKUP;
+    }
     if(hhsm_pkcs11_ext_has_async(state))
     {
         info->capabilities|=HHSM_CAP_ASYNC;
@@ -4793,6 +4800,10 @@ hhsm_error_t hhsm_pkcs11_ext_state_open(void *usr,void *session_usr,hhsm_session
     hhsm_pkcs11_object_t object;
     err=hhsm_pkcs11_object_get(state,session.slot_id,object_handle,&object);
     if(err!=HHSM_OK) return err;
+    if(hhsm_object_class_is_key(object.object_class))
+    {
+        return HHSM_ERR_POLICY;
+    }
     return state->extension.state_open(state->extension.usr,session_usr,session_id,object_handle);
 }
 
@@ -4814,6 +4825,13 @@ hhsm_error_t hhsm_pkcs11_ext_state_read(void *usr,void *session_usr,hhsm_session
     hhsm_pkcs11_object_t object;
     err=hhsm_pkcs11_object_get(state,session.slot_id,object_handle,&object);
     if(err!=HHSM_OK) return err;
+    if(hhsm_object_class_is_key(object.object_class))
+    {
+        if((data!=NULL) && (capacity>0U)) hsecure_zero(data,capacity);
+        *length=0U;
+        if(generation!=NULL) *generation=0U;
+        return HHSM_ERR_POLICY;
+    }
     err=state->extension.state_read(state->extension.usr,session_usr,session_id,
             object_handle,data,length,generation);
     if((err!=HHSM_OK) && (err!=HHSM_ERR_BUFFER_TOO_SMALL))
@@ -4843,8 +4861,7 @@ hhsm_error_t hhsm_pkcs11_ext_state_compare_and_swap(void *usr,void *session_usr,
     hhsm_pkcs11_object_t object;
     err=hhsm_pkcs11_object_get(state,session.slot_id,object_handle,&object);
     if(err!=HHSM_OK) return err;
-    if((object.object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY) &&
-            hhsm_mech_stateful_handles(object.algorithm))
+    if(hhsm_object_class_is_key(object.object_class))
     {
         return HHSM_ERR_POLICY;
     }
@@ -4868,7 +4885,8 @@ hhsm_error_t hhsm_pkcs11_ext_state_release(void *usr,uint64_t object_handle)
     return state->extension.state_release(state->extension.usr,object_handle);
 }
 
-hhsm_error_t hhsm_pkcs11_ext_backup_export(void *usr,hhsm_slot_id_t slot_id,
+static hhsm_error_t hhsm_pkcs11_session_backup_export(void *usr,void *session_usr,
+        hhsm_session_id_t session_id,hhsm_slot_id_t slot_id,
         const hhsm_backup_params_t *params,uint8_t *output,size_t output_capacity,size_t *output_length)
 {
     if((usr==NULL) || (params==NULL) || (output_length==NULL))
@@ -4879,35 +4897,60 @@ hhsm_error_t hhsm_pkcs11_ext_backup_export(void *usr,hhsm_slot_id_t slot_id,
     hhsm_pkcs11_state_t *state=(hhsm_pkcs11_state_t *)usr;
     if(!hhsm_pkcs11_state_valid(state)) return HHSM_ERR_INVALID_HANDLE;
     uint64_t now=hhsm_pkcs11_now(state);
+    hhsm_pkcs11_session_t session;
+    hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
+    if(err==HHSM_OK && session.role!=HHSM_ROLE_SO)
+    {
+        err=HHSM_ERR_ACCESS_DENIED;
+    }
+    if((err==HHSM_OK) && (session.slot_id!=slot_id))
+    {
+        err=HHSM_ERR_ACCESS_DENIED;
+    }
     CK_SLOT_ID ck_slot=0U;
-    hhsm_error_t err=hhsm_pkcs11_translate_slot(state,slot_id,&ck_slot);
-    (void)ck_slot;
+    if(err==HHSM_OK)
+    {
+        err=hhsm_pkcs11_translate_slot(state,slot_id,&ck_slot);
+        (void)ck_slot;
+    }
     if(err!=HHSM_OK)
     {
-        hhsm_pkcs11_audit(state,HHSM_AUDIT_EVENT_BACKUP_EXPORT,err,HHSM_ROLE_SO,
-                slot_id,slot_id+1U,0U,0U,now);
+        if((output!=NULL) && (output_capacity>0U)) hsecure_zero(output,output_capacity);
+        hhsm_pkcs11_audit(state,HHSM_AUDIT_EVENT_BACKUP_EXPORT,err,
+                (err==HHSM_ERR_ACCESS_DENIED)?HHSM_ROLE_PUBLIC:HHSM_ROLE_SO,
+                slot_id,slot_id+1U,session_id,0U,now);
         return err;
     }
-    if(!hhsm_pkcs11_extension_ready(state) || (state->extension.backup_export==NULL))
+    if(!hhsm_pkcs11_extension_ready(state))
     {
         err=HHSM_ERR_NOT_SUPPORTED;
     }
-    else
+    else if(state->extension.session_backup_export!=NULL)
+    {
+        err=state->extension.session_backup_export(state->extension.usr,session_usr,session_id,
+                slot_id,params,output,output_capacity,output_length);
+    }
+    else if(state->extension.backup_export!=NULL)
     {
         err=state->extension.backup_export(state->extension.usr,slot_id,params,
                 output,output_capacity,output_length);
+    }
+    else
+    {
+        err=HHSM_ERR_NOT_SUPPORTED;
     }
     if((err!=HHSM_OK) && (err!=HHSM_ERR_BUFFER_TOO_SMALL))
     {
         if((output!=NULL) && (output_capacity>0U)) hsecure_zero(output,output_capacity);
         *output_length=0U;
     }
-    hhsm_pkcs11_audit(state,HHSM_AUDIT_EVENT_BACKUP_EXPORT,err,HHSM_ROLE_SO,
-            slot_id,slot_id+1U,0U,0U,now);
+    hhsm_pkcs11_audit(state,HHSM_AUDIT_EVENT_BACKUP_EXPORT,err,session.role,
+            slot_id,session.token_id,session_id,0U,now);
     return err;
 }
 
-hhsm_error_t hhsm_pkcs11_ext_backup_restore(void *usr,hhsm_slot_id_t slot_id,
+static hhsm_error_t hhsm_pkcs11_session_backup_restore(void *usr,void *session_usr,
+        hhsm_session_id_t session_id,hhsm_slot_id_t slot_id,
         const hhsm_backup_params_t *params,const uint8_t *input,size_t input_length)
 {
     if((usr==NULL) || (params==NULL) || (input==NULL) || (input_length==0U))
@@ -4917,26 +4960,72 @@ hhsm_error_t hhsm_pkcs11_ext_backup_restore(void *usr,hhsm_slot_id_t slot_id,
     hhsm_pkcs11_state_t *state=(hhsm_pkcs11_state_t *)usr;
     if(!hhsm_pkcs11_state_valid(state)) return HHSM_ERR_INVALID_HANDLE;
     uint64_t now=hhsm_pkcs11_now(state);
+    hhsm_pkcs11_session_t session;
+    hhsm_error_t err=hhsm_pkcs11_require_session(state,session_usr,session_id,now,true,true,&session);
+    if(err==HHSM_OK && session.role!=HHSM_ROLE_SO)
+    {
+        err=HHSM_ERR_ACCESS_DENIED;
+    }
+    if((err==HHSM_OK) && (session.slot_id!=slot_id))
+    {
+        err=HHSM_ERR_ACCESS_DENIED;
+    }
     CK_SLOT_ID ck_slot=0U;
-    hhsm_error_t err=hhsm_pkcs11_translate_slot(state,slot_id,&ck_slot);
-    (void)ck_slot;
+    if(err==HHSM_OK)
+    {
+        err=hhsm_pkcs11_translate_slot(state,slot_id,&ck_slot);
+        (void)ck_slot;
+    }
     if(err!=HHSM_OK)
     {
-        hhsm_pkcs11_audit(state,HHSM_AUDIT_EVENT_BACKUP_RESTORE,err,HHSM_ROLE_SO,
-                slot_id,slot_id+1U,0U,0U,now);
+        hhsm_pkcs11_audit(state,HHSM_AUDIT_EVENT_BACKUP_RESTORE,err,
+                (err==HHSM_ERR_ACCESS_DENIED)?HHSM_ROLE_PUBLIC:HHSM_ROLE_SO,
+                slot_id,slot_id+1U,session_id,0U,now);
         return err;
     }
-    if(!hhsm_pkcs11_extension_ready(state) || (state->extension.backup_restore==NULL))
+    if(!hhsm_pkcs11_extension_ready(state))
     {
         err=HHSM_ERR_NOT_SUPPORTED;
     }
-    else
+    else if(state->extension.session_backup_restore!=NULL)
+    {
+        err=state->extension.session_backup_restore(state->extension.usr,session_usr,session_id,
+                slot_id,params,input,input_length);
+    }
+    else if(state->extension.backup_restore!=NULL)
     {
         err=state->extension.backup_restore(state->extension.usr,slot_id,params,input,input_length);
     }
-    hhsm_pkcs11_audit(state,HHSM_AUDIT_EVENT_BACKUP_RESTORE,err,HHSM_ROLE_SO,
-            slot_id,slot_id+1U,0U,0U,now);
+    else
+    {
+        err=HHSM_ERR_NOT_SUPPORTED;
+    }
+    hhsm_pkcs11_audit(state,HHSM_AUDIT_EVENT_BACKUP_RESTORE,err,session.role,
+            slot_id,session.token_id,session_id,0U,now);
     return err;
+}
+
+hhsm_error_t hhsm_pkcs11_ext_backup_export(void *usr,hhsm_slot_id_t slot_id,
+        const hhsm_backup_params_t *params,uint8_t *output,size_t output_capacity,size_t *output_length)
+{
+    if((usr==NULL) || (params==NULL) || (output_length==NULL))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    (void)slot_id;
+    hhsm_fail_output(output,output_capacity,output_length);
+    return HHSM_ERR_ACCESS_DENIED;
+}
+
+hhsm_error_t hhsm_pkcs11_ext_backup_restore(void *usr,hhsm_slot_id_t slot_id,
+        const hhsm_backup_params_t *params,const uint8_t *input,size_t input_length)
+{
+    if((usr==NULL) || (params==NULL) || (input==NULL) || (input_length==0U))
+    {
+        return HHSM_ERR_INVALID_ARGUMENT;
+    }
+    (void)slot_id;
+    return HHSM_ERR_ACCESS_DENIED;
 }
 
 hhsm_error_t hhsm_pkcs11_ext_vendor_call(void *usr,uint32_t operation,
@@ -5172,7 +5261,9 @@ static const hhsm_provider_ops_t hhsm_pkcs11_ops=
     hhsm_pkcs11_ext_hpke_release,
     hhsm_pkcs11_object_stateful_sign,
     hhsm_pkcs11_object_stateful_info,
-    hhsm_pkcs11_ext_vendor_call
+    hhsm_pkcs11_ext_vendor_call,
+    hhsm_pkcs11_session_backup_export,
+    hhsm_pkcs11_session_backup_restore
 };
 
 hhsm_error_t hhsm_pkcs11_provider_create(hhsm_context_t *context,const hhsm_pkcs11_config_t *config,

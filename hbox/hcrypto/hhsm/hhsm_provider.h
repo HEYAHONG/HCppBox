@@ -175,6 +175,13 @@ typedef struct hhsm_provider_ops
                                 const uint8_t *input,size_t input_length,
                                 uint8_t *output,size_t output_capacity,size_t *output_length);
 #endif
+    /* 会话级加密备份/恢复回调（追加字段，旧provider未实现时置NULL）。 */
+    hhsm_error_t (*session_backup_export)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+                                          hhsm_slot_id_t slot_id,const hhsm_backup_params_t *params,
+                                          uint8_t *output,size_t output_capacity,size_t *output_length);
+    hhsm_error_t (*session_backup_restore)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+                                           hhsm_slot_id_t slot_id,const hhsm_backup_params_t *params,
+                                           const uint8_t *input,size_t input_length);
     /* 后续扩展回调只能追加在此行之后。 */
 } hhsm_provider_ops_t;
 

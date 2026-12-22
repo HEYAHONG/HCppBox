@@ -81,7 +81,8 @@ extern "C"
                                                  HHSM_OBJECT_FIND_MATCH_LABEL | \
                                                  HHSM_OBJECT_FIND_MATCH_ID)
 
-/* 对象创建/导入模板。material仅用于输入，不在对象元数据中保留指针。 */
+/* 对象创建/导入模板。material仅用于输入，不在对象元数据中保留指针。
+ * 解包时material_length表示期望的密钥材料长度，须与包装信封一致。 */
 typedef struct hhsm_object_template
 {
     uint32_t struct_size;

@@ -82,7 +82,7 @@ static uint64_t hhsm_soft_capabilities(void)
            |HHSM_CAP_AUDIT|HHSM_CAP_OBJECT_STORE|HHSM_CAP_SYMMETRIC
            |HHSM_CAP_ASYMMETRIC|HHSM_CAP_RANDOM|HHSM_CAP_KEY_AGREEMENT
            |HHSM_CAP_KEM|HHSM_CAP_HPKE|HHSM_CAP_POST_QUANTUM
-           |HHSM_CAP_STATEFUL_SIGNATURE;
+           |HHSM_CAP_STATEFUL_SIGNATURE|HHSM_CAP_BACKUP;
 }
 
 static void hhsm_soft_lock(hhsm_soft_state_t *state)
@@ -4056,7 +4056,14 @@ static hhsm_error_t hhsm_soft_state_open(void *usr,void *session_usr,hhsm_sessio
                 err=hhsm_soft_object_lookup_locked(&state->tokens[slot_id],slot_id,object_handle,&record,NULL,NULL);
                 if(err==HHSM_OK)
                 {
-                    record->state_refs++;
+                    if(hhsm_object_class_is_key(record->object_class))
+                    {
+                        err=HHSM_ERR_POLICY;
+                    }
+                    else
+                    {
+                        record->state_refs++;
+                    }
                 }
             }
         }
@@ -4101,6 +4108,10 @@ static hhsm_error_t hhsm_soft_state_read(void *usr,void *session_usr,hhsm_sessio
                 hhsm_soft_token_t *token=&state->tokens[slot_id];
                 hhsm_object_record_t *record=NULL;
                 err=hhsm_soft_object_lookup_locked(token,slot_id,object_handle,&record,NULL,NULL);
+                if((err==HHSM_OK)&&hhsm_object_class_is_key(record->object_class))
+                {
+                    err=HHSM_ERR_POLICY;
+                }
                 if(err==HHSM_OK)
                 {
                     hhsm_state_record_t *state_record=hhsm_state_record_lookup(token->states,
@@ -4190,8 +4201,7 @@ static hhsm_error_t hhsm_soft_state_compare_and_swap_internal(void *usr,void *se
                     err=hhsm_soft_object_lookup_locked(token,slot_id,object_handle,&record,NULL,&object_id);
                     if(err==HHSM_OK)
                     {
-                        if((!allow_stateful_key)&&(record->object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY)&&
-                                hhsm_mech_stateful_handles(record->algorithm))
+                        if((!allow_stateful_key)&&hhsm_object_class_is_key(record->object_class))
                         {
                             err=HHSM_ERR_POLICY;
                         }
@@ -4295,8 +4305,9 @@ static hhsm_error_t hhsm_soft_state_release(void *usr,uint64_t object_handle)
 }
 
 
-static hhsm_error_t hhsm_soft_backup_export(void *usr,hhsm_slot_id_t slot_id,
-        const hhsm_backup_params_t *params,uint8_t *output,size_t output_capacity,size_t *output_length)
+static hhsm_error_t hhsm_soft_session_backup_export(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        hhsm_slot_id_t slot_id,const hhsm_backup_params_t *params,
+        uint8_t *output,size_t output_capacity,size_t *output_length)
 {
     if((usr==NULL) || (params==NULL) || (output_length==NULL))
     {
@@ -4313,11 +4324,13 @@ static hhsm_error_t hhsm_soft_backup_export(void *usr,hhsm_slot_id_t slot_id,
             (params->passphrase==NULL) || (params->passphrase_length==0U) ||
             (params->passphrase_length>HHSM_SOFT_PERSIST_PASSPHRASE_MAX))
     {
+        hhsm_fail_output(output,output_capacity,output_length);
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     uint32_t iterations=(params->kdf_iterations!=0U)?params->kdf_iterations:state->config.persistence_kdf_iterations;
     if((iterations==0U) || (iterations>HHSM_SOFT_PERSIST_KDF_ITERATIONS_MAX))
     {
+        hhsm_fail_output(output,output_capacity,output_length);
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     uint64_t now=hhsm_soft_now(state);
@@ -4329,6 +4342,7 @@ static hhsm_error_t hhsm_soft_backup_export(void *usr,hhsm_slot_id_t slot_id,
     {
         hsecure_zero(salt,sizeof(salt));
         hsecure_zero(key,sizeof(key));
+        hhsm_fail_output(output,output_capacity,output_length);
         return HHSM_ERR_INTERNAL;
     }
     hhsm_error_t err=hhsm_persist_derive_key(params->passphrase,params->passphrase_length,
@@ -4337,6 +4351,7 @@ static hhsm_error_t hhsm_soft_backup_export(void *usr,hhsm_slot_id_t slot_id,
     {
         hsecure_zero(salt,sizeof(salt));
         hsecure_zero(key,sizeof(key));
+        hhsm_fail_output(output,output_capacity,output_length);
         return err;
     }
     uint8_t *plaintext=(uint8_t *)state->services.alloc(HHSM_SOFT_SNAPSHOT_MAX,state->services.mem_usr);
@@ -4344,6 +4359,7 @@ static hhsm_error_t hhsm_soft_backup_export(void *usr,hhsm_slot_id_t slot_id,
     {
         hsecure_zero(salt,sizeof(salt));
         hsecure_zero(key,sizeof(key));
+        hhsm_fail_output(output,output_capacity,output_length);
         return HHSM_ERR_NO_MEMORY;
     }
     memset(plaintext,0,HHSM_SOFT_SNAPSHOT_MAX);
@@ -4351,21 +4367,39 @@ static hhsm_error_t hhsm_soft_backup_export(void *usr,hhsm_slot_id_t slot_id,
     uint64_t token_id=0U;
     uint64_t token_generation=0U;
     hhsm_role_t role=HHSM_ROLE_SO;
+    bool in_range=false;
     hhsm_soft_lock(state);
-    if(!hhsm_soft_slot_valid(state,slot_id))
+    hhsm_soft_session_t *session=hhsm_soft_session_lookup_locked(state,session_usr,session_id,&in_range);
+    if(session==NULL)
     {
-        err=HHSM_ERR_SLOT_NOT_FOUND;
-    }
-    else if(!state->tokens[slot_id].initialized)
-    {
-        err=HHSM_ERR_TOKEN_NOT_INITIALIZED;
+        err=in_range?HHSM_ERR_SESSION_CLOSED:HHSM_ERR_INVALID_HANDLE;
     }
     else
     {
-        token_id=state->tokens[slot_id].token_id;
-        token_generation=state->slot_token_generation[slot_id];
-        err=hhsm_soft_serialize_token(&state->tokens[slot_id],true,plaintext,HHSM_SOFT_SNAPSHOT_MAX,
-                                      &plaintext_length);
+        role=session->role;
+        err=hhsm_soft_session_require_role_locked(state,session,HHSM_ROLE_SO,now);
+        if(err==HHSM_OK)
+        {
+            if(session->slot_id!=slot_id)
+            {
+                err=HHSM_ERR_ACCESS_DENIED;
+            }
+            else if(!hhsm_soft_slot_valid(state,slot_id))
+            {
+                err=HHSM_ERR_SLOT_NOT_FOUND;
+            }
+            else if(!state->tokens[slot_id].initialized)
+            {
+                err=HHSM_ERR_TOKEN_NOT_INITIALIZED;
+            }
+            else
+            {
+                token_id=state->tokens[slot_id].token_id;
+                token_generation=state->slot_token_generation[slot_id];
+                err=hhsm_soft_serialize_token(&state->tokens[slot_id],true,plaintext,
+                                              HHSM_SOFT_SNAPSHOT_MAX,&plaintext_length);
+            }
+        }
     }
     hhsm_soft_unlock(state);
     if(err==HHSM_OK)
@@ -4387,13 +4421,18 @@ static hhsm_error_t hhsm_soft_backup_export(void *usr,hhsm_slot_id_t slot_id,
     state->services.free(plaintext,state->services.mem_usr);
     hsecure_zero(salt,sizeof(salt));
     hsecure_zero(key,sizeof(key));
+    if((err!=HHSM_OK) && (err!=HHSM_ERR_BUFFER_TOO_SMALL))
+    {
+        hhsm_fail_output(output,output_capacity,output_length);
+    }
     hhsm_audit_emit(state->services.audit,state->services.audit_usr,HHSM_AUDIT_EVENT_BACKUP_EXPORT,err,
-                    role,slot_id,token_id,0U,0U,now);
+                    role,slot_id,token_id,session_id,0U,now);
     return err;
 }
 
-static hhsm_error_t hhsm_soft_backup_restore(void *usr,hhsm_slot_id_t slot_id,
-        const hhsm_backup_params_t *params,const uint8_t *input,size_t input_length)
+static hhsm_error_t hhsm_soft_session_backup_restore(void *usr,void *session_usr,hhsm_session_id_t session_id,
+        hhsm_slot_id_t slot_id,const hhsm_backup_params_t *params,
+        const uint8_t *input,size_t input_length)
 {
     if((usr==NULL) || (params==NULL) || (input==NULL) || (input_length==0U))
     {
@@ -4417,28 +4456,78 @@ static hhsm_error_t hhsm_soft_backup_restore(void *usr,hhsm_slot_id_t slot_id,
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     uint64_t now=hhsm_soft_now(state);
+    hhsm_role_t role=HHSM_ROLE_SO;
+    bool in_range=false;
+    hhsm_error_t err=HHSM_OK;
+    hhsm_soft_lock(state);
+    hhsm_soft_session_t *session=hhsm_soft_session_lookup_locked(state,session_usr,session_id,&in_range);
+    if(session==NULL)
+    {
+        err=in_range?HHSM_ERR_SESSION_CLOSED:HHSM_ERR_INVALID_HANDLE;
+    }
+    else
+    {
+        role=session->role;
+        err=hhsm_soft_session_require_role_locked(state,session,HHSM_ROLE_SO,now);
+        if(err==HHSM_OK)
+        {
+            if(!hhsm_soft_slot_valid(state,slot_id))
+            {
+                err=HHSM_ERR_SLOT_NOT_FOUND;
+            }
+            else if(state->tokens[slot_id].initialized)
+            {
+                if((params->flags&HHSM_BACKUP_FLAG_OVERWRITE)==0U)
+                {
+                    err=HHSM_ERR_ALREADY_EXISTS;
+                }
+                else if(session->slot_id!=slot_id)
+                {
+                    err=HHSM_ERR_ACCESS_DENIED;
+                }
+            }
+        }
+    }
+    hhsm_soft_unlock(state);
+    if(err!=HHSM_OK)
+    {
+        hhsm_audit_emit(state->services.audit,state->services.audit_usr,HHSM_AUDIT_EVENT_BACKUP_RESTORE,
+                        err,role,slot_id,0U,session_id,0U,now);
+        return err;
+    }
     hhsm_persist_header_t header;
     const uint8_t *salt=NULL;
     const uint8_t *nonce=NULL;
     const uint8_t *ciphertext=NULL;
     const uint8_t *tag=NULL;
-    hhsm_error_t err=hhsm_persist_parse(hhsm_soft_backup_magic,HHSM_PERSIST_FORMAT_VERSION,
-                                        input,input_length,&header,&salt,&nonce,&ciphertext,&tag);
+    err=hhsm_persist_parse(hhsm_soft_backup_magic,HHSM_PERSIST_FORMAT_VERSION,
+                           input,input_length,&header,&salt,&nonce,&ciphertext,&tag);
     if(err!=HHSM_OK)
     {
+        hhsm_audit_emit(state->services.audit,state->services.audit_usr,HHSM_AUDIT_EVENT_BACKUP_RESTORE,
+                        err,role,slot_id,0U,session_id,0U,now);
         return err;
     }
     if((header.flags&~HHSM_BACKUP_FLAG_MASK)!=0U)
     {
-        return HHSM_ERR_INTEGRITY;
+        err=HHSM_ERR_INTEGRITY;
+        hhsm_audit_emit(state->services.audit,state->services.audit_usr,HHSM_AUDIT_EVENT_BACKUP_RESTORE,
+                        err,role,slot_id,0U,session_id,0U,now);
+        return err;
     }
     if(((params->flags&HHSM_BACKUP_FLAG_ALLOW_MIGRATION)==0U) && (header.slot_id!=(uint64_t)slot_id))
     {
-        return HHSM_ERR_INTEGRITY;
+        err=HHSM_ERR_INTEGRITY;
+        hhsm_audit_emit(state->services.audit,state->services.audit_usr,HHSM_AUDIT_EVENT_BACKUP_RESTORE,
+                        err,role,slot_id,0U,session_id,0U,now);
+        return err;
     }
     if((header.token_id==0U) || (header.token_generation==0U))
     {
-        return HHSM_ERR_INTEGRITY;
+        err=HHSM_ERR_INTEGRITY;
+        hhsm_audit_emit(state->services.audit,state->services.audit_usr,HHSM_AUDIT_EVENT_BACKUP_RESTORE,
+                        err,role,slot_id,0U,session_id,0U,now);
+        return err;
     }
     uint8_t key[32];
     memset(key,0,sizeof(key));
@@ -4448,7 +4537,7 @@ static hhsm_error_t hhsm_soft_backup_restore(void *usr,hhsm_slot_id_t slot_id,
     {
         hsecure_zero(key,sizeof(key));
         hhsm_audit_emit(state->services.audit,state->services.audit_usr,HHSM_AUDIT_EVENT_BACKUP_RESTORE,
-                        err,HHSM_ROLE_SO,slot_id,0U,0U,0U,now);
+                        err,role,slot_id,header.token_id,session_id,0U,now);
         return err;
     }
     uint8_t *plaintext=(uint8_t *)state->services.alloc(header.plaintext_length,state->services.mem_usr);
@@ -4456,7 +4545,7 @@ static hhsm_error_t hhsm_soft_backup_restore(void *usr,hhsm_slot_id_t slot_id,
     {
         hsecure_zero(key,sizeof(key));
         hhsm_audit_emit(state->services.audit,state->services.audit_usr,HHSM_AUDIT_EVENT_BACKUP_RESTORE,
-                        HHSM_ERR_NO_MEMORY,HHSM_ROLE_SO,slot_id,header.token_id,0U,0U,now);
+                        HHSM_ERR_NO_MEMORY,role,slot_id,header.token_id,session_id,0U,now);
         return HHSM_ERR_NO_MEMORY;
     }
     memset(plaintext,0,header.plaintext_length);
@@ -4468,7 +4557,7 @@ static hhsm_error_t hhsm_soft_backup_restore(void *usr,hhsm_slot_id_t slot_id,
         hsecure_zero(plaintext,header.plaintext_length);
         state->services.free(plaintext,state->services.mem_usr);
         hhsm_audit_emit(state->services.audit,state->services.audit_usr,HHSM_AUDIT_EVENT_BACKUP_RESTORE,
-                        err,HHSM_ROLE_SO,slot_id,0U,0U,0U,now);
+                        err,role,slot_id,0U,session_id,0U,now);
         return err;
     }
     hhsm_soft_token_t *restored=(hhsm_soft_token_t *)state->services.alloc(sizeof(hhsm_soft_token_t),
@@ -4478,7 +4567,7 @@ static hhsm_error_t hhsm_soft_backup_restore(void *usr,hhsm_slot_id_t slot_id,
         hsecure_zero(plaintext,header.plaintext_length);
         state->services.free(plaintext,state->services.mem_usr);
         hhsm_audit_emit(state->services.audit,state->services.audit_usr,HHSM_AUDIT_EVENT_BACKUP_RESTORE,
-                        HHSM_ERR_NO_MEMORY,HHSM_ROLE_SO,slot_id,header.token_id,0U,0U,now);
+                        HHSM_ERR_NO_MEMORY,role,slot_id,header.token_id,session_id,0U,now);
         return HHSM_ERR_NO_MEMORY;
     }
     memset(restored,0,sizeof(*restored));
@@ -4503,39 +4592,58 @@ static hhsm_error_t hhsm_soft_backup_restore(void *usr,hhsm_slot_id_t slot_id,
         hsecure_zero(restored,sizeof(*restored));
         state->services.free(restored,state->services.mem_usr);
         hhsm_audit_emit(state->services.audit,state->services.audit_usr,HHSM_AUDIT_EVENT_BACKUP_RESTORE,
-                        err,HHSM_ROLE_SO,slot_id,header.token_id,0U,0U,now);
+                        err,role,slot_id,header.token_id,session_id,0U,now);
         return err;
     }
     hhsm_soft_lock(state);
     err=hhsm_soft_tx_enter(state,&tx);
     if(err==HHSM_OK)
     {
-        if(!hhsm_soft_slot_valid(state,slot_id))
+        hhsm_soft_session_t *current=hhsm_soft_session_lookup_locked(state,session_usr,session_id,&in_range);
+        if(current==NULL)
         {
-            err=HHSM_ERR_SLOT_NOT_FOUND;
-        }
-        else if((state->tokens[slot_id].initialized) &&
-                ((params->flags&HHSM_BACKUP_FLAG_OVERWRITE)==0U))
-        {
-            err=HHSM_ERR_ALREADY_EXISTS;
-        }
-        else if(header.token_generation<state->slot_min_generation[slot_id])
-        {
-            err=HHSM_ERR_ROLLBACK;
+            err=in_range?HHSM_ERR_SESSION_CLOSED:HHSM_ERR_INVALID_HANDLE;
         }
         else
         {
-            hhsm_soft_token_t *token=&state->tokens[slot_id];
-            err=hhsm_soft_tx_checkpoint(state,&tx,slot_id,token,false);
+            role=current->role;
+            err=hhsm_soft_session_require_role_locked(state,current,HHSM_ROLE_SO,now);
+            if((err==HHSM_OK) && (!hhsm_soft_slot_valid(state,slot_id)))
+            {
+                err=HHSM_ERR_SLOT_NOT_FOUND;
+            }
+            else if((err==HHSM_OK) && state->tokens[slot_id].initialized)
+            {
+                if((params->flags&HHSM_BACKUP_FLAG_OVERWRITE)==0U)
+                {
+                    err=HHSM_ERR_ALREADY_EXISTS;
+                }
+                else if(current->slot_id!=slot_id)
+                {
+                    err=HHSM_ERR_ACCESS_DENIED;
+                }
+            }
             if(err==HHSM_OK)
             {
-                if(state->tokens[slot_id].initialized)
+                if(header.token_generation<state->slot_min_generation[slot_id])
                 {
-                    hhsm_soft_close_sessions_for_slot_locked(state,slot_id);
+                    err=HHSM_ERR_ROLLBACK;
                 }
-                *token=*restored;
-                tx.new_token_generation=header.token_generation;
-                err=hhsm_soft_tx_serialize(state,&tx,token,true);
+                else
+                {
+                    hhsm_soft_token_t *token=&state->tokens[slot_id];
+                    err=hhsm_soft_tx_checkpoint(state,&tx,slot_id,token,false);
+                    if(err==HHSM_OK)
+                    {
+                        if(state->tokens[slot_id].initialized)
+                        {
+                            hhsm_soft_close_sessions_for_slot_locked(state,slot_id);
+                        }
+                        *token=*restored;
+                        tx.new_token_generation=header.token_generation;
+                        err=hhsm_soft_tx_serialize(state,&tx,token,true);
+                    }
+                }
             }
         }
     }
@@ -4545,8 +4653,29 @@ static hhsm_error_t hhsm_soft_backup_restore(void *usr,hhsm_slot_id_t slot_id,
     hsecure_zero(restored,sizeof(*restored));
     state->services.free(restored,state->services.mem_usr);
     hhsm_audit_emit(state->services.audit,state->services.audit_usr,HHSM_AUDIT_EVENT_BACKUP_RESTORE,err,
-                    HHSM_ROLE_SO,slot_id,header.token_id,0U,0U,now);
+                    role,slot_id,header.token_id,session_id,0U,now);
     return err;
+}
+
+static hhsm_error_t hhsm_soft_backup_export(void *usr,hhsm_slot_id_t slot_id,
+        const hhsm_backup_params_t *params,uint8_t *output,size_t output_capacity,size_t *output_length)
+{
+    (void)usr;
+    (void)slot_id;
+    (void)params;
+    hhsm_fail_output(output,output_capacity,output_length);
+    return HHSM_ERR_ACCESS_DENIED;
+}
+
+static hhsm_error_t hhsm_soft_backup_restore(void *usr,hhsm_slot_id_t slot_id,
+        const hhsm_backup_params_t *params,const uint8_t *input,size_t input_length)
+{
+    (void)usr;
+    (void)slot_id;
+    (void)params;
+    (void)input;
+    (void)input_length;
+    return HHSM_ERR_ACCESS_DENIED;
 }
 
 static hhsm_error_t hhsm_soft_has_mechanism(void *usr,hhsm_mechanism_t mechanism,bool *supported)
@@ -5454,6 +5583,8 @@ static const hhsm_provider_ops_t hhsm_soft_ops=
 #if HHSM_PKCS11_ENABLE
     ,NULL
 #endif
+    ,hhsm_soft_session_backup_export,
+    hhsm_soft_session_backup_restore
 };
 
 void hhsm_soft_config_init(hhsm_soft_config_t *config)

@@ -814,11 +814,13 @@ static bool test_symmetric(RealEnv &env)
         hhsm_object_template_t unwrap_tmpl;
         hhsm_object_template_init(&unwrap_tmpl);
         unwrap_tmpl.object_class=HHSM_OBJECT_CLASS_SECRET_KEY;
+        unwrap_tmpl.flags=HHSM_OBJECT_FLAG_EXTRACTABLE;
         unwrap_tmpl.algorithm=HHSM_MECH_AES_GCM;
         unwrap_tmpl.usage=HHSM_OBJECT_USAGE_ENCRYPT|HHSM_OBJECT_USAGE_DECRYPT;
         unwrap_tmpl.allowed_mechanism_count=1U;
         unwrap_tmpl.allowed_mechanisms[0]=HHSM_MECH_AES_GCM;
-        snprintf(unwrap_tmpl.label,sizeof(unwrap_tmpl.label),"RealUnwrappedKey");
+        unwrap_tmpl.material_length=sizeof(target_material);
+        snprintf(unwrap_tmpl.label,sizeof(unwrap_tmpl.label),"RealWrappedKey");
         hhsm_object_t *unwrapped=NULL;
         CHECK(hhsm_object_unwrap_key_ex(kek,&params,&unwrap_tmpl,wrapped,wrapped_len,&unwrapped)==HHSM_OK);
         const uint8_t nonce[12]={0};

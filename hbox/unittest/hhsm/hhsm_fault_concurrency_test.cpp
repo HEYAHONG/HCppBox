@@ -964,6 +964,14 @@ static bool test_storage_partial_write_and_conflicts(void)
     const uint8_t data_material[]={'d','a','t','a'};
     data_tmpl.material=data_material;
     data_tmpl.material_length=sizeof(data_material);
+    hhsm_object_template_t state_tmpl;
+    hhsm_object_template_init(&state_tmpl);
+    state_tmpl.object_class=HHSM_OBJECT_CLASS_DATA;
+    snprintf(state_tmpl.label,sizeof(state_tmpl.label),"StateAnchor");
+    state_tmpl.material=data_material;
+    state_tmpl.material_length=sizeof(data_material);
+    hhsm_object_t *state_object=NULL;
+    CHECK(hhsm_object_import(session,&state_tmpl,&state_object)==HHSM_OK);
     store.fail_store.store(1);
     hhsm_object_t *failed=NULL;
     CHECK(hhsm_object_import(session,&data_tmpl,&failed)==HHSM_ERR_STORAGE);
@@ -971,7 +979,7 @@ static bool test_storage_partial_write_and_conflicts(void)
     store.fail_store.store(0);
     size_t count=0U;
     CHECK(hhsm_object_enumerate(session,HHSM_OBJECT_CLASS_DATA,NULL,&count)==HHSM_OK);
-    CHECK(count==0U);
+    CHECK(count==1U);
 
     /* 部分写：底层已写入但回调返回错误，当前provider回滚且后续写因CAS冲突失败。 */
     store.partial_store.store(1);
@@ -979,23 +987,26 @@ static bool test_storage_partial_write_and_conflicts(void)
     CHECK(failed==NULL);
     store.partial_store.store(0);
     CHECK(hhsm_object_enumerate(session,HHSM_OBJECT_CLASS_DATA,NULL,&count)==HHSM_OK);
-    CHECK(count==0U);
+    CHECK(count==1U);
     hhsm_object_t *conflict_object=NULL;
     CHECK(hhsm_object_import(session,&data_tmpl,&conflict_object)==HHSM_ERR_CONFLICT);
     CHECK(conflict_object==NULL);
     CHECK(hhsm_object_enumerate(session,HHSM_OBJECT_CLASS_DATA,NULL,&count)==HHSM_OK);
-    CHECK(count==0U);
+    CHECK(count==1U);
     hhsm_object_attributes_t after;
     CHECK(hhsm_object_get_attributes(base_key,&after)==HHSM_OK);
     CHECK(after.generation==base_attrs.generation);
 
     /* 存储已与内核generation失步后，对象创建/销毁/状态推进均CAS冲突失败关闭。 */
     hhsm_atomic_state_t *state=NULL;
-    CHECK(hhsm_atomic_state_open(base_key,&state)==HHSM_OK);
+    CHECK(hhsm_atomic_state_open(base_key,&state)==HHSM_ERR_POLICY);
+    CHECK(state==NULL);
+    CHECK(hhsm_atomic_state_open(state_object,&state)==HHSM_OK);
     uint64_t new_gen=0U;
     const uint8_t value[]={1};
     CHECK(hhsm_atomic_state_compare_and_swap(state,0U,value,sizeof(value),&new_gen)==HHSM_ERR_CONFLICT);
     CHECK(hhsm_atomic_state_close(state)==HHSM_OK);
+    CHECK(close_object(state_object));
     CHECK(close_object(base_key));
     CHECK(env_cleanup(&env));
     fault_store_destroy(&store);
@@ -1306,15 +1317,23 @@ static bool test_oom_injection_flows(void)
         backup.passphrase=backup_pass;
         backup.passphrase_length=sizeof(backup_pass);
         backup.kdf_iterations=100U;
+        hhsm_session_open_params_t so_open;
+        hhsm_session_open_params_init(&so_open);
+        so_open.slot_id=0U;
+        so_open.flags=HHSM_SESSION_FLAG_READ_WRITE;
+        hhsm_session_t *so_session=NULL;
+        CHECK(hhsm_session_open(env.provider,&so_open,&so_session)==HHSM_OK);
+        const uint8_t so_pin[]={'S','O','P','I','N','1'};
+        CHECK(hhsm_session_login(so_session,HHSM_ROLE_SO,so_pin,sizeof(so_pin))==HHSM_OK);
         size_t required=0U;
-        CHECK(hhsm_backup_export(env.provider,0U,&backup,NULL,0U,&required)==HHSM_ERR_BUFFER_TOO_SMALL);
+        CHECK(hhsm_session_backup_export(so_session,0U,&backup,NULL,0U,&required)==HHSM_ERR_BUFFER_TOO_SMALL);
         for(size_t k=1U;k<=24U;k++)
         {
             size_t before=tracked_live_count(&env.tracker);
             std::vector<uint8_t> blob(required,0x55U);
             size_t out_len=0U;
             env.tracker.fail_at.store(env.tracker.allocation_calls.load()+k);
-            hhsm_error_t err=hhsm_backup_export(env.provider,0U,&backup,blob.data(),blob.size(),&out_len);
+            hhsm_error_t err=hhsm_session_backup_export(so_session,0U,&backup,blob.data(),blob.size(),&out_len);
             env.tracker.fail_at.store(0U);
             if(err!=HHSM_OK)
             {
@@ -1326,6 +1345,7 @@ static bool test_oom_injection_flows(void)
             }
             CHECK(tracked_live_count(&env.tracker)==before);
         }
+        CHECK(hhsm_session_close(so_session)==HHSM_OK);
     }
 
     /* 有状态LMS签名在分配失败下不输出签名、不推进状态且不泄漏。 */

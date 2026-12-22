@@ -117,6 +117,13 @@ typedef struct hhsm_pkcs11_extension
     hhsm_error_t (*vendor_call)(void *usr,uint32_t operation,
                                 const uint8_t *input,size_t input_length,
                                 uint8_t *output,size_t output_capacity,size_t *output_length);
+    /* 会话级备份恢复（追加字段；适配层已校验SO读写会话）。 */
+    hhsm_error_t (*session_backup_export)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+                                          hhsm_slot_id_t slot_id,const hhsm_backup_params_t *params,
+                                          uint8_t *output,size_t output_capacity,size_t *output_length);
+    hhsm_error_t (*session_backup_restore)(void *usr,void *session_usr,hhsm_session_id_t session_id,
+                                           hhsm_slot_id_t slot_id,const hhsm_backup_params_t *params,
+                                           const uint8_t *input,size_t input_length);
 } hhsm_pkcs11_extension_t;
 
 /*
