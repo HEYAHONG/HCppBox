@@ -47,9 +47,14 @@ static void hmldsa_poly_caddq(hmldsa_poly_t *poly)
 
 static bool hmldsa_poly_chknorm(const hmldsa_poly_t *poly,int32_t bound)
 {
+    if((bound<=0) || (bound>((HMLDSA_Q-1)/8)))
+    {
+        return true;
+    }
     for(size_t i=0; i<HMLDSA_N; i++)
     {
-        if((poly->coeffs[i] > bound) || (poly->coeffs[i] < -bound))
+        int32_t coefficient=poly->coeffs[i];
+        if((coefficient>=bound) || (coefficient<=-bound))
         {
             return true;
         }
