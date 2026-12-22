@@ -301,7 +301,7 @@ static bool hoaep_rsa_private(hrsa_oaep_context_t *ctx,size_t bits,const hrsa_ke
     return false;
 }
 
-static bool hoaep_encrypt_core(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,const uint8_t *label,size_t label_length,const uint8_t *message,size_t message_length,const hrsa_key_t *key,const uint8_t *seed,size_t seed_length,uint8_t *ciphertext,size_t *ciphertext_length)
+static bool hoaep_encrypt_core(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,hrsa_oaep_hash_t mgf_hash,const uint8_t *label,size_t label_length,const uint8_t *message,size_t message_length,const hrsa_key_t *key,const uint8_t *seed,size_t seed_length,uint8_t *ciphertext,size_t *ciphertext_length)
 {
     bool ret=false;
     uint8_t em[HRSA_OAEP_MAX_KEY_BYTES];
@@ -309,9 +309,10 @@ static bool hoaep_encrypt_core(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,co
     uint8_t seed_mask[HRSA_OAEP_MAX_HASH_BYTES];
 
     size_t hash_length=hrsa_oaep_hash_length(hash);
+    size_t mgf_hash_length=hrsa_oaep_hash_length(mgf_hash);
     size_t bits=hrsa_key_bits(key);
 
-    if((ctx==NULL) || (hash_length==0) || (bits==0) || (key==NULL) || (seed==NULL) || (seed_length!=hash_length)
+    if((ctx==NULL) || (hash_length==0) || (mgf_hash_length==0) || (bits==0) || (key==NULL) || (seed==NULL) || (seed_length!=hash_length)
             || (ciphertext==NULL) || (ciphertext_length==NULL))
     {
         goto done;
@@ -359,7 +360,7 @@ static bool hoaep_encrypt_core(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,co
 
     em[0]=0;
     memcpy(&em[1],seed,hash_length);
-    if(!hoaep_mgf1(hash,seed,hash_length,mask,db_length))
+    if(!hoaep_mgf1(mgf_hash,seed,hash_length,mask,db_length))
     {
         goto done;
     }
@@ -367,7 +368,7 @@ static bool hoaep_encrypt_core(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,co
     {
         em[1+hash_length+i]=ctx->db[i]^mask[i];
     }
-    if(!hoaep_mgf1(hash,&em[1+hash_length],db_length,seed_mask,hash_length))
+    if(!hoaep_mgf1(mgf_hash,&em[1+hash_length],db_length,seed_mask,hash_length))
     {
         goto done;
     }
@@ -399,16 +400,21 @@ done:
     return ret;
 }
 
-bool hrsa_oaep_encrypt_with_seed(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,const uint8_t *label,size_t label_length,const uint8_t *message,size_t message_length,const hrsa_key_t *key,const uint8_t *seed,size_t seed_length,uint8_t *ciphertext,size_t *ciphertext_length)
+bool hrsa_oaep_encrypt_with_seed_ex(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,hrsa_oaep_hash_t mgf_hash,const uint8_t *label,size_t label_length,const uint8_t *message,size_t message_length,const hrsa_key_t *key,const uint8_t *seed,size_t seed_length,uint8_t *ciphertext,size_t *ciphertext_length)
 {
-    return hoaep_encrypt_core(ctx,hash,label,label_length,message,message_length,key,seed,seed_length,ciphertext,ciphertext_length);
+    return hoaep_encrypt_core(ctx,hash,mgf_hash,label,label_length,message,message_length,key,seed,seed_length,ciphertext,ciphertext_length);
 }
 
-bool hrsa_oaep_encrypt(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,const uint8_t *label,size_t label_length,const uint8_t *message,size_t message_length,const hrsa_key_t *key,uint8_t *ciphertext,size_t *ciphertext_length)
+bool hrsa_oaep_encrypt_with_seed(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,const uint8_t *label,size_t label_length,const uint8_t *message,size_t message_length,const hrsa_key_t *key,const uint8_t *seed,size_t seed_length,uint8_t *ciphertext,size_t *ciphertext_length)
+{
+    return hrsa_oaep_encrypt_with_seed_ex(ctx,hash,hash,label,label_length,message,message_length,key,seed,seed_length,ciphertext,ciphertext_length);
+}
+
+bool hrsa_oaep_encrypt_ex(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,hrsa_oaep_hash_t mgf_hash,const uint8_t *label,size_t label_length,const uint8_t *message,size_t message_length,const hrsa_key_t *key,uint8_t *ciphertext,size_t *ciphertext_length)
 {
     uint8_t seed[HRSA_OAEP_MAX_HASH_BYTES];
     size_t hash_length=hrsa_oaep_hash_length(hash);
-    if(hash_length==0)
+    if((hash_length==0) || (hrsa_oaep_hash_length(mgf_hash)==0))
     {
         return false;
     }
@@ -417,9 +423,14 @@ bool hrsa_oaep_encrypt(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,const uint
         hsecure_zero(seed,sizeof(seed));
         return false;
     }
-    bool ret=hrsa_oaep_encrypt_with_seed(ctx,hash,label,label_length,message,message_length,key,seed,hash_length,ciphertext,ciphertext_length);
+    bool ret=hrsa_oaep_encrypt_with_seed_ex(ctx,hash,mgf_hash,label,label_length,message,message_length,key,seed,hash_length,ciphertext,ciphertext_length);
     hsecure_zero(seed,sizeof(seed));
     return ret;
+}
+
+bool hrsa_oaep_encrypt(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,const uint8_t *label,size_t label_length,const uint8_t *message,size_t message_length,const hrsa_key_t *key,uint8_t *ciphertext,size_t *ciphertext_length)
+{
+    return hrsa_oaep_encrypt_ex(ctx,hash,hash,label,label_length,message,message_length,key,ciphertext,ciphertext_length);
 }
 
 /*
@@ -436,7 +447,7 @@ static uint8_t hoaep_ct_is_one(uint8_t value)
     return hoaep_ct_is_zero((uint8_t)(value^1u));
 }
 
-bool hrsa_oaep_decrypt(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,const uint8_t *label,size_t label_length,const uint8_t *ciphertext,size_t ciphertext_length,const hrsa_key_t *key,uint8_t *message,size_t *message_length)
+bool hrsa_oaep_decrypt_ex(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,hrsa_oaep_hash_t mgf_hash,const uint8_t *label,size_t label_length,const uint8_t *ciphertext,size_t ciphertext_length,const hrsa_key_t *key,uint8_t *message,size_t *message_length)
 {
     bool ret=false;
     uint8_t em[HRSA_OAEP_MAX_KEY_BYTES];
@@ -444,9 +455,10 @@ bool hrsa_oaep_decrypt(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,const uint
     uint8_t mask[HRSA_OAEP_MAX_KEY_BYTES];
 
     size_t hash_length=hrsa_oaep_hash_length(hash);
+    size_t mgf_hash_length=hrsa_oaep_hash_length(mgf_hash);
     size_t bits=hrsa_key_bits(key);
 
-    if((ctx==NULL) || (hash_length==0) || (bits==0) || (key==NULL) || (ciphertext==NULL) || (message_length==NULL))
+    if((ctx==NULL) || (hash_length==0) || (mgf_hash_length==0) || (bits==0) || (key==NULL) || (ciphertext==NULL) || (message_length==NULL))
     {
         goto done;
     }
@@ -481,7 +493,7 @@ bool hrsa_oaep_decrypt(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,const uint
 
     uint8_t bad=hoaep_ct_is_zero(em[0])^1u;
 
-    if(!hoaep_mgf1(hash,&em[1+hash_length],db_length,mask,hash_length))
+    if(!hoaep_mgf1(mgf_hash,&em[1+hash_length],db_length,mask,hash_length))
     {
         goto done;
     }
@@ -489,7 +501,7 @@ bool hrsa_oaep_decrypt(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,const uint
     {
         seed[i]=em[1+i]^mask[i];
     }
-    if(!hoaep_mgf1(hash,seed,hash_length,mask,db_length))
+    if(!hoaep_mgf1(mgf_hash,seed,hash_length,mask,db_length))
     {
         goto done;
     }
@@ -575,4 +587,9 @@ done:
         hsecure_zero(ctx->lhash,sizeof(ctx->lhash));
     }
     return ret;
+}
+
+bool hrsa_oaep_decrypt(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,const uint8_t *label,size_t label_length,const uint8_t *ciphertext,size_t ciphertext_length,const hrsa_key_t *key,uint8_t *message,size_t *message_length)
+{
+    return hrsa_oaep_decrypt_ex(ctx,hash,hash,label,label_length,ciphertext,ciphertext_length,key,message,message_length);
 }

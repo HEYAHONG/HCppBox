@@ -34,6 +34,8 @@ endif()
 list(REMOVE_ITEM HBOX_UNITTEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_test.cpp)
 # htls_hsm_test使用OpenSSL仅用于测试证书/密钥生成与互操作对端。
 list(REMOVE_ITEM HBOX_UNITTEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/hnet/htls_hsm_test.cpp)
+# hpkcs7 OAEP混合摘要互操作测试依赖OpenSSL库。
+list(REMOVE_ITEM HBOX_UNITTEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/hcrypto/hpkcs7/hpkcs7_oaep_interop_test.cpp)
 
 # 带第三方依赖的测试:依赖不存在时仅移除对应测试,不能影响其余测试编译。
 # htls互操作测试依赖OpenSSL与Threads
@@ -91,6 +93,16 @@ if(OPENSSL_FOUND AND Threads_FOUND)
 else()
     message(STATUS "htls_hsm_test disabled: OpenSSL or Threads not found")
 endif()
+if(OPENSSL_FOUND)
+    add_executable(hpkcs7_oaep_interop_test ${CMAKE_CURRENT_SOURCE_DIR}/hcrypto/hpkcs7/hpkcs7_oaep_interop_test.cpp)
+    set_property(TARGET hpkcs7_oaep_interop_test PROPERTY CXX_STANDARD 23)
+    set_property(TARGET hpkcs7_oaep_interop_test PROPERTY C_STANDARD 23)
+    hbox_enable(hpkcs7_oaep_interop_test)
+    target_link_libraries(hpkcs7_oaep_interop_test OpenSSL::Crypto)
+    add_test(NAME hpkcs7_oaep_interop_test COMMAND hpkcs7_oaep_interop_test)
+else()
+    message(STATUS "hpkcs7_oaep_interop_test disabled: OpenSSL not found")
+endif()
 
 # 记录所有单元测试目标
 set(HBOX_UNITTEST_TARGETS "")
@@ -128,6 +140,9 @@ endforeach()
 
 if(TARGET htls_hsm_test)
     list(APPEND HBOX_UNITTEST_TARGETS htls_hsm_test)
+endif()
+if(TARGET hpkcs7_oaep_interop_test)
+    list(APPEND HBOX_UNITTEST_TARGETS hpkcs7_oaep_interop_test)
 endif()
 
 # htls锁回调独立测试使用线程与标准互斥量。

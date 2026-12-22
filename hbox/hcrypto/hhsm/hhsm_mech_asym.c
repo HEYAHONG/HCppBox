@@ -1448,8 +1448,10 @@ static hhsm_error_t hhsm_rsa_oaep(const hhsm_mech_context_t *ctx,const hhsm_rsa_
         bool encrypt,const uint8_t *input,size_t input_length,uint8_t *output,size_t capacity,size_t *outlen)
 {
     hrsa_oaep_hash_t hash=HRSA_OAEP_HASH_SHA256;
+    hrsa_oaep_hash_t mgf_hash=HRSA_OAEP_HASH_SHA256;
     hhsm_hash_algorithm_t hash_alg=(ctx->params.hash!=HHSM_HASH_NONE)?ctx->params.hash:HHSM_HASH_SHA256;
-    if(!hhsm_asym_hash_to_oaep(hash_alg,&hash)) return HHSM_ERR_INVALID_ARGUMENT;
+    hhsm_hash_algorithm_t mgf_alg=(ctx->params.mgf_hash!=HHSM_HASH_NONE)?ctx->params.mgf_hash:hash_alg;
+    if(!hhsm_asym_hash_to_oaep(hash_alg,&hash) || !hhsm_asym_hash_to_oaep(mgf_alg,&mgf_hash)) return HHSM_ERR_INVALID_ARGUMENT;
     hrsa_key_t key;
     if(!hhsm_rsa_fill_fixed_key(parsed,&key,!encrypt))
     {
@@ -1466,11 +1468,11 @@ static hhsm_error_t hhsm_rsa_oaep(const hhsm_mech_context_t *ctx,const hhsm_rsa_
     bool ok;
     if(encrypt)
     {
-        ok=hrsa_oaep_encrypt(octx,hash,ctx->params.label,ctx->params.label_length,input,input_length,&key,output,&result_length);
+        ok=hrsa_oaep_encrypt_ex(octx,hash,mgf_hash,ctx->params.label,ctx->params.label_length,input,input_length,&key,output,&result_length);
     }
     else
     {
-        ok=hrsa_oaep_decrypt(octx,hash,ctx->params.label,ctx->params.label_length,input,input_length,&key,output,&result_length);
+        ok=hrsa_oaep_decrypt_ex(octx,hash,mgf_hash,ctx->params.label,ctx->params.label_length,input,input_length,&key,output,&result_length);
     }
     hsecure_zero(octx,sizeof(*octx));
     hfree(octx);
@@ -1845,8 +1847,9 @@ hhsm_error_t hhsm_mech_asym_init(hhsm_mech_context_t *ctx)
         if(ctx->mechanism==HHSM_MECH_RSA_OAEP)
         {
             hhsm_hash_algorithm_t hash=(ctx->params.hash!=HHSM_HASH_NONE)?ctx->params.hash:HHSM_HASH_SHA256;
+            hhsm_hash_algorithm_t mgf_hash=(ctx->params.mgf_hash!=HHSM_HASH_NONE)?ctx->params.mgf_hash:hash;
             hrsa_oaep_hash_t tmp=HRSA_OAEP_HASH_SHA256;
-            if(!hhsm_asym_hash_to_oaep(hash,&tmp)) return HHSM_ERR_INVALID_ARGUMENT;
+            if(!hhsm_asym_hash_to_oaep(hash,&tmp) || !hhsm_asym_hash_to_oaep(mgf_hash,&tmp)) return HHSM_ERR_INVALID_ARGUMENT;
         }
         return HHSM_OK;
     }

@@ -1314,14 +1314,15 @@ static hpkcs7_status_t hpkcs7_rsa_pkcs1_decrypt(const hrsa_key_t *key,const uint
     return status;
 }
 
-static hpkcs7_status_t hpkcs7_rsa_oaep_encrypt(const hrsa_key_t *key,hx509_digest_algorithm_t digest,const uint8_t *label,size_t label_length,const uint8_t *plaintext,size_t plaintext_length,uint8_t **ciphertext,size_t *ciphertext_length,const hpkcs7_limits_t *limits)
+static hpkcs7_status_t hpkcs7_rsa_oaep_encrypt(const hrsa_key_t *key,hx509_digest_algorithm_t digest,hx509_digest_algorithm_t mgf_digest,const uint8_t *label,size_t label_length,const uint8_t *plaintext,size_t plaintext_length,uint8_t **ciphertext,size_t *ciphertext_length,const hpkcs7_limits_t *limits)
 {
     if((key==NULL) || (plaintext==NULL) || (plaintext_length==0U) || (ciphertext==NULL) || (ciphertext_length==NULL))
     {
         return HPKCS7_ERROR_INVALID_ARGUMENT;
     }
     hrsa_oaep_hash_t hash=HRSA_OAEP_HASH_SHA1;
-    if(!hpkcs7_oaep_hash_from_digest(digest,&hash))
+    hrsa_oaep_hash_t mgf_hash=HRSA_OAEP_HASH_SHA1;
+    if(!hpkcs7_oaep_hash_from_digest(digest,&hash) || !hpkcs7_oaep_hash_from_digest(mgf_digest,&mgf_hash))
     {
         return HPKCS7_ERROR_UNSUPPORTED_ALGORITHM;
     }
@@ -1346,7 +1347,7 @@ static hpkcs7_status_t hpkcs7_rsa_oaep_encrypt(const hrsa_key_t *key,hx509_diges
     }
     memset(context,0,sizeof(*context));
     size_t output_length=key_bytes;
-    bool ok=hrsa_oaep_encrypt(context,hash,label,label_length,plaintext,plaintext_length,key,result,&output_length);
+    bool ok=hrsa_oaep_encrypt_ex(context,hash,mgf_hash,label,label_length,plaintext,plaintext_length,key,result,&output_length);
     hsecure_zero(context,sizeof(*context));
     hfree(context);
     if(!ok)
@@ -1360,7 +1361,7 @@ static hpkcs7_status_t hpkcs7_rsa_oaep_encrypt(const hrsa_key_t *key,hx509_diges
     return HPKCS7_OK;
 }
 
-static hpkcs7_status_t hpkcs7_rsa_oaep_decrypt(const hrsa_key_t *key,hx509_digest_algorithm_t digest,const uint8_t *label,size_t label_length,const uint8_t *ciphertext,size_t ciphertext_length,uint8_t **plaintext,size_t *plaintext_length,const hpkcs7_limits_t *limits)
+static hpkcs7_status_t hpkcs7_rsa_oaep_decrypt(const hrsa_key_t *key,hx509_digest_algorithm_t digest,hx509_digest_algorithm_t mgf_digest,const uint8_t *label,size_t label_length,const uint8_t *ciphertext,size_t ciphertext_length,uint8_t **plaintext,size_t *plaintext_length,const hpkcs7_limits_t *limits)
 {
     if((key==NULL) || (ciphertext==NULL) || (plaintext==NULL) || (plaintext_length==NULL))
     {
@@ -1369,7 +1370,8 @@ static hpkcs7_status_t hpkcs7_rsa_oaep_decrypt(const hrsa_key_t *key,hx509_diges
     *plaintext=NULL;
     *plaintext_length=0;
     hrsa_oaep_hash_t hash=HRSA_OAEP_HASH_SHA1;
-    if(!hpkcs7_oaep_hash_from_digest(digest,&hash))
+    hrsa_oaep_hash_t mgf_hash=HRSA_OAEP_HASH_SHA1;
+    if(!hpkcs7_oaep_hash_from_digest(digest,&hash) || !hpkcs7_oaep_hash_from_digest(mgf_digest,&mgf_hash))
     {
         return HPKCS7_ERROR_UNSUPPORTED_ALGORITHM;
     }
@@ -1394,7 +1396,7 @@ static hpkcs7_status_t hpkcs7_rsa_oaep_decrypt(const hrsa_key_t *key,hx509_diges
     }
     memset(context,0,sizeof(*context));
     size_t output_length=key_bytes;
-    bool ok=hrsa_oaep_decrypt(context,hash,label,label_length,ciphertext,ciphertext_length,key,result,&output_length);
+    bool ok=hrsa_oaep_decrypt_ex(context,hash,mgf_hash,label,label_length,ciphertext,ciphertext_length,key,result,&output_length);
     hsecure_zero(context,sizeof(*context));
     hfree(context);
     if((!ok) || (output_length==0U))
@@ -2981,7 +2983,7 @@ static hpkcs7_status_t hpkcs7_recipient_encrypt_key_trans(const hpkcs7_recipient
         }
         if(status==HPKCS7_OK)
         {
-            status=hpkcs7_rsa_oaep_encrypt(&spki.rsa,hash,rp->label,rp->label_length,cek,cek_length,&encrypted_key,&encrypted_key_length,limits);
+            status=hpkcs7_rsa_oaep_encrypt(&spki.rsa,hash,mgf,rp->label,rp->label_length,cek,cek_length,&encrypted_key,&encrypted_key_length,limits);
         }
     }
     else if(algorithm==HPKCS7_KEY_ENCAPSULATION_RSA_RSASVE)
@@ -5420,13 +5422,6 @@ static hpkcs7_status_t hpkcs7_key_trans_decrypt_cek(const hpkcs7_recipient_info_
         {
             status=hpkcs7_digest_weak_check(oaep.mgf_hash,allow_weak);
         }
-        if(status==HPKCS7_OK)
-        {
-            if(oaep.hash!=oaep.mgf_hash)
-            {
-                status=HPKCS7_ERROR_INVALID_PARAMETERS;
-            }
-        }
         if(status!=HPKCS7_OK)
         {
             hpkcs7_internal_oaep_params_free(&oaep);
@@ -5438,13 +5433,15 @@ static hpkcs7_status_t hpkcs7_key_trans_decrypt_cek(const hpkcs7_recipient_info_
             hhsm_mechanism_params_init(&params);
             params.mechanism=HHSM_MECH_RSA_OAEP;
             hhsm_hash_algorithm_t hash_alg=HHSM_HASH_NONE;
-            if(!hpkcs7_mgf_hash_from_digest(oaep.hash,&hash_alg))
+            hhsm_hash_algorithm_t mgf_hash_alg=HHSM_HASH_NONE;
+            if(!hpkcs7_mgf_hash_from_digest(oaep.hash,&hash_alg)
+                    || !hpkcs7_mgf_hash_from_digest(oaep.mgf_hash,&mgf_hash_alg))
             {
                 hpkcs7_internal_oaep_params_free(&oaep);
                 return HPKCS7_ERROR_UNSUPPORTED_ALGORITHM;
             }
             params.hash=hash_alg;
-            params.mgf_hash=hash_alg;
+            params.mgf_hash=mgf_hash_alg;
             params.label=oaep.label;
             params.label_length=oaep.label_length;
             uint8_t *buffer=(uint8_t *)hmalloc(limits->max_encrypted_key_length>0U?limits->max_encrypted_key_length:1U);
@@ -5482,7 +5479,7 @@ static hpkcs7_status_t hpkcs7_key_trans_decrypt_cek(const hpkcs7_recipient_info_
         }
         uint8_t *plaintext=NULL;
         size_t plaintext_length=0;
-        status=hpkcs7_rsa_oaep_decrypt(&rsa,oaep.hash,oaep.label,oaep.label_length,kt->encrypted_key,kt->encrypted_key_length,&plaintext,&plaintext_length,limits);
+        status=hpkcs7_rsa_oaep_decrypt(&rsa,oaep.hash,oaep.mgf_hash,oaep.label,oaep.label_length,kt->encrypted_key,kt->encrypted_key_length,&plaintext,&plaintext_length,limits);
         hsecure_zero(&rsa,sizeof(rsa));
         if(status==HPKCS7_OK)
         {

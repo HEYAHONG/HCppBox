@@ -87,6 +87,15 @@ bool hrsa_oaep_encrypt(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,const uint
  */
 bool hrsa_oaep_encrypt_with_seed(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,const uint8_t *label,size_t label_length,const uint8_t *message,size_t message_length,const hrsa_key_t *key,const uint8_t *seed,size_t seed_length,uint8_t *ciphertext,size_t *ciphertext_length);
 
+/** \brief RSAES-OAEP加密(独立MGF1摘要)
+ *
+ * hash用于标签摘要与种子长度,mgf_hash用于MGF1。
+ */
+bool hrsa_oaep_encrypt_ex(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,hrsa_oaep_hash_t mgf_hash,const uint8_t *label,size_t label_length,const uint8_t *message,size_t message_length,const hrsa_key_t *key,uint8_t *ciphertext,size_t *ciphertext_length);
+
+/** \brief RSAES-OAEP加密(指定随机种子与独立MGF1摘要) */
+bool hrsa_oaep_encrypt_with_seed_ex(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,hrsa_oaep_hash_t mgf_hash,const uint8_t *label,size_t label_length,const uint8_t *message,size_t message_length,const hrsa_key_t *key,const uint8_t *seed,size_t seed_length,uint8_t *ciphertext,size_t *ciphertext_length);
+
 /** \brief RSAES-OAEP解密(PKCS#1 v2.2)
  *
  * 解密失败时不区分具体原因,统一返回false。
@@ -104,6 +113,9 @@ bool hrsa_oaep_encrypt_with_seed(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,
  *
  */
 bool hrsa_oaep_decrypt(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,const uint8_t *label,size_t label_length,const uint8_t *ciphertext,size_t ciphertext_length,const hrsa_key_t *key,uint8_t *message,size_t *message_length);
+
+/** \brief RSAES-OAEP解密(独立MGF1摘要) */
+bool hrsa_oaep_decrypt_ex(hrsa_oaep_context_t *ctx,hrsa_oaep_hash_t hash,hrsa_oaep_hash_t mgf_hash,const uint8_t *label,size_t label_length,const uint8_t *ciphertext,size_t ciphertext_length,const hrsa_key_t *key,uint8_t *message,size_t *message_length);
 
 #ifdef __cplusplus
 }

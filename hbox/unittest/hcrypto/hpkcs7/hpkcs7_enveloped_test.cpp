@@ -2404,6 +2404,7 @@ static bool ev_test_hsm(void)
             recipient.certificate_length=rsa_cert.size();
             recipient.key_encapsulation=(hpkcs7_key_encapsulation_t)mode;
             recipient.hash_algorithm=HX509_DIGEST_ALGORITHM_SHA256;
+            recipient.mgf_hash_algorithm=(mode==1)?HX509_DIGEST_ALGORITHM_SHA384:HX509_DIGEST_ALGORITHM_NONE;
             hpkcs7_enveloped_encrypt_params_t params;
             memset(&params,0,sizeof(params));
             params.cipher=HPKCS7_CONTENT_CIPHER_AES256_GCM;

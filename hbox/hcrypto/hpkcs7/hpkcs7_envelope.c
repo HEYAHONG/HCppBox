@@ -1530,10 +1530,6 @@ static hpkcs7_status_t hpkcs7_internal_parse_oaep_algorithm(const hpkcs7_algorit
             break;
         }
     }
-    if((status==HPKCS7_OK) && (params->mgf_hash!=params->hash))
-    {
-        status=HPKCS7_ERROR_INVALID_PARAMETERS;
-    }
     if(status!=HPKCS7_OK)
     {
         hpkcs7_internal_oaep_params_free(params);
@@ -1559,7 +1555,7 @@ static hpkcs7_status_t hpkcs7_internal_build_oaep_algorithm(hx509_digest_algorit
         return HPKCS7_ERROR_INVALID_ARGUMENT;
     }
     hpkcs7_limits_t effective=hpkcs7_env_limits(limits);
-    if(!hpkcs7_env_oaep_hash_supported(hash) || !hpkcs7_env_oaep_hash_supported(mgf_hash) || (hash!=mgf_hash))
+    if(!hpkcs7_env_oaep_hash_supported(hash) || !hpkcs7_env_oaep_hash_supported(mgf_hash))
     {
         return HPKCS7_ERROR_INVALID_PARAMETERS;
     }
