@@ -1080,7 +1080,15 @@ static hhsm_error_t hhsm_pkcs11_slot_has_mechanism_locked_query(hhsm_pkcs11_stat
         {
             if(list[i]==ckm)
             {
-                *supported=true;
+                /* 机制在列表中声明后仍需通过Info查询确认模块可提供其信息。 */
+                CK_MECHANISM_INFO mechanism_info;
+                memset(&mechanism_info,0,sizeof(mechanism_info));
+                CK_RV info_rv=(state->fn->C_GetMechanismInfo!=NULL)?
+                    state->fn->C_GetMechanismInfo(ck_slot,ckm,&mechanism_info):CKR_FUNCTION_NOT_SUPPORTED;
+                if(info_rv==CKR_OK)
+                {
+                    *supported=true;
+                }
                 break;
             }
         }

@@ -3565,11 +3565,18 @@ static bool test_stateful_state_backup_and_vendor()
     return true;
 }
 
+static CK_RV test_fail_mechanism_info(CK_SLOT_ID slotID,CK_MECHANISM_TYPE type,CK_MECHANISM_INFO_PTR pInfo)
+{
+    (void)slotID;
+    (void)type;
+    (void)pInfo;
+    return CKR_FUNCTION_FAILED;
+}
+
 static bool test_capability_probe()
 {
     hhsm_pkcs11_mock_reset();
     CK_FUNCTION_LIST fn=*hhsm_pkcs11_mock_function_list();
-    fn.C_GenerateRandom=NULL;
     CK_MECHANISM_TYPE only_aes[]={CKM_AES_GCM};
     hhsm_pkcs11_mock_set_mechanism_list(only_aes,1U);
     Env env;
@@ -3578,15 +3585,15 @@ static bool test_capability_probe()
     hhsm_provider_info_t info;
     CHECK(hhsm_provider_get_info(env.provider,&info)==HHSM_OK);
     CHECK((info.capabilities&HHSM_CAP_SYMMETRIC)!=0U);
-    CHECK((info.capabilities&(HHSM_CAP_ASYMMETRIC|HHSM_CAP_KEY_AGREEMENT|HHSM_CAP_RANDOM|
+    CHECK((info.capabilities&(HHSM_CAP_ASYMMETRIC|HHSM_CAP_KEY_AGREEMENT|
             HHSM_CAP_KEM|HHSM_CAP_HPKE|HHSM_CAP_POST_QUANTUM|HHSM_CAP_STATEFUL_SIGNATURE))==0U);
     bool supported=false;
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_AES_GCM,&supported)==HHSM_OK && supported);
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_RSA_PKCS1_V15,&supported)==HHSM_OK && !supported);
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_ECDH,&supported)==HHSM_OK && !supported);
-    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_RANDOM,&supported)==HHSM_OK && !supported);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_RANDOM,&supported)==HHSM_OK && supported);
     hhsm_token_info_t token_info;
-    CHECK(hhsm_provider_get_token_info(env.provider,0U,&token_info)==HHSM_OK);
+    CHECK(hhsm_token_get_info(env.provider,0U,&token_info)==HHSM_OK);
     CHECK(token_info.capabilities==info.capabilities);
     CHECK(env_destroy(&env));
 
@@ -3607,17 +3614,27 @@ static bool test_capability_probe()
     CHECK(env_destroy(&env));
 
     hhsm_pkcs11_mock_reset();
-    CK_FUNCTION_LIST no_random=*hhsm_pkcs11_mock_function_list();
-    no_random.C_GenerateRandom=NULL;
     CK_MECHANISM_TYPE only_ecdsa[]={CKM_ECDSA};
     hhsm_pkcs11_mock_set_mechanism_list(only_ecdsa,1U);
     env_reset(&env);
-    CHECK(env_init_functions(&env,&no_random)==HHSM_OK);
+    CHECK(env_init(&env)==HHSM_OK);
     CHECK(hhsm_provider_get_info(env.provider,&info)==HHSM_OK);
     CHECK((info.capabilities&HHSM_CAP_ASYMMETRIC)!=0U);
-    CHECK((info.capabilities&(HHSM_CAP_SYMMETRIC|HHSM_CAP_KEY_AGREEMENT|HHSM_CAP_RANDOM))==0U);
+    CHECK((info.capabilities&(HHSM_CAP_SYMMETRIC|HHSM_CAP_KEY_AGREEMENT))==0U);
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_ECDSA,&supported)==HHSM_OK && supported);
     CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_ECDH,&supported)==HHSM_OK && !supported);
+    CHECK(env_destroy(&env));
+
+    hhsm_pkcs11_mock_reset();
+    CK_FUNCTION_LIST bad_info=*hhsm_pkcs11_mock_function_list();
+    bad_info.C_GetMechanismInfo=test_fail_mechanism_info;
+    CK_MECHANISM_TYPE only_aes2[]={CKM_AES_GCM};
+    hhsm_pkcs11_mock_set_mechanism_list(only_aes2,1U);
+    env_reset(&env);
+    CHECK(env_init_functions(&env,&bad_info)==HHSM_OK);
+    CHECK(hhsm_provider_get_info(env.provider,&info)==HHSM_OK);
+    CHECK((info.capabilities&HHSM_CAP_SYMMETRIC)==0U);
+    CHECK(hhsm_provider_has_mechanism(env.provider,HHSM_MECH_AES_GCM,&supported)==HHSM_OK && !supported);
     CHECK(env_destroy(&env));
     return true;
 }
@@ -3665,6 +3682,16 @@ static bool test_hpke_extension()
     CHECK(hhsm_object_generate(env.session,&tmpl,&sender_priv)==HHSM_OK);
     hhsm_object_t *sender_pub=NULL;
     CHECK(export_import_public_test(&env,sender_priv,HHSM_MECH_X25519,&key_params,&sender_pub));
+    {
+        hhsm_object_update_params_t allow_hpke;
+        hhsm_object_attributes_t updated_attrs;
+        hhsm_object_update_params_init(&allow_hpke);
+        allow_hpke.update_mask=HHSM_OBJECT_UPDATE_MECHANISMS;
+        allow_hpke.allowed_mechanism_count=1U;
+        allow_hpke.allowed_mechanisms[0]=HHSM_MECH_HPKE;
+        CHECK(hhsm_object_update_attributes(recipient_pub,&allow_hpke,&updated_attrs)==HHSM_OK);
+        CHECK(hhsm_object_update_attributes(sender_pub,&allow_hpke,&updated_attrs)==HHSM_OK);
+    }
     hhsm_hpke_params_t hp;
     hhsm_hpke_params_init(&hp);
     hp.mode=HHSM_HPKE_MODE_BASE;
@@ -3751,6 +3778,12 @@ static bool test_hpke_extension()
         CHECK(hhsm_object_update_attributes(recipient_pub,&no_hpke,&wrong_attrs)==HHSM_OK);
         CHECK(hhsm_hpke_sender_setup(env.session,recipient_pub,NULL,&hp,enc,sizeof(enc),&enc_length,&policy_ctx)==HHSM_ERR_POLICY);
         CHECK(policy_ctx==NULL && enc_length==0U);
+        hhsm_object_update_params_t restore_hpke;
+        hhsm_object_update_params_init(&restore_hpke);
+        restore_hpke.update_mask=HHSM_OBJECT_UPDATE_MECHANISMS;
+        restore_hpke.allowed_mechanism_count=1U;
+        restore_hpke.allowed_mechanisms[0]=HHSM_MECH_HPKE;
+        CHECK(hhsm_object_update_attributes(recipient_pub,&restore_hpke,&wrong_attrs)==HHSM_OK);
         CHECK(hhsm_object_close(data_object)==HHSM_OK);
         CHECK(hhsm_object_close(wrong_pub)==HHSM_OK);
         CHECK(hhsm_object_close(wrong_priv)==HHSM_OK);
