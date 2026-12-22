@@ -8728,7 +8728,7 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
             }
         }
         uint16_t local_stateful_scheme=(offer_tls13)?htls_hsm_stateful_tls_scheme(&context->htls_tls_config):0;
-        bool offer_all_stateful=offer_tls13 && !custom_algorithms;
+        bool offer_all_stateful=offer_tls13 && !custom_algorithms && !context->flags.dtls;
         size_t stateful_count=0;
         for(size_t i=0; i<(sizeof(htls_hsm_stateful_tls_schemes)/sizeof(htls_hsm_stateful_tls_schemes[0])); i++)
         {
@@ -8866,11 +8866,10 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
             HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_192S,
             HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_192F,
             HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256S,
-            HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256F,
-            HTLS_SIGNATURE_SCHEME_HSM_LMS,
-            HTLS_SIGNATURE_SCHEME_HSM_HSS,
-            HTLS_SIGNATURE_SCHEME_HSM_XMSS
+            HTLS_SIGNATURE_ALGORITHM_SLH_DSA_SHAKE_256F
         };
+        uint16_t default_cert_sig_algs_ext[(sizeof(default_cert_sig_algs)/sizeof(default_cert_sig_algs[0]))
+                +(sizeof(htls_hsm_stateful_tls_schemes)/sizeof(htls_hsm_stateful_tls_schemes[0]))];
         uint16_t gost_cert_sig_algs[48];
         const uint16_t *cert_sig_algs=default_cert_sig_algs;
         size_t cert_sig_alg_count=sizeof(default_cert_sig_algs)/sizeof(default_cert_sig_algs[0]);
@@ -8879,16 +8878,40 @@ static bool htls_build_client_hello(htls_context_t *context,uint8_t *body,size_t
             cert_sig_algs=context->htls_tls_config.certificate_signature_algorithms;
             cert_sig_alg_count=context->htls_tls_config.certificate_signature_algorithm_count;
         }
-        else if(htls_gost_context_offers_tls13_suite(context)
-                && (cert_sig_alg_count+7<=sizeof(gost_cert_sig_algs)/sizeof(gost_cert_sig_algs[0])))
+        else
         {
-            memcpy(gost_cert_sig_algs,cert_sig_algs,cert_sig_alg_count*sizeof(uint16_t));
-            cert_sig_alg_count+=7;
-            for(size_t i=0; i<7; i++)
+            bool include_all_stateful=!context->flags.dtls;
+            uint16_t local_stateful_scheme=htls_hsm_stateful_tls_scheme(&context->htls_tls_config);
+            if(include_all_stateful || (local_stateful_scheme!=0))
             {
-                gost_cert_sig_algs[cert_sig_alg_count-7+i]=(uint16_t)(HTLS_SIGNATURE_SCHEME_GOST_2012_256A+i);
+                size_t extended_count=0;
+                for(size_t i=0; i<cert_sig_alg_count; i++)
+                {
+                    default_cert_sig_algs_ext[extended_count++]=cert_sig_algs[i];
+                }
+                for(size_t i=0; i<(sizeof(htls_hsm_stateful_tls_schemes)/sizeof(htls_hsm_stateful_tls_schemes[0])); i++)
+                {
+                    uint16_t stateful_scheme=htls_hsm_stateful_tls_schemes[i];
+                    if(!include_all_stateful && (stateful_scheme!=local_stateful_scheme))
+                    {
+                        continue;
+                    }
+                    default_cert_sig_algs_ext[extended_count++]=stateful_scheme;
+                }
+                cert_sig_algs=default_cert_sig_algs_ext;
+                cert_sig_alg_count=extended_count;
             }
-            cert_sig_algs=gost_cert_sig_algs;
+            if(htls_gost_context_offers_tls13_suite(context)
+                    && (cert_sig_alg_count+7<=sizeof(gost_cert_sig_algs)/sizeof(gost_cert_sig_algs[0])))
+            {
+                memcpy(gost_cert_sig_algs,cert_sig_algs,cert_sig_alg_count*sizeof(uint16_t));
+                cert_sig_alg_count+=7;
+                for(size_t i=0; i<7; i++)
+                {
+                    gost_cert_sig_algs[cert_sig_alg_count-7+i]=(uint16_t)(HTLS_SIGNATURE_SCHEME_GOST_2012_256A+i);
+                }
+                cert_sig_algs=gost_cert_sig_algs;
+            }
         }
         if(cert_sig_alg_count>(0xFFFF/2))
         {
