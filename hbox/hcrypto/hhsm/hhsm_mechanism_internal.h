@@ -403,4 +403,7 @@ bool hhsm_mech_get_nonce(const hhsm_mechanism_params_t *params,const uint8_t **d
 hhsm_error_t hhsm_mech_map_hash(hhsm_hash_algorithm_t hash,hhkdf_hash_t *out);
 int hhsm_mech_hash_oneshot(hhsm_hash_algorithm_t alg,const uint8_t *input,size_t length,uint8_t *output,size_t capacity,size_t *outlen);
 
+size_t hhsm_mech_known_count(void);
+bool hhsm_mech_known_at(size_t index,hhsm_mechanism_t *mechanism);
+
 #endif // __HHSM_MECHANISM_INTERNAL_H__

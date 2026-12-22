@@ -3018,9 +3018,60 @@ static hhsm_error_t hhsm_pkcs11_get_info(void *usr,hhsm_provider_info_t *info)
     info->struct_size=(uint32_t)sizeof(*info);
     info->abi_version=HHSM_ABI_VERSION;
     info->capabilities=HHSM_CAP_SESSION_RO|HHSM_CAP_SESSION_RW|
-                       HHSM_CAP_OBJECT_STORE|HHSM_CAP_SYMMETRIC|
-                       HHSM_CAP_ASYMMETRIC|HHSM_CAP_KEY_AGREEMENT|
-                       HHSM_CAP_RANDOM|HHSM_CAP_AUDIT;
+                       HHSM_CAP_OBJECT_STORE|HHSM_CAP_AUDIT;
+    /* 算法能力位按模块实际声明且可执行的机制计算，避免过度声明。 */
+    size_t mechanism_count=hhsm_mech_known_count();
+    for(size_t i=0;i<mechanism_count;i++)
+    {
+        hhsm_mechanism_t mechanism=HHSM_MECH_NONE;
+        if(!hhsm_mech_known_at(i,&mechanism))
+        {
+            continue;
+        }
+        if(!hhsm_pkcs11_supports_mechanism(state,mechanism))
+        {
+            continue;
+        }
+        hhsm_mechanism_info_t mechanism_info;
+        memset(&mechanism_info,0,sizeof(mechanism_info));
+        if(!hhsm_mech_lookup_info(mechanism,&mechanism_info))
+        {
+            continue;
+        }
+        uint32_t flags=mechanism_info.flags;
+        if((flags&HHSM_MECH_FLAG_ASYMMETRIC)!=0U)
+        {
+            info->capabilities|=HHSM_CAP_ASYMMETRIC;
+        }
+        else if((flags&(HHSM_MECH_FLAG_CIPHER|HHSM_MECH_FLAG_MAC))!=0U)
+        {
+            info->capabilities|=HHSM_CAP_SYMMETRIC;
+        }
+        if((flags&HHSM_MECH_FLAG_AGREEMENT)!=0U)
+        {
+            info->capabilities|=HHSM_CAP_KEY_AGREEMENT;
+        }
+        if((flags&HHSM_MECH_FLAG_KEM)!=0U)
+        {
+            info->capabilities|=HHSM_CAP_KEM;
+        }
+        if((flags&HHSM_MECH_FLAG_HPKE)!=0U)
+        {
+            info->capabilities|=HHSM_CAP_HPKE;
+        }
+        if((flags&HHSM_MECH_FLAG_POST_QUANTUM)!=0U)
+        {
+            info->capabilities|=HHSM_CAP_POST_QUANTUM;
+        }
+        if((flags&HHSM_MECH_FLAG_STATEFUL)!=0U)
+        {
+            info->capabilities|=HHSM_CAP_STATEFUL_SIGNATURE;
+        }
+        if((flags&HHSM_MECH_FLAG_RANDOM)!=0U)
+        {
+            info->capabilities|=HHSM_CAP_RANDOM;
+        }
+    }
     if(state->fn->C_SetPIN!=NULL)
     {
         info->capabilities|=HHSM_CAP_SO_PIN;
@@ -3052,35 +3103,6 @@ static hhsm_error_t hhsm_pkcs11_get_info(void *usr,hhsm_provider_info_t *info)
     if(hhsm_pkcs11_ext_has_async(state))
     {
         info->capabilities|=HHSM_CAP_ASYNC;
-    }
-    if(hhsm_pkcs11_ext_has_stateful(state) &&
-            (hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_LMS) ||
-             hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_HSS) ||
-             hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_XMSS)))
-    {
-        info->capabilities|=HHSM_CAP_STATEFUL_SIGNATURE;
-    }
-    if(hhsm_pkcs11_ext_has_hpke(state) &&
-            hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_HPKE))
-    {
-        info->capabilities|=HHSM_CAP_HPKE;
-    }
-    if((hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_ML_KEM) ||
-        hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_FRODO_KEM) ||
-        hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_SNTRUP_KEM) ||
-        hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_HYBRID_KEM)))
-    {
-        info->capabilities|=HHSM_CAP_KEM;
-    }
-    if(hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_ML_DSA) ||
-            hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_SLH_DSA) ||
-            hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_FALCON) ||
-            hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_ML_KEM) ||
-            hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_LMS) ||
-            hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_HSS) ||
-            hhsm_pkcs11_supports_mechanism(state,HHSM_MECH_XMSS))
-    {
-        info->capabilities|=HHSM_CAP_POST_QUANTUM;
     }
     hhsm_pkcs11_lock(state);
     info->slot_count=state->slot_count;

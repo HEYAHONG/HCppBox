@@ -267,6 +267,21 @@ static const hhsm_mech_meta_t *hhsm_mech_find_meta(hhsm_mechanism_t mechanism)
     return NULL;
 }
 
+size_t hhsm_mech_known_count(void)
+{
+    return sizeof(hhsm_mech_meta_table)/sizeof(hhsm_mech_meta_table[0]);
+}
+
+bool hhsm_mech_known_at(size_t index,hhsm_mechanism_t *mechanism)
+{
+    if((mechanism==NULL) || (index>=hhsm_mech_known_count()))
+    {
+        return false;
+    }
+    *mechanism=hhsm_mech_meta_table[index].mechanism;
+    return true;
+}
+
 bool hhsm_mech_mechanism_known(hhsm_mechanism_t mechanism)
 {
     if(hhsm_mech_find_meta(mechanism)!=NULL)

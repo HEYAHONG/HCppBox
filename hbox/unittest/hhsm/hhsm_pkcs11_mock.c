@@ -4172,6 +4172,26 @@ void hhsm_pkcs11_mock_invalidate_sessions(void)
     }
 }
 
+void hhsm_pkcs11_mock_set_mechanism_list(const CK_MECHANISM_TYPE *mechanisms,size_t count)
+{
+    mock_ensure();
+    if(count>MOCK_MAX_MECHS)
+    {
+        count=MOCK_MAX_MECHS;
+    }
+    g_mock.mechanism_count=0;
+    if(mechanisms==NULL)
+    {
+        return;
+    }
+    for(size_t i=0;i<count;i++)
+    {
+        g_mock.mechanisms[i].mechanism=mechanisms[i];
+        g_mock.mechanisms[i].enabled=true;
+    }
+    g_mock.mechanism_count=count;
+}
+
 void hhsm_pkcs11_mock_set_mechanism_enabled(CK_MECHANISM_TYPE mechanism,bool enabled)
 {
     mock_ensure();

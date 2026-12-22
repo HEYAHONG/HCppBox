@@ -3297,6 +3297,22 @@ static bool hhsm_pkcs11_hpke_params_valid(const hhsm_hpke_params_t *params)
     return true;
 }
 
+static hhsm_error_t hhsm_pkcs11_hpke_check_object(const hhsm_pkcs11_object_t *object,
+        hhsm_operation_kind_t kind,bool allow_public,bool allow_private)
+{
+    if(object==NULL)
+    {
+        return HHSM_ERR_INVALID_HANDLE;
+    }
+    bool class_ok=((allow_public && (object->object_class==HHSM_OBJECT_CLASS_PUBLIC_KEY)) ||
+                   (allow_private && (object->object_class==HHSM_OBJECT_CLASS_PRIVATE_KEY)));
+    if(!class_ok)
+    {
+        return HHSM_ERR_POLICY;
+    }
+    return hhsm_pkcs11_object_check_usage(object,kind,HHSM_MECH_HPKE);
+}
+
 hhsm_error_t hhsm_pkcs11_ext_hpke_sender_setup(void *usr,void *session_usr,hhsm_session_id_t session_id,
         uint64_t recipient_handle,uint64_t sender_handle,const hhsm_hpke_params_t *params,
         uint8_t *enc,size_t enc_capacity,size_t *enc_length,void **out_context)
@@ -3332,10 +3348,18 @@ hhsm_error_t hhsm_pkcs11_ext_hpke_sender_setup(void *usr,void *session_usr,hhsm_
     }
     hhsm_pkcs11_object_t recipient;
     err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,recipient_handle,&recipient);
+    if(err==HHSM_OK)
+    {
+        err=hhsm_pkcs11_hpke_check_object(&recipient,HHSM_OPERATION_KIND_ENCRYPT,true,true);
+    }
     if((err==HHSM_OK) && (sender_handle!=0U))
     {
         hhsm_pkcs11_object_t sender;
         err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,sender_handle,&sender);
+        if(err==HHSM_OK)
+        {
+            err=hhsm_pkcs11_hpke_check_object(&sender,HHSM_OPERATION_KIND_DERIVE,false,true);
+        }
     }
     if(err!=HHSM_OK)
     {
@@ -3389,10 +3413,18 @@ hhsm_error_t hhsm_pkcs11_ext_hpke_receiver_setup(void *usr,void *session_usr,hhs
     if(err!=HHSM_OK) return err;
     hhsm_pkcs11_object_t recipient;
     err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,recipient_handle,&recipient);
+    if(err==HHSM_OK)
+    {
+        err=hhsm_pkcs11_hpke_check_object(&recipient,HHSM_OPERATION_KIND_DECRYPT,false,true);
+    }
     if((err==HHSM_OK) && (sender_handle!=0U))
     {
         hhsm_pkcs11_object_t sender;
         err=hhsm_pkcs11_object_get_session(state,session_usr,session_id,session.ck_session,session.slot_id,sender_handle,&sender);
+        if(err==HHSM_OK)
+        {
+            err=hhsm_pkcs11_hpke_check_object(&sender,HHSM_OPERATION_KIND_VERIFY,true,true);
+        }
     }
     if(err!=HHSM_OK) return err;
     void *context=NULL;

@@ -72,6 +72,7 @@ void hhsm_pkcs11_mock_set_version(CK_BYTE major,CK_BYTE minor);
 void hhsm_pkcs11_mock_set_token_present(bool present);
 void hhsm_pkcs11_mock_invalidate_sessions(void);
 void hhsm_pkcs11_mock_set_mechanism_enabled(CK_MECHANISM_TYPE mechanism,bool enabled);
+void hhsm_pkcs11_mock_set_mechanism_list(const CK_MECHANISM_TYPE *mechanisms,size_t count);
 void hhsm_pkcs11_mock_get_trace(hhsm_pkcs11_mock_trace_t *trace);
 CK_ULONG hhsm_pkcs11_mock_total_calls(void);
 CK_ULONG hhsm_pkcs11_mock_finalize_calls(void);
