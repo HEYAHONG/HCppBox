@@ -62,11 +62,11 @@ static void hmldsa_polyveck_sub(hmldsa_polyveck_t *result,const hmldsa_polyveck_
     }
 }
 
-static bool hmldsa_polyveck_chknorm(const hmldsa_polyveck_t *vector,int k,int32_t bound)
+static bool hmldsa_polys_chknorm(const hmldsa_poly_t *vec,int count,int32_t bound)
 {
-    for(int i=0; i<k; i++)
+    for(int i=0; i<count; i++)
     {
-        if(hmldsa_poly_chknorm(&vector->vec[i],bound))
+        if(hmldsa_poly_chknorm(&vec[i],bound))
         {
             return true;
         }
@@ -74,16 +74,14 @@ static bool hmldsa_polyveck_chknorm(const hmldsa_polyveck_t *vector,int k,int32_
     return false;
 }
 
+static bool hmldsa_polyveck_chknorm(const hmldsa_polyveck_t *vector,int k,int32_t bound)
+{
+    return hmldsa_polys_chknorm(vector->vec,k,bound);
+}
+
 static bool hmldsa_polyvecl_chknorm(const hmldsa_polyvecl_t *vector,int l,int32_t bound)
 {
-    for(int i=0; i<l; i++)
-    {
-        if(hmldsa_poly_chknorm(&vector->vec[i],bound))
-        {
-            return true;
-        }
-    }
-    return false;
+    return hmldsa_polys_chknorm(vector->vec,l,bound);
 }
 
 static void hmldsa_polyveck_power2round(hmldsa_polyveck_t *high,hmldsa_polyveck_t *low,const hmldsa_polyveck_t *value,int k)

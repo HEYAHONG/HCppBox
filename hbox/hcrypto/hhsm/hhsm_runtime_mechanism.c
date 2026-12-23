@@ -306,11 +306,6 @@ hhsm_error_t hhsm_object_export_public_key(hhsm_object_t *object,uint8_t *output
     return err;
 }
 
-static bool hhsm_mechanism_operation_valid(const hhsm_mechanism_operation_t *operation)
-{
-    return (operation!=NULL)&&(operation->magic==HHSM_MECHANISM_OPERATION_MAGIC)&&(!operation->closed);
-}
-
 static hhsm_error_t hhsm_mechanism_operation_handle_error(const hhsm_mechanism_operation_t *operation)
 {
     if((operation==NULL)||(operation->magic!=HHSM_MECHANISM_OPERATION_MAGIC))

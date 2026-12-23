@@ -92,11 +92,6 @@ static hhsm_error_t hhsm_object_handle_error(const hhsm_object_t *object)
     return HHSM_OK;
 }
 
-static bool hhsm_state_valid(const hhsm_atomic_state_t *state)
-{
-    return (state!=NULL) && (state->magic==HHSM_STATE_MAGIC) && (!state->closed);
-}
-
 static hhsm_error_t hhsm_state_handle_error(const hhsm_atomic_state_t *state)
 {
     if((state==NULL)||(state->magic!=HHSM_STATE_MAGIC))

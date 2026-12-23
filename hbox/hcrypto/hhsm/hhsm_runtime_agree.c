@@ -9,11 +9,6 @@
 #include "hhsm_internal.h"
 #include "hhsm_mechanism_internal.h"
 
-static bool hhsm_hpke_context_valid(const hhsm_hpke_context_t *context)
-{
-    return (context!=NULL)&&(context->magic==HHSM_HPKE_CONTEXT_MAGIC)&&(!context->closed);
-}
-
 static hhsm_error_t hhsm_hpke_context_error(const hhsm_hpke_context_t *context)
 {
     if((context==NULL)||(context->magic!=HHSM_HPKE_CONTEXT_MAGIC))

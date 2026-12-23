@@ -1077,13 +1077,6 @@ static bool hasn1_file_pem_bit_string_content_valid(const uint8_t *value,size_t 
     return (value[length-1U]&mask)==0U;
 }
 
-static bool hasn1_file_pem_bit_string_tlv_valid(const hasn1_file_pem_tlv_t *tlv,bool allow_empty)
-{
-    return (tlv!=NULL) && hasn1_file_pem_tlv_is_universal(tlv,HASN1_BER_TYPE_TAG_BITSTRING)
-           && !hasn1_file_pem_tlv_is_constructed(tlv)
-           && hasn1_file_pem_bit_string_content_valid(tlv->value,tlv->value_length,allow_empty);
-}
-
 static bool hasn1_file_pem_validate_attributes(const uint8_t *data,size_t length)
 {
     hasn1_file_pem_cursor_t cursor;

@@ -2193,9 +2193,11 @@ hfalcon_get_rng_u64(hfalcon_shake256_context_t *rng) {
      * We enforce little-endian representation.
      */
 
-    uint8_t tmp[8];
+    uint8_t tmp[8] = {0};
 
-    hfalcon_shake256_extract(rng, tmp, sizeof tmp);
+    if (hfalcon_shake256_extract(rng, tmp, sizeof tmp) != 0) {
+        return 0;
+    }
     return (uint64_t)tmp[0]
            | ((uint64_t)tmp[1] << 8)
            | ((uint64_t)tmp[2] << 16)

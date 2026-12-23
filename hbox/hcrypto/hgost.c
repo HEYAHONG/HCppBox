@@ -739,6 +739,11 @@ size_t hgost_block_size(hgost_cipher_t cipher)
     return 0;
 }
 
+static bool s_hgost_block_size_valid(size_t block_size)
+{
+    return (block_size==8U)||(block_size==16U);
+}
+
 bool hgost_block_set_key(hgost_block_context_t *ctx,hgost_cipher_t cipher,const uint8_t key[HGOST_KEY_SIZE])
 {
     if(ctx==NULL)
@@ -798,6 +803,10 @@ bool hgost_block_encrypt(const hgost_block_context_t *ctx,const uint8_t *in,uint
 
 static void s_omac_subkey(uint8_t *out,const uint8_t *in,size_t block_size)
 {
+    if((out==NULL)||(in==NULL)||!s_hgost_block_size_valid(block_size))
+    {
+        return;
+    }
     uint8_t carry=(uint8_t)(in[0]>>7);
     for(size_t i=0;i+1<block_size;i++)
     {
@@ -818,6 +827,11 @@ bool hgost_omac_init(hgost_omac_context_t *ctx,hgost_cipher_t cipher,const uint8
     {
         return false;
     }
+    if(!s_hgost_block_size_valid(ctx->cipher.block_size))
+    {
+        hsecure_zero(ctx,sizeof(*ctx));
+        return false;
+    }
     uint8_t l[HGOST_MAX_BLOCK_SIZE]= {0};
     if(!hgost_block_encrypt(&ctx->cipher,l,l))
     {
@@ -831,11 +845,15 @@ bool hgost_omac_init(hgost_omac_context_t *ctx,hgost_cipher_t cipher,const uint8
 
 void hgost_omac_update(hgost_omac_context_t *ctx,const uint8_t *data,size_t length)
 {
-    if((ctx==NULL)||(ctx->cipher.block_size==0)||(length==0)||(data==NULL))
+    if((ctx==NULL)||!s_hgost_block_size_valid(ctx->cipher.block_size)||(length==0)||(data==NULL))
     {
         return;
     }
     size_t block_size=ctx->cipher.block_size;
+    if(ctx->last_length>block_size)
+    {
+        return;
+    }
     size_t offset=0;
     if((ctx->last_length==block_size)&&(length>0))
     {
@@ -878,12 +896,16 @@ void hgost_omac_update(hgost_omac_context_t *ctx,const uint8_t *data,size_t leng
 
 void hgost_omac_final(const hgost_omac_context_t *ctx,uint8_t *mac)
 {
-    if((ctx==NULL)||(mac==NULL)||(ctx->cipher.block_size==0))
+    if((ctx==NULL)||(mac==NULL)||!s_hgost_block_size_valid(ctx->cipher.block_size))
     {
         return;
     }
     size_t block_size=ctx->cipher.block_size;
-    uint8_t x[16];
+    if(ctx->last_length>block_size)
+    {
+        return;
+    }
+    uint8_t x[HGOST_MAX_BLOCK_SIZE];
     if(ctx->last_length==block_size)
     {
         for(size_t i=0;i<block_size;i++)
@@ -943,7 +965,7 @@ static void s_ctr_inc(uint8_t *counter,size_t block_size)
 
 bool hgost_ctr_crypt(const hgost_block_context_t *ctx,const uint8_t *iv,size_t iv_length,const uint8_t *in,uint8_t *out,size_t length)
 {
-    if((ctx==NULL)||(ctx->block_size==0)||((length>0)&&((in==NULL)||(out==NULL)))||(iv_length>ctx->block_size)||((iv_length>0)&&(iv==NULL)))
+    if((ctx==NULL)||!s_hgost_block_size_valid(ctx->block_size)||((length>0)&&((in==NULL)||(out==NULL)))||(iv_length>ctx->block_size)||((iv_length>0)&&(iv==NULL)))
     {
         return false;
     }
@@ -1013,7 +1035,7 @@ bool hgost_ctr_acpkm_crypt(const uint8_t key[HGOST_KEY_SIZE],hgost_cipher_t ciph
         return false;
     }
     size_t block_size=ctx.block_size;
-    if((block_size==0)||(icn_length>block_size))
+    if(!s_hgost_block_size_valid(block_size)||(icn_length>block_size))
     {
         return false;
     }
@@ -1073,6 +1095,10 @@ bool hgost_ctr_acpkm_crypt(const uint8_t key[HGOST_KEY_SIZE],hgost_cipher_t ciph
 
 static void s_mgm_xtime(uint8_t *x,size_t n)
 {
+    if((x==NULL)||!s_hgost_block_size_valid(n))
+    {
+        return;
+    }
     uint8_t carry=(uint8_t)(x[0]>>7);
     for(size_t i=0;i+1<n;i++)
     {
@@ -1087,6 +1113,10 @@ static void s_mgm_xtime(uint8_t *x,size_t n)
 
 static void s_mgm_mul(uint8_t *out,const uint8_t *a,const uint8_t *b,size_t n)
 {
+    if((out==NULL)||(a==NULL)||(b==NULL)||!s_hgost_block_size_valid(n))
+    {
+        return;
+    }
     uint8_t result[HGOST_MAX_BLOCK_SIZE];
     memset(result,0,n);
     for(size_t i=0;i<n;i++)
@@ -1153,6 +1183,10 @@ static void s_mgm_length_block(uint8_t *block,size_t n,size_t aad_length,size_t 
 
 static bool s_mgm_authenticate(const hgost_block_context_t *ctx,const uint8_t *icn,const uint8_t *aad,size_t aad_length,const uint8_t *ciphertext,size_t length,uint8_t *sum)
 {
+    if((ctx==NULL)||!s_hgost_block_size_valid(ctx->block_size)||(icn==NULL)||(sum==NULL)||((aad_length>0)&&(aad==NULL))||((length>0)&&(ciphertext==NULL)))
+    {
+        return false;
+    }
     size_t n=ctx->block_size;
     uint8_t z[16];
     uint8_t initial[16];
@@ -1213,7 +1247,7 @@ static bool s_mgm_authenticate(const hgost_block_context_t *ctx,const uint8_t *i
 
 bool hgost_mgm_encrypt(const hgost_block_context_t *ctx,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,uint8_t *out,uint8_t *tag)
 {
-    if((ctx==NULL)||(ctx->block_size==0)||(nonce==NULL)||(nonce_length!=ctx->block_size)||(tag==NULL)||((length>0)&&((in==NULL)||(out==NULL)))||((aad_length>0)&&(aad==NULL)))
+    if((ctx==NULL)||!s_hgost_block_size_valid(ctx->block_size)||(nonce==NULL)||(nonce_length!=ctx->block_size)||(tag==NULL)||((length>0)&&((in==NULL)||(out==NULL)))||((aad_length>0)&&(aad==NULL)))
     {
         return false;
     }
@@ -1258,7 +1292,7 @@ bool hgost_mgm_encrypt(const hgost_block_context_t *ctx,const uint8_t *nonce,siz
 
 bool hgost_mgm_decrypt(const hgost_block_context_t *ctx,const uint8_t *nonce,size_t nonce_length,const uint8_t *aad,size_t aad_length,const uint8_t *in,size_t length,const uint8_t *tag,uint8_t *out)
 {
-    if((ctx==NULL)||(ctx->block_size==0)||(nonce==NULL)||(nonce_length!=ctx->block_size)||(tag==NULL)||((length>0)&&((in==NULL)||(out==NULL)))||((aad_length>0)&&(aad==NULL)))
+    if((ctx==NULL)||!s_hgost_block_size_valid(ctx->block_size)||(nonce==NULL)||(nonce_length!=ctx->block_size)||(tag==NULL)||((length>0)&&((in==NULL)||(out==NULL)))||((aad_length>0)&&(aad==NULL)))
     {
         return false;
     }

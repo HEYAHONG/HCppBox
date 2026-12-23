@@ -521,7 +521,11 @@ static bool hed448_base_point(hed448_point_t *p)
 
 static void hed448_expand_secret(const hed448_secret_key_t secret,uint8_t expanded[114])
 {
-    hsha3_shake256(secret,HED448_SECRET_KEY_SIZE,expanded,114);
+    memset(expanded,0,114);
+    if(hsha3_shake256(secret,HED448_SECRET_KEY_SIZE,expanded,114)!=0)
+    {
+        return;
+    }
     expanded[0]&=0xFC;
     expanded[56]=0;
     expanded[55]|=0x80;
