@@ -997,7 +997,7 @@ static int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_simple_ptr_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -1021,7 +1021,7 @@ static int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_array_ptr_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -1045,7 +1045,7 @@ static int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_managed_ptr_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -1069,7 +1069,7 @@ static int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_managed_array_ptr_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -1093,7 +1093,7 @@ static int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_double_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -1117,7 +1117,7 @@ static int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_int8_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -1141,7 +1141,7 @@ static int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_uint8_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -1165,7 +1165,7 @@ static int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_int32_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -1189,7 +1189,7 @@ static int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_uint32_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -1213,7 +1213,7 @@ static int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_int64_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -1237,7 +1237,7 @@ static int hobject_test(int argc,const char *argv[])
 
             //释放内存
             hobject_cleanup(hobject_uint64_base(obj));
-            free(obj);
+            delete obj;
         }
         {
             //对象初始化(格式3,C,指针)
@@ -2067,12 +2067,14 @@ static void hstacklesscoroutine2_co2(hstacklesscoroutine2_scheduler_t *scheduler
             {
                 return true;
             }
-            uintptr_t & usr=*(uintptr_t *)&awaiter->usr;
+            uintptr_t usr=0;
+            memcpy(&usr,&awaiter->usr,sizeof(usr));
             if(usr > 1000)
             {
                 return true;
             }
             usr++;
+            memcpy(&awaiter->usr,&usr,sizeof(usr));
             return false;
         },(void *)(uintptr_t)0));
     }

@@ -49,12 +49,14 @@ static void hstacklesscoroutine2_co2(hstacklesscoroutine2_scheduler_t *scheduler
             {
                 return true;
             }
-            uintptr_t & usr=*(uintptr_t *)&awaiter->usr;
+            uintptr_t usr=0;
+            memcpy(&usr,&awaiter->usr,sizeof(usr));
             if(usr > 1000)
             {
                 return true;
             }
             usr++;
+            memcpy(&awaiter->usr,&usr,sizeof(usr));
             return false;
         },(void *)(uintptr_t)0));
     }
