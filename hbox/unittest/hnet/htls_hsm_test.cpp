@@ -2917,8 +2917,11 @@ static bool make_pq_cert(TestCert &cert,htls_pq_signature_algorithm_t algorithm,
     oid_tlv[1]=sizeof(oid);
     oid_tlv.insert(oid_tlv.end(),oid,oid+sizeof(oid));
     std::vector<uint8_t> algorithm_der=der_tlv(0x30U,oid_tlv);
-    std::vector<uint8_t> bit_content(1U,0U);
-    bit_content.insert(bit_content.end(),public_key.begin(),public_key.end());
+    std::vector<uint8_t> bit_content(1U+public_key.size(),0U);
+    if(!public_key.empty())
+    {
+        memcpy(bit_content.data()+1U,public_key.data(),public_key.size());
+    }
     std::vector<uint8_t> bit_string=der_tlv(0x03U,bit_content);
     std::vector<uint8_t> spki_content;
     spki_content.insert(spki_content.end(),algorithm_der.begin(),algorithm_der.end());
@@ -2941,8 +2944,12 @@ static bool make_pq_cert(TestCert &cert,htls_pq_signature_algorithm_t algorithm,
     };
     std::vector<uint8_t> ext_octet=der_tlv(0x04U,std::vector<uint8_t>(san_content,san_content+sizeof(san_content)));
     static const uint8_t san_oid[]={0x06,0x03,0x55,0x1d,0x11};
-    std::vector<uint8_t> ext_content(san_oid,san_oid+sizeof(san_oid));
-    ext_content.insert(ext_content.end(),ext_octet.begin(),ext_octet.end());
+    std::vector<uint8_t> ext_content(sizeof(san_oid)+ext_octet.size());
+    memcpy(ext_content.data(),san_oid,sizeof(san_oid));
+    if(!ext_octet.empty())
+    {
+        memcpy(ext_content.data()+sizeof(san_oid),ext_octet.data(),ext_octet.size());
+    }
     std::vector<uint8_t> extension=der_tlv(0x30U,ext_content);
     std::vector<uint8_t> extensions=der_tlv(0xa3U,der_tlv(0x30U,extension));
     std::vector<uint8_t> tbs_content;
@@ -3103,8 +3110,11 @@ static bool hsm_stateful_spki_from_public_key(const std::vector<uint8_t> &public
     static const uint8_t oid[]={0x06,0x0b,0x2a,0x86,0x48,0x86,0xf7,0x0d,0x01,0x09,0x10,0x03,0x11};
     std::vector<uint8_t> oid_tlv(oid,oid+sizeof(oid));
     std::vector<uint8_t> algorithm=der_tlv(0x30U,oid_tlv);
-    std::vector<uint8_t> bit_content(1U,0U);
-    bit_content.insert(bit_content.end(),public_key.begin(),public_key.end());
+    std::vector<uint8_t> bit_content(1U+public_key.size(),0U);
+    if(!public_key.empty())
+    {
+        memcpy(bit_content.data()+1U,public_key.data(),public_key.size());
+    }
     std::vector<uint8_t> bit_string=der_tlv(0x03U,bit_content);
     std::vector<uint8_t> content;
     content.insert(content.end(),algorithm.begin(),algorithm.end());
