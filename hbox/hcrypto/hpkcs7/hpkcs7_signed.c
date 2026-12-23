@@ -249,7 +249,7 @@ static hpkcs7_status_t hpkcs7_buffer_append_oid(hpkcs7_buffer_t *buffer,const ui
     {
         return HPKCS7_ERROR_INVALID_ARGUMENT;
     }
-    return hpkcs7_buffer_append_tlv(buffer,(uint8_t)(HASN1_BER_TYPE_CLASS_UNIVERSAL|HASN1_BER_TYPE_TAG_IDENTIFIER),oid,oid_length);
+    return hpkcs7_buffer_append_tlv(buffer,(uint8_t)((unsigned)HASN1_BER_TYPE_CLASS_UNIVERSAL|(unsigned)HASN1_BER_TYPE_TAG_IDENTIFIER),oid,oid_length);
 }
 
 /* OID辅助 */

@@ -2384,7 +2384,7 @@ hasn1_ber_status_t hasn1_ber_boolean_encode(bool value,uint8_t *output,size_t ou
     {
         return HASN1_BER_ERROR_BUFFER_TOO_SMALL;
     }
-    output[0]=(uint8_t)(HASN1_BER_TYPE_CLASS_UNIVERSAL|HASN1_BER_TYPE_PRIMITIVE|HASN1_BER_TYPE_TAG_BOOLEAN);
+    output[0]=(uint8_t)((unsigned)HASN1_BER_TYPE_CLASS_UNIVERSAL|(unsigned)HASN1_BER_TYPE_PRIMITIVE|(unsigned)HASN1_BER_TYPE_TAG_BOOLEAN);
     output[1]=1;
     output[2]=(value)?0xFFu:0x00u;
     return HASN1_BER_OK;

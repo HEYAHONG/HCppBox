@@ -1275,7 +1275,7 @@ hpkcs7_status_t hpkcs7_oid_encode(const hpkcs7_oid_t *oid,uint8_t *output,size_t
     {
         return status;
     }
-    return hpkcs7_der_encode_wrap((uint8_t)(HASN1_BER_TYPE_CLASS_UNIVERSAL|HASN1_BER_TYPE_TAG_IDENTIFIER),oid->data,oid->length,output,output_capacity,output_length);
+    return hpkcs7_der_encode_wrap((uint8_t)((unsigned)HASN1_BER_TYPE_CLASS_UNIVERSAL|(unsigned)HASN1_BER_TYPE_TAG_IDENTIFIER),oid->data,oid->length,output,output_capacity,output_length);
 }
 
 const uint8_t *hpkcs7_content_type_oid(hpkcs7_content_type_t type,size_t *length)
@@ -1753,7 +1753,7 @@ hpkcs7_status_t hpkcs7_version_encode(uint32_t version,uint8_t *output,size_t ou
             count--;
         }
     }
-    return hpkcs7_der_encode_wrap((uint8_t)(HASN1_BER_TYPE_CLASS_UNIVERSAL|HASN1_BER_TYPE_TAG_INTEGER),content,content_length,output,output_capacity,output_length);
+    return hpkcs7_der_encode_wrap((uint8_t)((unsigned)HASN1_BER_TYPE_CLASS_UNIVERSAL|(unsigned)HASN1_BER_TYPE_TAG_INTEGER),content,content_length,output,output_capacity,output_length);
 }
 
 /* AlgorithmIdentifier */
