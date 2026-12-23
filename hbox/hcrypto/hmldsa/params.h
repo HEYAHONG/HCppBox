@@ -58,8 +58,17 @@ typedef struct
     hmldsa_poly_t vec[HMLDSA_MAX_K];
 } hmldsa_polyveck_t;
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 extern const hmldsa_params_t hmldsa_params_44;
 extern const hmldsa_params_t hmldsa_params_65;
 extern const hmldsa_params_t hmldsa_params_87;
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* HMLDSA_PARAMS_H */
