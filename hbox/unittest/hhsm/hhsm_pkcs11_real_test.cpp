@@ -12,6 +12,18 @@
 
 #include "hbox.h"
 
+#if !HHSM_PKCS11_ENABLE
+
+int main(int argc,const char *argv[])
+{
+    (void)argc;
+    (void)argv;
+    printf("hhsm_pkcs11_real_test: SKIP (HHSM_PKCS11_ENABLE=0)\r\n");
+    return 77;
+}
+
+#else
+
 #if defined(_WIN32)
 #include <process.h>
 static unsigned long real_test_pid(void)
@@ -49,18 +61,6 @@ static const char *g_stage="startup";
             return 1; \
         } \
     } while(0)
-
-#if !HHSM_PKCS11_ENABLE
-
-int main(int argc,const char *argv[])
-{
-    (void)argc;
-    (void)argv;
-    printf("hhsm_pkcs11_real_test: SKIP (HHSM_PKCS11_ENABLE=0)\r\n");
-    return 77;
-}
-
-#else
 
 static bool file_readable(const char *path)
 {

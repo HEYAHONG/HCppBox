@@ -237,14 +237,16 @@ static void hx509_dyn_der_tlv(std::vector<uint8_t> &out,uint8_t tag,const std::v
 
 static void hx509_dyn_der_integer(std::vector<uint8_t> &out,const std::vector<uint8_t> &value)
 {
-    std::vector<uint8_t> content=value;
-    if(content.empty())
+    std::vector<uint8_t> content;
+    bool need_zero=value.empty() || ((value[0]&0x80U)!=0U);
+    content.reserve(value.size()+(need_zero?1U:0U));
+    if(need_zero)
     {
         content.push_back(0);
     }
-    else if((content[0]&0x80)!=0)
+    if(!value.empty())
     {
-        content.insert(content.begin(),0);
+        content.insert(content.end(),value.begin(),value.end());
     }
     hx509_dyn_der_tlv(out,0x02,content);
 }
@@ -463,8 +465,11 @@ static bool hx509_dyn_dynamic_pss_api(const hx509_dyn_rsa_key &key_data)
     private_key.qinv_length=key_data.qinv.size();
     ok=ok && (hpss_dynamic_key_bits(&public_key)==key_bytes*8);
     {
-        std::vector<uint8_t> leading_zero_n(1,0);
-        leading_zero_n.insert(leading_zero_n.end(),key_data.n.begin(),key_data.n.end());
+        std::vector<uint8_t> leading_zero_n(key_data.n.size()+1U,0U);
+        if(!key_data.n.empty())
+        {
+            memcpy(leading_zero_n.data()+1U,key_data.n.data(),key_data.n.size());
+        }
         hpss_dynamic_key_t key_with_zero=public_key;
         key_with_zero.n=leading_zero_n.data();
         key_with_zero.n_length=leading_zero_n.size();
@@ -545,8 +550,11 @@ static bool hx509_dyn_dynamic_pss_api(const hx509_dyn_rsa_key &key_data)
     }
     {
         hpss_dynamic_key_t public_with_zero=public_key;
-        std::vector<uint8_t> leading_zero_n(1,0);
-        leading_zero_n.insert(leading_zero_n.end(),key_data.n.begin(),key_data.n.end());
+        std::vector<uint8_t> leading_zero_n(key_data.n.size()+1U,0U);
+        if(!key_data.n.empty())
+        {
+            memcpy(leading_zero_n.data()+1U,key_data.n.data(),key_data.n.size());
+        }
         public_with_zero.n=leading_zero_n.data();
         public_with_zero.n_length=leading_zero_n.size();
         std::vector<uint8_t> signature(key_bytes,0);

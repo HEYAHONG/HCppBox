@@ -131,10 +131,18 @@ static bool haes_wrap_negative(void)
 
     /* RFC 5649填充被破坏必须失败 */
     size_t padded_length=0;
-    ok=ok && (haes_wrap_pad_key(key,256,plaintext,17,ciphertext,&padded_length)==0);
-    memcpy(bad_ciphertext,ciphertext,padded_length);
-    bad_ciphertext[padded_length-1]^=0x01;
-    ok=ok && (haes_unwrap_pad_key(key,256,bad_ciphertext,padded_length,output,&output_length)!=0);
+    bool pad_wrap_ok=(haes_wrap_pad_key(key,256,plaintext,17,ciphertext,&padded_length)==0);
+    ok=ok && pad_wrap_ok;
+    if(pad_wrap_ok && (padded_length>0U) && (padded_length<=sizeof(bad_ciphertext)))
+    {
+        memcpy(bad_ciphertext,ciphertext,padded_length);
+        bad_ciphertext[padded_length-1U]^=0x01;
+        ok=ok && (haes_unwrap_pad_key(key,256,bad_ciphertext,padded_length,output,&output_length)!=0);
+    }
+    else
+    {
+        ok=false;
+    }
 
     /* 输入长度不足仍返回错误 */
     ok=ok && (haes_unwrap_key(key,256,ciphertext,8,output,&output_length)!=0);

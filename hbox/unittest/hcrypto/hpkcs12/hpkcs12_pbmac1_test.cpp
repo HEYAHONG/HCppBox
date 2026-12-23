@@ -556,6 +556,7 @@ static bool hp_pbmac1_parse(const char *hex,size_t hex_length,const uint8_t *pas
     std::vector<uint8_t> pfx;
     bool decode_ok=hp_pbmac1_decode(hex,hex_length,pfx);
     hpkcs12_result_t result;
+    memset(&result,0,sizeof(result));
     hpkcs12_parse_status_t status=HPKCS12_PARSE_STATUS_OK;
     bool parsed=decode_ok && hpkcs12_parse_ex(pfx.data(),pfx.size(),password,password_length,&result,&status);
     bool contents_ok=expected_parsed ? ((expect_key ? ((result.key_der!=NULL) && (result.key_length>0)) : (result.key_der==NULL)) && (result.certificate_count==1) && (result.certificate_ders[0]!=NULL)) : true;
@@ -576,6 +577,7 @@ static bool hp_pbmac1_expect_mutation(const std::vector<uint8_t> &base,size_t po
     }
     pfx[position]=value;
     hpkcs12_result_t result;
+    memset(&result,0,sizeof(result));
     hpkcs12_parse_status_t status=HPKCS12_PARSE_STATUS_OK;
     bool parsed=hpkcs12_parse_ex(pfx.data(),pfx.size(),password,sizeof(password)-1,&result,&status);
     bool ok=(!parsed) && (status==expected_status);
@@ -642,6 +644,7 @@ int hpkcs12_pbmac1_test(int argc,const char *argv[])
         std::vector<uint8_t> truncated=good;
         truncated.resize(truncated.size()-1);
         hpkcs12_result_t result;
+        memset(&result,0,sizeof(result));
         hpkcs12_parse_status_t status=HPKCS12_PARSE_STATUS_OK;
         bool parsed=hpkcs12_parse_ex(truncated.data(),truncated.size(),password,sizeof(password)-1,&result,&status);
         bool truncated_ok=(!parsed) && (status==HPKCS12_PARSE_STATUS_ERROR);
