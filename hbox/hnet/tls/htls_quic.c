@@ -312,6 +312,7 @@ struct htls_quic_context
         unsigned largest_acked_1rtt_valid:1;
         unsigned peer_stateless_reset_token_valid:1;
         unsigned peer_disable_active_migration:1;
+        unsigned idle_send_reset_used:1;
     } flags;
 };
 
@@ -825,6 +826,8 @@ static uint32_t htls_quic_read_u32(const uint8_t *data)
 }
 
 static void htls_quic_touch(htls_quic_context_t *context);
+static void htls_quic_touch_receive(htls_quic_context_t *context);
+static void htls_quic_touch_send(htls_quic_context_t *context,bool ack_eliciting);
 static bool htls_quic_parse_transport_parameters(htls_quic_context_t *context);
 static htls_quic_stream_t *htls_quic_stream_find(htls_quic_context_t *context,uint64_t stream_id);
 static void htls_quic_generate_reset_token(htls_quic_context_t *context,uint64_t sequence,uint8_t token[16]);
@@ -2816,7 +2819,7 @@ static bool htls_quic_tls_crypto_write(htls_context_t *tls,uint8_t level,const u
         return false;
     }
     context->crypto_send_offset[level]+=length;
-    htls_quic_touch(context);
+    htls_quic_touch_send(context,true);
     return true;
 }
 
@@ -2999,6 +3002,22 @@ static void htls_quic_touch(htls_quic_context_t *context)
     htls_quic_refresh_idle_deadline(context);
 }
 
+static void htls_quic_touch_receive(htls_quic_context_t *context)
+{
+    context->flags.idle_send_reset_used=false;
+    htls_quic_touch(context);
+}
+
+static void htls_quic_touch_send(htls_quic_context_t *context,bool ack_eliciting)
+{
+    if(!ack_eliciting || context->flags.idle_send_reset_used)
+    {
+        return;
+    }
+    context->flags.idle_send_reset_used=true;
+    htls_quic_touch(context);
+}
+
 static void htls_quic_set_state(htls_quic_context_t *context,htls_quic_state_t state)
 {
     context->htls_quic_state=state;
@@ -3142,7 +3161,7 @@ static htls_result_t htls_quic_send_packet(htls_quic_context_t *context,uint8_t 
     {
         htls_quic_record_sent_packet(context,level,context->next_packet_number[space]-1,record_payload,record_payload_length,packet_length);
     }
-    htls_quic_touch(context);
+    htls_quic_touch_send(context,ack_eliciting);
     return HTLS_OK;
 }
 
@@ -3928,7 +3947,7 @@ static void htls_quic_send_version_negotiation(htls_quic_context_t *context,cons
         {
             context->flags.version_negotiation_sent=true;
             context->version_negotiation_count++;
-            htls_quic_touch(context);
+            htls_quic_touch_send(context,true);
         }
     }
 }
@@ -3984,7 +4003,7 @@ static void htls_quic_send_retry(htls_quic_context_t *context,const htls_quic_pa
     {
         context->htls_quic_state=HTLS_QUIC_STATE_CLOSED;
     }
-    htls_quic_touch(context);
+    htls_quic_touch_send(context,true);
 }
 
 static void htls_quic_reset_initial_state(htls_quic_context_t *context)
@@ -6022,7 +6041,7 @@ static htls_result_t htls_quic_process_packet(htls_quic_context_t *context,const
             context->ack_deadline_us[space]=now_us+context->max_ack_delay_us;
         }
     }
-    htls_quic_touch(context);
+    htls_quic_touch_receive(context);
     return HTLS_OK;
 }
 
