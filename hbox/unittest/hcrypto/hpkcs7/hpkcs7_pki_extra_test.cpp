@@ -511,24 +511,24 @@ static bool p2_test_recipient_identifier_api(void)
             if(status==HPKCS7_OK)
             {
                 ok=p2_expect(length==sizeof(primitive_ski),"primitive ski length") && ok;
-                std::vector<uint8_t> small(length,0xA5U);
+                std::vector<uint8_t> encoded(length,0xA5U);
                 size_t actual=length;
-                status=hpkcs7_recipient_identifier_encode_ex(&identifier,false,small.data(),small.size()-1U,&actual,NULL);
+                status=hpkcs7_recipient_identifier_encode_ex(&identifier,false,encoded.data(),encoded.size()-1U,&actual,NULL);
                 ok=p2_expect_status(status,HPKCS7_ERROR_BUFFER_TOO_SMALL,"primitive ski short buffer") && ok;
                 bool untouched=true;
-                for(size_t i=0; i<small.size(); i++)
+                for(size_t i=0; i<encoded.size(); i++)
                 {
-                    if(small[i]!=0xA5U)
+                    if(encoded[i]!=0xA5U)
                     {
                         untouched=false;
                     }
                 }
                 ok=p2_expect(untouched,"primitive ski short untouched") && ok;
                 actual=length;
-                status=hpkcs7_recipient_identifier_encode_ex(&identifier,false,small.data(),small.size(),&actual,NULL);
+                status=hpkcs7_recipient_identifier_encode_ex(&identifier,false,encoded.data(),encoded.size(),&actual,NULL);
                 ok=p2_expect_status(status,HPKCS7_OK,"primitive ski encode") && ok;
                 ok=p2_expect((actual==sizeof(primitive_ski))
-                             && (memcmp(small.data(),primitive_ski,sizeof(primitive_ski))==0),
+                             && (memcmp(encoded.data(),primitive_ski,sizeof(primitive_ski))==0),
                              "primitive ski roundtrip") && ok;
             }
             identifier.has_date=true;
