@@ -75,6 +75,17 @@ then
 		[ -f "${src_file}" ] || continue
 		sed -i 's/\bsmall\b/smallfont/g' "${src_file}"
 	done
+	#修复-Wmissing-field-initializers警告（keycodes_s结构体缺少csinum字段初始化）
+	sed -i -E 's/^([[:space:]]*\{[[:space:]]*KEYCODE_[A-Z0-9_]+,[[:space:]]*[^,}[:space:]]+)[[:space:]]*\},/\1, 0 },/' "${script_dir}/keyboard.c"
+	sed -i -E 's/^([[:space:]]*\{[[:space:]]*KEYCODE_[A-Z0-9_]+)[[:space:]]*\},/\1, 0, 0 },/' "${script_dir}/keyboard.c"
+	#修复-Wempty-body警告（DEBUG_LOG在非DEBUG模式下为空宏）
+	sed -i '/^[[:space:]]*if(!done)[[:space:]]*$/{N;s/^\([[:space:]]*\)if(!done)[[:space:]]*\n[[:space:]]*\(DEBUG_LOG([^;]*);\)[[:space:]]*$/\1if(!done) {\n\1  \2\n\1}/;}' "${script_dir}/pen.c"
+	#修复-Wimplicit-fallthrough警告（CSI参数解析状态切换后继续处理）
+	sed -i '/^[[:space:]]*vt->parser\.state = CSI_INTERMED;[[:space:]]*$/a\      /* fallthrough */' "${script_dir}/parser.c"
+	#修复-Wmaybe-uninitialized警告（string_start未在所有分支初始化）
+	sed -i 's/^\([[:space:]]*\)const char \*string_start;$/\1const char *string_start = NULL;/' "${script_dir}/parser.c"
+	#修复-Wmaybe-uninitialized警告（DECSCUSR应答的reply未在所有分支初始化）
+	sed -i '/Query DECSCUSR/,/int reply;/ s/int reply;/int reply = 2;/' "${script_dir}/state.c"
 	for c_file in `ls *.c`
 	do
 		cp "libvterm_template_c" "../../h3rdparty_libvterm_${c_file}"
