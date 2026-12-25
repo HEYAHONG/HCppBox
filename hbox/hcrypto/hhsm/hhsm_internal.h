@@ -42,6 +42,32 @@ static inline bool hhsm_struct_size_ok(uint32_t size,size_t expected)
     return (size==0U) || ((size_t)size>=expected);
 }
 
+static inline void hhsm_copy_object_template_partial(hhsm_object_template_t *dst,const hhsm_object_template_t *src)
+{
+    memset(dst,0,sizeof(*dst));
+    size_t copy_size=sizeof(*dst);
+    if((src->struct_size!=0U) && ((size_t)src->struct_size<copy_size))
+    {
+        copy_size=(size_t)src->struct_size;
+    }
+    if(copy_size>0U)
+    {
+        memcpy(dst,src,copy_size);
+    }
+    if(src->struct_size!=0U)
+    {
+        if((size_t)src->struct_size<(offsetof(hhsm_object_template_t,material)+sizeof(src->material)))
+        {
+            dst->material=NULL;
+        }
+        if((size_t)src->struct_size<(offsetof(hhsm_object_template_t,parameters)+sizeof(src->parameters)))
+        {
+            dst->parameters=NULL;
+        }
+    }
+    dst->struct_size=(uint32_t)sizeof(*dst);
+}
+
 static inline void hhsm_copy_string(char *dst,size_t capacity,const char *src)
 {
     if((dst==NULL) || (capacity==0U))

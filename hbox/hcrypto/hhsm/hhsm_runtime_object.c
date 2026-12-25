@@ -277,17 +277,7 @@ static hhsm_error_t hhsm_object_create_common(hhsm_session_t *session,const hhsm
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     hhsm_object_template_t local;
-    memset(&local,0,sizeof(local));
-    size_t copy_size=sizeof(local);
-    if(params->struct_size!=0U)
-    {
-        if((size_t)params->struct_size<copy_size)
-        {
-            copy_size=params->struct_size;
-        }
-    }
-    memcpy(&local,params,copy_size);
-    local.struct_size=(uint32_t)sizeof(local);
+    hhsm_copy_object_template_partial(&local,params);
     if(import_mode)
     {
         local.create_flags|=HHSM_OBJECT_CREATE_FLAG_IMPORT;
@@ -840,13 +830,7 @@ hhsm_error_t hhsm_object_unwrap_key(hhsm_object_t *wrapping_key,const hhsm_objec
         {
             return HHSM_ERR_INVALID_ARGUMENT;
         }
-        size_t copy_size=sizeof(local);
-        if((params->struct_size!=0U) && ((size_t)params->struct_size<copy_size))
-        {
-            copy_size=params->struct_size;
-        }
-        memcpy(&local,params,copy_size);
-        local.struct_size=(uint32_t)sizeof(local);
+        hhsm_copy_object_template_partial(&local,params);
         local.material=NULL;
     }
     hhsm_session_call_t call;
@@ -978,13 +962,7 @@ hhsm_error_t hhsm_object_unwrap_key_ex(hhsm_object_t *wrapping_key,
         {
             return HHSM_ERR_INVALID_ARGUMENT;
         }
-        size_t copy_size=sizeof(local);
-        if((params->struct_size!=0U)&&((size_t)params->struct_size<copy_size))
-        {
-            copy_size=params->struct_size;
-        }
-        memcpy(&local,params,copy_size);
-        local.struct_size=(uint32_t)sizeof(local);
+        hhsm_copy_object_template_partial(&local,params);
         local.material=NULL;
     }
     hhsm_session_call_t call;

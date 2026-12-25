@@ -2899,14 +2899,7 @@ static hhsm_error_t hhsm_pkcs11_object_create_common(void *usr,void *session_usr
         return err;
     }
     hhsm_object_template_t local;
-    memset(&local,0,sizeof(local));
-    size_t copy_size=sizeof(local);
-    if(params->struct_size!=0U && (size_t)params->struct_size<copy_size)
-    {
-        copy_size=params->struct_size;
-    }
-    memcpy(&local,params,copy_size);
-    local.struct_size=(uint32_t)sizeof(local);
+    hhsm_copy_object_template_partial(&local,params);
     hhsm_pkcs11_template_t *builder=(hhsm_pkcs11_template_t *)state->services.alloc(
             sizeof(hhsm_pkcs11_template_t),state->services.mem_usr);
     if(builder==NULL)

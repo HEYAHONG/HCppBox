@@ -1988,8 +1988,11 @@ hhsm_error_t hhsm_mech_derive_to_record(const hhsm_object_record_t *base_key,
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
+    bool has_parameters_field=(request->struct_size==0U)||
+            ((size_t)request->struct_size>=offsetof(hhsm_object_operation_request_t,parameters)+sizeof(request->parameters));
+    const hhsm_mechanism_params_t *provided=has_parameters_field?request->parameters:NULL;
     hhsm_mechanism_t mechanism=request->mechanism;
-    if(mechanism==HHSM_MECH_NONE) mechanism=(request->parameters!=NULL)?request->parameters->mechanism:HHSM_MECH_NONE;
+    if(mechanism==HHSM_MECH_NONE) mechanism=(provided!=NULL)?provided->mechanism:HHSM_MECH_NONE;
     if((mechanism==HHSM_MECH_NONE)||(!hhsm_mech_lookup_info(mechanism,NULL)))
     {
         return HHSM_ERR_NOT_SUPPORTED;
@@ -2005,7 +2008,6 @@ hhsm_error_t hhsm_mech_derive_to_record(const hhsm_object_record_t *base_key,
     {
         return HHSM_ERR_INVALID_ARGUMENT;
     }
-    const hhsm_mechanism_params_t *provided=request->parameters;
     if((provided!=NULL)&&(!hhsm_struct_size_ok(provided->struct_size,sizeof(hhsm_mechanism_params_t))))
     {
         return HHSM_ERR_INVALID_ARGUMENT;
@@ -2023,8 +2025,15 @@ hhsm_error_t hhsm_mech_derive_to_record(const hhsm_object_record_t *base_key,
     uint8_t *material=(uint8_t *)hhsm_mech_alloc(services,max_material);
     if(material==NULL) return HHSM_ERR_NO_MEMORY;
     memset(material,0,max_material);
-    hhsm_object_operation_request_t local_request=*request;
-    local_request.struct_size=(uint32_t)sizeof(local_request);
+    hhsm_object_operation_request_t local_request;
+    memset(&local_request,0,sizeof(local_request));
+    size_t request_copy_size=sizeof(local_request);
+    if((request->struct_size!=0U)&&((size_t)request->struct_size<request_copy_size))
+    {
+        request_copy_size=(size_t)request->struct_size;
+    }
+    memcpy(&local_request,request,request_copy_size);
+    local_request.struct_size=request->struct_size;
     local_request.output=material;
     local_request.output_capacity=max_material;
     size_t produced=0U;

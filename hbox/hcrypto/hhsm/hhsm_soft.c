@@ -2238,14 +2238,7 @@ static hhsm_error_t hhsm_soft_object_create_common(void *usr,void *session_usr,h
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     hhsm_object_template_t local;
-    memset(&local,0,sizeof(local));
-    size_t copy_size=sizeof(local);
-    if((params->struct_size!=0U) && ((size_t)params->struct_size<copy_size))
-    {
-        copy_size=params->struct_size;
-    }
-    memcpy(&local,params,copy_size);
-    local.struct_size=(uint32_t)sizeof(local);
+    hhsm_copy_object_template_partial(&local,params);
     if((local.material==NULL) && (local.material_length!=0U))
     {
         return HHSM_ERR_INVALID_ARGUMENT;

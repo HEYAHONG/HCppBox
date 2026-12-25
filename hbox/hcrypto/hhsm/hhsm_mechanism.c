@@ -1112,7 +1112,7 @@ hhsm_error_t hhsm_mech_execute_once(const hhsm_object_record_t *record,
         request_copy_size=(size_t)request->struct_size;
     }
     memcpy(&local_request,request,request_copy_size);
-    local_request.struct_size=(uint32_t)sizeof(local_request);
+    local_request.struct_size=request->struct_size;
     if(local_request.output_length==NULL)
     {
         local_request.output_length=&local_output_length;

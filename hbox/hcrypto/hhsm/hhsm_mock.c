@@ -1051,14 +1051,7 @@ static hhsm_error_t hhsm_mock_object_create_common(void *usr,void *session_usr,h
         return HHSM_ERR_INVALID_ARGUMENT;
     }
     hhsm_object_template_t local;
-    memset(&local,0,sizeof(local));
-    size_t template_copy_size=sizeof(local);
-    if((params->struct_size!=0U)&&((size_t)params->struct_size<template_copy_size))
-    {
-        template_copy_size=(size_t)params->struct_size;
-    }
-    memcpy(&local,params,template_copy_size);
-    local.struct_size=(uint32_t)sizeof(local);
+    hhsm_copy_object_template_partial(&local,params);
     params=&local;
     uint64_t now=hhsm_mock_now(state);
     bool import_mode=(params->create_flags&HHSM_OBJECT_CREATE_FLAG_IMPORT)!=0U;
