@@ -29,6 +29,10 @@ endif()
 
 add_compile_definitions(HRUNTIME_USING_SYMBOL_TABLE=1 )
 
+if(CYGWIN OR MSYS)
+    add_compile_definitions( _GNU_SOURCE=1 )
+endif()
+
 #设定HRC文件系统目录为fs
 set(HRC_FS_ROOT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/fs/)
 
