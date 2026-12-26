@@ -940,7 +940,7 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
                 dev->data_owner_qidx = VIRTIO_CRYPTO_NO_DATA_OWNER;
                 return d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
             }
-            st = dev->backend->hash(dev->backend->usr, handle, &slot->hash_args);
+            st = dev->backend->hash(dev, handle, &slot->hash_args);
             break;
         case VIRTIO_CRYPTO_SERVICE_MAC:
             memset(&slot->mac_args, 0, sizeof(slot->mac_args));
@@ -960,7 +960,7 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
                 dev->data_owner_qidx = VIRTIO_CRYPTO_NO_DATA_OWNER;
                 return d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
             }
-            st = dev->backend->mac(dev->backend->usr, handle, &slot->mac_args);
+            st = dev->backend->mac(dev, handle, &slot->mac_args);
             break;
         case VIRTIO_CRYPTO_SERVICE_CIPHER:
             memset(&slot->cipher_args, 0, sizeof(slot->cipher_args));
@@ -1002,7 +1002,7 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
                 dev->data_owner_qidx = VIRTIO_CRYPTO_NO_DATA_OWNER;
                 return d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
             }
-            st = dev->backend->cipher(dev->backend->usr, handle, &slot->cipher_args);
+            st = dev->backend->cipher(dev, handle, &slot->cipher_args);
             break;
         case VIRTIO_CRYPTO_SERVICE_AEAD:
             memset(&slot->aead_args, 0, sizeof(slot->aead_args));
@@ -1028,7 +1028,7 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
                 dev->data_owner_qidx = VIRTIO_CRYPTO_NO_DATA_OWNER;
                 return d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
             }
-            st = dev->backend->aead(dev->backend->usr, handle, &slot->aead_args);
+            st = dev->backend->aead(dev, handle, &slot->aead_args);
             break;
         case VIRTIO_CRYPTO_SERVICE_AKCIPHER:
             memset(&slot->akcipher_args, 0, sizeof(slot->akcipher_args));
@@ -1054,7 +1054,7 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
                 dev->data_owner_qidx = VIRTIO_CRYPTO_NO_DATA_OWNER;
                 return d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
             }
-            st = dev->backend->akcipher(dev->backend->usr, handle, &slot->akcipher_args);
+            st = dev->backend->akcipher(dev, handle, &slot->akcipher_args);
             break;
         default:
             dev->data_active = 0;

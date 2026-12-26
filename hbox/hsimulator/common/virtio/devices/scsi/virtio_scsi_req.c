@@ -280,7 +280,7 @@ bool virtio_scsi_validate_lun_for_req_locked(hs_common_virtio_scsi_t *dev,
     }
     hs_common_virtio_scsi_lun_info_t info;
     memset(&info, 0, sizeof(info));
-    if(!dev->backend_copy.lun_info(dev->backend_copy.usr, lun, &info))
+    if(!dev->backend_copy.lun_info(dev, lun, &info))
     {
         return false;
     }
@@ -317,7 +317,7 @@ bool virtio_scsi_validate_lun_for_ctrl_locked(hs_common_virtio_scsi_t *dev,
     {
         hs_common_virtio_scsi_lun_info_t info;
         memset(&info, 0, sizeof(info));
-        if(!dev->backend_copy.lun_info(dev->backend_copy.usr, lun, &info) ||
+        if(!dev->backend_copy.lun_info(dev, lun, &info) ||
            info.exists == 0)
         {
             if(response != NULL)
@@ -518,7 +518,7 @@ static hs_common_virtio_error_t virtio_scsi_req_handle_chain_locked(
     slot->prio = view.prio;
     slot->crn = view.crn;
     hs_common_virtio_scsi_backend_status_t st = dev->backend_copy.submit(
-            dev->backend_copy.usr, dev, &view, slot->token, slot);
+            dev, &view, slot->token, slot);
     if(st == HS_COMMON_VIRTIO_SCSI_BACKEND_PENDING)
     {
         return HS_COMMON_VIRTIO_OK;

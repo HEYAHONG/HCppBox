@@ -38,10 +38,10 @@ static inline void hs_input_test_lock_note(hs_input_test_mock_t *m, uint32_t *ba
     }
 }
 
-static inline void hs_input_mock_status(void *usr,
+static inline void hs_input_mock_status(hs_common_virtio_input_t *dev,
         const hs_common_virtio_input_event_t *ev)
 {
-    hs_input_test_mock_t *m = (hs_input_test_mock_t *)usr;
+    hs_input_test_mock_t *m = (hs_input_test_mock_t *)dev->backend_copy.usr;
     m->status_calls++;
     hs_input_test_lock_note(m, &m->lock_bad_status);
     if(ev != NULL)
@@ -54,9 +54,9 @@ static inline void hs_input_mock_status(void *usr,
     }
 }
 
-static inline void hs_input_mock_active(void *usr, bool active)
+static inline void hs_input_mock_active(hs_common_virtio_input_t *dev, bool active)
 {
-    hs_input_test_mock_t *m = (hs_input_test_mock_t *)usr;
+    hs_input_test_mock_t *m = (hs_input_test_mock_t *)dev->backend_copy.usr;
     m->active_calls++;
     m->last_active = active;
     hs_input_test_lock_note(m, &m->lock_bad_active);
@@ -64,32 +64,32 @@ static inline void hs_input_mock_active(void *usr, bool active)
     else m->active_false_count++;
 }
 
-static inline void hs_input_mock_dropped(void *usr, uint32_t count)
+static inline void hs_input_mock_dropped(hs_common_virtio_input_t *dev, uint32_t count)
 {
-    hs_input_test_mock_t *m = (hs_input_test_mock_t *)usr;
+    hs_input_test_mock_t *m = (hs_input_test_mock_t *)dev->backend_copy.usr;
     m->dropped_calls++;
     m->last_dropped = count;
     m->dropped_total += count;
     hs_input_test_lock_note(m, &m->lock_bad_dropped);
 }
 
-static inline void hs_input_mock_queue_reset(void *usr, uint16_t q)
+static inline void hs_input_mock_queue_reset(hs_common_virtio_input_t *dev, uint16_t q)
 {
-    hs_input_test_mock_t *m = (hs_input_test_mock_t *)usr;
+    hs_input_test_mock_t *m = (hs_input_test_mock_t *)dev->backend_copy.usr;
     m->queue_reset_calls++;
     m->last_queue_reset = q;
     hs_input_test_lock_note(m, &m->lock_bad_queue_reset);
 }
 
-static inline void hs_input_mock_stop(void *usr)
+static inline void hs_input_mock_stop(hs_common_virtio_input_t *dev)
 {
-    hs_input_test_mock_t *m = (hs_input_test_mock_t *)usr;
+    hs_input_test_mock_t *m = (hs_input_test_mock_t *)dev->backend_copy.usr;
     m->stop_calls++;
 }
 
-static inline void hs_input_mock_reset(void *usr)
+static inline void hs_input_mock_reset(hs_common_virtio_input_t *dev)
 {
-    hs_input_test_mock_t *m = (hs_input_test_mock_t *)usr;
+    hs_input_test_mock_t *m = (hs_input_test_mock_t *)dev->backend_copy.usr;
     m->reset_calls++;
 }
 

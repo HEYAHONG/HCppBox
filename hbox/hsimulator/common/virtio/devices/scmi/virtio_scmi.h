@@ -80,25 +80,26 @@ typedef struct hs_common_virtio_scmi_p2a_msg
     uint32_t payload_len;
 } hs_common_virtio_scmi_p2a_msg_t;
 
+typedef struct hs_common_virtio_scmi_t hs_common_virtio_scmi_t;
 typedef struct hs_common_virtio_scmi_backend
 {
     void *usr;
     uint32_t cmdq_size, eventq_size;
     hs_common_virtio_scmi_caps_t caps;
-    int (*get_caps)(void *usr, hs_common_virtio_scmi_caps_t *caps);
-    int (*command)(void *usr, uint64_t token, void *ctx, uint32_t in_hdr,
+    int (*get_caps)(hs_common_virtio_scmi_t *dev, hs_common_virtio_scmi_caps_t *caps);
+    int (*command)(hs_common_virtio_scmi_t *dev, uint64_t token, void *ctx, uint32_t in_hdr,
                    const uint8_t *in_params, uint32_t in_len, bool p2a_enabled,
                    uint32_t *out_hdr, uint32_t *out_hdr_valid, int32_t *out_status,
                    uint8_t *out_payload, uint32_t out_cap, uint32_t *out_len,
                    uint32_t *wants_delayed, uint32_t *wants_notification);
-    int (*poll_completions)(void *usr,
-            void (*cb)(void *poll_ctx, uint64_t token, void *req_ctx, int status),
-            void *poll_ctx, uint32_t max);
-    int (*poll_events)(void *usr,
-            void (*cb)(void *poll_ctx, const hs_common_virtio_scmi_p2a_msg_t *m),
-            void *poll_ctx, uint32_t max);
-    void (*cancel)(void *usr, uint64_t token, void *ctx);
-    void (*reset)(void *usr);
+    int (*poll_completions)(hs_common_virtio_scmi_t *dev,
+            void (*cb)(hs_common_virtio_scmi_t *dev, uint64_t token, void *req_ctx, int status),
+            hs_common_virtio_scmi_t *poll_ctx, uint32_t max);
+    int (*poll_events)(hs_common_virtio_scmi_t *dev,
+            void (*cb)(hs_common_virtio_scmi_t *dev, const hs_common_virtio_scmi_p2a_msg_t *m),
+            hs_common_virtio_scmi_t *poll_ctx, uint32_t max);
+    void (*cancel)(hs_common_virtio_scmi_t *dev, uint64_t token, void *ctx);
+    void (*reset)(hs_common_virtio_scmi_t *dev);
 } hs_common_virtio_scmi_backend_t;
 
 typedef struct hs_common_virtio_scmi_p2a_entry
@@ -110,7 +111,6 @@ typedef struct hs_common_virtio_scmi_p2a_entry
     uint8_t payload[HS_COMMON_VIRTIO_SCMI_MAX_MSG_SIZE];
 } hs_common_virtio_scmi_p2a_entry_t;
 
-typedef struct hs_common_virtio_scmi_t hs_common_virtio_scmi_t;
 
 typedef struct hs_common_virtio_scmi_cmd_slot
 {

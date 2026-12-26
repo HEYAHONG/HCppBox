@@ -234,7 +234,7 @@ hs_common_virtio_error_t virtio_crypto_ctrl_destroy_session_locked(
     }
     slot->token = virtio_crypto_next_token_locked(dev);
     slot->pending = 0;
-    int st = dev->backend->session_destroy(dev->backend->usr, slot->token, slot,
+    int st = dev->backend->session_destroy(dev, slot->token, slot,
             sess->backend_handle);
     if(st == HS_COMMON_VIRTIO_CRYPTO_PENDING)
     {
@@ -548,7 +548,7 @@ hs_common_virtio_error_t virtio_crypto_ctrl_create_session_locked(
     }
     slot->token = virtio_crypto_next_token_locked(dev);
     slot->pending = 0;
-    int st = dev->backend->session_create(dev->backend->usr, slot->token, slot,
+    int st = dev->backend->session_create(dev, slot->token, slot,
             &slot->params, key_ptr, key_len, auth_ptr, auth_len,
             &slot->backend_handle);
     if(st == HS_COMMON_VIRTIO_CRYPTO_PENDING)

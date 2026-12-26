@@ -52,7 +52,7 @@ static bool run(void)
     hs_common_virtio_queue_t *qtx = hs_common_virtio_device_queue_get_locked(&g_dev.base, 1);
     hs_common_virtio_queue_t *qctl = hs_common_virtio_device_queue_get_locked(&g_dev.base, 2);
     uint64_t tx_desc = qtx->desc_addr, tx_avail = qtx->driver_addr, tx_used = qtx->device_addr;
-    uint64_t ctl_desc = qctl->desc_addr, ctl_avail = qctl->driver_addr, ctl_used = qctl->device_addr;
+    uint64_t ctl_desc = qctl->desc_addr, ctl_avail = qctl->driver_addr;
     hs_common_virtio_device_unlock(&g_dev.base);
     uint8_t hdr[32]; uint8_t payload[16]; memset(payload, 0x77, sizeof(payload));
     hs_net_make_tx_hdr(hdr, true, false, 0, 0, 0, 0, 0, 0, 0, 0, 0);

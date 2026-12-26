@@ -141,7 +141,7 @@ static hs_common_virtio_error_t ir_handle_attach_locked(hs_common_virtio_iommu_t
     {
         if(dev->backend->endpoint_exists != NULL)
         {
-            int ret = dev->backend->endpoint_exists(dev->backend->usr, endpoint);
+            int ret = dev->backend->endpoint_exists(dev, endpoint);
             if(ret < 0)
             {
                 return virtio_iommu_tail_respond_locked(dev, VIRTIO_IOMMU_S_DEVERR);
@@ -196,7 +196,7 @@ static hs_common_virtio_error_t ir_handle_attach_locked(hs_common_virtio_iommu_t
     slot->token = virtio_iommu_next_token_locked(dev);
     slot->pending = 0;
     int st = dev->backend->attach != NULL ?
-            dev->backend->attach(dev->backend->usr, slot->token, slot,
+            dev->backend->attach(dev, slot->token, slot,
                     endpoint, domain, flags) : (int)VIRTIO_IOMMU_S_UNSUPP;
     if(st == HS_COMMON_VIRTIO_IOMMU_PENDING)
     {
@@ -218,7 +218,7 @@ static hs_common_virtio_error_t ir_handle_detach_locked(hs_common_virtio_iommu_t
     {
         if(dev->backend->endpoint_exists != NULL)
         {
-            int ret = dev->backend->endpoint_exists(dev->backend->usr, endpoint);
+            int ret = dev->backend->endpoint_exists(dev, endpoint);
             if(ret < 0)
             {
                 return virtio_iommu_tail_respond_locked(dev, VIRTIO_IOMMU_S_DEVERR);
@@ -250,7 +250,7 @@ static hs_common_virtio_error_t ir_handle_detach_locked(hs_common_virtio_iommu_t
     slot->token = virtio_iommu_next_token_locked(dev);
     slot->pending = 0;
     int st = dev->backend->detach != NULL ?
-            dev->backend->detach(dev->backend->usr, slot->token, slot,
+            dev->backend->detach(dev, slot->token, slot,
                     endpoint, domain) : (int)VIRTIO_IOMMU_S_UNSUPP;
     if(st == HS_COMMON_VIRTIO_IOMMU_PENDING)
     {
@@ -372,7 +372,7 @@ static hs_common_virtio_error_t ir_handle_map_locked(hs_common_virtio_iommu_t *d
     slot->token = virtio_iommu_next_token_locked(dev);
     slot->pending = 0;
     int st = dev->backend->map != NULL ?
-            dev->backend->map(dev->backend->usr, slot->token, slot,
+            dev->backend->map(dev, slot->token, slot,
                     domain, virt_start, virt_end, phys_start, flags) :
             (int)VIRTIO_IOMMU_S_UNSUPP;
     if(st == HS_COMMON_VIRTIO_IOMMU_PENDING)
@@ -445,7 +445,7 @@ static hs_common_virtio_error_t ir_handle_unmap_locked(hs_common_virtio_iommu_t 
     slot->token = virtio_iommu_next_token_locked(dev);
     slot->pending = 0;
     int st = dev->backend->unmap != NULL ?
-            dev->backend->unmap(dev->backend->usr, slot->token, slot,
+            dev->backend->unmap(dev, slot->token, slot,
                     domain, virt_start, virt_end) :
             (int)VIRTIO_IOMMU_S_UNSUPP;
     if(st == HS_COMMON_VIRTIO_IOMMU_PENDING)
@@ -476,7 +476,7 @@ static hs_common_virtio_error_t ir_handle_probe_locked(hs_common_virtio_iommu_t 
         {
             return virtio_iommu_probe_zero_tail_locked(dev, VIRTIO_IOMMU_S_NOENT);
         }
-        int ret = dev->backend->endpoint_exists(dev->backend->usr, endpoint);
+        int ret = dev->backend->endpoint_exists(dev, endpoint);
         if(ret == 0)
         {
             return virtio_iommu_probe_zero_tail_locked(dev, VIRTIO_IOMMU_S_NOENT);
@@ -502,7 +502,7 @@ static hs_common_virtio_error_t ir_handle_probe_locked(hs_common_virtio_iommu_t 
     slot->token = virtio_iommu_next_token_locked(dev);
     slot->pending = 0;
     int st = dev->backend->probe != NULL ?
-            dev->backend->probe(dev->backend->usr, slot->token, slot, endpoint,
+            dev->backend->probe(dev, slot->token, slot, endpoint,
                     slot->probe_props, HS_COMMON_VIRTIO_IOMMU_MAX_PROPS_PER_ENDPOINT,
                     &slot->probe_prop_count) : (int)VIRTIO_IOMMU_S_UNSUPP;
     if(st == HS_COMMON_VIRTIO_IOMMU_PENDING)
@@ -665,7 +665,7 @@ void virtio_iommu_request_cancel_locked(hs_common_virtio_iommu_t *dev)
     if(dev->request.active && dev->request.token != 0 &&
        dev->backend != NULL && dev->backend->cancel != NULL)
     {
-        dev->backend->cancel(dev->backend->usr, dev->request.token, &dev->request);
+        dev->backend->cancel(dev, dev->request.token, &dev->request);
     }
     dev->request.token = 0;
     ir_slot_clear(dev);

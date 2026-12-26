@@ -25,27 +25,25 @@ static uint32_t virtio_blk_effective_queues(const hs_common_virtio_blk_t *dev)
     return 1;
 }
 
-static uint32_t virtio_blk_queue_size_max_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+static uint32_t virtio_blk_queue_size_max_get_cb(hs_common_virtio_device_t *base,
+        uint32_t index)
 {
-    (void)base;
-    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)usr;
+    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)base;
     return index < virtio_blk_effective_queues(dev) ?
             HS_COMMON_VIRTIO_BLK_QUEUE_SIZE_MAX : 0u;
 }
 
-static uint32_t virtio_blk_queue_role_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+static uint32_t virtio_blk_queue_role_get_cb(hs_common_virtio_device_t *base,
+        uint32_t index)
 {
-    (void)base;
-    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)usr;
+    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)base;
     return index < virtio_blk_effective_queues(dev) ?
             HS_COMMON_VIRTIO_BLK_ROLE_REQUEST : 0u;
 }
 
-static hs_common_virtio_error_t virtio_blk_ops_init_cb(void *usr)
+static hs_common_virtio_error_t virtio_blk_ops_init_cb(hs_common_virtio_device_t *base)
 {
-    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)usr;
+    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)base;
     if(dev == NULL || dev->backend == NULL || dev->backend->config == NULL ||
        dev->backend->submit == NULL || dev->backend->cancel == NULL)
     {
@@ -117,9 +115,9 @@ static hs_common_virtio_error_t virtio_blk_ops_init_cb(void *usr)
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_blk_ops_deinit_cb(void *usr)
+static void virtio_blk_ops_deinit_cb(hs_common_virtio_device_t *base)
 {
-    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)usr;
+    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)base;
     if(dev == NULL)
     {
         return;
@@ -133,7 +131,7 @@ static void virtio_blk_ops_deinit_cb(void *usr)
             {
                 if(s->token != 0 && dev->backend_copy.cancel != NULL)
                 {
-                    dev->backend_copy.cancel(dev->backend_copy.usr, dev, s->token, s);
+                    dev->backend_copy.cancel(dev, s->token, s);
                 }
                 virtio_blk_slot_reset(s);
             }
@@ -141,7 +139,7 @@ static void virtio_blk_ops_deinit_cb(void *usr)
     }
     if(dev->backend_copy.deinit != NULL)
     {
-        dev->backend_copy.deinit(dev->backend_copy.usr);
+        dev->backend_copy.deinit(dev);
     }
 }
 

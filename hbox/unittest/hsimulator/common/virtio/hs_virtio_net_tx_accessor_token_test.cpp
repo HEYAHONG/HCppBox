@@ -22,9 +22,9 @@ static bool run(void)
     g_mock.tx_result = HS_COMMON_VIRTIO_NET_TX_PENDING;
     HS_VIRTIO_TEST_CHECK(submit(0xa5));
     uint64_t old_token = g_mock.last_token;
-    void *old_ctx = g_mock.last_ctx;
+    hs_common_virtio_net_tx_slot_t *old_ctx = (hs_common_virtio_net_tx_slot_t *)g_mock.last_ctx;
     hs_common_virtio_net_tx_read_fn old_read = g_mock.last_pkt.read;
-    void *old_read_ctx = g_mock.last_pkt.read_ctx;
+    hs_common_virtio_net_tx_slot_t *old_read_ctx = g_mock.last_pkt.read_ctx;
     HS_VIRTIO_TEST_CHECK(old_token != 0 && old_read != NULL);
     HS_VIRTIO_TEST_CHECK(old_ctx != NULL && old_ctx == old_read_ctx);
     /* queue_reset 取消并失效 token */
@@ -40,9 +40,9 @@ static bool run(void)
     g_mock.tx_result = HS_COMMON_VIRTIO_NET_TX_PENDING;
     HS_VIRTIO_TEST_CHECK(submit(0x5a));
     uint64_t new_token = g_mock.last_token;
-    void *new_ctx = g_mock.last_ctx;
+    hs_common_virtio_net_tx_slot_t *new_ctx = (hs_common_virtio_net_tx_slot_t *)g_mock.last_ctx;
     hs_common_virtio_net_tx_read_fn new_read = g_mock.last_pkt.read;
-    void *new_read_ctx = g_mock.last_pkt.read_ctx;
+    hs_common_virtio_net_tx_slot_t *new_read_ctx = g_mock.last_pkt.read_ctx;
     HS_VIRTIO_TEST_CHECK(new_token != old_token && new_token != 0);
     HS_VIRTIO_TEST_CHECK(new_ctx == old_ctx); /* 静态槽复用 */
     reads = g_env.mem.read_calls;

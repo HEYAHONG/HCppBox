@@ -11,12 +11,12 @@ static uint32_t g_cb_err;
 static uint32_t g_cb_seen_calls;
 static uint32_t g_cb_seen_stats;
 
-static hs_common_virtio_balloon_backend_result_t custom_report(void *usr,
-        uint64_t token, void *ctx,
+static hs_common_virtio_balloon_backend_result_t custom_report(
+        hs_common_virtio_balloon_t *dev, uint64_t token, void *ctx,
         const hs_common_virtio_balloon_pages_t *pages,
         bool poison_negotiated, uint32_t poison_val)
 {
-    (void)usr;
+    (void)dev;
     (void)pages;
     (void)poison_negotiated;
     (void)poison_val;
@@ -228,14 +228,14 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(g_mock.report_calls == 1);
     uint64_t token1 = g_mock.last_report_token;
-    void *ctx1 = g_mock.last_report_ctx;
+    hs_common_virtio_balloon_page_ctx_t *ctx1 = g_mock.last_report_ctx;
     uint32_t gen1 = g_mock.last_report_gen;
     HS_VIRTIO_TEST_CHECK(hs_vt_q_used_idx(&g_env.mem, 4) == 0);
     uint32_t irq_calls0 = g_env.irq.calls;
     uint32_t uc0 = g_env.lock.unlock_calls;
     hs_common_virtio_device_lock(&g_dev.base);
     hs_common_virtio_balloon_report_complete_locked(&g_dev,
-            (void *)((uintptr_t)ctx1 + 8), token1, true);
+            (hs_common_virtio_balloon_page_ctx_t *)((uintptr_t)ctx1 + 8), token1, true);
     hs_common_virtio_balloon_report_complete_locked(&g_dev, ctx1, token1 + 1, true);
     HS_VIRTIO_TEST_CHECK(g_dev.report_ctx.done == 0);
     /* generation 不匹配时必须拒绝 */
@@ -262,7 +262,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(g_mock.report_calls == 2);
     uint64_t token2 = g_mock.last_report_token;
-    void *ctx2 = g_mock.last_report_ctx;
+    hs_common_virtio_balloon_page_ctx_t *ctx2 = g_mock.last_report_ctx;
     HS_VIRTIO_TEST_CHECK(token2 > token1 && ctx2 == ctx1);
     {
         uint32_t lc = g_env.lock.lock_calls;

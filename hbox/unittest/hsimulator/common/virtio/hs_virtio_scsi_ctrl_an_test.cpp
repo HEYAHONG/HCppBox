@@ -85,7 +85,7 @@ static bool run(void)
     hs_scsi_build_an(&g_env.mem, 0x30800, HS_COMMON_VIRTIO_SCSI_T_AN_SUBSCRIBE, 0, 0x10);
     hs_scsi_submit_req(&g_dev, &g_env, 0, 0x30800, 16, 0x14800, 5);
     uint64_t token = g_mock.an_pending_token;
-    void *ctx = g_mock.an_pending_ctx;
+    (void)g_mock.an_pending_ctx;
     HS_VIRTIO_TEST_CHECK(token != 0);
     g_mock.an_poll_response = HS_COMMON_VIRTIO_SCSI_S_OK;
     g_mock.an_poll_event_actual = 0x10;

@@ -9,17 +9,17 @@
 #include "virtio_vsock_internal.h"
 #include <string.h>
 
-hs_common_virtio_error_t virtio_vsock_ops_init_cb(void *usr)
+hs_common_virtio_error_t virtio_vsock_ops_init_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_vsock_t *dev = (hs_common_virtio_vsock_t *)usr;
-    if(dev == NULL || dev->backend == NULL)
+    hs_common_virtio_vsock_t *self = (hs_common_virtio_vsock_t *)dev;
+    if(self == NULL || self->backend == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    dev->backend_copy = *dev->backend;
-    dev->backend = &dev->backend_copy;
-    dev->params = dev->backend_copy.params;
-    hs_common_virtio_vsock_params_t *p = &dev->params;
+    self->backend_copy = *self->backend;
+    self->backend = &self->backend_copy;
+    self->params = self->backend_copy.params;
+    hs_common_virtio_vsock_params_t *p = &self->params;
     if(!virtio_vsock_cid_valid(p->guest_cid))
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -28,7 +28,7 @@ hs_common_virtio_error_t virtio_vsock_ops_init_cb(void *usr)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    uint32_t caps = dev->backend_copy.caps;
+    uint32_t caps = self->backend_copy.caps;
     if((p->features & (1u << HS_COMMON_VIRTIO_VSOCK_F_STREAM)) != 0 &&
        (caps & HS_COMMON_VIRTIO_VSOCK_CAP_STREAM) == 0)
     {
@@ -43,42 +43,42 @@ hs_common_virtio_error_t virtio_vsock_ops_init_cb(void *usr)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    dev->guest_cid = p->guest_cid;
-    dev->max_conns = p->max_conns == 0 ? HS_COMMON_VIRTIO_VSOCK_MAX_CONNS : p->max_conns;
-    dev->buf_alloc = p->buf_alloc == 0 ? HS_COMMON_VIRTIO_VSOCK_BUF_ALLOC : p->buf_alloc;
-    dev->next_token = 0;
-    dev->next_generation = 0;
-    dev->next_backend_id = 0;
-    dev->transport_reset_pending = 0;
-    dev->pending_cid_set_valid = 0;
-    dev->pending_transport_reset_valid = 0;
-    dev->pending_cid_set_value = 0;
-    dev->pending_transport_reset_cid = 0;
-    dev->drain_for_suspend = 0;
-    dev->suspend_failed = 0;
+    self->guest_cid = p->guest_cid;
+    self->max_conns = p->max_conns == 0 ? HS_COMMON_VIRTIO_VSOCK_MAX_CONNS : p->max_conns;
+    self->buf_alloc = p->buf_alloc == 0 ? HS_COMMON_VIRTIO_VSOCK_BUF_ALLOC : p->buf_alloc;
+    self->next_token = 0;
+    self->next_generation = 0;
+    self->next_backend_id = 0;
+    self->transport_reset_pending = 0;
+    self->pending_cid_set_valid = 0;
+    self->pending_transport_reset_valid = 0;
+    self->pending_cid_set_value = 0;
+    self->pending_transport_reset_cid = 0;
+    self->drain_for_suspend = 0;
+    self->suspend_failed = 0;
     return HS_COMMON_VIRTIO_OK;
 }
 
-void virtio_vsock_ops_deinit_cb(void *usr)
+void virtio_vsock_ops_deinit_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_vsock_t *dev = (hs_common_virtio_vsock_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_vsock_t *self = (hs_common_virtio_vsock_t *)dev;
+    if(self == NULL)
     {
         return;
     }
-    for(uint32_t off = 0; off < dev->tx_count; off++)
+    for(uint32_t off = 0; off < self->tx_count; off++)
     {
-        uint32_t idx = (dev->tx_head + off) % HS_COMMON_VIRTIO_VSOCK_DATA_QUEUE_SIZE;
-        hs_common_virtio_vsock_tx_slot_t *s = &dev->tx_pool[idx];
-        if(s->token != 0 && dev->backend_copy.cancel != NULL)
+        uint32_t idx = (self->tx_head + off) % HS_COMMON_VIRTIO_VSOCK_DATA_QUEUE_SIZE;
+        hs_common_virtio_vsock_tx_slot_t *s = &self->tx_pool[idx];
+        if(s->token != 0 && self->backend_copy.cancel != NULL)
         {
-            dev->backend_copy.cancel(dev->backend_copy.usr, s->token, s);
+            self->backend_copy.cancel(self, s->token, s);
         }
         s->token = 0;
     }
-    if(dev->backend_copy.stop != NULL)
+    if(self->backend_copy.stop != NULL)
     {
-        dev->backend_copy.stop(dev->backend_copy.usr);
+        self->backend_copy.stop(self);
     }
 }
 

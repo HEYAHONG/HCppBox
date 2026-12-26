@@ -9,22 +9,22 @@
 #include "virtio_console_internal.h"
 #include <string.h>
 
-hs_common_virtio_error_t virtio_console_ops_init_cb(void *usr)
+hs_common_virtio_error_t virtio_console_ops_init_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_console_t *dev = (hs_common_virtio_console_t *)usr;
-    if(dev == NULL || dev->backend == NULL)
+    hs_common_virtio_console_t *self = (hs_common_virtio_console_t *)dev;
+    if(self == NULL || self->backend == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    dev->backend_copy = *dev->backend;
-    dev->backend = &dev->backend_copy;
-    dev->params = dev->backend_copy.params;
-    hs_common_virtio_console_params_t *p = &dev->params;
+    self->backend_copy = *self->backend;
+    self->backend = &self->backend_copy;
+    self->params = self->backend_copy.params;
+    hs_common_virtio_console_params_t *p = &self->params;
     if((p->features & (uint16_t)~0x7u) != 0)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    dev->features_requested = p->features;
+    self->features_requested = p->features;
     if(p->max_nr_ports < 1u ||
        p->max_nr_ports > HS_COMMON_VIRTIO_CONSOLE_MAX_PORTS)
     {
@@ -43,10 +43,10 @@ hs_common_virtio_error_t virtio_console_ops_init_cb(void *usr)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    dev->max_nr_ports = p->max_nr_ports;
-    dev->cols = p->cols;
-    dev->rows = p->rows;
-    for(uint32_t i = 0; i < dev->max_nr_ports; i++)
+    self->max_nr_ports = p->max_nr_ports;
+    self->cols = p->cols;
+    self->rows = p->rows;
+    for(uint32_t i = 0; i < self->max_nr_ports; i++)
     {
         const hs_common_virtio_console_port_cfg_t *cfg = &p->ports[i];
         if(cfg->name_len > HS_COMMON_VIRTIO_CONSOLE_MAX_NAME ||
@@ -54,7 +54,7 @@ hs_common_virtio_error_t virtio_console_ops_init_cb(void *usr)
         {
             return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
         }
-        hs_common_virtio_console_port_t *port = &dev->ports[i];
+        hs_common_virtio_console_port_t *port = &self->ports[i];
         memset(port, 0, sizeof(*port));
         if(cfg->name_len > 0)
         {
@@ -71,55 +71,55 @@ hs_common_virtio_error_t virtio_console_ops_init_cb(void *usr)
         port->cols = cfg->cols;
         port->rows = cfg->rows;
     }
-    if(dev->max_nr_ports > 0)
+    if(self->max_nr_ports > 0)
     {
         if(p->cols_rows_valid)
         {
-            dev->ports[0].cols = p->cols;
-            dev->ports[0].rows = p->rows;
+            self->ports[0].cols = p->cols;
+            self->ports[0].rows = p->rows;
         }
         else
         {
-            dev->cols = dev->ports[0].cols;
-            dev->rows = dev->ports[0].rows;
+            self->cols = self->ports[0].cols;
+            self->rows = self->ports[0].rows;
         }
     }
     p->ports = NULL;
-    dev->backend_copy.params.ports = NULL;
-    dev->next_token = 0;
-    dev->next_generation = 0;
-    dev->driver_device_ready = 0;
-    dev->drain_for_suspend = 0;
-    dev->backend_failed = 0;
-    dev->suspend_failed = 0;
+    self->backend_copy.params.ports = NULL;
+    self->next_token = 0;
+    self->next_generation = 0;
+    self->driver_device_ready = 0;
+    self->drain_for_suspend = 0;
+    self->backend_failed = 0;
+    self->suspend_failed = 0;
     return HS_COMMON_VIRTIO_OK;
 }
 
-void virtio_console_ops_deinit_cb(void *usr)
+void virtio_console_ops_deinit_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_console_t *dev = (hs_common_virtio_console_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_console_t *self = (hs_common_virtio_console_t *)dev;
+    if(self == NULL)
     {
         return;
     }
     for(uint32_t pid = 0; pid < HS_COMMON_VIRTIO_CONSOLE_MAX_PORTS; pid++)
     {
-        hs_common_virtio_console_port_t *p = &dev->ports[pid];
+        hs_common_virtio_console_port_t *p = &self->ports[pid];
         for(uint32_t off = 0; off < p->tx_count; off++)
         {
             uint32_t idx = (p->tx_head + off) % HS_COMMON_VIRTIO_CONSOLE_DATA_QUEUE_SIZE;
             hs_common_virtio_console_tx_slot_t *s = &p->tx_slots[idx];
-            if(s->token != 0 && dev->backend_copy.port_tx_cancel != NULL)
+            if(s->token != 0 && self->backend_copy.port_tx_cancel != NULL)
             {
-                dev->backend_copy.port_tx_cancel(dev->backend_copy.usr, s->token, s);
+                self->backend_copy.port_tx_cancel(self, s->token, s);
             }
             s->token = 0;
             s->state = VIRTIO_CONSOLE_TX_SLOT_IDLE;
         }
     }
-    if(dev->backend_copy.stop != NULL)
+    if(self->backend_copy.stop != NULL)
     {
-        dev->backend_copy.stop(dev->backend_copy.usr);
+        self->backend_copy.stop(self);
     }
 }
 

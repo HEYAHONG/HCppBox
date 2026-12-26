@@ -21,16 +21,16 @@ typedef struct
 static virtio_rpmb_key_cache_entry_t
         virtio_rpmb_key_cache[VIRTIO_RPMB_KEY_CACHE_SLOTS];
 
-static virtio_rpmb_key_cache_entry_t *virtio_rpmb_key_cache_find(void *usr)
+static virtio_rpmb_key_cache_entry_t *virtio_rpmb_key_cache_find(void *backend_usr)
 {
-    if(usr == NULL)
+    if(backend_usr == NULL)
     {
         return NULL;
     }
     for(uint32_t i = 0; i < VIRTIO_RPMB_KEY_CACHE_SLOTS; i++)
     {
         if(virtio_rpmb_key_cache[i].valid != 0 &&
-           virtio_rpmb_key_cache[i].usr == usr)
+           virtio_rpmb_key_cache[i].usr == backend_usr)
         {
             return &virtio_rpmb_key_cache[i];
         }
@@ -38,13 +38,13 @@ static virtio_rpmb_key_cache_entry_t *virtio_rpmb_key_cache_find(void *usr)
     return NULL;
 }
 
-void virtio_rpmb_key_cache_store(void *usr, const uint8_t key[32])
+void virtio_rpmb_key_cache_store(void *backend_usr, const uint8_t key[32])
 {
-    if(usr == NULL || key == NULL)
+    if(backend_usr == NULL || key == NULL)
     {
         return;
     }
-    virtio_rpmb_key_cache_entry_t *e = virtio_rpmb_key_cache_find(usr);
+    virtio_rpmb_key_cache_entry_t *e = virtio_rpmb_key_cache_find(backend_usr);
     if(e == NULL)
     {
         for(uint32_t i = 0; i < VIRTIO_RPMB_KEY_CACHE_SLOTS; i++)
@@ -62,18 +62,18 @@ void virtio_rpmb_key_cache_store(void *usr, const uint8_t key[32])
         e = &virtio_rpmb_key_cache[0];
     }
     memset(e, 0, sizeof(*e));
-    e->usr = usr;
+    e->usr = backend_usr;
     memcpy(e->key, key, 32);
     e->valid = 1;
 }
 
-bool virtio_rpmb_key_cache_load(void *usr, uint8_t key[32])
+bool virtio_rpmb_key_cache_load(void *backend_usr, uint8_t key[32])
 {
     if(key == NULL)
     {
         return false;
     }
-    virtio_rpmb_key_cache_entry_t *e = virtio_rpmb_key_cache_find(usr);
+    virtio_rpmb_key_cache_entry_t *e = virtio_rpmb_key_cache_find(backend_usr);
     if(e == NULL)
     {
         return false;
@@ -82,34 +82,32 @@ bool virtio_rpmb_key_cache_load(void *usr, uint8_t key[32])
     return true;
 }
 
-void virtio_rpmb_key_cache_clear(void *usr)
+void virtio_rpmb_key_cache_clear(void *backend_usr)
 {
-    virtio_rpmb_key_cache_entry_t *e = virtio_rpmb_key_cache_find(usr);
+    virtio_rpmb_key_cache_entry_t *e = virtio_rpmb_key_cache_find(backend_usr);
     if(e != NULL)
     {
         memset(e, 0, sizeof(*e));
     }
 }
 
-static uint32_t virtio_rpmb_queue_size_max_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+static uint32_t virtio_rpmb_queue_size_max_get_cb(hs_common_virtio_device_t *base,
+        uint32_t index)
 {
-    (void)usr;
     (void)base;
     return index == 0 ? HS_COMMON_VIRTIO_RPMB_QUEUE_SIZE_MAX : 0u;
 }
 
-static uint32_t virtio_rpmb_queue_role_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+static uint32_t virtio_rpmb_queue_role_get_cb(hs_common_virtio_device_t *base,
+        uint32_t index)
 {
-    (void)usr;
     (void)base;
     return index == 0 ? HS_COMMON_VIRTIO_RPMB_ROLE_REQUEST : 0u;
 }
 
-static hs_common_virtio_error_t virtio_rpmb_ops_init_cb(void *usr)
+static hs_common_virtio_error_t virtio_rpmb_ops_init_cb(hs_common_virtio_device_t *base)
 {
-    hs_common_virtio_rpmb_t *dev = (hs_common_virtio_rpmb_t *)usr;
+    hs_common_virtio_rpmb_t *dev = (hs_common_virtio_rpmb_t *)base;
     if(dev == NULL || dev->backend == NULL || dev->backend->config == NULL ||
        dev->backend->key_present == NULL || dev->backend->key_program == NULL ||
        dev->backend->counter_get == NULL || dev->backend->counter_commit == NULL ||
@@ -135,7 +133,7 @@ static hs_common_virtio_error_t virtio_rpmb_ops_init_cb(void *usr)
     memset(dev->mac_buf, 0, sizeof(dev->mac_buf));
     memset(dev->auth_key, 0, sizeof(dev->auth_key));
     dev->auth_key_valid = 0;
-    if(dev->backend_copy.key_present(dev->backend_copy.usr))
+    if(dev->backend_copy.key_present(dev))
     {
         if(virtio_rpmb_key_cache_load(dev->backend_copy.usr, dev->auth_key))
         {
@@ -149,9 +147,9 @@ static hs_common_virtio_error_t virtio_rpmb_ops_init_cb(void *usr)
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_rpmb_ops_deinit_cb(void *usr)
+static void virtio_rpmb_ops_deinit_cb(hs_common_virtio_device_t *base)
 {
-    hs_common_virtio_rpmb_t *dev = (hs_common_virtio_rpmb_t *)usr;
+    hs_common_virtio_rpmb_t *dev = (hs_common_virtio_rpmb_t *)base;
     if(dev == NULL)
     {
         return;
@@ -160,7 +158,7 @@ static void virtio_rpmb_ops_deinit_cb(void *usr)
     memset(&dev->active_ctx, 0, sizeof(dev->active_ctx));
     if(dev->backend_copy.deinit != NULL)
     {
-        dev->backend_copy.deinit(dev->backend_copy.usr);
+        dev->backend_copy.deinit(dev);
     }
 }
 

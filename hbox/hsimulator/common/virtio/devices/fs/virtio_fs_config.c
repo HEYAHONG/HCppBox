@@ -9,11 +9,10 @@
 #include "virtio_fs_internal.h"
 #include <string.h>
 
-hs_common_virtio_error_t virtio_fs_get_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, hs_common_virtio_features_t *out)
+hs_common_virtio_error_t virtio_fs_get_features_cb(hs_common_virtio_device_t *base,
+        hs_common_virtio_features_t *out)
 {
-    (void)base;
-    hs_common_virtio_fs_t *dev = (hs_common_virtio_fs_t *)usr;
+    hs_common_virtio_fs_t *dev = (hs_common_virtio_fs_t *)base;
     if(dev == NULL || out == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -32,26 +31,24 @@ hs_common_virtio_error_t virtio_fs_get_features_cb(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-hs_common_virtio_error_t virtio_fs_validate_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, const hs_common_virtio_features_t *guest)
+hs_common_virtio_error_t virtio_fs_validate_features_cb(hs_common_virtio_device_t *base,
+        const hs_common_virtio_features_t *guest)
 {
-    (void)usr;
     (void)base;
     (void)guest;
     return HS_COMMON_VIRTIO_OK;
 }
 
-uint32_t virtio_fs_config_size_cb(void *usr, const hs_common_virtio_device_t *base)
+uint32_t virtio_fs_config_size_cb(hs_common_virtio_device_t *base)
 {
-    (void)usr;
     (void)base;
     return 44u;
 }
 
-bool virtio_fs_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t len,
+bool virtio_fs_config_read_cb(hs_common_virtio_device_t *base, uint32_t offset, uint8_t *buf, size_t len,
         bool legacy_native)
 {
-    hs_common_virtio_fs_t *dev = (hs_common_virtio_fs_t *)usr;
+    hs_common_virtio_fs_t *dev = (hs_common_virtio_fs_t *)base;
     if(dev == NULL || buf == NULL || offset > 44u || len > 44u - offset)
     {
         return false;
@@ -71,10 +68,10 @@ bool virtio_fs_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t l
     return true;
 }
 
-bool virtio_fs_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf, size_t len,
+bool virtio_fs_config_write_cb(hs_common_virtio_device_t *base, uint32_t offset, const uint8_t *buf, size_t len,
         bool legacy_native)
 {
-    (void)usr;
+    (void)base;
     (void)offset;
     (void)buf;
     (void)len;

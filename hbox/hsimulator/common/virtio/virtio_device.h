@@ -17,14 +17,18 @@ extern "C"
 {
 #endif // __cplusplus
 
-typedef struct hs_common_virtio_lock
-{
-    void (*lock)(void *usr);
-    void (*unlock)(void *usr);
-    void *usr;
-} hs_common_virtio_lock_t;
+typedef struct hs_common_virtio_lock hs_common_virtio_lock_t;
 
-typedef void (*hs_common_virtio_irq_callback_t)(void *usr, bool level);
+struct hs_common_virtio_lock
+{
+    void (*lock)(hs_common_virtio_lock_t *lock);
+    void (*unlock)(hs_common_virtio_lock_t *lock);
+    void *usr;
+};
+
+typedef struct hs_common_virtio_device hs_common_virtio_device_t;
+
+typedef void (*hs_common_virtio_irq_callback_t)(hs_common_virtio_device_t *dev, bool level);
 
 typedef struct hs_common_virtio_shm_region
 {
@@ -40,8 +44,6 @@ typedef enum
     HS_COMMON_VIRTIO_SUSPEND_FAILED = 2
 } hs_common_virtio_suspend_result_t;
 
-typedef struct hs_common_virtio_device hs_common_virtio_device_t;
-
 typedef struct hs_common_virtio_device_ops
 {
     uint8_t device_id;
@@ -54,30 +56,31 @@ typedef struct hs_common_virtio_device_ops
     const hs_common_virtio_shm_region_t *shm_regions;
     uint32_t shm_count;
 
-    hs_common_virtio_error_t (*init)(void *usr);
-    void (*deinit)(void *usr);
-    hs_common_virtio_error_t (*get_features)(void *usr,
-            const hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out);
-    hs_common_virtio_error_t (*validate_features)(void *usr,
-            const hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest);
-    void (*features_commit)(void *usr, hs_common_virtio_device_t *dev, bool legacy);
+    hs_common_virtio_error_t (*init)(hs_common_virtio_device_t *dev);
+    void (*deinit)(hs_common_virtio_device_t *dev);
+    hs_common_virtio_error_t (*get_features)(hs_common_virtio_device_t *dev,
+            hs_common_virtio_features_t *out);
+    hs_common_virtio_error_t (*validate_features)(hs_common_virtio_device_t *dev,
+            const hs_common_virtio_features_t *guest);
+    void (*features_commit)(hs_common_virtio_device_t *dev, bool legacy);
 
-    uint32_t (*config_size_get)(void *usr, const hs_common_virtio_device_t *dev);
-    bool (*config_read)(void *usr, uint32_t offset, uint8_t *buf, size_t len, bool legacy_native);
-    bool (*config_write)(void *usr, uint32_t offset, const uint8_t *buf, size_t len, bool legacy_native);
+    uint32_t (*config_size_get)(hs_common_virtio_device_t *dev);
+    bool (*config_read)(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf,
+            size_t len, bool legacy_native);
+    bool (*config_write)(hs_common_virtio_device_t *dev, uint32_t offset,
+            const uint8_t *buf, size_t len, bool legacy_native);
 
-    uint32_t (*queue_size_max_get)(void *usr, const hs_common_virtio_device_t *dev, uint32_t index);
-    uint32_t (*queue_role_get)(void *usr, const hs_common_virtio_device_t *dev, uint32_t index);
-    bool (*get_shm_region)(void *usr, const hs_common_virtio_device_t *dev,
+    uint32_t (*queue_size_max_get)(hs_common_virtio_device_t *dev, uint32_t index);
+    uint32_t (*queue_role_get)(hs_common_virtio_device_t *dev, uint32_t index);
+    bool (*get_shm_region)(hs_common_virtio_device_t *dev,
                            uint32_t shmid, uint64_t *base, uint64_t *length);
 
-    hs_common_virtio_error_t (*queue_notify)(void *usr, uint32_t queue_index,
+    hs_common_virtio_error_t (*queue_notify)(hs_common_virtio_device_t *dev, uint32_t queue_index,
             const hs_common_virtio_notify_data_t *notify);
-    hs_common_virtio_error_t (*queue_reset)(void *usr, uint32_t queue_index);
-    hs_common_virtio_suspend_result_t (*suspend_ready)(void *usr,
-            const hs_common_virtio_device_t *dev, bool suspend);
-    void (*reset)(void *usr, const hs_common_virtio_device_t *dev, bool legacy);
-    hs_common_virtio_error_t (*loop)(void *usr, const hs_common_virtio_device_t *dev);
+    hs_common_virtio_error_t (*queue_reset)(hs_common_virtio_device_t *dev, uint32_t queue_index);
+    hs_common_virtio_suspend_result_t (*suspend_ready)(hs_common_virtio_device_t *dev, bool suspend);
+    void (*reset)(hs_common_virtio_device_t *dev, bool legacy);
+    hs_common_virtio_error_t (*loop)(hs_common_virtio_device_t *dev);
 } hs_common_virtio_device_ops_t;
 
 typedef struct hs_common_virtio_device_config
@@ -253,7 +256,7 @@ static inline void hs_common_virtio_device_unlock_and_flush(hs_common_virtio_dev
     hs_common_virtio_device_unlock(dev);
     if(changed && dev != NULL && dev->irq != NULL)
     {
-        dev->irq(dev->irq_usr, level);
+        dev->irq(dev, level);
     }
 }
 

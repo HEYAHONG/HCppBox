@@ -83,10 +83,10 @@ static inline void hs_media_test_defaults(hs_media_test_mock_t *m,
     m->munmap_status = 0;
 }
 
-static inline int hs_media_mock_session_open(void *usr, uint64_t token, void *ctx,
+static inline int hs_media_mock_session_open(hs_common_virtio_media_t *dev, uint64_t token, void *ctx,
         uint32_t session_id, uintptr_t *handle)
 {
-    hs_media_test_mock_t *m = (hs_media_test_mock_t *)usr;
+    hs_media_test_mock_t *m = (hs_media_test_mock_t *)dev->backend->usr;
     m->calls_open++;
     m->last_session = session_id;
     *handle = 0x100u + session_id;
@@ -94,21 +94,21 @@ static inline int hs_media_mock_session_open(void *usr, uint64_t token, void *ct
     return hs_media_mock_ret(m, token, ctx);
 }
 
-static inline int hs_media_mock_session_close(void *usr, uint64_t token, void *ctx,
+static inline int hs_media_mock_session_close(hs_common_virtio_media_t *dev, uint64_t token, void *ctx,
         uintptr_t handle)
 {
-    hs_media_test_mock_t *m = (hs_media_test_mock_t *)usr;
+    hs_media_test_mock_t *m = (hs_media_test_mock_t *)dev->backend->usr;
     m->calls_close++;
     m->last_handle = handle;
     return hs_media_mock_ret(m, token, ctx);
 }
 
-static inline int hs_media_mock_ioctl(void *usr, uint64_t token, void *ctx,
+static inline int hs_media_mock_ioctl(hs_common_virtio_media_t *dev, uint64_t token, void *ctx,
         uintptr_t session_handle, uint32_t session_id, uint32_t code, uint32_t dir,
         const uint8_t *in, uint32_t in_len, uint8_t *out, uint32_t out_cap,
         uint32_t *out_len)
 {
-    hs_media_test_mock_t *m = (hs_media_test_mock_t *)usr;
+    hs_media_test_mock_t *m = (hs_media_test_mock_t *)dev->backend->usr;
     m->calls_ioctl++;
     m->last_handle = session_handle;
     m->last_session = session_id;
@@ -135,11 +135,11 @@ static inline int hs_media_mock_ioctl(void *usr, uint64_t token, void *ctx,
     return hs_media_mock_ret(m, token, ctx);
 }
 
-static inline int hs_media_mock_mmap(void *usr, uint64_t token, void *ctx,
+static inline int hs_media_mock_mmap(hs_common_virtio_media_t *dev, uint64_t token, void *ctx,
         uintptr_t session_handle, uint32_t offset, uint32_t flags,
         uint64_t *driver_addr, uint64_t *len)
 {
-    hs_media_test_mock_t *m = (hs_media_test_mock_t *)usr;
+    hs_media_test_mock_t *m = (hs_media_test_mock_t *)dev->backend->usr;
     m->calls_mmap++;
     m->last_handle = session_handle;
     m->last_mmap_offset = offset;
@@ -153,10 +153,10 @@ static inline int hs_media_mock_mmap(void *usr, uint64_t token, void *ctx,
     return hs_media_mock_ret(m, token, ctx);
 }
 
-static inline int hs_media_mock_munmap(void *usr, uint64_t token, void *ctx,
+static inline int hs_media_mock_munmap(hs_common_virtio_media_t *dev, uint64_t token, void *ctx,
         uint64_t driver_addr)
 {
-    hs_media_test_mock_t *m = (hs_media_test_mock_t *)usr;
+    hs_media_test_mock_t *m = (hs_media_test_mock_t *)dev->backend->usr;
     m->calls_munmap++;
     m->last_munmap_addr = driver_addr;
     if(m->munmap_status != 0)
@@ -166,11 +166,11 @@ static inline int hs_media_mock_munmap(void *usr, uint64_t token, void *ctx,
     return hs_media_mock_ret(m, token, ctx);
 }
 
-static inline int hs_media_mock_poll_completions(void *usr,
-        void (*cb)(void *, uint64_t, void *, int), void *poll_ctx, uint32_t max)
+static inline int hs_media_mock_poll_completions(hs_common_virtio_media_t *dev,
+        void (*cb)(hs_common_virtio_media_t *dev, uint64_t, void *, int), hs_common_virtio_media_t *poll_ctx, uint32_t max)
 {
     (void)max;
-    hs_media_test_mock_t *m = (hs_media_test_mock_t *)usr;
+    hs_media_test_mock_t *m = (hs_media_test_mock_t *)dev->backend->usr;
     m->calls_poll_completions++;
     if(m->pending_valid && cb != NULL)
     {
@@ -181,12 +181,12 @@ static inline int hs_media_mock_poll_completions(void *usr,
     return 0;
 }
 
-static inline int hs_media_mock_poll_events(void *usr,
-        void (*cb)(void *, const hs_common_virtio_media_event_rec_t *),
-        void *poll_ctx, uint32_t max)
+static inline int hs_media_mock_poll_events(hs_common_virtio_media_t *dev,
+        void (*cb)(hs_common_virtio_media_t *dev, const hs_common_virtio_media_event_rec_t *),
+        hs_common_virtio_media_t *poll_ctx, uint32_t max)
 {
     (void)max;
-    hs_media_test_mock_t *m = (hs_media_test_mock_t *)usr;
+    hs_media_test_mock_t *m = (hs_media_test_mock_t *)dev->backend->usr;
     m->calls_poll_events++;
     if(m->events_pending && cb != NULL)
     {
@@ -202,9 +202,9 @@ static inline int hs_media_mock_poll_events(void *usr,
     return 0;
 }
 
-static inline int hs_media_mock_get_config(void *usr, hs_common_virtio_media_config_t *cfg)
+static inline int hs_media_mock_get_config(hs_common_virtio_media_t *dev, hs_common_virtio_media_config_t *cfg)
 {
-    hs_media_test_mock_t *m = (hs_media_test_mock_t *)usr;
+    hs_media_test_mock_t *m = (hs_media_test_mock_t *)dev->backend->usr;
     m->calls_get_config++;
     if(m->next_config_enabled)
     {
@@ -213,9 +213,9 @@ static inline int hs_media_mock_get_config(void *usr, hs_common_virtio_media_con
     return 0;
 }
 
-static inline void hs_media_mock_cancel(void *usr, uint64_t token, void *ctx)
+static inline void hs_media_mock_cancel(hs_common_virtio_media_t *dev, uint64_t token, void *ctx)
 {
-    hs_media_test_mock_t *m = (hs_media_test_mock_t *)usr;
+    hs_media_test_mock_t *m = (hs_media_test_mock_t *)dev->backend->usr;
     m->calls_cancel++;
     m->last_token = token;
     m->last_ctx = ctx;
@@ -225,9 +225,9 @@ static inline void hs_media_mock_cancel(void *usr, uint64_t token, void *ctx)
     }
 }
 
-static inline void hs_media_mock_reset(void *usr)
+static inline void hs_media_mock_reset(hs_common_virtio_media_t *dev)
 {
-    hs_media_test_mock_t *m = (hs_media_test_mock_t *)usr;
+    hs_media_test_mock_t *m = (hs_media_test_mock_t *)dev->backend->usr;
     m->calls_reset++;
     m->pending_valid = 0;
 }

@@ -10,21 +10,21 @@
 #define __HS_COMMON_VIRTIO_DEVICE_SCSI_INTERNAL_H__
 #include "virtio_scsi.h"
 
-hs_common_virtio_error_t virtio_scsi_get_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, hs_common_virtio_features_t *out);
-hs_common_virtio_error_t virtio_scsi_validate_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, const hs_common_virtio_features_t *guest);
-uint32_t virtio_scsi_config_size_cb(void *usr, const hs_common_virtio_device_t *base);
-bool virtio_scsi_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t len,
+hs_common_virtio_error_t virtio_scsi_get_features_cb(hs_common_virtio_device_t *dev,
+        hs_common_virtio_features_t *out);
+hs_common_virtio_error_t virtio_scsi_validate_features_cb(hs_common_virtio_device_t *dev,
+        const hs_common_virtio_features_t *guest);
+uint32_t virtio_scsi_config_size_cb(hs_common_virtio_device_t *dev);
+bool virtio_scsi_config_read_cb(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf, size_t len,
         bool legacy_native);
-bool virtio_scsi_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf, size_t len,
+bool virtio_scsi_config_write_cb(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf, size_t len,
         bool legacy_native);
 
-hs_common_virtio_error_t virtio_scsi_queue_notify_cb(void *usr, uint32_t queue_index,
+hs_common_virtio_error_t virtio_scsi_queue_notify_cb(hs_common_virtio_device_t *dev, uint32_t queue_index,
         const hs_common_virtio_notify_data_t *notify);
-hs_common_virtio_error_t virtio_scsi_queue_reset_cb(void *usr, uint32_t queue_index);
-void virtio_scsi_reset_cb(void *usr, const hs_common_virtio_device_t *base, bool legacy);
-hs_common_virtio_error_t virtio_scsi_loop_cb(void *usr, const hs_common_virtio_device_t *base);
+hs_common_virtio_error_t virtio_scsi_queue_reset_cb(hs_common_virtio_device_t *dev, uint32_t queue_index);
+void virtio_scsi_reset_cb(hs_common_virtio_device_t *dev, bool legacy);
+hs_common_virtio_error_t virtio_scsi_loop_cb(hs_common_virtio_device_t *dev);
 
 void virtio_scsi_slot_reset(hs_common_virtio_scsi_slot_t *slot);
 uint64_t virtio_scsi_next_token_locked(hs_common_virtio_scsi_t *dev);

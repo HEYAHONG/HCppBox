@@ -78,19 +78,17 @@ bool virtio_gpu_offered_locked(const hs_common_virtio_gpu_t *dev, uint32_t bit)
     }
 }
 
-hs_common_virtio_error_t virtio_gpu_get_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, hs_common_virtio_features_t *out)
+hs_common_virtio_error_t virtio_gpu_get_features_cb(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
 {
-    hs_common_virtio_gpu_t *dev = (hs_common_virtio_gpu_t *)usr;
-    (void)base;
-    if(dev == NULL || out == NULL)
+    hs_common_virtio_gpu_t *d = (hs_common_virtio_gpu_t *)dev;
+    if(d == NULL || out == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
     hs_common_virtio_features_zero(out);
     for(uint32_t bit = 0; bit < 6u; bit++)
     {
-        if(virtio_gpu_offered_locked(dev, bit))
+        if(virtio_gpu_offered_locked(d, bit))
         {
             hs_common_virtio_feature_set(out, bit);
         }
@@ -104,12 +102,10 @@ hs_common_virtio_error_t virtio_gpu_get_features_cb(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-hs_common_virtio_error_t virtio_gpu_validate_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, const hs_common_virtio_features_t *guest)
+hs_common_virtio_error_t virtio_gpu_validate_features_cb(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
 {
-    hs_common_virtio_gpu_t *dev = (hs_common_virtio_gpu_t *)usr;
-    (void)base;
-    if(dev == NULL || guest == NULL)
+    hs_common_virtio_gpu_t *d = (hs_common_virtio_gpu_t *)dev;
+    if(d == NULL || guest == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
@@ -126,51 +122,50 @@ hs_common_virtio_error_t virtio_gpu_validate_features_cb(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-void virtio_gpu_features_commit_cb(void *usr, hs_common_virtio_device_t *base, bool legacy)
+void virtio_gpu_features_commit_cb(hs_common_virtio_device_t *dev, bool legacy)
 {
-    hs_common_virtio_gpu_t *dev = (hs_common_virtio_gpu_t *)usr;
+    hs_common_virtio_gpu_t *d = (hs_common_virtio_gpu_t *)dev;
     (void)legacy;
-    if(dev == NULL || base == NULL)
+    if(d == NULL || dev == NULL)
     {
         return;
     }
-    hs_common_virtio_device_queues_refresh_locked(base);
+    hs_common_virtio_device_queues_refresh_locked(dev);
 }
 
-uint32_t virtio_gpu_config_size_cb(void *usr, const hs_common_virtio_device_t *base)
+uint32_t virtio_gpu_config_size_cb(hs_common_virtio_device_t *dev)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     return VIRTIO_GPU_CONFIG_SIZE;
 }
 
-bool virtio_gpu_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t len,
+bool virtio_gpu_config_read_cb(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf, size_t len,
         bool legacy_native)
 {
-    hs_common_virtio_gpu_t *dev = (hs_common_virtio_gpu_t *)usr;
-    if(dev == NULL || buf == NULL || len == 0 ||
+    hs_common_virtio_gpu_t *d = (hs_common_virtio_gpu_t *)dev;
+    if(d == NULL || buf == NULL || len == 0 ||
        (uint64_t)offset + (uint64_t)len > VIRTIO_GPU_CONFIG_SIZE)
     {
         return false;
     }
     uint8_t image[VIRTIO_GPU_CONFIG_SIZE];
     memset(image, 0, sizeof(image));
-    hs_common_virtio_encode_u32(image + 0, dev->pending_events & VIRTIO_GPU_EVENT_DISPLAY,
+    hs_common_virtio_encode_u32(image + 0, d->pending_events & VIRTIO_GPU_EVENT_DISPLAY,
             legacy_native);
     hs_common_virtio_encode_u32(image + 4, 0, legacy_native);
-    hs_common_virtio_encode_u32(image + 8, dev->num_scanouts, legacy_native);
-    hs_common_virtio_encode_u32(image + 12, dev->num_capsets, legacy_native);
-    uint32_t align = virtio_gpu_caps_blob_alignment(dev) ? dev->blob_alignment : 0;
+    hs_common_virtio_encode_u32(image + 8, d->num_scanouts, legacy_native);
+    hs_common_virtio_encode_u32(image + 12, d->num_capsets, legacy_native);
+    uint32_t align = virtio_gpu_caps_blob_alignment(d) ? d->blob_alignment : 0;
     hs_common_virtio_encode_u32(image + 16, align, legacy_native);
     memcpy(buf, image + offset, len);
     return true;
 }
 
-bool virtio_gpu_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf,
+bool virtio_gpu_config_write_cb(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf,
         size_t len, bool legacy_native)
 {
-    hs_common_virtio_gpu_t *dev = (hs_common_virtio_gpu_t *)usr;
-    if(dev == NULL || buf == NULL || len == 0 ||
+    hs_common_virtio_gpu_t *d = (hs_common_virtio_gpu_t *)dev;
+    if(d == NULL || buf == NULL || len == 0 ||
        (uint64_t)offset + (uint64_t)len > VIRTIO_GPU_CONFIG_SIZE)
     {
         return false;
@@ -188,13 +183,13 @@ bool virtio_gpu_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf,
         }
         uint32_t bits = hs_common_virtio_decode_u32(value, legacy_native);
         if((bits & VIRTIO_GPU_EVENT_DISPLAY) != 0 &&
-           (dev->pending_events & VIRTIO_GPU_EVENT_DISPLAY) != 0)
+           (d->pending_events & VIRTIO_GPU_EVENT_DISPLAY) != 0)
         {
-            dev->pending_events &= ~VIRTIO_GPU_EVENT_DISPLAY;
-            if(hs_common_virtio_device_config_changed_locked(&dev->base, true) !=
+            d->pending_events &= ~VIRTIO_GPU_EVENT_DISPLAY;
+            if(hs_common_virtio_device_config_changed_locked(&d->base, true) !=
                HS_COMMON_VIRTIO_OK)
             {
-                dev->pending_events |= VIRTIO_GPU_EVENT_DISPLAY;
+                d->pending_events |= VIRTIO_GPU_EVENT_DISPLAY;
                 return false;
             }
         }
@@ -202,23 +197,19 @@ bool virtio_gpu_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf,
     return true;
 }
 
-uint32_t virtio_gpu_queue_size_max_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+uint32_t virtio_gpu_queue_size_max_get_cb(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    hs_common_virtio_gpu_t *dev = (hs_common_virtio_gpu_t *)usr;
-    (void)base;
-    if(dev == NULL || index > 1u)
+    hs_common_virtio_gpu_t *d = (hs_common_virtio_gpu_t *)dev;
+    if(d == NULL || index > 1u)
     {
         return 0;
     }
-    return dev->queue_size;
+    return d->queue_size;
 }
 
-uint32_t virtio_gpu_queue_role_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+uint32_t virtio_gpu_queue_role_get_cb(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     if(index == 0u)
     {
         return HS_COMMON_VIRTIO_GPU_ROLE_CONTROL;
@@ -247,7 +238,7 @@ bool virtio_gpu_shm_get(const hs_common_virtio_gpu_t *dev, uint64_t *base,
     uint64_t bbase = 0, blen = 0;
     if(b->get_shm_region != NULL)
     {
-        int ret = b->get_shm_region(b->usr, VIRTIO_GPU_SHM_ID_HOST_VISIBLE, &bbase, &blen);
+        int ret = b->get_shm_region((hs_common_virtio_gpu_t *)dev, VIRTIO_GPU_SHM_ID_HOST_VISIBLE, &bbase, &blen);
         if(ret < 0 || blen == 0)
         {
             return false;
@@ -277,16 +268,15 @@ bool virtio_gpu_shm_get(const hs_common_virtio_gpu_t *dev, uint64_t *base,
     return true;
 }
 
-bool virtio_gpu_get_shm_region_cb(void *usr, const hs_common_virtio_device_t *base,
+bool virtio_gpu_get_shm_region_cb(hs_common_virtio_device_t *dev, 
         uint32_t shmid, uint64_t *base_out, uint64_t *length_out)
 {
-    hs_common_virtio_gpu_t *dev = (hs_common_virtio_gpu_t *)usr;
-    (void)base;
-    if(dev == NULL || shmid != VIRTIO_GPU_SHM_ID_HOST_VISIBLE)
+    hs_common_virtio_gpu_t *d = (hs_common_virtio_gpu_t *)dev;
+    if(d == NULL || shmid != VIRTIO_GPU_SHM_ID_HOST_VISIBLE)
     {
         return false;
     }
-    return virtio_gpu_shm_get(dev, base_out, length_out);
+    return virtio_gpu_shm_get(d, base_out, length_out);
 }
 
 void hs_common_virtio_gpu_event_display_set_locked(hs_common_virtio_gpu_t *dev)
@@ -356,9 +346,8 @@ void virtio_gpu_apply_deferred_event_locked(hs_common_virtio_gpu_t *dev)
     }
 }
 
-static void virtio_gpu_event_cb(void *poll_ctx, uint32_t event_mask)
+static void virtio_gpu_event_cb(hs_common_virtio_gpu_t *dev, uint32_t event_mask)
 {
-    hs_common_virtio_gpu_t *dev = (hs_common_virtio_gpu_t *)poll_ctx;
     if(dev == NULL || event_mask == 0)
     {
         return;
@@ -385,5 +374,5 @@ void virtio_gpu_poll_events_locked(hs_common_virtio_gpu_t *dev)
     {
         return;
     }
-    (void)dev->backend->poll_events(dev->backend->usr, virtio_gpu_event_cb, dev);
+    (void)dev->backend->poll_events(dev, virtio_gpu_event_cb, dev);
 }

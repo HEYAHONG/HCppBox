@@ -12,7 +12,7 @@ typedef struct hs_spi_test_mock
     uint32_t read_calls;
     uint32_t rx_write_limit;
     uint64_t last_token;
-    void *last_ctx;
+    hs_common_virtio_spi_req_ctx_t *last_ctx;
     uint32_t last_generation;
     hs_common_virtio_spi_transfer_head_cfg_t last_head;
     const hs_common_virtio_spi_buf_t *last_tx;
@@ -30,25 +30,26 @@ enum
 };
 
 static inline hs_common_virtio_spi_backend_result_t hs_spi_mock_transfer(
-        void *usr, uint64_t token, void *ctx,
+        hs_common_virtio_spi_t *dev, uint64_t token, void *ctx,
         const hs_common_virtio_spi_transfer_head_cfg_t *head,
         const hs_common_virtio_spi_buf_t *tx,
         const hs_common_virtio_spi_buf_t *rx)
 {
-    hs_spi_test_mock_t *m = (hs_spi_test_mock_t *)usr;
+    hs_spi_test_mock_t *m = (hs_spi_test_mock_t *)dev->backend_copy.usr;
+    hs_common_virtio_spi_req_ctx_t *req = (hs_common_virtio_spi_req_ctx_t *)ctx;
     m->transfer_calls++;
     m->last_token = token;
-    m->last_ctx = ctx;
+    m->last_ctx = req;
     m->last_tx = tx;
     m->last_rx = rx;
     m->last_head = *head;
-    m->last_generation = ((hs_common_virtio_spi_req_ctx_t *)ctx)->generation;
+    m->last_generation = req->generation;
     m->last_tx_len = 0;
     if(tx != NULL && tx->len > 0 && tx->read != NULL)
     {
         size_t n = tx->len;
         if(n > sizeof(m->last_tx_data)) n = sizeof(m->last_tx_data);
-        if(tx->read(ctx, token, m->last_generation, 0, m->last_tx_data, n))
+        if(tx->read(req, token, m->last_generation, 0, m->last_tx_data, n))
         {
             m->last_tx_len = (uint32_t)n;
             m->read_calls++;
@@ -75,7 +76,7 @@ static inline hs_common_virtio_spi_backend_result_t hs_spi_mock_transfer(
         {
             n = m->rx_write_limit;
         }
-        if(n > 0 && rx->write(ctx, token, m->last_generation, 0, data, n))
+        if(n > 0 && rx->write(req, token, m->last_generation, 0, data, n))
         {
             m->write_calls++;
         }
@@ -83,24 +84,24 @@ static inline hs_common_virtio_spi_backend_result_t hs_spi_mock_transfer(
     return HS_COMMON_VIRTIO_SPI_BACKEND_OK;
 }
 
-static inline void hs_spi_mock_cancel(void *usr, uint64_t token, void *ctx)
+static inline void hs_spi_mock_cancel(hs_common_virtio_spi_t *dev, uint64_t token, void *ctx)
 {
-    hs_spi_test_mock_t *m = (hs_spi_test_mock_t *)usr;
+    hs_spi_test_mock_t *m = (hs_spi_test_mock_t *)dev->backend_copy.usr;
     m->cancel_calls++;
     (void)token;
     (void)ctx;
 }
 
-static inline void hs_spi_mock_deinit(void *usr)
+static inline void hs_spi_mock_deinit(hs_common_virtio_spi_t *dev)
 {
-    hs_spi_test_mock_t *m = (hs_spi_test_mock_t *)usr;
+    hs_spi_test_mock_t *m = (hs_spi_test_mock_t *)dev->backend_copy.usr;
     m->deinit_calls++;
 }
 
-static inline hs_common_virtio_suspend_result_t hs_spi_mock_suspend(void *usr,
+static inline hs_common_virtio_suspend_result_t hs_spi_mock_suspend(hs_common_virtio_spi_t *dev,
         bool suspend)
 {
-    hs_spi_test_mock_t *m = (hs_spi_test_mock_t *)usr;
+    hs_spi_test_mock_t *m = (hs_spi_test_mock_t *)dev->backend_copy.usr;
     (void)suspend;
     return m->suspend_result;
 }

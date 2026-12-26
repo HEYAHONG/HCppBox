@@ -5,11 +5,11 @@ static uint32_t g_notify_calls;
 static uint32_t g_loop_saw_lock;
 static uint32_t g_loop_calls;
 
-static hs_common_virtio_error_t custom_notify(void *usr, uint32_t index,
+static hs_common_virtio_error_t custom_notify(hs_common_virtio_device_t *dev, uint32_t index,
         const hs_common_virtio_notify_data_t *notify)
 {
     (void)index; (void)notify;
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     g_notify_calls++;
     if(m->lock != NULL && m->lock->depth == 1)
     {
@@ -19,10 +19,9 @@ static hs_common_virtio_error_t custom_notify(void *usr, uint32_t index,
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t custom_loop(void *usr, const hs_common_virtio_device_t *dev)
+static hs_common_virtio_error_t custom_loop(hs_common_virtio_device_t *dev)
 {
-    (void)dev;
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     g_loop_calls++;
     if(m->lock != NULL && m->lock->depth == 1)
     {

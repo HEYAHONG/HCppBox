@@ -10,15 +10,15 @@
 #define __HS_COMMON_VIRTIO_DEVICE_BLK_INTERNAL_H__
 #include "virtio_blk.h"
 
-hs_common_virtio_error_t virtio_blk_get_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, hs_common_virtio_features_t *out);
-hs_common_virtio_error_t virtio_blk_validate_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, const hs_common_virtio_features_t *guest);
-void virtio_blk_features_commit_cb(void *usr, hs_common_virtio_device_t *base, bool legacy);
-uint32_t virtio_blk_config_size_cb(void *usr, const hs_common_virtio_device_t *base);
-bool virtio_blk_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t len,
+hs_common_virtio_error_t virtio_blk_get_features_cb(hs_common_virtio_device_t *dev,
+        hs_common_virtio_features_t *out);
+hs_common_virtio_error_t virtio_blk_validate_features_cb(hs_common_virtio_device_t *dev,
+        const hs_common_virtio_features_t *guest);
+void virtio_blk_features_commit_cb(hs_common_virtio_device_t *dev, bool legacy);
+uint32_t virtio_blk_config_size_cb(hs_common_virtio_device_t *dev);
+bool virtio_blk_config_read_cb(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf, size_t len,
         bool legacy_native);
-bool virtio_blk_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf, size_t len,
+bool virtio_blk_config_write_cb(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf, size_t len,
         bool legacy_native);
 
 void virtio_blk_slot_reset(hs_common_virtio_blk_slot_t *slot);
@@ -34,11 +34,11 @@ hs_common_virtio_error_t virtio_blk_complete_slot_locked(hs_common_virtio_blk_t 
 hs_common_virtio_error_t virtio_blk_process_done_slots_locked(hs_common_virtio_blk_t *dev,
         bool active);
 hs_common_virtio_error_t virtio_blk_apply_pending_config_locked(hs_common_virtio_blk_t *dev);
-hs_common_virtio_error_t virtio_blk_queue_notify_cb(void *usr, uint32_t queue_index,
+hs_common_virtio_error_t virtio_blk_queue_notify_cb(hs_common_virtio_device_t *dev, uint32_t queue_index,
         const hs_common_virtio_notify_data_t *notify);
-hs_common_virtio_error_t virtio_blk_queue_reset_cb(void *usr, uint32_t queue_index);
-void virtio_blk_reset_cb(void *usr, const hs_common_virtio_device_t *base, bool legacy);
-hs_common_virtio_error_t virtio_blk_loop_cb(void *usr, const hs_common_virtio_device_t *base);
+hs_common_virtio_error_t virtio_blk_queue_reset_cb(hs_common_virtio_device_t *dev, uint32_t queue_index);
+void virtio_blk_reset_cb(hs_common_virtio_device_t *dev, bool legacy);
+hs_common_virtio_error_t virtio_blk_loop_cb(hs_common_virtio_device_t *dev);
 
 
 hs_common_virtio_blk_slot_t *virtio_blk_alloc_slot(hs_common_virtio_blk_t *dev,

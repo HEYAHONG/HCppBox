@@ -128,7 +128,7 @@ static bool run(void)
     hs_vsock_publish(&g_dev, 2, 0, HS_VSOCK_TEST_EVENT_ADDR, 32, true, 0, 0);
     hs_vt_notify(&g_dev.base, 2);
     HS_VIRTIO_TEST_CHECK(g_dev.rx_count == 1 && g_dev.event_count == 1);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.suspend_ready(&g_dev, &g_dev.base, true) ==
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.suspend_ready(&g_dev.base, true) ==
             HS_COMMON_VIRTIO_SUSPEND_PENDING);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_status_write(&g_dev.base,
             status_base() | HS_COMMON_VIRTIO_STATUS_SUSPEND) == HS_COMMON_VIRTIO_OK);

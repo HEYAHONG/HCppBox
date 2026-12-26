@@ -134,19 +134,18 @@ typedef struct hs_common_virtio_fs_backend
 {
     void *usr;
     const hs_common_virtio_fs_backend_config_t *config;
-    hs_common_virtio_fs_backend_status_t (*submit)(void *usr,
-            hs_common_virtio_fs_t *dev,
+    hs_common_virtio_fs_backend_status_t (*submit)(hs_common_virtio_fs_t *dev,
             const hs_common_virtio_fs_req_view_t *req_view,
             uint64_t token, void *ctx);
-    void (*session_reset)(void *usr, hs_common_virtio_fs_t *dev,
+    void (*session_reset)(hs_common_virtio_fs_t *dev,
                           bool is_init, bool big_endian);
-    void (*cancel)(void *usr, hs_common_virtio_fs_t *dev, uint64_t token, void *ctx);
-    bool (*notify_poll)(void *usr, hs_common_virtio_fs_t *dev,
+    void (*cancel)(hs_common_virtio_fs_t *dev, uint64_t token, void *ctx);
+    bool (*notify_poll)(hs_common_virtio_fs_t *dev,
             uint32_t *code, const uint8_t **payload, uint32_t *payload_len);
-    void (*notify_ack)(void *usr, hs_common_virtio_fs_t *dev, bool delivered);
-    void (*poll)(void *usr, hs_common_virtio_fs_t *dev);
-    void (*reset)(void *usr, hs_common_virtio_fs_t *dev);
-    void (*deinit)(void *usr);
+    void (*notify_ack)(hs_common_virtio_fs_t *dev, bool delivered);
+    void (*poll)(hs_common_virtio_fs_t *dev);
+    void (*reset)(hs_common_virtio_fs_t *dev);
+    void (*deinit)(hs_common_virtio_fs_t *dev);
 } hs_common_virtio_fs_backend_t;
 
 #define VIRTIO_FS_SLOT_IDLE 0u

@@ -36,63 +36,63 @@ static inline bool hs_gpio_mock_fail(hs_gpio_test_mock_t *m, uint32_t flag,
     return m->fail_line == 0xffffu || m->fail_line == gpio;
 }
 
-static inline bool hs_gpio_mock_get_value(void *usr, uint16_t gpio, uint8_t *level)
+static inline bool hs_gpio_mock_get_value(hs_common_virtio_gpio_t *dev, uint16_t gpio, uint8_t *level)
 {
-    hs_gpio_test_mock_t *m = (hs_gpio_test_mock_t *)usr;
+    hs_gpio_test_mock_t *m = (hs_gpio_test_mock_t *)dev->backend_copy.usr;
     m->get_calls++;
     if(hs_gpio_mock_fail(m, HS_GPIO_FAIL_GET, gpio)) return false;
     if(level != NULL) *level = m->levels[gpio] & 1u;
     return true;
 }
 
-static inline bool hs_gpio_mock_set_value(void *usr, uint16_t gpio, uint8_t level)
+static inline bool hs_gpio_mock_set_value(hs_common_virtio_gpio_t *dev, uint16_t gpio, uint8_t level)
 {
-    hs_gpio_test_mock_t *m = (hs_gpio_test_mock_t *)usr;
+    hs_gpio_test_mock_t *m = (hs_gpio_test_mock_t *)dev->backend_copy.usr;
     m->set_value_calls++;
     if(hs_gpio_mock_fail(m, HS_GPIO_FAIL_SET_VALUE, gpio)) return false;
     m->levels[gpio] = level ? 1u : 0u;
     return true;
 }
 
-static inline bool hs_gpio_mock_set_direction(void *usr, uint16_t gpio,
+static inline bool hs_gpio_mock_set_direction(hs_common_virtio_gpio_t *dev, uint16_t gpio,
         uint8_t direction)
 {
-    hs_gpio_test_mock_t *m = (hs_gpio_test_mock_t *)usr;
+    hs_gpio_test_mock_t *m = (hs_gpio_test_mock_t *)dev->backend_copy.usr;
     m->set_direction_calls++;
     if(hs_gpio_mock_fail(m, HS_GPIO_FAIL_SET_DIR, gpio)) return false;
     m->directions[gpio] = direction;
     return true;
 }
 
-static inline bool hs_gpio_mock_set_irq_type(void *usr, uint16_t gpio,
+static inline bool hs_gpio_mock_set_irq_type(hs_common_virtio_gpio_t *dev, uint16_t gpio,
         uint8_t irq_type)
 {
-    hs_gpio_test_mock_t *m = (hs_gpio_test_mock_t *)usr;
+    hs_gpio_test_mock_t *m = (hs_gpio_test_mock_t *)dev->backend_copy.usr;
     m->set_irq_calls++;
     if(hs_gpio_mock_fail(m, HS_GPIO_FAIL_SET_IRQ, gpio)) return false;
     m->irq_types[gpio] = irq_type;
     return true;
 }
 
-static inline void hs_gpio_mock_reset(void *usr)
+static inline void hs_gpio_mock_reset(hs_common_virtio_gpio_t *dev)
 {
-    hs_gpio_test_mock_t *m = (hs_gpio_test_mock_t *)usr;
+    hs_gpio_test_mock_t *m = (hs_gpio_test_mock_t *)dev->backend_copy.usr;
     m->reset_calls++;
     memset(m->directions, 0, sizeof(m->directions));
     memset(m->irq_types, 0, sizeof(m->irq_types));
 }
 
-static inline hs_common_virtio_suspend_result_t hs_gpio_mock_suspend(void *usr,
+static inline hs_common_virtio_suspend_result_t hs_gpio_mock_suspend(hs_common_virtio_gpio_t *dev,
         bool suspend)
 {
-    hs_gpio_test_mock_t *m = (hs_gpio_test_mock_t *)usr;
+    hs_gpio_test_mock_t *m = (hs_gpio_test_mock_t *)dev->backend_copy.usr;
     (void)suspend;
     return m->suspend_result;
 }
 
-static inline void hs_gpio_mock_deinit(void *usr)
+static inline void hs_gpio_mock_deinit(hs_common_virtio_gpio_t *dev)
 {
-    hs_gpio_test_mock_t *m = (hs_gpio_test_mock_t *)usr;
+    hs_gpio_test_mock_t *m = (hs_gpio_test_mock_t *)dev->backend_copy.usr;
     m->deinit_calls++;
 }
 

@@ -47,23 +47,22 @@ static bool virtio_console_feature_offered_locked(const hs_common_virtio_console
     return false;
 }
 
-hs_common_virtio_error_t virtio_console_get_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, hs_common_virtio_features_t *out)
+hs_common_virtio_error_t virtio_console_get_features_cb(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
 {
-    hs_common_virtio_console_t *dev = (hs_common_virtio_console_t *)usr;
-    if(dev == NULL || base == NULL || out == NULL)
+    hs_common_virtio_console_t *self = (hs_common_virtio_console_t *)dev;
+    if(self == NULL || dev == NULL || out == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
     hs_common_virtio_features_zero(out);
     for(uint32_t bit = 0; bit < 3u; bit++)
     {
-        if(virtio_console_feature_offered_locked(dev, bit))
+        if(virtio_console_feature_offered_locked(self, bit))
         {
             hs_common_virtio_feature_set(out, bit);
         }
     }
-    bool legacy = hs_common_virtio_device_is_legacy_locked(base);
+    bool legacy = hs_common_virtio_device_is_legacy_locked(dev);
     if(legacy)
     {
         hs_common_virtio_feature_set(out, HS_COMMON_VIRTIO_F_RING_INDIRECT_DESC);
@@ -86,67 +85,66 @@ hs_common_virtio_error_t virtio_console_get_features_cb(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-hs_common_virtio_error_t virtio_console_validate_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, const hs_common_virtio_features_t *guest)
+hs_common_virtio_error_t virtio_console_validate_features_cb(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
+    (void)dev;
     (void)guest;
     return HS_COMMON_VIRTIO_OK;
 }
 
-uint32_t virtio_console_config_size_cb(void *usr, const hs_common_virtio_device_t *base)
+uint32_t virtio_console_config_size_cb(hs_common_virtio_device_t *dev)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
+    (void)dev;
     return VIRTIO_CONSOLE_CONFIG_SIZE;
 }
 
-bool virtio_console_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t len,
+bool virtio_console_config_read_cb(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf, size_t len,
         bool legacy_native)
 {
-    hs_common_virtio_console_t *dev = (hs_common_virtio_console_t *)usr;
-    if(dev == NULL || buf == NULL || len == 0 ||
+    hs_common_virtio_console_t *self = (hs_common_virtio_console_t *)dev;
+    if(self == NULL || buf == NULL || len == 0 ||
        (uint64_t)offset + (uint64_t)len > VIRTIO_CONSOLE_CONFIG_SIZE)
     {
         return false;
     }
     uint8_t image[VIRTIO_CONSOLE_CONFIG_SIZE];
     memset(image, 0, sizeof(image));
-    if(virtio_console_host_has_cb(dev, HS_COMMON_VIRTIO_CONSOLE_F_SIZE))
+    if(virtio_console_host_has_cb(self, HS_COMMON_VIRTIO_CONSOLE_F_SIZE))
     {
-        hs_common_virtio_encode_u16(image + 0, dev->cols, legacy_native);
-        hs_common_virtio_encode_u16(image + 2, dev->rows, legacy_native);
+        hs_common_virtio_encode_u16(image + 0, self->cols, legacy_native);
+        hs_common_virtio_encode_u16(image + 2, self->rows, legacy_native);
     }
-    if(virtio_console_host_has_cb(dev, HS_COMMON_VIRTIO_CONSOLE_F_MULTIPORT))
+    if(virtio_console_host_has_cb(self, HS_COMMON_VIRTIO_CONSOLE_F_MULTIPORT))
     {
-        hs_common_virtio_encode_u32(image + 4, dev->max_nr_ports, legacy_native);
+        hs_common_virtio_encode_u32(image + 4, self->max_nr_ports, legacy_native);
     }
     /* emerg_wr 读恒0 */
     memcpy(buf, image + offset, len);
     return true;
 }
 
-bool virtio_console_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf,
+bool virtio_console_config_write_cb(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf,
         size_t len, bool legacy_native)
 {
     (void)legacy_native;
-    hs_common_virtio_console_t *dev = (hs_common_virtio_console_t *)usr;
-    if(dev == NULL || buf == NULL || len == 0 ||
+    hs_common_virtio_console_t *self = (hs_common_virtio_console_t *)dev;
+    if(self == NULL || buf == NULL || len == 0 ||
        (uint64_t)offset + (uint64_t)len > VIRTIO_CONSOLE_CONFIG_SIZE)
     {
         return false;
     }
-    if(!virtio_console_host_has_cb(dev, HS_COMMON_VIRTIO_CONSOLE_F_EMERG_WRITE))
+    if(!virtio_console_host_has_cb(self, HS_COMMON_VIRTIO_CONSOLE_F_EMERG_WRITE))
     {
         return true;
     }
     if(offset <= 8u && (uint64_t)offset + (uint64_t)len > 8u)
     {
         uint8_t ch = buf[8u - offset];
-        if(ch != 0 && dev->backend_copy.emerg_write != NULL)
+        if(ch != 0 && self->backend_copy.emerg_write != NULL)
         {
-            dev->backend_copy.emerg_write(dev->backend_copy.usr, ch);
+            self->backend_copy.emerg_write(self, ch);
         }
     }
     return true;

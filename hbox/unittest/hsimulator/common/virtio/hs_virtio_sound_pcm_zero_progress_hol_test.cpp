@@ -11,7 +11,7 @@ static int active_slot_index(hs_common_virtio_sound_io_slot_t *slots, uint32_t s
     }
     return -1;
 }
-static int hol_write(void *usr, uint64_t token, void *ctx, uint32_t stream_id,
+static int hol_write(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx, uint32_t stream_id,
         const uint8_t *data, uint32_t len, uint32_t *written,
         uint32_t *latency_bytes)
 {
@@ -21,10 +21,10 @@ static int hol_write(void *usr, uint64_t token, void *ctx, uint32_t stream_id,
         *latency_bytes = 0;
         return 0;
     }
-    return hs_sound_mock_write(usr, token, ctx, stream_id, data, len, written,
+    return hs_sound_mock_write(dev, token, ctx, stream_id, data, len, written,
             latency_bytes);
 }
-static int hol_read(void *usr, uint64_t token, void *ctx, uint32_t stream_id,
+static int hol_read(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx, uint32_t stream_id,
         uint8_t *buf, uint32_t max_len, uint32_t *read_len,
         uint32_t *latency_bytes)
 {
@@ -34,7 +34,7 @@ static int hol_read(void *usr, uint64_t token, void *ctx, uint32_t stream_id,
         *latency_bytes = 0;
         return 0;
     }
-    return hs_sound_mock_read(usr, token, ctx, stream_id, buf, max_len,
+    return hs_sound_mock_read(dev, token, ctx, stream_id, buf, max_len,
             read_len, latency_bytes);
 }
 static bool run(void)

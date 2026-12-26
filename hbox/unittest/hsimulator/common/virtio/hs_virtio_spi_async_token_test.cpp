@@ -17,7 +17,7 @@ static bool run(void)
     hs_vt_notify(&g_dev.base, 0);
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);
     uint64_t token = g_mock.last_token;
-    void *ctx = g_mock.last_ctx;
+    hs_common_virtio_spi_req_ctx_t *ctx = g_mock.last_ctx;
     uint32_t gen = g_mock.last_generation;
     const hs_common_virtio_spi_buf_t *rx = g_mock.last_rx;
     const hs_common_virtio_spi_buf_t *tx = g_mock.last_tx;
@@ -33,8 +33,8 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(!rx->write(ctx, token, gen, 2, data, 2));
     HS_VIRTIO_TEST_CHECK(!rx->write(ctx, token + 1, gen, 0, data, 2));
     HS_VIRTIO_TEST_CHECK(!rx->write(ctx, token, gen + 1, 0, data, 2));
-    HS_VIRTIO_TEST_CHECK(!rx->write((void *)((uintptr_t)ctx + 4), token, gen, 0, data, 2));
-    HS_VIRTIO_TEST_CHECK(!tx->read((void *)((uintptr_t)ctx + 4), token, gen, 0, data, 1));
+    HS_VIRTIO_TEST_CHECK(!rx->write((hs_common_virtio_spi_req_ctx_t *)((uintptr_t)ctx + 4), token, gen, 0, data, 2));
+    HS_VIRTIO_TEST_CHECK(!tx->read((hs_common_virtio_spi_req_ctx_t *)((uintptr_t)ctx + 4), token, gen, 0, data, 1));
     /* 顺序写满 */
     HS_VIRTIO_TEST_CHECK(rx->write(ctx, token, gen, 0, data, 2));
     HS_VIRTIO_TEST_CHECK(!rx->write(ctx, token, gen, 0, data, 2));

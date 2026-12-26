@@ -44,7 +44,7 @@ static bool virtio_scsi_event_allowed_locked(hs_common_virtio_scsi_t *dev,
         }
         hs_common_virtio_scsi_lun_info_t info;
         memset(&info, 0, sizeof(info));
-        if(!dev->backend_copy.lun_info(dev->backend_copy.usr, lun, &info) ||
+        if(!dev->backend_copy.lun_info(dev, lun, &info) ||
            info.exists == 0 || info.inquiry_type == 5)
         {
             return false;

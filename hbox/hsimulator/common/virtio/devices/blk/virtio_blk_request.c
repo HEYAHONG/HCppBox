@@ -263,7 +263,7 @@ hs_common_virtio_error_t virtio_blk_submit_slot_locked(
         const hs_common_virtio_blk_req_view_t *view)
 {
     hs_common_virtio_blk_backend_result_t r = dev->backend_copy.submit(
-            dev->backend_copy.usr, dev, view, slot->token, slot);
+            dev, view, slot->token, slot);
     if(r == HS_COMMON_VIRTIO_BLK_BACKEND_PENDING)
     {
         return HS_COMMON_VIRTIO_OK;
@@ -779,7 +779,7 @@ static hs_common_virtio_error_t virtio_blk_handle_get_lifetime_locked(
     uint16_t pre = 0, typ_a = 0, typ_b = 0;
     if(dev->backend_copy.get_lifetime != NULL)
     {
-        dev->backend_copy.get_lifetime(dev->backend_copy.usr, &pre, &typ_a, &typ_b);
+        dev->backend_copy.get_lifetime(dev, &pre, &typ_a, &typ_b);
     }
     pre = virtio_blk_clamp_lifetime(pre, 3);
     typ_a = virtio_blk_clamp_lifetime(typ_a, 11);

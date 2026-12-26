@@ -9,20 +9,18 @@
 #include "virtio_fs_internal.h"
 #include <string.h>
 
-static uint32_t virtio_fs_queue_size_max_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+static uint32_t virtio_fs_queue_size_max_get_cb(hs_common_virtio_device_t *base,
+        uint32_t index)
 {
-    (void)base;
-    hs_common_virtio_fs_t *dev = (hs_common_virtio_fs_t *)usr;
+    hs_common_virtio_fs_t *dev = (hs_common_virtio_fs_t *)base;
     return virtio_fs_queue_role_for_index(dev, index) != 0 ?
             HS_COMMON_VIRTIO_FS_QUEUE_SIZE_MAX : 0u;
 }
 
-static uint32_t virtio_fs_queue_role_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+static uint32_t virtio_fs_queue_role_get_cb(hs_common_virtio_device_t *base,
+        uint32_t index)
 {
-    (void)base;
-    return virtio_fs_queue_role_for_index((hs_common_virtio_fs_t *)usr, index);
+    return virtio_fs_queue_role_for_index((hs_common_virtio_fs_t *)base, index);
 }
 
 void virtio_fs_cancel_queue_slots_locked(hs_common_virtio_fs_t *dev, uint32_t queue_index)
@@ -34,7 +32,7 @@ void virtio_fs_cancel_queue_slots_locked(hs_common_virtio_fs_t *dev, uint32_t qu
         {
             if(s->token != 0 && dev->backend_copy.cancel != NULL)
             {
-                dev->backend_copy.cancel(dev->backend_copy.usr, dev, s->token, s);
+                dev->backend_copy.cancel(dev, s->token, s);
             }
             virtio_fs_slot_reset(s);
         }
@@ -48,7 +46,7 @@ void virtio_fs_cancel_queue_slots_locked(hs_common_virtio_fs_t *dev, uint32_t qu
             {
                 if(s->token != 0 && dev->backend_copy.cancel != NULL)
                 {
-                    dev->backend_copy.cancel(dev->backend_copy.usr, dev, s->token, s);
+                    dev->backend_copy.cancel(dev, s->token, s);
                 }
                 virtio_fs_slot_reset(s);
             }
@@ -65,7 +63,7 @@ void virtio_fs_cancel_all_slots_locked(hs_common_virtio_fs_t *dev)
         {
             if(s->token != 0 && dev->backend_copy.cancel != NULL)
             {
-                dev->backend_copy.cancel(dev->backend_copy.usr, dev, s->token, s);
+                dev->backend_copy.cancel(dev, s->token, s);
             }
             virtio_fs_slot_reset(s);
         }
@@ -79,7 +77,7 @@ void virtio_fs_cancel_all_slots_locked(hs_common_virtio_fs_t *dev)
             {
                 if(s->token != 0 && dev->backend_copy.cancel != NULL)
                 {
-                    dev->backend_copy.cancel(dev->backend_copy.usr, dev, s->token, s);
+                    dev->backend_copy.cancel(dev, s->token, s);
                 }
                 virtio_fs_slot_reset(s);
             }
@@ -153,11 +151,11 @@ static hs_common_virtio_error_t virtio_fs_drain_queues_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-hs_common_virtio_error_t virtio_fs_queue_notify_cb(void *usr, uint32_t queue_index,
+hs_common_virtio_error_t virtio_fs_queue_notify_cb(hs_common_virtio_device_t *base, uint32_t queue_index,
         const hs_common_virtio_notify_data_t *notify)
 {
     (void)notify;
-    hs_common_virtio_fs_t *dev = (hs_common_virtio_fs_t *)usr;
+    hs_common_virtio_fs_t *dev = (hs_common_virtio_fs_t *)base;
     if(dev == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -178,9 +176,9 @@ hs_common_virtio_error_t virtio_fs_queue_notify_cb(void *usr, uint32_t queue_ind
     return virtio_fs_drain_queues_locked(dev, false, queue_index);
 }
 
-hs_common_virtio_error_t virtio_fs_queue_reset_cb(void *usr, uint32_t queue_index)
+hs_common_virtio_error_t virtio_fs_queue_reset_cb(hs_common_virtio_device_t *base, uint32_t queue_index)
 {
-    hs_common_virtio_fs_t *dev = (hs_common_virtio_fs_t *)usr;
+    hs_common_virtio_fs_t *dev = (hs_common_virtio_fs_t *)base;
     if(dev == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -198,11 +196,10 @@ hs_common_virtio_error_t virtio_fs_queue_reset_cb(void *usr, uint32_t queue_inde
     return HS_COMMON_VIRTIO_OK;
 }
 
-void virtio_fs_reset_cb(void *usr, const hs_common_virtio_device_t *base, bool legacy)
+void virtio_fs_reset_cb(hs_common_virtio_device_t *base, bool legacy)
 {
-    (void)base;
     (void)legacy;
-    hs_common_virtio_fs_t *dev = (hs_common_virtio_fs_t *)usr;
+    hs_common_virtio_fs_t *dev = (hs_common_virtio_fs_t *)base;
     if(dev == NULL)
     {
         return;
@@ -213,18 +210,17 @@ void virtio_fs_reset_cb(void *usr, const hs_common_virtio_device_t *base, bool l
     dev->flags.notify_pending = 0;
     if(dev->backend_copy.session_reset != NULL)
     {
-        dev->backend_copy.session_reset(dev->backend_copy.usr, dev, false, false);
+        dev->backend_copy.session_reset(dev, false, false);
     }
     if(dev->backend_copy.reset != NULL)
     {
-        dev->backend_copy.reset(dev->backend_copy.usr, dev);
+        dev->backend_copy.reset(dev);
     }
 }
 
-hs_common_virtio_error_t virtio_fs_loop_cb(void *usr,
-        const hs_common_virtio_device_t *base)
+hs_common_virtio_error_t virtio_fs_loop_cb(hs_common_virtio_device_t *base)
 {
-    hs_common_virtio_fs_t *dev = (hs_common_virtio_fs_t *)usr;
+    hs_common_virtio_fs_t *dev = (hs_common_virtio_fs_t *)base;
     if(dev == NULL || base == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -238,7 +234,7 @@ hs_common_virtio_error_t virtio_fs_loop_cb(void *usr,
     }
     if(dev->backend_copy.poll != NULL)
     {
-        dev->backend_copy.poll(dev->backend_copy.usr, dev);
+        dev->backend_copy.poll(dev);
     }
     hs_common_virtio_error_t err = virtio_fs_process_done_slots_locked(dev);
     if(err != HS_COMMON_VIRTIO_OK)
@@ -262,9 +258,9 @@ hs_common_virtio_error_t virtio_fs_loop_cb(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_fs_ops_init_cb(void *usr)
+static hs_common_virtio_error_t virtio_fs_ops_init_cb(hs_common_virtio_device_t *base)
 {
-    hs_common_virtio_fs_t *dev = (hs_common_virtio_fs_t *)usr;
+    hs_common_virtio_fs_t *dev = (hs_common_virtio_fs_t *)base;
     if(dev == NULL || dev->backend == NULL || dev->backend->config == NULL ||
        dev->backend->submit == NULL || dev->backend->session_reset == NULL ||
        dev->backend->cancel == NULL)
@@ -312,9 +308,9 @@ static hs_common_virtio_error_t virtio_fs_ops_init_cb(void *usr)
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_fs_ops_deinit_cb(void *usr)
+static void virtio_fs_ops_deinit_cb(hs_common_virtio_device_t *base)
 {
-    hs_common_virtio_fs_t *dev = (hs_common_virtio_fs_t *)usr;
+    hs_common_virtio_fs_t *dev = (hs_common_virtio_fs_t *)base;
     if(dev == NULL)
     {
         return;
@@ -324,7 +320,7 @@ static void virtio_fs_ops_deinit_cb(void *usr)
     dev->flags.notify_pending = 0;
     if(dev->backend_copy.deinit != NULL)
     {
-        dev->backend_copy.deinit(dev->backend_copy.usr);
+        dev->backend_copy.deinit(dev);
     }
 }
 

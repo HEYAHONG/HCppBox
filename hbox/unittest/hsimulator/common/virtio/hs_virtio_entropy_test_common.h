@@ -28,10 +28,10 @@ enum
 };
 
 static inline hs_common_virtio_entropy_backend_result_t hs_entropy_mock_fill(
-        void *usr, uint64_t token, void *ctx, uint8_t *buf, size_t max_len,
+        hs_common_virtio_entropy_t *dev, uint64_t token, void *ctx, uint8_t *buf, size_t max_len,
         size_t *produced)
 {
-    hs_entropy_test_mock_t *m = (hs_entropy_test_mock_t *)usr;
+    hs_entropy_test_mock_t *m = (hs_entropy_test_mock_t *)dev->backend_copy.usr;
     m->fill_calls++;
     m->last_token = token;
     m->last_ctx = ctx;
@@ -70,24 +70,24 @@ static inline hs_common_virtio_entropy_backend_result_t hs_entropy_mock_fill(
     return HS_COMMON_VIRTIO_ENTROPY_BACKEND_OK;
 }
 
-static inline void hs_entropy_mock_cancel(void *usr, uint64_t token, void *ctx)
+static inline void hs_entropy_mock_cancel(hs_common_virtio_entropy_t *dev, uint64_t token, void *ctx)
 {
-    hs_entropy_test_mock_t *m = (hs_entropy_test_mock_t *)usr;
+    hs_entropy_test_mock_t *m = (hs_entropy_test_mock_t *)dev->backend_copy.usr;
     m->cancel_calls++;
     (void)token;
     (void)ctx;
 }
 
-static inline void hs_entropy_mock_deinit(void *usr)
+static inline void hs_entropy_mock_deinit(hs_common_virtio_entropy_t *dev)
 {
-    hs_entropy_test_mock_t *m = (hs_entropy_test_mock_t *)usr;
+    hs_entropy_test_mock_t *m = (hs_entropy_test_mock_t *)dev->backend_copy.usr;
     m->deinit_calls++;
 }
 
 static inline hs_common_virtio_suspend_result_t hs_entropy_mock_suspend(
-        void *usr, bool suspend)
+        hs_common_virtio_entropy_t *dev, bool suspend)
 {
-    hs_entropy_test_mock_t *m = (hs_entropy_test_mock_t *)usr;
+    hs_entropy_test_mock_t *m = (hs_entropy_test_mock_t *)dev->backend_copy.usr;
     (void)suspend;
     return m->suspend_result;
 }

@@ -258,6 +258,7 @@ typedef struct hs_common_virtio_gpu_caps
     uint64_t host_visible_shm_size;
 } hs_common_virtio_gpu_caps_t;
 
+typedef struct hs_common_virtio_gpu_t hs_common_virtio_gpu_t;
 typedef struct hs_common_virtio_gpu_backend
 {
     void *usr;
@@ -267,71 +268,70 @@ typedef struct hs_common_virtio_gpu_backend
     uint32_t max_backing_entries;
     uint32_t max_contexts;
 
-    int (*get_caps)(void *usr, hs_common_virtio_gpu_caps_t *caps);
-    int (*get_shm_region)(void *usr, uint32_t shmid, uint64_t *base, uint64_t *length);
+    int (*get_caps)(hs_common_virtio_gpu_t *dev, hs_common_virtio_gpu_caps_t *caps);
+    int (*get_shm_region)(hs_common_virtio_gpu_t *dev, uint32_t shmid, uint64_t *base, uint64_t *length);
 
-    int (*get_display_info)(void *usr, uint64_t token, void *ctx, uint32_t scanout_id,
+    int (*get_display_info)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t scanout_id,
                             hs_common_virtio_gpu_scanout_cfg_t *info);
-    int (*get_edid)(void *usr, uint64_t token, void *ctx, uint32_t scanout_id,
+    int (*get_edid)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t scanout_id,
                     uint8_t edid[1024], uint32_t *size);
-    int (*set_scanout)(void *usr, uint64_t token, void *ctx, uint32_t scanout_id,
+    int (*set_scanout)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t scanout_id,
                        const hs_common_virtio_gpu_scanout_cfg_t *cfg, uint32_t format,
                        const uint32_t strides[4], const uint32_t offsets[4], uint64_t blob_size);
-    int (*flush)(void *usr, uint64_t token, void *ctx, uint32_t resource_id,
+    int (*flush)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t resource_id,
                  const hs_common_virtio_gpu_rect_t *rect);
-    int (*cursor_update)(void *usr, uint64_t token, void *ctx,
+    int (*cursor_update)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
                          const hs_common_virtio_gpu_cursor_pos_t *pos,
                          uint32_t resource_id, uint32_t hot_x, uint32_t hot_y);
-    int (*cursor_move)(void *usr, uint64_t token, void *ctx,
+    int (*cursor_move)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
                        const hs_common_virtio_gpu_cursor_pos_t *pos);
 
-    int (*resource_create_2d)(void *usr, uint64_t token, void *ctx, uint32_t resource_id,
+    int (*resource_create_2d)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t resource_id,
                               uint32_t format, uint32_t width, uint32_t height);
-    int (*resource_unref)(void *usr, uint64_t token, void *ctx, uint32_t resource_id,
+    int (*resource_unref)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t resource_id,
                           int is_blob, int is_3d);
-    int (*resource_attach_backing)(void *usr, uint64_t token, void *ctx, uint32_t resource_id,
+    int (*resource_attach_backing)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t resource_id,
                                    const hs_common_virtio_gpu_mem_entry_t *entries, uint32_t nr_entries);
-    int (*resource_detach_backing)(void *usr, uint64_t token, void *ctx, uint32_t resource_id);
-    int (*resource_write)(void *usr, uint64_t token, void *ctx, uint32_t resource_id,
+    int (*resource_detach_backing)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t resource_id);
+    int (*resource_write)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t resource_id,
                           uint64_t offset, const uint8_t *data, uint32_t len);
-    int (*resource_read)(void *usr, uint64_t token, void *ctx, uint32_t resource_id,
+    int (*resource_read)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t resource_id,
                          uint64_t offset, uint8_t *data, uint32_t len);
 
-    int (*resource_create_blob)(void *usr, uint64_t token, void *ctx, uint32_t resource_id,
+    int (*resource_create_blob)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t resource_id,
                                 uint32_t blob_mem, uint32_t blob_flags, uint64_t blob_id, uint64_t size);
-    int (*resource_uuid)(void *usr, uint64_t token, void *ctx, uint32_t resource_id, uint8_t uuid[16]);
-    int (*map_blob)(void *usr, uint64_t token, void *ctx, uint32_t resource_id, uint64_t offset,
+    int (*resource_uuid)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t resource_id, uint8_t uuid[16]);
+    int (*map_blob)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t resource_id, uint64_t offset,
                     uint32_t *map_info);
-    int (*unmap_blob)(void *usr, uint64_t token, void *ctx, uint32_t resource_id);
-    int (*get_capset_info)(void *usr, uint64_t token, void *ctx, uint32_t index,
+    int (*unmap_blob)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t resource_id);
+    int (*get_capset_info)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t index,
                            uint32_t *capset_id, uint32_t *max_version, uint32_t *max_size);
-    int (*read_capset)(void *usr, uint64_t token, void *ctx, uint32_t capset_id,
+    int (*read_capset)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t capset_id,
                        uint32_t version, uint32_t offset, uint8_t *buf, uint32_t len, uint32_t *copied);
 
-    int (*ctx_create)(void *usr, uint64_t token, void *ctx, uint32_t ctx_id,
+    int (*ctx_create)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t ctx_id,
                       uint32_t context_init, const char *debug_name);
-    int (*ctx_destroy)(void *usr, uint64_t token, void *ctx, uint32_t ctx_id);
-    int (*ctx_attach_resource)(void *usr, uint64_t token, void *ctx, uint32_t ctx_id, uint32_t resource_id);
-    int (*ctx_detach_resource)(void *usr, uint64_t token, void *ctx, uint32_t ctx_id, uint32_t resource_id);
-    int (*resource_create_3d)(void *usr, uint64_t token, void *ctx, uint32_t resource_id,
+    int (*ctx_destroy)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t ctx_id);
+    int (*ctx_attach_resource)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t ctx_id, uint32_t resource_id);
+    int (*ctx_detach_resource)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t ctx_id, uint32_t resource_id);
+    int (*resource_create_3d)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t resource_id,
                               const hs_common_virtio_gpu_resource_create_3d_t *args);
-    int (*transfer_3d)(void *usr, uint64_t token, void *ctx, const hs_common_virtio_guest_mem_t *mem,
+    int (*transfer_3d)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, const hs_common_virtio_guest_mem_t *mem,
                        uint32_t ctx_id, uint32_t resource_id,
                        const hs_common_virtio_gpu_transfer_host_3d_t *args, int to_host);
-    int (*submit_3d)(void *usr, uint64_t token, void *ctx, uint32_t ctx_id,
+    int (*submit_3d)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx, uint32_t ctx_id,
                      const uint8_t *cmd, uint32_t size);
 
-    int (*poll_completions)(void *usr,
-            void (*cb)(void *poll_ctx, uint64_t token, void *req_ctx, int status),
-            void *poll_ctx, uint32_t max);
-    int (*poll_events)(void *usr, void (*event_cb)(void *poll_ctx, uint32_t event_mask),
-                       void *poll_ctx);
+    int (*poll_completions)(hs_common_virtio_gpu_t *dev,
+            void (*cb)(hs_common_virtio_gpu_t *dev, uint64_t token, void *req_ctx, int status),
+            hs_common_virtio_gpu_t *poll_ctx, uint32_t max);
+    int (*poll_events)(hs_common_virtio_gpu_t *dev, void (*event_cb)(hs_common_virtio_gpu_t *dev, uint32_t event_mask),
+                       hs_common_virtio_gpu_t *poll_ctx);
 
-    void (*cancel)(void *usr, uint64_t token, void *ctx);
-    void (*reset)(void *usr);
+    void (*cancel)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx);
+    void (*reset)(hs_common_virtio_gpu_t *dev);
 } hs_common_virtio_gpu_backend_t;
 
-typedef struct hs_common_virtio_gpu_t hs_common_virtio_gpu_t;
 typedef struct hs_common_virtio_gpu_slot hs_common_virtio_gpu_slot_t;
 
 /* 规范线上消息结构（little-endian，显式布局） */

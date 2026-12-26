@@ -58,7 +58,7 @@ static bool run(void)
     hs_vt_mmio_queue_reset(&g_dev.mmio, 0);
     HS_VIRTIO_TEST_CHECK(g_mock.set_irq_calls == sc_before);
     hs_common_virtio_device_lock(&g_dev.base);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset((void *)&g_dev, 2) ==
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev.base, 2) ==
             HS_COMMON_VIRTIO_ERR_QUEUE);
     hs_common_virtio_device_unlock_and_flush(&g_dev.base);
 

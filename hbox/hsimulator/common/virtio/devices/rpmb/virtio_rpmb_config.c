@@ -9,10 +9,9 @@
 #include "virtio_rpmb_internal.h"
 #include <string.h>
 
-hs_common_virtio_error_t virtio_rpmb_get_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, hs_common_virtio_features_t *out)
+hs_common_virtio_error_t virtio_rpmb_get_features_cb(hs_common_virtio_device_t *base,
+        hs_common_virtio_features_t *out)
 {
-    (void)usr;
     (void)base;
     if(out == NULL)
     {
@@ -28,27 +27,25 @@ hs_common_virtio_error_t virtio_rpmb_get_features_cb(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-hs_common_virtio_error_t virtio_rpmb_validate_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, const hs_common_virtio_features_t *guest)
+hs_common_virtio_error_t virtio_rpmb_validate_features_cb(hs_common_virtio_device_t *base,
+        const hs_common_virtio_features_t *guest)
 {
-    (void)usr;
     (void)base;
     (void)guest;
     return HS_COMMON_VIRTIO_OK;
 }
 
-uint32_t virtio_rpmb_config_size_cb(void *usr, const hs_common_virtio_device_t *base)
+uint32_t virtio_rpmb_config_size_cb(hs_common_virtio_device_t *base)
 {
-    (void)usr;
     (void)base;
     return 3u;
 }
 
-bool virtio_rpmb_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t len,
+bool virtio_rpmb_config_read_cb(hs_common_virtio_device_t *base, uint32_t offset, uint8_t *buf, size_t len,
         bool legacy_native)
 {
     (void)legacy_native;
-    hs_common_virtio_rpmb_t *dev = (hs_common_virtio_rpmb_t *)usr;
+    hs_common_virtio_rpmb_t *dev = (hs_common_virtio_rpmb_t *)base;
     if(dev == NULL || buf == NULL || offset > 3u || len > 3u - offset)
     {
         return false;
@@ -61,10 +58,10 @@ bool virtio_rpmb_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t
     return true;
 }
 
-bool virtio_rpmb_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf, size_t len,
+bool virtio_rpmb_config_write_cb(hs_common_virtio_device_t *base, uint32_t offset, const uint8_t *buf, size_t len,
         bool legacy_native)
 {
-    (void)usr;
+    (void)base;
     (void)offset;
     (void)buf;
     (void)len;

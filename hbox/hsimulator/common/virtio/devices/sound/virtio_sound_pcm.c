@@ -267,7 +267,7 @@ hs_common_virtio_error_t virtio_sound_pcm_process_tx_locked(hs_common_virtio_sou
                 uint32_t written = 0;
                 uint32_t latency = stream->latency_bytes;
                 int st = dev->backend->pcm_write != NULL ?
-                        dev->backend->pcm_write(dev->backend->usr, slot->token, slot,
+                        dev->backend->pcm_write(dev, slot->token, slot,
                                 slot->stream_id, dev->chunk, chunk, &written, &latency) :
                         -1;
                 if(st != 0)
@@ -440,7 +440,7 @@ hs_common_virtio_error_t virtio_sound_pcm_process_rx_locked(hs_common_virtio_sou
                 uint32_t got = 0;
                 uint32_t latency = stream->latency_bytes;
                 int st = dev->backend->pcm_read != NULL ?
-                        dev->backend->pcm_read(dev->backend->usr, slot->token, slot,
+                        dev->backend->pcm_read(dev, slot->token, slot,
                                 slot->stream_id, dev->chunk, ask, &got, &latency) :
                         -1;
                 if(st != 0)
@@ -508,7 +508,7 @@ void virtio_sound_pcm_clear_slots_locked(hs_common_virtio_sound_t *dev, bool tx,
             if(slot->active && slot->token != 0 && dev->backend != NULL &&
                dev->backend->cancel != NULL)
             {
-                dev->backend->cancel(dev->backend->usr, slot->token, slot);
+                dev->backend->cancel(dev, slot->token, slot);
             }
             slot->token = 0;
             sp_slot_clear(slot);
@@ -524,7 +524,7 @@ void virtio_sound_pcm_clear_slots_locked(hs_common_virtio_sound_t *dev, bool tx,
             if(slot->active && slot->token != 0 && dev->backend != NULL &&
                dev->backend->cancel != NULL)
             {
-                dev->backend->cancel(dev->backend->usr, slot->token, slot);
+                dev->backend->cancel(dev, slot->token, slot);
             }
             slot->token = 0;
             sp_slot_clear(slot);
@@ -972,9 +972,8 @@ void virtio_sound_events_clear_locked(hs_common_virtio_sound_t *dev)
     dev->pending_jack_connected_mask = 0;
 }
 
-static void sp_event_cb(void *poll_ctx, const hs_common_virtio_sound_event_rec_t *ev)
+static void sp_event_cb(hs_common_virtio_sound_t *dev, const hs_common_virtio_sound_event_rec_t *ev)
 {
-    hs_common_virtio_sound_t *dev = (hs_common_virtio_sound_t *)poll_ctx;
     if(dev == NULL || ev == NULL)
     {
         return;
@@ -1003,5 +1002,5 @@ void virtio_sound_events_poll_locked(hs_common_virtio_sound_t *dev)
     }
     uint32_t free_slots = HS_COMMON_VIRTIO_SND_MAX_PENDING_EVENTS - dev->events_count;
     uint32_t max = free_slots > 8u ? 8u : free_slots;
-    (void)dev->backend->poll_events(dev->backend->usr, sp_event_cb, dev, max);
+    (void)dev->backend->poll_events(dev, sp_event_cb, dev, max);
 }

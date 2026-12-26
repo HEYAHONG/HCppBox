@@ -99,14 +99,14 @@ static bool sc_ctl_validate(hs_common_virtio_sound_t *dev,
     return true;
 }
 
-hs_common_virtio_error_t virtio_sound_ops_init_cb(void *usr)
+hs_common_virtio_error_t virtio_sound_ops_init_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_sound_t *dev = (hs_common_virtio_sound_t *)usr;
-    if(dev == NULL || dev->backend == NULL)
+    hs_common_virtio_sound_t *d = (hs_common_virtio_sound_t *)dev;
+    if(d == NULL || d->backend == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    const hs_common_virtio_sound_backend_t *b = dev->backend;
+    const hs_common_virtio_sound_backend_t *b = d->backend;
     if(b->queue_size < 1u ||
        b->queue_size > HS_COMMON_VIRTIO_SND_MAX_QUEUE_SIZE ||
        b->queue_size > HS_COMMON_VIRTIO_QUEUE_SIZE_MAX)
@@ -124,12 +124,12 @@ hs_common_virtio_error_t virtio_sound_ops_init_cb(void *usr)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    dev->queue_size = b->queue_size;
-    dev->jack_count = b->jack_count;
-    dev->stream_count = b->stream_count;
-    dev->chmap_count = b->chmap_count;
-    dev->control_count = b->control_count;
-    memset(dev->jacks, 0, sizeof(dev->jacks));
+    d->queue_size = b->queue_size;
+    d->jack_count = b->jack_count;
+    d->stream_count = b->stream_count;
+    d->chmap_count = b->chmap_count;
+    d->control_count = b->control_count;
+    memset(d->jacks, 0, sizeof(d->jacks));
     for(uint32_t i = 0; i < b->jack_count; i++)
     {
         const hs_common_virtio_sound_jack_cfg_t *jc = &b->jacks[i];
@@ -137,13 +137,13 @@ hs_common_virtio_error_t virtio_sound_ops_init_cb(void *usr)
         {
             return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
         }
-        dev->jacks[i].cfg = *jc;
-        dev->jacks[i].initial_connected = jc->connected ? 1u : 0u;
-        dev->jacks[i].connected = dev->jacks[i].initial_connected;
-        dev->jacks[i].association = 0;
-        dev->jacks[i].sequence = 0;
+        d->jacks[i].cfg = *jc;
+        d->jacks[i].initial_connected = jc->connected ? 1u : 0u;
+        d->jacks[i].connected = d->jacks[i].initial_connected;
+        d->jacks[i].association = 0;
+        d->jacks[i].sequence = 0;
     }
-    memset(dev->streams, 0, sizeof(dev->streams));
+    memset(d->streams, 0, sizeof(d->streams));
     for(uint32_t i = 0; i < b->stream_count; i++)
     {
         const hs_common_virtio_sound_stream_cfg_t *sc = &b->streams[i];
@@ -157,21 +157,21 @@ hs_common_virtio_error_t virtio_sound_ops_init_cb(void *usr)
         {
             return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
         }
-        dev->streams[i].cfg = *sc;
+        d->streams[i].cfg = *sc;
         if((b->flags & 1u) == 0)
         {
-            dev->streams[i].cfg.features &= ~(1u << VIRTIO_SND_PCM_F_MSG_POLLING);
+            d->streams[i].cfg.features &= ~(1u << VIRTIO_SND_PCM_F_MSG_POLLING);
         }
-        if(dev->streams[i].cfg.max_buffer_bytes == 0)
+        if(d->streams[i].cfg.max_buffer_bytes == 0)
         {
-            dev->streams[i].cfg.max_buffer_bytes = HS_COMMON_VIRTIO_SND_MAX_BUFFER_BYTES;
+            d->streams[i].cfg.max_buffer_bytes = HS_COMMON_VIRTIO_SND_MAX_BUFFER_BYTES;
         }
-        dev->streams[i].state = VIRTIO_SOUND_STATE_UNINIT;
-        dev->streams[i].releasing = 0;
-        memset(&dev->streams[i].params, 0, sizeof(dev->streams[i].params));
-        dev->streams[i].latency_bytes = 0;
+        d->streams[i].state = VIRTIO_SOUND_STATE_UNINIT;
+        d->streams[i].releasing = 0;
+        memset(&d->streams[i].params, 0, sizeof(d->streams[i].params));
+        d->streams[i].latency_bytes = 0;
     }
-    memset(dev->chmaps, 0, sizeof(dev->chmaps));
+    memset(d->chmaps, 0, sizeof(d->chmaps));
     for(uint32_t i = 0; i < b->chmap_count; i++)
     {
         const hs_common_virtio_sound_chmap_cfg_t *mc = &b->chmaps[i];
@@ -187,13 +187,13 @@ hs_common_virtio_error_t virtio_sound_ops_init_cb(void *usr)
                 return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
             }
         }
-        dev->chmaps[i] = *mc;
+        d->chmaps[i] = *mc;
         for(uint32_t p = mc->channels; p < VIRTIO_SND_CHMAP_MAX_SIZE; p++)
         {
-            dev->chmaps[i].positions[p] = 0;
+            d->chmaps[i].positions[p] = 0;
         }
     }
-    memset(dev->controls, 0, sizeof(dev->controls));
+    memset(d->controls, 0, sizeof(d->controls));
     if(b->control_count > 0)
     {
         if(b->ctl_read == NULL || b->ctl_write == NULL ||
@@ -208,58 +208,58 @@ hs_common_virtio_error_t virtio_sound_ops_init_cb(void *usr)
     {
         const hs_common_virtio_sound_ctl_cfg_t *cc = &b->controls[i];
         uint8_t name_norm[44];
-        if(!sc_ctl_validate(dev, cc, name_norm))
+        if(!sc_ctl_validate(d, cc, name_norm))
         {
             return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
         }
         for(uint32_t j = 0; j < i; j++)
         {
-            if(dev->controls[j].index == cc->index &&
-               memcmp(dev->controls[j].name, name_norm, 44) == 0)
+            if(d->controls[j].index == cc->index &&
+               memcmp(d->controls[j].name, name_norm, 44) == 0)
             {
                 return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
             }
         }
-        dev->controls[i] = *cc;
-        memcpy(dev->controls[i].name, name_norm, 44);
+        d->controls[i] = *cc;
+        memcpy(d->controls[i].name, name_norm, 44);
     }
-    memset(dev->tx_slots, 0, sizeof(dev->tx_slots));
-    memset(dev->rx_slots, 0, sizeof(dev->rx_slots));
+    memset(d->tx_slots, 0, sizeof(d->tx_slots));
+    memset(d->rx_slots, 0, sizeof(d->rx_slots));
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_SND_MAX_PENDING_IO; i++)
     {
-        dev->tx_slots[i].dev = dev;
-        dev->rx_slots[i].dev = dev;
+        d->tx_slots[i].dev = d;
+        d->rx_slots[i].dev = d;
     }
-    dev->tx_seq = 0;
-    dev->rx_seq = 0;
-    virtio_sound_ctrl_clear_locked(dev);
-    memset(dev->events, 0, sizeof(dev->events));
-    dev->events_head = 0;
-    dev->events_count = 0;
-    dev->pending_jack_valid_mask = 0;
-    dev->pending_jack_connected_mask = 0;
-    dev->next_token = 0;
+    d->tx_seq = 0;
+    d->rx_seq = 0;
+    virtio_sound_ctrl_clear_locked(d);
+    memset(d->events, 0, sizeof(d->events));
+    d->events_head = 0;
+    d->events_count = 0;
+    d->pending_jack_valid_mask = 0;
+    d->pending_jack_connected_mask = 0;
+    d->next_token = 0;
     return HS_COMMON_VIRTIO_OK;
 }
 
-void virtio_sound_ops_deinit_cb(void *usr)
+void virtio_sound_ops_deinit_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_sound_t *dev = (hs_common_virtio_sound_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_sound_t *d = (hs_common_virtio_sound_t *)dev;
+    if(d == NULL)
     {
         return;
     }
-    if(dev->ctrl.active && dev->ctrl.token != 0 && dev->backend != NULL &&
-       dev->backend->cancel != NULL)
+    if(d->ctrl.active && d->ctrl.token != 0 && d->backend != NULL &&
+       d->backend->cancel != NULL)
     {
-        dev->backend->cancel(dev->backend->usr, dev->ctrl.token, &dev->ctrl);
+        d->backend->cancel(d, d->ctrl.token, &d->ctrl);
     }
-    virtio_sound_ctrl_clear_locked(dev);
-    virtio_sound_pcm_clear_slots_locked(dev, true, true);
-    virtio_sound_events_clear_locked(dev);
-    if(dev->backend != NULL && dev->backend->reset != NULL)
+    virtio_sound_ctrl_clear_locked(d);
+    virtio_sound_pcm_clear_slots_locked(d, true, true);
+    virtio_sound_events_clear_locked(d);
+    if(d->backend != NULL && d->backend->reset != NULL)
     {
-        dev->backend->reset(dev->backend->usr);
+        d->backend->reset(d);
     }
 }
 
@@ -342,59 +342,58 @@ hs_common_virtio_error_t hs_common_virtio_sound_loop(hs_common_virtio_sound_t *d
     return hs_common_virtio_mmio_loop(&dev->mmio);
 }
 
-void virtio_sound_reset_cb(void *usr, const hs_common_virtio_device_t *base, bool legacy)
+void virtio_sound_reset_cb(hs_common_virtio_device_t *dev, bool legacy)
 {
-    (void)base;
     (void)legacy;
-    hs_common_virtio_sound_t *dev = (hs_common_virtio_sound_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_sound_t *d = (hs_common_virtio_sound_t *)dev;
+    if(d == NULL)
     {
         return;
     }
-    virtio_sound_ctrl_cancel_locked(dev);
-    virtio_sound_pcm_clear_slots_locked(dev, true, true);
-    virtio_sound_events_clear_locked(dev);
-    virtio_sound_pcm_reset_all_streams_locked(dev);
-    for(uint32_t i = 0; i < dev->jack_count; i++)
+    virtio_sound_ctrl_cancel_locked(d);
+    virtio_sound_pcm_clear_slots_locked(d, true, true);
+    virtio_sound_events_clear_locked(d);
+    virtio_sound_pcm_reset_all_streams_locked(d);
+    for(uint32_t i = 0; i < d->jack_count; i++)
     {
-        dev->jacks[i].connected = dev->jacks[i].initial_connected;
-        dev->jacks[i].association = 0;
-        dev->jacks[i].sequence = 0;
+        d->jacks[i].connected = d->jacks[i].initial_connected;
+        d->jacks[i].association = 0;
+        d->jacks[i].sequence = 0;
     }
-    if(dev->backend != NULL && dev->backend->reset != NULL)
+    if(d->backend != NULL && d->backend->reset != NULL)
     {
-        dev->backend->reset(dev->backend->usr);
+        d->backend->reset(d);
     }
-    dev->tx_seq = 0;
-    dev->rx_seq = 0;
+    d->tx_seq = 0;
+    d->rx_seq = 0;
 }
 
-hs_common_virtio_error_t virtio_sound_queue_reset_cb(void *usr, uint32_t queue_index)
+hs_common_virtio_error_t virtio_sound_queue_reset_cb(hs_common_virtio_device_t *dev, uint32_t queue_index)
 {
-    hs_common_virtio_sound_t *dev = (hs_common_virtio_sound_t *)usr;
-    if(dev == NULL || queue_index > 3u)
+    hs_common_virtio_sound_t *d = (hs_common_virtio_sound_t *)dev;
+    if(d == NULL || queue_index > 3u)
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
     switch(queue_index)
     {
     case 0u:
-        if(dev->ctrl.active && dev->ctrl.release_owned &&
-           dev->ctrl.stream_id < dev->stream_count)
+        if(d->ctrl.active && d->ctrl.release_owned &&
+           d->ctrl.stream_id < d->stream_count)
         {
-            dev->streams[dev->ctrl.stream_id].releasing = 0;
-            dev->ctrl.release_owned = 0;
+            d->streams[d->ctrl.stream_id].releasing = 0;
+            d->ctrl.release_owned = 0;
         }
-        virtio_sound_ctrl_cancel_locked(dev);
+        virtio_sound_ctrl_cancel_locked(d);
         break;
     case 1u:
-        virtio_sound_events_clear_locked(dev);
+        virtio_sound_events_clear_locked(d);
         break;
     case 2u:
-        virtio_sound_pcm_clear_slots_locked(dev, true, false);
+        virtio_sound_pcm_clear_slots_locked(d, true, false);
         break;
     case 3u:
-        virtio_sound_pcm_clear_slots_locked(dev, false, true);
+        virtio_sound_pcm_clear_slots_locked(d, false, true);
         break;
     default:
         return HS_COMMON_VIRTIO_ERR_QUEUE;
@@ -402,24 +401,24 @@ hs_common_virtio_error_t virtio_sound_queue_reset_cb(void *usr, uint32_t queue_i
     return HS_COMMON_VIRTIO_OK;
 }
 
-hs_common_virtio_error_t virtio_sound_queue_notify_cb(void *usr, uint32_t queue_index,
+hs_common_virtio_error_t virtio_sound_queue_notify_cb(hs_common_virtio_device_t *dev, uint32_t queue_index,
         const hs_common_virtio_notify_data_t *notify)
 {
     (void)notify;
-    hs_common_virtio_sound_t *dev = (hs_common_virtio_sound_t *)usr;
-    if(dev == NULL || queue_index > 3u)
+    hs_common_virtio_sound_t *d = (hs_common_virtio_sound_t *)dev;
+    if(d == NULL || queue_index > 3u)
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
     switch(queue_index)
     {
     case 0u:
-        return virtio_sound_ctrl_process_locked(dev);
+        return virtio_sound_ctrl_process_locked(d);
     case 1u:
-        virtio_sound_apply_pending_jacks_locked(dev);
-        return virtio_sound_event_try_send_locked(dev);
+        virtio_sound_apply_pending_jacks_locked(d);
+        return virtio_sound_event_try_send_locked(d);
     case 2u: {
-        hs_common_virtio_error_t err = virtio_sound_pcm_process_tx_locked(dev);
+        hs_common_virtio_error_t err = virtio_sound_pcm_process_tx_locked(d);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
@@ -427,16 +426,15 @@ hs_common_virtio_error_t virtio_sound_queue_notify_cb(void *usr, uint32_t queue_
         return HS_COMMON_VIRTIO_OK;
     }
     case 3u:
-        return virtio_sound_pcm_process_rx_locked(dev);
+        return virtio_sound_pcm_process_rx_locked(d);
     default:
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
 }
 
-static void virtio_sound_completion_cb(void *poll_ctx, uint64_t token,
+static void virtio_sound_completion_cb(hs_common_virtio_sound_t *dev, uint64_t token,
         void *req_ctx, int status)
 {
-    hs_common_virtio_sound_t *dev = (hs_common_virtio_sound_t *)poll_ctx;
     if(dev == NULL || token == 0)
     {
         return;
@@ -450,37 +448,35 @@ static void virtio_sound_completion_cb(void *poll_ctx, uint64_t token,
     }
 }
 
-hs_common_virtio_error_t virtio_sound_loop_cb(void *usr,
-        const hs_common_virtio_device_t *base)
+hs_common_virtio_error_t virtio_sound_loop_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_sound_t *dev = (hs_common_virtio_sound_t *)usr;
-    (void)base;
-    if(dev == NULL)
+    hs_common_virtio_sound_t *d = (hs_common_virtio_sound_t *)dev;
+    if(d == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    bool active = hs_common_virtio_device_can_process_locked(&dev->base) &&
-                  hs_common_virtio_device_config_update_allowed_locked(&dev->base);
-    bool drain = hs_common_virtio_device_suspend_pending_locked(&dev->base);
-    if(dev->ctrl.active && dev->ctrl.pending &&
-       (active || drain) && dev->backend != NULL &&
-       dev->backend->poll_completions != NULL)
+    bool active = hs_common_virtio_device_can_process_locked(&d->base) &&
+                  hs_common_virtio_device_config_update_allowed_locked(&d->base);
+    bool drain = hs_common_virtio_device_suspend_pending_locked(&d->base);
+    if(d->ctrl.active && d->ctrl.pending &&
+       (active || drain) && d->backend != NULL &&
+       d->backend->poll_completions != NULL)
     {
         hs_common_virtio_queue_t *q0 =
-                hs_common_virtio_device_queue_get_locked(&dev->base, 0u);
+                hs_common_virtio_device_queue_get_locked(&d->base, 0u);
         if(q0 != NULL && hs_common_virtio_queue_is_ready_locked(q0) &&
            !hs_common_virtio_queue_is_resetting_locked(q0))
         {
-            (void)dev->backend->poll_completions(dev->backend->usr,
-                    virtio_sound_completion_cb, dev, 1u);
+            (void)d->backend->poll_completions(d,
+                    virtio_sound_completion_cb, d, 1u);
         }
     }
-    if(dev->ctrl.active && dev->ctrl.pending && dev->ctrl.completion_ready)
+    if(d->ctrl.active && d->ctrl.pending && d->ctrl.completion_ready)
     {
-        int status = dev->ctrl.completion_status;
-        dev->ctrl.completion_ready = 0;
+        int status = d->ctrl.completion_status;
+        d->ctrl.completion_ready = 0;
         hs_common_virtio_error_t err =
-                virtio_sound_ctrl_handle_completion_locked(dev, status);
+                virtio_sound_ctrl_handle_completion_locked(d, status);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
@@ -490,24 +486,24 @@ hs_common_virtio_error_t virtio_sound_loop_cb(void *usr,
     {
         return HS_COMMON_VIRTIO_OK;
     }
-    virtio_sound_apply_pending_jacks_locked(dev);
-    virtio_sound_events_poll_locked(dev);
-    hs_common_virtio_error_t err = virtio_sound_pcm_process_tx_locked(dev);
+    virtio_sound_apply_pending_jacks_locked(d);
+    virtio_sound_events_poll_locked(d);
+    hs_common_virtio_error_t err = virtio_sound_pcm_process_tx_locked(d);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    err = virtio_sound_pcm_process_rx_locked(dev);
+    err = virtio_sound_pcm_process_rx_locked(d);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    err = virtio_sound_event_try_send_locked(dev);
+    err = virtio_sound_event_try_send_locked(d);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    err = virtio_sound_ctrl_process_locked(dev);
+    err = virtio_sound_ctrl_process_locked(d);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;

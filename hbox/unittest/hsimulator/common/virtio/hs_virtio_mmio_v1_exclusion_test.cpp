@@ -2,9 +2,9 @@
 
 static uint32_t g_commit_calls;
 
-static void count_commit(void *usr, hs_common_virtio_device_t *dev, bool legacy)
+static void count_commit(hs_common_virtio_device_t *dev, bool legacy)
 {
-    (void)usr; (void)dev; (void)legacy;
+    (void)dev; (void)legacy;
     g_commit_calls++;
 }
 

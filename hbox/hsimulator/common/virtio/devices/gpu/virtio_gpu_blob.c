@@ -173,7 +173,7 @@ hs_common_virtio_error_t virtio_gpu_blob_cmd_create_locked(hs_common_virtio_gpu_
     slot->nr_entries = nr_entries;
     uint64_t token = virtio_gpu_prepare_op_locked(dev, slot,
             VIRTIO_GPU_OP_CREATE_BLOB);
-    int st = dev->backend->resource_create_blob(dev->backend->usr, token, slot,
+    int st = dev->backend->resource_create_blob(dev, token, slot,
             resource_id, blob_mem, blob_flags, blob_id, size);
     if(st == HS_COMMON_VIRTIO_GPU_PENDING)
     {
@@ -333,7 +333,7 @@ hs_common_virtio_error_t virtio_gpu_blob_cmd_set_scanout_locked(hs_common_virtio
     }
     uint64_t token = virtio_gpu_prepare_op_locked(dev, slot,
             VIRTIO_GPU_OP_SET_SCANOUT_BLOB);
-    int st = dev->backend->set_scanout(dev->backend->usr, token, slot,
+    int st = dev->backend->set_scanout(dev, token, slot,
             slot->scanout_id, &slot->scanout_cfg, slot->scanout_format,
             slot->strides, slot->offsets, slot->blob_size);
     if(st == HS_COMMON_VIRTIO_GPU_PENDING)
@@ -409,7 +409,7 @@ hs_common_virtio_error_t virtio_gpu_blob_cmd_map_locked(hs_common_virtio_gpu_t *
     slot->map_info = 0;
     uint64_t token = virtio_gpu_prepare_op_locked(dev, slot,
             VIRTIO_GPU_OP_MAP_BLOB);
-    int st = dev->backend->map_blob(dev->backend->usr, token, slot, resource_id,
+    int st = dev->backend->map_blob(dev, token, slot, resource_id,
             offset, &slot->map_info);
     if(st == HS_COMMON_VIRTIO_GPU_PENDING)
     {
@@ -461,7 +461,7 @@ hs_common_virtio_error_t virtio_gpu_blob_cmd_unmap_locked(hs_common_virtio_gpu_t
     slot->resource_id = resource_id;
     uint64_t token = virtio_gpu_prepare_op_locked(dev, slot,
             VIRTIO_GPU_OP_UNMAP_BLOB);
-    int st = dev->backend->unmap_blob(dev->backend->usr, token, slot, resource_id);
+    int st = dev->backend->unmap_blob(dev, token, slot, resource_id);
     if(st == HS_COMMON_VIRTIO_GPU_PENDING)
     {
         slot->pending = 1;
@@ -552,7 +552,7 @@ hs_common_virtio_error_t virtio_gpu_blob_handle_locked(hs_common_virtio_gpu_t *d
                 }
                 uint64_t token = virtio_gpu_prepare_op_locked(dev, slot,
                         VIRTIO_GPU_OP_UNREF);
-                int st = dev->backend->set_scanout(dev->backend->usr, token, slot,
+                int st = dev->backend->set_scanout(dev, token, slot,
                         slot->scanout_id, &zero_cfg, 0, zero_strides, zero_offsets, 0);
                 if(st == HS_COMMON_VIRTIO_GPU_PENDING)
                 {
@@ -578,7 +578,7 @@ hs_common_virtio_error_t virtio_gpu_blob_handle_locked(hs_common_virtio_gpu_t *d
             {
                 uint64_t token = virtio_gpu_prepare_op_locked(dev, slot,
                         VIRTIO_GPU_OP_UNREF);
-                int st = dev->backend->unmap_blob(dev->backend->usr, token, slot,
+                int st = dev->backend->unmap_blob(dev, token, slot,
                         slot->resource_id);
                 if(st == HS_COMMON_VIRTIO_GPU_PENDING)
                 {
@@ -602,7 +602,7 @@ hs_common_virtio_error_t virtio_gpu_blob_handle_locked(hs_common_virtio_gpu_t *d
             {
                 uint64_t token = virtio_gpu_prepare_op_locked(dev, slot,
                         VIRTIO_GPU_OP_UNREF);
-                int st = dev->backend->resource_unref(dev->backend->usr, token, slot,
+                int st = dev->backend->resource_unref(dev, token, slot,
                         slot->resource_id, (int)slot->unref_is_blob,
                         (int)slot->unref_is_3d);
                 if(st == HS_COMMON_VIRTIO_GPU_PENDING)

@@ -3,9 +3,9 @@
 static uint32_t g_commit_count;
 static uint32_t g_commit_legacy;
 
-static void test_commit(void *usr, hs_common_virtio_device_t *dev, bool legacy)
+static void test_commit(hs_common_virtio_device_t *dev, bool legacy)
 {
-    (void)usr; (void)dev;
+    (void)dev;
     g_commit_count++;
     g_commit_legacy = legacy ? 1u : 0u;
 }

@@ -136,7 +136,7 @@ hs_common_virtio_error_t hs_common_virtio_device_loop_locked(hs_common_virtio_de
     bool drain = dev->flags.suspend_pending != 0;
     if((active || drain) && dev->ops != NULL && dev->ops->loop != NULL)
     {
-        hs_common_virtio_error_t err = dev->ops->loop(dev->usr, dev);
+        hs_common_virtio_error_t err = dev->ops->loop(dev);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             hs_common_virtio_device_needs_reset_locked(dev);
@@ -148,7 +148,7 @@ hs_common_virtio_error_t hs_common_virtio_device_loop_locked(hs_common_virtio_de
         hs_common_virtio_suspend_result_t res = HS_COMMON_VIRTIO_SUSPEND_PENDING;
         if(dev->ops != NULL && dev->ops->suspend_ready != NULL)
         {
-            res = dev->ops->suspend_ready(dev->usr, dev, true);
+            res = dev->ops->suspend_ready(dev, true);
         }
         else if(virtio_device_queues_idle_locked(dev))
         {
@@ -176,7 +176,7 @@ hs_common_virtio_error_t hs_common_virtio_device_loop_locked(hs_common_virtio_de
         hs_common_virtio_suspend_result_t res = HS_COMMON_VIRTIO_SUSPEND_PENDING;
         if(dev->ops != NULL && dev->ops->suspend_ready != NULL)
         {
-            res = dev->ops->suspend_ready(dev->usr, dev, false);
+            res = dev->ops->suspend_ready(dev, false);
         }
         else if(virtio_device_queues_idle_locked(dev))
         {

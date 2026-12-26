@@ -76,10 +76,10 @@ static inline void hs_blk_mock_do_rw(hs_common_virtio_blk_t *dev, uint64_t token
 }
 
 static inline hs_common_virtio_blk_backend_result_t hs_blk_mock_submit(
-        void *usr, hs_common_virtio_blk_t *dev,
+        hs_common_virtio_blk_t *dev,
         const hs_common_virtio_blk_req_view_t *view, uint64_t token, void *ctx)
 {
-    hs_blk_test_mock_t *m = (hs_blk_test_mock_t *)usr;
+    hs_blk_test_mock_t *m = (hs_blk_test_mock_t *)dev->backend_copy.usr;
     m->submit_calls++;
     m->last_token = token;
     m->last_ctx = ctx;
@@ -106,19 +106,20 @@ static inline hs_common_virtio_blk_backend_result_t hs_blk_mock_submit(
     return m->result;
 }
 
-static inline void hs_blk_mock_get_lifetime(void *usr, uint16_t *pre_eol_info,
-        uint16_t *typ_a, uint16_t *typ_b)
+static inline void hs_blk_mock_get_lifetime(hs_common_virtio_blk_t *dev,
+        uint16_t *pre_eol_info, uint16_t *typ_a, uint16_t *typ_b)
 {
-    hs_blk_test_mock_t *m = (hs_blk_test_mock_t *)usr;
+    hs_blk_test_mock_t *m = (hs_blk_test_mock_t *)dev->backend_copy.usr;
     m->get_lifetime_calls++;
     *pre_eol_info = m->lifetime_pre;
     *typ_a = m->lifetime_a;
     *typ_b = m->lifetime_b;
 }
 
-static inline bool hs_blk_mock_set_cache_mode(void *usr, bool writeback)
+static inline bool hs_blk_mock_set_cache_mode(hs_common_virtio_blk_t *dev,
+        bool writeback)
 {
-    hs_blk_test_mock_t *m = (hs_blk_test_mock_t *)usr;
+    hs_blk_test_mock_t *m = (hs_blk_test_mock_t *)dev->backend_copy.usr;
     m->set_cache_calls++;
     if(m->set_cache_fail)
     {
@@ -128,9 +129,10 @@ static inline bool hs_blk_mock_set_cache_mode(void *usr, bool writeback)
     return true;
 }
 
-static inline uint8_t hs_blk_mock_zone_type(void *usr, uint32_t zone_index)
+static inline uint8_t hs_blk_mock_zone_type(hs_common_virtio_blk_t *dev,
+        uint32_t zone_index)
 {
-    hs_blk_test_mock_t *m = (hs_blk_test_mock_t *)usr;
+    hs_blk_test_mock_t *m = (hs_blk_test_mock_t *)dev->backend_copy.usr;
     m->zone_type_calls++;
     if(m->zone_type_mode == 1 && zone_index < HS_COMMON_VIRTIO_BLK_MAX_ZONES)
     {
@@ -141,10 +143,10 @@ static inline uint8_t hs_blk_mock_zone_type(void *usr, uint32_t zone_index)
     return HS_COMMON_VIRTIO_BLK_ZT_SWP;
 }
 
-static inline void hs_blk_mock_cancel(void *usr, hs_common_virtio_blk_t *dev,
+static inline void hs_blk_mock_cancel(hs_common_virtio_blk_t *dev,
         uint64_t token, void *ctx)
 {
-    hs_blk_test_mock_t *m = (hs_blk_test_mock_t *)usr;
+    hs_blk_test_mock_t *m = (hs_blk_test_mock_t *)dev->backend_copy.usr;
     m->cancel_calls++;
     m->last_token = token;
     m->last_ctx = ctx;
@@ -152,9 +154,9 @@ static inline void hs_blk_mock_cancel(void *usr, hs_common_virtio_blk_t *dev,
     (void)dev;
 }
 
-static inline void hs_blk_mock_poll(void *usr, hs_common_virtio_blk_t *dev)
+static inline void hs_blk_mock_poll(hs_common_virtio_blk_t *dev)
 {
-    hs_blk_test_mock_t *m = (hs_blk_test_mock_t *)usr;
+    hs_blk_test_mock_t *m = (hs_blk_test_mock_t *)dev->backend_copy.usr;
     if(m->pending_token_valid && m->poll_ready)
     {
         hs_blk_mock_do_rw(dev, m->pending_token, &m->last_view, m);
@@ -167,16 +169,16 @@ static inline void hs_blk_mock_poll(void *usr, hs_common_virtio_blk_t *dev)
     }
 }
 
-static inline void hs_blk_mock_reset(void *usr, hs_common_virtio_blk_t *dev)
+static inline void hs_blk_mock_reset(hs_common_virtio_blk_t *dev)
 {
-    hs_blk_test_mock_t *m = (hs_blk_test_mock_t *)usr;
+    hs_blk_test_mock_t *m = (hs_blk_test_mock_t *)dev->backend_copy.usr;
     m->reset_calls++;
     (void)dev;
 }
 
-static inline void hs_blk_mock_deinit(void *usr)
+static inline void hs_blk_mock_deinit(hs_common_virtio_blk_t *dev)
 {
-    hs_blk_test_mock_t *m = (hs_blk_test_mock_t *)usr;
+    hs_blk_test_mock_t *m = (hs_blk_test_mock_t *)dev->backend_copy.usr;
     m->deinit_calls++;
 }
 

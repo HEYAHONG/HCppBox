@@ -32,7 +32,7 @@ hs_common_virtio_error_t hs_common_virtio_guest_mem_read(const hs_common_virtio_
     {
         return HS_COMMON_VIRTIO_ERR_RANGE;
     }
-    if(!m->read(m->usr, addr, (uint8_t *)buf, len))
+    if(!m->read((hs_common_virtio_guest_mem_t *)m, addr, (uint8_t *)buf, len))
     {
         return HS_COMMON_VIRTIO_ERR_IO;
     }
@@ -62,7 +62,7 @@ hs_common_virtio_error_t hs_common_virtio_guest_mem_write(const hs_common_virtio
     {
         return HS_COMMON_VIRTIO_ERR_RANGE;
     }
-    if(!m->write(m->usr, addr, (const uint8_t *)buf, len))
+    if(!m->write((hs_common_virtio_guest_mem_t *)m, addr, (const uint8_t *)buf, len))
     {
         return HS_COMMON_VIRTIO_ERR_IO;
     }

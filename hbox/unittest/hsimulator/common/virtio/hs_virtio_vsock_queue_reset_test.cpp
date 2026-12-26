@@ -1,9 +1,9 @@
 #include "hs_virtio_vsock_test_common.h"
 static hs_common_virtio_vsock_t g_dev; static hs_vt_env_t g_env;
 static hs_vsock_test_mock_t g_mock; static hs_common_virtio_vsock_backend_t g_backend;
-static hs_common_virtio_error_t fake_reset_error(void *usr, uint32_t q)
+static hs_common_virtio_error_t fake_reset_error(hs_common_virtio_device_t *dev, uint32_t q)
 {
-    (void)usr; (void)q;
+    (void)dev; (void)q;
     return HS_COMMON_VIRTIO_ERR_IO;
 }
 static bool init_dev(void)
@@ -24,9 +24,9 @@ static bool run(void)
     /* 返回 error_t；无效 index 错误；core 错误路径 full reset+needs_reset */
     HS_VIRTIO_TEST_CHECK(init_dev());
     hs_common_virtio_device_interrupt_ack(&g_dev.base, 0xffu);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev, 3) == HS_COMMON_VIRTIO_ERR_QUEUE);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev.base, 3) == HS_COMMON_VIRTIO_ERR_QUEUE);
     hs_common_virtio_device_interrupt_ack(&g_dev.base, 0xffu);
-    hs_common_virtio_error_t (*orig_reset)(void *, uint32_t) = g_dev.ops.queue_reset;
+    hs_common_virtio_error_t (*orig_reset)(hs_common_virtio_device_t *, uint32_t) = g_dev.ops.queue_reset;
     g_dev.ops.queue_reset = fake_reset_error;
     hs_vt_mmio_write(&g_dev.mmio, 0x030u, 0u);
     hs_vt_mmio_write(&g_dev.mmio, 0x0c0u, 1u);

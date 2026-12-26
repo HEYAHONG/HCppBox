@@ -21,11 +21,11 @@ static bool virtio_blk_zoned_feature_offered(const hs_common_virtio_blk_t *dev)
     return dev != NULL && dev->zoned_offered != 0;
 }
 
-hs_common_virtio_error_t virtio_blk_get_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, hs_common_virtio_features_t *out)
+hs_common_virtio_error_t virtio_blk_get_features_cb(hs_common_virtio_device_t *base,
+        hs_common_virtio_features_t *out)
 {
-    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)usr;
-    if(dev == NULL || base == NULL || out == NULL)
+    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)base;
+    if(dev == NULL || out == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
@@ -109,11 +109,11 @@ hs_common_virtio_error_t virtio_blk_get_features_cb(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-hs_common_virtio_error_t virtio_blk_validate_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, const hs_common_virtio_features_t *guest)
+hs_common_virtio_error_t virtio_blk_validate_features_cb(hs_common_virtio_device_t *base,
+        const hs_common_virtio_features_t *guest)
 {
-    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)usr;
-    if(dev == NULL || base == NULL || guest == NULL)
+    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)base;
+    if(dev == NULL || guest == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
@@ -136,11 +136,11 @@ hs_common_virtio_error_t virtio_blk_validate_features_cb(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-void virtio_blk_features_commit_cb(void *usr, hs_common_virtio_device_t *base,
+void virtio_blk_features_commit_cb(hs_common_virtio_device_t *base,
         bool legacy)
 {
-    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)usr;
-    if(dev == NULL || base == NULL)
+    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)base;
+    if(dev == NULL)
     {
         return;
     }
@@ -154,7 +154,7 @@ void virtio_blk_features_commit_cb(void *usr, hs_common_virtio_device_t *base,
         dev->writeback = 0;
         if(dev->backend_copy.set_cache_mode != NULL)
         {
-            (void)dev->backend_copy.set_cache_mode(dev->backend_copy.usr, false);
+            (void)dev->backend_copy.set_cache_mode(dev, false);
         }
         if(old_wb != 0)
         {
@@ -164,7 +164,7 @@ void virtio_blk_features_commit_cb(void *usr, hs_common_virtio_device_t *base,
                 dev->writeback = old_wb;
                 if(dev->backend_copy.set_cache_mode != NULL)
                 {
-                    (void)dev->backend_copy.set_cache_mode(dev->backend_copy.usr,
+                    (void)dev->backend_copy.set_cache_mode(dev,
                             old_wb != 0);
                 }
             }
@@ -189,9 +189,8 @@ void virtio_blk_features_commit_cb(void *usr, hs_common_virtio_device_t *base,
     hs_common_virtio_device_queues_refresh_locked(base);
 }
 
-uint32_t virtio_blk_config_size_cb(void *usr, const hs_common_virtio_device_t *base)
+uint32_t virtio_blk_config_size_cb(hs_common_virtio_device_t *base)
 {
-    (void)usr;
     (void)base;
     return 96u;
 }
@@ -201,10 +200,10 @@ static bool virtio_blk_feature_offered(const hs_common_virtio_blk_t *dev, uint32
     return hs_common_virtio_feature_test(&dev->base.host_features, bit);
 }
 
-bool virtio_blk_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t len,
+bool virtio_blk_config_read_cb(hs_common_virtio_device_t *base, uint32_t offset, uint8_t *buf, size_t len,
         bool legacy_native)
 {
-    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)usr;
+    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)base;
     if(dev == NULL || buf == NULL || offset > 96u || len > 96u - offset)
     {
         return false;
@@ -284,11 +283,11 @@ bool virtio_blk_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t 
     return true;
 }
 
-bool virtio_blk_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf, size_t len,
+bool virtio_blk_config_write_cb(hs_common_virtio_device_t *base, uint32_t offset, const uint8_t *buf, size_t len,
         bool legacy_native)
 {
     (void)legacy_native;
-    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)usr;
+    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)base;
     if(dev == NULL || buf == NULL || offset > 96u || len > 96u - offset)
     {
         return false;
@@ -307,7 +306,7 @@ bool virtio_blk_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf, 
     {
         return false;
     }
-    if(!dev->backend_copy.set_cache_mode(dev->backend_copy.usr, wb))
+    if(!dev->backend_copy.set_cache_mode(dev, wb))
     {
         return false;
     }
@@ -320,7 +319,7 @@ bool virtio_blk_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf, 
            HS_COMMON_VIRTIO_OK)
         {
             dev->writeback = old;
-            (void)dev->backend_copy.set_cache_mode(dev->backend_copy.usr,
+            (void)dev->backend_copy.set_cache_mode(dev,
                     old != 0);
             return false;
         }

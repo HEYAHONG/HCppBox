@@ -172,7 +172,7 @@ static hs_common_virtio_error_t virtio_pmem_handle_chain_locked(
     dev->active_ctx.done = 0;
     dev->active_ctx.ret = 0xffffffffu;
     hs_common_virtio_pmem_backend_result_t res =
-        dev->backend_copy.flush(dev->backend_copy.usr, token, &dev->active_ctx);
+        dev->backend_copy.flush(dev, token, &dev->active_ctx);
     if(res == HS_COMMON_VIRTIO_PMEM_BACKEND_PENDING)
     {
         dev->active_ctx.async_pending = 1;
@@ -227,11 +227,9 @@ static hs_common_virtio_error_t virtio_pmem_process_active_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_pmem_get_features(void *usr,
-        const hs_common_virtio_device_t *base, hs_common_virtio_features_t *out)
+static hs_common_virtio_error_t virtio_pmem_get_features(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     if(out == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -244,9 +242,9 @@ static hs_common_virtio_error_t virtio_pmem_get_features(void *usr,
     hs_common_virtio_feature_set(out, HS_COMMON_VIRTIO_F_NOTIFICATION_DATA);
     hs_common_virtio_feature_set(out, HS_COMMON_VIRTIO_F_RING_RESET);
     hs_common_virtio_feature_set(out, HS_COMMON_VIRTIO_F_SUSPEND);
-    hs_common_virtio_pmem_t *dev = (hs_common_virtio_pmem_t *)usr;
-    if(dev != NULL && dev->backend_copy.shmem_supported &&
-       hs_common_virtio_device_transport_version_get_locked(base) !=
+    hs_common_virtio_pmem_t *d = (hs_common_virtio_pmem_t *)dev;
+    if(d != NULL && d->backend_copy.shmem_supported &&
+       hs_common_virtio_device_transport_version_get_locked(dev) !=
                HS_COMMON_VIRTIO_MMIO_VERSION_1)
     {
         hs_common_virtio_feature_set(out, HS_COMMON_VIRTIO_PMEM_F_SHMEM_REGION);
@@ -254,55 +252,53 @@ static hs_common_virtio_error_t virtio_pmem_get_features(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_pmem_validate_features(void *usr,
-        const hs_common_virtio_device_t *base, const hs_common_virtio_features_t *guest)
+static hs_common_virtio_error_t virtio_pmem_validate_features(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     (void)guest;
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_pmem_features_commit(void *usr, hs_common_virtio_device_t *base,
+static void virtio_pmem_features_commit(hs_common_virtio_device_t *dev,
         bool legacy)
 {
+    (void)dev;
     (void)legacy;
-    hs_common_virtio_pmem_t *dev = (hs_common_virtio_pmem_t *)usr;
-    if(dev == NULL || base == NULL)
+    hs_common_virtio_pmem_t *d = (hs_common_virtio_pmem_t *)dev;
+    if(d == NULL || dev == NULL)
     {
         return;
     }
-    bool new_value = hs_common_virtio_device_feature_negotiated_locked(base,
+    bool new_value = hs_common_virtio_device_feature_negotiated_locked(dev,
             HS_COMMON_VIRTIO_PMEM_F_SHMEM_REGION);
-    bool old_value = dev->shmem_negotiated != 0;
+    bool old_value = d->shmem_negotiated != 0;
     if(new_value == old_value)
     {
         return;
     }
-    if(!hs_common_virtio_device_config_update_allowed_locked(base))
+    if(!hs_common_virtio_device_config_update_allowed_locked(dev))
     {
         return;
     }
-    dev->shmem_negotiated = new_value ? 1u : 0u;
-    if(hs_common_virtio_device_config_generation_bump_locked(base) != HS_COMMON_VIRTIO_OK)
+    d->shmem_negotiated = new_value ? 1u : 0u;
+    if(hs_common_virtio_device_config_generation_bump_locked(dev) != HS_COMMON_VIRTIO_OK)
     {
-        dev->shmem_negotiated = old_value ? 1u : 0u;
+        d->shmem_negotiated = old_value ? 1u : 0u;
     }
 }
 
-static uint32_t virtio_pmem_config_size_get(void *usr,
-        const hs_common_virtio_device_t *base)
+static uint32_t virtio_pmem_config_size_get(hs_common_virtio_device_t *dev)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     return 16u;
 }
 
-static bool virtio_pmem_config_read(void *usr, uint32_t offset, uint8_t *buf,
+static bool virtio_pmem_config_read(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf,
         size_t len, bool legacy_native)
 {
-    hs_common_virtio_pmem_t *dev = (hs_common_virtio_pmem_t *)usr;
-    if(dev == NULL || buf == NULL || offset > 16u || len > 16u - offset)
+    (void)dev;
+    hs_common_virtio_pmem_t *d = (hs_common_virtio_pmem_t *)dev;
+    if(d == NULL || buf == NULL || offset > 16u || len > 16u - offset)
     {
         return false;
     }
@@ -310,10 +306,10 @@ static bool virtio_pmem_config_read(void *usr, uint32_t offset, uint8_t *buf,
     memset(snap, 0, sizeof(snap));
     uint64_t start = 0;
     uint64_t size = 0;
-    if(dev->shmem_negotiated == 0)
+    if(d->shmem_negotiated == 0)
     {
-        start = dev->backend_copy.start;
-        size = dev->backend_copy.size;
+        start = d->backend_copy.start;
+        size = d->backend_copy.size;
     }
     hs_common_virtio_encode_u64(snap, start, legacy_native);
     hs_common_virtio_encode_u64(snap + 8, size, legacy_native);
@@ -321,10 +317,10 @@ static bool virtio_pmem_config_read(void *usr, uint32_t offset, uint8_t *buf,
     return true;
 }
 
-static bool virtio_pmem_config_write(void *usr, uint32_t offset, const uint8_t *buf,
+static bool virtio_pmem_config_write(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf,
         size_t len, bool legacy_native)
 {
-    (void)usr;
+    (void)dev;
     (void)offset;
     (void)buf;
     (void)len;
@@ -332,51 +328,48 @@ static bool virtio_pmem_config_write(void *usr, uint32_t offset, const uint8_t *
     return false;
 }
 
-static uint32_t virtio_pmem_queue_size_max_get(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+static uint32_t virtio_pmem_queue_size_max_get(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     return index == 0 ? HS_COMMON_VIRTIO_PMEM_REQ_VQ_SIZE_MAX : 0u;
 }
 
-static uint32_t virtio_pmem_queue_role_get(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+static uint32_t virtio_pmem_queue_role_get(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     return index == 0 ? 1u : 0u;
 }
 
-static bool virtio_pmem_get_shm_region(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t shmid,
+static bool virtio_pmem_get_shm_region(hs_common_virtio_device_t *dev, uint32_t shmid,
         uint64_t *base_out, uint64_t *length_out)
 {
-    hs_common_virtio_pmem_t *dev = (hs_common_virtio_pmem_t *)usr;
-    if(dev == NULL || base == NULL || base_out == NULL || length_out == NULL)
+    (void)dev;
+    hs_common_virtio_pmem_t *d = (hs_common_virtio_pmem_t *)dev;
+    if(d == NULL || dev == NULL || base_out == NULL || length_out == NULL)
     {
         return false;
     }
-    if(hs_common_virtio_device_transport_version_get_locked(base) ==
+    if(hs_common_virtio_device_transport_version_get_locked(dev) ==
        HS_COMMON_VIRTIO_MMIO_VERSION_1)
     {
         return false;
     }
-    if(!dev->backend_copy.shmem_supported || shmid != 0)
+    if(!d->backend_copy.shmem_supported || shmid != 0)
     {
         return false;
     }
-    *base_out = dev->backend_copy.start;
-    *length_out = dev->backend_copy.size;
+    *base_out = d->backend_copy.start;
+    *length_out = d->backend_copy.size;
     return true;
 }
 
-static hs_common_virtio_error_t virtio_pmem_queue_notify(void *usr,
+static hs_common_virtio_error_t virtio_pmem_queue_notify(hs_common_virtio_device_t *dev,
         uint32_t queue_index, const hs_common_virtio_notify_data_t *notify)
 {
+    (void)dev;
     (void)notify;
-    hs_common_virtio_pmem_t *dev = (hs_common_virtio_pmem_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_pmem_t *d = (hs_common_virtio_pmem_t *)dev;
+    if(d == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
@@ -384,14 +377,15 @@ static hs_common_virtio_error_t virtio_pmem_queue_notify(void *usr,
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
-    dev->request_work_pending = 1;
+    d->request_work_pending = 1;
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_pmem_queue_reset(void *usr, uint32_t queue_index)
+static hs_common_virtio_error_t virtio_pmem_queue_reset(hs_common_virtio_device_t *dev, uint32_t queue_index)
 {
-    hs_common_virtio_pmem_t *dev = (hs_common_virtio_pmem_t *)usr;
-    if(dev == NULL)
+    (void)dev;
+    hs_common_virtio_pmem_t *d = (hs_common_virtio_pmem_t *)dev;
+    if(d == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
@@ -399,107 +393,108 @@ static hs_common_virtio_error_t virtio_pmem_queue_reset(void *usr, uint32_t queu
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
-    if(dev->active_ctx.token != 0 && dev->backend_copy.cancel != NULL)
+    if(d->active_ctx.token != 0 && d->backend_copy.cancel != NULL)
     {
-        dev->backend_copy.cancel(dev->backend_copy.usr, dev->active_ctx.token,
-                &dev->active_ctx);
+        d->backend_copy.cancel(d, d->active_ctx.token,
+                &d->active_ctx);
     }
-    virtio_pmem_ctx_clear(&dev->active_ctx);
-    dev->priv_generation++;
-    dev->request_work_pending = 0;
+    virtio_pmem_ctx_clear(&d->active_ctx);
+    d->priv_generation++;
+    d->request_work_pending = 0;
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_pmem_reset(void *usr, const hs_common_virtio_device_t *base,
+static void virtio_pmem_reset(hs_common_virtio_device_t *dev,
         bool legacy)
 {
-    (void)base;
+    (void)dev;
     (void)legacy;
-    hs_common_virtio_pmem_t *dev = (hs_common_virtio_pmem_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_pmem_t *d = (hs_common_virtio_pmem_t *)dev;
+    if(d == NULL)
     {
         return;
     }
-    if(dev->active_ctx.token != 0 && dev->backend_copy.cancel != NULL)
+    if(d->active_ctx.token != 0 && d->backend_copy.cancel != NULL)
     {
-        dev->backend_copy.cancel(dev->backend_copy.usr, dev->active_ctx.token,
-                &dev->active_ctx);
+        d->backend_copy.cancel(d, d->active_ctx.token,
+                &d->active_ctx);
     }
-    virtio_pmem_ctx_clear(&dev->active_ctx);
-    dev->priv_generation++;
-    dev->request_work_pending = 0;
-    dev->shmem_negotiated = 0;
+    virtio_pmem_ctx_clear(&d->active_ctx);
+    d->priv_generation++;
+    d->request_work_pending = 0;
+    d->shmem_negotiated = 0;
 }
 
-static hs_common_virtio_error_t virtio_pmem_loop_internal(void *usr,
-        const hs_common_virtio_device_t *base)
+static hs_common_virtio_error_t virtio_pmem_loop_internal(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_pmem_t *dev = (hs_common_virtio_pmem_t *)usr;
-    if(dev == NULL || base == NULL)
+    (void)dev;
+    hs_common_virtio_pmem_t *d = (hs_common_virtio_pmem_t *)dev;
+    if(d == NULL || dev == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    bool active = hs_common_virtio_device_can_process_locked(base) &&
-                  hs_common_virtio_device_config_update_allowed_locked(base);
-    return virtio_pmem_process_active_locked(dev, active);
+    bool active = hs_common_virtio_device_can_process_locked(dev) &&
+                  hs_common_virtio_device_config_update_allowed_locked(dev);
+    return virtio_pmem_process_active_locked(d, active);
 }
 
-static hs_common_virtio_suspend_result_t virtio_pmem_suspend_ready(void *usr,
-        const hs_common_virtio_device_t *base, bool suspend)
+static hs_common_virtio_suspend_result_t virtio_pmem_suspend_ready(hs_common_virtio_device_t *dev, bool suspend)
 {
-    (void)base;
-    hs_common_virtio_pmem_t *dev = (hs_common_virtio_pmem_t *)usr;
-    if(dev == NULL)
+    (void)dev;
+    hs_common_virtio_pmem_t *d = (hs_common_virtio_pmem_t *)dev;
+    if(d == NULL)
     {
         return HS_COMMON_VIRTIO_SUSPEND_FAILED;
     }
-    if(dev->active_ctx.state != VIRTIO_PMEM_STATE_IDLE)
+    if(d->active_ctx.state != VIRTIO_PMEM_STATE_IDLE)
     {
         return HS_COMMON_VIRTIO_SUSPEND_PENDING;
     }
-    if(dev->backend_copy.suspend != NULL)
+    if(d->backend_copy.suspend != NULL)
     {
-        return dev->backend_copy.suspend(dev->backend_copy.usr, suspend);
+        return d->backend_copy.suspend(d, suspend);
     }
     return HS_COMMON_VIRTIO_SUSPEND_READY;
 }
 
-static hs_common_virtio_error_t virtio_pmem_ops_init(void *usr)
+static hs_common_virtio_error_t virtio_pmem_ops_init(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_pmem_t *dev = (hs_common_virtio_pmem_t *)usr;
-    if(dev == NULL || dev->backend == NULL ||
-       dev->backend->flush == NULL || dev->backend->size == 0)
+    (void)dev;
+    hs_common_virtio_pmem_t *d = (hs_common_virtio_pmem_t *)dev;
+    if(d == NULL || d->backend == NULL ||
+       d->backend->flush == NULL || d->backend->size == 0)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    memset(&dev->backend_copy, 0, sizeof(dev->backend_copy));
-    dev->backend_copy = *dev->backend;
-    dev->backend = &dev->backend_copy;
-    dev->next_token = 0;
-    dev->priv_generation = 0;
-    dev->request_work_pending = 0;
-    dev->shmem_negotiated = 0;
-    dev->reserved_flags = 0;
-    virtio_pmem_ctx_clear(&dev->active_ctx);
+    memset(&d->backend_copy, 0, sizeof(d->backend_copy));
+    d->backend_copy = *d->backend;
+    d->backend = &d->backend_copy;
+    d->next_token = 0;
+    d->priv_generation = 0;
+    d->request_work_pending = 0;
+    d->shmem_negotiated = 0;
+    d->reserved_flags = 0;
+    virtio_pmem_ctx_clear(&d->active_ctx);
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_pmem_ops_deinit(void *usr)
+static void virtio_pmem_ops_deinit(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_pmem_t *dev = (hs_common_virtio_pmem_t *)usr;
-    if(dev == NULL)
+    (void)dev;
+    hs_common_virtio_pmem_t *d = (hs_common_virtio_pmem_t *)dev;
+    if(d == NULL)
     {
         return;
     }
-    if(dev->active_ctx.token != 0 && dev->backend_copy.cancel != NULL)
+    if(d->active_ctx.token != 0 && d->backend_copy.cancel != NULL)
     {
-        dev->backend_copy.cancel(dev->backend_copy.usr, dev->active_ctx.token,
-                &dev->active_ctx);
+        d->backend_copy.cancel(d, d->active_ctx.token,
+                &d->active_ctx);
     }
-    virtio_pmem_ctx_clear(&dev->active_ctx);
-    if(dev->backend != NULL && dev->backend->deinit != NULL)
+    virtio_pmem_ctx_clear(&d->active_ctx);
+    if(d->backend != NULL && d->backend->deinit != NULL)
     {
-        dev->backend->deinit(dev->backend->usr);
+        d->backend->deinit(d);
     }
 }
 

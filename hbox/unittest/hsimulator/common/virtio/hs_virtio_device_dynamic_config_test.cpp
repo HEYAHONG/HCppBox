@@ -2,9 +2,8 @@
 
 static uint32_t g_dynamic_config_size = 4;
 
-static uint32_t test_dynamic_config_size_get(void *usr, const hs_common_virtio_device_t *dev)
+static uint32_t test_dynamic_config_size_get(hs_common_virtio_device_t *dev)
 {
-    (void)usr;
     (void)dev;
     return g_dynamic_config_size;
 }

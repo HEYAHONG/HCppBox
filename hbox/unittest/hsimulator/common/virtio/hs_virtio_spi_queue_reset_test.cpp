@@ -17,7 +17,7 @@ static bool run(void)
     hs_vt_notify(&g_dev.base, 0);
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);
     uint64_t token = g_mock.last_token;
-    void *ctx = g_mock.last_ctx;
+    hs_common_virtio_spi_req_ctx_t *ctx = g_mock.last_ctx;
     uint32_t gen = g_mock.last_generation;
     const hs_common_virtio_spi_buf_t *rx = g_mock.last_rx;
     HS_VIRTIO_TEST_CHECK(token != 0 && ctx != NULL && rx != NULL);
@@ -34,7 +34,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(hs_vt_q_used_idx(&g_env.mem, 0) == 0);
     hs_common_virtio_device_lock(&g_dev.base);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset((void *)&g_dev, 1) ==
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev.base, 1) ==
             HS_COMMON_VIRTIO_ERR_QUEUE);
     hs_common_virtio_device_unlock_and_flush(&g_dev.base);
 

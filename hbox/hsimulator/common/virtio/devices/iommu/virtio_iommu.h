@@ -181,34 +181,34 @@ typedef struct hs_common_virtio_iommu_fault_rec
     uint64_t address;
 } hs_common_virtio_iommu_fault_rec_t;
 
+typedef struct hs_common_virtio_iommu_t hs_common_virtio_iommu_t;
 typedef struct hs_common_virtio_iommu_backend
 {
     void *usr;
     uint32_t requestq_size, eventq_size;
     hs_common_virtio_iommu_caps_t caps;
-    int (*get_caps)(void *usr, hs_common_virtio_iommu_caps_t *caps);
-    int (*endpoint_exists)(void *usr, uint32_t endpoint);
-    int (*attach)(void *usr, uint64_t token, void *ctx, uint32_t endpoint,
+    int (*get_caps)(hs_common_virtio_iommu_t *dev, hs_common_virtio_iommu_caps_t *caps);
+    int (*endpoint_exists)(hs_common_virtio_iommu_t *dev, uint32_t endpoint);
+    int (*attach)(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx, uint32_t endpoint,
                   uint32_t domain, uint32_t flags);
-    int (*detach)(void *usr, uint64_t token, void *ctx, uint32_t endpoint, uint32_t domain);
-    int (*map)(void *usr, uint64_t token, void *ctx, uint32_t domain,
+    int (*detach)(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx, uint32_t endpoint, uint32_t domain);
+    int (*map)(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx, uint32_t domain,
                uint64_t virt_start, uint64_t virt_end, uint64_t phys_start, uint32_t flags);
-    int (*unmap)(void *usr, uint64_t token, void *ctx, uint32_t domain,
+    int (*unmap)(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx, uint32_t domain,
                  uint64_t virt_start, uint64_t virt_end);
-    int (*probe)(void *usr, uint64_t token, void *ctx, uint32_t endpoint,
+    int (*probe)(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx, uint32_t endpoint,
                  hs_common_virtio_iommu_probe_prop_t *props, uint32_t max_props,
                  uint32_t *count);
-    int (*poll_completions)(void *usr,
-            void (*cb)(void *poll_ctx, uint64_t token, void *req_ctx, int status),
-            void *poll_ctx, uint32_t max);
-    int (*poll_faults)(void *usr,
-            void (*cb)(void *poll_ctx, const hs_common_virtio_iommu_fault_rec_t *f),
-            void *poll_ctx, uint32_t max);
-    void (*cancel)(void *usr, uint64_t token, void *ctx);
-    void (*reset)(void *usr);
+    int (*poll_completions)(hs_common_virtio_iommu_t *dev,
+            void (*cb)(hs_common_virtio_iommu_t *dev, uint64_t token, void *req_ctx, int status),
+            hs_common_virtio_iommu_t *poll_ctx, uint32_t max);
+    int (*poll_faults)(hs_common_virtio_iommu_t *dev,
+            void (*cb)(hs_common_virtio_iommu_t *dev, const hs_common_virtio_iommu_fault_rec_t *f),
+            hs_common_virtio_iommu_t *poll_ctx, uint32_t max);
+    void (*cancel)(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx);
+    void (*reset)(hs_common_virtio_iommu_t *dev);
 } hs_common_virtio_iommu_backend_t;
 
-typedef struct hs_common_virtio_iommu_t hs_common_virtio_iommu_t;
 
 typedef struct hs_common_virtio_iommu_endpoint
 {

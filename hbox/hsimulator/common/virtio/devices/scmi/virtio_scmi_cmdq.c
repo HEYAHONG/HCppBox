@@ -46,7 +46,7 @@ void virtio_scmi_cmd_cancel_locked(hs_common_virtio_scmi_t *dev)
     if(dev->cmd.active && dev->cmd.token != 0 && dev->backend != NULL &&
        dev->backend->cancel != NULL)
     {
-        dev->backend->cancel(dev->backend->usr, dev->cmd.token, &dev->cmd);
+        dev->backend->cancel(dev, dev->cmd.token, &dev->cmd);
     }
     dev->cmd.token = 0;
     virtio_scmi_cmd_clear_locked(dev);
@@ -283,7 +283,7 @@ hs_common_virtio_error_t virtio_scmi_cmd_process_locked(hs_common_virtio_scmi_t 
             continue;
         }
         bool p2a_enabled = virtio_scmi_neg_locked(dev, VIRTIO_SCMI_F_P2A_CHANNELS);
-        int st = dev->backend->command(dev->backend->usr, slot->token, slot,
+        int st = dev->backend->command(dev, slot->token, slot,
                 hdr, slot->req_params, params_len, p2a_enabled,
                 &slot->out_hdr, &slot->out_hdr_valid, &slot->out_status,
                 slot->out_payload, slot->out_cap, &slot->out_len,

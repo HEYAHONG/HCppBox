@@ -95,7 +95,7 @@ static bool run(void)
     /* 短包 */
     uint8_t hdr[44]; hs_vsock_make_hdr(hdr, 3, 2, 200, 100, 0, 1, HS_COMMON_VIRTIO_VSOCK_OP_REQUEST, 0, 0, 0);
     hs_virtio_test_mem_store_bytes(&g_env.mem, HS_VSOCK_TEST_DATA_ADDR, hdr, 20);
-    { uint32_t slot=0,next=0,uslot=0; hs_vsock_publish(&g_dev,1,3,HS_VSOCK_TEST_DATA_ADDR,20,false,0,0); }
+    hs_vsock_publish(&g_dev,1,3,HS_VSOCK_TEST_DATA_ADDR,20,false,0,0);
     hs_vt_notify(&g_dev.base, 1);
     HS_VIRTIO_TEST_CHECK(g_mock.req_calls == 0 && hs_vsock_last_used_len(&g_dev,1) == 0);
     hs_common_virtio_vsock_deinit(&g_dev);

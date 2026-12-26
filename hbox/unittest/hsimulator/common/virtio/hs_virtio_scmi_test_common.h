@@ -67,13 +67,13 @@ static inline void hs_scmi_test_defaults(hs_scmi_test_mock_t *m,
     b->caps.shm[0].size = 0x1000;
 }
 
-static inline int hs_scmi_mock_command(void *usr, uint64_t token, void *ctx,
+static inline int hs_scmi_mock_command(hs_common_virtio_scmi_t *dev, uint64_t token, void *ctx,
         uint32_t in_hdr, const uint8_t *in_params, uint32_t in_len, bool p2a_enabled,
         uint32_t *out_hdr, uint32_t *out_hdr_valid, int32_t *out_status,
         uint8_t *out_payload, uint32_t out_cap, uint32_t *out_len,
         uint32_t *wants_delayed, uint32_t *wants_notification)
 {
-    hs_scmi_test_mock_t *m = (hs_scmi_test_mock_t *)usr;
+    hs_scmi_test_mock_t *m = (hs_scmi_test_mock_t *)dev->backend->usr;
     m->calls_cmd++;
     m->last_in_hdr = in_hdr;
     m->last_in_len = in_len;
@@ -100,11 +100,11 @@ static inline int hs_scmi_mock_command(void *usr, uint64_t token, void *ctx,
     return hs_scmi_mock_ret(m, token, ctx);
 }
 
-static inline int hs_scmi_mock_poll_completions(void *usr,
-        void (*cb)(void *, uint64_t, void *, int), void *poll_ctx, uint32_t max)
+static inline int hs_scmi_mock_poll_completions(hs_common_virtio_scmi_t *dev,
+        void (*cb)(hs_common_virtio_scmi_t *dev, uint64_t, void *, int), hs_common_virtio_scmi_t *poll_ctx, uint32_t max)
 {
     (void)max;
-    hs_scmi_test_mock_t *m = (hs_scmi_test_mock_t *)usr;
+    hs_scmi_test_mock_t *m = (hs_scmi_test_mock_t *)dev->backend->usr;
     m->calls_poll_completions++;
     if(m->pending_valid && cb != NULL)
     {
@@ -115,12 +115,12 @@ static inline int hs_scmi_mock_poll_completions(void *usr,
     return 0;
 }
 
-static inline int hs_scmi_mock_poll_events(void *usr,
-        void (*cb)(void *, const hs_common_virtio_scmi_p2a_msg_t *),
-        void *poll_ctx, uint32_t max)
+static inline int hs_scmi_mock_poll_events(hs_common_virtio_scmi_t *dev,
+        void (*cb)(hs_common_virtio_scmi_t *dev, const hs_common_virtio_scmi_p2a_msg_t *),
+        hs_common_virtio_scmi_t *poll_ctx, uint32_t max)
 {
     (void)max;
-    hs_scmi_test_mock_t *m = (hs_scmi_test_mock_t *)usr;
+    hs_scmi_test_mock_t *m = (hs_scmi_test_mock_t *)dev->backend->usr;
     m->calls_poll_events++;
     if(m->events_pending && cb != NULL)
     {
@@ -132,9 +132,9 @@ static inline int hs_scmi_mock_poll_events(void *usr,
     return 0;
 }
 
-static inline void hs_scmi_mock_cancel(void *usr, uint64_t token, void *ctx)
+static inline void hs_scmi_mock_cancel(hs_common_virtio_scmi_t *dev, uint64_t token, void *ctx)
 {
-    hs_scmi_test_mock_t *m = (hs_scmi_test_mock_t *)usr;
+    hs_scmi_test_mock_t *m = (hs_scmi_test_mock_t *)dev->backend->usr;
     m->calls_cancel++;
     m->last_token = token;
     m->last_ctx = ctx;
@@ -144,9 +144,9 @@ static inline void hs_scmi_mock_cancel(void *usr, uint64_t token, void *ctx)
     }
 }
 
-static inline void hs_scmi_mock_reset(void *usr)
+static inline void hs_scmi_mock_reset(hs_common_virtio_scmi_t *dev)
 {
-    hs_scmi_test_mock_t *m = (hs_scmi_test_mock_t *)usr;
+    hs_scmi_test_mock_t *m = (hs_scmi_test_mock_t *)dev->backend->usr;
     m->calls_reset++;
     m->pending_valid = 0;
 }

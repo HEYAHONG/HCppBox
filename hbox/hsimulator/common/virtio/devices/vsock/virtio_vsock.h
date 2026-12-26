@@ -114,27 +114,27 @@ typedef struct hs_common_virtio_vsock_backend
     void *usr;
     uint32_t caps;
     hs_common_virtio_vsock_params_t params;
-    hs_common_virtio_vsock_res_t (*request_connect)(void *usr,
+    hs_common_virtio_vsock_res_t (*request_connect)(hs_common_virtio_vsock_t *dev,
             const hs_common_virtio_vsock_connect_req_t *req,
             uint64_t token, void *ctx, uint32_t *backend_id);
-    hs_common_virtio_vsock_res_t (*tx_data)(void *usr, uint32_t backend_id,
+    hs_common_virtio_vsock_res_t (*tx_data)(hs_common_virtio_vsock_t *dev, uint32_t backend_id,
             const uint8_t *data, size_t len, uint32_t flags,
             uint64_t token, void *ctx, size_t *consumed);
-    void (*cancel)(void *usr, uint64_t token, void *ctx);
-    bool (*poll_completion)(void *usr, hs_common_virtio_vsock_completion_t *out);
-    void (*connected)(void *usr, uint32_t backend_id);
-    void (*shutdown)(void *usr, uint32_t backend_id, uint32_t flags_mask);
-    void (*peer_rst)(void *usr, uint32_t backend_id);
-    void (*credit_changed)(void *usr, uint32_t backend_id,
+    void (*cancel)(hs_common_virtio_vsock_t *dev, uint64_t token, void *ctx);
+    bool (*poll_completion)(hs_common_virtio_vsock_t *dev, hs_common_virtio_vsock_completion_t *out);
+    void (*connected)(hs_common_virtio_vsock_t *dev, uint32_t backend_id);
+    void (*shutdown)(hs_common_virtio_vsock_t *dev, uint32_t backend_id, uint32_t flags_mask);
+    void (*peer_rst)(hs_common_virtio_vsock_t *dev, uint32_t backend_id);
+    void (*credit_changed)(hs_common_virtio_vsock_t *dev, uint32_t backend_id,
             uint32_t peer_buf_alloc, uint32_t peer_fwd_cnt);
-    void (*closed)(void *usr, uint32_t backend_id);
-    int (*rx_poll)(void *usr, uint32_t backend_id, const uint8_t **data,
+    void (*closed)(hs_common_virtio_vsock_t *dev, uint32_t backend_id);
+    int (*rx_poll)(hs_common_virtio_vsock_t *dev, uint32_t backend_id, const uint8_t **data,
             size_t *len, uint32_t *flags);
-    void (*rx_consume)(void *usr, uint32_t backend_id, size_t consumed);
-    uint64_t (*time_us)(void *usr);
-    void (*queue_reset)(void *usr, uint16_t queue_index);
-    void (*stop)(void *usr);
-    void (*reset)(void *usr);
+    void (*rx_consume)(hs_common_virtio_vsock_t *dev, uint32_t backend_id, size_t consumed);
+    uint64_t (*time_us)(hs_common_virtio_vsock_t *dev);
+    void (*queue_reset)(hs_common_virtio_vsock_t *dev, uint16_t queue_index);
+    void (*stop)(hs_common_virtio_vsock_t *dev);
+    void (*reset)(hs_common_virtio_vsock_t *dev);
 } hs_common_virtio_vsock_backend_t;
 
 #define HS_COMMON_VIRTIO_VSOCK_CONN_FREE 0u

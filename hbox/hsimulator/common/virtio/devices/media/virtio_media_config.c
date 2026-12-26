@@ -23,11 +23,9 @@ void virtio_media_config_normalize_card(uint8_t card[32])
     }
 }
 
-hs_common_virtio_error_t virtio_media_get_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, hs_common_virtio_features_t *out)
+hs_common_virtio_error_t virtio_media_get_features_cb(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     if(out == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -42,56 +40,53 @@ hs_common_virtio_error_t virtio_media_get_features_cb(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-hs_common_virtio_error_t virtio_media_validate_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, const hs_common_virtio_features_t *guest)
+hs_common_virtio_error_t virtio_media_validate_features_cb(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     (void)guest;
     return HS_COMMON_VIRTIO_OK;
 }
 
-void virtio_media_features_commit_cb(void *usr, hs_common_virtio_device_t *base,
+void virtio_media_features_commit_cb(hs_common_virtio_device_t *dev, 
         bool legacy)
 {
     (void)legacy;
-    if(usr != NULL && base != NULL)
+    if(dev != NULL)
     {
-        hs_common_virtio_device_queues_refresh_locked(base);
+        hs_common_virtio_device_queues_refresh_locked(dev);
     }
 }
 
-uint32_t virtio_media_config_size_cb(void *usr, const hs_common_virtio_device_t *base)
+uint32_t virtio_media_config_size_cb(hs_common_virtio_device_t *dev)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     return VIRTIO_MEDIA_CONFIG_SIZE;
 }
 
-bool virtio_media_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t len,
+bool virtio_media_config_read_cb(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf, size_t len,
         bool legacy_native)
 {
-    hs_common_virtio_media_t *dev = (hs_common_virtio_media_t *)usr;
-    if(dev == NULL || buf == NULL || len == 0 ||
+    hs_common_virtio_media_t *d = (hs_common_virtio_media_t *)dev;
+    if(d == NULL || buf == NULL || len == 0 ||
        (uint64_t)offset + (uint64_t)len > VIRTIO_MEDIA_CONFIG_SIZE)
     {
         return false;
     }
     uint8_t image[VIRTIO_MEDIA_CONFIG_SIZE];
     memset(image, 0, sizeof(image));
-    hs_common_virtio_encode_u32(image + 0, dev->config.device_caps, legacy_native);
-    hs_common_virtio_encode_u32(image + 4, dev->config.device_type, legacy_native);
-    memcpy(image + 8, dev->config.card, 32);
+    hs_common_virtio_encode_u32(image + 0, d->config.device_caps, legacy_native);
+    hs_common_virtio_encode_u32(image + 4, d->config.device_type, legacy_native);
+    memcpy(image + 8, d->config.card, 32);
     memcpy(buf, image + offset, len);
     return true;
 }
 
-bool virtio_media_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf,
+bool virtio_media_config_write_cb(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf,
         size_t len, bool legacy_native)
 {
     (void)legacy_native;
-    hs_common_virtio_media_t *dev = (hs_common_virtio_media_t *)usr;
-    if(dev == NULL || buf == NULL || len == 0 ||
+    hs_common_virtio_media_t *d = (hs_common_virtio_media_t *)dev;
+    if(d == NULL || buf == NULL || len == 0 ||
        (uint64_t)offset + (uint64_t)len > VIRTIO_MEDIA_CONFIG_SIZE)
     {
         return false;
@@ -99,23 +94,19 @@ bool virtio_media_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf
     return true;
 }
 
-uint32_t virtio_media_queue_size_max_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+uint32_t virtio_media_queue_size_max_get_cb(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    hs_common_virtio_media_t *dev = (hs_common_virtio_media_t *)usr;
-    (void)base;
-    if(dev == NULL || index > 1u)
+    hs_common_virtio_media_t *d = (hs_common_virtio_media_t *)dev;
+    if(d == NULL || index > 1u)
     {
         return 0;
     }
-    return dev->queue_size;
+    return d->queue_size;
 }
 
-uint32_t virtio_media_queue_role_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+uint32_t virtio_media_queue_role_get_cb(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     if(index == 0u)
     {
         return HS_COMMON_VIRTIO_MEDIA_ROLE_COMMAND;
@@ -127,19 +118,18 @@ uint32_t virtio_media_queue_role_get_cb(void *usr,
     return 0;
 }
 
-bool virtio_media_get_shm_region_cb(void *usr, const hs_common_virtio_device_t *base,
+bool virtio_media_get_shm_region_cb(hs_common_virtio_device_t *dev, 
         uint32_t shmid, uint64_t *base_out, uint64_t *length_out)
 {
-    hs_common_virtio_media_t *dev = (hs_common_virtio_media_t *)usr;
-    (void)base;
-    if(dev == NULL || shmid != 0)
+    hs_common_virtio_media_t *d = (hs_common_virtio_media_t *)dev;
+    if(d == NULL || shmid != 0)
     {
         return false;
     }
-    if(dev->backend != NULL && dev->backend->get_shm_region != NULL)
+    if(d->backend != NULL && d->backend->get_shm_region != NULL)
     {
         uint64_t b = 0, l = 0;
-        int ret = dev->backend->get_shm_region(dev->backend->usr, shmid, &b, &l);
+        int ret = d->backend->get_shm_region(d, shmid, &b, &l);
         if(ret < 0 || l == 0 || !hs_common_virtio_range_valid(b, l))
         {
             return false;
@@ -154,17 +144,17 @@ bool virtio_media_get_shm_region_cb(void *usr, const hs_common_virtio_device_t *
         }
         return true;
     }
-    if(dev->shm0_size == 0)
+    if(d->shm0_size == 0)
     {
         return false;
     }
     if(base_out != NULL)
     {
-        *base_out = dev->shm0_base;
+        *base_out = d->shm0_base;
     }
     if(length_out != NULL)
     {
-        *length_out = dev->shm0_size;
+        *length_out = d->shm0_size;
     }
     return true;
 }
@@ -206,7 +196,7 @@ void virtio_media_config_snapshot_locked(hs_common_virtio_media_t *dev)
         return;
     }
     hs_common_virtio_media_config_t tmp = dev->config;
-    int ret = dev->backend->get_config(dev->backend->usr, &tmp);
+    int ret = dev->backend->get_config(dev, &tmp);
     if(ret < 0)
     {
         return;

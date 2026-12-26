@@ -138,56 +138,56 @@ static inline void hs_sound_test_backend_defaults(hs_sound_test_mock_t *m,
     }
 }
 
-static inline int hs_sound_mock_set_params(void *usr, uint64_t token, void *ctx,
+static inline int hs_sound_mock_set_params(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
         uint32_t stream_id, const hs_common_virtio_sound_pcm_params_t *p)
 {
-    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)usr;
+    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)dev->backend->usr;
     m->calls_set_params++;
     m->last_stream = stream_id;
     (void)p;
     return hs_sound_mock_ret(m, token, ctx);
 }
 
-static inline int hs_sound_mock_simple(void *usr, uint64_t token, void *ctx,
+static inline int hs_sound_mock_simple(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
         uint32_t stream_id)
 {
-    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)usr;
+    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)dev->backend->usr;
     m->last_stream = stream_id;
     return hs_sound_mock_ret(m, token, ctx);
 }
 
-static inline int hs_sound_mock_prepare(void *usr, uint64_t token, void *ctx,
+static inline int hs_sound_mock_prepare(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
         uint32_t stream_id)
 {
-    ((hs_sound_test_mock_t *)usr)->calls_prepare++;
-    return hs_sound_mock_simple(usr, token, ctx, stream_id);
+    ((hs_sound_test_mock_t *)dev->backend->usr)->calls_prepare++;
+    return hs_sound_mock_simple(dev, token, ctx, stream_id);
 }
 
-static inline int hs_sound_mock_release(void *usr, uint64_t token, void *ctx,
+static inline int hs_sound_mock_release(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
         uint32_t stream_id)
 {
-    ((hs_sound_test_mock_t *)usr)->calls_release++;
-    return hs_sound_mock_simple(usr, token, ctx, stream_id);
+    ((hs_sound_test_mock_t *)dev->backend->usr)->calls_release++;
+    return hs_sound_mock_simple(dev, token, ctx, stream_id);
 }
 
-static inline int hs_sound_mock_start(void *usr, uint64_t token, void *ctx,
+static inline int hs_sound_mock_start(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
         uint32_t stream_id)
 {
-    ((hs_sound_test_mock_t *)usr)->calls_start++;
-    return hs_sound_mock_simple(usr, token, ctx, stream_id);
+    ((hs_sound_test_mock_t *)dev->backend->usr)->calls_start++;
+    return hs_sound_mock_simple(dev, token, ctx, stream_id);
 }
 
-static inline int hs_sound_mock_stop(void *usr, uint64_t token, void *ctx,
+static inline int hs_sound_mock_stop(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
         uint32_t stream_id)
 {
-    ((hs_sound_test_mock_t *)usr)->calls_stop++;
-    return hs_sound_mock_simple(usr, token, ctx, stream_id);
+    ((hs_sound_test_mock_t *)dev->backend->usr)->calls_stop++;
+    return hs_sound_mock_simple(dev, token, ctx, stream_id);
 }
 
-static inline int hs_sound_mock_remap(void *usr, uint64_t token, void *ctx,
+static inline int hs_sound_mock_remap(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
         uint32_t jack_id, uint32_t association, uint32_t sequence)
 {
-    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)usr;
+    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)dev->backend->usr;
     m->calls_remap++;
     m->last_jack = jack_id;
     m->last_assoc = association;
@@ -195,11 +195,11 @@ static inline int hs_sound_mock_remap(void *usr, uint64_t token, void *ctx,
     return hs_sound_mock_ret(m, token, ctx);
 }
 
-static inline int hs_sound_mock_write(void *usr, uint64_t token, void *ctx,
+static inline int hs_sound_mock_write(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
         uint32_t stream_id, const uint8_t *data, uint32_t len,
         uint32_t *written, uint32_t *latency_bytes)
 {
-    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)usr;
+    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)dev->backend->usr;
     m->calls_write++;
     m->last_stream = stream_id;
     (void)token;
@@ -216,11 +216,11 @@ static inline int hs_sound_mock_write(void *usr, uint64_t token, void *ctx,
     return m->fail_control ? -1 : 0;
 }
 
-static inline int hs_sound_mock_read(void *usr, uint64_t token, void *ctx,
+static inline int hs_sound_mock_read(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
         uint32_t stream_id, uint8_t *buf, uint32_t max_len,
         uint32_t *read_len, uint32_t *latency_bytes)
 {
-    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)usr;
+    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)dev->backend->usr;
     m->calls_read++;
     m->last_stream = stream_id;
     (void)token;
@@ -240,10 +240,10 @@ static inline int hs_sound_mock_read(void *usr, uint64_t token, void *ctx,
     return m->fail_control ? -1 : 0;
 }
 
-static inline int hs_sound_mock_ctl_read(void *usr, uint64_t token, void *ctx,
+static inline int hs_sound_mock_ctl_read(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
         uint32_t control_id, uint8_t value[512])
 {
-    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)usr;
+    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)dev->backend->usr;
     m->calls_ctl_read++;
     m->last_ctl_id = control_id;
     memset(value, 0, 512);
@@ -251,20 +251,20 @@ static inline int hs_sound_mock_ctl_read(void *usr, uint64_t token, void *ctx,
     return hs_sound_mock_ret(m, token, ctx);
 }
 
-static inline int hs_sound_mock_ctl_write(void *usr, uint64_t token, void *ctx,
+static inline int hs_sound_mock_ctl_write(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
         uint32_t control_id, const uint8_t value[512])
 {
-    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)usr;
+    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)dev->backend->usr;
     m->calls_ctl_write++;
     m->last_ctl_id = control_id;
     memcpy(m->last_ctl_value, value, 512);
     return hs_sound_mock_ret(m, token, ctx);
 }
 
-static inline int hs_sound_mock_enum_item(void *usr, uint64_t token, void *ctx,
+static inline int hs_sound_mock_enum_item(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
         uint32_t control_id, uint32_t item_index, uint8_t item[64])
 {
-    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)usr;
+    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)dev->backend->usr;
     m->calls_enum_item++;
     m->last_ctl_id = control_id;
     memset(item, 0, 64);
@@ -273,10 +273,10 @@ static inline int hs_sound_mock_enum_item(void *usr, uint64_t token, void *ctx,
     return hs_sound_mock_ret(m, token, ctx);
 }
 
-static inline int hs_sound_mock_tlv_info(void *usr, uint64_t token, void *ctx,
+static inline int hs_sound_mock_tlv_info(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
         uint32_t control_id, uint32_t *type, uint32_t *length)
 {
-    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)usr;
+    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)dev->backend->usr;
     m->calls_tlv_info++;
     m->last_ctl_id = control_id;
     *type = m->tlv_type;
@@ -284,11 +284,11 @@ static inline int hs_sound_mock_tlv_info(void *usr, uint64_t token, void *ctx,
     return hs_sound_mock_ret(m, token, ctx);
 }
 
-static inline int hs_sound_mock_tlv_read(void *usr, uint64_t token, void *ctx,
+static inline int hs_sound_mock_tlv_read(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
         uint32_t control_id, uint32_t offset, uint8_t *buf, uint32_t len,
         uint32_t *copied)
 {
-    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)usr;
+    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)dev->backend->usr;
     m->calls_tlv_read++;
     m->last_ctl_id = control_id;
     uint32_t copy = len;
@@ -308,10 +308,10 @@ static inline int hs_sound_mock_tlv_read(void *usr, uint64_t token, void *ctx,
     return hs_sound_mock_ret(m, token, ctx);
 }
 
-static inline int hs_sound_mock_tlv_write(void *usr, uint64_t token, void *ctx,
+static inline int hs_sound_mock_tlv_write(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
         uint32_t control_id, uint32_t type, const uint8_t *value, uint32_t length)
 {
-    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)usr;
+    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)dev->backend->usr;
     m->calls_tlv_write++;
     m->last_ctl_id = control_id;
     m->last_tlv_type = type;
@@ -320,10 +320,10 @@ static inline int hs_sound_mock_tlv_write(void *usr, uint64_t token, void *ctx,
     return hs_sound_mock_ret(m, token, ctx);
 }
 
-static inline int hs_sound_mock_tlv_command(void *usr, uint64_t token, void *ctx,
+static inline int hs_sound_mock_tlv_command(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
         uint32_t control_id, uint32_t type, const uint8_t *value, uint32_t length)
 {
-    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)usr;
+    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)dev->backend->usr;
     m->calls_tlv_command++;
     m->last_ctl_id = control_id;
     m->last_tlv_type = type;
@@ -332,10 +332,10 @@ static inline int hs_sound_mock_tlv_command(void *usr, uint64_t token, void *ctx
     return hs_sound_mock_ret(m, token, ctx);
 }
 
-static inline int hs_sound_mock_poll_completions(void *usr,
-        void (*cb)(void *, uint64_t, void *, int), void *poll_ctx, uint32_t max)
+static inline int hs_sound_mock_poll_completions(hs_common_virtio_sound_t *dev,
+        void (*cb)(hs_common_virtio_sound_t *dev, uint64_t, void *, int), hs_common_virtio_sound_t *poll_ctx, uint32_t max)
 {
-    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)usr;
+    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)dev->backend->usr;
     (void)max;
     m->calls_poll_completions++;
     if(m->pending_valid && cb != NULL)
@@ -347,11 +347,11 @@ static inline int hs_sound_mock_poll_completions(void *usr,
     return 0;
 }
 
-static inline int hs_sound_mock_poll_events(void *usr,
-        void (*cb)(void *, const hs_common_virtio_sound_event_rec_t *),
-        void *poll_ctx, uint32_t max)
+static inline int hs_sound_mock_poll_events(hs_common_virtio_sound_t *dev,
+        void (*cb)(hs_common_virtio_sound_t *dev, const hs_common_virtio_sound_event_rec_t *),
+        hs_common_virtio_sound_t *poll_ctx, uint32_t max)
 {
-    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)usr;
+    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)dev->backend->usr;
     (void)max;
     m->calls_poll_events++;
     if(m->events_pending && cb != NULL)
@@ -363,9 +363,9 @@ static inline int hs_sound_mock_poll_events(void *usr,
     return 0;
 }
 
-static inline void hs_sound_mock_cancel(void *usr, uint64_t token, void *ctx)
+static inline void hs_sound_mock_cancel(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx)
 {
-    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)usr;
+    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)dev->backend->usr;
     m->calls_cancel++;
     m->last_token = token;
     m->last_ctx = ctx;
@@ -375,9 +375,9 @@ static inline void hs_sound_mock_cancel(void *usr, uint64_t token, void *ctx)
     }
 }
 
-static inline void hs_sound_mock_reset(void *usr)
+static inline void hs_sound_mock_reset(hs_common_virtio_sound_t *dev)
 {
-    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)usr;
+    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)dev->backend->usr;
     m->calls_reset++;
     m->pending_valid = 0;
 }

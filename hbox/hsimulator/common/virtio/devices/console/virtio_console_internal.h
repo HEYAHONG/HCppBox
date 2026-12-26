@@ -10,14 +10,12 @@
 #define __HS_COMMON_VIRTIO_DEVICE_CONSOLE_INTERNAL_H__
 #include "virtio_console.h"
 
-hs_common_virtio_error_t virtio_console_get_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, hs_common_virtio_features_t *out);
-hs_common_virtio_error_t virtio_console_validate_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, const hs_common_virtio_features_t *guest);
-uint32_t virtio_console_config_size_cb(void *usr, const hs_common_virtio_device_t *base);
-bool virtio_console_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t len,
+hs_common_virtio_error_t virtio_console_get_features_cb(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out);
+hs_common_virtio_error_t virtio_console_validate_features_cb(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest);
+uint32_t virtio_console_config_size_cb(hs_common_virtio_device_t *dev);
+bool virtio_console_config_read_cb(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf, size_t len,
         bool legacy_native);
-bool virtio_console_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf,
+bool virtio_console_config_write_cb(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf,
         size_t len, bool legacy_native);
 bool virtio_console_neg_locked(const hs_common_virtio_console_t *dev, uint32_t bit);
 bool virtio_console_host_has_cb(const hs_common_virtio_console_t *dev, uint32_t bit);
@@ -25,10 +23,8 @@ uint32_t virtio_console_queue_role_locked(const hs_common_virtio_console_t *dev,
         uint32_t index, uint32_t *port_out, bool *ctrl_out);
 uint32_t virtio_console_queue_size_locked(const hs_common_virtio_console_t *dev,
         uint32_t index);
-uint32_t virtio_console_queue_size_max_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index);
-uint32_t virtio_console_queue_role_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index);
+uint32_t virtio_console_queue_size_max_get_cb(hs_common_virtio_device_t *dev, uint32_t index);
+uint32_t virtio_console_queue_role_get_cb(hs_common_virtio_device_t *dev, uint32_t index);
 bool virtio_console_event_can_push_locked(hs_common_virtio_console_t *dev,
         uint16_t id, uint16_t event);
 bool virtio_console_event_push_locked(hs_common_virtio_console_t *dev,
@@ -56,15 +52,13 @@ hs_common_virtio_error_t virtio_console_pending_events_apply_locked(
         hs_common_virtio_console_t *dev);
 void virtio_console_reset_state_locked(hs_common_virtio_console_t *dev,
         bool full_reset);
-hs_common_virtio_error_t virtio_console_queue_notify_cb(void *usr, uint32_t queue_index,
+hs_common_virtio_error_t virtio_console_queue_notify_cb(hs_common_virtio_device_t *dev, uint32_t queue_index,
         const hs_common_virtio_notify_data_t *notify);
-hs_common_virtio_error_t virtio_console_queue_reset_cb(void *usr, uint32_t queue_index);
-hs_common_virtio_suspend_result_t virtio_console_suspend_ready_cb(void *usr,
-        const hs_common_virtio_device_t *base, bool suspend);
-void virtio_console_reset_cb(void *usr, const hs_common_virtio_device_t *base, bool legacy);
-hs_common_virtio_error_t virtio_console_loop_cb(void *usr,
-        const hs_common_virtio_device_t *base);
-hs_common_virtio_error_t virtio_console_ops_init_cb(void *usr);
-void virtio_console_ops_deinit_cb(void *usr);
+hs_common_virtio_error_t virtio_console_queue_reset_cb(hs_common_virtio_device_t *dev, uint32_t queue_index);
+hs_common_virtio_suspend_result_t virtio_console_suspend_ready_cb(hs_common_virtio_device_t *dev, bool suspend);
+void virtio_console_reset_cb(hs_common_virtio_device_t *dev, bool legacy);
+hs_common_virtio_error_t virtio_console_loop_cb(hs_common_virtio_device_t *dev);
+hs_common_virtio_error_t virtio_console_ops_init_cb(hs_common_virtio_device_t *dev);
+void virtio_console_ops_deinit_cb(hs_common_virtio_device_t *dev);
 
 #endif // __HS_COMMON_VIRTIO_DEVICE_CONSOLE_INTERNAL_H__

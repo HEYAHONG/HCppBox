@@ -131,7 +131,7 @@ hs_common_virtio_error_t virtio_blk_zone_init_locked(hs_common_virtio_blk_t *dev
         uint8_t type;
         if(dev->backend_copy.zone_type != NULL)
         {
-            type = dev->backend_copy.zone_type(dev->backend_copy.usr, i);
+            type = dev->backend_copy.zone_type(dev, i);
         }
         else
         {

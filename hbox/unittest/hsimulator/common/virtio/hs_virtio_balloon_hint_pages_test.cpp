@@ -109,7 +109,7 @@ static bool run(void)
             HS_COMMON_VIRTIO_OK);
     uint64_t old_token = g_mock.last_hint_token;
     uint32_t old_gen = g_mock.last_hint_gen;
-    void *old_ctx = g_mock.last_hint_ctx;
+    hs_common_virtio_balloon_page_ctx_t *old_ctx = g_mock.last_hint_ctx;
     hs_common_virtio_balloon_pages_t old_pages = g_mock.hint_pages;
     g_mock.hint_result = 3;
     publish_page_cmd(4, 0x10000, 0x11500, 8, true, false);
@@ -117,7 +117,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(g_mock.hint_calls == 3);
     HS_VIRTIO_TEST_CHECK(hs_virtio_test_mem_load_u8(&g_env.mem, 0x11500) == 0x40);
     HS_VIRTIO_TEST_CHECK(!old_pages.write(old_ctx, old_token, old_gen, 0, 0, stale, 4));
-    HS_VIRTIO_TEST_CHECK(!old_pages.write((void *)((uintptr_t)old_ctx + 4),
+    HS_VIRTIO_TEST_CHECK(!old_pages.write((hs_common_virtio_balloon_page_ctx_t *)((uintptr_t)old_ctx + 4),
             old_token, old_gen, 0, 0, stale, 4));
     HS_VIRTIO_TEST_CHECK(hs_virtio_test_mem_load_u8(&g_env.mem, 0x11500) == 0x40);
 

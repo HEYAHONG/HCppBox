@@ -59,14 +59,18 @@ typedef enum
     HS_COMMON_VIRTIO_BALLOON_BACKEND_PENDING = 2
 } hs_common_virtio_balloon_backend_result_t;
 
+typedef struct hs_common_virtio_balloon_t hs_common_virtio_balloon_t;
+typedef struct hs_common_virtio_balloon_page_ctx hs_common_virtio_balloon_page_ctx_t;
+
 typedef struct hs_common_virtio_balloon_pages
 {
-    void *ctx;
+    hs_common_virtio_balloon_page_ctx_t *ctx;
     uint16_t count;
-    bool (*get)(void *ctx, uint64_t token, uint32_t generation,
-                uint16_t index, uint64_t *gpa, size_t *len);
-    bool (*write)(void *ctx, uint64_t token, uint32_t generation,
-                  uint16_t index, size_t off, const uint8_t *data, size_t len);
+    bool (*get)(hs_common_virtio_balloon_page_ctx_t *ctx, uint64_t token,
+                uint32_t generation, uint16_t index, uint64_t *gpa, size_t *len);
+    bool (*write)(hs_common_virtio_balloon_page_ctx_t *ctx, uint64_t token,
+                  uint32_t generation, uint16_t index, size_t off,
+                  const uint8_t *data, size_t len);
 } hs_common_virtio_balloon_pages_t;
 
 typedef struct hs_common_virtio_balloon_backend
@@ -76,34 +80,33 @@ typedef struct hs_common_virtio_balloon_backend
     uint32_t require_must_tell_host : 1;
     uint32_t reporting_requires_poison : 1;
     uint32_t reserved_flags : 30;
-    bool (*inflate_pfn)(void *usr, uint32_t pfn);
-    bool (*deflate_pfn)(void *usr, uint32_t pfn);
-    void (*stats_begin)(void *usr);
-    void (*stats_tag)(void *usr, uint16_t tag, uint64_t val);
-    void (*stats_commit)(void *usr);
-    bool (*stats_poll)(void *usr);
-    void (*stats_reset)(void *usr);
+    bool (*inflate_pfn)(hs_common_virtio_balloon_t *dev, uint32_t pfn);
+    bool (*deflate_pfn)(hs_common_virtio_balloon_t *dev, uint32_t pfn);
+    void (*stats_begin)(hs_common_virtio_balloon_t *dev);
+    void (*stats_tag)(hs_common_virtio_balloon_t *dev, uint16_t tag, uint64_t val);
+    void (*stats_commit)(hs_common_virtio_balloon_t *dev);
+    bool (*stats_poll)(hs_common_virtio_balloon_t *dev);
+    void (*stats_reset)(hs_common_virtio_balloon_t *dev);
     hs_common_virtio_balloon_backend_result_t (*hint_pages)(
-            void *usr, uint64_t token, void *ctx, uint32_t cmd_id,
-            const hs_common_virtio_balloon_pages_t *pages);
+            hs_common_virtio_balloon_t *dev, uint64_t token, void *ctx,
+            uint32_t cmd_id, const hs_common_virtio_balloon_pages_t *pages);
     hs_common_virtio_balloon_backend_result_t (*report_pages)(
-            void *usr, uint64_t token, void *ctx,
+            hs_common_virtio_balloon_t *dev, uint64_t token, void *ctx,
             const hs_common_virtio_balloon_pages_t *pages,
             bool poison_negotiated, uint32_t poison_val);
-    void (*cancel)(void *usr, uint64_t token, void *ctx);
-    void (*actual_changed)(void *usr, uint32_t actual);
-    void (*poison_val_changed)(void *usr, uint32_t poison_val);
-    hs_common_virtio_suspend_result_t (*suspend)(void *usr, bool suspend);
-    void (*reset)(void *usr);
-    void (*deinit)(void *usr);
+    void (*cancel)(hs_common_virtio_balloon_t *dev, uint64_t token, void *ctx);
+    void (*actual_changed)(hs_common_virtio_balloon_t *dev, uint32_t actual);
+    void (*poison_val_changed)(hs_common_virtio_balloon_t *dev, uint32_t poison_val);
+    hs_common_virtio_suspend_result_t (*suspend)(hs_common_virtio_balloon_t *dev,
+            bool suspend);
+    void (*reset)(hs_common_virtio_balloon_t *dev);
+    void (*deinit)(hs_common_virtio_balloon_t *dev);
 } hs_common_virtio_balloon_backend_t;
 
 void hs_common_virtio_balloon_backend_set_feature_capabilities(
         hs_common_virtio_balloon_backend_t *backend, uint32_t capabilities);
 uint32_t hs_common_virtio_balloon_backend_get_feature_capabilities(
         const hs_common_virtio_balloon_backend_t *backend);
-
-typedef struct hs_common_virtio_balloon_t hs_common_virtio_balloon_t;
 
 typedef struct hs_common_virtio_balloon_chain_slot
 {
@@ -116,7 +119,7 @@ typedef struct hs_common_virtio_balloon_chain_slot
     uint32_t reserved_bits : 30;
 } hs_common_virtio_balloon_chain_slot_t;
 
-typedef struct hs_common_virtio_balloon_page_ctx
+struct hs_common_virtio_balloon_page_ctx
 {
     hs_common_virtio_balloon_t *owner;
     hs_common_virtio_chain_t chain;
@@ -131,7 +134,7 @@ typedef struct hs_common_virtio_balloon_page_ctx
     uint32_t poison_negotiated : 1;
     uint32_t reserved_bits : 28;
     uint32_t poison_val;
-} hs_common_virtio_balloon_page_ctx_t;
+};
 
 struct hs_common_virtio_balloon_t
 {

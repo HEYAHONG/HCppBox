@@ -2,11 +2,10 @@
 
 static bool g_commit_saw_lock = false;
 
-static void test_commit(void *usr, hs_common_virtio_device_t *dev, bool legacy)
+static void test_commit(hs_common_virtio_device_t *dev, bool legacy)
 {
-    (void)dev;
     (void)legacy;
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     if(m->lock != NULL && m->lock->depth == 1)
     {
         g_commit_saw_lock = true;

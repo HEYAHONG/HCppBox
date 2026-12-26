@@ -51,8 +51,8 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_config_generation_get(&g_dev.base) == gen1 + 1);
     HS_VIRTIO_TEST_CHECK(hs_vt_negotiate_split(&g_dev.base,
             { HS_COMMON_VIRTIO_RTC_F_ALARM }) == HS_COMMON_VIRTIO_OK);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev, &g_dev.base, 1) == 2);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_size_max_get(&g_dev, &g_dev.base, 1) == 64);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev.base, 1) == 2);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_size_max_get(&g_dev.base, 1) == 64);
     HS_VIRTIO_TEST_CHECK(hs_vt_q_setup_split(&g_dev.base, 0, 4) != NULL);
     hs_virtio_test_mem_store_u16(&g_env.mem, HS_VT_Q0_AVAIL + 2, 0);
     hs_virtio_test_mem_store_u16(&g_env.mem, HS_VT_Q0_USED + 2, 0);

@@ -31,7 +31,7 @@ void virtio_iommu_reset_state_locked(hs_common_virtio_iommu_t *dev, bool cancel_
     virtio_iommu_request_cancel_locked(dev);
     if(cancel_backend && dev->backend != NULL && dev->backend->reset != NULL)
     {
-        dev->backend->reset(dev->backend->usr);
+        dev->backend->reset(dev);
     }
     memset(dev->endpoints, 0, sizeof(dev->endpoints));
     memset(dev->domains, 0, sizeof(dev->domains));
@@ -41,55 +41,55 @@ void virtio_iommu_reset_state_locked(hs_common_virtio_iommu_t *dev, bool cancel_
     dev->pending_initial_bypass = 0;
 }
 
-hs_common_virtio_error_t virtio_iommu_ops_init_cb(void *usr)
+hs_common_virtio_error_t virtio_iommu_ops_init_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_iommu_t *dev = (hs_common_virtio_iommu_t *)usr;
-    if(dev == NULL || dev->backend == NULL)
+    hs_common_virtio_iommu_t *d = (hs_common_virtio_iommu_t *)dev;
+    if(d == NULL || d->backend == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    const hs_common_virtio_iommu_backend_t *b = dev->backend;
-    dev->caps = b->caps;
+    const hs_common_virtio_iommu_backend_t *b = d->backend;
+    d->caps = b->caps;
     if(b->get_caps != NULL)
     {
-        hs_common_virtio_iommu_caps_t tmp = dev->caps;
-        int ret = b->get_caps(b->usr, &tmp);
+        hs_common_virtio_iommu_caps_t tmp = d->caps;
+        int ret = b->get_caps(d, &tmp);
         if(ret < 0)
         {
             return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
         }
         if(ret == 0)
         {
-            dev->caps = tmp;
+            d->caps = tmp;
         }
     }
-    if(dev->caps.page_size_mask == 0)
+    if(d->caps.page_size_mask == 0)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    if(dev->caps.input_range_valid != 0 &&
-       dev->caps.input_start > dev->caps.input_end)
+    if(d->caps.input_range_valid != 0 &&
+       d->caps.input_start > d->caps.input_end)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    if(dev->caps.domain_range_valid != 0 &&
-       dev->caps.domain_start > dev->caps.domain_end)
+    if(d->caps.domain_range_valid != 0 &&
+       d->caps.domain_start > d->caps.domain_end)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    if(dev->caps.initial_bypass > 1u)
+    if(d->caps.initial_bypass > 1u)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    if(dev->caps.bypass_config != 0)
+    if(d->caps.bypass_config != 0)
     {
-        dev->caps.bypass = 0;
+        d->caps.bypass = 0;
     }
-    if(dev->caps.probe != 0)
+    if(d->caps.probe != 0)
     {
-        if(dev->caps.probe_size == 0 ||
-           dev->caps.probe_size > HS_COMMON_VIRTIO_IOMMU_MAX_PROBE_SIZE ||
-           (dev->caps.probe_size % 4u) != 0)
+        if(d->caps.probe_size == 0 ||
+           d->caps.probe_size > HS_COMMON_VIRTIO_IOMMU_MAX_PROBE_SIZE ||
+           (d->caps.probe_size % 4u) != 0)
         {
             return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
         }
@@ -103,30 +103,30 @@ hs_common_virtio_error_t virtio_iommu_ops_init_cb(void *usr)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    dev->requestq_size = b->requestq_size;
-    dev->eventq_size = b->eventq_size;
-    dev->initial_bypass = dev->caps.initial_bypass & 1u;
-    dev->bypass = dev->caps.bypass_config != 0 ? dev->initial_bypass : 0;
-    dev->pending_initial_bypass_valid = 0;
-    dev->pending_initial_bypass = 0;
-    memset(dev->endpoints, 0, sizeof(dev->endpoints));
-    memset(dev->domains, 0, sizeof(dev->domains));
-    memset(dev->mappings, 0, sizeof(dev->mappings));
-    memset(&dev->request, 0, sizeof(dev->request));
-    dev->request.dev = dev;
-    virtio_iommu_fault_clear_locked(dev);
-    dev->next_token = 0;
+    d->requestq_size = b->requestq_size;
+    d->eventq_size = b->eventq_size;
+    d->initial_bypass = d->caps.initial_bypass & 1u;
+    d->bypass = d->caps.bypass_config != 0 ? d->initial_bypass : 0;
+    d->pending_initial_bypass_valid = 0;
+    d->pending_initial_bypass = 0;
+    memset(d->endpoints, 0, sizeof(d->endpoints));
+    memset(d->domains, 0, sizeof(d->domains));
+    memset(d->mappings, 0, sizeof(d->mappings));
+    memset(&d->request, 0, sizeof(d->request));
+    d->request.dev = d;
+    virtio_iommu_fault_clear_locked(d);
+    d->next_token = 0;
     return HS_COMMON_VIRTIO_OK;
 }
 
-void virtio_iommu_ops_deinit_cb(void *usr)
+void virtio_iommu_ops_deinit_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_iommu_t *dev = (hs_common_virtio_iommu_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_iommu_t *d = (hs_common_virtio_iommu_t *)dev;
+    if(d == NULL)
     {
         return;
     }
-    virtio_iommu_reset_state_locked(dev, true);
+    virtio_iommu_reset_state_locked(d, true);
 }
 
 size_t hs_common_virtio_iommu_get_size(void)
@@ -209,56 +209,54 @@ hs_common_virtio_error_t hs_common_virtio_iommu_loop(hs_common_virtio_iommu_t *d
     return hs_common_virtio_mmio_loop(&dev->mmio);
 }
 
-void virtio_iommu_reset_cb(void *usr, const hs_common_virtio_device_t *base, bool legacy)
+void virtio_iommu_reset_cb(hs_common_virtio_device_t *dev, bool legacy)
 {
-    (void)base;
     (void)legacy;
-    hs_common_virtio_iommu_t *dev = (hs_common_virtio_iommu_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_iommu_t *d = (hs_common_virtio_iommu_t *)dev;
+    if(d == NULL)
     {
         return;
     }
-    virtio_iommu_reset_state_locked(dev, true);
+    virtio_iommu_reset_state_locked(d, true);
 }
 
-hs_common_virtio_error_t virtio_iommu_queue_reset_cb(void *usr, uint32_t queue_index)
+hs_common_virtio_error_t virtio_iommu_queue_reset_cb(hs_common_virtio_device_t *dev, uint32_t queue_index)
 {
-    hs_common_virtio_iommu_t *dev = (hs_common_virtio_iommu_t *)usr;
-    if(dev == NULL || queue_index > 1u)
+    hs_common_virtio_iommu_t *d = (hs_common_virtio_iommu_t *)dev;
+    if(d == NULL || queue_index > 1u)
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
     if(queue_index == 0u)
     {
-        virtio_iommu_request_cancel_locked(dev);
+        virtio_iommu_request_cancel_locked(d);
     }
     else
     {
-        virtio_iommu_fault_clear_locked(dev);
+        virtio_iommu_fault_clear_locked(d);
     }
     return HS_COMMON_VIRTIO_OK;
 }
 
-hs_common_virtio_error_t virtio_iommu_queue_notify_cb(void *usr, uint32_t queue_index,
+hs_common_virtio_error_t virtio_iommu_queue_notify_cb(hs_common_virtio_device_t *dev, uint32_t queue_index,
         const hs_common_virtio_notify_data_t *notify)
 {
     (void)notify;
-    hs_common_virtio_iommu_t *dev = (hs_common_virtio_iommu_t *)usr;
-    if(dev == NULL || queue_index > 1u)
+    hs_common_virtio_iommu_t *d = (hs_common_virtio_iommu_t *)dev;
+    if(d == NULL || queue_index > 1u)
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
     if(queue_index == 0u)
     {
-        return virtio_iommu_process_requestq_locked(dev);
+        return virtio_iommu_process_requestq_locked(d);
     }
-    return virtio_iommu_fault_send_locked(dev);
+    return virtio_iommu_fault_send_locked(d);
 }
 
-static void virtio_iommu_completion_cb(void *poll_ctx, uint64_t token,
+static void virtio_iommu_completion_cb(hs_common_virtio_iommu_t *dev, uint64_t token,
         void *req_ctx, int status)
 {
-    hs_common_virtio_iommu_t *dev = (hs_common_virtio_iommu_t *)poll_ctx;
     if(dev == NULL || token == 0)
     {
         return;
@@ -272,42 +270,40 @@ static void virtio_iommu_completion_cb(void *poll_ctx, uint64_t token,
     }
 }
 
-hs_common_virtio_error_t virtio_iommu_loop_cb(void *usr,
-        const hs_common_virtio_device_t *base)
+hs_common_virtio_error_t virtio_iommu_loop_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_iommu_t *dev = (hs_common_virtio_iommu_t *)usr;
-    (void)base;
-    if(dev == NULL)
+    hs_common_virtio_iommu_t *d = (hs_common_virtio_iommu_t *)dev;
+    if(d == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    bool active = hs_common_virtio_device_can_process_locked(&dev->base) &&
-                  hs_common_virtio_device_config_update_allowed_locked(&dev->base);
-    bool drain = hs_common_virtio_device_suspend_pending_locked(&dev->base);
+    bool active = hs_common_virtio_device_can_process_locked(&d->base) &&
+                  hs_common_virtio_device_config_update_allowed_locked(&d->base);
+    bool drain = hs_common_virtio_device_suspend_pending_locked(&d->base);
     if(active)
     {
-        virtio_iommu_apply_pending_bypass_locked(dev);
+        virtio_iommu_apply_pending_bypass_locked(d);
     }
-    if(dev->request.active && dev->request.pending &&
-       (active || drain) && dev->backend != NULL &&
-       dev->backend->poll_completions != NULL)
+    if(d->request.active && d->request.pending &&
+       (active || drain) && d->backend != NULL &&
+       d->backend->poll_completions != NULL)
     {
         hs_common_virtio_queue_t *q0 =
-                hs_common_virtio_device_queue_get_locked(&dev->base, 0u);
+                hs_common_virtio_device_queue_get_locked(&d->base, 0u);
         if(q0 != NULL && hs_common_virtio_queue_is_ready_locked(q0) &&
            !hs_common_virtio_queue_is_resetting_locked(q0))
         {
-            (void)dev->backend->poll_completions(dev->backend->usr,
-                    virtio_iommu_completion_cb, dev, 8u);
+            (void)d->backend->poll_completions(d,
+                    virtio_iommu_completion_cb, d, 8u);
         }
     }
-    if(dev->request.active && dev->request.pending &&
-       dev->request.completion_ready)
+    if(d->request.active && d->request.pending &&
+       d->request.completion_ready)
     {
-        int status = dev->request.completion_status;
-        dev->request.completion_ready = 0;
+        int status = d->request.completion_status;
+        d->request.completion_ready = 0;
         hs_common_virtio_error_t err =
-                virtio_iommu_request_handle_completion_locked(dev, status);
+                virtio_iommu_request_handle_completion_locked(d, status);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
@@ -317,13 +313,13 @@ hs_common_virtio_error_t virtio_iommu_loop_cb(void *usr,
     {
         return HS_COMMON_VIRTIO_OK;
     }
-    virtio_iommu_fault_poll_locked(dev);
-    hs_common_virtio_error_t err = virtio_iommu_fault_send_locked(dev);
+    virtio_iommu_fault_poll_locked(d);
+    hs_common_virtio_error_t err = virtio_iommu_fault_send_locked(d);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    return virtio_iommu_process_requestq_locked(dev);
+    return virtio_iommu_process_requestq_locked(d);
 }
 
 void hs_common_virtio_iommu_system_reset_locked(hs_common_virtio_iommu_t *dev)

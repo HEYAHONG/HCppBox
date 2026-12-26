@@ -11,9 +11,9 @@ typedef struct
     uint32_t calls;
 } loop_ctx_t;
 
-static hs_common_virtio_error_t test_loop(void *usr, const hs_common_virtio_device_t *dev)
+static hs_common_virtio_error_t test_loop(hs_common_virtio_device_t *dev)
 {
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     loop_ctx_t *ctx = (loop_ctx_t *)m->user_ctx;
     ctx->calls++;
     hs_common_virtio_chain_t chain;
@@ -49,7 +49,6 @@ static hs_common_virtio_error_t test_loop(void *usr, const hs_common_virtio_devi
         ctx->complete_err = (uint32_t)(err == HS_COMMON_VIRTIO_OK ? 0 : 1);
         if(err != HS_COMMON_VIRTIO_OK) return err;
     }
-    (void)dev;
     return HS_COMMON_VIRTIO_OK;
 }
 

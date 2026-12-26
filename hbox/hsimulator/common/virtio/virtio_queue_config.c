@@ -298,7 +298,7 @@ hs_common_virtio_error_t hs_common_virtio_queue_reset_with_hook_locked(
     hs_common_virtio_error_t err = HS_COMMON_VIRTIO_OK;
     if(dev != NULL && dev->ops != NULL && dev->ops->queue_reset != NULL)
     {
-        err = dev->ops->queue_reset(dev->usr, q->index);
+        err = dev->ops->queue_reset(dev, q->index);
     }
     hs_common_virtio_queue_reset_full_locked(q);
     if(err != HS_COMMON_VIRTIO_OK && dev != NULL)

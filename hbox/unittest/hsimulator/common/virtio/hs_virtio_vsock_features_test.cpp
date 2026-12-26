@@ -25,7 +25,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(!hs_common_virtio_feature_test(h, HS_COMMON_VIRTIO_F_ADMIN_VQ));
     HS_VIRTIO_TEST_CHECK(g_dev.ops.features_commit == NULL);
     hs_common_virtio_features_t guest = hs_vt_features({});
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &guest) == HS_COMMON_VIRTIO_OK);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &guest) == HS_COMMON_VIRTIO_OK);
     uint32_t gen = hs_common_virtio_device_config_generation_get(&g_dev.base);
     HS_VIRTIO_TEST_CHECK(hs_vsock_negotiate(&g_dev, {HS_COMMON_VIRTIO_VSOCK_F_STREAM}) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_config_generation_get(&g_dev.base) == gen);

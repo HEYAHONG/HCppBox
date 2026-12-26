@@ -8,9 +8,8 @@ typedef struct
 
 static reset_ctx_t g_reset_ctx;
 
-static void custom_reset(void *usr, const hs_common_virtio_device_t *dev, bool legacy)
+static void custom_reset(hs_common_virtio_device_t *dev, bool legacy)
 {
-    (void)usr;
     (void)legacy;
     g_reset_ctx.status_seen = hs_common_virtio_device_status_get_locked(dev);
     g_reset_ctx.order++;

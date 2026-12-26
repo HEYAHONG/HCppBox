@@ -25,7 +25,6 @@ static void build_out(const hs_common_virtio_blk_backend_config_t *cfg,
     (void)cfg;
     build_cmd(&g_env.mem, 0x8000, HS_COMMON_VIRTIO_BLK_T_OUT, flags, 0);
     memset(g_env.mem.buf + 0x8000 + 16, 0x55, 512);
-    uint32_t out_len = 16 + 512;
     (void)in_len;
 }
 

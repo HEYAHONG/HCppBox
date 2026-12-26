@@ -8,68 +8,68 @@ static void cb_enter(void)
     g_cb_calls++;
     if(g_lock == NULL || g_lock->depth != 1u) g_cb_bad_depth = true;
 }
-static hs_common_virtio_vsock_res_t lock_req(void *usr,
+static hs_common_virtio_vsock_res_t lock_req(hs_common_virtio_vsock_t *dev,
         const hs_common_virtio_vsock_connect_req_t *req, uint64_t token, void *ctx,
         uint32_t *bid)
 {
-    cb_enter(); return hs_vsock_mock_request_connect(usr, req, token, ctx, bid);
+    cb_enter(); return hs_vsock_mock_request_connect(dev, req, token, ctx, bid);
 }
-static hs_common_virtio_vsock_res_t lock_tx(void *usr, uint32_t bid, const uint8_t *d,
+static hs_common_virtio_vsock_res_t lock_tx(hs_common_virtio_vsock_t *dev, uint32_t bid, const uint8_t *d,
         size_t len, uint32_t flags, uint64_t token, void *ctx, size_t *consumed)
 {
-    cb_enter(); return hs_vsock_mock_tx_data(usr, bid, d, len, flags, token, ctx, consumed);
+    cb_enter(); return hs_vsock_mock_tx_data(dev, bid, d, len, flags, token, ctx, consumed);
 }
-static void lock_cancel(void *usr, uint64_t token, void *ctx)
+static void lock_cancel(hs_common_virtio_vsock_t *dev, uint64_t token, void *ctx)
 {
-    cb_enter(); hs_vsock_mock_cancel(usr, token, ctx);
+    cb_enter(); hs_vsock_mock_cancel(dev, token, ctx);
 }
-static bool lock_poll(void *usr, hs_common_virtio_vsock_completion_t *out)
+static bool lock_poll(hs_common_virtio_vsock_t *dev, hs_common_virtio_vsock_completion_t *out)
 {
-    cb_enter(); return hs_vsock_mock_poll_completion(usr, out);
+    cb_enter(); return hs_vsock_mock_poll_completion(dev, out);
 }
-static void lock_connected(void *usr, uint32_t bid)
+static void lock_connected(hs_common_virtio_vsock_t *dev, uint32_t bid)
 {
-    cb_enter(); hs_vsock_mock_connected(usr, bid);
+    cb_enter(); hs_vsock_mock_connected(dev, bid);
 }
-static void lock_shutdown(void *usr, uint32_t bid, uint32_t flags)
+static void lock_shutdown(hs_common_virtio_vsock_t *dev, uint32_t bid, uint32_t flags)
 {
-    cb_enter(); hs_vsock_mock_shutdown(usr, bid, flags);
+    cb_enter(); hs_vsock_mock_shutdown(dev, bid, flags);
 }
-static void lock_peer_rst(void *usr, uint32_t bid)
+static void lock_peer_rst(hs_common_virtio_vsock_t *dev, uint32_t bid)
 {
-    cb_enter(); hs_vsock_mock_peer_rst(usr, bid);
+    cb_enter(); hs_vsock_mock_peer_rst(dev, bid);
 }
-static void lock_credit(void *usr, uint32_t bid, uint32_t alloc, uint32_t fwd)
+static void lock_credit(hs_common_virtio_vsock_t *dev, uint32_t bid, uint32_t alloc, uint32_t fwd)
 {
-    cb_enter(); hs_vsock_mock_credit_changed(usr, bid, alloc, fwd);
+    cb_enter(); hs_vsock_mock_credit_changed(dev, bid, alloc, fwd);
 }
-static void lock_closed(void *usr, uint32_t bid)
+static void lock_closed(hs_common_virtio_vsock_t *dev, uint32_t bid)
 {
-    cb_enter(); hs_vsock_mock_closed(usr, bid);
+    cb_enter(); hs_vsock_mock_closed(dev, bid);
 }
-static int lock_rx_poll(void *usr, uint32_t bid, const uint8_t **data, size_t *len, uint32_t *flags)
+static int lock_rx_poll(hs_common_virtio_vsock_t *dev, uint32_t bid, const uint8_t **data, size_t *len, uint32_t *flags)
 {
-    cb_enter(); return hs_vsock_mock_rx_poll(usr, bid, data, len, flags);
+    cb_enter(); return hs_vsock_mock_rx_poll(dev, bid, data, len, flags);
 }
-static void lock_rx_consume(void *usr, uint32_t bid, size_t consumed)
+static void lock_rx_consume(hs_common_virtio_vsock_t *dev, uint32_t bid, size_t consumed)
 {
-    cb_enter(); hs_vsock_mock_rx_consume(usr, bid, consumed);
+    cb_enter(); hs_vsock_mock_rx_consume(dev, bid, consumed);
 }
-static uint64_t lock_time(void *usr)
+static uint64_t lock_time(hs_common_virtio_vsock_t *dev)
 {
-    cb_enter(); return hs_vsock_mock_time(usr);
+    cb_enter(); return hs_vsock_mock_time(dev);
 }
-static void lock_qreset(void *usr, uint16_t q)
+static void lock_qreset(hs_common_virtio_vsock_t *dev, uint16_t q)
 {
-    cb_enter(); hs_vsock_mock_queue_reset(usr, q);
+    cb_enter(); hs_vsock_mock_queue_reset(dev, q);
 }
-static void lock_stop(void *usr)
+static void lock_stop(hs_common_virtio_vsock_t *dev)
 {
-    cb_enter(); hs_vsock_mock_stop(usr);
+    cb_enter(); hs_vsock_mock_stop(dev);
 }
-static void lock_reset(void *usr)
+static void lock_reset(hs_common_virtio_vsock_t *dev)
 {
-    cb_enter(); hs_vsock_mock_reset(usr);
+    cb_enter(); hs_vsock_mock_reset(dev);
 }
 static bool run(void)
 {

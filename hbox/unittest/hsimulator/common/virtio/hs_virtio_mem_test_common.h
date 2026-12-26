@@ -28,10 +28,10 @@ typedef struct hs_mem_test_mock
 } hs_mem_test_mock_t;
 
 static inline hs_common_virtio_mem_backend_result_t hs_mem_mock_set_blocks(
-        void *usr, hs_common_virtio_mem_t *dev, uint64_t token, void *ctx,
+        hs_common_virtio_mem_t *dev, uint64_t token, void *ctx,
         uint64_t addr, uint16_t nb_blocks, bool plug)
 {
-    hs_mem_test_mock_t *m = (hs_mem_test_mock_t *)usr;
+    hs_mem_test_mock_t *m = (hs_mem_test_mock_t *)dev->backend_copy.usr;
     m->set_calls++;
     m->last_addr = addr;
     m->last_nb = nb_blocks;
@@ -48,9 +48,9 @@ static inline hs_common_virtio_mem_backend_result_t hs_mem_mock_set_blocks(
 }
 
 static inline hs_common_virtio_mem_backend_result_t hs_mem_mock_unplug_all(
-        void *usr, hs_common_virtio_mem_t *dev, uint64_t token, void *ctx)
+        hs_common_virtio_mem_t *dev, uint64_t token, void *ctx)
 {
-    hs_mem_test_mock_t *m = (hs_mem_test_mock_t *)usr;
+    hs_mem_test_mock_t *m = (hs_mem_test_mock_t *)dev->backend_copy.usr;
     m->unplug_all_calls++;
     m->last_token = token;
     if(token == 0)
@@ -69,10 +69,10 @@ static inline hs_common_virtio_mem_backend_result_t hs_mem_mock_unplug_all(
     return (hs_common_virtio_mem_backend_result_t)m->unplug_all_result;
 }
 
-static inline void hs_mem_mock_cancel(void *usr, hs_common_virtio_mem_t *dev,
+static inline void hs_mem_mock_cancel(hs_common_virtio_mem_t *dev,
         uint64_t token, void *ctx)
 {
-    hs_mem_test_mock_t *m = (hs_mem_test_mock_t *)usr;
+    hs_mem_test_mock_t *m = (hs_mem_test_mock_t *)dev->backend_copy.usr;
     m->cancel_calls++;
     m->last_token = token;
     m->pending = 0;
@@ -80,9 +80,9 @@ static inline void hs_mem_mock_cancel(void *usr, hs_common_virtio_mem_t *dev,
     (void)ctx;
 }
 
-static inline void hs_mem_mock_poll(void *usr, hs_common_virtio_mem_t *dev)
+static inline void hs_mem_mock_poll(hs_common_virtio_mem_t *dev)
 {
-    hs_mem_test_mock_t *m = (hs_mem_test_mock_t *)usr;
+    hs_mem_test_mock_t *m = (hs_mem_test_mock_t *)dev->backend_copy.usr;
     if(m->pending && m->poll_ready)
     {
         m->pending = 0;
@@ -91,30 +91,30 @@ static inline void hs_mem_mock_poll(void *usr, hs_common_virtio_mem_t *dev)
     }
 }
 
-static inline void hs_mem_mock_reset(void *usr, hs_common_virtio_mem_t *dev)
+static inline void hs_mem_mock_reset(hs_common_virtio_mem_t *dev)
 {
-    hs_mem_test_mock_t *m = (hs_mem_test_mock_t *)usr;
+    hs_mem_test_mock_t *m = (hs_mem_test_mock_t *)dev->backend_copy.usr;
     m->reset_calls++;
     (void)dev;
 }
 
-static inline void hs_mem_mock_suspend(void *usr, hs_common_virtio_mem_t *dev)
+static inline void hs_mem_mock_suspend(hs_common_virtio_mem_t *dev)
 {
-    hs_mem_test_mock_t *m = (hs_mem_test_mock_t *)usr;
+    hs_mem_test_mock_t *m = (hs_mem_test_mock_t *)dev->backend_copy.usr;
     m->suspend_calls++;
     (void)dev;
 }
 
-static inline void hs_mem_mock_resume(void *usr, hs_common_virtio_mem_t *dev)
+static inline void hs_mem_mock_resume(hs_common_virtio_mem_t *dev)
 {
-    hs_mem_test_mock_t *m = (hs_mem_test_mock_t *)usr;
+    hs_mem_test_mock_t *m = (hs_mem_test_mock_t *)dev->backend_copy.usr;
     m->resume_calls++;
     (void)dev;
 }
 
-static inline void hs_mem_mock_deinit(void *usr)
+static inline void hs_mem_mock_deinit(hs_common_virtio_mem_t *dev)
 {
-    hs_mem_test_mock_t *m = (hs_mem_test_mock_t *)usr;
+    hs_mem_test_mock_t *m = (hs_mem_test_mock_t *)dev->backend_copy.usr;
     m->deinit_calls++;
 }
 

@@ -9,11 +9,10 @@
 #include "virtio_mem_internal.h"
 #include <string.h>
 
-hs_common_virtio_error_t virtio_mem_get_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, hs_common_virtio_features_t *out)
+hs_common_virtio_error_t virtio_mem_get_features_cb(hs_common_virtio_device_t *base,
+        hs_common_virtio_features_t *out)
 {
-    (void)base;
-    hs_common_virtio_mem_t *dev = (hs_common_virtio_mem_t *)usr;
+    hs_common_virtio_mem_t *dev = (hs_common_virtio_mem_t *)base;
     if(dev == NULL || out == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -40,11 +39,10 @@ hs_common_virtio_error_t virtio_mem_get_features_cb(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-hs_common_virtio_error_t virtio_mem_validate_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, const hs_common_virtio_features_t *guest)
+hs_common_virtio_error_t virtio_mem_validate_features_cb(hs_common_virtio_device_t *base,
+        const hs_common_virtio_features_t *guest)
 {
-    (void)base;
-    hs_common_virtio_mem_t *dev = (hs_common_virtio_mem_t *)usr;
+    hs_common_virtio_mem_t *dev = (hs_common_virtio_mem_t *)base;
     if(dev == NULL || guest == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -59,12 +57,12 @@ hs_common_virtio_error_t virtio_mem_validate_features_cb(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-void virtio_mem_features_commit_cb(void *usr, hs_common_virtio_device_t *base,
+void virtio_mem_features_commit_cb(hs_common_virtio_device_t *base,
         bool legacy)
 {
     (void)legacy;
-    hs_common_virtio_mem_t *dev = (hs_common_virtio_mem_t *)usr;
-    if(dev == NULL || base == NULL)
+    hs_common_virtio_mem_t *dev = (hs_common_virtio_mem_t *)base;
+    if(dev == NULL)
     {
         return;
     }
@@ -76,17 +74,16 @@ void virtio_mem_features_commit_cb(void *usr, hs_common_virtio_device_t *base,
     hs_common_virtio_device_queues_refresh_locked(base);
 }
 
-uint32_t virtio_mem_config_size_cb(void *usr, const hs_common_virtio_device_t *base)
+uint32_t virtio_mem_config_size_cb(hs_common_virtio_device_t *base)
 {
-    (void)usr;
     (void)base;
     return 56u;
 }
 
-bool virtio_mem_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t len,
+bool virtio_mem_config_read_cb(hs_common_virtio_device_t *base, uint32_t offset, uint8_t *buf, size_t len,
         bool legacy_native)
 {
-    hs_common_virtio_mem_t *dev = (hs_common_virtio_mem_t *)usr;
+    hs_common_virtio_mem_t *dev = (hs_common_virtio_mem_t *)base;
     if(dev == NULL || buf == NULL || offset > 56u || len > 56u - offset)
     {
         return false;
@@ -110,10 +107,10 @@ bool virtio_mem_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t 
     return true;
 }
 
-bool virtio_mem_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf, size_t len,
+bool virtio_mem_config_write_cb(hs_common_virtio_device_t *base, uint32_t offset, const uint8_t *buf, size_t len,
         bool legacy_native)
 {
-    (void)usr;
+    (void)base;
     (void)offset;
     (void)buf;
     (void)len;

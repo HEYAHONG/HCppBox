@@ -25,15 +25,16 @@ typedef struct hs_rpmb_test_mock
     uint32_t deinit_calls;
 } hs_rpmb_test_mock_t;
 
-static inline bool hs_rpmb_mock_key_present(void *usr)
+static inline bool hs_rpmb_mock_key_present(hs_common_virtio_rpmb_t *dev)
 {
-    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)usr;
+    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)dev->backend_copy.usr;
     return m->key_present != 0;
 }
 
-static inline bool hs_rpmb_mock_key_program(void *usr, const uint8_t key[32])
+static inline bool hs_rpmb_mock_key_program(hs_common_virtio_rpmb_t *dev,
+        const uint8_t key[32])
 {
-    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)usr;
+    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)dev->backend_copy.usr;
     m->key_program_calls++;
     if(m->key_present || m->key_program_fail)
     {
@@ -44,24 +45,25 @@ static inline bool hs_rpmb_mock_key_program(void *usr, const uint8_t key[32])
     return true;
 }
 
-static inline uint32_t hs_rpmb_mock_counter_get(void *usr)
+static inline uint32_t hs_rpmb_mock_counter_get(hs_common_virtio_rpmb_t *dev)
 {
-    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)usr;
+    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)dev->backend_copy.usr;
     return m->counter;
 }
 
-static inline bool hs_rpmb_mock_counter_commit(void *usr, uint32_t new_counter)
+static inline bool hs_rpmb_mock_counter_commit(hs_common_virtio_rpmb_t *dev,
+        uint32_t new_counter)
 {
-    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)usr;
+    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)dev->backend_copy.usr;
     m->counter_commit_calls++;
     m->counter = new_counter;
     return true;
 }
 
-static inline bool hs_rpmb_mock_data_read_block(void *usr, uint16_t address,
-        uint8_t data[256])
+static inline bool hs_rpmb_mock_data_read_block(hs_common_virtio_rpmb_t *dev,
+        uint16_t address, uint8_t data[256])
 {
-    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)usr;
+    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)dev->backend_copy.usr;
     m->data_read_calls++;
     if(address >= HS_RPMB_TEST_MAX_BLOCKS || m->read_fail ||
        (m->fail_block != 0 && address == m->fail_block))
@@ -72,10 +74,10 @@ static inline bool hs_rpmb_mock_data_read_block(void *usr, uint16_t address,
     return true;
 }
 
-static inline bool hs_rpmb_mock_data_write_block(void *usr, uint16_t address,
-        const uint8_t data[256])
+static inline bool hs_rpmb_mock_data_write_block(hs_common_virtio_rpmb_t *dev,
+        uint16_t address, const uint8_t data[256])
 {
-    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)usr;
+    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)dev->backend_copy.usr;
     m->data_write_calls++;
     if(address >= HS_RPMB_TEST_MAX_BLOCKS || m->write_fail ||
        (m->fail_block != 0 && address == m->fail_block))
@@ -86,9 +88,10 @@ static inline bool hs_rpmb_mock_data_write_block(void *usr, uint16_t address,
     return true;
 }
 
-static inline bool hs_rpmb_mock_mac_begin(void *usr, const uint8_t key[32])
+static inline bool hs_rpmb_mock_mac_begin(hs_common_virtio_rpmb_t *dev,
+        const uint8_t key[32])
 {
-    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)usr;
+    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)dev->backend_copy.usr;
     for(uint32_t i = 0; i < 32; i++)
     {
         m->mac_state[i] = key[i] ^ 0x5au;
@@ -96,9 +99,10 @@ static inline bool hs_rpmb_mock_mac_begin(void *usr, const uint8_t key[32])
     return true;
 }
 
-static inline bool hs_rpmb_mock_mac_update(void *usr, const uint8_t *data, uint32_t len)
+static inline bool hs_rpmb_mock_mac_update(hs_common_virtio_rpmb_t *dev,
+        const uint8_t *data, uint32_t len)
 {
-    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)usr;
+    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)dev->backend_copy.usr;
     for(uint32_t i = 0; i < len; i++)
     {
         uint32_t idx = i % 32u;
@@ -107,16 +111,17 @@ static inline bool hs_rpmb_mock_mac_update(void *usr, const uint8_t *data, uint3
     return true;
 }
 
-static inline bool hs_rpmb_mock_mac_final(void *usr, uint8_t out[32])
+static inline bool hs_rpmb_mock_mac_final(hs_common_virtio_rpmb_t *dev,
+        uint8_t out[32])
 {
-    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)usr;
+    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)dev->backend_copy.usr;
     memcpy(out, m->mac_state, 32);
     return true;
 }
 
-static inline void hs_rpmb_mock_deinit(void *usr)
+static inline void hs_rpmb_mock_deinit(hs_common_virtio_rpmb_t *dev)
 {
-    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)usr;
+    hs_rpmb_test_mock_t *m = (hs_rpmb_test_mock_t *)dev->backend_copy.usr;
     m->deinit_calls++;
 }
 

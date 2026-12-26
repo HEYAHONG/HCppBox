@@ -44,7 +44,7 @@ static hs_common_virtio_error_t virtio_device_features_build(
     hs_common_virtio_features_zero(&raw);
     if(dev->ops->get_features != NULL)
     {
-        hs_common_virtio_error_t err = dev->ops->get_features(dev->usr, dev, &raw);
+        hs_common_virtio_error_t err = dev->ops->get_features((hs_common_virtio_device_t *)dev, &raw);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;

@@ -25,7 +25,7 @@ static bool run(void)
     hs_gpu_test_send(&g, 0, 40, 24);
     hs_vt_notify(&g.dev.base, 0);
     uint32_t used_before = hs_m5_used_idx(&g.q[0], &g.env);
-    HS_VIRTIO_TEST_CHECK(g.dev.ops.queue_reset(&g.dev, 0) == HS_COMMON_VIRTIO_OK);
+    HS_VIRTIO_TEST_CHECK(g.dev.ops.queue_reset(&g.dev.base, 0) == HS_COMMON_VIRTIO_OK);
     g.mock.pending_valid = 1; g.mock.pending_token = tok; g.mock.pending_ctx = ctx; g.mock.completion_status = 0;
     hs_vt_loop(&g.dev.base);
     HS_VIRTIO_TEST_CHECK(hs_m5_used_idx(&g.q[0], &g.env) == used_before);

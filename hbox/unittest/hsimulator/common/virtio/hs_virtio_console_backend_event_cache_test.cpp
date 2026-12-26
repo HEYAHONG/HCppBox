@@ -52,9 +52,9 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_config_generation_get(&g_dev.base) == gen);
     HS_VIRTIO_TEST_CHECK((hs_common_virtio_device_interrupt_status_get(&g_dev.base) & 2u) == 0);
     /* queue_reset 清对应队列挂起事件缓存 */
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev, 0) == HS_COMMON_VIRTIO_OK);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev.base, 0) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(g_dev.ports[0].pend_input == 0);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev, 1) == HS_COMMON_VIRTIO_OK);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev.base, 1) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(g_dev.ports[0].pend_writable == 0);
     /* 恢复后活跃 loop 应用缓存 */
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_status_write(&g_dev.base, status_base()) == HS_COMMON_VIRTIO_OK);

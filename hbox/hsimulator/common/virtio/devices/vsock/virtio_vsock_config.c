@@ -52,17 +52,16 @@ bool virtio_vsock_seqpacket_enabled_locked(const hs_common_virtio_vsock_t *dev)
     return virtio_vsock_neg_locked(dev, HS_COMMON_VIRTIO_VSOCK_F_SEQPACKET);
 }
 
-hs_common_virtio_error_t virtio_vsock_get_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, hs_common_virtio_features_t *out)
+hs_common_virtio_error_t virtio_vsock_get_features_cb(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
 {
-    hs_common_virtio_vsock_t *dev = (hs_common_virtio_vsock_t *)usr;
-    if(dev == NULL || base == NULL || out == NULL)
+    hs_common_virtio_vsock_t *self = (hs_common_virtio_vsock_t *)dev;
+    if(self == NULL || dev == NULL || out == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
     hs_common_virtio_features_zero(out);
-    uint32_t requested = dev->params.features;
-    uint32_t caps = dev->backend_copy.caps;
+    uint32_t requested = self->params.features;
+    uint32_t caps = self->backend_copy.caps;
     if((requested & (1u << HS_COMMON_VIRTIO_VSOCK_F_STREAM)) != 0 &&
        (caps & HS_COMMON_VIRTIO_VSOCK_CAP_STREAM) != 0)
     {
@@ -87,42 +86,41 @@ hs_common_virtio_error_t virtio_vsock_get_features_cb(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-hs_common_virtio_error_t virtio_vsock_validate_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, const hs_common_virtio_features_t *guest)
+hs_common_virtio_error_t virtio_vsock_validate_features_cb(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
+    (void)dev;
     (void)guest;
     return HS_COMMON_VIRTIO_OK;
 }
 
-uint32_t virtio_vsock_config_size_cb(void *usr, const hs_common_virtio_device_t *base)
+uint32_t virtio_vsock_config_size_cb(hs_common_virtio_device_t *dev)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
+    (void)dev;
     return 8u;
 }
 
-bool virtio_vsock_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t len,
+bool virtio_vsock_config_read_cb(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf, size_t len,
         bool legacy_native)
 {
-    hs_common_virtio_vsock_t *dev = (hs_common_virtio_vsock_t *)usr;
+    hs_common_virtio_vsock_t *self = (hs_common_virtio_vsock_t *)dev;
     (void)legacy_native;
-    if(dev == NULL || buf == NULL || len == 0 ||
+    if(self == NULL || buf == NULL || len == 0 ||
        (uint64_t)offset + (uint64_t)len > 8u)
     {
         return false;
     }
     uint8_t image[8];
-    hs_common_virtio_encode_u64(image, dev->guest_cid, false);
+    hs_common_virtio_encode_u64(image, self->guest_cid, false);
     memcpy(buf, image + offset, len);
     return true;
 }
 
-bool virtio_vsock_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf,
+bool virtio_vsock_config_write_cb(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf,
         size_t len, bool legacy_native)
 {
-    (void)usr;
+    (void)dev;
     (void)offset;
     (void)buf;
     (void)len;
@@ -171,22 +169,20 @@ uint32_t virtio_vsock_queue_size_locked(const hs_common_virtio_vsock_t *dev,
     return 0;
 }
 
-uint32_t virtio_vsock_queue_size_max_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+uint32_t virtio_vsock_queue_size_max_get_cb(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    (void)base;
-    hs_common_virtio_vsock_t *dev = (hs_common_virtio_vsock_t *)usr;
-    if(dev == NULL) return 0;
-    return virtio_vsock_queue_size_locked(dev, index);
+    (void)dev;
+    hs_common_virtio_vsock_t *self = (hs_common_virtio_vsock_t *)dev;
+    if(self == NULL) return 0;
+    return virtio_vsock_queue_size_locked(self, index);
 }
 
-uint32_t virtio_vsock_queue_role_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+uint32_t virtio_vsock_queue_role_get_cb(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    (void)base;
-    hs_common_virtio_vsock_t *dev = (hs_common_virtio_vsock_t *)usr;
-    if(dev == NULL) return 0;
-    return virtio_vsock_queue_role_locked(dev, index);
+    (void)dev;
+    hs_common_virtio_vsock_t *self = (hs_common_virtio_vsock_t *)dev;
+    if(self == NULL) return 0;
+    return virtio_vsock_queue_role_locked(self, index);
 }
 
 uint64_t virtio_vsock_next_token_locked(hs_common_virtio_vsock_t *dev)

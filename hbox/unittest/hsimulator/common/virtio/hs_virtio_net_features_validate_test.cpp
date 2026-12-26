@@ -18,23 +18,23 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_net_test_init(&g_dev, &g_env, &g_backend,
             HS_COMMON_VIRTIO_MMIO_VERSION_2) == HS_COMMON_VIRTIO_OK);
     hs_common_virtio_features_t guest = hs_vt_features({HS_COMMON_VIRTIO_NET_F_HOST_TSO4});
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &guest) == HS_COMMON_VIRTIO_ERR_BAD_FEATURES);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &guest) == HS_COMMON_VIRTIO_ERR_BAD_FEATURES);
     guest = hs_vt_features({HS_COMMON_VIRTIO_NET_F_CSUM, HS_COMMON_VIRTIO_NET_F_HOST_TSO4, HS_COMMON_VIRTIO_NET_F_HOST_ECN});
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &guest) == HS_COMMON_VIRTIO_OK);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &guest) == HS_COMMON_VIRTIO_OK);
     guest = hs_vt_features({HS_COMMON_VIRTIO_NET_F_HOST_ECN});
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &guest) == HS_COMMON_VIRTIO_ERR_BAD_FEATURES);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &guest) == HS_COMMON_VIRTIO_ERR_BAD_FEATURES);
     guest = hs_vt_features({HS_COMMON_VIRTIO_NET_F_GUEST_TSO4});
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &guest) == HS_COMMON_VIRTIO_ERR_BAD_FEATURES);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &guest) == HS_COMMON_VIRTIO_ERR_BAD_FEATURES);
     guest = hs_vt_features({HS_COMMON_VIRTIO_NET_F_CTRL_RX});
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &guest) == HS_COMMON_VIRTIO_ERR_BAD_FEATURES);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &guest) == HS_COMMON_VIRTIO_ERR_BAD_FEATURES);
     guest = hs_vt_features({HS_COMMON_VIRTIO_NET_F_CTRL_VQ, HS_COMMON_VIRTIO_NET_F_RSS_CONTEXT});
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &guest) == HS_COMMON_VIRTIO_ERR_BAD_FEATURES);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &guest) == HS_COMMON_VIRTIO_ERR_BAD_FEATURES);
     guest = hs_vt_features({HS_COMMON_VIRTIO_NET_F_CTRL_VQ, HS_COMMON_VIRTIO_NET_F_RSS, HS_COMMON_VIRTIO_NET_F_RSS_CONTEXT, HS_COMMON_VIRTIO_NET_F_HASH_TUNNEL});
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &guest) == HS_COMMON_VIRTIO_OK);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &guest) == HS_COMMON_VIRTIO_OK);
     guest = hs_vt_features({HS_COMMON_VIRTIO_NET_F_CTRL_VQ, HS_COMMON_VIRTIO_NET_F_CTRL_RX_EXTRA, HS_COMMON_VIRTIO_NET_F_HASH_REPORT});
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &guest) == HS_COMMON_VIRTIO_OK);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &guest) == HS_COMMON_VIRTIO_OK);
     guest = hs_vt_features({HS_COMMON_VIRTIO_NET_F_RSC_EXT});
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &guest) == HS_COMMON_VIRTIO_ERR_BAD_FEATURES);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &guest) == HS_COMMON_VIRTIO_ERR_BAD_FEATURES);
     /* FEATURES_OK 写入失败时状态保持 */
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_status_write(&g_dev.base, HS_COMMON_VIRTIO_STATUS_ACKNOWLEDGE) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_status_write(&g_dev.base, HS_COMMON_VIRTIO_STATUS_DRIVER) == HS_COMMON_VIRTIO_OK);

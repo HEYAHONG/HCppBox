@@ -56,24 +56,27 @@ typedef enum
     HS_COMMON_VIRTIO_RTC_BACKEND_PENDING = 5
 } hs_common_virtio_rtc_backend_result_t;
 
+typedef struct hs_common_virtio_rtc_t hs_common_virtio_rtc_t;
+
 typedef struct hs_common_virtio_rtc_backend
 {
     void *usr;
     uint16_t num_clocks;
     const hs_common_virtio_rtc_clock_info_t *clocks;
     hs_common_virtio_rtc_backend_result_t (*read_clock_snapshot)(
-            void *usr, uint16_t clock_id, uint64_t *reading_ns);
+            hs_common_virtio_rtc_t *dev, uint16_t clock_id, uint64_t *reading_ns);
     hs_common_virtio_rtc_backend_result_t (*read_clock)(
-            void *usr, uint64_t token, void *ctx, uint16_t clock_id,
+            hs_common_virtio_rtc_t *dev, uint64_t token, void *ctx, uint16_t clock_id,
             uint64_t *reading_ns);
     hs_common_virtio_rtc_backend_result_t (*read_cross)(
-            void *usr, uint64_t token, void *ctx, uint16_t clock_id,
+            hs_common_virtio_rtc_t *dev, uint64_t token, void *ctx, uint16_t clock_id,
             uint8_t hw_counter, uint64_t *reading_ns, uint64_t *counter_cycles);
     hs_common_virtio_rtc_backend_result_t (*cross_cap)(
-            void *usr, uint16_t clock_id, uint8_t hw_counter, uint8_t *supported);
-    void (*cancel)(void *usr, uint64_t token, void *ctx);
-    hs_common_virtio_suspend_result_t (*suspend)(void *usr, bool suspend);
-    void (*deinit)(void *usr);
+            hs_common_virtio_rtc_t *dev, uint16_t clock_id, uint8_t hw_counter,
+            uint8_t *supported);
+    void (*cancel)(hs_common_virtio_rtc_t *dev, uint64_t token, void *ctx);
+    hs_common_virtio_suspend_result_t (*suspend)(hs_common_virtio_rtc_t *dev, bool suspend);
+    void (*deinit)(hs_common_virtio_rtc_t *dev);
 } hs_common_virtio_rtc_backend_t;
 
 typedef struct hs_common_virtio_rtc_req_ctx
@@ -115,7 +118,7 @@ typedef struct hs_common_virtio_rtc_clock_state
     uint32_t reserved : 26;
 } hs_common_virtio_rtc_clock_state_t;
 
-typedef struct hs_common_virtio_rtc_t
+struct hs_common_virtio_rtc_t
 {
     hs_common_virtio_device_t base;
     hs_common_virtio_mmio_t mmio;
@@ -129,7 +132,7 @@ typedef struct hs_common_virtio_rtc_t
     uint32_t request_work_pending : 1;
     uint32_t alarm_work_pending : 1;
     uint32_t reserved_flags : 30;
-} hs_common_virtio_rtc_t;
+};
 
 typedef struct hs_common_virtio_rtc_runtime
 {

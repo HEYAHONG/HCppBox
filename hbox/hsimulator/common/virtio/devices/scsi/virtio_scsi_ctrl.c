@@ -79,7 +79,7 @@ void virtio_scsi_cancel_req_slots_qidx_locked(hs_common_virtio_scsi_t *dev,
         {
             if(s->token != 0 && dev->backend_copy.cancel != NULL)
             {
-                dev->backend_copy.cancel(dev->backend_copy.usr, dev, s->token, s);
+                dev->backend_copy.cancel(dev, s->token, s);
             }
             virtio_scsi_slot_reset(s);
         }
@@ -99,7 +99,7 @@ void virtio_scsi_cancel_ctrl_slots_locked(hs_common_virtio_scsi_t *dev)
         {
             if(s->token != 0 && dev->backend_copy.cancel != NULL)
             {
-                dev->backend_copy.cancel(dev->backend_copy.usr, dev, s->token, s);
+                dev->backend_copy.cancel(dev, s->token, s);
             }
             virtio_scsi_slot_reset(s);
         }
@@ -121,7 +121,7 @@ void virtio_scsi_cancel_all_req_slots_locked(hs_common_virtio_scsi_t *dev)
             {
                 if(s->token != 0 && dev->backend_copy.cancel != NULL)
                 {
-                    dev->backend_copy.cancel(dev->backend_copy.usr, dev, s->token, s);
+                    dev->backend_copy.cancel(dev, s->token, s);
                 }
                 virtio_scsi_slot_reset(s);
             }
@@ -480,7 +480,7 @@ static hs_common_virtio_error_t virtio_scsi_tmf_cancel_matches_locked(
             {
                 if(s->token != 0 && dev->backend_copy.cancel != NULL)
                 {
-                    dev->backend_copy.cancel(dev->backend_copy.usr, dev, s->token, s);
+                    dev->backend_copy.cancel(dev, s->token, s);
                 }
                 memset(&s->result, 0, sizeof(s->result));
                 s->result.response = response;
@@ -537,7 +537,7 @@ static hs_common_virtio_error_t virtio_scsi_ctrl_handle_tmf_locked(
             target_lun[1] = lun[1];
             hs_common_virtio_scsi_lun_info_t info;
             memset(&info, 0, sizeof(info));
-            bool ok = dev->backend_copy.lun_info(dev->backend_copy.usr,
+            bool ok = dev->backend_copy.lun_info(dev,
                     target_lun, &info);
             target_exists = ok && info.exists != 0;
         }
@@ -614,7 +614,7 @@ static hs_common_virtio_error_t virtio_scsi_ctrl_handle_tmf_locked(
     view.legacy = legacy ? 1u : 0u;
     uint8_t response = default_response;
     hs_common_virtio_scsi_backend_status_t st = dev->backend_copy.tmf(
-            dev->backend_copy.usr, dev, &view, slot->token, slot, &response);
+            dev, &view, slot->token, slot, &response);
     if(st == HS_COMMON_VIRTIO_SCSI_BACKEND_PENDING)
     {
         if(!slot->done)
@@ -707,7 +707,7 @@ static hs_common_virtio_error_t virtio_scsi_ctrl_handle_an_locked(
     uint32_t event_actual = 0;
     uint8_t response = HS_COMMON_VIRTIO_SCSI_S_OK;
     hs_common_virtio_scsi_backend_status_t st = dev->backend_copy.an(
-            dev->backend_copy.usr, dev, &view, slot->token, slot,
+            dev, &view, slot->token, slot,
             &event_actual, &response);
     if(st == HS_COMMON_VIRTIO_SCSI_BACKEND_PENDING)
     {

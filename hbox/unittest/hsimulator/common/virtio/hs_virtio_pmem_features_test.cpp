@@ -37,7 +37,7 @@ static bool run(void)
     host = hs_common_virtio_device_host_features_get(&g_dev.base);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_feature_test(host, HS_COMMON_VIRTIO_PMEM_F_SHMEM_REGION));
     hs_common_virtio_features_t guest = hs_vt_features({ HS_COMMON_VIRTIO_PMEM_F_SHMEM_REGION });
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &guest) ==
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &guest) ==
             HS_COMMON_VIRTIO_OK);
     hs_common_virtio_pmem_deinit(&g_dev);
 

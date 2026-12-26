@@ -58,6 +58,8 @@ typedef struct hs_common_virtio_input_cfg_entry
     uint8_t data[128];
 } hs_common_virtio_input_cfg_entry_t;
 
+typedef struct hs_common_virtio_input_t hs_common_virtio_input_t;
+
 typedef struct hs_common_virtio_input_params
 {
     const hs_common_virtio_input_cfg_entry_t *entries;
@@ -68,12 +70,12 @@ typedef struct hs_common_virtio_input_backend
 {
     void *usr;
     hs_common_virtio_input_params_t params;
-    void (*status)(void *usr, const hs_common_virtio_input_event_t *ev);
-    void (*active)(void *usr, bool active);
-    void (*events_dropped)(void *usr, uint32_t count);
-    void (*queue_reset)(void *usr, uint16_t queue_index);
-    void (*stop)(void *usr);
-    void (*reset)(void *usr);
+    void (*status)(hs_common_virtio_input_t *dev, const hs_common_virtio_input_event_t *ev);
+    void (*active)(hs_common_virtio_input_t *dev, bool active);
+    void (*events_dropped)(hs_common_virtio_input_t *dev, uint32_t count);
+    void (*queue_reset)(hs_common_virtio_input_t *dev, uint16_t queue_index);
+    void (*stop)(hs_common_virtio_input_t *dev);
+    void (*reset)(hs_common_virtio_input_t *dev);
 } hs_common_virtio_input_backend_t;
 
 typedef struct hs_common_virtio_input_t

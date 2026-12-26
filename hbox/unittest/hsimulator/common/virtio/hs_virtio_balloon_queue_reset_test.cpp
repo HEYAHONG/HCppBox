@@ -17,12 +17,12 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_balloon_setup(&g_dev, &g_env, &g_mock, &g_backend, 2,
             0u, false, false) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(hs_vt_negotiate_split(&g_dev.base, {}) == HS_COMMON_VIRTIO_OK);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev, 5) == HS_COMMON_VIRTIO_ERR_QUEUE);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev, 2) == HS_COMMON_VIRTIO_ERR_QUEUE);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev, 3) == HS_COMMON_VIRTIO_ERR_QUEUE);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev, 4) == HS_COMMON_VIRTIO_ERR_QUEUE);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev, 0) == HS_COMMON_VIRTIO_OK);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev, 1) == HS_COMMON_VIRTIO_OK);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev.base, 5) == HS_COMMON_VIRTIO_ERR_QUEUE);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev.base, 2) == HS_COMMON_VIRTIO_ERR_QUEUE);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev.base, 3) == HS_COMMON_VIRTIO_ERR_QUEUE);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev.base, 4) == HS_COMMON_VIRTIO_ERR_QUEUE);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev.base, 0) == HS_COMMON_VIRTIO_OK);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev.base, 1) == HS_COMMON_VIRTIO_OK);
     hs_common_virtio_balloon_deinit(&g_dev);
 
     HS_VIRTIO_TEST_CHECK(hs_balloon_setup(&g_dev, &g_env, &g_mock, &g_backend, 2,
@@ -125,7 +125,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(g_mock.report_calls == 1);
     HS_VIRTIO_TEST_CHECK(g_dev.reporting_count == 1);
     uint64_t token = g_mock.last_report_token;
-    void *ctx = g_mock.last_report_ctx;
+    hs_common_virtio_balloon_page_ctx_t *ctx = g_mock.last_report_ctx;
     uint32_t gen_before_q4 = g_dev.priv_generation;
     reset_queue_no_loop(4);
     HS_VIRTIO_TEST_CHECK(g_mock.cancel_calls == 1);
@@ -166,7 +166,7 @@ static bool run(void)
     reset_queue_no_loop(3);
     HS_VIRTIO_TEST_CHECK(g_dev.pending_hint_op_valid == 1);
     hs_common_virtio_device_lock(&g_dev.base);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev, 3) == HS_COMMON_VIRTIO_OK);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev.base, 3) == HS_COMMON_VIRTIO_OK);
     hs_common_virtio_device_unlock(&g_dev.base);
     HS_VIRTIO_TEST_CHECK(g_dev.pending_hint_op_valid == 0);
     HS_VIRTIO_TEST_CHECK(g_dev.pending_hint_op ==

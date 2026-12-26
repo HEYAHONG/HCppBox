@@ -18,7 +18,7 @@ static bool run(void)
     hs_vt_notify(&g_dev.base, 0);
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);
     uint64_t token = g_mock.last_token;
-    void *ctx = g_mock.last_ctx;
+    hs_common_virtio_i2c_req_ctx_t *ctx = g_mock.last_ctx;
     uint32_t gen = g_mock.last_generation;
     const hs_common_virtio_i2c_buf_t *buf = g_mock.last_buf;
     HS_VIRTIO_TEST_CHECK(token != 0 && ctx != NULL && buf != NULL && buf->len == 4);
@@ -32,8 +32,8 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(!buf->write(ctx, token, gen, 0, bad, 0) || true);
     HS_VIRTIO_TEST_CHECK(!buf->write(ctx, token + 1, gen, 0, bad, 1));
     HS_VIRTIO_TEST_CHECK(!buf->write(ctx, token, gen + 1, 0, bad, 1));
-    HS_VIRTIO_TEST_CHECK(!buf->write((void *)((uintptr_t)ctx + 4), token, gen, 0, bad, 1));
-    HS_VIRTIO_TEST_CHECK(!buf->read((void *)((uintptr_t)ctx + 4), token, gen, 0, bad, 1));
+    HS_VIRTIO_TEST_CHECK(!buf->write((hs_common_virtio_i2c_req_ctx_t *)((uintptr_t)ctx + 4), token, gen, 0, bad, 1));
+    HS_VIRTIO_TEST_CHECK(!buf->read((hs_common_virtio_i2c_req_ctx_t *)((uintptr_t)ctx + 4), token, gen, 0, bad, 1));
     HS_VIRTIO_TEST_CHECK(hs_virtio_test_mem_load_u8(&g_env.mem, 0x10300) == 0);
     uint8_t rx[4] = { 1, 2, 3, 4 };
     HS_VIRTIO_TEST_CHECK(buf->write(ctx, token, gen, 0, rx, 4));
@@ -67,7 +67,7 @@ static bool run(void)
     hs_vt_notify(&g_dev.base, 0);
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);
     uint64_t token2 = g_mock.last_token;
-    void *ctx2 = g_mock.last_ctx;
+    hs_common_virtio_i2c_req_ctx_t *ctx2 = g_mock.last_ctx;
     uint32_t gen2 = g_mock.last_generation;
     HS_VIRTIO_TEST_CHECK(token2 != token && ctx2 == ctx && gen2 != gen);
     uint8_t stale[4] = { 0x77, 0x77, 0x77, 0x77 };

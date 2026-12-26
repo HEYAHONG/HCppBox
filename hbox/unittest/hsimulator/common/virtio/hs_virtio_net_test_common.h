@@ -71,10 +71,10 @@ typedef struct hs_net_test_mock
     uint32_t read_fail_count;
 } hs_net_test_mock_t;
 
-static inline hs_common_virtio_net_tx_result_t hs_net_mock_tx(void *usr,
+static inline hs_common_virtio_net_tx_result_t hs_net_mock_tx(hs_common_virtio_net_t *dev,
         const hs_common_virtio_net_tx_packet_t *pkt, uint64_t token, void *ctx)
 {
-    hs_net_test_mock_t *m = (hs_net_test_mock_t *)usr;
+    hs_net_test_mock_t *m = (hs_net_test_mock_t *)dev->backend_copy.usr;
     m->tx_calls++;
     m->last_token = token;
     m->last_ctx = ctx;
@@ -99,10 +99,10 @@ static inline hs_common_virtio_net_tx_result_t hs_net_mock_tx(void *usr,
     return (hs_common_virtio_net_tx_result_t)m->tx_result;
 }
 
-static inline bool hs_net_mock_tx_poll(void *usr,
+static inline bool hs_net_mock_tx_poll(hs_common_virtio_net_t *dev,
         hs_common_virtio_net_tx_completion_t *out)
 {
-    hs_net_test_mock_t *m = (hs_net_test_mock_t *)usr;
+    hs_net_test_mock_t *m = (hs_net_test_mock_t *)dev->backend_copy.usr;
     if(m->comp_index >= m->comp_count)
     {
         return false;
@@ -118,18 +118,18 @@ static inline bool hs_net_mock_tx_poll(void *usr,
     return true;
 }
 
-static inline void hs_net_mock_tx_cancel(void *usr, uint64_t token, void *ctx)
+static inline void hs_net_mock_tx_cancel(hs_common_virtio_net_t *dev, uint64_t token, void *ctx)
 {
-    hs_net_test_mock_t *m = (hs_net_test_mock_t *)usr;
+    hs_net_test_mock_t *m = (hs_net_test_mock_t *)dev->backend_copy.usr;
     m->tx_cancel_calls++;
     m->last_cancel_token = token;
     m->last_cancel_ctx = ctx;
 }
 
-static inline int hs_net_mock_rx_poll(void *usr,
+static inline int hs_net_mock_rx_poll(hs_common_virtio_net_t *dev,
         hs_common_virtio_net_rx_packet_t *pkt)
 {
-    hs_net_test_mock_t *m = (hs_net_test_mock_t *)usr;
+    hs_net_test_mock_t *m = (hs_net_test_mock_t *)dev->backend_copy.usr;
     m->rx_poll_calls++;
     if(m->rx_poll_result < 0)
     {
@@ -145,40 +145,40 @@ static inline int hs_net_mock_rx_poll(void *usr,
     return 1;
 }
 
-static inline void hs_net_mock_rx_release(void *usr,
+static inline void hs_net_mock_rx_release(hs_common_virtio_net_t *dev,
         const hs_common_virtio_net_rx_packet_t *pkt)
 {
     (void)pkt;
-    hs_net_test_mock_t *m = (hs_net_test_mock_t *)usr;
+    hs_net_test_mock_t *m = (hs_net_test_mock_t *)dev->backend_copy.usr;
     m->rx_release_calls++;
 }
 
-static inline uint64_t hs_net_mock_time(void *usr)
+static inline uint64_t hs_net_mock_time(hs_common_virtio_net_t *dev)
 {
-    hs_net_test_mock_t *m = (hs_net_test_mock_t *)usr;
+    hs_net_test_mock_t *m = (hs_net_test_mock_t *)dev->backend_copy.usr;
     m->time_calls++;
     return m->time_now;
 }
 
-static inline void hs_net_mock_offloads(void *usr, uint64_t offloads)
+static inline void hs_net_mock_offloads(hs_common_virtio_net_t *dev, uint64_t offloads)
 {
-    hs_net_test_mock_t *m = (hs_net_test_mock_t *)usr;
+    hs_net_test_mock_t *m = (hs_net_test_mock_t *)dev->backend_copy.usr;
     m->offloads_calls++;
     m->last_offloads = offloads;
 }
 
-static inline void hs_net_mock_mq(void *usr, uint16_t tx, uint16_t rx)
+static inline void hs_net_mock_mq(hs_common_virtio_net_t *dev, uint16_t tx, uint16_t rx)
 {
-    hs_net_test_mock_t *m = (hs_net_test_mock_t *)usr;
+    hs_net_test_mock_t *m = (hs_net_test_mock_t *)dev->backend_copy.usr;
     m->mq_calls++;
     m->last_tx_pairs = tx;
     m->last_rx_pairs = rx;
 }
 
-static inline void hs_net_mock_rss(void *usr, const uint16_t *table,
+static inline void hs_net_mock_rss(hs_common_virtio_net_t *dev, const uint16_t *table,
         uint16_t len, uint16_t uc)
 {
-    hs_net_test_mock_t *m = (hs_net_test_mock_t *)usr;
+    hs_net_test_mock_t *m = (hs_net_test_mock_t *)dev->backend_copy.usr;
     m->rss_calls++;
     m->last_rss_len = len;
     m->last_rss_unclassified = uc;
@@ -188,10 +188,10 @@ static inline void hs_net_mock_rss(void *usr, const uint16_t *table,
     }
 }
 
-static inline void hs_net_mock_hash(void *usr, uint32_t types, const uint8_t *key,
+static inline void hs_net_mock_hash(hs_common_virtio_net_t *dev, uint32_t types, const uint8_t *key,
         uint32_t key_len, uint32_t tunnel)
 {
-    hs_net_test_mock_t *m = (hs_net_test_mock_t *)usr;
+    hs_net_test_mock_t *m = (hs_net_test_mock_t *)dev->backend_copy.usr;
     m->hash_calls++;
     m->last_hash_types = types;
     m->last_hash_key_len = key_len;
@@ -202,22 +202,22 @@ static inline void hs_net_mock_hash(void *usr, uint32_t types, const uint8_t *ke
     m->last_tunnel_types = tunnel;
 }
 
-static inline void hs_net_mock_mac(void *usr, const uint8_t mac[6])
+static inline void hs_net_mock_mac(hs_common_virtio_net_t *dev, const uint8_t mac[6])
 {
-    hs_net_test_mock_t *m = (hs_net_test_mock_t *)usr;
+    hs_net_test_mock_t *m = (hs_net_test_mock_t *)dev->backend_copy.usr;
     m->mac_calls++;
     memcpy(m->last_mac, mac, 6);
 }
 
-static inline void hs_net_mock_stop(void *usr)
+static inline void hs_net_mock_stop(hs_common_virtio_net_t *dev)
 {
-    hs_net_test_mock_t *m = (hs_net_test_mock_t *)usr;
+    hs_net_test_mock_t *m = (hs_net_test_mock_t *)dev->backend_copy.usr;
     m->stop_calls++;
 }
 
-static inline void hs_net_mock_reset(void *usr)
+static inline void hs_net_mock_reset(hs_common_virtio_net_t *dev)
 {
-    hs_net_test_mock_t *m = (hs_net_test_mock_t *)usr;
+    hs_net_test_mock_t *m = (hs_net_test_mock_t *)dev->backend_copy.usr;
     m->reset_calls++;
 }
 

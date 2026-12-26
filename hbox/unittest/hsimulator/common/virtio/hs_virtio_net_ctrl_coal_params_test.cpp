@@ -33,7 +33,7 @@ static bool coal_vq_get(uint16_t vq, uint32_t dlen, uint32_t writable,
     hs_common_virtio_encode_u16(d, vq, false);
     uint8_t res[16]; uint32_t rlen;
     HS_VIRTIO_TEST_CHECK(ctrl_x(6, 3, d, dlen, writable, ack, res, &rlen, used));
-    if(*ack == HS_COMMON_VIRTIO_NET_OK && res != NULL)
+    if(*ack == HS_COMMON_VIRTIO_NET_OK)
     {
         *mp = hs_common_virtio_decode_u32(res, false);
         *mu = hs_common_virtio_decode_u32(res + 4, false);

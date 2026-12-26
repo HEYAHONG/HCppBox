@@ -122,26 +122,25 @@ static bool virtio_net_feature_model_supported(uint32_t bit)
     }
 }
 
-hs_common_virtio_error_t virtio_net_get_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, hs_common_virtio_features_t *out)
+hs_common_virtio_error_t virtio_net_get_features_cb(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
 {
-    hs_common_virtio_net_t *dev = (hs_common_virtio_net_t *)usr;
-    if(dev == NULL || base == NULL || out == NULL)
+    hs_common_virtio_net_t *self = (hs_common_virtio_net_t *)dev;
+    if(self == NULL || dev == NULL || out == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
     hs_common_virtio_features_zero(out);
-    bool legacy = hs_common_virtio_device_is_legacy_locked(base);
-    hs_common_virtio_features_t req = dev->params.requested_features;
+    bool legacy = hs_common_virtio_device_is_legacy_locked(dev);
+    hs_common_virtio_features_t req = self->params.requested_features;
     for(uint32_t bit = 0; bit < 24u; bit++)
     {
         if(!hs_common_virtio_feature_test(&req, bit) ||
            !virtio_net_feature_model_supported(bit) ||
-           !virtio_net_feature_cap_ok(dev, bit))
+           !virtio_net_feature_cap_ok(self, bit))
         {
             continue;
         }
-        if(bit == HS_COMMON_VIRTIO_NET_F_STANDBY && !dev->params.standby)
+        if(bit == HS_COMMON_VIRTIO_NET_F_STANDBY && !self->params.standby)
         {
             continue;
         }
@@ -153,11 +152,11 @@ hs_common_virtio_error_t virtio_net_get_features_cb(void *usr,
         {
             if(!hs_common_virtio_feature_test(&req, bit) ||
                !virtio_net_feature_model_supported(bit) ||
-               !virtio_net_feature_cap_ok(dev, bit))
+               !virtio_net_feature_cap_ok(self, bit))
             {
                 continue;
             }
-            if(bit == HS_COMMON_VIRTIO_NET_F_STANDBY && !dev->params.standby)
+            if(bit == HS_COMMON_VIRTIO_NET_F_STANDBY && !self->params.standby)
             {
                 continue;
             }
@@ -295,12 +294,11 @@ static bool virtio_net_req_host_feature(const hs_common_virtio_features_t *f, ui
     return hs_common_virtio_feature_test(f, bit);
 }
 
-hs_common_virtio_error_t virtio_net_validate_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, const hs_common_virtio_features_t *guest)
+hs_common_virtio_error_t virtio_net_validate_features_cb(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
 {
-    hs_common_virtio_net_t *dev = (hs_common_virtio_net_t *)usr;
-    (void)base;
-    if(dev == NULL || guest == NULL)
+    hs_common_virtio_net_t *self = (hs_common_virtio_net_t *)dev;
+    (void)dev;
+    if(self == NULL || guest == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
@@ -431,50 +429,50 @@ static uint64_t virtio_net_guest_offload_map_locked(hs_common_virtio_net_t *dev)
     return m;
 }
 
-void virtio_net_features_commit_cb(void *usr, hs_common_virtio_device_t *base, bool legacy)
+void virtio_net_features_commit_cb(hs_common_virtio_device_t *dev, bool legacy)
 {
-    hs_common_virtio_net_t *dev = (hs_common_virtio_net_t *)usr;
-    (void)base;
+    hs_common_virtio_net_t *self = (hs_common_virtio_net_t *)dev;
+    (void)dev;
     (void)legacy;
-    if(dev == NULL)
+    if(self == NULL)
     {
         return;
     }
-    dev->guest_offloads = virtio_net_guest_offload_map_locked(dev);
-    hs_common_virtio_device_queues_refresh_locked(&dev->base);
+    self->guest_offloads = virtio_net_guest_offload_map_locked(self);
+    hs_common_virtio_device_queues_refresh_locked(&self->base);
 }
 
-uint32_t virtio_net_config_size_cb(void *usr, const hs_common_virtio_device_t *base)
+uint32_t virtio_net_config_size_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_net_t *dev = (hs_common_virtio_net_t *)usr;
-    if(dev == NULL || base == NULL)
+    hs_common_virtio_net_t *self = (hs_common_virtio_net_t *)dev;
+    if(self == NULL || dev == NULL)
     {
         return 0;
     }
     uint32_t size = 6;
-    if(virtio_net_host_has_cb(dev, HS_COMMON_VIRTIO_NET_F_STATUS))
+    if(virtio_net_host_has_cb(self, HS_COMMON_VIRTIO_NET_F_STATUS))
     {
         if(size < 8) size = 8;
     }
-    if(virtio_net_host_has_cb(dev, HS_COMMON_VIRTIO_NET_F_MQ) ||
-       virtio_net_host_has_cb(dev, HS_COMMON_VIRTIO_NET_F_RSS))
+    if(virtio_net_host_has_cb(self, HS_COMMON_VIRTIO_NET_F_MQ) ||
+       virtio_net_host_has_cb(self, HS_COMMON_VIRTIO_NET_F_RSS))
     {
         if(size < 10) size = 10;
     }
-    if(virtio_net_host_has_cb(dev, HS_COMMON_VIRTIO_NET_F_MTU))
+    if(virtio_net_host_has_cb(self, HS_COMMON_VIRTIO_NET_F_MTU))
     {
         if(size < 12) size = 12;
     }
-    if(virtio_net_host_has_cb(dev, HS_COMMON_VIRTIO_NET_F_SPEED_DUPLEX))
+    if(virtio_net_host_has_cb(self, HS_COMMON_VIRTIO_NET_F_SPEED_DUPLEX))
     {
         if(size < 17) size = 17;
     }
-    if(virtio_net_host_has_cb(dev, HS_COMMON_VIRTIO_NET_F_RSS) ||
-       virtio_net_host_has_cb(dev, HS_COMMON_VIRTIO_NET_F_HASH_REPORT))
+    if(virtio_net_host_has_cb(self, HS_COMMON_VIRTIO_NET_F_RSS) ||
+       virtio_net_host_has_cb(self, HS_COMMON_VIRTIO_NET_F_HASH_REPORT))
     {
         if(size < 24) size = 24;
     }
-    if(virtio_net_host_has_cb(dev, HS_COMMON_VIRTIO_NET_F_HASH_TUNNEL))
+    if(virtio_net_host_has_cb(self, HS_COMMON_VIRTIO_NET_F_HASH_TUNNEL))
     {
         if(size < 28) size = 28;
     }
@@ -525,11 +523,11 @@ static void virtio_net_build_config_image_locked(hs_common_virtio_net_t *dev,
     }
 }
 
-bool virtio_net_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t len,
+bool virtio_net_config_read_cb(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf, size_t len,
         bool legacy_native)
 {
-    hs_common_virtio_net_t *dev = (hs_common_virtio_net_t *)usr;
-    if(dev == NULL || buf == NULL || len == 0)
+    hs_common_virtio_net_t *self = (hs_common_virtio_net_t *)dev;
+    if(self == NULL || buf == NULL || len == 0)
     {
         return false;
     }
@@ -538,7 +536,7 @@ bool virtio_net_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t 
         return false;
     }
     uint8_t image[VIRTIO_NET_CONFIG_MAX];
-    virtio_net_build_config_image_locked(dev, image, legacy_native);
+    virtio_net_build_config_image_locked(self, image, legacy_native);
     memcpy(buf, image + offset, len);
     return true;
 }
@@ -559,17 +557,17 @@ static bool virtio_net_commit_legacy_mac_locked(hs_common_virtio_net_t *dev)
     dev->mac_shadow_mask = 0;
     if(dev->backend_copy.mac_changed != NULL)
     {
-        dev->backend_copy.mac_changed(dev->backend_copy.usr, dev->mac);
+        dev->backend_copy.mac_changed(dev, dev->mac);
     }
     return true;
 }
 
-bool virtio_net_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf, size_t len,
+bool virtio_net_config_write_cb(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf, size_t len,
         bool legacy_native)
 {
-    hs_common_virtio_net_t *dev = (hs_common_virtio_net_t *)usr;
+    hs_common_virtio_net_t *self = (hs_common_virtio_net_t *)dev;
     (void)legacy_native;
-    if(dev == NULL || buf == NULL || len == 0)
+    if(self == NULL || buf == NULL || len == 0)
     {
         return false;
     }
@@ -577,8 +575,8 @@ bool virtio_net_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf, 
     {
         return false;
     }
-    bool legacy = hs_common_virtio_device_is_legacy_locked(&dev->base) &&
-                  !virtio_net_neg_locked(dev,
+    bool legacy = hs_common_virtio_device_is_legacy_locked(&self->base) &&
+                  !virtio_net_neg_locked(self,
                           HS_COMMON_VIRTIO_NET_F_CTRL_MAC_ADDR);
     if(!legacy)
     {
@@ -590,14 +588,14 @@ bool virtio_net_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf, 
         uint64_t pos = (uint64_t)offset + (uint64_t)i;
         if(pos < 6u)
         {
-            dev->mac_shadow[pos] = buf[i];
-            dev->mac_shadow_mask |= (1u << pos);
+            self->mac_shadow[pos] = buf[i];
+            self->mac_shadow_mask |= (1u << pos);
             touched = true;
         }
     }
-    if(touched && dev->mac_shadow_mask == 0x3fu)
+    if(touched && self->mac_shadow_mask == 0x3fu)
     {
-        return virtio_net_commit_legacy_mac_locked(dev);
+        return virtio_net_commit_legacy_mac_locked(self);
     }
     return true;
 }
@@ -628,7 +626,7 @@ void virtio_net_update_mac_locked(hs_common_virtio_net_t *dev, const uint8_t mac
         }
         if(notify_backend && dev->backend_copy.mac_changed != NULL)
         {
-            dev->backend_copy.mac_changed(dev->backend_copy.usr, dev->mac);
+            dev->backend_copy.mac_changed(dev, dev->mac);
         }
         return;
     }

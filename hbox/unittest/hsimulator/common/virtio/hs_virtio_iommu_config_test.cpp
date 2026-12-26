@@ -9,7 +9,7 @@ static bool run(void)
     hs_vt_env_init(&g.env);
     HS_VT_ENV_RUNTIME_INIT(g.rt,g.env,HS_COMMON_VIRTIO_MMIO_VERSION_2);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_iommu_init(&g.dev,&g.backend,&g.rt)==HS_COMMON_VIRTIO_OK);
-    uint8_t b[8]; uint64_t v=0;
+    uint8_t b[8];
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_config_size_get(&g.dev.base)==40);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_config_read(&g.dev.base,0,b,4,false)==HS_COMMON_VIRTIO_OK);
     uint32_t vl=0; memcpy(&vl,b,4); HS_VIRTIO_TEST_CHECK(vl==(uint32_t)g.backend.caps.page_size_mask);

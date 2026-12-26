@@ -59,23 +59,23 @@ static uint16_t virtio_balloon_seg_count(const hs_common_virtio_chain_t *chain)
     return count;
 }
 
-static bool virtio_balloon_ctx_aligned(const void *ctxp)
+static bool virtio_balloon_ctx_aligned(
+        const hs_common_virtio_balloon_page_ctx_t *ctx)
 {
-    return ctxp != NULL &&
-           (((uintptr_t)ctxp) % _Alignof(hs_common_virtio_balloon_page_ctx_t)) == 0;
+    return ctx != NULL &&
+           (((uintptr_t)ctx) % _Alignof(hs_common_virtio_balloon_page_ctx_t)) == 0;
 }
 
-static bool virtio_balloon_pages_validate(void *ctxp, uint64_t token,
+static bool virtio_balloon_pages_validate(
+        hs_common_virtio_balloon_page_ctx_t *ctx, uint64_t token,
         uint32_t generation, bool is_report,
         hs_common_virtio_balloon_t **dev_out,
         hs_common_virtio_balloon_page_ctx_t **ctx_out)
 {
-    if(!virtio_balloon_ctx_aligned(ctxp) || token == 0)
+    if(!virtio_balloon_ctx_aligned(ctx) || token == 0)
     {
         return false;
     }
-    hs_common_virtio_balloon_page_ctx_t *ctx =
-            (hs_common_virtio_balloon_page_ctx_t *)ctxp;
     if(ctx->owner == NULL ||
        (((uintptr_t)ctx->owner) % _Alignof(hs_common_virtio_balloon_t)) != 0)
     {
@@ -107,7 +107,7 @@ static bool virtio_balloon_pages_validate(void *ctxp, uint64_t token,
     return true;
 }
 
-static bool virtio_balloon_pages_get_callback(void *ctxp, uint64_t token,
+static bool virtio_balloon_pages_get_callback(hs_common_virtio_balloon_page_ctx_t *ctxp, uint64_t token,
         uint32_t generation, uint16_t index, uint64_t *gpa, size_t *len)
 {
     hs_common_virtio_balloon_t *dev = NULL;
@@ -132,7 +132,7 @@ static bool virtio_balloon_pages_get_callback(void *ctxp, uint64_t token,
     return true;
 }
 
-static bool virtio_balloon_pages_write_callback(void *ctxp, uint64_t token,
+static bool virtio_balloon_pages_write_callback(hs_common_virtio_balloon_page_ctx_t *ctxp, uint64_t token,
         uint32_t generation, uint16_t index, size_t off,
         const uint8_t *data, size_t len)
 {
@@ -179,7 +179,7 @@ static bool virtio_balloon_pages_write_callback(void *ctxp, uint64_t token,
             stream_off + (uint64_t)off, data, len, NULL) == HS_COMMON_VIRTIO_OK;
 }
 
-static bool virtio_balloon_hint_get_callback(void *ctxp, uint64_t token,
+static bool virtio_balloon_hint_get_callback(hs_common_virtio_balloon_page_ctx_t *ctxp, uint64_t token,
         uint32_t generation, uint16_t index, uint64_t *gpa, size_t *len)
 {
     hs_common_virtio_balloon_t *dev = NULL;
@@ -204,7 +204,7 @@ static bool virtio_balloon_hint_get_callback(void *ctxp, uint64_t token,
     return true;
 }
 
-static bool virtio_balloon_hint_write_callback(void *ctxp, uint64_t token,
+static bool virtio_balloon_hint_write_callback(hs_common_virtio_balloon_page_ctx_t *ctxp, uint64_t token,
         uint32_t generation, uint16_t index, size_t off,
         const uint8_t *data, size_t len)
 {
@@ -304,7 +304,7 @@ static hs_common_virtio_error_t virtio_balloon_process_inflate_locked(
                     return err;
                 }
                 uint32_t pfn = hs_common_virtio_decode_u32(buf, legacy);
-                (void)dev->backend_copy.inflate_pfn(dev->backend_copy.usr, pfn);
+                (void)dev->backend_copy.inflate_pfn(dev, pfn);
             }
         }
         hs_common_virtio_error_t err = virtio_balloon_finish_fifo_head_locked(dev, 0,
@@ -339,7 +339,7 @@ static hs_common_virtio_error_t virtio_balloon_process_deflate_locked(
                     return err;
                 }
                 uint32_t pfn = hs_common_virtio_decode_u32(buf, legacy);
-                (void)dev->backend_copy.deflate_pfn(dev->backend_copy.usr, pfn);
+                (void)dev->backend_copy.deflate_pfn(dev, pfn);
             }
         }
         hs_common_virtio_error_t err = virtio_balloon_finish_fifo_head_locked(dev, 1,
@@ -425,7 +425,7 @@ static hs_common_virtio_error_t virtio_balloon_process_stats_locked(
                 uint64_t count = chain.readable_len / 10u;
                 if(dev->backend_copy.stats_begin != NULL)
                 {
-                    dev->backend_copy.stats_begin(dev->backend_copy.usr);
+                    dev->backend_copy.stats_begin(dev);
                 }
                 for(uint64_t i = 0; i < count; i++)
                 {
@@ -437,12 +437,12 @@ static hs_common_virtio_error_t virtio_balloon_process_stats_locked(
                     uint64_t val = hs_common_virtio_decode_u64(item + 2, legacy);
                     if(tag <= 9 && dev->backend_copy.stats_tag != NULL)
                     {
-                        dev->backend_copy.stats_tag(dev->backend_copy.usr, tag, val);
+                        dev->backend_copy.stats_tag(dev, tag, val);
                     }
                 }
                 if(dev->backend_copy.stats_commit != NULL)
                 {
-                    dev->backend_copy.stats_commit(dev->backend_copy.usr);
+                    dev->backend_copy.stats_commit(dev);
                 }
             }
             continue;
@@ -453,7 +453,7 @@ static hs_common_virtio_error_t virtio_balloon_process_stats_locked(
         {
             bool do_complete = dev->stats_requested != 0;
             if(dev->backend_copy.stats_poll != NULL &&
-               dev->backend_copy.stats_poll(dev->backend_copy.usr))
+               dev->backend_copy.stats_poll(dev))
             {
                 do_complete = true;
             }
@@ -529,7 +529,7 @@ static hs_common_virtio_error_t virtio_balloon_hint_process_pages_locked(
     pages.get = virtio_balloon_hint_get_callback;
     pages.write = virtio_balloon_hint_write_callback;
     hs_common_virtio_balloon_backend_result_t res = dev->backend_copy.hint_pages(
-            dev->backend_copy.usr, token, ctx, cmd_id, &pages);
+            dev, token, ctx, cmd_id, &pages);
     ctx->active = 0;
     ctx->phase = VIRTIO_BALLOON_PAGE_PHASE_IDLE;
     ctx->done = 1;
@@ -676,7 +676,7 @@ static hs_common_virtio_error_t virtio_balloon_process_reporting_locked(
         pages.get = virtio_balloon_pages_get_callback;
         pages.write = virtio_balloon_pages_write_callback;
         hs_common_virtio_balloon_backend_result_t res = dev->backend_copy.report_pages(
-                dev->backend_copy.usr, token, ctx, &pages,
+                dev, token, ctx, &pages,
                 ctx->poison_negotiated != 0, ctx->poison_val);
         if(res == HS_COMMON_VIRTIO_BALLOON_BACKEND_PENDING)
         {

@@ -97,14 +97,14 @@ void virtio_media_session_clear_locked(hs_common_virtio_media_session_t *s)
     memset(s, 0, sizeof(*s));
 }
 
-hs_common_virtio_error_t virtio_media_ops_init_cb(void *usr)
+hs_common_virtio_error_t virtio_media_ops_init_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_media_t *dev = (hs_common_virtio_media_t *)usr;
-    if(dev == NULL || dev->backend == NULL)
+    hs_common_virtio_media_t *d = (hs_common_virtio_media_t *)dev;
+    if(d == NULL || d->backend == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    const hs_common_virtio_media_backend_t *b = dev->backend;
+    const hs_common_virtio_media_backend_t *b = d->backend;
     if(b->queue_size < 1u ||
        b->queue_size > HS_COMMON_VIRTIO_MEDIA_MAX_QUEUE_SIZE ||
        b->queue_size > HS_COMMON_VIRTIO_QUEUE_SIZE_MAX)
@@ -116,35 +116,35 @@ hs_common_virtio_error_t virtio_media_ops_init_cb(void *usr)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    dev->queue_size = b->queue_size;
-    dev->shm0_base = b->shm0_base;
-    dev->shm0_size = b->shm0_size;
-    dev->config = b->config;
-    virtio_media_config_normalize_card(dev->config.card);
-    memset(&dev->pending_config, 0, sizeof(dev->pending_config));
-    dev->pending_config_valid = 0;
-    memset(dev->sessions, 0, sizeof(dev->sessions));
-    memset(dev->mappings, 0, sizeof(dev->mappings));
-    dev->cmd.dev = dev;
-    virtio_media_cmd_clear_locked(dev);
-    virtio_media_event_clear_locked(dev);
-    dev->next_token = 0;
+    d->queue_size = b->queue_size;
+    d->shm0_base = b->shm0_base;
+    d->shm0_size = b->shm0_size;
+    d->config = b->config;
+    virtio_media_config_normalize_card(d->config.card);
+    memset(&d->pending_config, 0, sizeof(d->pending_config));
+    d->pending_config_valid = 0;
+    memset(d->sessions, 0, sizeof(d->sessions));
+    memset(d->mappings, 0, sizeof(d->mappings));
+    d->cmd.dev = d;
+    virtio_media_cmd_clear_locked(d);
+    virtio_media_event_clear_locked(d);
+    d->next_token = 0;
     return HS_COMMON_VIRTIO_OK;
 }
 
-void virtio_media_ops_deinit_cb(void *usr)
+void virtio_media_ops_deinit_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_media_t *dev = (hs_common_virtio_media_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_media_t *d = (hs_common_virtio_media_t *)dev;
+    if(d == NULL)
     {
         return;
     }
-    virtio_media_cmd_cancel_locked(dev);
-    virtio_media_cmd_clear_locked(dev);
-    virtio_media_event_clear_locked(dev);
-    if(dev->backend != NULL && dev->backend->reset != NULL)
+    virtio_media_cmd_cancel_locked(d);
+    virtio_media_cmd_clear_locked(d);
+    virtio_media_event_clear_locked(d);
+    if(d->backend != NULL && d->backend->reset != NULL)
     {
-        dev->backend->reset(dev->backend->usr);
+        d->backend->reset(d);
     }
 }
 
@@ -229,65 +229,63 @@ hs_common_virtio_error_t hs_common_virtio_media_loop(hs_common_virtio_media_t *d
     return hs_common_virtio_mmio_loop(&dev->mmio);
 }
 
-void virtio_media_reset_cb(void *usr, const hs_common_virtio_device_t *base, bool legacy)
+void virtio_media_reset_cb(hs_common_virtio_device_t *dev, bool legacy)
 {
-    (void)base;
     (void)legacy;
-    hs_common_virtio_media_t *dev = (hs_common_virtio_media_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_media_t *d = (hs_common_virtio_media_t *)dev;
+    if(d == NULL)
     {
         return;
     }
-    virtio_media_cmd_cancel_locked(dev);
-    virtio_media_cmd_clear_locked(dev);
-    virtio_media_event_clear_locked(dev);
-    memset(dev->sessions, 0, sizeof(dev->sessions));
-    memset(dev->mappings, 0, sizeof(dev->mappings));
-    dev->pending_config_valid = 0;
-    if(dev->backend != NULL && dev->backend->reset != NULL)
+    virtio_media_cmd_cancel_locked(d);
+    virtio_media_cmd_clear_locked(d);
+    virtio_media_event_clear_locked(d);
+    memset(d->sessions, 0, sizeof(d->sessions));
+    memset(d->mappings, 0, sizeof(d->mappings));
+    d->pending_config_valid = 0;
+    if(d->backend != NULL && d->backend->reset != NULL)
     {
-        dev->backend->reset(dev->backend->usr);
+        d->backend->reset(d);
     }
 }
 
-hs_common_virtio_error_t virtio_media_queue_reset_cb(void *usr, uint32_t queue_index)
+hs_common_virtio_error_t virtio_media_queue_reset_cb(hs_common_virtio_device_t *dev, uint32_t queue_index)
 {
-    hs_common_virtio_media_t *dev = (hs_common_virtio_media_t *)usr;
-    if(dev == NULL || queue_index > 1u)
+    hs_common_virtio_media_t *d = (hs_common_virtio_media_t *)dev;
+    if(d == NULL || queue_index > 1u)
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
     if(queue_index == 0u)
     {
-        virtio_media_cmd_cancel_locked(dev);
+        virtio_media_cmd_cancel_locked(d);
     }
     else
     {
-        virtio_media_event_clear_locked(dev);
+        virtio_media_event_clear_locked(d);
     }
     return HS_COMMON_VIRTIO_OK;
 }
 
-hs_common_virtio_error_t virtio_media_queue_notify_cb(void *usr, uint32_t queue_index,
+hs_common_virtio_error_t virtio_media_queue_notify_cb(hs_common_virtio_device_t *dev, uint32_t queue_index,
         const hs_common_virtio_notify_data_t *notify)
 {
     (void)notify;
-    hs_common_virtio_media_t *dev = (hs_common_virtio_media_t *)usr;
-    if(dev == NULL || queue_index > 1u)
+    hs_common_virtio_media_t *d = (hs_common_virtio_media_t *)dev;
+    if(d == NULL || queue_index > 1u)
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
     if(queue_index == 0u)
     {
-        return virtio_media_cmd_process_locked(dev);
+        return virtio_media_cmd_process_locked(d);
     }
-    return virtio_media_events_send_locked(dev);
+    return virtio_media_events_send_locked(d);
 }
 
-static void virtio_media_completion_cb(void *poll_ctx, uint64_t token,
+static void virtio_media_completion_cb(hs_common_virtio_media_t *dev, uint64_t token,
         void *req_ctx, int status)
 {
-    hs_common_virtio_media_t *dev = (hs_common_virtio_media_t *)poll_ctx;
     if(dev == NULL || token == 0)
     {
         return;
@@ -301,40 +299,38 @@ static void virtio_media_completion_cb(void *poll_ctx, uint64_t token,
     }
 }
 
-hs_common_virtio_error_t virtio_media_loop_cb(void *usr,
-        const hs_common_virtio_device_t *base)
+hs_common_virtio_error_t virtio_media_loop_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_media_t *dev = (hs_common_virtio_media_t *)usr;
-    (void)base;
-    if(dev == NULL)
+    hs_common_virtio_media_t *d = (hs_common_virtio_media_t *)dev;
+    if(d == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    bool active = hs_common_virtio_device_can_process_locked(&dev->base) &&
-                  hs_common_virtio_device_config_update_allowed_locked(&dev->base);
-    bool drain = hs_common_virtio_device_suspend_pending_locked(&dev->base);
+    bool active = hs_common_virtio_device_can_process_locked(&d->base) &&
+                  hs_common_virtio_device_config_update_allowed_locked(&d->base);
+    bool drain = hs_common_virtio_device_suspend_pending_locked(&d->base);
     if(active)
     {
-        virtio_media_config_apply_pending_locked(dev);
+        virtio_media_config_apply_pending_locked(d);
     }
-    if(dev->cmd.active && dev->cmd.pending && (active || drain) &&
-       dev->backend != NULL && dev->backend->poll_completions != NULL)
+    if(d->cmd.active && d->cmd.pending && (active || drain) &&
+       d->backend != NULL && d->backend->poll_completions != NULL)
     {
         hs_common_virtio_queue_t *q0 =
-                hs_common_virtio_device_queue_get_locked(&dev->base, 0u);
+                hs_common_virtio_device_queue_get_locked(&d->base, 0u);
         if(q0 != NULL && hs_common_virtio_queue_is_ready_locked(q0) &&
            !hs_common_virtio_queue_is_resetting_locked(q0))
         {
-            (void)dev->backend->poll_completions(dev->backend->usr,
-                    virtio_media_completion_cb, dev, 8u);
+            (void)d->backend->poll_completions(d,
+                    virtio_media_completion_cb, d, 8u);
         }
     }
-    if(dev->cmd.active && dev->cmd.pending && dev->cmd.completion_ready)
+    if(d->cmd.active && d->cmd.pending && d->cmd.completion_ready)
     {
-        int status = dev->cmd.completion_status;
-        dev->cmd.completion_ready = 0;
+        int status = d->cmd.completion_status;
+        d->cmd.completion_ready = 0;
         hs_common_virtio_error_t err =
-                virtio_media_cmd_handle_completion_locked(dev, status);
+                virtio_media_cmd_handle_completion_locked(d, status);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
@@ -344,14 +340,14 @@ hs_common_virtio_error_t virtio_media_loop_cb(void *usr,
     {
         return HS_COMMON_VIRTIO_OK;
     }
-    virtio_media_config_apply_pending_locked(dev);
-    virtio_media_events_poll_locked(dev);
-    hs_common_virtio_error_t err = virtio_media_events_send_locked(dev);
+    virtio_media_config_apply_pending_locked(d);
+    virtio_media_events_poll_locked(d);
+    hs_common_virtio_error_t err = virtio_media_events_send_locked(d);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    return virtio_media_cmd_process_locked(dev);
+    return virtio_media_cmd_process_locked(d);
 }
 
 hs_common_virtio_error_t hs_common_virtio_media_guest_read_locked(

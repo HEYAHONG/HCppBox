@@ -23,7 +23,7 @@ typedef struct
 
 static bool virtio_rpmb_key_available(hs_common_virtio_rpmb_t *dev)
 {
-    return dev->backend_copy.key_present(dev->backend_copy.usr);
+    return dev->backend_copy.key_present(dev);
 }
 
 static void virtio_rpmb_frame_fill(hs_common_virtio_rpmb_t *dev, uint16_t result,
@@ -52,11 +52,11 @@ static bool virtio_rpmb_mac_single(hs_common_virtio_rpmb_t *dev)
     {
         return false;
     }
-    if(!dev->backend_copy.mac_begin(dev->backend_copy.usr, dev->auth_key) ||
-       !dev->backend_copy.mac_update(dev->backend_copy.usr,
+    if(!dev->backend_copy.mac_begin(dev, dev->auth_key) ||
+       !dev->backend_copy.mac_update(dev,
                dev->resp_frame + VIRTIO_RPMB_FRAME_OFF_DATA,
                VIRTIO_RPMB_FRAME_MAC_LEN) ||
-       !dev->backend_copy.mac_final(dev->backend_copy.usr,
+       !dev->backend_copy.mac_final(dev,
                dev->resp_frame + VIRTIO_RPMB_FRAME_OFF_KEY_MAC))
     {
         memset(dev->resp_frame + VIRTIO_RPMB_FRAME_OFF_KEY_MAC, 0, 32);
@@ -164,7 +164,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_program_key(hs_common_virtio_
         }
         if(f1.block_count != 1)
         {
-            uint32_t cnt = dev->backend_copy.counter_get(dev->backend_copy.usr);
+            uint32_t cnt = dev->backend_copy.counter_get(dev);
             hs_common_virtio_error_t err = virtio_rpmb_single_response(dev,
                     HS_COMMON_VIRTIO_RPMB_RES_GENERAL_FAILURE,
                     HS_COMMON_VIRTIO_RPMB_RESP_PROGRAM_KEY, cnt, 0, NULL, NULL,
@@ -192,7 +192,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_program_key(hs_common_virtio_
         {
             return HS_COMMON_VIRTIO_ERR_IO;
         }
-        if(dev->backend_copy.key_program(dev->backend_copy.usr, key))
+        if(dev->backend_copy.key_program(dev, key))
         {
             memcpy(dev->auth_key, key, 32);
             dev->auth_key_valid = 1;
@@ -206,7 +206,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_program_key(hs_common_virtio_
     }
     if(has_rr)
     {
-        uint32_t cnt = dev->backend_copy.counter_get(dev->backend_copy.usr);
+        uint32_t cnt = dev->backend_copy.counter_get(dev);
         hs_common_virtio_error_t err = virtio_rpmb_single_response(dev, result,
                 HS_COMMON_VIRTIO_RPMB_RESP_PROGRAM_KEY, cnt, 0, NULL, NULL,
                 virtio_rpmb_key_available(dev));
@@ -245,7 +245,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_get_counter(hs_common_virtio_
     {
         return HS_COMMON_VIRTIO_ERR_IO;
     }
-    uint32_t cnt = dev->backend_copy.counter_get(dev->backend_copy.usr);
+    uint32_t cnt = dev->backend_copy.counter_get(dev);
     hs_common_virtio_error_t err = virtio_rpmb_single_response(dev, result,
             HS_COMMON_VIRTIO_RPMB_RESP_GET_COUNTER, cnt, 0, nonce, NULL,
             key_present);
@@ -336,7 +336,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_write(hs_common_virtio_r
     {
         if(has_rr)
         {
-            uint32_t cnt = dev->backend_copy.counter_get(dev->backend_copy.usr);
+            uint32_t cnt = dev->backend_copy.counter_get(dev);
             hs_common_virtio_error_t err = virtio_rpmb_single_response(dev,
                     HS_COMMON_VIRTIO_RPMB_RES_GENERAL_FAILURE,
                     HS_COMMON_VIRTIO_RPMB_RESP_DATA_WRITE, cnt, f0->address,
@@ -351,7 +351,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_write(hs_common_virtio_r
     }
     uint16_t result = HS_COMMON_VIRTIO_RPMB_RES_OK;
     bool key_present = virtio_rpmb_key_available(dev);
-    uint32_t current = dev->backend_copy.counter_get(dev->backend_copy.usr);
+    uint32_t current = dev->backend_copy.counter_get(dev);
     uint32_t total_blocks = (uint32_t)dev->config.capacity * 512u;
     if(!key_present)
     {
@@ -376,7 +376,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_write(hs_common_virtio_r
         {
             auth_ok = false;
         }
-        else if(!dev->backend_copy.mac_begin(dev->backend_copy.usr, dev->auth_key))
+        else if(!dev->backend_copy.mac_begin(dev, dev->auth_key))
         {
             auth_ok = false;
         }
@@ -406,7 +406,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_write(hs_common_virtio_r
                 {
                     return HS_COMMON_VIRTIO_ERR_IO;
                 }
-                if(!dev->backend_copy.mac_update(dev->backend_copy.usr,
+                if(!dev->backend_copy.mac_update(dev,
                         dev->mac_buf, VIRTIO_RPMB_FRAME_MAC_LEN))
                 {
                     auth_ok = false;
@@ -415,7 +415,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_write(hs_common_virtio_r
             uint8_t out[32];
             uint8_t last_km[32];
             if(auth_ok &&
-               (!dev->backend_copy.mac_final(dev->backend_copy.usr, out) ||
+               (!dev->backend_copy.mac_final(dev, out) ||
                 !virtio_rpmb_read_key_mac(dev, (uint32_t)n - 1u, last_km)))
             {
                 auth_ok = false;
@@ -442,7 +442,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_write(hs_common_virtio_r
                 {
                     return HS_COMMON_VIRTIO_ERR_IO;
                 }
-                if(!dev->backend_copy.data_write_block(dev->backend_copy.usr,
+                if(!dev->backend_copy.data_write_block(dev,
                         (uint16_t)(f0->address + i), dev->data_buf))
                 {
                     write_ok = false;
@@ -453,7 +453,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_write(hs_common_virtio_r
             {
                 result = HS_COMMON_VIRTIO_RPMB_RES_WRITE_FAILURE;
             }
-            else if(!dev->backend_copy.counter_commit(dev->backend_copy.usr, current + 1u))
+            else if(!dev->backend_copy.counter_commit(dev, current + 1u))
             {
                 result = HS_COMMON_VIRTIO_RPMB_RES_GENERAL_FAILURE;
             }
@@ -493,7 +493,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_read(hs_common_virtio_rp
     }
     uint16_t n = f0->block_count;
     bool key_present = virtio_rpmb_key_available(dev);
-    uint32_t current = dev->backend_copy.counter_get(dev->backend_copy.usr);
+    uint32_t current = dev->backend_copy.counter_get(dev);
     uint32_t total_blocks = (uint32_t)dev->config.capacity * 512u;
     bool n_ok = n >= 1 && (dev->config.max_rd_cnt == 0 || n <= dev->config.max_rd_cnt);
     uint64_t need_bytes = (uint64_t)n * 512u;
@@ -526,14 +526,14 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_read(hs_common_virtio_rp
         return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 512, true);
     }
     bool use_mac = key_present && dev->auth_key_valid &&
-                   dev->backend_copy.mac_begin(dev->backend_copy.usr, dev->auth_key);
+                   dev->backend_copy.mac_begin(dev, dev->auth_key);
     bool any_write = false;
     hs_common_virtio_error_t write_err = HS_COMMON_VIRTIO_OK;
     if(result == HS_COMMON_VIRTIO_RPMB_RES_OK)
     {
         for(uint32_t i = 0; i < (uint32_t)n; i++)
         {
-            if(!dev->backend_copy.data_read_block(dev->backend_copy.usr,
+            if(!dev->backend_copy.data_read_block(dev,
                     (uint16_t)(f0->address + i), dev->data_buf))
             {
                 result = HS_COMMON_VIRTIO_RPMB_RES_READ_FAILURE;
@@ -549,7 +549,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_read(hs_common_virtio_rp
             any_write = true;
             if(use_mac)
             {
-                if(!dev->backend_copy.mac_update(dev->backend_copy.usr,
+                if(!dev->backend_copy.mac_update(dev,
                         dev->resp_frame + VIRTIO_RPMB_FRAME_OFF_DATA,
                         VIRTIO_RPMB_FRAME_MAC_LEN))
                 {
@@ -563,7 +563,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_read(hs_common_virtio_rp
         /* 任一块读取失败/无密钥/地址错误：统一重写全部 N 帧，失败时 data 全 0、不泄漏部分数据。 */
         if(use_mac)
         {
-            use_mac = dev->backend_copy.mac_begin(dev->backend_copy.usr,
+            use_mac = dev->backend_copy.mac_begin(dev,
                     dev->auth_key);
         }
         for(uint32_t i = 0; i < (uint32_t)n; i++)
@@ -578,7 +578,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_read(hs_common_virtio_rp
             any_write = true;
             if(use_mac)
             {
-                if(!dev->backend_copy.mac_update(dev->backend_copy.usr,
+                if(!dev->backend_copy.mac_update(dev,
                         dev->resp_frame + VIRTIO_RPMB_FRAME_OFF_DATA,
                         VIRTIO_RPMB_FRAME_MAC_LEN))
                 {
@@ -591,7 +591,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_read(hs_common_virtio_rp
     if(use_mac)
     {
         uint8_t mac[32];
-        if(dev->backend_copy.mac_final(dev->backend_copy.usr, mac))
+        if(dev->backend_copy.mac_final(dev, mac))
         {
             hs_common_virtio_error_t err = hs_common_virtio_chain_write(
                     &dev->active_ctx.chain, &dev->base.mem,
@@ -656,11 +656,11 @@ hs_common_virtio_error_t virtio_rpmb_process_active_locked(hs_common_virtio_rpmb
     return err;
 }
 
-hs_common_virtio_error_t virtio_rpmb_queue_notify_cb(void *usr, uint32_t queue_index,
+hs_common_virtio_error_t virtio_rpmb_queue_notify_cb(hs_common_virtio_device_t *base, uint32_t queue_index,
         const hs_common_virtio_notify_data_t *notify)
 {
     (void)notify;
-    hs_common_virtio_rpmb_t *dev = (hs_common_virtio_rpmb_t *)usr;
+    hs_common_virtio_rpmb_t *dev = (hs_common_virtio_rpmb_t *)base;
     if(dev == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -695,9 +695,9 @@ hs_common_virtio_error_t virtio_rpmb_queue_notify_cb(void *usr, uint32_t queue_i
     return HS_COMMON_VIRTIO_OK;
 }
 
-hs_common_virtio_error_t virtio_rpmb_queue_reset_cb(void *usr, uint32_t queue_index)
+hs_common_virtio_error_t virtio_rpmb_queue_reset_cb(hs_common_virtio_device_t *base, uint32_t queue_index)
 {
-    hs_common_virtio_rpmb_t *dev = (hs_common_virtio_rpmb_t *)usr;
+    hs_common_virtio_rpmb_t *dev = (hs_common_virtio_rpmb_t *)base;
     if(dev == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -715,11 +715,10 @@ hs_common_virtio_error_t virtio_rpmb_queue_reset_cb(void *usr, uint32_t queue_in
     return HS_COMMON_VIRTIO_OK;
 }
 
-void virtio_rpmb_reset_cb(void *usr, const hs_common_virtio_device_t *base, bool legacy)
+void virtio_rpmb_reset_cb(hs_common_virtio_device_t *base, bool legacy)
 {
-    (void)base;
     (void)legacy;
-    hs_common_virtio_rpmb_t *dev = (hs_common_virtio_rpmb_t *)usr;
+    hs_common_virtio_rpmb_t *dev = (hs_common_virtio_rpmb_t *)base;
     if(dev == NULL)
     {
         return;
@@ -733,9 +732,9 @@ void virtio_rpmb_reset_cb(void *usr, const hs_common_virtio_device_t *base, bool
     /* 保留认证密钥缓存以支持跨复位 MAC；后端持久状态不变 */
 }
 
-hs_common_virtio_error_t virtio_rpmb_loop_cb(void *usr, const hs_common_virtio_device_t *base)
+hs_common_virtio_error_t virtio_rpmb_loop_cb(hs_common_virtio_device_t *base)
 {
-    hs_common_virtio_rpmb_t *dev = (hs_common_virtio_rpmb_t *)usr;
+    hs_common_virtio_rpmb_t *dev = (hs_common_virtio_rpmb_t *)base;
     if(dev == NULL || base == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;

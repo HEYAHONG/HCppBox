@@ -32,7 +32,7 @@ static bool run(void)
     uint64_t token = g_mock.last_token; void *ctx = g_mock.last_ctx;
     hs_net_publish_rx(&g_env, 0, 0, 0x15000, 256, 0, 1);
     hs_vt_notify(&g_dev.base, 0); /* 预取 held */
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.suspend_ready(&g_dev, &g_dev.base, true) == HS_COMMON_VIRTIO_SUSPEND_PENDING);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.suspend_ready(&g_dev.base, true) == HS_COMMON_VIRTIO_SUSPEND_PENDING);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_status_write(&g_dev.base, status_base() | HS_COMMON_VIRTIO_STATUS_SUSPEND) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(hs_net_loop_dev(&g_dev) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(g_mock.tx_cancel_calls == 1 && g_mock.last_cancel_token == token && g_mock.last_cancel_ctx == ctx);

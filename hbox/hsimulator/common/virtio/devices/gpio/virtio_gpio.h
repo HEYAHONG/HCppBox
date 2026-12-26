@@ -45,6 +45,8 @@ extern "C"
 #define HS_COMMON_VIRTIO_GPIO_MSG_SET_VALUE 0x0005u
 #define HS_COMMON_VIRTIO_GPIO_MSG_SET_IRQ_TYPE 0x0006u
 
+typedef struct hs_common_virtio_gpio_t hs_common_virtio_gpio_t;
+
 typedef struct hs_common_virtio_gpio_backend
 {
     void *usr;
@@ -53,13 +55,13 @@ typedef struct hs_common_virtio_gpio_backend
     uint32_t reserved_flags : 31;
     const uint8_t *names;
     uint32_t names_size;
-    bool (*get_value)(void *usr, uint16_t gpio, uint8_t *level);
-    bool (*set_value)(void *usr, uint16_t gpio, uint8_t level);
-    bool (*set_direction)(void *usr, uint16_t gpio, uint8_t direction);
-    bool (*set_irq_type)(void *usr, uint16_t gpio, uint8_t irq_type);
-    void (*reset)(void *usr);
-    hs_common_virtio_suspend_result_t (*suspend)(void *usr, bool suspend);
-    void (*deinit)(void *usr);
+    bool (*get_value)(hs_common_virtio_gpio_t *dev, uint16_t gpio, uint8_t *level);
+    bool (*set_value)(hs_common_virtio_gpio_t *dev, uint16_t gpio, uint8_t level);
+    bool (*set_direction)(hs_common_virtio_gpio_t *dev, uint16_t gpio, uint8_t direction);
+    bool (*set_irq_type)(hs_common_virtio_gpio_t *dev, uint16_t gpio, uint8_t irq_type);
+    void (*reset)(hs_common_virtio_gpio_t *dev);
+    hs_common_virtio_suspend_result_t (*suspend)(hs_common_virtio_gpio_t *dev, bool suspend);
+    void (*deinit)(hs_common_virtio_gpio_t *dev);
 } hs_common_virtio_gpio_backend_t;
 
 void hs_common_virtio_gpio_backend_set_irq_supported(
@@ -97,7 +99,7 @@ typedef struct hs_common_virtio_gpio_event_slot
     uint32_t reserved_bits : 29;
 } hs_common_virtio_gpio_event_slot_t;
 
-typedef struct hs_common_virtio_gpio_t
+struct hs_common_virtio_gpio_t
 {
     hs_common_virtio_device_t base;
     hs_common_virtio_mmio_t mmio;
@@ -109,7 +111,7 @@ typedef struct hs_common_virtio_gpio_t
     uint32_t event_seq_next;
     uint32_t event_work_pending : 1;
     uint32_t reserved_flags : 31;
-} hs_common_virtio_gpio_t;
+};
 
 typedef struct hs_common_virtio_gpio_runtime
 {

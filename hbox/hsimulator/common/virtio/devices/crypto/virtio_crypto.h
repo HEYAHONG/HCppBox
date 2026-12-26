@@ -513,38 +513,38 @@ typedef struct hs_common_virtio_crypto_akcipher_args
     uint32_t dst_len;
 } hs_common_virtio_crypto_akcipher_args_t;
 
+typedef struct hs_common_virtio_crypto_t hs_common_virtio_crypto_t;
 typedef struct hs_common_virtio_crypto_backend
 {
     void *usr;
     hs_common_virtio_crypto_caps_t caps;
     uint32_t queue_size;
-    int (*get_caps)(void *usr, hs_common_virtio_crypto_caps_t *caps);
+    int (*get_caps)(hs_common_virtio_crypto_t *dev, hs_common_virtio_crypto_caps_t *caps);
 
-    int (*session_create)(void *usr, uint64_t token, void *ctx,
+    int (*session_create)(hs_common_virtio_crypto_t *dev, uint64_t token, void *ctx,
                           const hs_common_virtio_crypto_session_params_t *p,
                           const uint8_t *key, uint32_t key_len,
                           const uint8_t *auth_key, uint32_t auth_key_len,
                           uintptr_t *handle);
-    int (*session_destroy)(void *usr, uint64_t token, void *ctx, uintptr_t handle);
+    int (*session_destroy)(hs_common_virtio_crypto_t *dev, uint64_t token, void *ctx, uintptr_t handle);
 
-    int (*hash)(void *usr, uintptr_t session_handle, hs_common_virtio_crypto_hash_args_t *args);
-    int (*mac)(void *usr, uintptr_t session_handle, hs_common_virtio_crypto_mac_args_t *args);
-    int (*cipher)(void *usr, uintptr_t session_handle, hs_common_virtio_crypto_cipher_args_t *args);
-    int (*aead)(void *usr, uintptr_t session_handle, hs_common_virtio_crypto_aead_args_t *args);
-    int (*akcipher)(void *usr, uintptr_t session_handle, hs_common_virtio_crypto_akcipher_args_t *args);
-    int (*ipsec)(void *usr, uintptr_t session_or_resource,
+    int (*hash)(hs_common_virtio_crypto_t *dev, uintptr_t session_handle, hs_common_virtio_crypto_hash_args_t *args);
+    int (*mac)(hs_common_virtio_crypto_t *dev, uintptr_t session_handle, hs_common_virtio_crypto_mac_args_t *args);
+    int (*cipher)(hs_common_virtio_crypto_t *dev, uintptr_t session_handle, hs_common_virtio_crypto_cipher_args_t *args);
+    int (*aead)(hs_common_virtio_crypto_t *dev, uintptr_t session_handle, hs_common_virtio_crypto_aead_args_t *args);
+    int (*akcipher)(hs_common_virtio_crypto_t *dev, uintptr_t session_handle, hs_common_virtio_crypto_akcipher_args_t *args);
+    int (*ipsec)(hs_common_virtio_crypto_t *dev, uintptr_t session_or_resource,
                  const uint8_t *src, uint32_t src_len,
                  uint8_t *dst, uint32_t dst_cap, uint32_t *dst_len);
 
-    int (*poll_completions)(void *usr,
-            void (*cb)(void *poll_ctx, uint64_t token, void *req_ctx, int status),
-            void *poll_ctx, uint32_t max);
-    int (*is_ready)(void *usr, uint32_t *ready);
-    void (*cancel)(void *usr, uint64_t token, void *ctx);
-    void (*reset)(void *usr);
+    int (*poll_completions)(hs_common_virtio_crypto_t *dev,
+            void (*cb)(hs_common_virtio_crypto_t *dev, uint64_t token, void *req_ctx, int status),
+            hs_common_virtio_crypto_t *poll_ctx, uint32_t max);
+    int (*is_ready)(hs_common_virtio_crypto_t *dev, uint32_t *ready);
+    void (*cancel)(hs_common_virtio_crypto_t *dev, uint64_t token, void *ctx);
+    void (*reset)(hs_common_virtio_crypto_t *dev);
 } hs_common_virtio_crypto_backend_t;
 
-typedef struct hs_common_virtio_crypto_t hs_common_virtio_crypto_t;
 
 typedef struct hs_common_virtio_crypto_session
 {

@@ -8,14 +8,15 @@ static const uint8_t g_key[32] = { 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,
         17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32 };
 static uint32_t g_fail_read_at;
 static uint32_t g_read_calls;
-static bool hs_rpmb_test_fail_read(void *usr, uint16_t addr, uint8_t data[256])
+static bool hs_rpmb_test_fail_read(hs_common_virtio_rpmb_t *dev,
+        uint16_t addr, uint8_t data[256])
 {
     g_read_calls++;
     if(g_fail_read_at != 0 && g_read_calls == g_fail_read_at)
     {
         return false;
     }
-    return hs_rpmb_mock_data_read_block(usr, addr, data);
+    return hs_rpmb_mock_data_read_block(dev, addr, data);
 }
 
 static bool setup_v2(void)

@@ -135,10 +135,10 @@ static inline void hs_gpu_test_backend_defaults(hs_gpu_test_mock_t *m,
     }
 }
 
-static inline int hs_gpu_mock_display(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_display(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t scanout_id, hs_common_virtio_gpu_scanout_cfg_t *info)
 {
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_display++;
     if(scanout_id < 16)
     {
@@ -147,11 +147,11 @@ static inline int hs_gpu_mock_display(void *usr, uint64_t token, void *ctx,
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_edid(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_edid(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t scanout_id, uint8_t edid[1024], uint32_t *size)
 {
     (void)scanout_id;
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_edid++;
     memset(edid, 0, 1024);
     memcpy(edid, m->edid_data, m->edid_size <= 1024 ? m->edid_size : 1024);
@@ -159,7 +159,7 @@ static inline int hs_gpu_mock_edid(void *usr, uint64_t token, void *ctx,
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_scanout(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_scanout(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t scanout_id, const hs_common_virtio_gpu_scanout_cfg_t *cfg,
         uint32_t format, const uint32_t strides[4], const uint32_t offsets[4],
         uint64_t blob_size)
@@ -167,7 +167,7 @@ static inline int hs_gpu_mock_scanout(void *usr, uint64_t token, void *ctx,
     (void)strides;
     (void)offsets;
     (void)blob_size;
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_scanout++;
     m->last_scanout = scanout_id;
     m->last_resource = cfg->resource_id;
@@ -175,42 +175,42 @@ static inline int hs_gpu_mock_scanout(void *usr, uint64_t token, void *ctx,
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_flush(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_flush(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t resource_id, const hs_common_virtio_gpu_rect_t *rect)
 {
     (void)rect;
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_flush++;
     m->last_resource = resource_id;
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_cursor_update(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_cursor_update(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         const hs_common_virtio_gpu_cursor_pos_t *pos, uint32_t resource_id,
         uint32_t hot_x, uint32_t hot_y)
 {
     (void)pos;
     (void)hot_x;
     (void)hot_y;
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_cursor_update++;
     m->last_resource = resource_id;
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_cursor_move(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_cursor_move(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         const hs_common_virtio_gpu_cursor_pos_t *pos)
 {
     (void)pos;
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_cursor_move++;
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_create_2d(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_create_2d(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t resource_id, uint32_t format, uint32_t width, uint32_t height)
 {
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_create_2d++;
     m->last_resource = resource_id;
     m->last_format = format;
@@ -219,42 +219,42 @@ static inline int hs_gpu_mock_create_2d(void *usr, uint64_t token, void *ctx,
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_unref(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_unref(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t resource_id, int is_blob, int is_3d)
 {
     (void)is_blob;
     (void)is_3d;
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_unref++;
     m->last_resource = resource_id;
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_attach(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_attach(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t resource_id, const hs_common_virtio_gpu_mem_entry_t *entries,
         uint32_t nr_entries)
 {
     (void)entries;
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_attach++;
     m->last_resource = resource_id;
     (void)nr_entries;
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_detach(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_detach(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t resource_id)
 {
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_detach++;
     m->last_resource = resource_id;
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_write(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_write(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t resource_id, uint64_t offset, const uint8_t *data, uint32_t len)
 {
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_write++;
     m->last_write_off = (uint32_t)offset;
     m->last_write_len = len;
@@ -268,12 +268,12 @@ static inline int hs_gpu_mock_write(void *usr, uint64_t token, void *ctx,
     return (int)m->write_status;
 }
 
-static inline int hs_gpu_mock_read(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_read(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t resource_id, uint64_t offset, uint8_t *data, uint32_t len)
 {
     (void)token;
     (void)ctx;
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_read++;
     m->last_resource = resource_id;
     for(uint32_t i = 0; i < len; i++)
@@ -283,7 +283,7 @@ static inline int hs_gpu_mock_read(void *usr, uint64_t token, void *ctx,
     return (int)m->read_status;
 }
 
-static inline int hs_gpu_mock_create_blob(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_create_blob(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t resource_id, uint32_t blob_mem, uint32_t blob_flags,
         uint64_t blob_id, uint64_t size)
 {
@@ -291,26 +291,26 @@ static inline int hs_gpu_mock_create_blob(void *usr, uint64_t token, void *ctx,
     (void)blob_flags;
     (void)blob_id;
     (void)size;
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_create_blob++;
     m->last_resource = resource_id;
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_uuid(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_uuid(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t resource_id, uint8_t uuid[16])
 {
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_uuid++;
     m->last_resource = resource_id;
     memcpy(uuid, m->uuid_value, 16);
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_map_blob(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_map_blob(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t resource_id, uint64_t offset, uint32_t *map_info)
 {
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_map_blob++;
     m->last_resource = resource_id;
     m->last_offset = offset;
@@ -318,20 +318,20 @@ static inline int hs_gpu_mock_map_blob(void *usr, uint64_t token, void *ctx,
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_unmap_blob(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_unmap_blob(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t resource_id)
 {
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_unmap_blob++;
     m->last_resource = resource_id;
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_capset_info(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_capset_info(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t index, uint32_t *capset_id, uint32_t *max_version,
         uint32_t *max_size)
 {
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_capset_info++;
     if(index < 8)
     {
@@ -342,7 +342,7 @@ static inline int hs_gpu_mock_capset_info(void *usr, uint64_t token, void *ctx,
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_read_capset(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_read_capset(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t capset_id, uint32_t version, uint32_t offset, uint8_t *buf,
         uint32_t len, uint32_t *copied)
 {
@@ -350,7 +350,7 @@ static inline int hs_gpu_mock_read_capset(void *usr, uint64_t token, void *ctx,
     (void)ctx;
     (void)capset_id;
     (void)version;
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_read_capset++;
     for(uint32_t i = 0; i < len; i++)
     {
@@ -360,12 +360,12 @@ static inline int hs_gpu_mock_read_capset(void *usr, uint64_t token, void *ctx,
     return 0;
 }
 
-static inline int hs_gpu_mock_ctx_create(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_ctx_create(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t ctx_id, uint32_t context_init, const char *debug_name)
 {
     (void)ctx_id;
     (void)context_init;
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_ctx_create++;
     memset(m->last_debug_name, 0, sizeof(m->last_debug_name));
     if(debug_name != NULL)
@@ -376,53 +376,53 @@ static inline int hs_gpu_mock_ctx_create(void *usr, uint64_t token, void *ctx,
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_ctx_destroy(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_ctx_destroy(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t ctx_id)
 {
     (void)ctx_id;
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_ctx_destroy++;
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_ctx_attach(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_ctx_attach(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t ctx_id, uint32_t resource_id)
 {
     (void)ctx_id;
     (void)resource_id;
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_ctx_attach++;
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_ctx_detach(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_ctx_detach(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t ctx_id, uint32_t resource_id)
 {
     (void)ctx_id;
     (void)resource_id;
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_ctx_detach++;
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_create_3d(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_create_3d(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t resource_id, const hs_common_virtio_gpu_resource_create_3d_t *args)
 {
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_create_3d++;
     m->last_resource = resource_id;
     (void)args;
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_transfer_3d(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_transfer_3d(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         const hs_common_virtio_guest_mem_t *mem, uint32_t ctx_id,
         uint32_t resource_id, const hs_common_virtio_gpu_transfer_host_3d_t *args,
         int to_host)
 {
     (void)mem;
     (void)ctx_id;
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_transfer_3d++;
     m->last_resource = resource_id;
     m->last_to_host = (uint32_t)to_host;
@@ -430,11 +430,11 @@ static inline int hs_gpu_mock_transfer_3d(void *usr, uint64_t token, void *ctx,
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_submit_3d(void *usr, uint64_t token, void *ctx,
+static inline int hs_gpu_mock_submit_3d(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint32_t ctx_id, const uint8_t *cmd, uint32_t size)
 {
     (void)ctx_id;
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_submit_3d++;
     m->last_transfer_cmd_size = size;
     if(size <= sizeof(m->last_transfer_cmd))
@@ -444,10 +444,10 @@ static inline int hs_gpu_mock_submit_3d(void *usr, uint64_t token, void *ctx,
     return hs_gpu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_gpu_mock_poll_completions(void *usr,
-        void (*cb)(void *, uint64_t, void *, int), void *poll_ctx, uint32_t max)
+static inline int hs_gpu_mock_poll_completions(hs_common_virtio_gpu_t *dev,
+        void (*cb)(hs_common_virtio_gpu_t *dev, uint64_t, void *, int), hs_common_virtio_gpu_t *poll_ctx, uint32_t max)
 {
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     (void)max;
     m->calls_poll_completions++;
     if(m->pending_valid && cb != NULL)
@@ -459,10 +459,10 @@ static inline int hs_gpu_mock_poll_completions(void *usr,
     return 0;
 }
 
-static inline int hs_gpu_mock_poll_events(void *usr,
-        void (*event_cb)(void *, uint32_t), void *poll_ctx)
+static inline int hs_gpu_mock_poll_events(hs_common_virtio_gpu_t *dev,
+        void (*event_cb)(hs_common_virtio_gpu_t *dev, uint32_t), hs_common_virtio_gpu_t *poll_ctx)
 {
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_poll_events++;
     if(m->events_pending && event_cb != NULL)
     {
@@ -472,9 +472,9 @@ static inline int hs_gpu_mock_poll_events(void *usr,
     return 0;
 }
 
-static inline void hs_gpu_mock_cancel(void *usr, uint64_t token, void *ctx)
+static inline void hs_gpu_mock_cancel(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx)
 {
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_cancel++;
     m->last_token = token;
     m->last_ctx = ctx;
@@ -484,9 +484,9 @@ static inline void hs_gpu_mock_cancel(void *usr, uint64_t token, void *ctx)
     }
 }
 
-static inline void hs_gpu_mock_reset(void *usr)
+static inline void hs_gpu_mock_reset(hs_common_virtio_gpu_t *dev)
 {
-    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)usr;
+    hs_gpu_test_mock_t *m = (hs_gpu_test_mock_t *)dev->backend->usr;
     m->calls_reset++;
     m->pending_valid = 0;
 }

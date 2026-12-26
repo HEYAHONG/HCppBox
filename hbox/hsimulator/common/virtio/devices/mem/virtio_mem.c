@@ -9,25 +9,23 @@
 #include "virtio_mem_internal.h"
 #include <string.h>
 
-static uint32_t virtio_mem_queue_size_max_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+static uint32_t virtio_mem_queue_size_max_get_cb(hs_common_virtio_device_t *base,
+        uint32_t index)
 {
-    (void)usr;
     (void)base;
     return index == 0 ? HS_COMMON_VIRTIO_MEM_QUEUE_SIZE_MAX : 0u;
 }
 
-static uint32_t virtio_mem_queue_role_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+static uint32_t virtio_mem_queue_role_get_cb(hs_common_virtio_device_t *base,
+        uint32_t index)
 {
-    (void)usr;
     (void)base;
     return index == 0 ? HS_COMMON_VIRTIO_MEM_ROLE_REQUEST : 0u;
 }
 
-static hs_common_virtio_error_t virtio_mem_ops_init_cb(void *usr)
+static hs_common_virtio_error_t virtio_mem_ops_init_cb(hs_common_virtio_device_t *base)
 {
-    hs_common_virtio_mem_t *dev = (hs_common_virtio_mem_t *)usr;
+    hs_common_virtio_mem_t *dev = (hs_common_virtio_mem_t *)base;
     if(dev == NULL || dev->backend == NULL || dev->backend->config == NULL ||
        dev->backend->set_blocks == NULL || dev->backend->unplug_all == NULL ||
        dev->backend->cancel == NULL)
@@ -89,9 +87,9 @@ static hs_common_virtio_error_t virtio_mem_ops_init_cb(void *usr)
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_mem_ops_deinit_cb(void *usr)
+static void virtio_mem_ops_deinit_cb(hs_common_virtio_device_t *base)
 {
-    hs_common_virtio_mem_t *dev = (hs_common_virtio_mem_t *)usr;
+    hs_common_virtio_mem_t *dev = (hs_common_virtio_mem_t *)base;
     if(dev == NULL)
     {
         return;
@@ -99,14 +97,14 @@ static void virtio_mem_ops_deinit_cb(void *usr)
     if(dev->active_ctx.state == VIRTIO_MEM_STATE_WAIT &&
        dev->active_ctx.token != 0 && dev->backend_copy.cancel != NULL)
     {
-        dev->backend_copy.cancel(dev->backend_copy.usr, dev,
+        dev->backend_copy.cancel(dev,
                 dev->active_ctx.token, &dev->active_ctx);
     }
     memset(&dev->active_ctx, 0, sizeof(dev->active_ctx));
     dev->active_ctx.state = VIRTIO_MEM_STATE_IDLE;
     if(dev->backend_copy.deinit != NULL)
     {
-        dev->backend_copy.deinit(dev->backend_copy.usr);
+        dev->backend_copy.deinit(dev);
     }
 }
 
@@ -163,7 +161,7 @@ hs_common_virtio_error_t hs_common_virtio_mem_system_reset(hs_common_virtio_mem_
         return HS_COMMON_VIRTIO_ERR_STATE;
     }
     hs_common_virtio_mem_backend_result_t r =
-        dev->backend_copy.unplug_all(dev->backend_copy.usr, dev, 0, NULL);
+        dev->backend_copy.unplug_all(dev, 0, NULL);
     if(r != HS_COMMON_VIRTIO_MEM_BACKEND_ACK)
     {
         hs_common_virtio_device_unlock_and_flush(&dev->base);
@@ -173,7 +171,7 @@ hs_common_virtio_error_t hs_common_virtio_mem_system_reset(hs_common_virtio_mem_
     if(dev->active_ctx.state == VIRTIO_MEM_STATE_WAIT &&
        dev->active_ctx.token != 0 && dev->backend_copy.cancel != NULL)
     {
-        dev->backend_copy.cancel(dev->backend_copy.usr, dev,
+        dev->backend_copy.cancel(dev,
                 dev->active_ctx.token, &dev->active_ctx);
     }
     memset(&dev->active_ctx, 0, sizeof(dev->active_ctx));
@@ -203,7 +201,7 @@ void hs_common_virtio_mem_suspend(hs_common_virtio_mem_t *dev)
     dev->flags.suspending = 1;
     if(dev->backend_copy.suspend != NULL)
     {
-        dev->backend_copy.suspend(dev->backend_copy.usr, dev);
+        dev->backend_copy.suspend(dev);
     }
     hs_common_virtio_device_unlock_and_flush(&dev->base);
 }
@@ -218,7 +216,7 @@ void hs_common_virtio_mem_resume(hs_common_virtio_mem_t *dev)
     dev->flags.suspending = 0;
     if(dev->backend_copy.resume != NULL)
     {
-        dev->backend_copy.resume(dev->backend_copy.usr, dev);
+        dev->backend_copy.resume(dev);
     }
     hs_common_virtio_device_unlock_and_flush(&dev->base);
 }

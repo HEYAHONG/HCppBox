@@ -14,17 +14,19 @@ extern "C"
 {
 #endif // __cplusplus
 
-typedef bool (*hs_common_virtio_guest_mem_read_callback_t)(void *usr, uint64_t addr,
-        uint8_t *buf, size_t len);
-typedef bool (*hs_common_virtio_guest_mem_write_callback_t)(void *usr, uint64_t addr,
-        const uint8_t *buf, size_t len);
+typedef struct hs_common_virtio_guest_mem hs_common_virtio_guest_mem_t;
 
-typedef struct hs_common_virtio_guest_mem
+typedef bool (*hs_common_virtio_guest_mem_read_callback_t)(hs_common_virtio_guest_mem_t *mem,
+        uint64_t addr, uint8_t *buf, size_t len);
+typedef bool (*hs_common_virtio_guest_mem_write_callback_t)(hs_common_virtio_guest_mem_t *mem,
+        uint64_t addr, const uint8_t *buf, size_t len);
+
+struct hs_common_virtio_guest_mem
 {
     hs_common_virtio_guest_mem_read_callback_t read;
     hs_common_virtio_guest_mem_write_callback_t write;
     void *usr;
-} hs_common_virtio_guest_mem_t;
+};
 
 hs_common_virtio_error_t hs_common_virtio_guest_mem_read(const hs_common_virtio_guest_mem_t *m,
         uint64_t addr, void *buf, size_t len);

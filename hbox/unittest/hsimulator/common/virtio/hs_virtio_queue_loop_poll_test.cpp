@@ -13,10 +13,9 @@ typedef struct
     uint32_t has_avail;
 } poll_ctx_t;
 
-static hs_common_virtio_error_t test_loop(void *usr, const hs_common_virtio_device_t *dev)
+static hs_common_virtio_error_t test_loop(hs_common_virtio_device_t *dev)
 {
-    (void)dev;
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     poll_ctx_t *ctx = (poll_ctx_t *)m->user_ctx;
     ctx->calls++;
     bool has = false;

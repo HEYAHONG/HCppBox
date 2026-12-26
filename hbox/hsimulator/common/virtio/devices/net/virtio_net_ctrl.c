@@ -248,7 +248,7 @@ static void virtio_net_ctrl_notify_hash_locked(hs_common_virtio_net_t *dev)
 {
     if(dev->backend_copy.hash_changed != NULL)
     {
-        dev->backend_copy.hash_changed(dev->backend_copy.usr, dev->hash_types,
+        dev->backend_copy.hash_changed(dev, dev->hash_types,
                 dev->hash_key, dev->hash_key_len, dev->tunnel_types);
     }
 }
@@ -769,7 +769,7 @@ static hs_common_virtio_error_t virtio_net_ctrl_mq_locked(hs_common_virtio_net_t
         dev->enabled_rx_mask = mask;
         if(dev->backend_copy.mq_changed != NULL)
         {
-            dev->backend_copy.mq_changed(dev->backend_copy.usr, n, n);
+            dev->backend_copy.mq_changed(dev, n, n);
         }
         return virtio_net_ctrl_ack_locked(dev, q, chain, true, NULL, 0);
     }
@@ -793,7 +793,7 @@ static hs_common_virtio_error_t virtio_net_ctrl_mq_locked(hs_common_virtio_net_t
         virtio_net_ctrl_apply_rss_locked(dev, &cfg);
         if(dev->backend_copy.rss_changed != NULL)
         {
-            dev->backend_copy.rss_changed(dev->backend_copy.usr, dev->rss_cfg.table,
+            dev->backend_copy.rss_changed(dev, dev->rss_cfg.table,
                     dev->rss_cfg.table_len, dev->rss_cfg.unclassified);
         }
         virtio_net_ctrl_notify_hash_locked(dev);
@@ -889,7 +889,7 @@ static hs_common_virtio_error_t virtio_net_ctrl_offloads_locked(
     dev->guest_offloads = val;
     if(dev->backend_copy.guest_offloads_changed != NULL)
     {
-        dev->backend_copy.guest_offloads_changed(dev->backend_copy.usr, val);
+        dev->backend_copy.guest_offloads_changed(dev, val);
     }
     return virtio_net_ctrl_ack_locked(dev, q, chain, true, NULL, 0);
 }

@@ -9,11 +9,10 @@
 #include "virtio_scsi_internal.h"
 #include <string.h>
 
-static uint32_t virtio_scsi_queue_size_max_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+static uint32_t virtio_scsi_queue_size_max_get_cb(hs_common_virtio_device_t *base,
+        uint32_t index)
 {
-    (void)base;
-    hs_common_virtio_scsi_t *dev = (hs_common_virtio_scsi_t *)usr;
+    hs_common_virtio_scsi_t *dev = (hs_common_virtio_scsi_t *)base;
     if(dev == NULL)
     {
         return 0;
@@ -25,11 +24,10 @@ static uint32_t virtio_scsi_queue_size_max_get_cb(void *usr,
     return 0;
 }
 
-static uint32_t virtio_scsi_queue_role_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+static uint32_t virtio_scsi_queue_role_get_cb(hs_common_virtio_device_t *base,
+        uint32_t index)
 {
-    (void)base;
-    hs_common_virtio_scsi_t *dev = (hs_common_virtio_scsi_t *)usr;
+    hs_common_virtio_scsi_t *dev = (hs_common_virtio_scsi_t *)base;
     if(dev == NULL)
     {
         return 0;
@@ -49,11 +47,11 @@ static uint32_t virtio_scsi_queue_role_get_cb(void *usr,
     return 0;
 }
 
-hs_common_virtio_error_t virtio_scsi_queue_notify_cb(void *usr, uint32_t queue_index,
+hs_common_virtio_error_t virtio_scsi_queue_notify_cb(hs_common_virtio_device_t *base, uint32_t queue_index,
         const hs_common_virtio_notify_data_t *notify)
 {
     (void)notify;
-    hs_common_virtio_scsi_t *dev = (hs_common_virtio_scsi_t *)usr;
+    hs_common_virtio_scsi_t *dev = (hs_common_virtio_scsi_t *)base;
     if(dev == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -78,9 +76,9 @@ hs_common_virtio_error_t virtio_scsi_queue_notify_cb(void *usr, uint32_t queue_i
     return HS_COMMON_VIRTIO_ERR_QUEUE;
 }
 
-hs_common_virtio_error_t virtio_scsi_queue_reset_cb(void *usr, uint32_t queue_index)
+hs_common_virtio_error_t virtio_scsi_queue_reset_cb(hs_common_virtio_device_t *base, uint32_t queue_index)
 {
-    hs_common_virtio_scsi_t *dev = (hs_common_virtio_scsi_t *)usr;
+    hs_common_virtio_scsi_t *dev = (hs_common_virtio_scsi_t *)base;
     if(dev == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -107,12 +105,11 @@ hs_common_virtio_error_t virtio_scsi_queue_reset_cb(void *usr, uint32_t queue_in
     return HS_COMMON_VIRTIO_ERR_QUEUE;
 }
 
-void virtio_scsi_reset_cb(void *usr, const hs_common_virtio_device_t *base,
+void virtio_scsi_reset_cb(hs_common_virtio_device_t *base,
         bool legacy)
 {
-    (void)base;
     (void)legacy;
-    hs_common_virtio_scsi_t *dev = (hs_common_virtio_scsi_t *)usr;
+    hs_common_virtio_scsi_t *dev = (hs_common_virtio_scsi_t *)base;
     if(dev == NULL)
     {
         return;
@@ -125,14 +122,13 @@ void virtio_scsi_reset_cb(void *usr, const hs_common_virtio_device_t *base,
     dev->cdb_size = 32;
     if(dev->backend_copy.reset != NULL)
     {
-        dev->backend_copy.reset(dev->backend_copy.usr, dev);
+        dev->backend_copy.reset(dev);
     }
 }
 
-hs_common_virtio_error_t virtio_scsi_loop_cb(void *usr,
-        const hs_common_virtio_device_t *base)
+hs_common_virtio_error_t virtio_scsi_loop_cb(hs_common_virtio_device_t *base)
 {
-    hs_common_virtio_scsi_t *dev = (hs_common_virtio_scsi_t *)usr;
+    hs_common_virtio_scsi_t *dev = (hs_common_virtio_scsi_t *)base;
     if(dev == NULL || base == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -146,7 +142,7 @@ hs_common_virtio_error_t virtio_scsi_loop_cb(void *usr,
     }
     if(dev->backend_copy.poll != NULL)
     {
-        dev->backend_copy.poll(dev->backend_copy.usr, dev);
+        dev->backend_copy.poll(dev);
     }
     hs_common_virtio_error_t err = virtio_scsi_process_done_slots_locked(dev);
     if(err != HS_COMMON_VIRTIO_OK)
@@ -183,9 +179,9 @@ hs_common_virtio_error_t virtio_scsi_loop_cb(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_scsi_ops_init_cb(void *usr)
+static hs_common_virtio_error_t virtio_scsi_ops_init_cb(hs_common_virtio_device_t *base)
 {
-    hs_common_virtio_scsi_t *dev = (hs_common_virtio_scsi_t *)usr;
+    hs_common_virtio_scsi_t *dev = (hs_common_virtio_scsi_t *)base;
     if(dev == NULL || dev->backend == NULL || dev->backend->config == NULL ||
        dev->backend->submit == NULL || dev->backend->cancel == NULL)
     {
@@ -237,9 +233,9 @@ static hs_common_virtio_error_t virtio_scsi_ops_init_cb(void *usr)
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_scsi_ops_deinit_cb(void *usr)
+static void virtio_scsi_ops_deinit_cb(hs_common_virtio_device_t *base)
 {
-    hs_common_virtio_scsi_t *dev = (hs_common_virtio_scsi_t *)usr;
+    hs_common_virtio_scsi_t *dev = (hs_common_virtio_scsi_t *)base;
     if(dev == NULL)
     {
         return;
@@ -249,7 +245,7 @@ static void virtio_scsi_ops_deinit_cb(void *usr)
     virtio_scsi_clear_pending_events_locked(dev);
     if(dev->backend_copy.deinit != NULL)
     {
-        dev->backend_copy.deinit(dev->backend_copy.usr);
+        dev->backend_copy.deinit(dev);
     }
 }
 

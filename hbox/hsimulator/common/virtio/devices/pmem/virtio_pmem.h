@@ -26,6 +26,8 @@ typedef enum
     HS_COMMON_VIRTIO_PMEM_BACKEND_PENDING = 2
 } hs_common_virtio_pmem_backend_result_t;
 
+typedef struct hs_common_virtio_pmem_t hs_common_virtio_pmem_t;
+
 typedef struct hs_common_virtio_pmem_backend
 {
     void *usr;
@@ -34,10 +36,10 @@ typedef struct hs_common_virtio_pmem_backend
     uint32_t shmem_supported : 1;
     uint32_t reserved_flags : 31;
     hs_common_virtio_pmem_backend_result_t (*flush)(
-            void *usr, uint64_t token, void *ctx);
-    void (*cancel)(void *usr, uint64_t token, void *ctx);
-    hs_common_virtio_suspend_result_t (*suspend)(void *usr, bool suspend);
-    void (*deinit)(void *usr);
+            hs_common_virtio_pmem_t *dev, uint64_t token, void *ctx);
+    void (*cancel)(hs_common_virtio_pmem_t *dev, uint64_t token, void *ctx);
+    hs_common_virtio_suspend_result_t (*suspend)(hs_common_virtio_pmem_t *dev, bool suspend);
+    void (*deinit)(hs_common_virtio_pmem_t *dev);
 } hs_common_virtio_pmem_backend_t;
 
 void hs_common_virtio_pmem_backend_set_shmem_supported(
@@ -59,7 +61,7 @@ typedef struct hs_common_virtio_pmem_req_ctx
     uint32_t used_len;
 } hs_common_virtio_pmem_req_ctx_t;
 
-typedef struct hs_common_virtio_pmem_t
+struct hs_common_virtio_pmem_t
 {
     hs_common_virtio_device_t base;
     hs_common_virtio_mmio_t mmio;
@@ -72,7 +74,7 @@ typedef struct hs_common_virtio_pmem_t
     uint32_t request_work_pending : 1;
     uint32_t shmem_negotiated : 1;
     uint32_t reserved_flags : 30;
-} hs_common_virtio_pmem_t;
+};
 
 typedef struct hs_common_virtio_pmem_runtime
 {

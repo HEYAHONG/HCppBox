@@ -79,18 +79,18 @@ typedef struct hs_common_virtio_console_backend
 {
     void *usr;
     hs_common_virtio_console_params_t params;
-    void (*emerg_write)(void *usr, uint8_t ch);
-    size_t (*port_tx)(void *usr, uint32_t port_id, const uint8_t *data, size_t len,
+    void (*emerg_write)(hs_common_virtio_console_t *dev, uint8_t ch);
+    size_t (*port_tx)(hs_common_virtio_console_t *dev, uint32_t port_id, const uint8_t *data, size_t len,
             uint64_t token, void *ctx);
-    void (*port_tx_cancel)(void *usr, uint64_t token, void *ctx);
-    int (*rx_poll)(void *usr, uint32_t port_id, const uint8_t **data, size_t *len);
-    void (*rx_consume)(void *usr, uint32_t port_id, size_t consumed);
-    void (*port_open)(void *usr, uint32_t port_id, bool open);
-    void (*port_ready)(void *usr, uint32_t port_id);
-    void (*port_removed)(void *usr, uint32_t port_id);
-    void (*queue_reset)(void *usr, uint16_t queue_index);
-    void (*reset)(void *usr);
-    void (*stop)(void *usr);
+    void (*port_tx_cancel)(hs_common_virtio_console_t *dev, uint64_t token, void *ctx);
+    int (*rx_poll)(hs_common_virtio_console_t *dev, uint32_t port_id, const uint8_t **data, size_t *len);
+    void (*rx_consume)(hs_common_virtio_console_t *dev, uint32_t port_id, size_t consumed);
+    void (*port_open)(hs_common_virtio_console_t *dev, uint32_t port_id, bool open);
+    void (*port_ready)(hs_common_virtio_console_t *dev, uint32_t port_id);
+    void (*port_removed)(hs_common_virtio_console_t *dev, uint32_t port_id);
+    void (*queue_reset)(hs_common_virtio_console_t *dev, uint16_t queue_index);
+    void (*reset)(hs_common_virtio_console_t *dev);
+    void (*stop)(hs_common_virtio_console_t *dev);
 } hs_common_virtio_console_backend_t;
 
 #define VIRTIO_CONSOLE_TX_SLOT_IDLE 0u

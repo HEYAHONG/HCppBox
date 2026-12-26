@@ -77,10 +77,10 @@ static inline void hs_fs_test_push_notify(hs_fs_test_mock_t *m, uint32_t code,
 }
 
 static inline hs_common_virtio_fs_backend_status_t hs_fs_mock_submit(
-        void *usr, hs_common_virtio_fs_t *dev,
+        hs_common_virtio_fs_t *dev,
         const hs_common_virtio_fs_req_view_t *view, uint64_t token, void *ctx)
 {
-    hs_fs_test_mock_t *m = (hs_fs_test_mock_t *)usr;
+    hs_fs_test_mock_t *m = (hs_fs_test_mock_t *)dev->backend_copy.usr;
     m->submit_calls++;
     if(m->history_count < 64u)
     {
@@ -123,20 +123,20 @@ static inline hs_common_virtio_fs_backend_status_t hs_fs_mock_submit(
     return HS_COMMON_VIRTIO_FS_BACKEND_DONE;
 }
 
-static inline void hs_fs_mock_session_reset(void *usr, hs_common_virtio_fs_t *dev,
+static inline void hs_fs_mock_session_reset(hs_common_virtio_fs_t *dev,
         bool is_init, bool big_endian)
 {
-    hs_fs_test_mock_t *m = (hs_fs_test_mock_t *)usr;
+    hs_fs_test_mock_t *m = (hs_fs_test_mock_t *)dev->backend_copy.usr;
     m->session_reset_calls++;
     m->last_session_is_init = is_init ? 1u : 0u;
     m->last_session_big_endian = big_endian ? 1u : 0u;
     (void)dev;
 }
 
-static inline void hs_fs_mock_cancel(void *usr, hs_common_virtio_fs_t *dev,
+static inline void hs_fs_mock_cancel(hs_common_virtio_fs_t *dev,
         uint64_t token, void *ctx)
 {
-    hs_fs_test_mock_t *m = (hs_fs_test_mock_t *)usr;
+    hs_fs_test_mock_t *m = (hs_fs_test_mock_t *)dev->backend_copy.usr;
     m->cancel_calls++;
     m->last_token = token;
     m->last_ctx = ctx;
@@ -144,10 +144,10 @@ static inline void hs_fs_mock_cancel(void *usr, hs_common_virtio_fs_t *dev,
     (void)dev;
 }
 
-static inline bool hs_fs_mock_notify_poll(void *usr, hs_common_virtio_fs_t *dev,
+static inline bool hs_fs_mock_notify_poll(hs_common_virtio_fs_t *dev,
         uint32_t *code, const uint8_t **payload, uint32_t *payload_len)
 {
-    hs_fs_test_mock_t *m = (hs_fs_test_mock_t *)usr;
+    hs_fs_test_mock_t *m = (hs_fs_test_mock_t *)dev->backend_copy.usr;
     m->notify_poll_calls++;
     if(m->notify_count == 0)
     {
@@ -161,10 +161,10 @@ static inline bool hs_fs_mock_notify_poll(void *usr, hs_common_virtio_fs_t *dev,
     return true;
 }
 
-static inline void hs_fs_mock_notify_ack(void *usr, hs_common_virtio_fs_t *dev,
+static inline void hs_fs_mock_notify_ack(hs_common_virtio_fs_t *dev,
         bool delivered)
 {
-    hs_fs_test_mock_t *m = (hs_fs_test_mock_t *)usr;
+    hs_fs_test_mock_t *m = (hs_fs_test_mock_t *)dev->backend_copy.usr;
     m->notify_ack_calls++;
     m->notify_last_ack = delivered ? 1u : 0u;
     if(m->notify_count > 0)
@@ -175,9 +175,9 @@ static inline void hs_fs_mock_notify_ack(void *usr, hs_common_virtio_fs_t *dev,
     (void)dev;
 }
 
-static inline void hs_fs_mock_poll(void *usr, hs_common_virtio_fs_t *dev)
+static inline void hs_fs_mock_poll(hs_common_virtio_fs_t *dev)
 {
-    hs_fs_test_mock_t *m = (hs_fs_test_mock_t *)usr;
+    hs_fs_test_mock_t *m = (hs_fs_test_mock_t *)dev->backend_copy.usr;
     if(m->pending_token_valid && m->poll_ready)
     {
         if(m->submit_mode == 3)
@@ -207,17 +207,17 @@ static inline void hs_fs_mock_poll(void *usr, hs_common_virtio_fs_t *dev)
     }
 }
 
-static inline void hs_fs_mock_reset(void *usr, hs_common_virtio_fs_t *dev)
+static inline void hs_fs_mock_reset(hs_common_virtio_fs_t *dev)
 {
-    hs_fs_test_mock_t *m = (hs_fs_test_mock_t *)usr;
+    hs_fs_test_mock_t *m = (hs_fs_test_mock_t *)dev->backend_copy.usr;
     m->reset_calls++;
     hs_fs_test_clear_notify(m);
     (void)dev;
 }
 
-static inline void hs_fs_mock_deinit(void *usr)
+static inline void hs_fs_mock_deinit(hs_common_virtio_fs_t *dev)
 {
-    hs_fs_test_mock_t *m = (hs_fs_test_mock_t *)usr;
+    hs_fs_test_mock_t *m = (hs_fs_test_mock_t *)dev->backend_copy.usr;
     m->deinit_calls++;
 }
 

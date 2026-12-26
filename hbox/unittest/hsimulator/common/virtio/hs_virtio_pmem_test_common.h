@@ -21,9 +21,9 @@ enum
 };
 
 static inline hs_common_virtio_pmem_backend_result_t hs_pmem_mock_flush(
-        void *usr, uint64_t token, void *ctx)
+        hs_common_virtio_pmem_t *dev, uint64_t token, void *ctx)
 {
-    hs_pmem_test_mock_t *m = (hs_pmem_test_mock_t *)usr;
+    hs_pmem_test_mock_t *m = (hs_pmem_test_mock_t *)dev->backend_copy.usr;
     m->flush_calls++;
     m->last_token = token;
     m->last_ctx = ctx;
@@ -38,24 +38,24 @@ static inline hs_common_virtio_pmem_backend_result_t hs_pmem_mock_flush(
     return HS_COMMON_VIRTIO_PMEM_BACKEND_OK;
 }
 
-static inline void hs_pmem_mock_cancel(void *usr, uint64_t token, void *ctx)
+static inline void hs_pmem_mock_cancel(hs_common_virtio_pmem_t *dev, uint64_t token, void *ctx)
 {
-    hs_pmem_test_mock_t *m = (hs_pmem_test_mock_t *)usr;
+    hs_pmem_test_mock_t *m = (hs_pmem_test_mock_t *)dev->backend_copy.usr;
     m->cancel_calls++;
     (void)token;
     (void)ctx;
 }
 
-static inline void hs_pmem_mock_deinit(void *usr)
+static inline void hs_pmem_mock_deinit(hs_common_virtio_pmem_t *dev)
 {
-    hs_pmem_test_mock_t *m = (hs_pmem_test_mock_t *)usr;
+    hs_pmem_test_mock_t *m = (hs_pmem_test_mock_t *)dev->backend_copy.usr;
     m->deinit_calls++;
 }
 
-static inline hs_common_virtio_suspend_result_t hs_pmem_mock_suspend(void *usr,
+static inline hs_common_virtio_suspend_result_t hs_pmem_mock_suspend(hs_common_virtio_pmem_t *dev,
         bool suspend)
 {
-    hs_pmem_test_mock_t *m = (hs_pmem_test_mock_t *)usr;
+    hs_pmem_test_mock_t *m = (hs_pmem_test_mock_t *)dev->backend_copy.usr;
     (void)suspend;
     return m->suspend_result;
 }

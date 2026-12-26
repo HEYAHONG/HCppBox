@@ -31,15 +31,18 @@ typedef enum
     HS_COMMON_VIRTIO_ENTROPY_BACKEND_ERROR = 2
 } hs_common_virtio_entropy_backend_result_t;
 
+typedef struct hs_common_virtio_entropy_t hs_common_virtio_entropy_t;
+
 typedef struct hs_common_virtio_entropy_backend
 {
     void *usr;
     hs_common_virtio_entropy_backend_result_t (*fill)(
-            void *usr, uint64_t token, void *ctx, uint8_t *buf, size_t max_len,
-            size_t *produced);
-    void (*cancel)(void *usr, uint64_t token, void *ctx);
-    hs_common_virtio_suspend_result_t (*suspend)(void *usr, bool suspend);
-    void (*deinit)(void *usr);
+            hs_common_virtio_entropy_t *dev, uint64_t token, void *ctx, uint8_t *buf,
+            size_t max_len, size_t *produced);
+    void (*cancel)(hs_common_virtio_entropy_t *dev, uint64_t token, void *ctx);
+    hs_common_virtio_suspend_result_t (*suspend)(hs_common_virtio_entropy_t *dev,
+            bool suspend);
+    void (*deinit)(hs_common_virtio_entropy_t *dev);
 } hs_common_virtio_entropy_backend_t;
 
 typedef struct hs_common_virtio_entropy_req_ctx
@@ -62,7 +65,7 @@ typedef struct hs_common_virtio_entropy_req_ctx
     uint8_t chunk[HS_COMMON_VIRTIO_ENTROPY_CHUNK_SIZE];
 } hs_common_virtio_entropy_req_ctx_t;
 
-typedef struct hs_common_virtio_entropy_t
+struct hs_common_virtio_entropy_t
 {
     hs_common_virtio_device_t base;
     hs_common_virtio_mmio_t mmio;
@@ -75,7 +78,7 @@ typedef struct hs_common_virtio_entropy_t
     uint32_t priv_generation;
     uint32_t queue_notify_pending : 1;
     uint32_t reserved_flags : 31;
-} hs_common_virtio_entropy_t;
+};
 
 typedef struct hs_common_virtio_entropy_runtime
 {

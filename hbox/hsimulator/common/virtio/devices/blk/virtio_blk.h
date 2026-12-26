@@ -201,19 +201,18 @@ typedef struct hs_common_virtio_blk_backend
 {
     void *usr;
     const hs_common_virtio_blk_backend_config_t *config;
-    hs_common_virtio_blk_backend_result_t (*submit)(void *usr,
-            hs_common_virtio_blk_t *dev,
+    hs_common_virtio_blk_backend_result_t (*submit)(hs_common_virtio_blk_t *dev,
             const hs_common_virtio_blk_req_view_t *req_view,
             uint64_t token, void *ctx);
-    void (*get_lifetime)(void *usr, uint16_t *pre_eol_info,
+    void (*get_lifetime)(hs_common_virtio_blk_t *dev, uint16_t *pre_eol_info,
                          uint16_t *typ_a, uint16_t *typ_b);
-    bool (*set_cache_mode)(void *usr, bool writeback);
-    uint8_t (*zone_type)(void *usr, uint32_t zone_index);
-    void (*cancel)(void *usr, hs_common_virtio_blk_t *dev,
+    bool (*set_cache_mode)(hs_common_virtio_blk_t *dev, bool writeback);
+    uint8_t (*zone_type)(hs_common_virtio_blk_t *dev, uint32_t zone_index);
+    void (*cancel)(hs_common_virtio_blk_t *dev,
                    uint64_t token, void *ctx);
-    void (*poll)(void *usr, hs_common_virtio_blk_t *dev);
-    void (*reset)(void *usr, hs_common_virtio_blk_t *dev);
-    void (*deinit)(void *usr);
+    void (*poll)(hs_common_virtio_blk_t *dev);
+    void (*reset)(hs_common_virtio_blk_t *dev);
+    void (*deinit)(hs_common_virtio_blk_t *dev);
 } hs_common_virtio_blk_backend_t;
 
 #define VIRTIO_BLK_SLOT_IDLE 0u

@@ -14,17 +14,17 @@ static bool virtio_net_req_feature(const hs_common_virtio_net_params_t *p, uint3
     return hs_common_virtio_feature_test(&p->requested_features, bit);
 }
 
-hs_common_virtio_error_t virtio_net_ops_init_cb(void *usr)
+hs_common_virtio_error_t virtio_net_ops_init_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_net_t *dev = (hs_common_virtio_net_t *)usr;
-    if(dev == NULL || dev->backend == NULL)
+    hs_common_virtio_net_t *self = (hs_common_virtio_net_t *)dev;
+    if(self == NULL || self->backend == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    dev->backend_copy = *dev->backend;
-    dev->backend = &dev->backend_copy;
-    dev->params = dev->backend_copy.params;
-    hs_common_virtio_net_params_t *p = &dev->params;
+    self->backend_copy = *self->backend;
+    self->backend = &self->backend_copy;
+    self->params = self->backend_copy.params;
+    hs_common_virtio_net_params_t *p = &self->params;
     if(p->max_virtqueue_pairs < 1u ||
        p->max_virtqueue_pairs > HS_COMMON_VIRTIO_NET_MAX_QUEUE_PAIRS)
     {
@@ -47,7 +47,7 @@ hs_common_virtio_error_t virtio_net_ops_init_cb(void *usr)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    uint64_t caps = dev->backend_copy.caps[0];
+    uint64_t caps = self->backend_copy.caps[0];
     bool hash_cap = (caps & HS_COMMON_VIRTIO_NET_CAP_RX_HASH) != 0;
     if(hash_cap && (virtio_net_req_feature(p, HS_COMMON_VIRTIO_NET_F_RSS) ||
                     virtio_net_req_feature(p, HS_COMMON_VIRTIO_NET_F_HASH_REPORT)))
@@ -82,52 +82,52 @@ hs_common_virtio_error_t virtio_net_ops_init_cb(void *usr)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    memcpy(dev->initial_mac, p->mac, 6);
-    memcpy(dev->mac, p->mac, 6);
-    dev->mtu = p->mtu;
-    dev->speed = p->speed;
-    dev->initial_speed = p->speed;
-    dev->duplex = p->duplex;
-    dev->initial_duplex = p->duplex;
-    dev->initial_link_up = p->link_up ? 1u : 0u;
-    dev->link_up = dev->initial_link_up;
-    dev->announce = 0;
-    dev->standby = p->standby ? 1u : 0u;
-    dev->mq_mode = 0;
-    dev->active_tx_pairs = 1u;
-    dev->active_rx_pairs = 1u;
-    dev->enabled_tx_mask = 1u;
-    dev->enabled_rx_mask = 1u;
-    dev->next_token = 0;
-    dev->next_generation = 0;
-    dev->cvq_command_num = 0;
-    dev->cvq_ok_num = 0;
-    dev->last_rx_rr = 0;
-    dev->suspend_failed = 0;
-    dev->drain_for_suspend = 0;
-    dev->rx_poll_wanted = 0;
+    memcpy(self->initial_mac, p->mac, 6);
+    memcpy(self->mac, p->mac, 6);
+    self->mtu = p->mtu;
+    self->speed = p->speed;
+    self->initial_speed = p->speed;
+    self->duplex = p->duplex;
+    self->initial_duplex = p->duplex;
+    self->initial_link_up = p->link_up ? 1u : 0u;
+    self->link_up = self->initial_link_up;
+    self->announce = 0;
+    self->standby = p->standby ? 1u : 0u;
+    self->mq_mode = 0;
+    self->active_tx_pairs = 1u;
+    self->active_rx_pairs = 1u;
+    self->enabled_tx_mask = 1u;
+    self->enabled_rx_mask = 1u;
+    self->next_token = 0;
+    self->next_generation = 0;
+    self->cvq_command_num = 0;
+    self->cvq_ok_num = 0;
+    self->last_rx_rr = 0;
+    self->suspend_failed = 0;
+    self->drain_for_suspend = 0;
+    self->rx_poll_wanted = 0;
     return HS_COMMON_VIRTIO_OK;
 }
 
-void virtio_net_ops_deinit_cb(void *usr)
+void virtio_net_ops_deinit_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_net_t *dev = (hs_common_virtio_net_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_net_t *self = (hs_common_virtio_net_t *)dev;
+    if(self == NULL)
     {
         return;
     }
     for(uint32_t qi = 0; qi < HS_COMMON_VIRTIO_NET_MAX_QUEUES; qi++)
     {
-        hs_common_virtio_net_queue_state_t *qs = &dev->qstate[qi];
+        hs_common_virtio_net_queue_state_t *qs = &self->qstate[qi];
         for(uint32_t off = 0; off < qs->tx_count; off++)
         {
             uint32_t idx = (qs->tx_head + off) % HS_COMMON_VIRTIO_NET_DATA_QUEUE_SIZE;
             hs_common_virtio_net_tx_slot_t *s = &qs->tx_slots[idx];
             if(s->token != 0)
             {
-                if(dev->backend_copy.tx_cancel != NULL)
+                if(self->backend_copy.tx_cancel != NULL)
                 {
-                    dev->backend_copy.tx_cancel(dev->backend_copy.usr, s->token, s);
+                    self->backend_copy.tx_cancel(self, s->token, s);
                 }
                 s->token = 0;
             }
@@ -140,9 +140,9 @@ void virtio_net_ops_deinit_cb(void *usr)
         qs->rx_head = 0;
         qs->rx_count = 0;
     }
-    if(dev->backend_copy.stop != NULL)
+    if(self->backend_copy.stop != NULL)
     {
-        dev->backend_copy.stop(dev->backend_copy.usr);
+        self->backend_copy.stop(self);
     }
 }
 

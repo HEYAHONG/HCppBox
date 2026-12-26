@@ -64,7 +64,7 @@ void virtio_sound_ctrl_cancel_locked(hs_common_virtio_sound_t *dev)
     if(dev->ctrl.active && dev->ctrl.token != 0 && dev->backend != NULL &&
        dev->backend->cancel != NULL)
     {
-        dev->backend->cancel(dev->backend->usr, dev->ctrl.token, &dev->ctrl);
+        dev->backend->cancel(dev, dev->ctrl.token, &dev->ctrl);
     }
     dev->ctrl.token = 0;
     virtio_sound_ctrl_clear_locked(dev);
@@ -425,7 +425,7 @@ static hs_common_virtio_error_t sc_handle_set_params_locked(
             c->release_owned = 0;
             return virtio_sound_ctrl_respond_status_locked(dev, VIRTIO_SND_S_IO_ERR);
         }
-        int rst = dev->backend->pcm_release(dev->backend->usr, c->token, c,
+        int rst = dev->backend->pcm_release(dev, c->token, c,
                 stream_id);
         if(rst == HS_COMMON_VIRTIO_SND_PENDING)
         {
@@ -475,7 +475,7 @@ static hs_common_virtio_error_t sc_start_set_params_locked(hs_common_virtio_soun
     {
         return sc_finish_set_params_locked(dev, -1);
     }
-    int st = dev->backend->pcm_set_params(dev->backend->usr, c->token, c, c->stream_id,
+    int st = dev->backend->pcm_set_params(dev, c->token, c, c->stream_id,
             &c->params);
     if(st == HS_COMMON_VIRTIO_SND_PENDING)
     {
@@ -552,31 +552,30 @@ static hs_common_virtio_error_t sc_handle_simple_pcm_locked(hs_common_virtio_sou
     c->token = virtio_sound_next_token_locked(dev);
     c->pending = 0;
     int st = -1;
-    void *usr = dev->backend->usr;
     switch(opcode)
     {
     case VIRTIO_SND_R_PCM_PREPARE:
         if(dev->backend->pcm_prepare != NULL)
         {
-            st = dev->backend->pcm_prepare(usr, c->token, c, stream_id);
+            st = dev->backend->pcm_prepare(dev, c->token, c, stream_id);
         }
         break;
     case VIRTIO_SND_R_PCM_START:
         if(dev->backend->pcm_start != NULL)
         {
-            st = dev->backend->pcm_start(usr, c->token, c, stream_id);
+            st = dev->backend->pcm_start(dev, c->token, c, stream_id);
         }
         break;
     case VIRTIO_SND_R_PCM_STOP:
         if(dev->backend->pcm_stop != NULL)
         {
-            st = dev->backend->pcm_stop(usr, c->token, c, stream_id);
+            st = dev->backend->pcm_stop(dev, c->token, c, stream_id);
         }
         break;
     case VIRTIO_SND_R_PCM_RELEASE:
         if(dev->backend->pcm_release != NULL)
         {
-            st = dev->backend->pcm_release(usr, c->token, c, stream_id);
+            st = dev->backend->pcm_release(dev, c->token, c, stream_id);
         }
         break;
     default:
@@ -649,7 +648,7 @@ static hs_common_virtio_error_t sc_handle_jack_remap_locked(
     c->sequence = seq;
     c->token = virtio_sound_next_token_locked(dev);
     c->pending = 0;
-    int st = dev->backend->jack_remap(dev->backend->usr, c->token, c, jack_id,
+    int st = dev->backend->jack_remap(dev, c->token, c, jack_id,
             assoc, seq);
     if(st == HS_COMMON_VIRTIO_SND_PENDING)
     {
@@ -763,7 +762,7 @@ static hs_common_virtio_error_t sc_handle_ctl_read_locked(hs_common_virtio_sound
     memset(c->ctl_value, 0, sizeof(c->ctl_value));
     c->token = virtio_sound_next_token_locked(dev);
     c->pending = 0;
-    int st = dev->backend->ctl_read(dev->backend->usr, c->token, c, control_id,
+    int st = dev->backend->ctl_read(dev, c->token, c, control_id,
             c->ctl_value);
     if(st == HS_COMMON_VIRTIO_SND_PENDING)
     {
@@ -810,7 +809,7 @@ static hs_common_virtio_error_t sc_handle_ctl_write_locked(hs_common_virtio_soun
     c->control_id = control_id;
     c->token = virtio_sound_next_token_locked(dev);
     c->pending = 0;
-    int st = dev->backend->ctl_write(dev->backend->usr, c->token, c, control_id,
+    int st = dev->backend->ctl_write(dev, c->token, c, control_id,
             c->ctl_value);
     if(st == HS_COMMON_VIRTIO_SND_PENDING)
     {
@@ -875,7 +874,7 @@ static hs_common_virtio_error_t sc_finish_ctl_enum_locked(
             return virtio_sound_ctrl_respond_status_locked(dev,
                     VIRTIO_SND_S_NOT_SUPP);
         }
-        status = dev->backend->ctl_enum_item(dev->backend->usr, c->token, c,
+        status = dev->backend->ctl_enum_item(dev, c->token, c,
                 c->control_id, c->enum_index, c->ctl_item);
         if(status == HS_COMMON_VIRTIO_SND_PENDING)
         {
@@ -929,7 +928,7 @@ static hs_common_virtio_error_t sc_handle_ctl_enum_locked(hs_common_virtio_sound
     {
         return virtio_sound_ctrl_respond_status_locked(dev, VIRTIO_SND_S_NOT_SUPP);
     }
-    int st = dev->backend->ctl_enum_item(dev->backend->usr, c->token, c,
+    int st = dev->backend->ctl_enum_item(dev, c->token, c,
             control_id, 0, c->ctl_item);
     if(st == HS_COMMON_VIRTIO_SND_PENDING)
     {
@@ -987,7 +986,7 @@ static hs_common_virtio_error_t sc_tlv_read_finish_chunk_locked(
             return virtio_sound_ctrl_respond_status_locked(dev,
                     VIRTIO_SND_S_NOT_SUPP);
         }
-        status = dev->backend->tlv_read(dev->backend->usr, c->token, c,
+        status = dev->backend->tlv_read(dev, c->token, c,
                 c->control_id, c->tlv_offset, dev->tlv_buf, chunk, &c->tlv_copied);
         if(status == HS_COMMON_VIRTIO_SND_PENDING)
         {
@@ -1047,7 +1046,7 @@ static hs_common_virtio_error_t sc_finish_tlv_info_locked(
     {
         return virtio_sound_ctrl_respond_status_locked(dev, VIRTIO_SND_S_NOT_SUPP);
     }
-    int st = dev->backend->tlv_read(dev->backend->usr, c->token, c,
+    int st = dev->backend->tlv_read(dev, c->token, c,
             c->control_id, 0, dev->tlv_buf, chunk, &c->tlv_copied);
     if(st == HS_COMMON_VIRTIO_SND_PENDING)
     {
@@ -1091,7 +1090,7 @@ static hs_common_virtio_error_t sc_handle_tlv_read_locked(hs_common_virtio_sound
     c->tlv_total_len = 0;
     c->token = virtio_sound_next_token_locked(dev);
     c->pending = 0;
-    int st = dev->backend->tlv_info(dev->backend->usr, c->token, c,
+    int st = dev->backend->tlv_info(dev, c->token, c,
             control_id, &c->tlv_type, &c->tlv_total_len);
     if(st == HS_COMMON_VIRTIO_SND_PENDING)
     {
@@ -1149,14 +1148,14 @@ static hs_common_virtio_error_t sc_handle_tlv_write_cmd_locked(
     c->tlv_write_len = length;
     c->token = virtio_sound_next_token_locked(dev);
     c->pending = 0;
-    int (*cb)(void *, uint64_t, void *, uint32_t, uint32_t, const uint8_t *,
+    int (*cb)(hs_common_virtio_sound_t *, uint64_t, void *, uint32_t, uint32_t, const uint8_t *,
               uint32_t) = command ? dev->backend->tlv_command :
                         dev->backend->tlv_write;
     if(cb == NULL)
     {
         return virtio_sound_ctrl_respond_status_locked(dev, VIRTIO_SND_S_NOT_SUPP);
     }
-    int st = cb(dev->backend->usr, c->token, c, control_id, type, dev->tlv_buf,
+    int st = cb(dev, c->token, c, control_id, type, dev->tlv_buf,
             length);
     if(st == HS_COMMON_VIRTIO_SND_PENDING)
     {

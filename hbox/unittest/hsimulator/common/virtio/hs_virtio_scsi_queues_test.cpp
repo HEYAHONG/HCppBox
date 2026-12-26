@@ -34,7 +34,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_queue_role_locked(&g_dev.base, 4) == 0);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_queue_size_max_locked(&g_dev.base, 4) == 0);
     HS_VIRTIO_TEST_CHECK(setup_queues());
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev, 5) == HS_COMMON_VIRTIO_ERR_QUEUE);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev.base, 5) == HS_COMMON_VIRTIO_ERR_QUEUE);
     /* queue_reset 仅清对应队列的 pending */
     g_mock.submit_mode = 1;
     uint32_t rlen = hs_scsi_make_req(&g_env.mem, 0x30000, 0, 0x77, 32, false, 0, 0, 0);

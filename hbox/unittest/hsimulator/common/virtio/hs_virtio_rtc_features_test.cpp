@@ -22,8 +22,8 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(!hs_common_virtio_feature_test(host, HS_COMMON_VIRTIO_F_NOTIF_CONFIG_DATA));
     HS_VIRTIO_TEST_CHECK(!hs_common_virtio_feature_test(host, HS_COMMON_VIRTIO_F_ADMIN_VQ));
     HS_VIRTIO_TEST_CHECK(!hs_common_virtio_feature_test(host, HS_COMMON_VIRTIO_F_NOTIFY_ON_EMPTY));
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_size_max_get(&g_dev, &g_dev.base, 1) == 0);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev, &g_dev.base, 1) == 0);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_size_max_get(&g_dev.base, 1) == 0);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev.base, 1) == 0);
     HS_VIRTIO_TEST_CHECK(g_dev.ops.features_commit == NULL);
     hs_common_virtio_rtc_deinit(&g_dev);
 
@@ -34,8 +34,8 @@ static bool run(void)
             clocks, 2) == HS_COMMON_VIRTIO_OK);
     host = hs_common_virtio_device_host_features_get(&g_dev.base);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_feature_test(host, HS_COMMON_VIRTIO_RTC_F_ALARM));
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_size_max_get(&g_dev, &g_dev.base, 1) == 0);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev, &g_dev.base, 1) == 0);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_size_max_get(&g_dev.base, 1) == 0);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev.base, 1) == 0);
     HS_VIRTIO_TEST_CHECK(hs_vt_negotiate_split(&g_dev.base, {}) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(hs_vt_q_setup_split(&g_dev.base, 0, 4) != NULL);
     uint16_t idx = 0;
@@ -75,11 +75,11 @@ static bool run(void)
             clocks, 2) == HS_COMMON_VIRTIO_OK);
     hs_common_virtio_features_t guest = hs_vt_features({ HS_COMMON_VIRTIO_RTC_F_ALARM });
     HS_VIRTIO_TEST_CHECK(hs_vt_negotiate_modern(&g_dev.base, &guest) == HS_COMMON_VIRTIO_OK);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_size_max_get(&g_dev, &g_dev.base, 1) ==
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_size_max_get(&g_dev.base, 1) ==
             HS_COMMON_VIRTIO_RTC_ALARMQ_SIZE_MAX);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev, &g_dev.base, 1) == 2);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev, &g_dev.base, 0) == 1);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &guest) ==
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev.base, 1) == 2);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev.base, 0) == 1);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &guest) ==
             HS_COMMON_VIRTIO_OK);
     hs_common_virtio_rtc_deinit(&g_dev);
 
@@ -94,9 +94,9 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(!hs_common_virtio_feature_test(host, HS_COMMON_VIRTIO_F_RING_PACKED));
     HS_VIRTIO_TEST_CHECK(!hs_common_virtio_feature_test(host, HS_COMMON_VIRTIO_F_SUSPEND));
     hs_vt_legacy_guest_features(&g_dev.base, 0);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev, &g_dev.base, 1) == 0);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev.base, 1) == 0);
     hs_common_virtio_device_reset(&g_dev.base);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev, &g_dev.base, 1) == 0);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev.base, 1) == 0);
     hs_common_virtio_rtc_deinit(&g_dev);
     return true;
 }

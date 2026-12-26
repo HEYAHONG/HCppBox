@@ -25,7 +25,7 @@ static bool run(void)
     uint8_t z[4] = {1,2,3,4};
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_config_write(&g_dev.base, 0, z, 4, false) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(g_dev.cols == 80 && g_dev.rows == 24 && g_dev.max_nr_ports == 2);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.config_size_get(&g_dev, &g_dev.base) == 12);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.config_size_get(&g_dev.base) == 12);
     hs_common_virtio_console_deinit(&g_dev);
     /* 未提供特性字段读0 */
     hs_console_test_backend_prepare(&g_mock, &g_backend, 0, 1, 0, 0);

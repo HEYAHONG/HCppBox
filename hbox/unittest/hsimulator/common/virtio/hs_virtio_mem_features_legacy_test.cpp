@@ -22,17 +22,17 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_vt_mmio_read(&g_dev.mmio, 0x004) == 1);
     /* legacy GuestFeatures 不接受 require 位 -> operational=0, 队列通知 ERR_STATE */
     hs_vt_legacy_guest_features(&g_dev.base, 0);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_notify(&g_dev, 0, NULL) == HS_COMMON_VIRTIO_ERR_STATE);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_notify(&g_dev.base, 0, NULL) == HS_COMMON_VIRTIO_ERR_STATE);
     hs_vt_legacy_guest_features(&g_dev.base,
             (1u << HS_COMMON_VIRTIO_F_RING_INDIRECT_DESC) |
             (1u << HS_COMMON_VIRTIO_MEM_F_UNPLUGGED_INACCESSIBLE));
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_notify(&g_dev, 0, NULL) == HS_COMMON_VIRTIO_OK);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_notify(&g_dev.base, 0, NULL) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(g_dev.flags.backend_operational == 1);
     /* v1 配置 native 编码可读 */
     HS_VIRTIO_TEST_CHECK(hs_mem_cfg_u64(&g_dev, 0) == 0x1000);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_reset(&g_dev.base) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(g_dev.flags.backend_operational == 0);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_notify(&g_dev, 0, NULL) == HS_COMMON_VIRTIO_ERR_STATE);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_notify(&g_dev.base, 0, NULL) == HS_COMMON_VIRTIO_ERR_STATE);
     hs_common_virtio_mem_deinit(&g_dev);
     return true;
 }

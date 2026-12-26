@@ -66,7 +66,7 @@ void hs_common_virtio_device_queue_notify_locked(
     }
     if(dev->ops != NULL && dev->ops->queue_notify != NULL)
     {
-        hs_common_virtio_error_t err = dev->ops->queue_notify(dev->usr, vq_index, &notify);
+        hs_common_virtio_error_t err = dev->ops->queue_notify(dev, vq_index, &notify);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             hs_common_virtio_device_queue_error_locked(dev, q);

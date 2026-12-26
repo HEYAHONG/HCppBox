@@ -298,8 +298,8 @@ static hs_common_virtio_error_t virtio_rtc_cross_query(hs_common_virtio_rtc_t *d
         return HS_COMMON_VIRTIO_RTC_S_EOPNOTSUPP;
     }
     hs_common_virtio_rtc_backend_result_t (*cross_cap)(
-            void *usr, uint16_t clock_id, uint8_t hw_counter, uint8_t *supported) =
-            dev->backend_copy.cross_cap;
+            hs_common_virtio_rtc_t *dev, uint16_t clock_id, uint8_t hw_counter,
+            uint8_t *supported) = dev->backend_copy.cross_cap;
     if(dev->backend_copy.read_cross == NULL)
     {
         if(!for_read && hw_counter <= 1)
@@ -319,7 +319,7 @@ static hs_common_virtio_error_t virtio_rtc_cross_query(hs_common_virtio_rtc_t *d
         {
             uint8_t cb_sup = 0;
             hs_common_virtio_rtc_backend_result_t res =
-                    cross_cap(dev->backend_copy.usr, clock_id, hw_counter, &cb_sup);
+                    cross_cap(dev, clock_id, hw_counter, &cb_sup);
             if(res != HS_COMMON_VIRTIO_RTC_BACKEND_OK)
             {
                 return virtio_rtc_backend_status(res);
@@ -347,7 +347,7 @@ static hs_common_virtio_error_t virtio_rtc_cross_query(hs_common_virtio_rtc_t *d
     }
     uint8_t cb_sup = 0;
     hs_common_virtio_rtc_backend_result_t res =
-            cross_cap(dev->backend_copy.usr, clock_id, hw_counter, &cb_sup);
+            cross_cap(dev, clock_id, hw_counter, &cb_sup);
     if(res != HS_COMMON_VIRTIO_RTC_BACKEND_OK)
     {
         return virtio_rtc_backend_status(res);
@@ -436,7 +436,7 @@ static hs_common_virtio_error_t virtio_rtc_alarm_sample_locked(
     }
     uint64_t reading = 0;
     hs_common_virtio_rtc_backend_result_t res =
-            dev->backend_copy.read_clock_snapshot(dev->backend_copy.usr,
+            dev->backend_copy.read_clock_snapshot(dev,
                     clock_id, &reading);
     if(res != HS_COMMON_VIRTIO_RTC_BACKEND_OK)
     {
@@ -672,12 +672,12 @@ static hs_common_virtio_error_t virtio_rtc_handle_chain_locked(
         hs_common_virtio_rtc_backend_result_t res = HS_COMMON_VIRTIO_RTC_BACKEND_OK;
         if(msg_type == VIRTIO_RTC_REQ_READ)
         {
-            res = dev->backend_copy.read_clock(dev->backend_copy.usr, ctx->token,
+            res = dev->backend_copy.read_clock(dev, ctx->token,
                     ctx, clock_id, &reading);
         }
         else
         {
-            res = dev->backend_copy.read_cross(dev->backend_copy.usr, ctx->token,
+            res = dev->backend_copy.read_cross(dev, ctx->token,
                     ctx, clock_id, hw_counter, &reading, &counter);
         }
         if(res == HS_COMMON_VIRTIO_RTC_BACKEND_PENDING)
@@ -761,7 +761,7 @@ static void virtio_rtc_poll_alarms_locked(hs_common_virtio_rtc_t *dev)
         }
         uint64_t now = 0;
         hs_common_virtio_rtc_backend_result_t res =
-                dev->backend_copy.read_clock_snapshot(dev->backend_copy.usr, i, &now);
+                dev->backend_copy.read_clock_snapshot(dev, i, &now);
         if(res != HS_COMMON_VIRTIO_RTC_BACKEND_OK)
         {
             continue;
@@ -876,12 +876,11 @@ static hs_common_virtio_error_t virtio_rtc_deliver_alarms_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_rtc_get_features(void *usr,
-        const hs_common_virtio_device_t *base, hs_common_virtio_features_t *out)
+static hs_common_virtio_error_t virtio_rtc_get_features(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
 {
-    hs_common_virtio_rtc_t *dev = (hs_common_virtio_rtc_t *)usr;
-    (void)base;
-    if(dev == NULL || out == NULL)
+    (void)dev;
+    hs_common_virtio_rtc_t *d = (hs_common_virtio_rtc_t *)dev;
+    if(d == NULL || out == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
@@ -893,13 +892,13 @@ static hs_common_virtio_error_t virtio_rtc_get_features(void *usr,
     hs_common_virtio_feature_set(out, HS_COMMON_VIRTIO_F_NOTIFICATION_DATA);
     hs_common_virtio_feature_set(out, HS_COMMON_VIRTIO_F_RING_RESET);
     hs_common_virtio_feature_set(out, HS_COMMON_VIRTIO_F_SUSPEND);
-    bool alarm_offer = dev->backend_copy.read_clock_snapshot != NULL;
+    bool alarm_offer = d->backend_copy.read_clock_snapshot != NULL;
     if(alarm_offer)
     {
         alarm_offer = false;
-        for(uint16_t i = 0; i < dev->backend_copy.num_clocks; i++)
+        for(uint16_t i = 0; i < d->backend_copy.num_clocks; i++)
         {
-            if(dev->backend_copy.clocks[i].alarm_capable)
+            if(d->backend_copy.clocks[i].alarm_capable)
             {
                 alarm_offer = true;
                 break;
@@ -913,20 +912,18 @@ static hs_common_virtio_error_t virtio_rtc_get_features(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_rtc_validate_features(void *usr,
-        const hs_common_virtio_device_t *base, const hs_common_virtio_features_t *guest)
+static hs_common_virtio_error_t virtio_rtc_validate_features(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     (void)guest;
     return HS_COMMON_VIRTIO_OK;
 }
 
-static uint32_t virtio_rtc_queue_size_max_get(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+static uint32_t virtio_rtc_queue_size_max_get(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    hs_common_virtio_rtc_t *dev = (hs_common_virtio_rtc_t *)usr;
-    if(dev == NULL || base == NULL)
+    (void)dev;
+    hs_common_virtio_rtc_t *d = (hs_common_virtio_rtc_t *)dev;
+    if(d == NULL || dev == NULL)
     {
         return 0;
     }
@@ -936,17 +933,17 @@ static uint32_t virtio_rtc_queue_size_max_get(void *usr,
     }
     if(index == 1)
     {
-        return hs_common_virtio_device_feature_negotiated_locked(base,
+        return hs_common_virtio_device_feature_negotiated_locked(dev,
                 HS_COMMON_VIRTIO_RTC_F_ALARM) ? HS_COMMON_VIRTIO_RTC_ALARMQ_SIZE_MAX : 0u;
     }
     return 0;
 }
 
-static uint32_t virtio_rtc_queue_role_get(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+static uint32_t virtio_rtc_queue_role_get(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    hs_common_virtio_rtc_t *dev = (hs_common_virtio_rtc_t *)usr;
-    if(dev == NULL || base == NULL)
+    (void)dev;
+    hs_common_virtio_rtc_t *d = (hs_common_virtio_rtc_t *)dev;
+    if(d == NULL || dev == NULL)
     {
         return 0;
     }
@@ -956,29 +953,30 @@ static uint32_t virtio_rtc_queue_role_get(void *usr,
     }
     if(index == 1)
     {
-        return hs_common_virtio_device_feature_negotiated_locked(base,
+        return hs_common_virtio_device_feature_negotiated_locked(dev,
                 HS_COMMON_VIRTIO_RTC_F_ALARM) ? 2u : 0u;
     }
     return 0;
 }
 
-static hs_common_virtio_error_t virtio_rtc_queue_notify(void *usr,
+static hs_common_virtio_error_t virtio_rtc_queue_notify(hs_common_virtio_device_t *dev,
         uint32_t queue_index, const hs_common_virtio_notify_data_t *notify)
 {
+    (void)dev;
     (void)notify;
-    hs_common_virtio_rtc_t *dev = (hs_common_virtio_rtc_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_rtc_t *d = (hs_common_virtio_rtc_t *)dev;
+    if(d == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
     if(queue_index == 0)
     {
-        dev->request_work_pending = 1;
+        d->request_work_pending = 1;
         return HS_COMMON_VIRTIO_OK;
     }
     if(queue_index == 1)
     {
-        dev->alarm_work_pending = 1;
+        d->alarm_work_pending = 1;
         return HS_COMMON_VIRTIO_OK;
     }
     return HS_COMMON_VIRTIO_ERR_QUEUE;
@@ -990,108 +988,109 @@ static void virtio_rtc_cancel_active_locked(hs_common_virtio_rtc_t *dev)
     if(ctx->token != 0 && ctx->state == VIRTIO_RTC_STATE_WAIT &&
        ctx->async_pending && dev->backend_copy.cancel != NULL)
     {
-        dev->backend_copy.cancel(dev->backend_copy.usr, ctx->token, ctx);
+        dev->backend_copy.cancel(dev, ctx->token, ctx);
     }
     virtio_rtc_ctx_clear(ctx);
 }
 
-static hs_common_virtio_error_t virtio_rtc_queue_reset(void *usr, uint32_t queue_index)
+static hs_common_virtio_error_t virtio_rtc_queue_reset(hs_common_virtio_device_t *dev, uint32_t queue_index)
 {
-    hs_common_virtio_rtc_t *dev = (hs_common_virtio_rtc_t *)usr;
-    if(dev == NULL)
+    (void)dev;
+    hs_common_virtio_rtc_t *d = (hs_common_virtio_rtc_t *)dev;
+    if(d == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
     if(queue_index == 0)
     {
-        virtio_rtc_cancel_active_locked(dev);
-        dev->priv_generation++;
-        dev->request_work_pending = 0;
+        virtio_rtc_cancel_active_locked(d);
+        d->priv_generation++;
+        d->request_work_pending = 0;
         return HS_COMMON_VIRTIO_OK;
     }
     if(queue_index == 1)
     {
-        dev->alarm_work_pending = 0;
+        d->alarm_work_pending = 0;
         for(uint16_t i = 0; i < HS_COMMON_VIRTIO_RTC_MAX_CLOCKS; i++)
         {
-            dev->clock_state[i].alarm_event_pending = 0;
+            d->clock_state[i].alarm_event_pending = 0;
         }
         return HS_COMMON_VIRTIO_OK;
     }
     return HS_COMMON_VIRTIO_ERR_QUEUE;
 }
 
-static void virtio_rtc_reset(void *usr, const hs_common_virtio_device_t *base,
+static void virtio_rtc_reset(hs_common_virtio_device_t *dev,
         bool legacy)
 {
-    (void)base;
+    (void)dev;
     (void)legacy;
-    hs_common_virtio_rtc_t *dev = (hs_common_virtio_rtc_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_rtc_t *d = (hs_common_virtio_rtc_t *)dev;
+    if(d == NULL)
     {
         return;
     }
-    virtio_rtc_cancel_active_locked(dev);
-    dev->priv_generation++;
-    dev->request_work_pending = 0;
-    dev->alarm_work_pending = 0;
+    virtio_rtc_cancel_active_locked(d);
+    d->priv_generation++;
+    d->request_work_pending = 0;
+    d->alarm_work_pending = 0;
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_RTC_MAX_CLOCKS; i++)
     {
-        virtio_rtc_clock_state_clear(&dev->clock_state[i]);
+        virtio_rtc_clock_state_clear(&d->clock_state[i]);
     }
 }
 
-static hs_common_virtio_error_t virtio_rtc_loop_internal(void *usr,
-        const hs_common_virtio_device_t *base)
+static hs_common_virtio_error_t virtio_rtc_loop_internal(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_rtc_t *dev = (hs_common_virtio_rtc_t *)usr;
-    if(dev == NULL || base == NULL)
+    (void)dev;
+    hs_common_virtio_rtc_t *d = (hs_common_virtio_rtc_t *)dev;
+    if(d == NULL || dev == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    bool active = hs_common_virtio_device_can_process_locked(base) &&
-                  hs_common_virtio_device_config_update_allowed_locked(base);
+    bool active = hs_common_virtio_device_can_process_locked(dev) &&
+                  hs_common_virtio_device_config_update_allowed_locked(dev);
     if(active)
     {
-        hs_common_virtio_error_t err = virtio_rtc_process_requests_locked(dev);
+        hs_common_virtio_error_t err = virtio_rtc_process_requests_locked(d);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
         }
-        virtio_rtc_poll_alarms_locked(dev);
-        return virtio_rtc_deliver_alarms_locked(dev);
+        virtio_rtc_poll_alarms_locked(d);
+        return virtio_rtc_deliver_alarms_locked(d);
     }
-    return virtio_rtc_finish_active_locked(dev);
+    return virtio_rtc_finish_active_locked(d);
 }
 
-static hs_common_virtio_suspend_result_t virtio_rtc_suspend_ready(void *usr,
-        const hs_common_virtio_device_t *base, bool suspend)
+static hs_common_virtio_suspend_result_t virtio_rtc_suspend_ready(hs_common_virtio_device_t *dev, bool suspend)
 {
-    (void)base;
-    hs_common_virtio_rtc_t *dev = (hs_common_virtio_rtc_t *)usr;
-    if(dev == NULL)
+    (void)dev;
+    hs_common_virtio_rtc_t *d = (hs_common_virtio_rtc_t *)dev;
+    if(d == NULL)
     {
         return HS_COMMON_VIRTIO_SUSPEND_FAILED;
     }
-    if(virtio_rtc_active_ctx_present(dev))
+    if(virtio_rtc_active_ctx_present(d))
     {
         return HS_COMMON_VIRTIO_SUSPEND_PENDING;
     }
-    if(dev->backend_copy.suspend != NULL)
+    if(d->backend_copy.suspend != NULL)
     {
-        return dev->backend_copy.suspend(dev->backend_copy.usr, suspend);
+        return d->backend_copy.suspend(d, suspend);
     }
     return HS_COMMON_VIRTIO_SUSPEND_READY;
 }
 
-static hs_common_virtio_error_t virtio_rtc_ops_init(void *usr)
+static hs_common_virtio_error_t virtio_rtc_ops_init(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_rtc_t *dev = (hs_common_virtio_rtc_t *)usr;
-    if(dev == NULL || dev->backend == NULL)
+    (void)dev;
+    hs_common_virtio_rtc_t *d = (hs_common_virtio_rtc_t *)dev;
+    if(d == NULL || d->backend == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    const hs_common_virtio_rtc_backend_t *b = dev->backend;
+    const hs_common_virtio_rtc_backend_t *b = d->backend;
     if(b->num_clocks > HS_COMMON_VIRTIO_RTC_MAX_CLOCKS)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -1118,40 +1117,41 @@ static hs_common_virtio_error_t virtio_rtc_ops_init(void *usr)
             return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
         }
     }
-    memset(&dev->backend_copy, 0, sizeof(dev->backend_copy));
-    dev->backend_copy = *b;
-    dev->backend = &dev->backend_copy;
-    dev->next_token = 0;
-    dev->priv_generation = 0;
-    dev->request_work_pending = 0;
-    dev->alarm_work_pending = 0;
-    dev->reserved_flags = 0;
+    memset(&d->backend_copy, 0, sizeof(d->backend_copy));
+    d->backend_copy = *b;
+    d->backend = &d->backend_copy;
+    d->next_token = 0;
+    d->priv_generation = 0;
+    d->request_work_pending = 0;
+    d->alarm_work_pending = 0;
+    d->reserved_flags = 0;
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_RTC_REQUESTQ_SIZE_MAX; i++)
     {
-        virtio_rtc_ctx_clear(&dev->req_ctx[i]);
+        virtio_rtc_ctx_clear(&d->req_ctx[i]);
     }
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_RTC_MAX_CLOCKS; i++)
     {
-        virtio_rtc_clock_state_clear(&dev->clock_state[i]);
+        virtio_rtc_clock_state_clear(&d->clock_state[i]);
     }
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_rtc_ops_deinit(void *usr)
+static void virtio_rtc_ops_deinit(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_rtc_t *dev = (hs_common_virtio_rtc_t *)usr;
-    if(dev == NULL)
+    (void)dev;
+    hs_common_virtio_rtc_t *d = (hs_common_virtio_rtc_t *)dev;
+    if(d == NULL)
     {
         return;
     }
-    virtio_rtc_cancel_active_locked(dev);
+    virtio_rtc_cancel_active_locked(d);
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_RTC_REQUESTQ_SIZE_MAX; i++)
     {
-        virtio_rtc_ctx_clear(&dev->req_ctx[i]);
+        virtio_rtc_ctx_clear(&d->req_ctx[i]);
     }
-    if(dev->backend != NULL && dev->backend->deinit != NULL)
+    if(d->backend != NULL && d->backend->deinit != NULL)
     {
-        dev->backend->deinit(dev->backend->usr);
+        d->backend->deinit(d);
     }
 }
 

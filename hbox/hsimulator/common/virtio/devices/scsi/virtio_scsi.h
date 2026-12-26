@@ -163,24 +163,21 @@ typedef struct hs_common_virtio_scsi_backend
 {
     void *usr;
     const hs_common_virtio_scsi_backend_config_t *config;
-    hs_common_virtio_scsi_backend_status_t (*submit)(void *usr,
-            hs_common_virtio_scsi_t *dev,
+    hs_common_virtio_scsi_backend_status_t (*submit)(hs_common_virtio_scsi_t *dev,
             const hs_common_virtio_scsi_req_view_t *req_view,
             uint64_t token, void *ctx);
-    hs_common_virtio_scsi_backend_status_t (*tmf)(void *usr,
-            hs_common_virtio_scsi_t *dev,
+    hs_common_virtio_scsi_backend_status_t (*tmf)(hs_common_virtio_scsi_t *dev,
             const hs_common_virtio_scsi_ctrl_view_t *ctrl_view,
             uint64_t token, void *ctx, uint8_t *response);
-    hs_common_virtio_scsi_backend_status_t (*an)(void *usr,
-            hs_common_virtio_scsi_t *dev,
+    hs_common_virtio_scsi_backend_status_t (*an)(hs_common_virtio_scsi_t *dev,
             const hs_common_virtio_scsi_ctrl_view_t *ctrl_view,
             uint64_t token, void *ctx, uint32_t *event_actual, uint8_t *response);
-    bool (*lun_info)(void *usr, const uint8_t lun[8],
+    bool (*lun_info)(hs_common_virtio_scsi_t *dev, const uint8_t lun[8],
                      hs_common_virtio_scsi_lun_info_t *info);
-    void (*cancel)(void *usr, hs_common_virtio_scsi_t *dev, uint64_t token, void *ctx);
-    void (*reset)(void *usr, hs_common_virtio_scsi_t *dev);
-    void (*poll)(void *usr, hs_common_virtio_scsi_t *dev);
-    void (*deinit)(void *usr);
+    void (*cancel)(hs_common_virtio_scsi_t *dev, uint64_t token, void *ctx);
+    void (*reset)(hs_common_virtio_scsi_t *dev);
+    void (*poll)(hs_common_virtio_scsi_t *dev);
+    void (*deinit)(hs_common_virtio_scsi_t *dev);
 } hs_common_virtio_scsi_backend_t;
 
 #define VIRTIO_SCSI_SLOT_IDLE 0u

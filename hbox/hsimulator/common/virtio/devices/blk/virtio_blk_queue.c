@@ -218,11 +218,11 @@ static uint32_t virtio_blk_effective_queues_locked(hs_common_virtio_blk_t *dev)
     return 1;
 }
 
-hs_common_virtio_error_t virtio_blk_queue_notify_cb(void *usr, uint32_t queue_index,
+hs_common_virtio_error_t virtio_blk_queue_notify_cb(hs_common_virtio_device_t *base, uint32_t queue_index,
         const hs_common_virtio_notify_data_t *notify)
 {
     (void)notify;
-    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)usr;
+    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)base;
     if(dev == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -250,15 +250,15 @@ static void virtio_blk_cancel_pool_locked(hs_common_virtio_blk_t *dev, uint32_t 
         }
         if(s->token != 0 && dev->backend_copy.cancel != NULL)
         {
-            dev->backend_copy.cancel(dev->backend_copy.usr, dev, s->token, s);
+            dev->backend_copy.cancel(dev, s->token, s);
         }
         virtio_blk_slot_reset(s);
     }
 }
 
-hs_common_virtio_error_t virtio_blk_queue_reset_cb(void *usr, uint32_t queue_index)
+hs_common_virtio_error_t virtio_blk_queue_reset_cb(hs_common_virtio_device_t *base, uint32_t queue_index)
 {
-    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)usr;
+    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)base;
     if(dev == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -271,11 +271,10 @@ hs_common_virtio_error_t virtio_blk_queue_reset_cb(void *usr, uint32_t queue_ind
     return HS_COMMON_VIRTIO_OK;
 }
 
-void virtio_blk_reset_cb(void *usr, const hs_common_virtio_device_t *base, bool legacy)
+void virtio_blk_reset_cb(hs_common_virtio_device_t *base, bool legacy)
 {
-    (void)base;
     (void)legacy;
-    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)usr;
+    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)base;
     if(dev == NULL)
     {
         return;
@@ -290,14 +289,13 @@ void virtio_blk_reset_cb(void *usr, const hs_common_virtio_device_t *base, bool 
     dev->pending_wz_valid = 0;
     if(dev->backend_copy.reset != NULL)
     {
-        dev->backend_copy.reset(dev->backend_copy.usr, dev);
+        dev->backend_copy.reset(dev);
     }
 }
 
-hs_common_virtio_error_t virtio_blk_loop_cb(void *usr,
-        const hs_common_virtio_device_t *base)
+hs_common_virtio_error_t virtio_blk_loop_cb(hs_common_virtio_device_t *base)
 {
-    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)usr;
+    hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)base;
     if(dev == NULL || base == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -311,7 +309,7 @@ hs_common_virtio_error_t virtio_blk_loop_cb(void *usr,
     }
     if(dev->backend_copy.poll != NULL)
     {
-        dev->backend_copy.poll(dev->backend_copy.usr, dev);
+        dev->backend_copy.poll(dev);
     }
     hs_common_virtio_error_t err = virtio_blk_process_done_slots_locked(dev, active);
     if(err != HS_COMMON_VIRTIO_OK)

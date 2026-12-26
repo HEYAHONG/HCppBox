@@ -38,8 +38,7 @@ static bool virtio_device_status_features_valid_locked(hs_common_virtio_device_t
     }
     if(dev->ops != NULL && dev->ops->validate_features != NULL)
     {
-        hs_common_virtio_error_t err = dev->ops->validate_features(dev->usr, dev,
-                &dev->guest_features);
+        hs_common_virtio_error_t err = dev->ops->validate_features(dev, &dev->guest_features);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return false;
@@ -103,7 +102,7 @@ hs_common_virtio_error_t hs_common_virtio_device_status_write_locked(
         dev->flags.features_ok = 1;
         if(dev->ops != NULL && dev->ops->features_commit != NULL)
         {
-            dev->ops->features_commit(dev->usr, dev, false);
+            dev->ops->features_commit(dev, false);
         }
         hs_common_virtio_device_queues_refresh_locked(dev);
     }
@@ -188,7 +187,7 @@ hs_common_virtio_error_t hs_common_virtio_device_reset_locked(hs_common_virtio_d
     }
     if(dev->ops != NULL && dev->ops->reset != NULL)
     {
-        dev->ops->reset(dev->usr, dev, dev->flags.legacy != 0);
+        dev->ops->reset(dev, dev->flags.legacy != 0);
     }
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_QUEUE_MAX; i++)
     {

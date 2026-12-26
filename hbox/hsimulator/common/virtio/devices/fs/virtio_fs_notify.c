@@ -90,7 +90,7 @@ hs_common_virtio_error_t virtio_fs_deliver_notifications_locked(hs_common_virtio
         uint32_t code = 0;
         const uint8_t *payload = NULL;
         uint32_t payload_len = 0;
-        if(!dev->backend_copy.notify_poll(dev->backend_copy.usr, dev, &code,
+        if(!dev->backend_copy.notify_poll(dev, &code,
                 &payload, &payload_len))
         {
             hs_common_virtio_queue_peek_rollback_locked(q, &cursor);
@@ -107,7 +107,7 @@ hs_common_virtio_error_t virtio_fs_deliver_notifications_locked(hs_common_virtio
             }
             if(dev->backend_copy.notify_ack != NULL)
             {
-                dev->backend_copy.notify_ack(dev->backend_copy.usr, dev, false);
+                dev->backend_copy.notify_ack(dev, false);
             }
             err = virtio_fs_complete_chain_locked(dev, 1, &chain, 0, false);
             if(err != HS_COMMON_VIRTIO_OK)
@@ -125,7 +125,7 @@ hs_common_virtio_error_t virtio_fs_deliver_notifications_locked(hs_common_virtio
         {
             if(dev->backend_copy.notify_ack != NULL)
             {
-                dev->backend_copy.notify_ack(dev->backend_copy.usr, dev, false);
+                dev->backend_copy.notify_ack(dev, false);
             }
             err = virtio_fs_complete_chain_locked(dev, 1, &chain, 0, false);
             if(err != HS_COMMON_VIRTIO_OK)
@@ -145,7 +145,7 @@ hs_common_virtio_error_t virtio_fs_deliver_notifications_locked(hs_common_virtio
         {
             if(dev->backend_copy.notify_ack != NULL)
             {
-                dev->backend_copy.notify_ack(dev->backend_copy.usr, dev, false);
+                dev->backend_copy.notify_ack(dev, false);
             }
             return err;
         }
@@ -157,14 +157,14 @@ hs_common_virtio_error_t virtio_fs_deliver_notifications_locked(hs_common_virtio
             {
                 if(dev->backend_copy.notify_ack != NULL)
                 {
-                    dev->backend_copy.notify_ack(dev->backend_copy.usr, dev, false);
+                    dev->backend_copy.notify_ack(dev, false);
                 }
                 return err;
             }
         }
         if(dev->backend_copy.notify_ack != NULL)
         {
-            dev->backend_copy.notify_ack(dev->backend_copy.usr, dev, true);
+            dev->backend_copy.notify_ack(dev, true);
         }
         err = virtio_fs_complete_chain_locked(dev, 1, &chain, 16u + payload_len, true);
         if(err != HS_COMMON_VIRTIO_OK)

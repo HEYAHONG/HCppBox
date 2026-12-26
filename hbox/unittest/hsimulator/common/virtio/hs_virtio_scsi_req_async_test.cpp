@@ -32,6 +32,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(token != 0 && ctx != NULL);
     uint32_t writes = g_env.mem.write_calls;
     uint32_t isr = hs_common_virtio_device_interrupt_status_get(&g_dev.base);
+    (void)isr;
     /* req_complete_locked 只记录 */
     hs_common_virtio_device_lock(&g_dev.base);
     hs_common_virtio_scsi_cmd_result_t res; memset(&res, 0, sizeof(res));

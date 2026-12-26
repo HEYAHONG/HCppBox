@@ -90,13 +90,13 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_status_write(&g_dev.base,
             status_base() | HS_COMMON_VIRTIO_STATUS_SUSPEND) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_suspend_pending(&g_dev.base));
-    HS_VIRTIO_TEST_CHECK(!g_dev.ops.config_write(&g_dev, 0, ev, 2, false));
+    HS_VIRTIO_TEST_CHECK(!g_dev.ops.config_write(&g_dev.base, 0, ev, 2, false));
     HS_VIRTIO_TEST_CHECK(g_dev.cfg_select == oldsel && g_dev.cfg_subsel == oldsub);
     HS_VIRTIO_TEST_CHECK(cfg_write_pub(0, ev, 2, HS_COMMON_VIRTIO_ERR_STATE));
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_config_generation_get(&g_dev.base) == gens);
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_suspended(&g_dev.base));
-    HS_VIRTIO_TEST_CHECK(!g_dev.ops.config_write(&g_dev, 0, ev, 2, false));
+    HS_VIRTIO_TEST_CHECK(!g_dev.ops.config_write(&g_dev.base, 0, ev, 2, false));
     HS_VIRTIO_TEST_CHECK(g_dev.cfg_select == oldsel && g_dev.cfg_subsel == oldsub);
     HS_VIRTIO_TEST_CHECK(cfg_write_pub(0, ev, 2, HS_COMMON_VIRTIO_ERR_STATE));
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_config_generation_get(&g_dev.base) == gens);
@@ -113,7 +113,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_status_write(&g_dev.base,
             status_base()) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_resume_pending(&g_dev.base));
-    HS_VIRTIO_TEST_CHECK(!g_dev.ops.config_write(&g_dev, 0, ev, 2, false));
+    HS_VIRTIO_TEST_CHECK(!g_dev.ops.config_write(&g_dev.base, 0, ev, 2, false));
     HS_VIRTIO_TEST_CHECK(cfg_write_pub(0, ev, 2, HS_COMMON_VIRTIO_ERR_STATE));
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);

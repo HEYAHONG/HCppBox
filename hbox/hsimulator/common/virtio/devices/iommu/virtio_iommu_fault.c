@@ -108,7 +108,7 @@ int virtio_iommu_fault_push_internal_locked(hs_common_virtio_iommu_t *dev,
     {
         if(dev->backend != NULL && dev->backend->endpoint_exists != NULL)
         {
-            int ret = dev->backend->endpoint_exists(dev->backend->usr,
+            int ret = dev->backend->endpoint_exists(dev,
                     fault->endpoint);
             endpoint_ok = ret > 0;
         }
@@ -257,9 +257,8 @@ hs_common_virtio_error_t virtio_iommu_fault_send_locked(hs_common_virtio_iommu_t
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void io_fault_cb(void *poll_ctx, const hs_common_virtio_iommu_fault_rec_t *f)
+static void io_fault_cb(hs_common_virtio_iommu_t *dev, const hs_common_virtio_iommu_fault_rec_t *f)
 {
-    hs_common_virtio_iommu_t *dev = (hs_common_virtio_iommu_t *)poll_ctx;
     if(dev == NULL || f == NULL)
     {
         return;
@@ -288,5 +287,5 @@ void virtio_iommu_fault_poll_locked(hs_common_virtio_iommu_t *dev)
     }
     uint32_t free_slots = HS_COMMON_VIRTIO_IOMMU_MAX_PENDING_FAULTS - dev->fault_count;
     uint32_t max = free_slots > 8u ? 8u : free_slots;
-    (void)dev->backend->poll_faults(dev->backend->usr, io_fault_cb, dev, max);
+    (void)dev->backend->poll_faults(dev, io_fault_cb, dev, max);
 }

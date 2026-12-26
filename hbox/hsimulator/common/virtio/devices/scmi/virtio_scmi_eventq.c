@@ -302,9 +302,8 @@ hs_common_virtio_error_t virtio_scmi_events_send_locked(hs_common_virtio_scmi_t 
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void se_event_cb(void *poll_ctx, const hs_common_virtio_scmi_p2a_msg_t *m)
+static void se_event_cb(hs_common_virtio_scmi_t *dev, const hs_common_virtio_scmi_p2a_msg_t *m)
 {
-    hs_common_virtio_scmi_t *dev = (hs_common_virtio_scmi_t *)poll_ctx;
     if(dev == NULL || m == NULL)
     {
         return;
@@ -351,5 +350,5 @@ void virtio_scmi_events_poll_locked(hs_common_virtio_scmi_t *dev)
     {
         max = 8u;
     }
-    (void)dev->backend->poll_events(dev->backend->usr, se_event_cb, dev, max);
+    (void)dev->backend->poll_events(dev, se_event_cb, dev, max);
 }

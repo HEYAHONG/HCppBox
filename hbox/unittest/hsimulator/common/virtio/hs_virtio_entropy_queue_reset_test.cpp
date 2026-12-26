@@ -31,7 +31,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_virtio_test_mem_load_u8(&g_env.mem, 0x10000) == 0);
 
     hs_common_virtio_device_lock(&g_dev.base);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset((void *)&g_dev, 1) == HS_COMMON_VIRTIO_ERR_QUEUE);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev.base, 1) == HS_COMMON_VIRTIO_ERR_QUEUE);
     hs_common_virtio_device_unlock_and_flush(&g_dev.base);
 
     /* 队列复位后重新收发正常 */

@@ -19,7 +19,7 @@ uint32_t hs_common_virtio_device_config_size_get_locked(
     uint32_t size = dev->config_size_max;
     if(dev->ops->config_size_get != NULL)
     {
-        size = dev->ops->config_size_get(dev->usr, dev);
+        size = dev->ops->config_size_get((hs_common_virtio_device_t *)dev);
         if(size > dev->config_size_max)
         {
             size = dev->config_size_max;
@@ -87,7 +87,7 @@ hs_common_virtio_error_t hs_common_virtio_device_config_read_locked(
     {
         return HS_COMMON_VIRTIO_ERR_NOT_SUPPORTED;
     }
-    if(!dev->ops->config_read(dev->usr, offset, buf, len, legacy_native))
+    if(!dev->ops->config_read(dev, offset, buf, len, legacy_native))
     {
         memset(buf, 0, len);
         return HS_COMMON_VIRTIO_ERR_NOT_SUPPORTED;
@@ -112,7 +112,7 @@ hs_common_virtio_error_t hs_common_virtio_device_config_write_locked(
     {
         return HS_COMMON_VIRTIO_ERR_NOT_SUPPORTED;
     }
-    if(!dev->ops->config_write(dev->usr, offset, buf, len, legacy_native))
+    if(!dev->ops->config_write(dev, offset, buf, len, legacy_native))
     {
         return HS_COMMON_VIRTIO_ERR_NOT_SUPPORTED;
     }

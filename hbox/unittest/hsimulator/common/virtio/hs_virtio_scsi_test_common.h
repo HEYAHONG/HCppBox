@@ -55,10 +55,10 @@ typedef struct hs_scsi_test_mock
     uint32_t lun_info_calls;
 } hs_scsi_test_mock_t;
 
-static inline bool hs_scsi_mock_lun_info(void *usr, const uint8_t lun[8],
-        hs_common_virtio_scsi_lun_info_t *info)
+static inline bool hs_scsi_mock_lun_info(hs_common_virtio_scsi_t *dev,
+        const uint8_t lun[8], hs_common_virtio_scsi_lun_info_t *info)
 {
-    hs_scsi_test_mock_t *m = (hs_scsi_test_mock_t *)usr;
+    hs_scsi_test_mock_t *m = (hs_scsi_test_mock_t *)dev->backend_copy.usr;
     m->lun_info_calls++;
     memcpy(m->issuer_lun, lun, 8);
     memset(info, 0, sizeof(*info));
@@ -77,10 +77,10 @@ static inline bool hs_scsi_mock_lun_info(void *usr, const uint8_t lun[8],
 }
 
 static inline hs_common_virtio_scsi_backend_status_t hs_scsi_mock_submit(
-        void *usr, hs_common_virtio_scsi_t *dev,
+        hs_common_virtio_scsi_t *dev,
         const hs_common_virtio_scsi_req_view_t *view, uint64_t token, void *ctx)
 {
-    hs_scsi_test_mock_t *m = (hs_scsi_test_mock_t *)usr;
+    hs_scsi_test_mock_t *m = (hs_scsi_test_mock_t *)dev->backend_copy.usr;
     m->submit_calls++;
     m->last_token = token;
     m->last_ctx = ctx;
@@ -134,11 +134,11 @@ static inline hs_common_virtio_scsi_backend_status_t hs_scsi_mock_submit(
 }
 
 static inline hs_common_virtio_scsi_backend_status_t hs_scsi_mock_tmf(
-        void *usr, hs_common_virtio_scsi_t *dev,
+        hs_common_virtio_scsi_t *dev,
         const hs_common_virtio_scsi_ctrl_view_t *view, uint64_t token, void *ctx,
         uint8_t *response)
 {
-    hs_scsi_test_mock_t *m = (hs_scsi_test_mock_t *)usr;
+    hs_scsi_test_mock_t *m = (hs_scsi_test_mock_t *)dev->backend_copy.usr;
     m->tmf_calls++;
     m->last_ctrl_view = *view;
     m->last_token = token;
@@ -164,11 +164,11 @@ static inline hs_common_virtio_scsi_backend_status_t hs_scsi_mock_tmf(
 }
 
 static inline hs_common_virtio_scsi_backend_status_t hs_scsi_mock_an(
-        void *usr, hs_common_virtio_scsi_t *dev,
+        hs_common_virtio_scsi_t *dev,
         const hs_common_virtio_scsi_ctrl_view_t *view, uint64_t token, void *ctx,
         uint32_t *event_actual, uint8_t *response)
 {
-    hs_scsi_test_mock_t *m = (hs_scsi_test_mock_t *)usr;
+    hs_scsi_test_mock_t *m = (hs_scsi_test_mock_t *)dev->backend_copy.usr;
     m->an_calls++;
     m->last_ctrl_view = *view;
     m->last_token = token;
@@ -193,10 +193,10 @@ static inline hs_common_virtio_scsi_backend_status_t hs_scsi_mock_an(
     return HS_COMMON_VIRTIO_SCSI_BACKEND_OK;
 }
 
-static inline void hs_scsi_mock_cancel(void *usr, hs_common_virtio_scsi_t *dev,
+static inline void hs_scsi_mock_cancel(hs_common_virtio_scsi_t *dev,
         uint64_t token, void *ctx)
 {
-    hs_scsi_test_mock_t *m = (hs_scsi_test_mock_t *)usr;
+    hs_scsi_test_mock_t *m = (hs_scsi_test_mock_t *)dev->backend_copy.usr;
     m->cancel_calls++;
     m->last_token = token;
     m->last_ctx = ctx;
@@ -204,9 +204,9 @@ static inline void hs_scsi_mock_cancel(void *usr, hs_common_virtio_scsi_t *dev,
     (void)dev;
 }
 
-static inline void hs_scsi_mock_poll(void *usr, hs_common_virtio_scsi_t *dev)
+static inline void hs_scsi_mock_poll(hs_common_virtio_scsi_t *dev)
 {
-    hs_scsi_test_mock_t *m = (hs_scsi_test_mock_t *)usr;
+    hs_scsi_test_mock_t *m = (hs_scsi_test_mock_t *)dev->backend_copy.usr;
     if(m->pending_token_valid && m->poll_ready)
     {
         m->pending_token_valid = 0;
@@ -234,16 +234,16 @@ static inline void hs_scsi_mock_poll(void *usr, hs_common_virtio_scsi_t *dev)
     }
 }
 
-static inline void hs_scsi_mock_reset(void *usr, hs_common_virtio_scsi_t *dev)
+static inline void hs_scsi_mock_reset(hs_common_virtio_scsi_t *dev)
 {
-    hs_scsi_test_mock_t *m = (hs_scsi_test_mock_t *)usr;
+    hs_scsi_test_mock_t *m = (hs_scsi_test_mock_t *)dev->backend_copy.usr;
     m->reset_calls++;
     (void)dev;
 }
 
-static inline void hs_scsi_mock_deinit(void *usr)
+static inline void hs_scsi_mock_deinit(hs_common_virtio_scsi_t *dev)
 {
-    hs_scsi_test_mock_t *m = (hs_scsi_test_mock_t *)usr;
+    hs_scsi_test_mock_t *m = (hs_scsi_test_mock_t *)dev->backend_copy.usr;
     m->deinit_calls++;
 }
 

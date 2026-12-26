@@ -147,35 +147,35 @@ typedef struct hs_common_virtio_media_event_rec
 #undef HS_MEDIA_ERRNO_MACRO_SAVED
 #endif
 
+typedef struct hs_common_virtio_media_t hs_common_virtio_media_t;
 typedef struct hs_common_virtio_media_backend
 {
     void *usr;
     uint32_t queue_size;
     uint64_t shm0_base, shm0_size;
     hs_common_virtio_media_config_t config;
-    int (*get_config)(void *usr, hs_common_virtio_media_config_t *cfg);
-    int (*get_shm_region)(void *usr, uint32_t shmid, uint64_t *base, uint64_t *length);
-    int (*session_open)(void *usr, uint64_t token, void *ctx, uint32_t session_id,
+    int (*get_config)(hs_common_virtio_media_t *dev, hs_common_virtio_media_config_t *cfg);
+    int (*get_shm_region)(hs_common_virtio_media_t *dev, uint32_t shmid, uint64_t *base, uint64_t *length);
+    int (*session_open)(hs_common_virtio_media_t *dev, uint64_t token, void *ctx, uint32_t session_id,
                         uintptr_t *handle);
-    int (*session_close)(void *usr, uint64_t token, void *ctx, uintptr_t handle);
-    int (*ioctl)(void *usr, uint64_t token, void *ctx, uintptr_t session_handle,
+    int (*session_close)(hs_common_virtio_media_t *dev, uint64_t token, void *ctx, uintptr_t handle);
+    int (*ioctl)(hs_common_virtio_media_t *dev, uint64_t token, void *ctx, uintptr_t session_handle,
                  uint32_t session_id, uint32_t code, uint32_t dir,
                  const uint8_t *in, uint32_t in_len,
                  uint8_t *out, uint32_t out_cap, uint32_t *out_len);
-    int (*mmap)(void *usr, uint64_t token, void *ctx, uintptr_t session_handle,
+    int (*mmap)(hs_common_virtio_media_t *dev, uint64_t token, void *ctx, uintptr_t session_handle,
                 uint32_t offset, uint32_t flags, uint64_t *driver_addr, uint64_t *len);
-    int (*munmap)(void *usr, uint64_t token, void *ctx, uint64_t driver_addr);
-    int (*poll_completions)(void *usr,
-            void (*cb)(void *poll_ctx, uint64_t token, void *req_ctx, int status),
-            void *poll_ctx, uint32_t max);
-    int (*poll_events)(void *usr,
-            void (*cb)(void *poll_ctx, const hs_common_virtio_media_event_rec_t *ev),
-            void *poll_ctx, uint32_t max);
-    void (*cancel)(void *usr, uint64_t token, void *ctx);
-    void (*reset)(void *usr);
+    int (*munmap)(hs_common_virtio_media_t *dev, uint64_t token, void *ctx, uint64_t driver_addr);
+    int (*poll_completions)(hs_common_virtio_media_t *dev,
+            void (*cb)(hs_common_virtio_media_t *dev, uint64_t token, void *req_ctx, int status),
+            hs_common_virtio_media_t *poll_ctx, uint32_t max);
+    int (*poll_events)(hs_common_virtio_media_t *dev,
+            void (*cb)(hs_common_virtio_media_t *dev, const hs_common_virtio_media_event_rec_t *ev),
+            hs_common_virtio_media_t *poll_ctx, uint32_t max);
+    void (*cancel)(hs_common_virtio_media_t *dev, uint64_t token, void *ctx);
+    void (*reset)(hs_common_virtio_media_t *dev);
 } hs_common_virtio_media_backend_t;
 
-typedef struct hs_common_virtio_media_t hs_common_virtio_media_t;
 
 typedef struct hs_common_virtio_media_session
 {

@@ -45,9 +45,9 @@ static inline hs_common_virtio_can_backend_result_t hs_can_mock_map(uint32_t mod
 }
 
 static inline hs_common_virtio_can_backend_result_t hs_can_mock_start(
-        void *usr, uint64_t token, void *ctx)
+        hs_common_virtio_can_t *dev, uint64_t token, void *ctx)
 {
-    hs_can_test_mock_t *m = (hs_can_test_mock_t *)usr;
+    hs_can_test_mock_t *m = (hs_can_test_mock_t *)dev->backend_copy.usr;
     m->start_calls++;
     m->last_start_token = token;
     m->last_start_ctx = ctx;
@@ -55,9 +55,9 @@ static inline hs_common_virtio_can_backend_result_t hs_can_mock_start(
 }
 
 static inline hs_common_virtio_can_backend_result_t hs_can_mock_stop(
-        void *usr, uint64_t token, void *ctx)
+        hs_common_virtio_can_t *dev, uint64_t token, void *ctx)
 {
-    hs_can_test_mock_t *m = (hs_can_test_mock_t *)usr;
+    hs_can_test_mock_t *m = (hs_can_test_mock_t *)dev->backend_copy.usr;
     m->stop_calls++;
     m->last_stop_token = token;
     m->last_stop_ctx = ctx;
@@ -65,10 +65,10 @@ static inline hs_common_virtio_can_backend_result_t hs_can_mock_stop(
 }
 
 static inline hs_common_virtio_can_backend_result_t hs_can_mock_transmit(
-        void *usr, uint64_t token, void *ctx,
+        hs_common_virtio_can_t *dev, uint64_t token, void *ctx,
         const hs_common_virtio_can_frame_t *frame, const uint8_t *sdu)
 {
-    hs_can_test_mock_t *m = (hs_can_test_mock_t *)usr;
+    hs_can_test_mock_t *m = (hs_can_test_mock_t *)dev->backend_copy.usr;
     m->tx_calls++;
     m->last_tx_token = token;
     m->last_tx_ctx = ctx;
@@ -80,11 +80,11 @@ static inline hs_common_virtio_can_backend_result_t hs_can_mock_transmit(
     return hs_can_mock_map(m->tx_result);
 }
 
-static inline bool hs_can_mock_receive(void *usr, void *ctx,
+static inline bool hs_can_mock_receive(hs_common_virtio_can_t *dev, void *ctx,
         hs_common_virtio_can_frame_t *frame, uint8_t *data, size_t max_len,
         size_t *len)
 {
-    hs_can_test_mock_t *m = (hs_can_test_mock_t *)usr;
+    hs_can_test_mock_t *m = (hs_can_test_mock_t *)dev->backend_copy.usr;
     (void)ctx;
     m->rx_calls++;
     if(m->rx_index >= m->rx_count)
@@ -100,30 +100,30 @@ static inline bool hs_can_mock_receive(void *usr, void *ctx,
     return true;
 }
 
-static inline void hs_can_mock_cancel(void *usr, uint64_t token, void *ctx)
+static inline void hs_can_mock_cancel(hs_common_virtio_can_t *dev, uint64_t token, void *ctx)
 {
-    hs_can_test_mock_t *m = (hs_can_test_mock_t *)usr;
+    hs_can_test_mock_t *m = (hs_can_test_mock_t *)dev->backend_copy.usr;
     m->cancel_calls++;
     (void)token;
     (void)ctx;
 }
 
-static inline void hs_can_mock_reset(void *usr)
+static inline void hs_can_mock_reset(hs_common_virtio_can_t *dev)
 {
-    hs_can_test_mock_t *m = (hs_can_test_mock_t *)usr;
+    hs_can_test_mock_t *m = (hs_can_test_mock_t *)dev->backend_copy.usr;
     m->reset_calls++;
 }
 
-static inline void hs_can_mock_deinit(void *usr)
+static inline void hs_can_mock_deinit(hs_common_virtio_can_t *dev)
 {
-    hs_can_test_mock_t *m = (hs_can_test_mock_t *)usr;
+    hs_can_test_mock_t *m = (hs_can_test_mock_t *)dev->backend_copy.usr;
     m->deinit_calls++;
 }
 
-static inline hs_common_virtio_suspend_result_t hs_can_mock_suspend(void *usr,
+static inline hs_common_virtio_suspend_result_t hs_can_mock_suspend(hs_common_virtio_can_t *dev,
         bool suspend)
 {
-    hs_can_test_mock_t *m = (hs_can_test_mock_t *)usr;
+    hs_can_test_mock_t *m = (hs_can_test_mock_t *)dev->backend_copy.usr;
     (void)suspend;
     return m->suspend_result;
 }

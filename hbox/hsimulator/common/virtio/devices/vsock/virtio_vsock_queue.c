@@ -266,7 +266,7 @@ static hs_common_virtio_error_t virtio_vsock_cancel_conn_slots_locked(
         {
             if(dev->backend_copy.cancel != NULL)
             {
-                dev->backend_copy.cancel(dev->backend_copy.usr, s->token, s);
+                dev->backend_copy.cancel(dev, s->token, s);
             }
         }
         s->token = 0;
@@ -396,7 +396,7 @@ static hs_common_virtio_error_t virtio_vsock_process_rw_locked(
     hs_common_virtio_vsock_res_t res = HS_COMMON_VIRTIO_VSOCK_RES_DROPPED;
     if(dev->backend_copy.tx_data != NULL)
     {
-        res = dev->backend_copy.tx_data(dev->backend_copy.usr, conn->backend_id,
+        res = dev->backend_copy.tx_data(dev, conn->backend_id,
                 dev->tx_chunk, chunk, flags, slot->token, slot, &slot->tx_consumed);
     }
     if(res == HS_COMMON_VIRTIO_VSOCK_RES_PENDING)
@@ -564,7 +564,7 @@ static hs_common_virtio_error_t virtio_vsock_tx_process_new_locked(
         hs_common_virtio_vsock_res_t res = HS_COMMON_VIRTIO_VSOCK_RES_REJECTED;
         if(dev->backend_copy.request_connect != NULL)
         {
-            res = dev->backend_copy.request_connect(dev->backend_copy.usr, &req,
+            res = dev->backend_copy.request_connect(dev, &req,
                     slot->token, slot, &slot->backend_id);
         }
         if(res == HS_COMMON_VIRTIO_VSOCK_RES_PENDING)
@@ -634,7 +634,7 @@ static hs_common_virtio_error_t virtio_vsock_tx_process_new_locked(
                     {
                         if(s->token != 0 && dev->backend_copy.cancel != NULL)
                         {
-                            dev->backend_copy.cancel(dev->backend_copy.usr,
+                            dev->backend_copy.cancel(dev,
                                     s->token, s);
                         }
                         s->token = 0;
@@ -671,7 +671,7 @@ static hs_common_virtio_error_t virtio_vsock_tx_process_new_locked(
                 c->guest_shutdown_flags |= fl;
                 if(dev->backend_copy.shutdown != NULL)
                 {
-                    dev->backend_copy.shutdown(dev->backend_copy.usr, c->backend_id, fl);
+                    dev->backend_copy.shutdown(dev, c->backend_id, fl);
                 }
                 if(c->guest_shutdown_flags == 3u)
                 {
@@ -681,7 +681,7 @@ static hs_common_virtio_error_t virtio_vsock_tx_process_new_locked(
                 {
                     c->state = HS_COMMON_VIRTIO_VSOCK_CONN_CLOSING;
                     c->closing_start_us = dev->backend_copy.time_us != NULL ?
-                            dev->backend_copy.time_us(dev->backend_copy.usr) : 0;
+                            dev->backend_copy.time_us(dev) : 0;
                     c->closing_start_valid = 1;
                     c->closing_loop_count = 0;
                 }
@@ -878,7 +878,7 @@ hs_common_virtio_error_t virtio_vsock_poll_completions_locked(
     {
         hs_common_virtio_vsock_completion_t comp;
         memset(&comp, 0, sizeof(comp));
-        if(!dev->backend_copy.poll_completion(dev->backend_copy.usr, &comp))
+        if(!dev->backend_copy.poll_completion(dev, &comp))
         {
             break;
         }
@@ -983,13 +983,13 @@ static hs_common_virtio_error_t virtio_vsock_backend_close_locked(
         c->closed_notified = 1;
         if(dev->backend_copy.closed != NULL)
         {
-            dev->backend_copy.closed(dev->backend_copy.usr, c->backend_id);
+            dev->backend_copy.closed(dev, c->backend_id);
         }
     }
     c->dev_shutdown_flags |= 3u;
     c->state = HS_COMMON_VIRTIO_VSOCK_CONN_CLOSING;
     c->closing_start_us = dev->backend_copy.time_us != NULL ?
-            dev->backend_copy.time_us(dev->backend_copy.usr) : 0;
+            dev->backend_copy.time_us(dev) : 0;
     c->closing_start_valid = 1;
     c->closing_loop_count = 0;
     if(c->guest_shutdown_flags == 3u)
@@ -1125,7 +1125,7 @@ hs_common_virtio_error_t virtio_vsock_send_host_data_locked(
             const uint8_t *data = NULL;
             size_t len = 0;
             uint32_t bflags = 0;
-            int r = dev->backend_copy.rx_poll(dev->backend_copy.usr, c->backend_id,
+            int r = dev->backend_copy.rx_poll(dev, c->backend_id,
                     &data, &len, &bflags);
             if(r == 0)
             {
@@ -1140,7 +1140,7 @@ hs_common_virtio_error_t virtio_vsock_send_host_data_locked(
             {
                 if(dev->backend_copy.rx_consume != NULL)
                 {
-                    dev->backend_copy.rx_consume(dev->backend_copy.usr, c->backend_id, 0);
+                    dev->backend_copy.rx_consume(dev, c->backend_id, 0);
                 }
                 continue;
             }
@@ -1198,7 +1198,7 @@ hs_common_virtio_error_t virtio_vsock_send_host_data_locked(
             c->dev_tx_cnt += chunk;
             if(dev->backend_copy.rx_consume != NULL)
             {
-                dev->backend_copy.rx_consume(dev->backend_copy.usr, c->backend_id, chunk);
+                dev->backend_copy.rx_consume(dev, c->backend_id, chunk);
             }
             progress = true;
             break;
@@ -1258,7 +1258,7 @@ void virtio_vsock_timeouts_locked(hs_common_virtio_vsock_t *dev)
         return;
     }
     bool has_time = dev->backend_copy.time_us != NULL;
-    uint64_t now = has_time ? dev->backend_copy.time_us(dev->backend_copy.usr) : 0;
+    uint64_t now = has_time ? dev->backend_copy.time_us(dev) : 0;
     for(uint32_t i = 0; i < dev->max_conns &&
             i < HS_COMMON_VIRTIO_VSOCK_MAX_CONNS; i++)
     {
@@ -1385,7 +1385,7 @@ static hs_common_virtio_error_t virtio_vsock_drain_queue_locked(
             }
             if(s->token != 0 && dev->backend_copy.cancel != NULL)
             {
-                dev->backend_copy.cancel(dev->backend_copy.usr, s->token, s);
+                dev->backend_copy.cancel(dev, s->token, s);
             }
             if(s->token != 0 || s->generation != 0)
             {
@@ -1496,104 +1496,104 @@ hs_common_virtio_error_t virtio_vsock_drain_all_locked(hs_common_virtio_vsock_t 
     return first_err;
 }
 
-hs_common_virtio_error_t virtio_vsock_queue_notify_cb(void *usr, uint32_t queue_index,
+hs_common_virtio_error_t virtio_vsock_queue_notify_cb(hs_common_virtio_device_t *dev, uint32_t queue_index,
         const hs_common_virtio_notify_data_t *notify)
 {
     (void)notify;
-    hs_common_virtio_vsock_t *dev = (hs_common_virtio_vsock_t *)usr;
-    if(dev == NULL || queue_index > 2u)
+    hs_common_virtio_vsock_t *self = (hs_common_virtio_vsock_t *)dev;
+    if(self == NULL || queue_index > 2u)
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
     if(queue_index == 0u)
     {
-        virtio_vsock_rx_prefetch_locked(dev);
+        virtio_vsock_rx_prefetch_locked(self);
         return HS_COMMON_VIRTIO_OK;
     }
     if(queue_index == 1u)
     {
-        hs_common_virtio_error_t err = virtio_vsock_tx_prefetch_locked(dev);
+        hs_common_virtio_error_t err = virtio_vsock_tx_prefetch_locked(self);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
         }
-        return virtio_vsock_tx_kick_locked(dev);
+        return virtio_vsock_tx_kick_locked(self);
     }
-    virtio_vsock_event_prefetch_locked(dev);
+    virtio_vsock_event_prefetch_locked(self);
     return HS_COMMON_VIRTIO_OK;
 }
 
-hs_common_virtio_error_t virtio_vsock_queue_reset_cb(void *usr, uint32_t queue_index)
+hs_common_virtio_error_t virtio_vsock_queue_reset_cb(hs_common_virtio_device_t *dev, uint32_t queue_index)
 {
-    hs_common_virtio_vsock_t *dev = (hs_common_virtio_vsock_t *)usr;
-    if(dev == NULL || queue_index > 2u)
+    hs_common_virtio_vsock_t *self = (hs_common_virtio_vsock_t *)dev;
+    if(self == NULL || queue_index > 2u)
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
     if(queue_index == 0u)
     {
-        memset(dev->rx_pool, 0, sizeof(dev->rx_pool));
-        dev->rx_count = 0;
+        memset(self->rx_pool, 0, sizeof(self->rx_pool));
+        self->rx_count = 0;
         for(uint32_t i = 0; i < HS_COMMON_VIRTIO_VSOCK_MAX_CONNS; i++)
         {
-            dev->conns[i].pend_rx_event = 0;
-            dev->conns[i].rx_pending = 0;
+            self->conns[i].pend_rx_event = 0;
+            self->conns[i].rx_pending = 0;
         }
     }
     else if(queue_index == 1u)
     {
-        for(uint32_t off = 0; off < dev->tx_count; off++)
+        for(uint32_t off = 0; off < self->tx_count; off++)
         {
-            uint32_t idx = (dev->tx_head + off) % HS_COMMON_VIRTIO_VSOCK_DATA_QUEUE_SIZE;
-            hs_common_virtio_vsock_tx_slot_t *s = &dev->tx_pool[idx];
-            if(s->token != 0 && dev->backend_copy.cancel != NULL)
+            uint32_t idx = (self->tx_head + off) % HS_COMMON_VIRTIO_VSOCK_DATA_QUEUE_SIZE;
+            hs_common_virtio_vsock_tx_slot_t *s = &self->tx_pool[idx];
+            if(s->token != 0 && self->backend_copy.cancel != NULL)
             {
-                dev->backend_copy.cancel(dev->backend_copy.usr, s->token, s);
+                self->backend_copy.cancel(self, s->token, s);
             }
             if(s->token != 0 || s->generation != 0)
             {
-                dev->next_generation++;
-                if(dev->next_generation == 0) dev->next_generation = 1;
+                self->next_generation++;
+                if(self->next_generation == 0) self->next_generation = 1;
             }
             s->token = 0;
             s->generation = 0;
             if((s->state == VIRTIO_VSOCK_TX_SLOT_WAIT_REQ ||
                 s->state == VIRTIO_VSOCK_TX_SLOT_REQ_RESULT) &&
-               s->conn_slot < dev->max_conns &&
+               s->conn_slot < self->max_conns &&
                s->conn_slot < HS_COMMON_VIRTIO_VSOCK_MAX_CONNS &&
-               dev->conns[s->conn_slot].state ==
+               self->conns[s->conn_slot].state ==
                        HS_COMMON_VIRTIO_VSOCK_CONN_REQUEST_PENDING &&
-               dev->conns[s->conn_slot].generation == s->conn_generation)
+               self->conns[s->conn_slot].generation == s->conn_generation)
             {
-                virtio_vsock_conn_release_locked(dev, s->conn_slot, false);
+                virtio_vsock_conn_release_locked(self, s->conn_slot, false);
             }
         }
-        memset(dev->tx_pool, 0, sizeof(dev->tx_pool));
-        dev->tx_head = 0;
-        dev->tx_tail = 0;
-        dev->tx_count = 0;
+        memset(self->tx_pool, 0, sizeof(self->tx_pool));
+        self->tx_head = 0;
+        self->tx_tail = 0;
+        self->tx_count = 0;
         for(uint32_t i = 0; i < HS_COMMON_VIRTIO_VSOCK_MAX_CONNS; i++)
         {
-            dev->conns[i].pend_tx_writable_event = 0;
-            dev->conns[i].tx_writable = 0;
+            self->conns[i].pend_tx_writable_event = 0;
+            self->conns[i].tx_writable = 0;
         }
     }
     else
     {
-        memset(dev->event_pool, 0, sizeof(dev->event_pool));
-        dev->event_count = 0;
-        dev->transport_reset_pending = 0;
-        dev->pending_transport_reset_valid = 0;
+        memset(self->event_pool, 0, sizeof(self->event_pool));
+        self->event_count = 0;
+        self->transport_reset_pending = 0;
+        self->pending_transport_reset_valid = 0;
     }
-    for(uint32_t i = 0; i < dev->max_conns &&
+    for(uint32_t i = 0; i < self->max_conns &&
             i < HS_COMMON_VIRTIO_VSOCK_MAX_CONNS; i++)
     {
-        dev->conns[i].connect_loop_count = 0;
-        dev->conns[i].closing_loop_count = 0;
+        self->conns[i].connect_loop_count = 0;
+        self->conns[i].closing_loop_count = 0;
     }
-    if(dev->backend_copy.queue_reset != NULL)
+    if(self->backend_copy.queue_reset != NULL)
     {
-        dev->backend_copy.queue_reset(dev->backend_copy.usr, (uint16_t)queue_index);
+        self->backend_copy.queue_reset(self, (uint16_t)queue_index);
     }
     return HS_COMMON_VIRTIO_OK;
 }
@@ -1610,7 +1610,7 @@ void virtio_vsock_reset_state_locked(hs_common_virtio_vsock_t *dev, bool full_re
         hs_common_virtio_vsock_tx_slot_t *s = &dev->tx_pool[idx];
         if(s->token != 0 && dev->backend_copy.cancel != NULL)
         {
-            dev->backend_copy.cancel(dev->backend_copy.usr, s->token, s);
+            dev->backend_copy.cancel(dev, s->token, s);
         }
         s->token = 0;
     }
@@ -1622,7 +1622,7 @@ void virtio_vsock_reset_state_locked(hs_common_virtio_vsock_t *dev, bool full_re
         {
             if(!c->peer_rst_notified && dev->backend_copy.peer_rst != NULL)
             {
-                dev->backend_copy.peer_rst(dev->backend_copy.usr, c->backend_id);
+                dev->backend_copy.peer_rst(dev, c->backend_id);
             }
         }
     }
@@ -1647,117 +1647,115 @@ void virtio_vsock_reset_state_locked(hs_common_virtio_vsock_t *dev, bool full_re
     dev->suspend_failed = 0;
     if(full_reset && dev->backend_copy.reset != NULL)
     {
-        dev->backend_copy.reset(dev->backend_copy.usr);
+        dev->backend_copy.reset(dev);
     }
 }
 
-void virtio_vsock_reset_cb(void *usr, const hs_common_virtio_device_t *base, bool legacy)
+void virtio_vsock_reset_cb(hs_common_virtio_device_t *dev, bool legacy)
 {
-    (void)base;
+    (void)dev;
     (void)legacy;
-    hs_common_virtio_vsock_t *dev = (hs_common_virtio_vsock_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_vsock_t *self = (hs_common_virtio_vsock_t *)dev;
+    if(self == NULL)
     {
         return;
     }
-    virtio_vsock_reset_state_locked(dev, true);
+    virtio_vsock_reset_state_locked(self, true);
 }
 
-hs_common_virtio_suspend_result_t virtio_vsock_suspend_ready_cb(void *usr,
-        const hs_common_virtio_device_t *base, bool suspend)
+hs_common_virtio_suspend_result_t virtio_vsock_suspend_ready_cb(hs_common_virtio_device_t *dev, bool suspend)
 {
-    (void)base;
-    hs_common_virtio_vsock_t *dev = (hs_common_virtio_vsock_t *)usr;
-    if(dev == NULL || dev->suspend_failed)
+    (void)dev;
+    hs_common_virtio_vsock_t *self = (hs_common_virtio_vsock_t *)dev;
+    if(self == NULL || self->suspend_failed)
     {
         return HS_COMMON_VIRTIO_SUSPEND_FAILED;
     }
     if(suspend)
     {
-        dev->drain_for_suspend = 1;
-        if(dev->tx_count > 0 || dev->rx_count > 0 || dev->event_count > 0)
+        self->drain_for_suspend = 1;
+        if(self->tx_count > 0 || self->rx_count > 0 || self->event_count > 0)
         {
             return HS_COMMON_VIRTIO_SUSPEND_PENDING;
         }
         return HS_COMMON_VIRTIO_SUSPEND_READY;
     }
-    dev->drain_for_suspend = 0;
+    self->drain_for_suspend = 0;
     return HS_COMMON_VIRTIO_SUSPEND_READY;
 }
 
-hs_common_virtio_error_t virtio_vsock_loop_cb(void *usr,
-        const hs_common_virtio_device_t *base)
+hs_common_virtio_error_t virtio_vsock_loop_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_vsock_t *dev = (hs_common_virtio_vsock_t *)usr;
-    if(dev == NULL || base == NULL)
+    hs_common_virtio_vsock_t *self = (hs_common_virtio_vsock_t *)dev;
+    if(self == NULL || dev == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    bool active = hs_common_virtio_device_can_process_locked(base) &&
-                  hs_common_virtio_device_config_update_allowed_locked(base);
-    bool drain = hs_common_virtio_device_suspend_pending_locked(base);
+    bool active = hs_common_virtio_device_can_process_locked(dev) &&
+                  hs_common_virtio_device_config_update_allowed_locked(dev);
+    bool drain = hs_common_virtio_device_suspend_pending_locked(dev);
     if(!active && !drain)
     {
         return HS_COMMON_VIRTIO_OK;
     }
     if(drain)
     {
-        return virtio_vsock_drain_all_locked(dev);
+        return virtio_vsock_drain_all_locked(self);
     }
-    hs_common_virtio_error_t err = virtio_vsock_pending_events_apply_locked(dev);
+    hs_common_virtio_error_t err = virtio_vsock_pending_events_apply_locked(self);
     if(err != HS_COMMON_VIRTIO_OK && err != HS_COMMON_VIRTIO_ERR_STATE)
     {
         return err;
     }
-    err = virtio_vsock_poll_completions_locked(dev);
+    err = virtio_vsock_poll_completions_locked(self);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    virtio_vsock_rx_prefetch_locked(dev);
-    virtio_vsock_event_prefetch_locked(dev);
-    err = virtio_vsock_tx_prefetch_locked(dev);
+    virtio_vsock_rx_prefetch_locked(self);
+    virtio_vsock_event_prefetch_locked(self);
+    err = virtio_vsock_tx_prefetch_locked(self);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    err = virtio_vsock_tx_kick_locked(dev);
+    err = virtio_vsock_tx_kick_locked(self);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    virtio_vsock_timeouts_locked(dev);
-    (void)virtio_vsock_enqueue_pending_ctrl_locked(dev);
+    virtio_vsock_timeouts_locked(self);
+    (void)virtio_vsock_enqueue_pending_ctrl_locked(self);
     hs_common_virtio_queue_t *qrx =
-            hs_common_virtio_device_queue_get_locked(&dev->base, 0u);
+            hs_common_virtio_device_queue_get_locked(&self->base, 0u);
     if(qrx != NULL && hs_common_virtio_queue_is_ready_locked(qrx))
     {
-        err = virtio_vsock_send_ctrl_out_locked(dev, qrx);
+        err = virtio_vsock_send_ctrl_out_locked(self, qrx);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
         }
     }
-    err = virtio_vsock_tx_kick_locked(dev);
+    err = virtio_vsock_tx_kick_locked(self);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    (void)virtio_vsock_enqueue_pending_ctrl_locked(dev);
+    (void)virtio_vsock_enqueue_pending_ctrl_locked(self);
     if(qrx != NULL && hs_common_virtio_queue_is_ready_locked(qrx))
     {
-        err = virtio_vsock_send_ctrl_out_locked(dev, qrx);
+        err = virtio_vsock_send_ctrl_out_locked(self, qrx);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
         }
     }
-    err = virtio_vsock_send_event_locked(dev);
+    err = virtio_vsock_send_event_locked(self);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    err = virtio_vsock_send_host_data_locked(dev);
+    err = virtio_vsock_send_host_data_locked(self);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;

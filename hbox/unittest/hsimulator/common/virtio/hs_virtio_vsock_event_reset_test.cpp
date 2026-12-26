@@ -25,7 +25,6 @@ static bool run(void)
     /* event 投递 {le32 0}/used4；transport_reset 校验 cid/清连接取消 token/发事件 */
     HS_VIRTIO_TEST_CHECK(init_dev());
     HS_VIRTIO_TEST_CHECK(hs_vsock_guest_connect(&g_dev, &g_mock, 2, 100, 200, 1, 7));
-    uint32_t bid = g_dev.conns[0].backend_id;
     uint32_t gen = hs_common_virtio_device_config_generation_get(&g_dev.base);
     hs_vsock_publish_event_buf(&g_dev);
     HS_VIRTIO_TEST_CHECK(g_dev.event_count == 1 && hs_vsock_used_idx(&g_dev, 2) == 0);

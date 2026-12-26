@@ -16,7 +16,7 @@ static bool init_dev(void)
             HS_COMMON_VIRTIO_MMIO_VERSION_2) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(g_dev.base.device_id == 18);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_config_size_get(&g_dev.base) == 136);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.config_size_get(&g_dev, &g_dev.base) == 136);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.config_size_get(&g_dev.base) == 136);
     return true;
 }
 static bool read_full(uint8_t *buf, bool legacy)

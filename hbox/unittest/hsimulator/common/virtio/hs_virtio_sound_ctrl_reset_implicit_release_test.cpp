@@ -1,8 +1,8 @@
 #include "hs_virtio_sound_test_common.h"
 static hs_sound_test_ctx_t g;
-static int immediate_release(void *usr, uint64_t token, void *ctx, uint32_t stream_id)
+static int immediate_release(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx, uint32_t stream_id)
 {
-    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)usr;
+    hs_sound_test_mock_t *m = (hs_sound_test_mock_t *)dev->backend->usr;
     m->calls_release++;
     m->last_token = token;
     m->last_ctx = ctx;

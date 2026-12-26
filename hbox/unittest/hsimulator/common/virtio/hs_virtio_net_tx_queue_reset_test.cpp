@@ -22,7 +22,7 @@ static bool run(void)
     uint64_t token = g_mock.last_token; void *ctx = g_mock.last_ctx;
     HS_VIRTIO_TEST_CHECK(token != 0 && ctx != NULL);
     /* 无效队列复位回错误 */
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev, 99) == HS_COMMON_VIRTIO_ERR_QUEUE);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev.base, 99) == HS_COMMON_VIRTIO_ERR_QUEUE);
     /* MMIO QueueReset q1 */
     hs_vt_mmio_queue_reset(&g_dev.mmio, 1);
     HS_VIRTIO_TEST_CHECK(g_mock.tx_cancel_calls == 1);

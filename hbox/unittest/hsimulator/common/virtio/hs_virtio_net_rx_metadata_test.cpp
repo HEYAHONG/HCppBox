@@ -10,6 +10,8 @@ static void make_frame(uint8_t *p, uint32_t len)
 static uint16_t g_avail = 0;
 static void deliver(uint8_t *frame, uint32_t len)
 {
+    (void)frame;
+    (void)len;
     uint16_t cur = g_avail;
     uint32_t slot = cur % 8u;
     g_avail++;

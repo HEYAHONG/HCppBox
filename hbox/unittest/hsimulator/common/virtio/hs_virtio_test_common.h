@@ -64,9 +64,10 @@ static inline void hs_virtio_test_mem_init(hs_virtio_test_mem_t *m)
     m->size = sizeof(hs_virtio_test_mem_buf);
 }
 
-static inline bool hs_virtio_test_mem_read_cb(void *usr, uint64_t addr, uint8_t *buf, size_t len)
+static inline bool hs_virtio_test_mem_read_cb(hs_common_virtio_guest_mem_t *mem,
+        uint64_t addr, uint8_t *buf, size_t len)
 {
-    hs_virtio_test_mem_t *m = (hs_virtio_test_mem_t *)usr;
+    hs_virtio_test_mem_t *m = (hs_virtio_test_mem_t *)mem->usr;
     m->read_calls++;
     if(m->read_log_count < 96)
     {
@@ -89,9 +90,10 @@ static inline bool hs_virtio_test_mem_read_cb(void *usr, uint64_t addr, uint8_t 
     return true;
 }
 
-static inline bool hs_virtio_test_mem_write_cb(void *usr, uint64_t addr, const uint8_t *buf, size_t len)
+static inline bool hs_virtio_test_mem_write_cb(hs_common_virtio_guest_mem_t *mem,
+        uint64_t addr, const uint8_t *buf, size_t len)
 {
-    hs_virtio_test_mem_t *m = (hs_virtio_test_mem_t *)usr;
+    hs_virtio_test_mem_t *m = (hs_virtio_test_mem_t *)mem->usr;
     m->write_calls++;
     if(m->write_log_count < 96)
     {
@@ -114,9 +116,9 @@ static inline bool hs_virtio_test_mem_write_cb(void *usr, uint64_t addr, const u
     return true;
 }
 
-static inline void hs_virtio_test_lock_cb(void *usr)
+static inline void hs_virtio_test_lock_cb(hs_common_virtio_lock_t *lock)
 {
-    hs_virtio_test_lock_t *l = (hs_virtio_test_lock_t *)usr;
+    hs_virtio_test_lock_t *l = (hs_virtio_test_lock_t *)lock->usr;
     if(l->depth != 0)
     {
         l->nested_lock_errors++;
@@ -129,9 +131,9 @@ static inline void hs_virtio_test_lock_cb(void *usr)
     l->lock_calls++;
 }
 
-static inline void hs_virtio_test_unlock_cb(void *usr)
+static inline void hs_virtio_test_unlock_cb(hs_common_virtio_lock_t *lock)
 {
-    hs_virtio_test_lock_t *l = (hs_virtio_test_lock_t *)usr;
+    hs_virtio_test_lock_t *l = (hs_virtio_test_lock_t *)lock->usr;
     l->unlock_calls++;
     if(l->depth == 0)
     {
@@ -141,9 +143,13 @@ static inline void hs_virtio_test_unlock_cb(void *usr)
     l->depth--;
 }
 
-static inline void hs_virtio_test_irq_cb(void *usr, bool level)
+static inline void hs_virtio_test_irq_cb(hs_common_virtio_device_t *dev, bool level)
 {
-    hs_virtio_test_irq_t *i = (hs_virtio_test_irq_t *)usr;
+    if(dev == NULL)
+    {
+        return;
+    }
+    hs_virtio_test_irq_t *i = (hs_virtio_test_irq_t *)dev->irq_usr;
     i->calls++;
     if(i->lock != NULL && i->lock->depth != 0)
     {
@@ -324,24 +330,24 @@ typedef struct hs_virtio_test_device
     void *user_ctx;
 } hs_virtio_test_device_t;
 
-static inline hs_common_virtio_error_t hs_virtio_test_dummy_init(void *usr)
+static inline hs_common_virtio_error_t hs_virtio_test_dummy_init(
+        hs_common_virtio_device_t *dev)
 {
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     m->init_calls++;
     return m->init_result;
 }
 
-static inline void hs_virtio_test_dummy_deinit(void *usr)
+static inline void hs_virtio_test_dummy_deinit(hs_common_virtio_device_t *dev)
 {
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     m->deinit_calls++;
 }
 
-static inline hs_common_virtio_error_t hs_virtio_test_dummy_get_features(void *usr,
-        const hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
+static inline hs_common_virtio_error_t hs_virtio_test_dummy_get_features(
+        hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
 {
-    (void)dev;
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     if(m->features_result != HS_COMMON_VIRTIO_OK)
     {
         return m->features_result;
@@ -350,19 +356,18 @@ static inline hs_common_virtio_error_t hs_virtio_test_dummy_get_features(void *u
     return HS_COMMON_VIRTIO_OK;
 }
 
-static inline hs_common_virtio_error_t hs_virtio_test_dummy_validate_features(void *usr,
-        const hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
+static inline hs_common_virtio_error_t hs_virtio_test_dummy_validate_features(
+        hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
 {
-    (void)dev;
     (void)guest;
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     return m->validate_result;
 }
 
-static inline bool hs_virtio_test_dummy_config_read(void *usr, uint32_t offset,
-        uint8_t *buf, size_t len, bool legacy_native)
+static inline bool hs_virtio_test_dummy_config_read(hs_common_virtio_device_t *dev,
+        uint32_t offset, uint8_t *buf, size_t len, bool legacy_native)
 {
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     m->config_read_calls++;
     m->last_config_read_offset = offset;
     m->last_config_read_len = (uint32_t)len;
@@ -378,10 +383,10 @@ static inline bool hs_virtio_test_dummy_config_read(void *usr, uint32_t offset,
     return true;
 }
 
-static inline bool hs_virtio_test_dummy_config_write(void *usr, uint32_t offset,
-        const uint8_t *buf, size_t len, bool legacy_native)
+static inline bool hs_virtio_test_dummy_config_write(hs_common_virtio_device_t *dev,
+        uint32_t offset, const uint8_t *buf, size_t len, bool legacy_native)
 {
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     m->config_write_calls++;
     m->last_config_write_offset = offset;
     m->last_config_write_len = (uint32_t)len;
@@ -397,10 +402,11 @@ static inline bool hs_virtio_test_dummy_config_write(void *usr, uint32_t offset,
     return true;
 }
 
-static inline hs_common_virtio_error_t hs_virtio_test_dummy_queue_notify(void *usr,
-        uint32_t queue_index, const hs_common_virtio_notify_data_t *notify)
+static inline hs_common_virtio_error_t hs_virtio_test_dummy_queue_notify(
+        hs_common_virtio_device_t *dev, uint32_t queue_index,
+        const hs_common_virtio_notify_data_t *notify)
 {
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     m->queue_notify_calls++;
     m->last_notify_index = queue_index;
     if(notify != NULL)
@@ -410,39 +416,36 @@ static inline hs_common_virtio_error_t hs_virtio_test_dummy_queue_notify(void *u
     return m->notify_result;
 }
 
-static inline hs_common_virtio_error_t hs_virtio_test_dummy_queue_reset(void *usr,
-        uint32_t queue_index)
+static inline hs_common_virtio_error_t hs_virtio_test_dummy_queue_reset(
+        hs_common_virtio_device_t *dev, uint32_t queue_index)
 {
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     m->queue_reset_calls++;
     m->last_queue_reset_index = queue_index;
     return m->queue_reset_result;
 }
 
-static inline hs_common_virtio_suspend_result_t hs_virtio_test_dummy_suspend_ready(void *usr,
-        const hs_common_virtio_device_t *dev, bool suspend)
+static inline hs_common_virtio_suspend_result_t hs_virtio_test_dummy_suspend_ready(
+        hs_common_virtio_device_t *dev, bool suspend)
 {
-    (void)dev;
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     m->suspend_ready_calls++;
     m->last_suspend_arg = suspend ? 1u : 0u;
     return m->suspend_result;
 }
 
-static inline void hs_virtio_test_dummy_reset(void *usr,
-        const hs_common_virtio_device_t *dev, bool legacy)
+static inline void hs_virtio_test_dummy_reset(hs_common_virtio_device_t *dev,
+        bool legacy)
 {
-    (void)dev;
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     m->reset_calls++;
     m->last_reset_legacy = legacy ? 1u : 0u;
 }
 
-static inline hs_common_virtio_error_t hs_virtio_test_dummy_loop(void *usr,
-        const hs_common_virtio_device_t *dev)
+static inline hs_common_virtio_error_t hs_virtio_test_dummy_loop(
+        hs_common_virtio_device_t *dev)
 {
-    (void)dev;
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     m->loop_calls++;
     return m->loop_result;
 }

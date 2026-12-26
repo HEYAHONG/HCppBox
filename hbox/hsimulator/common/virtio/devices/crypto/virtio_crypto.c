@@ -53,7 +53,7 @@ static void virtio_crypto_cleanup_locked(hs_common_virtio_crypto_t *dev,
         if(slot->dev == dev && slot->token != 0 && dev->backend != NULL &&
            dev->backend->cancel != NULL)
         {
-            dev->backend->cancel(dev->backend->usr, slot->token, slot);
+            dev->backend->cancel(dev, slot->token, slot);
         }
         slot->token = 0;
     }
@@ -65,7 +65,7 @@ static void virtio_crypto_cleanup_locked(hs_common_virtio_crypto_t *dev,
     }
     if(cancel_backend && dev->backend != NULL && dev->backend->reset != NULL)
     {
-        dev->backend->reset(dev->backend->usr);
+        dev->backend->reset(dev);
     }
     virtio_crypto_sessions_clear_locked(dev);
     dev->data_active = 0;
@@ -77,29 +77,29 @@ static void virtio_crypto_cleanup_locked(hs_common_virtio_crypto_t *dev,
     memset(dev->ctrl_buf, 0, sizeof(dev->ctrl_buf));
 }
 
-hs_common_virtio_error_t virtio_crypto_ops_init_cb(void *usr)
+hs_common_virtio_error_t virtio_crypto_ops_init_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_crypto_t *dev = (hs_common_virtio_crypto_t *)usr;
-    if(dev == NULL || dev->backend == NULL)
+    hs_common_virtio_crypto_t *d = (hs_common_virtio_crypto_t *)dev;
+    if(d == NULL || d->backend == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    const hs_common_virtio_crypto_backend_t *b = dev->backend;
-    dev->caps = b->caps;
+    const hs_common_virtio_crypto_backend_t *b = d->backend;
+    d->caps = b->caps;
     if(b->get_caps != NULL)
     {
-        hs_common_virtio_crypto_caps_t tmp = dev->caps;
-        int ret = b->get_caps(b->usr, &tmp);
+        hs_common_virtio_crypto_caps_t tmp = d->caps;
+        int ret = b->get_caps(d, &tmp);
         if(ret < 0)
         {
             return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
         }
         if(ret == 0)
         {
-            dev->caps = tmp;
+            d->caps = tmp;
         }
     }
-    if(!virtio_crypto_validate_caps(dev))
+    if(!virtio_crypto_validate_caps(d))
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
@@ -109,50 +109,50 @@ hs_common_virtio_error_t virtio_crypto_ops_init_cb(void *usr)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    dev->max_dataqueues = dev->caps.max_dataqueues;
-    dev->queue_size = b->queue_size;
-    dev->services_shown = dev->caps.services & 0x1fu;
-    bool have_cipher = (dev->services_shown & (1u << VIRTIO_CRYPTO_SERVICE_CIPHER)) != 0;
-    bool have_hash = (dev->services_shown & (1u << VIRTIO_CRYPTO_SERVICE_HASH)) != 0;
-    bool have_mac = (dev->services_shown & (1u << VIRTIO_CRYPTO_SERVICE_MAC)) != 0;
-    bool have_aead = (dev->services_shown & (1u << VIRTIO_CRYPTO_SERVICE_AEAD)) != 0;
-    bool have_ak = (dev->services_shown & (1u << VIRTIO_CRYPTO_SERVICE_AKCIPHER)) != 0;
-    dev->cipher_algo_l_shown = have_cipher ? dev->caps.cipher_algo_l : 0;
-    dev->cipher_algo_h_shown = have_cipher ? dev->caps.cipher_algo_h : 0;
-    dev->hash_algo_shown = have_hash ? dev->caps.hash_algo : 0;
-    dev->mac_algo_l_shown = have_mac ? dev->caps.mac_algo_l : 0;
-    dev->mac_algo_h_shown = have_mac ? dev->caps.mac_algo_h : 0;
-    dev->aead_algo_shown = have_aead ? dev->caps.aead_algo : 0;
-    dev->akcipher_algo_shown = have_ak ? dev->caps.akcipher_algo : 0;
-    dev->max_cipher_key_len_shown = have_cipher ? dev->caps.max_cipher_key_len : 0;
-    dev->max_auth_key_len_shown = have_mac ? dev->caps.max_auth_key_len : 0;
-    dev->max_size = dev->caps.max_size;
-    dev->hw_ready = dev->caps.hw_ready & 1u;
-    dev->hw_ready_pending_valid = 0;
-    dev->hw_ready_pending = 0;
-    dev->data_active = 0;
-    dev->data_owner_qidx = VIRTIO_CRYPTO_NO_DATA_OWNER;
-    dev->next_token = 0;
-    dev->next_session_id = 0;
-    dev->rr_next = 0;
-    memset(dev->sessions, 0, sizeof(dev->sessions));
+    d->max_dataqueues = d->caps.max_dataqueues;
+    d->queue_size = b->queue_size;
+    d->services_shown = d->caps.services & 0x1fu;
+    bool have_cipher = (d->services_shown & (1u << VIRTIO_CRYPTO_SERVICE_CIPHER)) != 0;
+    bool have_hash = (d->services_shown & (1u << VIRTIO_CRYPTO_SERVICE_HASH)) != 0;
+    bool have_mac = (d->services_shown & (1u << VIRTIO_CRYPTO_SERVICE_MAC)) != 0;
+    bool have_aead = (d->services_shown & (1u << VIRTIO_CRYPTO_SERVICE_AEAD)) != 0;
+    bool have_ak = (d->services_shown & (1u << VIRTIO_CRYPTO_SERVICE_AKCIPHER)) != 0;
+    d->cipher_algo_l_shown = have_cipher ? d->caps.cipher_algo_l : 0;
+    d->cipher_algo_h_shown = have_cipher ? d->caps.cipher_algo_h : 0;
+    d->hash_algo_shown = have_hash ? d->caps.hash_algo : 0;
+    d->mac_algo_l_shown = have_mac ? d->caps.mac_algo_l : 0;
+    d->mac_algo_h_shown = have_mac ? d->caps.mac_algo_h : 0;
+    d->aead_algo_shown = have_aead ? d->caps.aead_algo : 0;
+    d->akcipher_algo_shown = have_ak ? d->caps.akcipher_algo : 0;
+    d->max_cipher_key_len_shown = have_cipher ? d->caps.max_cipher_key_len : 0;
+    d->max_auth_key_len_shown = have_mac ? d->caps.max_auth_key_len : 0;
+    d->max_size = d->caps.max_size;
+    d->hw_ready = d->caps.hw_ready & 1u;
+    d->hw_ready_pending_valid = 0;
+    d->hw_ready_pending = 0;
+    d->data_active = 0;
+    d->data_owner_qidx = VIRTIO_CRYPTO_NO_DATA_OWNER;
+    d->next_token = 0;
+    d->next_session_id = 0;
+    d->rr_next = 0;
+    memset(d->sessions, 0, sizeof(d->sessions));
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_CRYPTO_MAX_DATAQUEUES + 1u; i++)
     {
-        memset(&dev->slots[i], 0, sizeof(dev->slots[i]));
-        dev->slots[i].dev = dev;
-        dev->slots[i].qidx = i;
+        memset(&d->slots[i], 0, sizeof(d->slots[i]));
+        d->slots[i].dev = d;
+        d->slots[i].qidx = i;
     }
     return HS_COMMON_VIRTIO_OK;
 }
 
-void virtio_crypto_ops_deinit_cb(void *usr)
+void virtio_crypto_ops_deinit_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_crypto_t *dev = (hs_common_virtio_crypto_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_crypto_t *d = (hs_common_virtio_crypto_t *)dev;
+    if(d == NULL)
     {
         return;
     }
-    virtio_crypto_cleanup_locked(dev, true);
+    virtio_crypto_cleanup_locked(d, true);
 }
 
 size_t hs_common_virtio_crypto_get_size(void)
@@ -245,79 +245,78 @@ hs_common_virtio_error_t hs_common_virtio_crypto_loop(hs_common_virtio_crypto_t 
     return hs_common_virtio_mmio_loop(&dev->mmio);
 }
 
-void virtio_crypto_reset_cb(void *usr, const hs_common_virtio_device_t *base, bool legacy)
+void virtio_crypto_reset_cb(hs_common_virtio_device_t *dev, bool legacy)
 {
-    (void)base;
     (void)legacy;
-    hs_common_virtio_crypto_t *dev = (hs_common_virtio_crypto_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_crypto_t *d = (hs_common_virtio_crypto_t *)dev;
+    if(d == NULL)
     {
         return;
     }
-    virtio_crypto_cleanup_locked(dev, true);
-    uint32_t ready = dev->caps.hw_ready & 1u;
-    if(dev->backend != NULL && dev->backend->is_ready != NULL)
+    virtio_crypto_cleanup_locked(d, true);
+    uint32_t ready = d->caps.hw_ready & 1u;
+    if(d->backend != NULL && d->backend->is_ready != NULL)
     {
         uint32_t reported = ready;
-        int ret = dev->backend->is_ready(dev->backend->usr, &reported);
+        int ret = d->backend->is_ready(d, &reported);
         if(ret >= 0)
         {
             ready = reported & 1u;
         }
     }
-    dev->hw_ready = ready;
-    dev->rr_next = 0;
+    d->hw_ready = ready;
+    d->rr_next = 0;
 }
 
-hs_common_virtio_error_t virtio_crypto_queue_reset_cb(void *usr, uint32_t queue_index)
+hs_common_virtio_error_t virtio_crypto_queue_reset_cb(hs_common_virtio_device_t *dev, uint32_t queue_index)
 {
-    hs_common_virtio_crypto_t *dev = (hs_common_virtio_crypto_t *)usr;
-    if(dev == NULL || queue_index > dev->max_dataqueues)
+    hs_common_virtio_crypto_t *d = (hs_common_virtio_crypto_t *)dev;
+    if(d == NULL || queue_index > d->max_dataqueues)
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
-    hs_common_virtio_crypto_slot_t *slot = &dev->slots[queue_index];
-    if(slot->dev != dev)
+    hs_common_virtio_crypto_slot_t *slot = &d->slots[queue_index];
+    if(slot->dev != d)
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
-    if(queue_index == dev->max_dataqueues)
+    if(queue_index == d->max_dataqueues)
     {
-        if(slot->in_use && slot->token != 0 && dev->backend != NULL &&
-           dev->backend->cancel != NULL)
+        if(slot->in_use && slot->token != 0 && d->backend != NULL &&
+           d->backend->cancel != NULL)
         {
-            dev->backend->cancel(dev->backend->usr, slot->token, slot);
+            d->backend->cancel(d, slot->token, slot);
         }
         if(slot->in_use && slot->session_index_valid != 0)
         {
             hs_common_virtio_crypto_session_t *sess =
-                    virtio_crypto_session_find_index_locked(dev, slot->session_index);
+                    virtio_crypto_session_find_index_locked(d, slot->session_index);
             if(sess != NULL && sess->state == 1u)
             {
-                virtio_crypto_session_release_locked(dev, slot->session_index);
+                virtio_crypto_session_release_locked(d, slot->session_index);
             }
         }
         slot->token = 0;
         virtio_crypto_slot_release_locked(slot);
         return HS_COMMON_VIRTIO_OK;
     }
-    if(dev->data_active && dev->data_owner_qidx == queue_index)
+    if(d->data_active && d->data_owner_qidx == queue_index)
     {
-        if(slot->in_use && slot->token != 0 && dev->backend != NULL &&
-           dev->backend->cancel != NULL)
+        if(slot->in_use && slot->token != 0 && d->backend != NULL &&
+           d->backend->cancel != NULL)
         {
-            dev->backend->cancel(dev->backend->usr, slot->token, slot);
+            d->backend->cancel(d, slot->token, slot);
         }
         slot->token = 0;
         virtio_crypto_slot_release_locked(slot);
-        dev->data_active = 0;
-        dev->data_owner_qidx = VIRTIO_CRYPTO_NO_DATA_OWNER;
+        d->data_active = 0;
+        d->data_owner_qidx = VIRTIO_CRYPTO_NO_DATA_OWNER;
     }
     else if(slot->in_use)
     {
-        if(slot->token != 0 && dev->backend != NULL && dev->backend->cancel != NULL)
+        if(slot->token != 0 && d->backend != NULL && d->backend->cancel != NULL)
         {
-            dev->backend->cancel(dev->backend->usr, slot->token, slot);
+            d->backend->cancel(d, slot->token, slot);
         }
         slot->token = 0;
         virtio_crypto_slot_release_locked(slot);
@@ -325,10 +324,9 @@ hs_common_virtio_error_t virtio_crypto_queue_reset_cb(void *usr, uint32_t queue_
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_crypto_completion_cb(void *poll_ctx, uint64_t token,
+static void virtio_crypto_completion_cb(hs_common_virtio_crypto_t *dev, uint64_t token,
         void *req_ctx, int status)
 {
-    hs_common_virtio_crypto_t *dev = (hs_common_virtio_crypto_t *)poll_ctx;
     if(dev == NULL || token == 0)
     {
         return;
@@ -351,23 +349,21 @@ static void virtio_crypto_completion_cb(void *poll_ctx, uint64_t token,
     }
 }
 
-hs_common_virtio_error_t virtio_crypto_loop_cb(void *usr,
-        const hs_common_virtio_device_t *base)
+hs_common_virtio_error_t virtio_crypto_loop_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_crypto_t *dev = (hs_common_virtio_crypto_t *)usr;
-    (void)base;
-    if(dev == NULL)
+    hs_common_virtio_crypto_t *d = (hs_common_virtio_crypto_t *)dev;
+    if(d == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    bool active = hs_common_virtio_device_can_process_locked(&dev->base) &&
-                  hs_common_virtio_device_config_update_allowed_locked(&dev->base);
-    bool drain = hs_common_virtio_device_suspend_pending_locked(&dev->base);
+    bool active = hs_common_virtio_device_can_process_locked(&d->base) &&
+                  hs_common_virtio_device_config_update_allowed_locked(&d->base);
+    bool drain = hs_common_virtio_device_suspend_pending_locked(&d->base);
     if(active)
     {
-        virtio_crypto_poll_ready_locked(dev);
+        virtio_crypto_poll_ready_locked(d);
     }
-    uint32_t nslots = dev->max_dataqueues + 1u;
+    uint32_t nslots = d->max_dataqueues + 1u;
     if(nslots > HS_COMMON_VIRTIO_CRYPTO_MAX_DATAQUEUES + 1u)
     {
         nslots = HS_COMMON_VIRTIO_CRYPTO_MAX_DATAQUEUES + 1u;
@@ -375,29 +371,29 @@ hs_common_virtio_error_t virtio_crypto_loop_cb(void *usr,
     bool any_pending = false;
     for(uint32_t i = 0; i < nslots; i++)
     {
-        hs_common_virtio_crypto_slot_t *s = &dev->slots[i];
-        if(s->dev != dev || !s->pending)
+        hs_common_virtio_crypto_slot_t *s = &d->slots[i];
+        if(s->dev != d || !s->pending)
         {
             continue;
         }
         hs_common_virtio_queue_t *q =
-                hs_common_virtio_device_queue_get_locked(&dev->base, i);
+                hs_common_virtio_device_queue_get_locked(&d->base, i);
         if(q != NULL && hs_common_virtio_queue_is_ready_locked(q) &&
            !hs_common_virtio_queue_is_resetting_locked(q))
         {
             any_pending = true;
         }
     }
-    if(any_pending && (active || drain) && dev->backend != NULL &&
-       dev->backend->poll_completions != NULL)
+    if(any_pending && (active || drain) && d->backend != NULL &&
+       d->backend->poll_completions != NULL)
     {
-        (void)dev->backend->poll_completions(dev->backend->usr,
-                virtio_crypto_completion_cb, dev, 8u);
+        (void)d->backend->poll_completions(d,
+                virtio_crypto_completion_cb, d, 8u);
     }
     for(uint32_t i = 0; i < nslots; i++)
     {
-        hs_common_virtio_crypto_slot_t *s = &dev->slots[i];
-        if(s->dev != dev || !s->in_use || !s->pending || !s->completion_ready)
+        hs_common_virtio_crypto_slot_t *s = &d->slots[i];
+        if(s->dev != d || !s->in_use || !s->pending || !s->completion_ready)
         {
             continue;
         }
@@ -407,11 +403,11 @@ hs_common_virtio_error_t virtio_crypto_loop_cb(void *usr,
         hs_common_virtio_error_t err;
         if(s->is_control)
         {
-            err = virtio_crypto_ctrl_handle_completion_locked(dev, s, status);
+            err = virtio_crypto_ctrl_handle_completion_locked(d, s, status);
         }
         else
         {
-            err = virtio_crypto_data_handle_completion_locked(dev, s, status);
+            err = virtio_crypto_data_handle_completion_locked(d, s, status);
         }
         if(err != HS_COMMON_VIRTIO_OK)
         {
@@ -420,16 +416,16 @@ hs_common_virtio_error_t virtio_crypto_loop_cb(void *usr,
     }
     if(active)
     {
-        hs_common_virtio_error_t err = virtio_crypto_process_ctrlq_locked(dev);
+        hs_common_virtio_error_t err = virtio_crypto_process_ctrlq_locked(d);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
         }
-        uint32_t n = dev->max_dataqueues;
-        for(uint32_t off = 0; off < n && !dev->data_active; off++)
+        uint32_t n = d->max_dataqueues;
+        for(uint32_t off = 0; off < n && !d->data_active; off++)
         {
-            uint32_t qidx = (dev->rr_next + off) % n;
-            err = virtio_crypto_process_dataq_locked(dev, qidx);
+            uint32_t qidx = (d->rr_next + off) % n;
+            err = virtio_crypto_process_dataq_locked(d, qidx);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
@@ -439,18 +435,18 @@ hs_common_virtio_error_t virtio_crypto_loop_cb(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-hs_common_virtio_error_t virtio_crypto_queue_notify_cb(void *usr, uint32_t queue_index,
+hs_common_virtio_error_t virtio_crypto_queue_notify_cb(hs_common_virtio_device_t *dev, uint32_t queue_index,
         const hs_common_virtio_notify_data_t *notify)
 {
     (void)notify;
-    hs_common_virtio_crypto_t *dev = (hs_common_virtio_crypto_t *)usr;
-    if(dev == NULL || queue_index > dev->max_dataqueues)
+    hs_common_virtio_crypto_t *d = (hs_common_virtio_crypto_t *)dev;
+    if(d == NULL || queue_index > d->max_dataqueues)
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
-    if(queue_index == dev->max_dataqueues)
+    if(queue_index == d->max_dataqueues)
     {
-        return virtio_crypto_process_ctrlq_locked(dev);
+        return virtio_crypto_process_ctrlq_locked(d);
     }
-    return virtio_crypto_process_dataq_locked(dev, queue_index);
+    return virtio_crypto_process_dataq_locked(d, queue_index);
 }

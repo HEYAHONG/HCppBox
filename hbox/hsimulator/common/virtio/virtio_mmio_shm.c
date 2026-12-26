@@ -22,7 +22,7 @@ bool hs_common_virtio_mmio_shm_region_get_locked(hs_common_virtio_mmio_t *mmio,
     {
         uint64_t b = 0;
         uint64_t l = 0;
-        if(!ops->get_shm_region(dev->usr, dev, shmid, &b, &l))
+        if(!ops->get_shm_region(dev, shmid, &b, &l))
         {
             return false;
         }

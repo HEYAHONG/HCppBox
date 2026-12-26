@@ -54,7 +54,7 @@ static bool run(void)
     uint8_t wbuf[2] = { 1, 0 };
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_config_write(&g_dev.base, 0, wbuf, 2, false) !=
             HS_COMMON_VIRTIO_OK);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.config_write(&g_dev, 0, wbuf, 2, false) == false);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.config_write(&g_dev.base, 0, wbuf, 2, false) == false);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_config_generation_get(&g_dev.base) == gen);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_can_backend_get_supports_classic(&g_backend));
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_can_backend_get_supports_fd(&g_backend));

@@ -59,7 +59,7 @@ static bool run(void)
     hs_common_virtio_device_lock(&g_dev.base);
     g_dev.base.flags.resetting = 1;
     v = 0;
-    bool wr_ok = g_dev.ops.config_write(&g_dev, 32, &v, 1, false);
+    bool wr_ok = g_dev.ops.config_write(&g_dev.base, 32, &v, 1, false);
     g_dev.base.flags.resetting = 0;
     hs_common_virtio_device_unlock(&g_dev.base);
     HS_VIRTIO_TEST_CHECK(!wr_ok);

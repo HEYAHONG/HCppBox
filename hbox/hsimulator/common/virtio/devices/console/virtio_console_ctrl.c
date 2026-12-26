@@ -82,28 +82,26 @@ uint32_t virtio_console_queue_size_locked(const hs_common_virtio_console_t *dev,
     return 0;
 }
 
-uint32_t virtio_console_queue_size_max_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+uint32_t virtio_console_queue_size_max_get_cb(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    (void)base;
-    hs_common_virtio_console_t *dev = (hs_common_virtio_console_t *)usr;
-    if(dev == NULL || index >= HS_COMMON_VIRTIO_CONSOLE_MAX_QUEUES)
+    (void)dev;
+    hs_common_virtio_console_t *self = (hs_common_virtio_console_t *)dev;
+    if(self == NULL || index >= HS_COMMON_VIRTIO_CONSOLE_MAX_QUEUES)
     {
         return 0;
     }
-    return virtio_console_queue_size_locked(dev, index);
+    return virtio_console_queue_size_locked(self, index);
 }
 
-uint32_t virtio_console_queue_role_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+uint32_t virtio_console_queue_role_get_cb(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    (void)base;
-    hs_common_virtio_console_t *dev = (hs_common_virtio_console_t *)usr;
-    if(dev == NULL || index >= HS_COMMON_VIRTIO_CONSOLE_MAX_QUEUES)
+    (void)dev;
+    hs_common_virtio_console_t *self = (hs_common_virtio_console_t *)dev;
+    if(self == NULL || index >= HS_COMMON_VIRTIO_CONSOLE_MAX_QUEUES)
     {
         return 0;
     }
-    return virtio_console_queue_role_locked(dev, index, NULL, NULL);
+    return virtio_console_queue_role_locked(self, index, NULL, NULL);
 }
 
 bool virtio_console_port_usable_locked(const hs_common_virtio_console_t *dev,
@@ -372,7 +370,7 @@ static bool virtio_console_active_remove_locked(hs_common_virtio_console_t *dev,
     p->rx_pending = 0;
     if(dev->backend_copy.port_removed != NULL)
     {
-        dev->backend_copy.port_removed(dev->backend_copy.usr, id);
+        dev->backend_copy.port_removed(dev, id);
     }
     return true;
 }
@@ -765,7 +763,7 @@ hs_common_virtio_error_t virtio_console_ctrl_tx_process_locked(
                                 virtio_console_pending_control_enqueue_locked(dev);
                                 if(dev->backend_copy.port_ready != NULL)
                                 {
-                                    dev->backend_copy.port_ready(dev->backend_copy.usr, id);
+                                    dev->backend_copy.port_ready(dev, id);
                                 }
                             }
                             else
@@ -786,7 +784,7 @@ hs_common_virtio_error_t virtio_console_ctrl_tx_process_locked(
                             p->guest_open = open ? 1u : 0u;
                             if(dev->backend_copy.port_open != NULL)
                             {
-                                dev->backend_copy.port_open(dev->backend_copy.usr, id, open);
+                                dev->backend_copy.port_open(dev, id, open);
                             }
                         }
                     }

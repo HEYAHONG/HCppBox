@@ -37,17 +37,15 @@ bool virtio_sound_feature_offered(const hs_common_virtio_sound_t *dev, uint32_t 
     return false;
 }
 
-hs_common_virtio_error_t virtio_sound_get_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, hs_common_virtio_features_t *out)
+hs_common_virtio_error_t virtio_sound_get_features_cb(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
 {
-    hs_common_virtio_sound_t *dev = (hs_common_virtio_sound_t *)usr;
-    (void)base;
-    if(dev == NULL || out == NULL)
+    hs_common_virtio_sound_t *d = (hs_common_virtio_sound_t *)dev;
+    if(d == NULL || out == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
     hs_common_virtio_features_zero(out);
-    if(virtio_sound_feature_offered(dev, VIRTIO_SND_F_CTLS))
+    if(virtio_sound_feature_offered(d, VIRTIO_SND_F_CTLS))
     {
         hs_common_virtio_feature_set(out, VIRTIO_SND_F_CTLS);
     }
@@ -60,59 +58,56 @@ hs_common_virtio_error_t virtio_sound_get_features_cb(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-hs_common_virtio_error_t virtio_sound_validate_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, const hs_common_virtio_features_t *guest)
+hs_common_virtio_error_t virtio_sound_validate_features_cb(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     (void)guest;
     return HS_COMMON_VIRTIO_OK;
 }
 
-void virtio_sound_features_commit_cb(void *usr, hs_common_virtio_device_t *base,
+void virtio_sound_features_commit_cb(hs_common_virtio_device_t *dev, 
         bool legacy)
 {
     (void)legacy;
-    if(usr != NULL && base != NULL)
+    if(dev != NULL)
     {
-        hs_common_virtio_device_queues_refresh_locked(base);
+        hs_common_virtio_device_queues_refresh_locked(dev);
     }
 }
 
-uint32_t virtio_sound_config_size_cb(void *usr, const hs_common_virtio_device_t *base)
+uint32_t virtio_sound_config_size_cb(hs_common_virtio_device_t *dev)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     return VIRTIO_SOUND_CONFIG_SIZE;
 }
 
-bool virtio_sound_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t len,
+bool virtio_sound_config_read_cb(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf, size_t len,
         bool legacy_native)
 {
-    hs_common_virtio_sound_t *dev = (hs_common_virtio_sound_t *)usr;
-    if(dev == NULL || buf == NULL || len == 0 ||
+    hs_common_virtio_sound_t *d = (hs_common_virtio_sound_t *)dev;
+    if(d == NULL || buf == NULL || len == 0 ||
        (uint64_t)offset + (uint64_t)len > VIRTIO_SOUND_CONFIG_SIZE)
     {
         return false;
     }
     uint8_t image[VIRTIO_SOUND_CONFIG_SIZE];
     memset(image, 0, sizeof(image));
-    uint32_t controls = virtio_sound_feature_offered(dev, VIRTIO_SND_F_CTLS) ?
-            dev->control_count : 0;
-    hs_common_virtio_encode_u32(image + 0, dev->jack_count, legacy_native);
-    hs_common_virtio_encode_u32(image + 4, dev->stream_count, legacy_native);
-    hs_common_virtio_encode_u32(image + 8, dev->chmap_count, legacy_native);
+    uint32_t controls = virtio_sound_feature_offered(d, VIRTIO_SND_F_CTLS) ?
+            d->control_count : 0;
+    hs_common_virtio_encode_u32(image + 0, d->jack_count, legacy_native);
+    hs_common_virtio_encode_u32(image + 4, d->stream_count, legacy_native);
+    hs_common_virtio_encode_u32(image + 8, d->chmap_count, legacy_native);
     hs_common_virtio_encode_u32(image + 12, controls, legacy_native);
     memcpy(buf, image + offset, len);
     return true;
 }
 
-bool virtio_sound_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf,
+bool virtio_sound_config_write_cb(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf,
         size_t len, bool legacy_native)
 {
     (void)legacy_native;
-    hs_common_virtio_sound_t *dev = (hs_common_virtio_sound_t *)usr;
-    if(dev == NULL || buf == NULL || len == 0 ||
+    hs_common_virtio_sound_t *d = (hs_common_virtio_sound_t *)dev;
+    if(d == NULL || buf == NULL || len == 0 ||
        (uint64_t)offset + (uint64_t)len > VIRTIO_SOUND_CONFIG_SIZE)
     {
         return false;
@@ -120,23 +115,19 @@ bool virtio_sound_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf
     return true;
 }
 
-uint32_t virtio_sound_queue_size_max_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+uint32_t virtio_sound_queue_size_max_get_cb(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    hs_common_virtio_sound_t *dev = (hs_common_virtio_sound_t *)usr;
-    (void)base;
-    if(dev == NULL || index > 3u)
+    hs_common_virtio_sound_t *d = (hs_common_virtio_sound_t *)dev;
+    if(d == NULL || index > 3u)
     {
         return 0;
     }
-    return dev->queue_size;
+    return d->queue_size;
 }
 
-uint32_t virtio_sound_queue_role_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+uint32_t virtio_sound_queue_role_get_cb(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    (void)base;
-    (void)usr;
+    (void)dev;
     switch(index)
     {
     case 0u:

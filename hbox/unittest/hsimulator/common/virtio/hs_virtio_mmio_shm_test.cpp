@@ -1,9 +1,9 @@
 #include "hs_virtio_test_common.h"
 
-static bool test_dynamic_shm(void *usr, const hs_common_virtio_device_t *dev,
+static bool test_dynamic_shm(hs_common_virtio_device_t *dev,
         uint32_t shmid, uint64_t *base, uint64_t *length)
 {
-    (void)usr; (void)dev;
+    (void)dev;
     if(shmid == 5)
     {
         *base = 0x8000000001100000ULL;

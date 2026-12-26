@@ -13,7 +13,7 @@ typedef struct hs_i2c_test_mock
     uint32_t write_limit;
     uint32_t write_fail_off;
     uint64_t last_token;
-    void *last_ctx;
+    hs_common_virtio_i2c_req_ctx_t *last_ctx;
     uint32_t last_generation;
     uint16_t last_addr;
     uint32_t last_flags;
@@ -32,19 +32,20 @@ enum
 };
 
 static inline hs_common_virtio_i2c_backend_result_t hs_i2c_mock_xfer(
-        void *usr, uint64_t token, void *ctx, uint16_t addr, uint32_t flags,
+        hs_common_virtio_i2c_t *dev, uint64_t token, void *ctx, uint16_t addr, uint32_t flags,
         bool is_read, const hs_common_virtio_i2c_buf_t *buf)
 {
-    hs_i2c_test_mock_t *m = (hs_i2c_test_mock_t *)usr;
+    hs_i2c_test_mock_t *m = (hs_i2c_test_mock_t *)dev->backend_copy.usr;
+    hs_common_virtio_i2c_req_ctx_t *req = (hs_common_virtio_i2c_req_ctx_t *)ctx;
     m->xfer_calls++;
     m->last_token = token;
-    m->last_ctx = ctx;
+    m->last_ctx = req;
     m->last_addr = addr;
     m->last_flags = flags;
     m->last_is_read = is_read ? 1u : 0u;
     m->last_buf = buf;
     m->last_tx_len = 0;
-    m->last_generation = ((hs_common_virtio_i2c_req_ctx_t *)ctx)->generation;
+    m->last_generation = req->generation;
     if(m->mode == HS_I2C_MOCK_PENDING)
     {
         return HS_COMMON_VIRTIO_I2C_BACKEND_PENDING;
@@ -67,7 +68,7 @@ static inline hs_common_virtio_i2c_backend_result_t hs_i2c_mock_xfer(
         }
         if(n > 0 && buf->write != NULL)
         {
-            if(buf->write(ctx, token, m->last_generation, 0, data, n))
+            if(buf->write(req, token, m->last_generation, 0, data, n))
             {
                 m->write_calls++;
             }
@@ -80,7 +81,7 @@ static inline hs_common_virtio_i2c_backend_result_t hs_i2c_mock_xfer(
         {
             n = sizeof(m->last_tx);
         }
-        if(buf->read != NULL && buf->read(ctx, token, m->last_generation, 0,
+        if(buf->read != NULL && buf->read(req, token, m->last_generation, 0,
                 m->last_tx, n))
         {
             m->last_tx_len = (uint32_t)n;
@@ -90,24 +91,24 @@ static inline hs_common_virtio_i2c_backend_result_t hs_i2c_mock_xfer(
     return HS_COMMON_VIRTIO_I2C_BACKEND_OK;
 }
 
-static inline void hs_i2c_mock_cancel(void *usr, uint64_t token, void *ctx)
+static inline void hs_i2c_mock_cancel(hs_common_virtio_i2c_t *dev, uint64_t token, void *ctx)
 {
-    hs_i2c_test_mock_t *m = (hs_i2c_test_mock_t *)usr;
+    hs_i2c_test_mock_t *m = (hs_i2c_test_mock_t *)dev->backend_copy.usr;
     m->cancel_calls++;
     (void)token;
     (void)ctx;
 }
 
-static inline void hs_i2c_mock_deinit(void *usr)
+static inline void hs_i2c_mock_deinit(hs_common_virtio_i2c_t *dev)
 {
-    hs_i2c_test_mock_t *m = (hs_i2c_test_mock_t *)usr;
+    hs_i2c_test_mock_t *m = (hs_i2c_test_mock_t *)dev->backend_copy.usr;
     m->deinit_calls++;
 }
 
-static inline hs_common_virtio_suspend_result_t hs_i2c_mock_suspend(void *usr,
+static inline hs_common_virtio_suspend_result_t hs_i2c_mock_suspend(hs_common_virtio_i2c_t *dev,
         bool suspend)
 {
-    hs_i2c_test_mock_t *m = (hs_i2c_test_mock_t *)usr;
+    hs_i2c_test_mock_t *m = (hs_i2c_test_mock_t *)dev->backend_copy.usr;
     (void)suspend;
     return m->suspend_result;
 }

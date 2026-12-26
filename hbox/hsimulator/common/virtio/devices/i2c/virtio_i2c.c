@@ -31,20 +31,19 @@ static uint64_t virtio_i2c_next_token(hs_common_virtio_i2c_t *dev)
     return dev->next_token;
 }
 
-static bool virtio_i2c_ctx_aligned(const void *ctxp)
+static bool virtio_i2c_ctx_aligned(const hs_common_virtio_i2c_req_ctx_t *ctx)
 {
-    return ctxp != NULL &&
-           (((uintptr_t)ctxp) % _Alignof(hs_common_virtio_i2c_req_ctx_t)) == 0;
+    return ctx != NULL &&
+           (((uintptr_t)ctx) % _Alignof(hs_common_virtio_i2c_req_ctx_t)) == 0;
 }
 
-static bool virtio_i2c_accessor_read(void *ctxp, uint64_t token, uint32_t generation,
-        size_t off, uint8_t *data, size_t len)
+static bool virtio_i2c_accessor_read(hs_common_virtio_i2c_req_ctx_t *ctx,
+        uint64_t token, uint32_t generation, size_t off, uint8_t *data, size_t len)
 {
-    if(!virtio_i2c_ctx_aligned(ctxp))
+    if(!virtio_i2c_ctx_aligned(ctx))
     {
         return false;
     }
-    hs_common_virtio_i2c_req_ctx_t *ctx = (hs_common_virtio_i2c_req_ctx_t *)ctxp;
     if(ctx->owner == NULL ||
        (((uintptr_t)ctx->owner) % _Alignof(hs_common_virtio_i2c_t)) != 0)
     {
@@ -70,14 +69,13 @@ static bool virtio_i2c_accessor_read(void *ctxp, uint64_t token, uint32_t genera
             HS_COMMON_VIRTIO_OK;
 }
 
-static bool virtio_i2c_accessor_write(void *ctxp, uint64_t token, uint32_t generation,
-        size_t off, const uint8_t *data, size_t len)
+static bool virtio_i2c_accessor_write(hs_common_virtio_i2c_req_ctx_t *ctx,
+        uint64_t token, uint32_t generation, size_t off, const uint8_t *data, size_t len)
 {
-    if(!virtio_i2c_ctx_aligned(ctxp))
+    if(!virtio_i2c_ctx_aligned(ctx))
     {
         return false;
     }
-    hs_common_virtio_i2c_req_ctx_t *ctx = (hs_common_virtio_i2c_req_ctx_t *)ctxp;
     if(ctx->owner == NULL ||
        (((uintptr_t)ctx->owner) % _Alignof(hs_common_virtio_i2c_t)) != 0)
     {
@@ -267,7 +265,7 @@ static hs_common_virtio_error_t virtio_i2c_handle_chain_locked(
     dev->active_buf.read = virtio_i2c_accessor_read;
     dev->active_buf.write = virtio_i2c_accessor_write;
     hs_common_virtio_i2c_backend_result_t res = dev->backend_copy.xfer(
-            dev->backend_copy.usr, token, ctx, addr, flags, is_read, &dev->active_buf);
+            dev, token, ctx, addr, flags, is_read, &dev->active_buf);
     if(res == HS_COMMON_VIRTIO_I2C_BACKEND_PENDING)
     {
         ctx->state = VIRTIO_I2C_STATE_WAIT;
@@ -333,11 +331,9 @@ static hs_common_virtio_error_t virtio_i2c_process_locked(hs_common_virtio_i2c_t
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_i2c_get_features(void *usr,
-        const hs_common_virtio_device_t *base, hs_common_virtio_features_t *out)
+static hs_common_virtio_error_t virtio_i2c_get_features(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     if(out == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -354,11 +350,9 @@ static hs_common_virtio_error_t virtio_i2c_get_features(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_i2c_validate_features(void *usr,
-        const hs_common_virtio_device_t *base, const hs_common_virtio_features_t *guest)
+static hs_common_virtio_error_t virtio_i2c_validate_features(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     if(guest == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -371,28 +365,25 @@ static hs_common_virtio_error_t virtio_i2c_validate_features(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-static uint32_t virtio_i2c_queue_size_max_get(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+static uint32_t virtio_i2c_queue_size_max_get(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     return index == 0 ? HS_COMMON_VIRTIO_I2C_REQUESTQ_SIZE_MAX : 0u;
 }
 
-static uint32_t virtio_i2c_queue_role_get(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+static uint32_t virtio_i2c_queue_role_get(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     return index == 0 ? 1u : 0u;
 }
 
-static hs_common_virtio_error_t virtio_i2c_queue_notify(void *usr,
+static hs_common_virtio_error_t virtio_i2c_queue_notify(hs_common_virtio_device_t *dev,
         uint32_t queue_index, const hs_common_virtio_notify_data_t *notify)
 {
+    (void)dev;
     (void)notify;
-    hs_common_virtio_i2c_t *dev = (hs_common_virtio_i2c_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_i2c_t *d = (hs_common_virtio_i2c_t *)dev;
+    if(d == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
@@ -400,19 +391,20 @@ static hs_common_virtio_error_t virtio_i2c_queue_notify(void *usr,
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
-    if(!hs_common_virtio_device_feature_negotiated_locked(&dev->base,
+    if(!hs_common_virtio_device_feature_negotiated_locked(&d->base,
             HS_COMMON_VIRTIO_I2C_F_ZERO_LENGTH_REQUEST))
     {
         return HS_COMMON_VIRTIO_ERR_STATE;
     }
-    dev->request_work_pending = 1;
+    d->request_work_pending = 1;
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_i2c_queue_reset(void *usr, uint32_t queue_index)
+static hs_common_virtio_error_t virtio_i2c_queue_reset(hs_common_virtio_device_t *dev, uint32_t queue_index)
 {
-    hs_common_virtio_i2c_t *dev = (hs_common_virtio_i2c_t *)usr;
-    if(dev == NULL)
+    (void)dev;
+    hs_common_virtio_i2c_t *d = (hs_common_virtio_i2c_t *)dev;
+    if(d == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
@@ -420,116 +412,117 @@ static hs_common_virtio_error_t virtio_i2c_queue_reset(void *usr, uint32_t queue
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
-    if(dev->active_ctx.token != 0 &&
-       (dev->active_ctx.state == VIRTIO_I2C_STATE_WAIT ||
-        dev->active_ctx.state == VIRTIO_I2C_STATE_DONE) &&
-       dev->backend_copy.cancel != NULL)
+    if(d->active_ctx.token != 0 &&
+       (d->active_ctx.state == VIRTIO_I2C_STATE_WAIT ||
+        d->active_ctx.state == VIRTIO_I2C_STATE_DONE) &&
+       d->backend_copy.cancel != NULL)
     {
-        dev->backend_copy.cancel(dev->backend_copy.usr, dev->active_ctx.token,
-                &dev->active_ctx);
+        d->backend_copy.cancel(d, d->active_ctx.token,
+                &d->active_ctx);
     }
-    virtio_i2c_ctx_clear(dev);
-    dev->priv_generation++;
-    dev->request_work_pending = 0;
-    dev->group_failed = 0;
+    virtio_i2c_ctx_clear(d);
+    d->priv_generation++;
+    d->request_work_pending = 0;
+    d->group_failed = 0;
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_i2c_reset(void *usr, const hs_common_virtio_device_t *base,
+static void virtio_i2c_reset(hs_common_virtio_device_t *dev,
         bool legacy)
 {
-    (void)base;
+    (void)dev;
     (void)legacy;
-    hs_common_virtio_i2c_t *dev = (hs_common_virtio_i2c_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_i2c_t *d = (hs_common_virtio_i2c_t *)dev;
+    if(d == NULL)
     {
         return;
     }
-    if(dev->active_ctx.token != 0 &&
-       (dev->active_ctx.state == VIRTIO_I2C_STATE_WAIT ||
-        dev->active_ctx.state == VIRTIO_I2C_STATE_DONE) &&
-       dev->backend_copy.cancel != NULL)
+    if(d->active_ctx.token != 0 &&
+       (d->active_ctx.state == VIRTIO_I2C_STATE_WAIT ||
+        d->active_ctx.state == VIRTIO_I2C_STATE_DONE) &&
+       d->backend_copy.cancel != NULL)
     {
-        dev->backend_copy.cancel(dev->backend_copy.usr, dev->active_ctx.token,
-                &dev->active_ctx);
+        d->backend_copy.cancel(d, d->active_ctx.token,
+                &d->active_ctx);
     }
-    virtio_i2c_ctx_clear(dev);
-    dev->priv_generation++;
-    dev->request_work_pending = 0;
-    dev->group_failed = 0;
+    virtio_i2c_ctx_clear(d);
+    d->priv_generation++;
+    d->request_work_pending = 0;
+    d->group_failed = 0;
 }
 
-static hs_common_virtio_error_t virtio_i2c_loop_internal(void *usr,
-        const hs_common_virtio_device_t *base)
+static hs_common_virtio_error_t virtio_i2c_loop_internal(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_i2c_t *dev = (hs_common_virtio_i2c_t *)usr;
-    if(dev == NULL || base == NULL)
+    (void)dev;
+    hs_common_virtio_i2c_t *d = (hs_common_virtio_i2c_t *)dev;
+    if(d == NULL || dev == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    bool active = hs_common_virtio_device_can_process_locked(base) &&
-                  hs_common_virtio_device_config_update_allowed_locked(base);
-    return virtio_i2c_process_locked(dev, active);
+    bool active = hs_common_virtio_device_can_process_locked(dev) &&
+                  hs_common_virtio_device_config_update_allowed_locked(dev);
+    return virtio_i2c_process_locked(d, active);
 }
 
-static hs_common_virtio_suspend_result_t virtio_i2c_suspend_ready(void *usr,
-        const hs_common_virtio_device_t *base, bool suspend)
+static hs_common_virtio_suspend_result_t virtio_i2c_suspend_ready(hs_common_virtio_device_t *dev, bool suspend)
 {
-    (void)base;
-    hs_common_virtio_i2c_t *dev = (hs_common_virtio_i2c_t *)usr;
-    if(dev == NULL)
+    (void)dev;
+    hs_common_virtio_i2c_t *d = (hs_common_virtio_i2c_t *)dev;
+    if(d == NULL)
     {
         return HS_COMMON_VIRTIO_SUSPEND_FAILED;
     }
-    if(dev->active_ctx.state != VIRTIO_I2C_STATE_IDLE)
+    if(d->active_ctx.state != VIRTIO_I2C_STATE_IDLE)
     {
         return HS_COMMON_VIRTIO_SUSPEND_PENDING;
     }
-    if(dev->backend_copy.suspend != NULL)
+    if(d->backend_copy.suspend != NULL)
     {
-        return dev->backend_copy.suspend(dev->backend_copy.usr, suspend);
+        return d->backend_copy.suspend(d, suspend);
     }
     return HS_COMMON_VIRTIO_SUSPEND_READY;
 }
 
-static hs_common_virtio_error_t virtio_i2c_ops_init(void *usr)
+static hs_common_virtio_error_t virtio_i2c_ops_init(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_i2c_t *dev = (hs_common_virtio_i2c_t *)usr;
-    if(dev == NULL || dev->backend == NULL || dev->backend->xfer == NULL)
+    (void)dev;
+    hs_common_virtio_i2c_t *d = (hs_common_virtio_i2c_t *)dev;
+    if(d == NULL || d->backend == NULL || d->backend->xfer == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    memset(&dev->backend_copy, 0, sizeof(dev->backend_copy));
-    dev->backend_copy = *dev->backend;
-    dev->backend = &dev->backend_copy;
-    dev->next_token = 0;
-    dev->priv_generation = 0;
-    dev->request_work_pending = 0;
-    dev->group_failed = 0;
-    dev->reserved_flags = 0;
-    virtio_i2c_ctx_clear(dev);
+    memset(&d->backend_copy, 0, sizeof(d->backend_copy));
+    d->backend_copy = *d->backend;
+    d->backend = &d->backend_copy;
+    d->next_token = 0;
+    d->priv_generation = 0;
+    d->request_work_pending = 0;
+    d->group_failed = 0;
+    d->reserved_flags = 0;
+    virtio_i2c_ctx_clear(d);
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_i2c_ops_deinit(void *usr)
+static void virtio_i2c_ops_deinit(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_i2c_t *dev = (hs_common_virtio_i2c_t *)usr;
-    if(dev == NULL)
+    (void)dev;
+    hs_common_virtio_i2c_t *d = (hs_common_virtio_i2c_t *)dev;
+    if(d == NULL)
     {
         return;
     }
-    if(dev->active_ctx.token != 0 &&
-       (dev->active_ctx.state == VIRTIO_I2C_STATE_WAIT ||
-        dev->active_ctx.state == VIRTIO_I2C_STATE_DONE) &&
-       dev->backend_copy.cancel != NULL)
+    if(d->active_ctx.token != 0 &&
+       (d->active_ctx.state == VIRTIO_I2C_STATE_WAIT ||
+        d->active_ctx.state == VIRTIO_I2C_STATE_DONE) &&
+       d->backend_copy.cancel != NULL)
     {
-        dev->backend_copy.cancel(dev->backend_copy.usr, dev->active_ctx.token,
-                &dev->active_ctx);
+        d->backend_copy.cancel(d, d->active_ctx.token,
+                &d->active_ctx);
     }
-    virtio_i2c_ctx_clear(dev);
-    if(dev->backend != NULL && dev->backend->deinit != NULL)
+    virtio_i2c_ctx_clear(d);
+    if(d->backend != NULL && d->backend->deinit != NULL)
     {
-        dev->backend->deinit(dev->backend->usr);
+        d->backend->deinit(d);
     }
 }
 

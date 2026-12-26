@@ -48,7 +48,7 @@ static bool run(void)
             HS_COMMON_VIRTIO_OK && hs_common_virtio_decode_u32(b, false) == 0x80000080u);
     /* 跨界写通过设备 ops 直接验证（核心 API 拒绝未对齐 4 字节写） */
     uint8_t cross[4] = { 0xAA, 0xBB, 0xCC, 0xDD };
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.config_write(&g_dev, 22, cross, 4, false) == true);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.config_write(&g_dev.base, 22, cross, 4, false) == true);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_config_read(&g_dev.base, 20, b, 4, false) ==
             HS_COMMON_VIRTIO_OK &&
             hs_common_virtio_decode_u32(b, false) == 0xBBAA0040u);

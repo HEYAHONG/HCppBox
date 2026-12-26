@@ -66,7 +66,7 @@ void virtio_media_cmd_cancel_locked(hs_common_virtio_media_t *dev)
     if(dev->cmd.active && dev->cmd.token != 0 && dev->backend != NULL &&
        dev->backend->cancel != NULL)
     {
-        dev->backend->cancel(dev->backend->usr, dev->cmd.token, &dev->cmd);
+        dev->backend->cancel(dev, dev->cmd.token, &dev->cmd);
     }
     dev->cmd.token = 0;
     virtio_media_cmd_clear_locked(dev);
@@ -217,7 +217,7 @@ static bool mc_mapping_overlap_locked(hs_common_virtio_media_t *dev,
 static bool mc_get_shm0_locked(hs_common_virtio_media_t *dev, uint64_t *length)
 {
     uint64_t base = 0, len = 0;
-    if(!virtio_media_get_shm_region_cb(dev, &dev->base, 0, &base, &len))
+    if(!virtio_media_get_shm_region_cb(&dev->base, 0, &base, &len))
     {
         return false;
     }
@@ -251,7 +251,7 @@ static hs_common_virtio_error_t mc_handle_open_locked(hs_common_virtio_media_t *
     {
         return mc_respond_open_locked(dev, HS_COMMON_VIRTIO_MEDIA_EIO, 0);
     }
-    int st = dev->backend->session_open(dev->backend->usr, slot->token, slot,
+    int st = dev->backend->session_open(dev, slot->token, slot,
             session_id, &slot->handle);
     if(st == HS_COMMON_VIRTIO_MEDIA_PENDING)
     {
@@ -282,7 +282,7 @@ static hs_common_virtio_error_t mc_handle_close_locked(hs_common_virtio_media_t 
         virtio_media_session_clear_locked(sess);
         return mc_complete_zero_locked(dev);
     }
-    int st = dev->backend->session_close(dev->backend->usr, slot->token, slot,
+    int st = dev->backend->session_close(dev, slot->token, slot,
             sess->handle);
     if(st == HS_COMMON_VIRTIO_MEDIA_PENDING)
     {
@@ -383,7 +383,7 @@ static hs_common_virtio_error_t mc_handle_ioctl_locked(hs_common_virtio_media_t 
     {
         return mc_respond_status_locked(dev, HS_COMMON_VIRTIO_MEDIA_ENOTTY, 8u);
     }
-    int st = dev->backend->ioctl(dev->backend->usr, slot->token, slot,
+    int st = dev->backend->ioctl(dev, slot->token, slot,
             sess->handle, session_id, code, dir, slot->ioctl_in, in_len,
             slot->ioctl_out, out_cap, &slot->ioctl_out_len);
     if(st == HS_COMMON_VIRTIO_MEDIA_PENDING)
@@ -442,7 +442,7 @@ static hs_common_virtio_error_t mc_handle_mmap_locked(hs_common_virtio_media_t *
     {
         return mc_respond_status_locked(dev, HS_COMMON_VIRTIO_MEDIA_EIO, 8u);
     }
-    int st = dev->backend->mmap(dev->backend->usr, slot->token, slot,
+    int st = dev->backend->mmap(dev, slot->token, slot,
             sess->handle, offset, flags, &slot->mmap_driver_addr, &slot->mmap_len);
     if(st == HS_COMMON_VIRTIO_MEDIA_PENDING)
     {
@@ -473,7 +473,7 @@ static hs_common_virtio_error_t mc_handle_munmap_locked(hs_common_virtio_media_t
         }
         return mc_respond_status_locked(dev, HS_COMMON_VIRTIO_MEDIA_OK, 8u);
     }
-    int st = dev->backend->munmap(dev->backend->usr, slot->token, slot, addr);
+    int st = dev->backend->munmap(dev, slot->token, slot, addr);
     if(st == HS_COMMON_VIRTIO_MEDIA_PENDING)
     {
         slot->pending = 1;

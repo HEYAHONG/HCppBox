@@ -92,7 +92,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(g_dev.evt_count == 2);
     hs_common_virtio_input_event_t sc[2] = {{1, 47, 4}, {0, 0, 0}};
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_input_event_sequence_push(&g_dev, sc, 2));
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.suspend_ready(&g_dev, &g_dev.base, true) ==
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.suspend_ready(&g_dev.base, true) ==
             HS_COMMON_VIRTIO_SUSPEND_PENDING);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_status_write(&g_dev.base,
             status_base() | HS_COMMON_VIRTIO_STATUS_SUSPEND) == HS_COMMON_VIRTIO_OK);

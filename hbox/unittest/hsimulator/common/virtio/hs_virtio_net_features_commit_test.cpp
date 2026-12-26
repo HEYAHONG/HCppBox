@@ -21,7 +21,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(g_dev.guest_offloads == ((1ULL << 1) | (1ULL << 7) | (1ULL << 9)));
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_queue_role_locked(&g_dev.base, 0) == HS_COMMON_VIRTIO_NET_ROLE_RX);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_queue_role_locked(&g_dev.base, 3) == HS_COMMON_VIRTIO_NET_ROLE_TX);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_size_max_get(&g_dev, &g_dev.base, 4) == HS_COMMON_VIRTIO_NET_CTRL_QUEUE_SIZE);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_size_max_get(&g_dev.base, 4) == HS_COMMON_VIRTIO_NET_CTRL_QUEUE_SIZE);
     /* 未协商前默认队列映射 */
     hs_common_virtio_net_deinit(&g_dev);
     hs_net_test_backend_prepare(&g_mock, &g_backend, HS_NET_TEST_CAPS_ALL, 2,

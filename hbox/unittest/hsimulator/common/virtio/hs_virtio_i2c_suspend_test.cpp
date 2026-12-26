@@ -49,7 +49,7 @@ static bool run(void)
     hs_vt_notify(&g_dev.base, 0);
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);
     uint64_t token = g_mock.last_token;
-    void *ctx = g_mock.last_ctx;
+    hs_common_virtio_i2c_req_ctx_t *ctx = g_mock.last_ctx;
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_status_write(&g_dev.base,
             HS_COMMON_VIRTIO_STATUS_SUSPEND) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);

@@ -29,16 +29,19 @@ typedef enum
     HS_COMMON_VIRTIO_SPI_BACKEND_PENDING = 2
 } hs_common_virtio_spi_backend_result_t;
 
+typedef struct hs_common_virtio_spi_t hs_common_virtio_spi_t;
+typedef struct hs_common_virtio_spi_req_ctx hs_common_virtio_spi_req_ctx_t;
+
 typedef struct hs_common_virtio_spi_buf
 {
-    void *ctx;
+    hs_common_virtio_spi_req_ctx_t *ctx;
     uint32_t kind;
     uint32_t reserved;
     size_t len;
-    bool (*read)(void *ctx, uint64_t token, uint32_t generation,
-                 size_t off, uint8_t *data, size_t len);
-    bool (*write)(void *ctx, uint64_t token, uint32_t generation,
-                  size_t off, const uint8_t *data, size_t len);
+    bool (*read)(hs_common_virtio_spi_req_ctx_t *ctx, uint64_t token,
+                 uint32_t generation, size_t off, uint8_t *data, size_t len);
+    bool (*write)(hs_common_virtio_spi_req_ctx_t *ctx, uint64_t token,
+                  uint32_t generation, size_t off, const uint8_t *data, size_t len);
 } hs_common_virtio_spi_buf_t;
 
 typedef struct hs_common_virtio_spi_transfer_head_cfg
@@ -77,18 +80,16 @@ typedef struct hs_common_virtio_spi_backend
     void *usr;
     hs_common_virtio_spi_config_t config;
     hs_common_virtio_spi_backend_result_t (*transfer)(
-            void *usr, uint64_t token, void *ctx,
+            hs_common_virtio_spi_t *dev, uint64_t token, void *ctx,
             const hs_common_virtio_spi_transfer_head_cfg_t *head,
             const hs_common_virtio_spi_buf_t *tx,
             const hs_common_virtio_spi_buf_t *rx);
-    void (*cancel)(void *usr, uint64_t token, void *ctx);
-    hs_common_virtio_suspend_result_t (*suspend)(void *usr, bool suspend);
-    void (*deinit)(void *usr);
+    void (*cancel)(hs_common_virtio_spi_t *dev, uint64_t token, void *ctx);
+    hs_common_virtio_suspend_result_t (*suspend)(hs_common_virtio_spi_t *dev, bool suspend);
+    void (*deinit)(hs_common_virtio_spi_t *dev);
 } hs_common_virtio_spi_backend_t;
 
-typedef struct hs_common_virtio_spi_t hs_common_virtio_spi_t;
-
-typedef struct hs_common_virtio_spi_req_ctx
+struct hs_common_virtio_spi_req_ctx
 {
     hs_common_virtio_chain_t chain;
     uint64_t token;
@@ -110,7 +111,7 @@ typedef struct hs_common_virtio_spi_req_ctx
     hs_common_virtio_spi_buf_t tx_buf, rx_buf;
     hs_common_virtio_spi_t *owner;
     uint32_t result_off;
-} hs_common_virtio_spi_req_ctx_t;
+};
 
 struct hs_common_virtio_spi_t
 {

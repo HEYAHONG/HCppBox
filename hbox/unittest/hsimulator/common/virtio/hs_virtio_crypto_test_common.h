@@ -85,12 +85,12 @@ static inline void hs_crypto_test_backend_defaults(hs_crypto_test_mock_t *m,
     m->next_handle = 0x100;
 }
 
-static inline int hs_crypto_mock_session_create(void *usr, uint64_t token, void *ctx,
+static inline int hs_crypto_mock_session_create(hs_common_virtio_crypto_t *dev, uint64_t token, void *ctx,
         const hs_common_virtio_crypto_session_params_t *p,
         const uint8_t *key, uint32_t key_len,
         const uint8_t *auth_key, uint32_t auth_key_len, uintptr_t *handle)
 {
-    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)usr;
+    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)dev->backend->usr;
     m->calls_session_create++;
     m->last_params = *p;
     m->last_key_len = key_len;
@@ -112,10 +112,10 @@ static inline int hs_crypto_mock_session_create(void *usr, uint64_t token, void 
     return hs_crypto_mock_ret(m, token, ctx);
 }
 
-static inline int hs_crypto_mock_session_destroy(void *usr, uint64_t token, void *ctx,
+static inline int hs_crypto_mock_session_destroy(hs_common_virtio_crypto_t *dev, uint64_t token, void *ctx,
         uintptr_t handle)
 {
-    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)usr;
+    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)dev->backend->usr;
     m->calls_session_destroy++;
     m->last_handle = handle;
     if(m->fail_destroy)
@@ -125,10 +125,10 @@ static inline int hs_crypto_mock_session_destroy(void *usr, uint64_t token, void
     return hs_crypto_mock_ret(m, token, ctx);
 }
 
-static inline int hs_crypto_mock_hash(void *usr, uintptr_t handle,
+static inline int hs_crypto_mock_hash(hs_common_virtio_crypto_t *dev, uintptr_t handle,
         hs_common_virtio_crypto_hash_args_t *a)
 {
-    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)usr;
+    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)dev->backend->usr;
     m->calls_data++;
     m->last_handle = handle;
     m->last_hash_args = *a;
@@ -152,10 +152,10 @@ static inline int hs_crypto_mock_hash(void *usr, uintptr_t handle,
     return hs_crypto_mock_ret(m, a->token, a->ctx);
 }
 
-static inline int hs_crypto_mock_mac(void *usr, uintptr_t handle,
+static inline int hs_crypto_mock_mac(hs_common_virtio_crypto_t *dev, uintptr_t handle,
         hs_common_virtio_crypto_mac_args_t *a)
 {
-    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)usr;
+    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)dev->backend->usr;
     m->calls_data++;
     m->last_handle = handle;
     if(a->auth_key != NULL && a->auth_key_len <= sizeof(m->last_auth))
@@ -179,10 +179,10 @@ static inline int hs_crypto_mock_mac(void *usr, uintptr_t handle,
     return hs_crypto_mock_ret(m, a->token, a->ctx);
 }
 
-static inline int hs_crypto_mock_cipher(void *usr, uintptr_t handle,
+static inline int hs_crypto_mock_cipher(hs_common_virtio_crypto_t *dev, uintptr_t handle,
         hs_common_virtio_crypto_cipher_args_t *a)
 {
-    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)usr;
+    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)dev->backend->usr;
     m->calls_data++;
     m->last_handle = handle;
     m->last_cipher_args = *a;
@@ -209,10 +209,10 @@ static inline int hs_crypto_mock_cipher(void *usr, uintptr_t handle,
     return hs_crypto_mock_ret(m, a->token, a->ctx);
 }
 
-static inline int hs_crypto_mock_aead(void *usr, uintptr_t handle,
+static inline int hs_crypto_mock_aead(hs_common_virtio_crypto_t *dev, uintptr_t handle,
         hs_common_virtio_crypto_aead_args_t *a)
 {
-    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)usr;
+    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)dev->backend->usr;
     m->calls_data++;
     m->last_handle = handle;
     m->last_aead_args = *a;
@@ -244,10 +244,10 @@ static inline int hs_crypto_mock_aead(void *usr, uintptr_t handle,
     return hs_crypto_mock_ret(m, a->token, a->ctx);
 }
 
-static inline int hs_crypto_mock_akcipher(void *usr, uintptr_t handle,
+static inline int hs_crypto_mock_akcipher(hs_common_virtio_crypto_t *dev, uintptr_t handle,
         hs_common_virtio_crypto_akcipher_args_t *a)
 {
-    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)usr;
+    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)dev->backend->usr;
     m->calls_data++;
     m->last_handle = handle;
     m->last_ak_args = *a;
@@ -278,11 +278,11 @@ static inline int hs_crypto_mock_akcipher(void *usr, uintptr_t handle,
     return hs_crypto_mock_ret(m, a->token, a->ctx);
 }
 
-static inline int hs_crypto_mock_poll_completions(void *usr,
-        void (*cb)(void *, uint64_t, void *, int), void *poll_ctx, uint32_t max)
+static inline int hs_crypto_mock_poll_completions(hs_common_virtio_crypto_t *dev,
+        void (*cb)(hs_common_virtio_crypto_t *dev, uint64_t, void *, int), hs_common_virtio_crypto_t *poll_ctx, uint32_t max)
 {
     (void)max;
-    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)usr;
+    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)dev->backend->usr;
     m->calls_poll++;
     if(m->pending_valid && cb != NULL)
     {
@@ -293,17 +293,17 @@ static inline int hs_crypto_mock_poll_completions(void *usr,
     return 0;
 }
 
-static inline int hs_crypto_mock_is_ready(void *usr, uint32_t *ready)
+static inline int hs_crypto_mock_is_ready(hs_common_virtio_crypto_t *dev, uint32_t *ready)
 {
-    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)usr;
+    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)dev->backend->usr;
     (void)m;
     (void)ready;
     return 0;
 }
 
-static inline void hs_crypto_mock_cancel(void *usr, uint64_t token, void *ctx)
+static inline void hs_crypto_mock_cancel(hs_common_virtio_crypto_t *dev, uint64_t token, void *ctx)
 {
-    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)usr;
+    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)dev->backend->usr;
     m->calls_cancel++;
     m->last_token = token;
     m->last_ctx = ctx;
@@ -313,9 +313,9 @@ static inline void hs_crypto_mock_cancel(void *usr, uint64_t token, void *ctx)
     }
 }
 
-static inline void hs_crypto_mock_reset(void *usr)
+static inline void hs_crypto_mock_reset(hs_common_virtio_crypto_t *dev)
 {
-    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)usr;
+    hs_crypto_test_mock_t *m = (hs_crypto_test_mock_t *)dev->backend->usr;
     m->calls_reset++;
     m->pending_valid = 0;
 }

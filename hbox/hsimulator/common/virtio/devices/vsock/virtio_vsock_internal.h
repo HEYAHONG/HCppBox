@@ -15,14 +15,12 @@ bool virtio_vsock_neg_locked(const hs_common_virtio_vsock_t *dev, uint32_t bit);
 bool virtio_vsock_host_has_cb(const hs_common_virtio_vsock_t *dev, uint32_t bit);
 bool virtio_vsock_stream_enabled_locked(const hs_common_virtio_vsock_t *dev);
 bool virtio_vsock_seqpacket_enabled_locked(const hs_common_virtio_vsock_t *dev);
-hs_common_virtio_error_t virtio_vsock_get_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, hs_common_virtio_features_t *out);
-hs_common_virtio_error_t virtio_vsock_validate_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, const hs_common_virtio_features_t *guest);
-uint32_t virtio_vsock_config_size_cb(void *usr, const hs_common_virtio_device_t *base);
-bool virtio_vsock_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t len,
+hs_common_virtio_error_t virtio_vsock_get_features_cb(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out);
+hs_common_virtio_error_t virtio_vsock_validate_features_cb(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest);
+uint32_t virtio_vsock_config_size_cb(hs_common_virtio_device_t *dev);
+bool virtio_vsock_config_read_cb(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf, size_t len,
         bool legacy_native);
-bool virtio_vsock_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf,
+bool virtio_vsock_config_write_cb(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf,
         size_t len, bool legacy_native);
 hs_common_virtio_error_t virtio_vsock_update_cid_locked(hs_common_virtio_vsock_t *dev,
         uint64_t new_cid);
@@ -31,10 +29,8 @@ uint32_t virtio_vsock_queue_role_locked(const hs_common_virtio_vsock_t *dev,
         uint32_t index);
 uint32_t virtio_vsock_queue_size_locked(const hs_common_virtio_vsock_t *dev,
         uint32_t index);
-uint32_t virtio_vsock_queue_size_max_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index);
-uint32_t virtio_vsock_queue_role_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index);
+uint32_t virtio_vsock_queue_size_max_get_cb(hs_common_virtio_device_t *dev, uint32_t index);
+uint32_t virtio_vsock_queue_role_get_cb(hs_common_virtio_device_t *dev, uint32_t index);
 uint64_t virtio_vsock_next_token_locked(hs_common_virtio_vsock_t *dev);
 uint32_t virtio_vsock_next_backend_id_locked(hs_common_virtio_vsock_t *dev);
 
@@ -87,15 +83,13 @@ void virtio_vsock_timeouts_locked(hs_common_virtio_vsock_t *dev);
 hs_common_virtio_error_t virtio_vsock_drain_all_locked(hs_common_virtio_vsock_t *dev);
 void virtio_vsock_reset_state_locked(hs_common_virtio_vsock_t *dev, bool full_reset);
 
-hs_common_virtio_error_t virtio_vsock_queue_notify_cb(void *usr, uint32_t queue_index,
+hs_common_virtio_error_t virtio_vsock_queue_notify_cb(hs_common_virtio_device_t *dev, uint32_t queue_index,
         const hs_common_virtio_notify_data_t *notify);
-hs_common_virtio_error_t virtio_vsock_queue_reset_cb(void *usr, uint32_t queue_index);
-hs_common_virtio_suspend_result_t virtio_vsock_suspend_ready_cb(void *usr,
-        const hs_common_virtio_device_t *base, bool suspend);
-void virtio_vsock_reset_cb(void *usr, const hs_common_virtio_device_t *base, bool legacy);
-hs_common_virtio_error_t virtio_vsock_loop_cb(void *usr,
-        const hs_common_virtio_device_t *base);
-hs_common_virtio_error_t virtio_vsock_ops_init_cb(void *usr);
-void virtio_vsock_ops_deinit_cb(void *usr);
+hs_common_virtio_error_t virtio_vsock_queue_reset_cb(hs_common_virtio_device_t *dev, uint32_t queue_index);
+hs_common_virtio_suspend_result_t virtio_vsock_suspend_ready_cb(hs_common_virtio_device_t *dev, bool suspend);
+void virtio_vsock_reset_cb(hs_common_virtio_device_t *dev, bool legacy);
+hs_common_virtio_error_t virtio_vsock_loop_cb(hs_common_virtio_device_t *dev);
+hs_common_virtio_error_t virtio_vsock_ops_init_cb(hs_common_virtio_device_t *dev);
+void virtio_vsock_ops_deinit_cb(hs_common_virtio_device_t *dev);
 
 #endif // __HS_COMMON_VIRTIO_DEVICE_VSOCK_INTERNAL_H__

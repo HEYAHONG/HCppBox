@@ -31,30 +31,31 @@ typedef enum
     HS_COMMON_VIRTIO_I2C_BACKEND_PENDING = 2
 } hs_common_virtio_i2c_backend_result_t;
 
+typedef struct hs_common_virtio_i2c_t hs_common_virtio_i2c_t;
+typedef struct hs_common_virtio_i2c_req_ctx hs_common_virtio_i2c_req_ctx_t;
+
 typedef struct hs_common_virtio_i2c_buf
 {
-    void *ctx;
+    hs_common_virtio_i2c_req_ctx_t *ctx;
     size_t len;
-    bool (*read)(void *ctx, uint64_t token, uint32_t generation,
-                 size_t off, uint8_t *data, size_t len);
-    bool (*write)(void *ctx, uint64_t token, uint32_t generation,
-                  size_t off, const uint8_t *data, size_t len);
+    bool (*read)(hs_common_virtio_i2c_req_ctx_t *ctx, uint64_t token,
+                 uint32_t generation, size_t off, uint8_t *data, size_t len);
+    bool (*write)(hs_common_virtio_i2c_req_ctx_t *ctx, uint64_t token,
+                  uint32_t generation, size_t off, const uint8_t *data, size_t len);
 } hs_common_virtio_i2c_buf_t;
 
 typedef struct hs_common_virtio_i2c_backend
 {
     void *usr;
     hs_common_virtio_i2c_backend_result_t (*xfer)(
-            void *usr, uint64_t token, void *ctx, uint16_t addr, uint32_t flags,
-            bool is_read, const hs_common_virtio_i2c_buf_t *buf);
-    void (*cancel)(void *usr, uint64_t token, void *ctx);
-    hs_common_virtio_suspend_result_t (*suspend)(void *usr, bool suspend);
-    void (*deinit)(void *usr);
+            hs_common_virtio_i2c_t *dev, uint64_t token, void *ctx, uint16_t addr,
+            uint32_t flags, bool is_read, const hs_common_virtio_i2c_buf_t *buf);
+    void (*cancel)(hs_common_virtio_i2c_t *dev, uint64_t token, void *ctx);
+    hs_common_virtio_suspend_result_t (*suspend)(hs_common_virtio_i2c_t *dev, bool suspend);
+    void (*deinit)(hs_common_virtio_i2c_t *dev);
 } hs_common_virtio_i2c_backend_t;
 
-typedef struct hs_common_virtio_i2c_t hs_common_virtio_i2c_t;
-
-typedef struct hs_common_virtio_i2c_req_ctx
+struct hs_common_virtio_i2c_req_ctx
 {
     hs_common_virtio_chain_t chain;
     uint64_t token;
@@ -78,7 +79,7 @@ typedef struct hs_common_virtio_i2c_req_ctx
     uint32_t used_len;
     uint32_t rx_written;
     hs_common_virtio_i2c_t *owner;
-} hs_common_virtio_i2c_req_ctx_t;
+};
 
 struct hs_common_virtio_i2c_t
 {

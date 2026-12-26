@@ -87,7 +87,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_virtio_test_mem_load_u8(&g_env.mem, 0x10400) == 0);
     HS_VIRTIO_TEST_CHECK(hs_virtio_test_mem_load_u64(&g_env.mem, 0x10408) == 888);
     hs_common_virtio_device_lock(&g_dev.base);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset((void *)&g_dev, 2) ==
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev.base, 2) ==
             HS_COMMON_VIRTIO_ERR_QUEUE);
     hs_common_virtio_device_unlock_and_flush(&g_dev.base);
     hs_common_virtio_rtc_deinit(&g_dev);

@@ -45,7 +45,7 @@ static bool run(void)
     uint32_t gen = hs_common_virtio_device_config_generation_get(&g_dev.base);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_config_write(&g_dev.base, 0, wbuf, 4, false) !=
             HS_COMMON_VIRTIO_OK);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.config_write(&g_dev, 4, wbuf, 4, false) == false);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.config_write(&g_dev.base, 4, wbuf, 4, false) == false);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_config_generation_get(&g_dev.base) == gen);
     hs_common_virtio_gpio_deinit(&g_dev);
     HS_VIRTIO_TEST_CHECK(g_mock.deinit_calls == 1);

@@ -76,9 +76,9 @@ static inline void hs_iommu_test_defaults(hs_iommu_test_mock_t *m,
     m->endpoint_exists_mode = 1;
 }
 
-static inline int hs_iommu_mock_endpoint_exists(void *usr, uint32_t endpoint)
+static inline int hs_iommu_mock_endpoint_exists(hs_common_virtio_iommu_t *dev, uint32_t endpoint)
 {
-    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)usr;
+    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)dev->backend->usr;
     (void)endpoint;
     m->endpoint_exists_calls++;
     if(m->endpoint_exists_mode == 2)
@@ -88,10 +88,10 @@ static inline int hs_iommu_mock_endpoint_exists(void *usr, uint32_t endpoint)
     return m->endpoint_exists_mode;
 }
 
-static inline int hs_iommu_mock_attach(void *usr, uint64_t token, void *ctx,
+static inline int hs_iommu_mock_attach(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx,
         uint32_t endpoint, uint32_t domain, uint32_t flags)
 {
-    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)usr;
+    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)dev->backend->usr;
     m->calls_attach++;
     m->last_endpoint = endpoint;
     m->last_domain = domain;
@@ -99,21 +99,21 @@ static inline int hs_iommu_mock_attach(void *usr, uint64_t token, void *ctx,
     return hs_iommu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_iommu_mock_detach(void *usr, uint64_t token, void *ctx,
+static inline int hs_iommu_mock_detach(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx,
         uint32_t endpoint, uint32_t domain)
 {
-    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)usr;
+    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)dev->backend->usr;
     m->calls_detach++;
     m->last_endpoint = endpoint;
     m->last_domain = domain;
     return hs_iommu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_iommu_mock_map(void *usr, uint64_t token, void *ctx,
+static inline int hs_iommu_mock_map(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx,
         uint32_t domain, uint64_t virt_start, uint64_t virt_end,
         uint64_t phys_start, uint32_t flags)
 {
-    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)usr;
+    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)dev->backend->usr;
     m->calls_map++;
     m->last_domain = domain;
     m->last_start = virt_start;
@@ -123,10 +123,10 @@ static inline int hs_iommu_mock_map(void *usr, uint64_t token, void *ctx,
     return hs_iommu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_iommu_mock_unmap(void *usr, uint64_t token, void *ctx,
+static inline int hs_iommu_mock_unmap(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx,
         uint32_t domain, uint64_t virt_start, uint64_t virt_end)
 {
-    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)usr;
+    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)dev->backend->usr;
     m->calls_unmap++;
     m->last_domain = domain;
     m->unmap_start = virt_start;
@@ -135,11 +135,11 @@ static inline int hs_iommu_mock_unmap(void *usr, uint64_t token, void *ctx,
     return hs_iommu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_iommu_mock_probe(void *usr, uint64_t token, void *ctx,
+static inline int hs_iommu_mock_probe(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx,
         uint32_t endpoint, hs_common_virtio_iommu_probe_prop_t *props,
         uint32_t max_props, uint32_t *count)
 {
-    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)usr;
+    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)dev->backend->usr;
     m->calls_probe++;
     m->last_endpoint = endpoint;
     uint32_t n = m->probe_prop_count;
@@ -155,11 +155,11 @@ static inline int hs_iommu_mock_probe(void *usr, uint64_t token, void *ctx,
     return hs_iommu_mock_ret(m, token, ctx);
 }
 
-static inline int hs_iommu_mock_poll_completions(void *usr,
-        void (*cb)(void *, uint64_t, void *, int), void *poll_ctx, uint32_t max)
+static inline int hs_iommu_mock_poll_completions(hs_common_virtio_iommu_t *dev,
+        void (*cb)(hs_common_virtio_iommu_t *dev, uint64_t, void *, int), hs_common_virtio_iommu_t *poll_ctx, uint32_t max)
 {
     (void)max;
-    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)usr;
+    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)dev->backend->usr;
     m->calls_poll++;
     if(m->pending_valid && cb != NULL)
     {
@@ -170,21 +170,21 @@ static inline int hs_iommu_mock_poll_completions(void *usr,
     return 0;
 }
 
-static inline int hs_iommu_mock_poll_faults(void *usr,
-        void (*cb)(void *, const hs_common_virtio_iommu_fault_rec_t *),
-        void *poll_ctx, uint32_t max)
+static inline int hs_iommu_mock_poll_faults(hs_common_virtio_iommu_t *dev,
+        void (*cb)(hs_common_virtio_iommu_t *dev, const hs_common_virtio_iommu_fault_rec_t *),
+        hs_common_virtio_iommu_t *poll_ctx, uint32_t max)
 {
     (void)max;
-    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)usr;
+    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)dev->backend->usr;
     m->calls_poll_faults++;
     (void)cb;
     (void)poll_ctx;
     return 0;
 }
 
-static inline void hs_iommu_mock_cancel(void *usr, uint64_t token, void *ctx)
+static inline void hs_iommu_mock_cancel(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx)
 {
-    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)usr;
+    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)dev->backend->usr;
     m->calls_cancel++;
     m->last_token = token;
     m->last_ctx = ctx;
@@ -194,9 +194,9 @@ static inline void hs_iommu_mock_cancel(void *usr, uint64_t token, void *ctx)
     }
 }
 
-static inline void hs_iommu_mock_reset(void *usr)
+static inline void hs_iommu_mock_reset(hs_common_virtio_iommu_t *dev)
 {
-    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)usr;
+    hs_iommu_test_mock_t *m = (hs_iommu_test_mock_t *)dev->backend->usr;
     m->calls_reset++;
     m->pending_valid = 0;
 }

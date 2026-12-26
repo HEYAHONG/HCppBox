@@ -2,9 +2,9 @@
 
 static uint32_t g_cfg_size = 8;
 
-static uint32_t test_dyn_size(void *usr, const hs_common_virtio_device_t *dev)
+static uint32_t test_dyn_size(hs_common_virtio_device_t *dev)
 {
-    (void)usr; (void)dev;
+    (void)dev;
     return g_cfg_size;
 }
 

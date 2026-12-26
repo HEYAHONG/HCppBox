@@ -309,7 +309,7 @@ static hs_common_virtio_error_t virtio_fs_handle_chain_locked(
     {
         dev->flags.session_valid = 1;
         dev->flags.session_big_endian = big_endian ? 1u : 0u;
-        dev->backend_copy.session_reset(dev->backend_copy.usr, dev, true,
+        dev->backend_copy.session_reset(dev, true,
                 big_endian != 0);
     }
     hs_common_virtio_fs_slot_t *slot = virtio_fs_alloc_slot(dev, qidx, role);
@@ -354,7 +354,7 @@ static hs_common_virtio_error_t virtio_fs_handle_chain_locked(
     view.queue_index = qidx;
     view.queue_role = role;
     hs_common_virtio_fs_backend_status_t st = dev->backend_copy.submit(
-            dev->backend_copy.usr, dev, &view, slot->token, slot);
+            dev, &view, slot->token, slot);
     if(st == HS_COMMON_VIRTIO_FS_BACKEND_PENDING)
     {
         return HS_COMMON_VIRTIO_OK;

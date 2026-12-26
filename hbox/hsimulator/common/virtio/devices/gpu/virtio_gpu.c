@@ -264,14 +264,14 @@ static void virtio_gpu_cleanup_locked(hs_common_virtio_gpu_t *dev, bool cancel_b
         if(slot->token != 0 && dev->backend != NULL &&
            dev->backend->cancel != NULL)
         {
-            dev->backend->cancel(dev->backend->usr, slot->token, slot);
+            dev->backend->cancel(dev, slot->token, slot);
         }
         slot->token = 0;
         virtio_gpu_slot_release_locked(slot);
     }
     if(cancel_backend && dev->backend != NULL && dev->backend->reset != NULL)
     {
-        dev->backend->reset(dev->backend->usr);
+        dev->backend->reset(dev);
     }
     memset(dev->resources, 0, sizeof(dev->resources));
     memset(dev->contexts, 0, sizeof(dev->contexts));
@@ -281,33 +281,33 @@ static void virtio_gpu_cleanup_locked(hs_common_virtio_gpu_t *dev, bool cancel_b
     dev->deferred_display_event = 0;
 }
 
-hs_common_virtio_error_t virtio_gpu_ops_init_cb(void *usr)
+hs_common_virtio_error_t virtio_gpu_ops_init_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_gpu_t *dev = (hs_common_virtio_gpu_t *)usr;
-    if(dev == NULL || dev->backend == NULL)
+    hs_common_virtio_gpu_t *d = (hs_common_virtio_gpu_t *)dev;
+    if(d == NULL || d->backend == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    const hs_common_virtio_gpu_backend_t *b = dev->backend;
-    dev->caps = b->caps;
+    const hs_common_virtio_gpu_backend_t *b = d->backend;
+    d->caps = b->caps;
     if(b->get_caps != NULL)
     {
-        hs_common_virtio_gpu_caps_t tmp = dev->caps;
-        int ret = b->get_caps(b->usr, &tmp);
+        hs_common_virtio_gpu_caps_t tmp = d->caps;
+        int ret = b->get_caps(d, &tmp);
         if(ret < 0)
         {
             return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
         }
         if(ret == 0)
         {
-            dev->caps = tmp;
+            d->caps = tmp;
         }
     }
-    if(dev->caps.num_scanouts < 1u || dev->caps.num_scanouts > VIRTIO_GPU_MAX_SCANOUTS)
+    if(d->caps.num_scanouts < 1u || d->caps.num_scanouts > VIRTIO_GPU_MAX_SCANOUTS)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    if(dev->caps.num_capsets > HS_COMMON_VIRTIO_GPU_MAX_CAPSETS)
+    if(d->caps.num_capsets > HS_COMMON_VIRTIO_GPU_MAX_CAPSETS)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
@@ -317,61 +317,61 @@ hs_common_virtio_error_t virtio_gpu_ops_init_cb(void *usr)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    dev->queue_size = b->queue_size;
-    dev->num_scanouts = dev->caps.num_scanouts;
-    dev->num_capsets = dev->caps.num_capsets;
-    dev->max_capset_size = dev->caps.max_capset_size;
-    dev->max_resources = b->max_resources == 0 ? HS_COMMON_VIRTIO_GPU_MAX_RESOURCES : b->max_resources;
-    if(dev->max_resources > HS_COMMON_VIRTIO_GPU_MAX_RESOURCES)
+    d->queue_size = b->queue_size;
+    d->num_scanouts = d->caps.num_scanouts;
+    d->num_capsets = d->caps.num_capsets;
+    d->max_capset_size = d->caps.max_capset_size;
+    d->max_resources = b->max_resources == 0 ? HS_COMMON_VIRTIO_GPU_MAX_RESOURCES : b->max_resources;
+    if(d->max_resources > HS_COMMON_VIRTIO_GPU_MAX_RESOURCES)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    dev->max_backing_entries = b->max_backing_entries == 0 ?
+    d->max_backing_entries = b->max_backing_entries == 0 ?
             HS_COMMON_VIRTIO_GPU_MAX_BACKING_ENTRIES : b->max_backing_entries;
-    if(dev->max_backing_entries > HS_COMMON_VIRTIO_GPU_MAX_BACKING_ENTRIES)
+    if(d->max_backing_entries > HS_COMMON_VIRTIO_GPU_MAX_BACKING_ENTRIES)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    dev->max_contexts = b->max_contexts == 0 ?
+    d->max_contexts = b->max_contexts == 0 ?
             HS_COMMON_VIRTIO_GPU_MAX_CONTEXTS : b->max_contexts;
-    if(dev->max_contexts > HS_COMMON_VIRTIO_GPU_MAX_CONTEXTS)
+    if(d->max_contexts > HS_COMMON_VIRTIO_GPU_MAX_CONTEXTS)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    dev->blob_alignment = 0;
-    if(dev->caps.blob_alignment_valid != 0)
+    d->blob_alignment = 0;
+    if(d->caps.blob_alignment_valid != 0)
     {
-        uint32_t a = dev->caps.blob_alignment;
+        uint32_t a = d->caps.blob_alignment;
         if(a == 0 || (a & (a - 1u)) != 0 || a > 0x80000000u)
         {
             return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
         }
-        dev->blob_alignment = a;
+        d->blob_alignment = a;
     }
     for(uint32_t i = 0; i < 2u; i++)
     {
-        memset(&dev->slots[i], 0, sizeof(dev->slots[i]));
-        dev->slots[i].dev = dev;
-        dev->slots[i].qidx = i;
+        memset(&d->slots[i], 0, sizeof(d->slots[i]));
+        d->slots[i].dev = d;
+        d->slots[i].qidx = i;
     }
-    memset(dev->resources, 0, sizeof(dev->resources));
-    memset(dev->contexts, 0, sizeof(dev->contexts));
-    memset(dev->scanouts, 0, sizeof(dev->scanouts));
-    memset(dev->capsets, 0, sizeof(dev->capsets));
-    dev->next_token = 0;
-    dev->pending_events = 0;
-    dev->deferred_display_event = 0;
+    memset(d->resources, 0, sizeof(d->resources));
+    memset(d->contexts, 0, sizeof(d->contexts));
+    memset(d->scanouts, 0, sizeof(d->scanouts));
+    memset(d->capsets, 0, sizeof(d->capsets));
+    d->next_token = 0;
+    d->pending_events = 0;
+    d->deferred_display_event = 0;
     return HS_COMMON_VIRTIO_OK;
 }
 
-void virtio_gpu_ops_deinit_cb(void *usr)
+void virtio_gpu_ops_deinit_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_gpu_t *dev = (hs_common_virtio_gpu_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_gpu_t *d = (hs_common_virtio_gpu_t *)dev;
+    if(d == NULL)
     {
         return;
     }
-    virtio_gpu_cleanup_locked(dev, true);
+    virtio_gpu_cleanup_locked(d, true);
 }
 
 size_t hs_common_virtio_gpu_get_size(void)
@@ -454,29 +454,28 @@ hs_common_virtio_error_t hs_common_virtio_gpu_loop(hs_common_virtio_gpu_t *dev)
     return hs_common_virtio_mmio_loop(&dev->mmio);
 }
 
-void virtio_gpu_reset_cb(void *usr, const hs_common_virtio_device_t *base, bool legacy)
+void virtio_gpu_reset_cb(hs_common_virtio_device_t *dev, bool legacy)
 {
-    (void)base;
     (void)legacy;
-    hs_common_virtio_gpu_t *dev = (hs_common_virtio_gpu_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_gpu_t *d = (hs_common_virtio_gpu_t *)dev;
+    if(d == NULL)
     {
         return;
     }
-    virtio_gpu_cleanup_locked(dev, true);
+    virtio_gpu_cleanup_locked(d, true);
 }
 
-hs_common_virtio_error_t virtio_gpu_queue_reset_cb(void *usr, uint32_t queue_index)
+hs_common_virtio_error_t virtio_gpu_queue_reset_cb(hs_common_virtio_device_t *dev, uint32_t queue_index)
 {
-    hs_common_virtio_gpu_t *dev = (hs_common_virtio_gpu_t *)usr;
-    if(dev == NULL || queue_index > 1u)
+    hs_common_virtio_gpu_t *d = (hs_common_virtio_gpu_t *)dev;
+    if(d == NULL || queue_index > 1u)
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
-    hs_common_virtio_gpu_slot_t *slot = &dev->slots[queue_index];
-    if(slot->token != 0 && dev->backend != NULL && dev->backend->cancel != NULL)
+    hs_common_virtio_gpu_slot_t *slot = &d->slots[queue_index];
+    if(slot->token != 0 && d->backend != NULL && d->backend->cancel != NULL)
     {
-        dev->backend->cancel(dev->backend->usr, slot->token, slot);
+        d->backend->cancel(d, slot->token, slot);
     }
     slot->token = 0;
     virtio_gpu_slot_release_locked(slot);
@@ -533,10 +532,9 @@ hs_common_virtio_error_t hs_common_virtio_gpu_guest_write_locked(
     return hs_common_virtio_guest_mem_write(&dev->base.mem, addr, buf, len);
 }
 
-static void virtio_gpu_completion_cb(void *poll_ctx, uint64_t token,
+static void virtio_gpu_completion_cb(hs_common_virtio_gpu_t *dev, uint64_t token,
         void *req_ctx, int status)
 {
-    hs_common_virtio_gpu_t *dev = (hs_common_virtio_gpu_t *)poll_ctx;
     if(dev == NULL || token == 0)
     {
         return;
@@ -819,54 +817,52 @@ hs_common_virtio_error_t virtio_gpu_handle_completion_locked(
     }
 }
 
-hs_common_virtio_error_t virtio_gpu_loop_cb(void *usr,
-        const hs_common_virtio_device_t *base)
+hs_common_virtio_error_t virtio_gpu_loop_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_gpu_t *dev = (hs_common_virtio_gpu_t *)usr;
-    (void)base;
-    if(dev == NULL)
+    hs_common_virtio_gpu_t *d = (hs_common_virtio_gpu_t *)dev;
+    if(d == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    bool active = hs_common_virtio_device_can_process_locked(&dev->base) &&
-                  hs_common_virtio_device_config_update_allowed_locked(&dev->base);
-    bool drain = hs_common_virtio_device_suspend_pending_locked(&dev->base);
+    bool active = hs_common_virtio_device_can_process_locked(&d->base) &&
+                  hs_common_virtio_device_config_update_allowed_locked(&d->base);
+    bool drain = hs_common_virtio_device_suspend_pending_locked(&d->base);
     if(active)
     {
-        virtio_gpu_apply_deferred_event_locked(dev);
-        virtio_gpu_poll_events_locked(dev);
+        virtio_gpu_apply_deferred_event_locked(d);
+        virtio_gpu_poll_events_locked(d);
     }
     bool any_pending = false;
     for(uint32_t i = 0; i < 2u; i++)
     {
-        hs_common_virtio_gpu_slot_t *s = &dev->slots[i];
+        hs_common_virtio_gpu_slot_t *s = &d->slots[i];
         if(!s->pending)
         {
             continue;
         }
         hs_common_virtio_queue_t *q =
-                hs_common_virtio_device_queue_get_locked(&dev->base, i);
+                hs_common_virtio_device_queue_get_locked(&d->base, i);
         if(q != NULL && hs_common_virtio_queue_is_ready_locked(q) &&
            !hs_common_virtio_queue_is_resetting_locked(q))
         {
             any_pending = true;
         }
     }
-    if(any_pending && dev->backend != NULL && dev->backend->poll_completions != NULL)
+    if(any_pending && d->backend != NULL && d->backend->poll_completions != NULL)
     {
-        (void)dev->backend->poll_completions(dev->backend->usr,
-                virtio_gpu_completion_cb, dev, 8u);
+        (void)d->backend->poll_completions(d,
+                virtio_gpu_completion_cb, d, 8u);
     }
     for(uint32_t i = 0; i < 2u; i++)
     {
-        hs_common_virtio_gpu_slot_t *s = &dev->slots[i];
+        hs_common_virtio_gpu_slot_t *s = &d->slots[i];
         if(s->in_use && s->pending && s->completion_ready)
         {
             s->pending = 0;
             int status = s->completion_status;
             s->completion_ready = 0;
             hs_common_virtio_error_t err =
-                    virtio_gpu_handle_completion_locked(dev, s, status);
+                    virtio_gpu_handle_completion_locked(d, s, status);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
@@ -877,11 +873,11 @@ hs_common_virtio_error_t virtio_gpu_loop_cb(void *usr,
     {
         for(uint32_t i = 0; i < 2u; i++)
         {
-            if(dev->slots[i].in_use)
+            if(d->slots[i].in_use)
             {
                 continue;
             }
-            hs_common_virtio_error_t err = virtio_gpu_process_queue_locked(dev, i);
+            hs_common_virtio_error_t err = virtio_gpu_process_queue_locked(d, i);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;

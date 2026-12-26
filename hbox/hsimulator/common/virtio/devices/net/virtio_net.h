@@ -187,8 +187,10 @@ typedef struct hs_common_virtio_net_tx_meta
     uint32_t payload_len;
 } hs_common_virtio_net_tx_meta_t;
 
-typedef bool (*hs_common_virtio_net_tx_read_fn)(void *ctx, uint64_t token,
-        uint32_t off, uint8_t *buf, size_t len);
+typedef struct hs_common_virtio_net_tx_slot hs_common_virtio_net_tx_slot_t;
+
+typedef bool (*hs_common_virtio_net_tx_read_fn)(hs_common_virtio_net_tx_slot_t *ctx,
+        uint64_t token, uint32_t off, uint8_t *buf, size_t len);
 
 typedef struct hs_common_virtio_net_tx_packet
 {
@@ -196,7 +198,7 @@ typedef struct hs_common_virtio_net_tx_packet
     uint32_t slot;
     hs_common_virtio_net_tx_meta_t meta;
     hs_common_virtio_net_tx_read_fn read;
-    void *read_ctx;
+    hs_common_virtio_net_tx_slot_t *read_ctx;
 } hs_common_virtio_net_tx_packet_t;
 
 typedef enum
@@ -265,26 +267,26 @@ typedef struct hs_common_virtio_net_backend
     uint64_t caps[2];
     hs_common_virtio_net_params_t params;
 
-    hs_common_virtio_net_tx_result_t (*tx)(void *usr,
+    hs_common_virtio_net_tx_result_t (*tx)(hs_common_virtio_net_t *dev,
             const hs_common_virtio_net_tx_packet_t *pkt,
             uint64_t token, void *ctx);
-    bool (*tx_poll)(void *usr, hs_common_virtio_net_tx_completion_t *out);
-    void (*tx_cancel)(void *usr, uint64_t token, void *ctx);
+    bool (*tx_poll)(hs_common_virtio_net_t *dev, hs_common_virtio_net_tx_completion_t *out);
+    void (*tx_cancel)(hs_common_virtio_net_t *dev, uint64_t token, void *ctx);
 
-    int (*rx_poll)(void *usr, hs_common_virtio_net_rx_packet_t *pkt);
-    void (*rx_release)(void *usr, const hs_common_virtio_net_rx_packet_t *pkt);
+    int (*rx_poll)(hs_common_virtio_net_t *dev, hs_common_virtio_net_rx_packet_t *pkt);
+    void (*rx_release)(hs_common_virtio_net_t *dev, const hs_common_virtio_net_rx_packet_t *pkt);
 
-    uint64_t (*time_us)(void *usr);
+    uint64_t (*time_us)(hs_common_virtio_net_t *dev);
 
-    void (*guest_offloads_changed)(void *usr, uint64_t offloads);
-    void (*mq_changed)(void *usr, uint16_t enabled_tx_pairs, uint16_t enabled_rx_pairs);
-    void (*rss_changed)(void *usr, const uint16_t *table, uint16_t table_len,
+    void (*guest_offloads_changed)(hs_common_virtio_net_t *dev, uint64_t offloads);
+    void (*mq_changed)(hs_common_virtio_net_t *dev, uint16_t enabled_tx_pairs, uint16_t enabled_rx_pairs);
+    void (*rss_changed)(hs_common_virtio_net_t *dev, const uint16_t *table, uint16_t table_len,
             uint16_t unclassified);
-    void (*hash_changed)(void *usr, uint32_t hash_types, const uint8_t *key,
+    void (*hash_changed)(hs_common_virtio_net_t *dev, uint32_t hash_types, const uint8_t *key,
             uint32_t key_len, uint32_t tunnel_types);
-    void (*mac_changed)(void *usr, const uint8_t mac[6]);
-    void (*stop)(void *usr);
-    void (*reset)(void *usr);
+    void (*mac_changed)(hs_common_virtio_net_t *dev, const uint8_t mac[6]);
+    void (*stop)(hs_common_virtio_net_t *dev);
+    void (*reset)(hs_common_virtio_net_t *dev);
 } hs_common_virtio_net_backend_t;
 
 #define VIRTIO_NET_SLOT_IDLE 0u
@@ -293,7 +295,7 @@ typedef struct hs_common_virtio_net_backend
 #define VIRTIO_NET_SLOT_PENDING 3u
 #define VIRTIO_NET_SLOT_DONE 4u
 
-typedef struct hs_common_virtio_net_tx_slot
+struct hs_common_virtio_net_tx_slot
 {
     hs_common_virtio_chain_t chain;
     hs_common_virtio_net_t *dev;
@@ -310,7 +312,7 @@ typedef struct hs_common_virtio_net_tx_slot
     uint64_t completion_segments_bytes;
     uint32_t done : 1;
     uint32_t reserved_bits : 31;
-} hs_common_virtio_net_tx_slot_t;
+};
 
 typedef struct hs_common_virtio_net_queue_state
 {

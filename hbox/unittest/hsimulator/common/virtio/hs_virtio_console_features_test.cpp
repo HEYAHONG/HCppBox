@@ -34,7 +34,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_host_features_read(&g_dev.base, 3) == 0);
     HS_VIRTIO_TEST_CHECK(g_dev.ops.features_commit == NULL);
     hs_common_virtio_features_t guest = hs_vt_features({HS_COMMON_VIRTIO_CONSOLE_F_MULTIPORT});
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &guest) == HS_COMMON_VIRTIO_OK);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &guest) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(hs_console_negotiate(&g_dev, {HS_COMMON_VIRTIO_CONSOLE_F_MULTIPORT}) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(g_dev.base.queues[3].role == HS_COMMON_VIRTIO_CONSOLE_ROLE_CTRL_TX);
     hs_common_virtio_console_deinit(&g_dev);

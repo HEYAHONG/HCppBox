@@ -51,7 +51,7 @@ static bool run(void)
     hs_common_virtio_input_event_t s1[2] = {{1, 30, 1}, {0, 0, 0}};
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_input_event_sequence_push(&g_dev, s1, 2));
     HS_VIRTIO_TEST_CHECK(g_dev.seq_count == 2);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.suspend_ready(&g_dev, &g_dev.base, true) ==
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.suspend_ready(&g_dev.base, true) ==
             HS_COMMON_VIRTIO_SUSPEND_PENDING);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_status_write(&g_dev.base,
             (uint8_t)(status_base() | HS_COMMON_VIRTIO_STATUS_SUSPEND)) == HS_COMMON_VIRTIO_OK);
@@ -124,7 +124,7 @@ static bool run(void)
     /* suspend FAILED 直接返回 + core 顺序 */
     HS_VIRTIO_TEST_CHECK(init_dev());
     g_dev.suspend_failed = 1;
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.suspend_ready(&g_dev, &g_dev.base, true) ==
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.suspend_ready(&g_dev.base, true) ==
             HS_COMMON_VIRTIO_SUSPEND_FAILED);
     uint32_t g1 = hs_common_virtio_device_config_generation_get(&g_dev.base);
     hs_common_virtio_device_interrupt_ack(&g_dev.base, 0xffu);

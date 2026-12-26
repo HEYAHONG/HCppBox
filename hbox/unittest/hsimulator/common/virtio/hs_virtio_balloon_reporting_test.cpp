@@ -120,7 +120,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(g_dev.reporting_fifo[g_dev.reporting_head].state == 2);
     HS_VIRTIO_TEST_CHECK(hs_vt_q_used_idx(&g_env.mem, 4) == 4);
     uint64_t token1 = g_mock.last_report_token;
-    void *ctx1 = g_mock.last_report_ctx;
+    hs_common_virtio_balloon_page_ctx_t *ctx1 = g_mock.last_report_ctx;
     uint32_t gen1 = g_mock.last_report_gen;
     hs_common_virtio_balloon_pages_t pages1 = g_mock.report_pages;
     uint64_t gpa = 0;
@@ -128,7 +128,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(pages1.get(pages1.ctx, token1, gen1, 1, &gpa, &glen));
     HS_VIRTIO_TEST_CHECK(gpa == 0x11304 && glen == 4);
     /* 错误 ctx/token 忽略 */
-    hs_common_virtio_balloon_report_complete(&g_dev, (void *)((uintptr_t)ctx1 + 8),
+    hs_common_virtio_balloon_report_complete(&g_dev, (hs_common_virtio_balloon_page_ctx_t *)((uintptr_t)ctx1 + 8),
             token1, true);
     hs_common_virtio_balloon_report_complete(&g_dev, ctx1, token1 + 1, true);
     HS_VIRTIO_TEST_CHECK(g_dev.report_ctx.done == 0);
@@ -146,7 +146,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(g_mock.report_calls == 5);
     HS_VIRTIO_TEST_CHECK(g_dev.report_ctx.active == 1);
     uint64_t token2 = g_mock.last_report_token;
-    void *ctx2 = g_mock.last_report_ctx;
+    hs_common_virtio_balloon_page_ctx_t *ctx2 = g_mock.last_report_ctx;
     uint32_t gen2 = g_mock.last_report_gen;
     hs_common_virtio_balloon_pages_t pages2 = g_mock.report_pages;
     HS_VIRTIO_TEST_CHECK(token2 != token1 && ctx2 == &g_dev.report_ctx);
@@ -179,7 +179,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(g_mock.report_calls == 6);
     uint64_t token3 = g_mock.last_report_token;
-    void *ctx3 = g_mock.last_report_ctx;
+    hs_common_virtio_balloon_page_ctx_t *ctx3 = g_mock.last_report_ctx;
     uint32_t gen3 = g_mock.last_report_gen;
     hs_common_virtio_balloon_pages_t pages3 = g_mock.report_pages;
     HS_VIRTIO_TEST_CHECK(g_dev.reporting_count == 1);
@@ -236,7 +236,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(g_mock.report_calls == 9);
     uint64_t wait_token = g_mock.last_report_token;
-    void *wait_ctx = g_mock.last_report_ctx;
+    hs_common_virtio_balloon_page_ctx_t *wait_ctx = g_mock.last_report_ctx;
     uint32_t cancels_before_deinit = g_mock.cancel_calls;
     hs_common_virtio_balloon_deinit(&g_dev);
     HS_VIRTIO_TEST_CHECK(g_mock.cancel_calls == cancels_before_deinit + 1);

@@ -73,11 +73,11 @@ typedef struct hs_vsock_test_mock
     uint32_t reset_calls;
 } hs_vsock_test_mock_t;
 
-static inline hs_common_virtio_vsock_res_t hs_vsock_mock_request_connect(void *usr,
+static inline hs_common_virtio_vsock_res_t hs_vsock_mock_request_connect(hs_common_virtio_vsock_t *dev,
         const hs_common_virtio_vsock_connect_req_t *req, uint64_t token, void *ctx,
         uint32_t *backend_id)
 {
-    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)usr;
+    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)dev->backend_copy.usr;
     m->req_calls++;
     if(req != NULL) m->last_req = *req;
     m->req_token = token;
@@ -90,11 +90,11 @@ static inline hs_common_virtio_vsock_res_t hs_vsock_mock_request_connect(void *u
     return (hs_common_virtio_vsock_res_t)m->req_mode;
 }
 
-static inline hs_common_virtio_vsock_res_t hs_vsock_mock_tx_data(void *usr,
+static inline hs_common_virtio_vsock_res_t hs_vsock_mock_tx_data(hs_common_virtio_vsock_t *dev,
         uint32_t backend_id, const uint8_t *data, size_t len, uint32_t flags,
         uint64_t token, void *ctx, size_t *consumed)
 {
-    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)usr;
+    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)dev->backend_copy.usr;
     m->tx_calls++;
     m->tx_backend_id = backend_id;
     m->tx_len = (uint32_t)len;
@@ -131,18 +131,18 @@ static inline hs_common_virtio_vsock_res_t hs_vsock_mock_tx_data(void *usr,
     return (hs_common_virtio_vsock_res_t)m->tx_mode;
 }
 
-static inline void hs_vsock_mock_cancel(void *usr, uint64_t token, void *ctx)
+static inline void hs_vsock_mock_cancel(hs_common_virtio_vsock_t *dev, uint64_t token, void *ctx)
 {
-    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)usr;
+    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)dev->backend_copy.usr;
     m->cancel_calls++;
     m->last_cancel_token = token;
     m->last_cancel_ctx = ctx;
 }
 
-static inline bool hs_vsock_mock_poll_completion(void *usr,
+static inline bool hs_vsock_mock_poll_completion(hs_common_virtio_vsock_t *dev,
         hs_common_virtio_vsock_completion_t *out)
 {
-    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)usr;
+    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)dev->backend_copy.usr;
     if(m->comp_index >= m->comp_count) return false;
     hs_vsock_test_comp_t *c = &m->comps[m->comp_index++];
     memset(out, 0, sizeof(*out));
@@ -154,49 +154,49 @@ static inline bool hs_vsock_mock_poll_completion(void *usr,
     return true;
 }
 
-static inline void hs_vsock_mock_connected(void *usr, uint32_t bid)
+static inline void hs_vsock_mock_connected(hs_common_virtio_vsock_t *dev, uint32_t bid)
 {
-    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)usr;
+    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)dev->backend_copy.usr;
     m->connected_calls++;
     m->last_connected_bid = bid;
 }
 
-static inline void hs_vsock_mock_shutdown(void *usr, uint32_t bid, uint32_t flags)
+static inline void hs_vsock_mock_shutdown(hs_common_virtio_vsock_t *dev, uint32_t bid, uint32_t flags)
 {
-    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)usr;
+    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)dev->backend_copy.usr;
     m->shutdown_calls++;
     m->last_shutdown_bid = bid;
     m->last_shutdown_flags = flags;
 }
 
-static inline void hs_vsock_mock_peer_rst(void *usr, uint32_t bid)
+static inline void hs_vsock_mock_peer_rst(hs_common_virtio_vsock_t *dev, uint32_t bid)
 {
-    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)usr;
+    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)dev->backend_copy.usr;
     m->peer_rst_calls++;
     m->last_peer_rst_bid = bid;
 }
 
-static inline void hs_vsock_mock_credit_changed(void *usr, uint32_t bid,
+static inline void hs_vsock_mock_credit_changed(hs_common_virtio_vsock_t *dev, uint32_t bid,
         uint32_t alloc, uint32_t fwd)
 {
-    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)usr;
+    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)dev->backend_copy.usr;
     m->credit_calls++;
     m->last_credit_bid = bid;
     m->last_credit_alloc = alloc;
     m->last_credit_fwd = fwd;
 }
 
-static inline void hs_vsock_mock_closed(void *usr, uint32_t bid)
+static inline void hs_vsock_mock_closed(hs_common_virtio_vsock_t *dev, uint32_t bid)
 {
-    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)usr;
+    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)dev->backend_copy.usr;
     m->closed_calls++;
     m->last_closed_bid = bid;
 }
 
-static inline int hs_vsock_mock_rx_poll(void *usr, uint32_t bid,
+static inline int hs_vsock_mock_rx_poll(hs_common_virtio_vsock_t *dev, uint32_t bid,
         const uint8_t **data, size_t *len, uint32_t *flags)
 {
-    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)usr;
+    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)dev->backend_copy.usr;
     m->rx_poll_calls++;
     if(m->rx_poll_result < 0) return (int)m->rx_poll_result;
     if(bid >= 16 || m->rx_pos[bid] >= m->rx_len[bid]) return 0;
@@ -206,9 +206,9 @@ static inline int hs_vsock_mock_rx_poll(void *usr, uint32_t bid,
     return 1;
 }
 
-static inline void hs_vsock_mock_rx_consume(void *usr, uint32_t bid, size_t consumed)
+static inline void hs_vsock_mock_rx_consume(hs_common_virtio_vsock_t *dev, uint32_t bid, size_t consumed)
 {
-    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)usr;
+    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)dev->backend_copy.usr;
     m->rx_consume_calls++;
     m->rx_consume_total += (uint32_t)consumed;
     if(bid < 16 && m->rx_pos[bid] + consumed <= m->rx_len[bid])
@@ -217,29 +217,29 @@ static inline void hs_vsock_mock_rx_consume(void *usr, uint32_t bid, size_t cons
     }
 }
 
-static inline uint64_t hs_vsock_mock_time(void *usr)
+static inline uint64_t hs_vsock_mock_time(hs_common_virtio_vsock_t *dev)
 {
-    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)usr;
+    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)dev->backend_copy.usr;
     m->time_calls++;
     return m->time_now;
 }
 
-static inline void hs_vsock_mock_queue_reset(void *usr, uint16_t queue_index)
+static inline void hs_vsock_mock_queue_reset(hs_common_virtio_vsock_t *dev, uint16_t queue_index)
 {
-    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)usr;
+    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)dev->backend_copy.usr;
     m->queue_reset_calls++;
     m->last_queue_reset = queue_index;
 }
 
-static inline void hs_vsock_mock_stop(void *usr)
+static inline void hs_vsock_mock_stop(hs_common_virtio_vsock_t *dev)
 {
-    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)usr;
+    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)dev->backend_copy.usr;
     m->stop_calls++;
 }
 
-static inline void hs_vsock_mock_reset(void *usr)
+static inline void hs_vsock_mock_reset(hs_common_virtio_vsock_t *dev)
 {
-    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)usr;
+    hs_vsock_test_mock_t *m = (hs_vsock_test_mock_t *)dev->backend_copy.usr;
     m->reset_calls++;
 }
 

@@ -57,6 +57,8 @@ typedef struct hs_common_virtio_can_frame
     uint32_t can_id;
 } hs_common_virtio_can_frame_t;
 
+typedef struct hs_common_virtio_can_t hs_common_virtio_can_t;
+
 typedef struct hs_common_virtio_can_backend
 {
     void *usr;
@@ -65,17 +67,20 @@ typedef struct hs_common_virtio_can_backend
     uint32_t supports_rtr_frames : 1;
     uint32_t supports_late_tx_ack : 1;
     uint32_t reserved_flags : 28;
-    hs_common_virtio_can_backend_result_t (*start)(void *usr, uint64_t token, void *ctx);
-    hs_common_virtio_can_backend_result_t (*stop)(void *usr, uint64_t token, void *ctx);
+    hs_common_virtio_can_backend_result_t (*start)(hs_common_virtio_can_t *dev,
+            uint64_t token, void *ctx);
+    hs_common_virtio_can_backend_result_t (*stop)(hs_common_virtio_can_t *dev,
+            uint64_t token, void *ctx);
     hs_common_virtio_can_backend_result_t (*transmit)(
-            void *usr, uint64_t token, void *ctx,
+            hs_common_virtio_can_t *dev, uint64_t token, void *ctx,
             const hs_common_virtio_can_frame_t *frame, const uint8_t *sdu);
-    bool (*receive)(void *usr, void *ctx, hs_common_virtio_can_frame_t *frame,
+    bool (*receive)(hs_common_virtio_can_t *dev, void *ctx,
+            hs_common_virtio_can_frame_t *frame,
             uint8_t *data, size_t max_len, size_t *len);
-    void (*cancel)(void *usr, uint64_t token, void *ctx);
-    hs_common_virtio_suspend_result_t (*suspend)(void *usr, bool suspend);
-    void (*reset)(void *usr);
-    void (*deinit)(void *usr);
+    void (*cancel)(hs_common_virtio_can_t *dev, uint64_t token, void *ctx);
+    hs_common_virtio_suspend_result_t (*suspend)(hs_common_virtio_can_t *dev, bool suspend);
+    void (*reset)(hs_common_virtio_can_t *dev);
+    void (*deinit)(hs_common_virtio_can_t *dev);
 } hs_common_virtio_can_backend_t;
 
 void hs_common_virtio_can_backend_set_supports_classic(
@@ -140,7 +145,7 @@ typedef struct hs_common_virtio_can_control_slot
 #define HS_COMMON_VIRTIO_CAN_STATE_STARTED 2u
 #define HS_COMMON_VIRTIO_CAN_STATE_STOPPING 3u
 
-typedef struct hs_common_virtio_can_t
+struct hs_common_virtio_can_t
 {
     hs_common_virtio_device_t base;
     hs_common_virtio_mmio_t mmio;
@@ -167,7 +172,7 @@ typedef struct hs_common_virtio_can_t
     uint32_t ctrl_wait : 1;
     uint32_t rx_pending_valid : 1;
     uint32_t reserved_bits : 25;
-} hs_common_virtio_can_t;
+};
 
 typedef struct hs_common_virtio_can_runtime
 {

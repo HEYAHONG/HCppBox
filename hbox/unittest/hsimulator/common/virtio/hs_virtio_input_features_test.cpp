@@ -36,15 +36,15 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_host_features_read(&g_dev.base, 2) == 0);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_host_features_read(&g_dev.base, 3) == 0);
     HS_VIRTIO_TEST_CHECK(g_dev.ops.features_commit == NULL);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.get_features(&g_dev, &g_dev.base, NULL) ==
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.get_features(&g_dev.base, NULL) ==
             HS_COMMON_VIRTIO_ERR_INVALID_ARG);
     uint32_t gen = hs_common_virtio_device_config_generation_get(&g_dev.base);
     hs_common_virtio_features_t guest = hs_vt_features({});
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &guest) ==
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &guest) ==
             HS_COMMON_VIRTIO_OK);
     hs_common_virtio_feature_set(&guest, 1);
     hs_common_virtio_feature_set(&guest, 50);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &guest) ==
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &guest) ==
             HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(hs_input_negotiate(&g_dev, {}) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_config_generation_get(&g_dev.base) == gen);

@@ -3,9 +3,9 @@
 static uint32_t g_last_len = 0;
 static uint32_t g_last_offset = 0;
 
-static bool custom_cfg_read(void *usr, uint32_t offset, uint8_t *buf, size_t len, bool legacy_native)
+static bool custom_cfg_read(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf, size_t len, bool legacy_native)
 {
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     (void)legacy_native;
     g_last_len = (uint32_t)len;
     g_last_offset = offset;
@@ -16,9 +16,9 @@ static bool custom_cfg_read(void *usr, uint32_t offset, uint8_t *buf, size_t len
     return true;
 }
 
-static bool custom_cfg_write(void *usr, uint32_t offset, const uint8_t *buf, size_t len, bool legacy_native)
+static bool custom_cfg_write(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf, size_t len, bool legacy_native)
 {
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     (void)legacy_native;
     g_last_len = (uint32_t)len;
     g_last_offset = offset;

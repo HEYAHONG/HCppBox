@@ -25,7 +25,6 @@ static void build_out(const hs_common_virtio_blk_backend_config_t *cfg,
     (void)cfg;
     build_cmd(&g_env.mem, 0x8000, HS_COMMON_VIRTIO_BLK_T_OUT, flags, 0);
     memset(g_env.mem.buf + 0x8000 + 16, 0x55, 512);
-    uint32_t out_len = 16 + 512;
     (void)in_len;
 }
 
@@ -85,7 +84,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(g_dev.pending_capacity_valid == 0);
     /* suspended/reset pending 核心不调用 loop；直接调用 ops->loop 返回 OK */
     g_dev.base.flags.suspended = 1;
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.loop(&g_dev, &g_dev.base) == HS_COMMON_VIRTIO_OK);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);
     g_dev.base.flags.suspended = 0;
     hs_common_virtio_blk_deinit(&g_dev);
     return true;

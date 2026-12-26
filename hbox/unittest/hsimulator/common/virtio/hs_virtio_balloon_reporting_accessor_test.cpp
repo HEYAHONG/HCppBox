@@ -57,7 +57,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(g_dev.report_ctx.poison_negotiated == 1);
     HS_VIRTIO_TEST_CHECK(g_dev.report_ctx.poison_val == poison);
     uint64_t token = g_mock.last_report_token;
-    void *ctx = g_mock.last_report_ctx;
+    hs_common_virtio_balloon_page_ctx_t *ctx = g_mock.last_report_ctx;
     uint32_t gen = g_mock.last_report_gen;
     hs_common_virtio_balloon_pages_t pages = g_mock.report_pages;
     HS_VIRTIO_TEST_CHECK(pages.count == 2);
@@ -70,7 +70,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(!pages.get(pages.ctx, token, gen, 2, &gpa, &glen));
     HS_VIRTIO_TEST_CHECK(!pages.get(pages.ctx, token + 1, gen, 0, &gpa, &glen));
     HS_VIRTIO_TEST_CHECK(!pages.get(pages.ctx, token, gen + 1, 0, &gpa, &glen));
-    HS_VIRTIO_TEST_CHECK(!pages.get((void *)((uintptr_t)ctx + 4), token, gen, 0,
+    HS_VIRTIO_TEST_CHECK(!pages.get((hs_common_virtio_balloon_page_ctx_t *)((uintptr_t)ctx + 4), token, gen, 0,
             &gpa, &glen));
     HS_VIRTIO_TEST_CHECK(!pages.get(pages.ctx, token, gen, 0, NULL, &glen));
     HS_VIRTIO_TEST_CHECK(!pages.get(pages.ctx, token, gen, 0, &gpa, NULL));
@@ -117,7 +117,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(!pages.write(pages.ctx, token, gen, 2, 0, good0, 4));
     HS_VIRTIO_TEST_CHECK(!pages.write(pages.ctx, token + 1, gen, 0, 0, good0, 4));
     HS_VIRTIO_TEST_CHECK(!pages.write(pages.ctx, token, gen + 1, 0, 0, good0, 4));
-    HS_VIRTIO_TEST_CHECK(!pages.write((void *)((uintptr_t)ctx + 4), token, gen, 0, 0,
+    HS_VIRTIO_TEST_CHECK(!pages.write((hs_common_virtio_balloon_page_ctx_t *)((uintptr_t)ctx + 4), token, gen, 0, 0,
             good0, 4));
 
     /* 完成即失效 accessor；used0 */

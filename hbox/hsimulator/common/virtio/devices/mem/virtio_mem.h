@@ -69,16 +69,16 @@ typedef struct hs_common_virtio_mem_backend
     void *usr;
     const hs_common_virtio_mem_backend_config_t *config;
     hs_common_virtio_mem_backend_result_t (*set_blocks)(
-            void *usr, hs_common_virtio_mem_t *dev, uint64_t token, void *ctx,
+            hs_common_virtio_mem_t *dev, uint64_t token, void *ctx,
             uint64_t addr, uint16_t nb_blocks, bool plug);
     hs_common_virtio_mem_backend_result_t (*unplug_all)(
-            void *usr, hs_common_virtio_mem_t *dev, uint64_t token, void *ctx);
-    void (*cancel)(void *usr, hs_common_virtio_mem_t *dev, uint64_t token, void *ctx);
-    void (*poll)(void *usr, hs_common_virtio_mem_t *dev);
-    void (*reset)(void *usr, hs_common_virtio_mem_t *dev);
-    void (*suspend)(void *usr, hs_common_virtio_mem_t *dev);
-    void (*resume)(void *usr, hs_common_virtio_mem_t *dev);
-    void (*deinit)(void *usr);
+            hs_common_virtio_mem_t *dev, uint64_t token, void *ctx);
+    void (*cancel)(hs_common_virtio_mem_t *dev, uint64_t token, void *ctx);
+    void (*poll)(hs_common_virtio_mem_t *dev);
+    void (*reset)(hs_common_virtio_mem_t *dev);
+    void (*suspend)(hs_common_virtio_mem_t *dev);
+    void (*resume)(hs_common_virtio_mem_t *dev);
+    void (*deinit)(hs_common_virtio_mem_t *dev);
 } hs_common_virtio_mem_backend_t;
 
 typedef struct hs_common_virtio_mem_req

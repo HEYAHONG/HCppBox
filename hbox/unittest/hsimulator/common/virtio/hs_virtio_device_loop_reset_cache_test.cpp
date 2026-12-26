@@ -8,10 +8,10 @@ typedef struct
     uint32_t saw_old_guest_bit;
 } cache_ctx_t;
 
-static void test_commit(void *usr, hs_common_virtio_device_t *dev, bool legacy)
+static void test_commit(hs_common_virtio_device_t *dev, bool legacy)
 {
     (void)legacy;
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     cache_ctx_t *ctx = (cache_ctx_t *)m->user_ctx;
     ctx->private_bits = 0;
     if(hs_common_virtio_device_feature_negotiated_locked(dev, 1))
@@ -20,9 +20,9 @@ static void test_commit(void *usr, hs_common_virtio_device_t *dev, bool legacy)
     }
 }
 
-static void test_reset(void *usr, const hs_common_virtio_device_t *dev, bool legacy)
+static void test_reset(hs_common_virtio_device_t *dev, bool legacy)
 {
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     cache_ctx_t *ctx = (cache_ctx_t *)m->user_ctx;
     ctx->reset_calls++;
     ctx->last_legacy = legacy ? 1u : 0u;

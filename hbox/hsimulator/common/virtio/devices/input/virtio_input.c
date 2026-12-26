@@ -25,17 +25,17 @@ static bool virtio_input_cfg_select_valid(uint8_t select)
     }
 }
 
-hs_common_virtio_error_t virtio_input_ops_init_cb(void *usr)
+hs_common_virtio_error_t virtio_input_ops_init_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_input_t *dev = (hs_common_virtio_input_t *)usr;
-    if(dev == NULL || dev->backend == NULL)
+    hs_common_virtio_input_t *self = (hs_common_virtio_input_t *)dev;
+    if(self == NULL || self->backend == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    dev->backend_copy = *dev->backend;
-    dev->backend = &dev->backend_copy;
-    dev->params = dev->backend_copy.params;
-    hs_common_virtio_input_params_t *p = &dev->params;
+    self->backend_copy = *self->backend;
+    self->backend = &self->backend_copy;
+    self->params = self->backend_copy.params;
+    hs_common_virtio_input_params_t *p = &self->params;
     if(p->entry_count > HS_COMMON_VIRTIO_INPUT_MAX_CFG_ENTRIES ||
        (p->entry_count > 0 && p->entries == NULL))
     {
@@ -86,50 +86,50 @@ hs_common_virtio_error_t virtio_input_ops_init_cb(void *usr)
         }
         for(uint32_t j = 0; j < i; j++)
         {
-            if(dev->cfg_entries[j].select == e->select &&
-               dev->cfg_entries[j].subsel == e->subsel)
+            if(self->cfg_entries[j].select == e->select &&
+               self->cfg_entries[j].subsel == e->subsel)
             {
                 return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
             }
         }
-        memset(&dev->cfg_entries[i], 0, sizeof(dev->cfg_entries[i]));
-        dev->cfg_entries[i].select = e->select;
-        dev->cfg_entries[i].subsel = e->subsel;
-        dev->cfg_entries[i].size = e->size;
+        memset(&self->cfg_entries[i], 0, sizeof(self->cfg_entries[i]));
+        self->cfg_entries[i].select = e->select;
+        self->cfg_entries[i].subsel = e->subsel;
+        self->cfg_entries[i].size = e->size;
         if(e->size > 0)
         {
-            memcpy(dev->cfg_entries[i].data, e->data, e->size);
+            memcpy(self->cfg_entries[i].data, e->data, e->size);
         }
     }
-    dev->cfg_entry_count = p->entry_count;
+    self->cfg_entry_count = p->entry_count;
     p->entries = NULL;
-    dev->backend_copy.params.entries = NULL;
-    dev->cfg_select = HS_COMMON_VIRTIO_INPUT_CFG_UNSET;
-    dev->cfg_subsel = 0;
-    dev->seq_count = 0;
-    dev->seq_open_count = 0;
-    dev->dropped_count = 0;
-    dev->evt_count = 0;
-    dev->active_cached = 0;
-    dev->drain_for_suspend = 0;
-    dev->suspend_failed = 0;
+    self->backend_copy.params.entries = NULL;
+    self->cfg_select = HS_COMMON_VIRTIO_INPUT_CFG_UNSET;
+    self->cfg_subsel = 0;
+    self->seq_count = 0;
+    self->seq_open_count = 0;
+    self->dropped_count = 0;
+    self->evt_count = 0;
+    self->active_cached = 0;
+    self->drain_for_suspend = 0;
+    self->suspend_failed = 0;
     return HS_COMMON_VIRTIO_OK;
 }
 
-void virtio_input_ops_deinit_cb(void *usr)
+void virtio_input_ops_deinit_cb(hs_common_virtio_device_t *dev)
 {
-    hs_common_virtio_input_t *dev = (hs_common_virtio_input_t *)usr;
-    if(dev == NULL)
+    hs_common_virtio_input_t *self = (hs_common_virtio_input_t *)dev;
+    if(self == NULL)
     {
         return;
     }
-    if(dev->backend_copy.stop != NULL)
+    if(self->backend_copy.stop != NULL)
     {
-        dev->backend_copy.stop(dev->backend_copy.usr);
+        self->backend_copy.stop(self);
     }
-    else if(dev->backend_copy.reset != NULL)
+    else if(self->backend_copy.reset != NULL)
     {
-        dev->backend_copy.reset(dev->backend_copy.usr);
+        self->backend_copy.reset(self);
     }
 }
 

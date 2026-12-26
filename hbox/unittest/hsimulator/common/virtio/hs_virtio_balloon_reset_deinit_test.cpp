@@ -58,7 +58,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(g_dev.reporting_count == 1);
     HS_VIRTIO_TEST_CHECK(g_dev.report_ctx.active == 1);
     uint64_t token = g_mock.last_report_token;
-    void *ctx = g_mock.last_report_ctx;
+    hs_common_virtio_balloon_page_ctx_t *ctx = g_mock.last_report_ctx;
     uint32_t rgen = g_mock.last_report_gen;
     hs_common_virtio_balloon_pages_t pages = g_mock.report_pages;
     uint8_t stale[4] = { 0xaa, 0xbb, 0xcc, 0xdd };
@@ -92,7 +92,7 @@ static bool run(void)
 
     uint32_t gen = hs_common_virtio_device_config_generation_get(&g_dev.base);
     uint32_t priv_gen = g_dev.priv_generation;
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev, &g_dev.base, 2) == 3);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev.base, 2) == 3);
 
     /* 复位：cancel/stats_reset/reset 各一次，不调 deinit，不额外递增 generation */
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_reset(&g_dev.base) ==
@@ -157,9 +157,9 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_vt_q_used_idx(&g_env.mem, 2) == 0);
     HS_VIRTIO_TEST_CHECK(hs_vt_q_used_idx(&g_env.mem, 3) == 0);
     HS_VIRTIO_TEST_CHECK(hs_vt_q_used_idx(&g_env.mem, 4) == 0);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev, &g_dev.base, 2) == 0);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev, &g_dev.base, 3) == 0);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev, &g_dev.base, 4) == 0);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev.base, 2) == 0);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev.base, 3) == 0);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev.base, 4) == 0);
     /* 未重协商前 loop 不再工作 */
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);
 

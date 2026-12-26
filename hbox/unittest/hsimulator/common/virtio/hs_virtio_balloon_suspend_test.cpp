@@ -81,7 +81,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(g_dev.report_ctx.active == 1);
     HS_VIRTIO_TEST_CHECK(g_dev.reporting_count == 1);
     uint64_t rtoken = g_mock.last_report_token;
-    void *rctx = g_mock.last_report_ctx;
+    hs_common_virtio_balloon_page_ctx_t *rctx = g_mock.last_report_ctx;
     uint32_t rgen = g_mock.last_report_gen;
 
     /* 其余队列排队但不 loop */

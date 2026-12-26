@@ -37,7 +37,7 @@ static bool run(void)
     hs_common_virtio_features_t guest;
     hs_common_virtio_features_zero(&guest);
     hs_common_virtio_feature_set(&guest, HS_COMMON_VIRTIO_F_VERSION_1);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &guest) ==
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &guest) ==
             HS_COMMON_VIRTIO_OK);
     uint32_t gen0 = hs_common_virtio_device_config_generation_get(&g_dev.base);
     HS_VIRTIO_TEST_CHECK(hs_vt_negotiate_modern(&g_dev.base, &guest) == HS_COMMON_VIRTIO_OK);

@@ -25,19 +25,19 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(g_dev.ops.features_commit == NULL);
 
     hs_common_virtio_features_t f = hs_vt_features({});
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &f) ==
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &f) ==
             HS_COMMON_VIRTIO_ERR_BAD_FEATURES);
     f = hs_vt_features({ HS_COMMON_VIRTIO_CAN_F_RTR_FRAMES });
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &f) ==
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &f) ==
             HS_COMMON_VIRTIO_ERR_BAD_FEATURES);
     f = hs_vt_features({ HS_COMMON_VIRTIO_CAN_F_CAN_CLASSIC });
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &f) == 0);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &f) == 0);
     f = hs_vt_features({ HS_COMMON_VIRTIO_CAN_F_CAN_FD });
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &f) == 0);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &f) == 0);
     f = hs_vt_features({ HS_COMMON_VIRTIO_CAN_F_CAN_CLASSIC,
             HS_COMMON_VIRTIO_CAN_F_CAN_FD, HS_COMMON_VIRTIO_CAN_F_RTR_FRAMES,
             HS_COMMON_VIRTIO_CAN_F_LATE_TX_ACK });
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev, &g_dev.base, &f) == 0);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.validate_features(&g_dev.base, &f) == 0);
     /* 现代非法组合 FEATURES_OK 被拒 */
     hs_common_virtio_features_t bad = hs_vt_features({ HS_COMMON_VIRTIO_CAN_F_RTR_FRAMES });
     HS_VIRTIO_TEST_CHECK(hs_vt_negotiate_modern(&g_dev.base, &bad) ==
@@ -46,10 +46,10 @@ static bool run(void)
             HS_COMMON_VIRTIO_STATUS_FEATURES_OK) == 0);
     hs_common_virtio_device_reset(&g_dev.base);
     HS_VIRTIO_TEST_CHECK(hs_vt_negotiate_host(&g_dev.base) == HS_COMMON_VIRTIO_OK);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev, &g_dev.base, 0) == 1);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev, &g_dev.base, 1) == 2);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev, &g_dev.base, 2) == 3);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_size_max_get(&g_dev, &g_dev.base, 2) == 16);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev.base, 0) == 1);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev.base, 1) == 2);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev.base, 2) == 3);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_size_max_get(&g_dev.base, 2) == 16);
     hs_common_virtio_can_deinit(&g_dev);
 
     /* 能力映射：无 classic 时 RTR 不提供 */

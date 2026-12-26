@@ -62,7 +62,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(g_dev.clock_state[0].alarm_enabled == 0);
     HS_VIRTIO_TEST_CHECK(g_dev.clock_state[0].alarm_event_pending == 0);
     HS_VIRTIO_TEST_CHECK(g_dev.clock_state[1].last_monotonic_valid == 0);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev, &g_dev.base, 1) == 0);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev.base, 1) == 0);
     /* 旧 complete 忽略，不写 used */
     hs_common_virtio_rtc_complete_read(&g_dev, ctx, token, 999);
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);
@@ -109,9 +109,9 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_rtc_setup(&g_dev, &g_env, &g_mock, &g_backend, 1,
             clocks, 2) == HS_COMMON_VIRTIO_OK);
     hs_vt_legacy_guest_features(&g_dev.base, 1);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev, &g_dev.base, 1) == 2);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev.base, 1) == 2);
     hs_common_virtio_device_reset(&g_dev.base);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev, &g_dev.base, 1) == 0);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_role_get(&g_dev.base, 1) == 0);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_status_get(&g_dev.base) == 0);
     hs_common_virtio_rtc_deinit(&g_dev);
     return true;

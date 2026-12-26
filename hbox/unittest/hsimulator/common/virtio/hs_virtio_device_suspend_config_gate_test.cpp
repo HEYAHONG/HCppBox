@@ -7,14 +7,14 @@ typedef struct
     hs_common_virtio_error_t err;
 } gate_ctx_t;
 
-static hs_common_virtio_error_t test_loop(void *usr, const hs_common_virtio_device_t *dev)
+static hs_common_virtio_error_t test_loop(hs_common_virtio_device_t *dev)
 {
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     gate_ctx_t *ctx = (gate_ctx_t *)m->user_ctx;
     ctx->calls++;
     if(ctx->mode == 1)
     {
-        ctx->err = hs_common_virtio_device_config_changed_locked((hs_common_virtio_device_t *)dev, true);
+        ctx->err = hs_common_virtio_device_config_changed_locked(dev, true);
     }
     return HS_COMMON_VIRTIO_OK;
 }

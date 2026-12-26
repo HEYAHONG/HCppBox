@@ -106,7 +106,7 @@ void hs_common_virtio_mmio_v1_write_locked(hs_common_virtio_mmio_t *mmio,
             }
             if(dev->ops != NULL && dev->ops->features_commit != NULL)
             {
-                dev->ops->features_commit(dev->usr, dev, true);
+                dev->ops->features_commit(dev, true);
             }
             hs_common_virtio_device_queues_refresh_locked(dev);
         }

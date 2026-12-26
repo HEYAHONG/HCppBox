@@ -48,19 +48,17 @@ bool virtio_iommu_offered_locked(const hs_common_virtio_iommu_t *dev, uint32_t b
     }
 }
 
-hs_common_virtio_error_t virtio_iommu_get_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, hs_common_virtio_features_t *out)
+hs_common_virtio_error_t virtio_iommu_get_features_cb(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
 {
-    hs_common_virtio_iommu_t *dev = (hs_common_virtio_iommu_t *)usr;
-    (void)base;
-    if(dev == NULL || out == NULL)
+    hs_common_virtio_iommu_t *d = (hs_common_virtio_iommu_t *)dev;
+    if(d == NULL || out == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
     hs_common_virtio_features_zero(out);
     for(uint32_t bit = 0; bit < 7u; bit++)
     {
-        if(virtio_iommu_offered_locked(dev, bit))
+        if(virtio_iommu_offered_locked(d, bit))
         {
             hs_common_virtio_feature_set(out, bit);
         }
@@ -74,11 +72,9 @@ hs_common_virtio_error_t virtio_iommu_get_features_cb(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-hs_common_virtio_error_t virtio_iommu_validate_features_cb(void *usr,
-        const hs_common_virtio_device_t *base, const hs_common_virtio_features_t *guest)
+hs_common_virtio_error_t virtio_iommu_validate_features_cb(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     if(guest == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -91,83 +87,82 @@ hs_common_virtio_error_t virtio_iommu_validate_features_cb(void *usr,
     return HS_COMMON_VIRTIO_OK;
 }
 
-void virtio_iommu_features_commit_cb(void *usr, hs_common_virtio_device_t *base,
+void virtio_iommu_features_commit_cb(hs_common_virtio_device_t *dev, 
         bool legacy)
 {
     (void)legacy;
-    if(usr != NULL && base != NULL)
+    if(dev != NULL)
     {
-        hs_common_virtio_device_queues_refresh_locked(base);
+        hs_common_virtio_device_queues_refresh_locked(dev);
     }
 }
 
-uint32_t virtio_iommu_config_size_cb(void *usr, const hs_common_virtio_device_t *base)
+uint32_t virtio_iommu_config_size_cb(hs_common_virtio_device_t *dev)
 {
-    (void)usr;
-    (void)base;
+    (void)dev;
     return VIRTIO_IOMMU_CONFIG_SIZE;
 }
 
-bool virtio_iommu_config_read_cb(void *usr, uint32_t offset, uint8_t *buf, size_t len,
+bool virtio_iommu_config_read_cb(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf, size_t len,
         bool legacy_native)
 {
-    hs_common_virtio_iommu_t *dev = (hs_common_virtio_iommu_t *)usr;
-    if(dev == NULL || buf == NULL || len == 0 ||
+    hs_common_virtio_iommu_t *d = (hs_common_virtio_iommu_t *)dev;
+    if(d == NULL || buf == NULL || len == 0 ||
        (uint64_t)offset + (uint64_t)len > VIRTIO_IOMMU_CONFIG_SIZE)
     {
         return false;
     }
     uint8_t image[VIRTIO_IOMMU_CONFIG_SIZE];
     memset(image, 0, sizeof(image));
-    hs_common_virtio_encode_u64(image + 0, dev->caps.page_size_mask, legacy_native);
+    hs_common_virtio_encode_u64(image + 0, d->caps.page_size_mask, legacy_native);
     uint64_t in_start = 0, in_end = UINT64_MAX;
-    if(virtio_iommu_offered_locked(dev, VIRTIO_IOMMU_F_INPUT_RANGE))
+    if(virtio_iommu_offered_locked(d, VIRTIO_IOMMU_F_INPUT_RANGE))
     {
-        in_start = dev->caps.input_start;
-        in_end = dev->caps.input_end;
+        in_start = d->caps.input_start;
+        in_end = d->caps.input_end;
     }
     hs_common_virtio_encode_u64(image + 8, in_start, legacy_native);
     hs_common_virtio_encode_u64(image + 16, in_end, legacy_native);
     uint32_t dom_start = 0, dom_end = 0xffffffffu;
-    if(virtio_iommu_offered_locked(dev, VIRTIO_IOMMU_F_DOMAIN_RANGE))
+    if(virtio_iommu_offered_locked(d, VIRTIO_IOMMU_F_DOMAIN_RANGE))
     {
-        dom_start = dev->caps.domain_start;
-        dom_end = dev->caps.domain_end;
+        dom_start = d->caps.domain_start;
+        dom_end = d->caps.domain_end;
     }
     hs_common_virtio_encode_u32(image + 24, dom_start, legacy_native);
     hs_common_virtio_encode_u32(image + 28, dom_end, legacy_native);
-    uint32_t probe_size = virtio_iommu_offered_locked(dev, VIRTIO_IOMMU_F_PROBE) ?
-            dev->caps.probe_size : 0;
+    uint32_t probe_size = virtio_iommu_offered_locked(d, VIRTIO_IOMMU_F_PROBE) ?
+            d->caps.probe_size : 0;
     hs_common_virtio_encode_u32(image + 32, probe_size, legacy_native);
-    image[36] = virtio_iommu_offered_locked(dev, VIRTIO_IOMMU_F_BYPASS_CONFIG) ?
-            (uint8_t)(dev->bypass & 1u) : 0;
+    image[36] = virtio_iommu_offered_locked(d, VIRTIO_IOMMU_F_BYPASS_CONFIG) ?
+            (uint8_t)(d->bypass & 1u) : 0;
     memcpy(buf, image + offset, len);
     return true;
 }
 
-bool virtio_iommu_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf,
+bool virtio_iommu_config_write_cb(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf,
         size_t len, bool legacy_native)
 {
     (void)legacy_native;
-    hs_common_virtio_iommu_t *dev = (hs_common_virtio_iommu_t *)usr;
-    if(dev == NULL || buf == NULL || len == 0 ||
+    hs_common_virtio_iommu_t *d = (hs_common_virtio_iommu_t *)dev;
+    if(d == NULL || buf == NULL || len == 0 ||
        (uint64_t)offset + (uint64_t)len > VIRTIO_IOMMU_CONFIG_SIZE)
     {
         return false;
     }
     if(offset == 36u && len == 1u &&
-       virtio_iommu_offered_locked(dev, VIRTIO_IOMMU_F_BYPASS_CONFIG) &&
-       virtio_iommu_neg_locked(dev, VIRTIO_IOMMU_F_BYPASS_CONFIG))
+       virtio_iommu_offered_locked(d, VIRTIO_IOMMU_F_BYPASS_CONFIG) &&
+       virtio_iommu_neg_locked(d, VIRTIO_IOMMU_F_BYPASS_CONFIG))
     {
         uint32_t value = buf[0] & 1u;
-        if(value != (dev->bypass & 1u))
+        if(value != (d->bypass & 1u))
         {
-            uint32_t old = dev->bypass;
-            dev->bypass = value;
-            if(hs_common_virtio_device_config_generation_bump_locked(&dev->base) !=
+            uint32_t old = d->bypass;
+            d->bypass = value;
+            if(hs_common_virtio_device_config_generation_bump_locked(&d->base) !=
                HS_COMMON_VIRTIO_OK)
             {
-                dev->bypass = old;
+                d->bypass = old;
                 return false;
             }
         }
@@ -175,31 +170,27 @@ bool virtio_iommu_config_write_cb(void *usr, uint32_t offset, const uint8_t *buf
     return true;
 }
 
-uint32_t virtio_iommu_queue_size_max_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+uint32_t virtio_iommu_queue_size_max_get_cb(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    hs_common_virtio_iommu_t *dev = (hs_common_virtio_iommu_t *)usr;
-    (void)base;
-    if(dev == NULL)
+    hs_common_virtio_iommu_t *d = (hs_common_virtio_iommu_t *)dev;
+    if(d == NULL)
     {
         return 0;
     }
     if(index == 0u)
     {
-        return dev->requestq_size;
+        return d->requestq_size;
     }
     if(index == 1u)
     {
-        return dev->eventq_size;
+        return d->eventq_size;
     }
     return 0;
 }
 
-uint32_t virtio_iommu_queue_role_get_cb(void *usr,
-        const hs_common_virtio_device_t *base, uint32_t index)
+uint32_t virtio_iommu_queue_role_get_cb(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    (void)base;
-    (void)usr;
+    (void)dev;
     if(index == 0u)
     {
         return HS_COMMON_VIRTIO_IOMMU_ROLE_REQUEST;

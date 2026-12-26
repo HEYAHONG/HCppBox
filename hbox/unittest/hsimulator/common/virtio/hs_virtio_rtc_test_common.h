@@ -53,9 +53,9 @@ static inline hs_common_virtio_rtc_backend_result_t hs_rtc_mock_map(uint32_t mod
 }
 
 static inline hs_common_virtio_rtc_backend_result_t hs_rtc_mock_snapshot(
-        void *usr, uint16_t clock_id, uint64_t *reading_ns)
+        hs_common_virtio_rtc_t *dev, uint16_t clock_id, uint64_t *reading_ns)
 {
-    hs_rtc_test_mock_t *m = (hs_rtc_test_mock_t *)usr;
+    hs_rtc_test_mock_t *m = (hs_rtc_test_mock_t *)dev->backend_copy.usr;
     m->snapshot_calls++;
     if(clock_id >= m->num_clocks)
     {
@@ -70,9 +70,9 @@ static inline hs_common_virtio_rtc_backend_result_t hs_rtc_mock_snapshot(
 }
 
 static inline hs_common_virtio_rtc_backend_result_t hs_rtc_mock_read(
-        void *usr, uint64_t token, void *ctx, uint16_t clock_id, uint64_t *reading_ns)
+        hs_common_virtio_rtc_t *dev, uint64_t token, void *ctx, uint16_t clock_id, uint64_t *reading_ns)
 {
-    hs_rtc_test_mock_t *m = (hs_rtc_test_mock_t *)usr;
+    hs_rtc_test_mock_t *m = (hs_rtc_test_mock_t *)dev->backend_copy.usr;
     m->read_calls++;
     m->last_token = token;
     m->last_ctx = ctx;
@@ -90,10 +90,10 @@ static inline hs_common_virtio_rtc_backend_result_t hs_rtc_mock_read(
 }
 
 static inline hs_common_virtio_rtc_backend_result_t hs_rtc_mock_read_cross(
-        void *usr, uint64_t token, void *ctx, uint16_t clock_id, uint8_t hw_counter,
+        hs_common_virtio_rtc_t *dev, uint64_t token, void *ctx, uint16_t clock_id, uint8_t hw_counter,
         uint64_t *reading_ns, uint64_t *counter_cycles)
 {
-    hs_rtc_test_mock_t *m = (hs_rtc_test_mock_t *)usr;
+    hs_rtc_test_mock_t *m = (hs_rtc_test_mock_t *)dev->backend_copy.usr;
     m->cross_calls++;
     m->last_token = token;
     m->last_ctx = ctx;
@@ -113,9 +113,9 @@ static inline hs_common_virtio_rtc_backend_result_t hs_rtc_mock_read_cross(
 }
 
 static inline hs_common_virtio_rtc_backend_result_t hs_rtc_mock_cross_cap(
-        void *usr, uint16_t clock_id, uint8_t hw_counter, uint8_t *supported)
+        hs_common_virtio_rtc_t *dev, uint16_t clock_id, uint8_t hw_counter, uint8_t *supported)
 {
-    hs_rtc_test_mock_t *m = (hs_rtc_test_mock_t *)usr;
+    hs_rtc_test_mock_t *m = (hs_rtc_test_mock_t *)dev->backend_copy.usr;
     (void)clock_id;
     m->cross_cap_calls++;
     if(m->cross_cap_mode == 0)
@@ -134,24 +134,24 @@ static inline hs_common_virtio_rtc_backend_result_t hs_rtc_mock_cross_cap(
     return HS_COMMON_VIRTIO_RTC_BACKEND_OK;
 }
 
-static inline void hs_rtc_mock_cancel(void *usr, uint64_t token, void *ctx)
+static inline void hs_rtc_mock_cancel(hs_common_virtio_rtc_t *dev, uint64_t token, void *ctx)
 {
-    hs_rtc_test_mock_t *m = (hs_rtc_test_mock_t *)usr;
+    hs_rtc_test_mock_t *m = (hs_rtc_test_mock_t *)dev->backend_copy.usr;
     m->cancel_calls++;
     (void)token;
     (void)ctx;
 }
 
-static inline void hs_rtc_mock_deinit(void *usr)
+static inline void hs_rtc_mock_deinit(hs_common_virtio_rtc_t *dev)
 {
-    hs_rtc_test_mock_t *m = (hs_rtc_test_mock_t *)usr;
+    hs_rtc_test_mock_t *m = (hs_rtc_test_mock_t *)dev->backend_copy.usr;
     m->deinit_calls++;
 }
 
-static inline hs_common_virtio_suspend_result_t hs_rtc_mock_suspend(void *usr,
+static inline hs_common_virtio_suspend_result_t hs_rtc_mock_suspend(hs_common_virtio_rtc_t *dev,
         bool suspend)
 {
-    hs_rtc_test_mock_t *m = (hs_rtc_test_mock_t *)usr;
+    hs_rtc_test_mock_t *m = (hs_rtc_test_mock_t *)dev->backend_copy.usr;
     (void)suspend;
     return m->suspend_result;
 }

@@ -9,14 +9,14 @@ typedef struct
     uint32_t allowed;
 } cfg_ctx_t;
 
-static hs_common_virtio_error_t test_loop(void *usr, const hs_common_virtio_device_t *dev)
+static hs_common_virtio_error_t test_loop(hs_common_virtio_device_t *dev)
 {
-    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)usr;
+    hs_virtio_test_device_t *m = (hs_virtio_test_device_t *)dev->usr;
     cfg_ctx_t *ctx = (cfg_ctx_t *)m->user_ctx;
     ctx->calls++;
     ctx->allowed = hs_common_virtio_device_config_update_allowed_locked(dev) ? 1u : 0u;
-    ctx->changed_err = hs_common_virtio_device_config_changed_locked((hs_common_virtio_device_t *)dev, true);
-    ctx->bump_err = hs_common_virtio_device_config_generation_bump_locked((hs_common_virtio_device_t *)dev);
+    ctx->changed_err = hs_common_virtio_device_config_changed_locked(dev, true);
+    ctx->bump_err = hs_common_virtio_device_config_generation_bump_locked(dev);
     return HS_COMMON_VIRTIO_OK;
 }
 

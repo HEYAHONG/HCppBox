@@ -56,7 +56,7 @@ int virtio_iommu_endpoint_exists_locked(hs_common_virtio_iommu_t *dev,
     }
     if(dev->backend != NULL && dev->backend->endpoint_exists != NULL)
     {
-        int ret = dev->backend->endpoint_exists(dev->backend->usr, endpoint_id);
+        int ret = dev->backend->endpoint_exists(dev, endpoint_id);
         if(ret < 0)
         {
             return ret;

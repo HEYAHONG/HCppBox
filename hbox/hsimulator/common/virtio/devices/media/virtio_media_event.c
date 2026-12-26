@@ -327,9 +327,8 @@ hs_common_virtio_error_t virtio_media_events_send_locked(hs_common_virtio_media_
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void me_event_cb(void *poll_ctx, const hs_common_virtio_media_event_rec_t *ev)
+static void me_event_cb(hs_common_virtio_media_t *dev, const hs_common_virtio_media_event_rec_t *ev)
 {
-    hs_common_virtio_media_t *dev = (hs_common_virtio_media_t *)poll_ctx;
     if(dev == NULL || ev == NULL)
     {
         return;
@@ -358,7 +357,7 @@ void virtio_media_events_poll_locked(hs_common_virtio_media_t *dev)
     }
     uint32_t free_slots = HS_COMMON_VIRTIO_MEDIA_MAX_PENDING_EVENTS - dev->events_count;
     uint32_t max = free_slots > 8u ? 8u : free_slots;
-    (void)dev->backend->poll_events(dev->backend->usr, me_event_cb, dev, max);
+    (void)dev->backend->poll_events(dev, me_event_cb, dev, max);
 }
 
 #ifdef HS_MEDIA_EVENT_ERRNO_PUSHED

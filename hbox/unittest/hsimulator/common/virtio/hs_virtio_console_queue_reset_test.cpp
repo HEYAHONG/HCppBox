@@ -70,7 +70,7 @@ static bool run(void)
     /* ctrl tx reset + 无效索引 */
     hs_vt_mmio_queue_reset(&g_dev.mmio, 3);
     HS_VIRTIO_TEST_CHECK(g_mock.last_queue_reset == 3);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev, 99) == HS_COMMON_VIRTIO_ERR_QUEUE);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.queue_reset(&g_dev.base, 99) == HS_COMMON_VIRTIO_ERR_QUEUE);
     hs_common_virtio_console_deinit(&g_dev);
     return true;
 }

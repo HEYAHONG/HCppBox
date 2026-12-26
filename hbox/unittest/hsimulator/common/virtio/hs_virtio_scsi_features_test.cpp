@@ -38,7 +38,7 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_feature_test(hf, HS_COMMON_VIRTIO_F_NOTIFICATION_DATA));
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_feature_test(hf, HS_COMMON_VIRTIO_F_RING_RESET));
     hs_common_virtio_features_t raw; memset(&raw, 0, sizeof(raw));
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.get_features(&g_dev, &g_dev.base, &raw) == HS_COMMON_VIRTIO_OK);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.get_features(&g_dev.base, &raw) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(!hs_common_virtio_feature_test(&raw, HS_COMMON_VIRTIO_F_VERSION_1));
     HS_VIRTIO_TEST_CHECK(!hs_common_virtio_feature_test(hf, HS_COMMON_VIRTIO_F_SUSPEND));
     HS_VIRTIO_TEST_CHECK(!hs_common_virtio_feature_test(hf, HS_COMMON_VIRTIO_F_ADMIN_VQ));

@@ -49,7 +49,7 @@ static bool run(void)
     hs_vt_notify(&g_dev.base, 0);
     hs_console_publish(NULL, &g_dev, 2, 0, 0x12000, 128, true, 0, 0);
     hs_vt_notify(&g_dev.base, 2);
-    HS_VIRTIO_TEST_CHECK(g_dev.ops.suspend_ready(&g_dev, &g_dev.base, true) == HS_COMMON_VIRTIO_SUSPEND_PENDING);
+    HS_VIRTIO_TEST_CHECK(g_dev.ops.suspend_ready(&g_dev.base, true) == HS_COMMON_VIRTIO_SUSPEND_PENDING);
     uint32_t used_rx_before = hs_console_used_idx(&g_dev, 0);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_status_write(&g_dev.base,
             status_base() | HS_COMMON_VIRTIO_STATUS_SUSPEND) == HS_COMMON_VIRTIO_OK);

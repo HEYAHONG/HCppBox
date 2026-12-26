@@ -18,7 +18,7 @@ void hs_common_virtio_device_lock(hs_common_virtio_device_t *dev)
 {
     if(dev != NULL && dev->lock.lock != NULL)
     {
-        dev->lock.lock(dev->lock.usr);
+        dev->lock.lock(&dev->lock);
     }
 }
 
@@ -26,7 +26,7 @@ void hs_common_virtio_device_unlock(hs_common_virtio_device_t *dev)
 {
     if(dev != NULL && dev->lock.unlock != NULL)
     {
-        dev->lock.unlock(dev->lock.usr);
+        dev->lock.unlock(&dev->lock);
     }
 }
 
@@ -133,7 +133,7 @@ hs_common_virtio_error_t hs_common_virtio_device_init(hs_common_virtio_device_t 
     }
     if(ops->init != NULL)
     {
-        hs_common_virtio_error_t err = ops->init(cfg->usr);
+        hs_common_virtio_error_t err = ops->init(dev);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             memset(dev, 0, sizeof(*dev));
@@ -146,7 +146,7 @@ hs_common_virtio_error_t hs_common_virtio_device_init(hs_common_virtio_device_t 
     {
         if(dev->flags.ops_init_called && ops->deinit != NULL)
         {
-            ops->deinit(cfg->usr);
+            ops->deinit(dev);
         }
         memset(dev, 0, sizeof(*dev));
         return err;
@@ -179,12 +179,11 @@ void hs_common_virtio_device_deinit(hs_common_virtio_device_t *dev)
     }
     dev->flags.initialized = 0;
     const hs_common_virtio_device_ops_t *ops = dev->ops;
-    void *usr = dev->usr;
     bool call_deinit = (dev->flags.ops_init_called != 0);
     dev->flags.ops_init_called = 0;
     if(call_deinit && ops != NULL && ops->deinit != NULL)
     {
-        ops->deinit(usr);
+        ops->deinit(dev);
     }
     memset(dev, 0, sizeof(*dev));
 }
@@ -217,7 +216,7 @@ void hs_common_virtio_device_queue_refresh_locked(
     {
         if(dev->ops->queue_size_max_get != NULL)
         {
-            size = dev->ops->queue_size_max_get(dev->usr, dev, index);
+            size = dev->ops->queue_size_max_get(dev, index);
         }
         else if(dev->ops->queue_max_sizes != NULL)
         {
@@ -229,7 +228,7 @@ void hs_common_virtio_device_queue_refresh_locked(
         }
         if(dev->ops->queue_role_get != NULL)
         {
-            role = dev->ops->queue_role_get(dev->usr, dev, index);
+            role = dev->ops->queue_role_get(dev, index);
         }
         else
         {

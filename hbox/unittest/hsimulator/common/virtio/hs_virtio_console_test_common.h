@@ -46,17 +46,17 @@ typedef struct hs_console_test_mock
     uint32_t data_tx_calls;
 } hs_console_test_mock_t;
 
-static inline void hs_console_mock_emerg(void *usr, uint8_t ch)
+static inline void hs_console_mock_emerg(hs_common_virtio_console_t *dev, uint8_t ch)
 {
-    hs_console_test_mock_t *m = (hs_console_test_mock_t *)usr;
+    hs_console_test_mock_t *m = (hs_console_test_mock_t *)dev->backend_copy.usr;
     m->emerg_calls++;
     m->last_emerg = ch;
 }
 
-static inline size_t hs_console_mock_port_tx(void *usr, uint32_t port_id,
+static inline size_t hs_console_mock_port_tx(hs_common_virtio_console_t *dev, uint32_t port_id,
         const uint8_t *data, size_t len, uint64_t token, void *ctx)
 {
-    hs_console_test_mock_t *m = (hs_console_test_mock_t *)usr;
+    hs_console_test_mock_t *m = (hs_console_test_mock_t *)dev->backend_copy.usr;
     m->tx_calls++;
     m->last_tx_port = port_id;
     m->last_token = token;
@@ -83,18 +83,18 @@ static inline size_t hs_console_mock_port_tx(void *usr, uint32_t port_id,
     return accepted;
 }
 
-static inline void hs_console_mock_tx_cancel(void *usr, uint64_t token, void *ctx)
+static inline void hs_console_mock_tx_cancel(hs_common_virtio_console_t *dev, uint64_t token, void *ctx)
 {
-    hs_console_test_mock_t *m = (hs_console_test_mock_t *)usr;
+    hs_console_test_mock_t *m = (hs_console_test_mock_t *)dev->backend_copy.usr;
     m->tx_cancel_calls++;
     m->last_cancel_token = token;
     m->last_cancel_ctx = ctx;
 }
 
-static inline int hs_console_mock_rx_poll(void *usr, uint32_t port_id,
+static inline int hs_console_mock_rx_poll(hs_common_virtio_console_t *dev, uint32_t port_id,
         const uint8_t **data, size_t *len)
 {
-    hs_console_test_mock_t *m = (hs_console_test_mock_t *)usr;
+    hs_console_test_mock_t *m = (hs_console_test_mock_t *)dev->backend_copy.usr;
     m->rx_poll_calls++;
     if(m->rx_poll_result < 0)
     {
@@ -110,10 +110,10 @@ static inline int hs_console_mock_rx_poll(void *usr, uint32_t port_id,
     return 1;
 }
 
-static inline void hs_console_mock_rx_consume(void *usr, uint32_t port_id,
+static inline void hs_console_mock_rx_consume(hs_common_virtio_console_t *dev, uint32_t port_id,
         size_t consumed)
 {
-    hs_console_test_mock_t *m = (hs_console_test_mock_t *)usr;
+    hs_console_test_mock_t *m = (hs_console_test_mock_t *)dev->backend_copy.usr;
     m->rx_consume_calls++;
     m->rx_consume_total += (uint32_t)consumed;
     if(port_id < HS_COMMON_VIRTIO_CONSOLE_MAX_PORTS)
@@ -125,44 +125,44 @@ static inline void hs_console_mock_rx_consume(void *usr, uint32_t port_id,
     }
 }
 
-static inline void hs_console_mock_port_open(void *usr, uint32_t port_id, bool open)
+static inline void hs_console_mock_port_open(hs_common_virtio_console_t *dev, uint32_t port_id, bool open)
 {
-    hs_console_test_mock_t *m = (hs_console_test_mock_t *)usr;
+    hs_console_test_mock_t *m = (hs_console_test_mock_t *)dev->backend_copy.usr;
     m->port_open_calls++;
     m->last_open_port = port_id;
     m->last_open_value = open ? 1u : 0u;
 }
 
-static inline void hs_console_mock_port_ready(void *usr, uint32_t port_id)
+static inline void hs_console_mock_port_ready(hs_common_virtio_console_t *dev, uint32_t port_id)
 {
-    hs_console_test_mock_t *m = (hs_console_test_mock_t *)usr;
+    hs_console_test_mock_t *m = (hs_console_test_mock_t *)dev->backend_copy.usr;
     m->port_ready_calls++;
     m->last_ready_port = port_id;
 }
 
-static inline void hs_console_mock_port_removed(void *usr, uint32_t port_id)
+static inline void hs_console_mock_port_removed(hs_common_virtio_console_t *dev, uint32_t port_id)
 {
-    hs_console_test_mock_t *m = (hs_console_test_mock_t *)usr;
+    hs_console_test_mock_t *m = (hs_console_test_mock_t *)dev->backend_copy.usr;
     m->port_removed_calls++;
     m->last_removed_port = port_id;
 }
 
-static inline void hs_console_mock_queue_reset(void *usr, uint16_t queue_index)
+static inline void hs_console_mock_queue_reset(hs_common_virtio_console_t *dev, uint16_t queue_index)
 {
-    hs_console_test_mock_t *m = (hs_console_test_mock_t *)usr;
+    hs_console_test_mock_t *m = (hs_console_test_mock_t *)dev->backend_copy.usr;
     m->queue_reset_calls++;
     m->last_queue_reset = queue_index;
 }
 
-static inline void hs_console_mock_reset(void *usr)
+static inline void hs_console_mock_reset(hs_common_virtio_console_t *dev)
 {
-    hs_console_test_mock_t *m = (hs_console_test_mock_t *)usr;
+    hs_console_test_mock_t *m = (hs_console_test_mock_t *)dev->backend_copy.usr;
     m->reset_calls++;
 }
 
-static inline void hs_console_mock_stop(void *usr)
+static inline void hs_console_mock_stop(hs_common_virtio_console_t *dev)
 {
-    hs_console_test_mock_t *m = (hs_console_test_mock_t *)usr;
+    hs_console_test_mock_t *m = (hs_console_test_mock_t *)dev->backend_copy.usr;
     m->stop_calls++;
 }
 

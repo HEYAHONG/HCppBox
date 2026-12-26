@@ -1,16 +1,14 @@
 #include "hs_virtio_test_common.h"
 
-static uint32_t test_qsize(void *usr, const hs_common_virtio_device_t *dev, uint32_t index)
+static uint32_t test_qsize(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    (void)usr;
     if(index == 0) return 8;
     if(index == 1) return hs_common_virtio_device_feature_negotiated_locked(dev, 1) ? 16 : 0;
     return 0;
 }
 
-static uint32_t test_qrole(void *usr, const hs_common_virtio_device_t *dev, uint32_t index)
+static uint32_t test_qrole(hs_common_virtio_device_t *dev, uint32_t index)
 {
-    (void)usr;
     if(index == 0) return 1;
     if(index == 1) return hs_common_virtio_device_feature_negotiated_locked(dev, 1) ? 2 : 0;
     return 0;

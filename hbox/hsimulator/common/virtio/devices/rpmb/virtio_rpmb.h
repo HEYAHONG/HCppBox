@@ -67,16 +67,19 @@ typedef struct hs_common_virtio_rpmb_backend
 {
     void *usr;
     const hs_common_virtio_rpmb_backend_config_t *config;
-    bool (*key_present)(void *usr);
-    bool (*key_program)(void *usr, const uint8_t key[32]);
-    uint32_t (*counter_get)(void *usr);
-    bool (*counter_commit)(void *usr, uint32_t new_counter);
-    bool (*data_read_block)(void *usr, uint16_t address, uint8_t data[256]);
-    bool (*data_write_block)(void *usr, uint16_t address, const uint8_t data[256]);
-    bool (*mac_begin)(void *usr, const uint8_t key[32]);
-    bool (*mac_update)(void *usr, const uint8_t *data, uint32_t len);
-    bool (*mac_final)(void *usr, uint8_t out[32]);
-    void (*deinit)(void *usr);
+    bool (*key_present)(hs_common_virtio_rpmb_t *dev);
+    bool (*key_program)(hs_common_virtio_rpmb_t *dev, const uint8_t key[32]);
+    uint32_t (*counter_get)(hs_common_virtio_rpmb_t *dev);
+    bool (*counter_commit)(hs_common_virtio_rpmb_t *dev, uint32_t new_counter);
+    bool (*data_read_block)(hs_common_virtio_rpmb_t *dev, uint16_t address,
+            uint8_t data[256]);
+    bool (*data_write_block)(hs_common_virtio_rpmb_t *dev, uint16_t address,
+            const uint8_t data[256]);
+    bool (*mac_begin)(hs_common_virtio_rpmb_t *dev, const uint8_t key[32]);
+    bool (*mac_update)(hs_common_virtio_rpmb_t *dev, const uint8_t *data,
+            uint32_t len);
+    bool (*mac_final)(hs_common_virtio_rpmb_t *dev, uint8_t out[32]);
+    void (*deinit)(hs_common_virtio_rpmb_t *dev);
 } hs_common_virtio_rpmb_backend_t;
 
 typedef struct hs_common_virtio_rpmb_req_ctx

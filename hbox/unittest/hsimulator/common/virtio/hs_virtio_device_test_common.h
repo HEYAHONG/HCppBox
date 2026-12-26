@@ -132,7 +132,7 @@ static inline void hs_vt_legacy_guest_features(hs_common_virtio_device_t *dev,
     }
     if(dev->ops != NULL && dev->ops->features_commit != NULL)
     {
-        dev->ops->features_commit(dev->usr, dev, true);
+        dev->ops->features_commit(dev, true);
     }
     hs_common_virtio_device_queues_refresh_locked(dev);
     hs_common_virtio_device_unlock_and_flush(dev);
