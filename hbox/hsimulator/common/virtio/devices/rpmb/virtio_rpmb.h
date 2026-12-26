@@ -89,7 +89,7 @@ typedef struct hs_common_virtio_rpmb_req_ctx
     uint32_t reserved_flags;
 } hs_common_virtio_rpmb_req_ctx_t;
 
-typedef struct hs_common_virtio_rpmb_t
+struct hs_common_virtio_rpmb_t
 {
     hs_common_virtio_device_t base;
     hs_common_virtio_mmio_t mmio;
@@ -105,7 +105,7 @@ typedef struct hs_common_virtio_rpmb_t
     uint32_t auth_key_valid : 1;
     uint32_t active : 1;
     uint32_t reserved_flags : 30;
-} hs_common_virtio_rpmb_t;
+};
 
 typedef struct hs_common_virtio_rpmb_runtime
 {

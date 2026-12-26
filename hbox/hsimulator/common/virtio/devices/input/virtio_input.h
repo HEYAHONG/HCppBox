@@ -78,7 +78,7 @@ typedef struct hs_common_virtio_input_backend
     void (*reset)(hs_common_virtio_input_t *dev);
 } hs_common_virtio_input_backend_t;
 
-typedef struct hs_common_virtio_input_t
+struct hs_common_virtio_input_t
 {
     hs_common_virtio_device_t base;
     hs_common_virtio_mmio_t mmio;
@@ -106,7 +106,7 @@ typedef struct hs_common_virtio_input_t
     uint32_t drain_for_suspend : 1;
     uint32_t suspend_failed : 1;
     uint32_t reserved_flags : 29;
-} hs_common_virtio_input_t;
+};
 
 typedef struct hs_common_virtio_input_runtime
 {

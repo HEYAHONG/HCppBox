@@ -73,8 +73,8 @@ static bool run(void)
     uint8_t got[32]; hs_virtio_test_mem_load_bytes(&g_env.mem, a0, got, 32);
     HS_VIRTIO_TEST_CHECK(memcmp(got, sentinel, 32) == 0);
     /* held 槽保留，较小序列可投递 */
-    hs_common_virtio_input_event_t small[2] = {{1, 55, 7}, {0, 0, 0}};
-    HS_VIRTIO_TEST_CHECK(hs_common_virtio_input_event_sequence_push(&g_dev, small, 2));
+    hs_common_virtio_input_event_t small_seq[2] = {{1, 55, 7}, {0, 0, 0}};
+    HS_VIRTIO_TEST_CHECK(hs_common_virtio_input_event_sequence_push(&g_dev, small_seq, 2));
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(hs_input_used_idx(&g_dev, 0) == 2);
     HS_VIRTIO_TEST_CHECK(g_dev.evt_count == 14);
@@ -86,7 +86,7 @@ static bool run(void)
     hs_input_publish(&g_dev, 0, 1, a0 + 64u, 32, true, 0, 0);
     hs_vt_notify(&g_dev.base, 0);
     HS_VIRTIO_TEST_CHECK(g_dev.evt_count == 2);
-    hs_common_virtio_input_event_sequence_push(&g_dev, small, 2);
+    hs_common_virtio_input_event_sequence_push(&g_dev, small_seq, 2);
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(g_dev.evt_count == 0 && hs_input_used_idx(&g_dev, 0) == 2);
     /* 复用已完成描述符0/1再投递 */
@@ -94,8 +94,8 @@ static bool run(void)
     hs_input_publish(&g_dev, 0, 1, a0 + 64u, 32, true, 0, 0);
     hs_vt_notify(&g_dev.base, 0);
     HS_VIRTIO_TEST_CHECK(g_dev.evt_count == 2);
-    small[0].code = 56; small[0].value = 8;
-    HS_VIRTIO_TEST_CHECK(hs_common_virtio_input_event_sequence_push(&g_dev, small, 2));
+    small_seq[0].code = 56; small_seq[0].value = 8;
+    HS_VIRTIO_TEST_CHECK(hs_common_virtio_input_event_sequence_push(&g_dev, small_seq, 2));
     HS_VIRTIO_TEST_CHECK(hs_vt_loop(&g_dev.base) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(hs_input_used_idx(&g_dev, 0) == 4);
     hs_input_load_event(&g_env.mem, a0, &ev);

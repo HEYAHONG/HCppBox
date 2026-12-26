@@ -234,7 +234,7 @@ typedef struct hs_common_virtio_scsi_subscription
     uint32_t valid;
 } hs_common_virtio_scsi_subscription_t;
 
-typedef struct hs_common_virtio_scsi_t
+struct hs_common_virtio_scsi_t
 {
     hs_common_virtio_device_t base;
     hs_common_virtio_mmio_t mmio;
@@ -258,7 +258,7 @@ typedef struct hs_common_virtio_scsi_t
         uint32_t events_dropped : 1;
         uint32_t reserved_flags : 31;
     } flags;
-} hs_common_virtio_scsi_t;
+};
 
 typedef struct hs_common_virtio_scsi_runtime
 {

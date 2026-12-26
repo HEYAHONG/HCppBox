@@ -174,7 +174,7 @@ typedef struct hs_common_virtio_fs_slot
     uint32_t has_write;
 } hs_common_virtio_fs_slot_t;
 
-typedef struct hs_common_virtio_fs_t
+struct hs_common_virtio_fs_t
 {
     hs_common_virtio_device_t base;
     hs_common_virtio_mmio_t mmio;
@@ -195,7 +195,7 @@ typedef struct hs_common_virtio_fs_t
         uint32_t notify_supported : 1;
         uint32_t reserved_flags : 28;
     } flags;
-} hs_common_virtio_fs_t;
+};
 
 typedef struct hs_common_virtio_fs_runtime
 {

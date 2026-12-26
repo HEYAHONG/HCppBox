@@ -229,7 +229,7 @@ typedef struct hs_common_virtio_vsock_tx_slot
     uint32_t reserved_bits : 31;
 } hs_common_virtio_vsock_tx_slot_t;
 
-typedef struct hs_common_virtio_vsock_t
+struct hs_common_virtio_vsock_t
 {
     hs_common_virtio_device_t base;
     hs_common_virtio_mmio_t mmio;
@@ -261,7 +261,7 @@ typedef struct hs_common_virtio_vsock_t
     uint32_t reserved_runtime : 27;
     uint64_t pending_cid_set_value;
     uint64_t pending_transport_reset_cid;
-} hs_common_virtio_vsock_t;
+};
 
 typedef struct hs_common_virtio_vsock_runtime
 {

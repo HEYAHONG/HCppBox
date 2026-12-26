@@ -359,7 +359,7 @@ typedef struct hs_common_virtio_net_rss_context
     hs_common_virtio_net_rss_config_t cfg;
 } hs_common_virtio_net_rss_context_t;
 
-typedef struct hs_common_virtio_net_t
+struct hs_common_virtio_net_t
 {
     hs_common_virtio_device_t base;
     hs_common_virtio_mmio_t mmio;
@@ -430,7 +430,7 @@ typedef struct hs_common_virtio_net_t
     uint32_t drain_for_suspend : 1;
     uint32_t rx_poll_wanted : 1;
     uint32_t reserved_runtime_flags : 29;
-} hs_common_virtio_net_t;
+};
 
 typedef struct hs_common_virtio_net_runtime
 {

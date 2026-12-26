@@ -267,7 +267,7 @@ typedef struct hs_common_virtio_blk_slot
     uint32_t zone_op_start; /* 0 无,1 zoned reset/se */
 } hs_common_virtio_blk_slot_t;
 
-typedef struct hs_common_virtio_blk_t
+struct hs_common_virtio_blk_t
 {
     hs_common_virtio_device_t base;
     hs_common_virtio_mmio_t mmio;
@@ -295,7 +295,7 @@ typedef struct hs_common_virtio_blk_t
     uint32_t open_zones;
     uint32_t active_zones;
     hs_common_virtio_blk_zone_t zones[HS_COMMON_VIRTIO_BLK_MAX_ZONES];
-} hs_common_virtio_blk_t;
+};
 
 typedef struct hs_common_virtio_blk_runtime
 {

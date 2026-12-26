@@ -159,7 +159,7 @@ typedef struct hs_common_virtio_console_event
     uint8_t name[HS_COMMON_VIRTIO_CONSOLE_MAX_NAME];
 } hs_common_virtio_console_event_t;
 
-typedef struct hs_common_virtio_console_t
+struct hs_common_virtio_console_t
 {
     hs_common_virtio_device_t base;
     hs_common_virtio_mmio_t mmio;
@@ -182,7 +182,7 @@ typedef struct hs_common_virtio_console_t
     uint32_t backend_failed : 1;
     uint32_t suspend_failed : 1;
     uint32_t reserved_runtime_flags : 28;
-} hs_common_virtio_console_t;
+};
 
 typedef struct hs_common_virtio_console_runtime
 {

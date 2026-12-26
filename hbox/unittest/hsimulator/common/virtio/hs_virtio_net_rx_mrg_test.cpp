@@ -63,8 +63,8 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(g_mock.rx_release_calls == rel + 1);
     HS_VIRTIO_TEST_CHECK(hs_vt_split_used_idx(&g_env.mem, 0x3000) == 2);
     /* 小包仍可用 held 槽交付 */
-    uint8_t small[32]; make_frame(small, 14);
-    hs_net_add_rx(&g_mock, small, 14, 0, 0, 0, 0, 0, 0, 0, 0, false, false);
+    uint8_t small_buf[32]; make_frame(small_buf, 14);
+    hs_net_add_rx(&g_mock, small_buf, 14, 0, 0, 0, 0, 0, 0, 0, 0, false, false);
     HS_VIRTIO_TEST_CHECK(hs_net_loop_dev(&g_dev) == HS_COMMON_VIRTIO_OK);
     HS_VIRTIO_TEST_CHECK(hs_vt_split_used_idx(&g_env.mem, 0x3000) == 3);
     HS_VIRTIO_TEST_CHECK(hs_vt_split_used_len(&g_env.mem, 0x3000, 2) == 12 + 14);

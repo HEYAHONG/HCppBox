@@ -139,7 +139,7 @@ typedef struct hs_common_virtio_mem_req_ctx
     uint32_t used_len;
 } hs_common_virtio_mem_req_ctx_t;
 
-typedef struct hs_common_virtio_mem_t
+struct hs_common_virtio_mem_t
 {
     hs_common_virtio_device_t base;
     hs_common_virtio_mmio_t mmio;
@@ -169,7 +169,7 @@ typedef struct hs_common_virtio_mem_t
         uint32_t suspending : 1;
         uint32_t reserved_flags : 27;
     } flags;
-} hs_common_virtio_mem_t;
+};
 
 typedef struct hs_common_virtio_mem_runtime
 {
