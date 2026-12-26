@@ -12,6 +12,7 @@
 #include "stdlib.h"
 #include "stdbool.h"
 #include "serial/8250/8250.h"
+#include "virtio/virtio.h"
 
 #endif // __HS_COMMON_H__
 

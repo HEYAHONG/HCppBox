@@ -20,3 +20,9 @@
 在[Qemu](https://www.qemu.org/)的非x86平台模拟中，无论是运行操作系统（如Linux），还是直接跑裸机代码，串口是最基础的交互方式。
 
 具体说明见[serial/8250](serial/8250)。
+
+## virtio外设
+
+本组件用于实现基于MMIO传输的virtio外设模拟（支持MMIO Version 1/2/3以及规范定义的23类设备），提供静态内存布局、可选锁回调与loop驱动接口，数据面通过后端回调接入。
+
+具体说明见[virtio](virtio)。
