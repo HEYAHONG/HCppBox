@@ -32,7 +32,8 @@ static bool run(void)
     uint32_t used = hs_vt_q_used_idx(&g_env.mem, 2);
     hs_common_virtio_fs_req_complete(&g_dev, token, ctx, 0, 0, false);
     HS_VIRTIO_TEST_CHECK(hs_vt_q_used_idx(&g_env.mem, 2) == used);
-    HS_VIRTIO_TEST_CHECK(!hs_common_virtio_fs_req_read(&g_dev, token, 0, (uint8_t[4]){0}, 4));
+    uint8_t zero_buf[4] = {0};
+    HS_VIRTIO_TEST_CHECK(!hs_common_virtio_fs_req_read(&g_dev, token, 0, zero_buf, 4));
     /* 其他队列不受影响；槽复用新 token 与旧 token 隔离 */
     g_mock.pending_token_valid = 0;
     hs_fs_test_reset_pub(2);

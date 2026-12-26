@@ -44,8 +44,9 @@ static bool run(void)
     HS_VIRTIO_TEST_CHECK(buf[0] == 0x50 && buf[399] == (uint8_t)(0x50 + (399 & 0x3f)));
     HS_VIRTIO_TEST_CHECK(buf[400] == (uint8_t)(0x50 + (400 & 0x3f)));
     HS_VIRTIO_TEST_CHECK(!hs_common_virtio_blk_req_read(&g_dev, token, 16 + 1000, buf, 25));
-    HS_VIRTIO_TEST_CHECK(hs_common_virtio_blk_req_write(&g_dev, token, 0, (uint8_t[1]){0}, 1));
-    HS_VIRTIO_TEST_CHECK(!hs_common_virtio_blk_req_write(&g_dev, token, 1, (uint8_t[1]){0}, 1));
+    uint8_t zero_byte[1] = {0};
+    HS_VIRTIO_TEST_CHECK(hs_common_virtio_blk_req_write(&g_dev, token, 0, zero_byte, 1));
+    HS_VIRTIO_TEST_CHECK(!hs_common_virtio_blk_req_write(&g_dev, token, 1, zero_byte, 1));
     HS_VIRTIO_TEST_CHECK(!hs_common_virtio_blk_req_segment(&g_dev, token, 0, NULL));
     hs_common_virtio_blk_req_complete_locked(&g_dev, token, ctx,
             HS_COMMON_VIRTIO_BLK_BACKEND_OK, 0);

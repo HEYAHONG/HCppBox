@@ -67,7 +67,8 @@ static bool run(void)
     hs_rpmb_mac_state_begin(g_mock.key, st);
     hs_rpmb_mac_state_update(st, g_env.mem.buf + 0x14000 + 228, 284);
     hs_rpmb_mac_state_update(st, g_env.mem.buf + 0x14200 + 228, 284);
-    put_key_mac_frame(0x14000 + 196, (const uint8_t[32]){0});
+    const uint8_t zero_key_mac[32] = {0};
+    put_key_mac_frame(0x14000 + 196, zero_key_mac);
     put_key_mac_frame(0x14200 + 196, st);
     uint64_t desc = hs_vt_q_base(0, 0);
     uint32_t slot = hs_rpmb_test_slot_seq % 16u;

@@ -62,20 +62,20 @@ extern "C"
 #define VIRTIO_MEDIA_EVT_CONFIG_CHANGED 100u
 #define VIRTIO_MEDIA_MAX_PLANES 8u
 
-struct virtio_media_cmd_header { uint32_t cmd; uint32_t __reserved; };
-struct virtio_media_resp_header { uint32_t status; uint32_t __reserved; };
+struct virtio_media_cmd_header { uint32_t cmd; uint32_t reserved; };
+struct virtio_media_resp_header { uint32_t status; uint32_t reserved; };
 struct virtio_media_cmd_open { struct virtio_media_cmd_header hdr; };
 struct virtio_media_resp_open
 {
     struct virtio_media_resp_header hdr;
     uint32_t session_id;
-    uint32_t __reserved;
+    uint32_t reserved;
 };
 struct virtio_media_cmd_close
 {
     struct virtio_media_cmd_header hdr;
     uint32_t session_id;
-    uint32_t __reserved;
+    uint32_t reserved;
 };
 struct virtio_media_cmd_ioctl
 {
@@ -103,7 +103,7 @@ struct virtio_media_cmd_munmap
     uint64_t driver_addr;
 };
 struct virtio_media_resp_munmap { struct virtio_media_resp_header hdr; };
-struct virtio_media_sg_entry { uint64_t start; uint32_t len; uint32_t __reserved; };
+struct virtio_media_sg_entry { uint64_t start; uint32_t len; uint32_t reserved; };
 struct virtio_media_event_header { uint32_t event; uint32_t session_id; };
 #ifdef errno
 #pragma push_macro("errno")
@@ -114,7 +114,7 @@ struct virtio_media_event_error
 {
     struct virtio_media_event_header hdr;
     uint32_t errno;
-    uint32_t __reserved;
+    uint32_t reserved;
 };
 struct virtio_media_event_dqbuf
 {
