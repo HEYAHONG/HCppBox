@@ -5,7 +5,7 @@
 
 #include <stdarg.h>
 
-#if defined(__GNUC__) && !defined(_WIN32)
+#if defined(__GNUC__) && !defined(_WIN32) && !defined(__CYGWIN__) && !defined(__MSYS__)
 # define INTERNAL __attribute__((visibility("internal")))
 #else
 # define INTERNAL

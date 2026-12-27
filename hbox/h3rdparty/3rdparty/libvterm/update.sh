@@ -66,9 +66,9 @@ then
 	rsync -rl --progress  "${script_dir}/libvterm/LICENSE" "${script_dir}/"
 	rsync -rl --progress  "${script_dir}/libvterm/include/" "${script_dir}/"
 	rsync -rl --progress  "${script_dir}/libvterm/src/" "${script_dir}/"
-	#修复Windows平台不支持GCC visibility("internal")属性（MinGW下__GNUC__已定义，
-	#但该属性在Windows平台不适用），仅在非Windows平台启用INTERNAL属性。
-	sed -i 's/^#if defined(__GNUC__)$/#if defined(__GNUC__) \&\& !defined(_WIN32)/' "${script_dir}/vterm_internal.h"
+	#修复PE格式平台（Windows/MinGW/Cygwin/MSYS2）不支持GCC visibility("internal")属性
+	#（这些平台可能已定义__GNUC__，但该属性不适用），仅在非PE平台启用INTERNAL属性。
+	sed -i 's/^#if defined(__GNUC__)$/#if defined(__GNUC__) \&\& !defined(_WIN32) \&\& !defined(__CYGWIN__) \&\& !defined(__MSYS__)/' "${script_dir}/vterm_internal.h"
 	#Windows SDK（rpcndr.h）将small定义为char的宏，会使libvterm头文件中的small位域
 	#以及rect.h中的small参数在MSVC下报C2632错误（'int' followed by 'char' is illegal）。
 	#此处将头文件与源代码中的small标识符统一重命名为smallfont，避免与外部头文件
