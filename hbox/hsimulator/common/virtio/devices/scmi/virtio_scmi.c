@@ -22,7 +22,7 @@ uint64_t virtio_scmi_next_token_locked(hs_common_virtio_scmi_t *dev)
     return dev->next_token;
 }
 
-static bool scmi_shmid_valid(uint32_t shmid)
+static bool hs_common_scmi_shmid_valid(uint32_t shmid)
 {
     return shmid == 1u || shmid == 2u || shmid == 3u ||
            (shmid >= 0x80u && shmid <= 0xffu);
@@ -62,7 +62,7 @@ hs_common_virtio_error_t virtio_scmi_ops_init_cb(hs_common_virtio_device_t *dev)
     for(uint32_t i = 0; i < d->caps.shm_count; i++)
     {
         const hs_common_virtio_scmi_shm_cfg_t *s = &d->caps.shm[i];
-        if(!scmi_shmid_valid(s->shmid) || s->size == 0 ||
+        if(!hs_common_scmi_shmid_valid(s->shmid) || s->size == 0 ||
            !hs_common_virtio_range_valid(s->base, s->size))
         {
             return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
@@ -241,7 +241,7 @@ hs_common_virtio_error_t virtio_scmi_queue_notify_cb(hs_common_virtio_device_t *
     return virtio_scmi_events_send_locked(d);
 }
 
-static void virtio_scmi_completion_cb(hs_common_virtio_scmi_t *dev, uint64_t token,
+static void hs_common_virtio_scmi_completion_cb(hs_common_virtio_scmi_t *dev, uint64_t token,
         void *req_ctx, int status)
 {
     if(dev == NULL || token == 0)
@@ -276,7 +276,7 @@ hs_common_virtio_error_t virtio_scmi_loop_cb(hs_common_virtio_device_t *dev)
            !hs_common_virtio_queue_is_resetting_locked(q0))
         {
             (void)d->backend->poll_completions(d,
-                    virtio_scmi_completion_cb, d, 8u);
+                    hs_common_virtio_scmi_completion_cb, d, 8u);
         }
     }
     if(d->cmd.active && d->cmd.pending && d->cmd.completion_ready)

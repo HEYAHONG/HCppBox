@@ -12,22 +12,22 @@
 #define VIRTIO_IOMMU_FAULT_EINVAL 22
 #define VIRTIO_IOMMU_FAULT_ENOSPC 28
 
-static void io_wr16(uint8_t *buf, uint16_t v)
+static void hs_common_io_wr16(uint8_t *buf, uint16_t v)
 {
     hs_common_virtio_encode_u16(buf, v, false);
 }
 
-static void io_wr32(uint8_t *buf, uint32_t v)
+static void hs_common_io_wr32(uint8_t *buf, uint32_t v)
 {
     hs_common_virtio_encode_u32(buf, v, false);
 }
 
-static void io_wr64(uint8_t *buf, uint64_t v)
+static void hs_common_io_wr64(uint8_t *buf, uint64_t v)
 {
     hs_common_virtio_encode_u64(buf, v, false);
 }
 
-static bool io_chain_only_write(const hs_common_virtio_chain_t *chain)
+static bool hs_common_io_chain_only_write(const hs_common_virtio_chain_t *chain)
 {
     if(chain == NULL || chain->readable_len != 0 || !chain->has_write)
     {
@@ -69,7 +69,7 @@ bool virtio_iommu_eventq_valid_locked(hs_common_virtio_iommu_t *dev)
     bool valid = false;
     if(err == HS_COMMON_VIRTIO_OK)
     {
-        valid = io_chain_only_write(&chain) && chain.writable_len >= 24u;
+        valid = hs_common_io_chain_only_write(&chain) && chain.writable_len >= 24u;
     }
     hs_common_virtio_queue_peek_rollback_locked(q, &cursor);
     return valid;
@@ -161,15 +161,15 @@ int hs_common_virtio_iommu_fault_push(hs_common_virtio_iommu_t *dev,
     return r;
 }
 
-static void io_serialize_fault(const hs_common_virtio_iommu_fault_rec_t *f,
+static void hs_common_io_serialize_fault(const hs_common_virtio_iommu_fault_rec_t *f,
         uint8_t out[24])
 {
     memset(out, 0, 24);
     out[0] = f->reason;
-    io_wr32(out + 4, f->flags);
-    io_wr32(out + 8, f->endpoint);
-    io_wr64(out + 16, (f->flags & VIRTIO_IOMMU_FAULT_F_ADDRESS) ? f->address : 0);
-    (void)io_wr16;
+    hs_common_io_wr32(out + 4, f->flags);
+    hs_common_io_wr32(out + 8, f->endpoint);
+    hs_common_io_wr64(out + 16, (f->flags & VIRTIO_IOMMU_FAULT_F_ADDRESS) ? f->address : 0);
+    (void)hs_common_io_wr16;
 }
 
 hs_common_virtio_error_t virtio_iommu_fault_send_locked(hs_common_virtio_iommu_t *dev)
@@ -220,7 +220,7 @@ hs_common_virtio_error_t virtio_iommu_fault_send_locked(hs_common_virtio_iommu_t
             hs_common_virtio_queue_peek_rollback_locked(q, &cursor);
             return err == HS_COMMON_VIRTIO_ERR_STATE ? HS_COMMON_VIRTIO_OK : err;
         }
-        if(!io_chain_only_write(&chain) || chain.writable_len < 24u)
+        if(!hs_common_io_chain_only_write(&chain) || chain.writable_len < 24u)
         {
             hs_common_virtio_queue_peek_rollback_locked(q, &cursor);
             break;
@@ -231,7 +231,7 @@ hs_common_virtio_error_t virtio_iommu_fault_send_locked(hs_common_virtio_iommu_t
             return err;
         }
         uint8_t fbuf[24];
-        io_serialize_fault(&dev->faults[dev->fault_head], fbuf);
+        hs_common_io_serialize_fault(&dev->faults[dev->fault_head], fbuf);
         if(hs_common_virtio_chain_write(&chain, &dev->base.mem, 0, fbuf,
                 sizeof(fbuf), NULL) != HS_COMMON_VIRTIO_OK)
         {
@@ -257,7 +257,7 @@ hs_common_virtio_error_t virtio_iommu_fault_send_locked(hs_common_virtio_iommu_t
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void io_fault_cb(hs_common_virtio_iommu_t *dev, const hs_common_virtio_iommu_fault_rec_t *f)
+static void hs_common_io_fault_cb(hs_common_virtio_iommu_t *dev, const hs_common_virtio_iommu_fault_rec_t *f)
 {
     if(dev == NULL || f == NULL)
     {
@@ -287,5 +287,5 @@ void virtio_iommu_fault_poll_locked(hs_common_virtio_iommu_t *dev)
     }
     uint32_t free_slots = HS_COMMON_VIRTIO_IOMMU_MAX_PENDING_FAULTS - dev->fault_count;
     uint32_t max = free_slots > 8u ? 8u : free_slots;
-    (void)dev->backend->poll_faults(dev, io_fault_cb, dev, max);
+    (void)dev->backend->poll_faults(dev, hs_common_io_fault_cb, dev, max);
 }

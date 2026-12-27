@@ -238,7 +238,7 @@ hs_common_virtio_error_t virtio_blk_complete_slot_locked(hs_common_virtio_blk_t 
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_blk_try_complete_slot_locked(
+static hs_common_virtio_error_t hs_common_virtio_blk_try_complete_slot_locked(
         hs_common_virtio_blk_t *dev, hs_common_virtio_blk_slot_t *slot)
 {
     if(dev == NULL || slot == NULL || slot->state != VIRTIO_BLK_SLOT_ACTIVE)
@@ -274,7 +274,7 @@ hs_common_virtio_error_t virtio_blk_submit_slot_locked(
         slot->has_result = 1;
         slot->done = 1;
     }
-    return virtio_blk_try_complete_slot_locked(dev, slot);
+    return hs_common_virtio_blk_try_complete_slot_locked(dev, slot);
 }
 
 bool virtio_blk_neg_locked(hs_common_virtio_blk_t *dev, uint32_t bit)
@@ -358,7 +358,7 @@ bool virtio_blk_range_valid(hs_common_virtio_blk_t *dev, uint64_t sector,
     return true;
 }
 
-static hs_common_virtio_error_t virtio_blk_handle_out_locked(
+static hs_common_virtio_error_t hs_common_virtio_blk_handle_out_locked(
         hs_common_virtio_blk_t *dev, uint32_t qidx, uint32_t pool_index,
         const hs_common_virtio_chain_t *chain, uint32_t flags, uint64_t sector,
         uint64_t rlen, uint64_t wlen, bool legacy, bool fua)
@@ -555,7 +555,7 @@ static hs_common_virtio_error_t virtio_blk_handle_out_locked(
     return virtio_blk_submit_slot_locked(dev, slot, &view);
 }
 
-static hs_common_virtio_error_t virtio_blk_handle_in_locked(
+static hs_common_virtio_error_t hs_common_virtio_blk_handle_in_locked(
         hs_common_virtio_blk_t *dev, uint32_t qidx, uint32_t pool_index,
         const hs_common_virtio_chain_t *chain, uint32_t flags, uint64_t sector,
         uint64_t rlen, uint64_t wlen, bool legacy)
@@ -699,7 +699,7 @@ static hs_common_virtio_error_t virtio_blk_handle_in_locked(
     return virtio_blk_submit_slot_locked(dev, slot, &view);
 }
 
-static hs_common_virtio_error_t virtio_blk_handle_flush_locked(
+static hs_common_virtio_error_t hs_common_virtio_blk_handle_flush_locked(
         hs_common_virtio_blk_t *dev, uint32_t qidx, uint32_t pool_index,
         const hs_common_virtio_chain_t *chain, uint64_t sector, uint64_t wlen,
         bool legacy, uint32_t type)
@@ -736,7 +736,7 @@ static hs_common_virtio_error_t virtio_blk_handle_flush_locked(
     return virtio_blk_submit_slot_locked(dev, slot, &view);
 }
 
-static hs_common_virtio_error_t virtio_blk_handle_get_id_locked(
+static hs_common_virtio_error_t hs_common_virtio_blk_handle_get_id_locked(
         hs_common_virtio_blk_t *dev, uint32_t qidx,
         const hs_common_virtio_chain_t *chain, uint64_t wlen)
 {
@@ -762,12 +762,12 @@ static hs_common_virtio_error_t virtio_blk_handle_get_id_locked(
     return virtio_blk_complete_chain_locked(dev, qidx, chain, 21, true);
 }
 
-static uint16_t virtio_blk_clamp_lifetime(uint16_t v, uint16_t max_valid)
+static uint16_t hs_common_virtio_blk_clamp_lifetime(uint16_t v, uint16_t max_valid)
 {
     return v <= max_valid ? v : 0;
 }
 
-static hs_common_virtio_error_t virtio_blk_handle_get_lifetime_locked(
+static hs_common_virtio_error_t hs_common_virtio_blk_handle_get_lifetime_locked(
         hs_common_virtio_blk_t *dev, uint32_t qidx,
         const hs_common_virtio_chain_t *chain, uint64_t wlen, bool legacy)
 {
@@ -781,9 +781,9 @@ static hs_common_virtio_error_t virtio_blk_handle_get_lifetime_locked(
     {
         dev->backend_copy.get_lifetime(dev, &pre, &typ_a, &typ_b);
     }
-    pre = virtio_blk_clamp_lifetime(pre, 3);
-    typ_a = virtio_blk_clamp_lifetime(typ_a, 11);
-    typ_b = virtio_blk_clamp_lifetime(typ_b, 11);
+    pre = hs_common_virtio_blk_clamp_lifetime(pre, 3);
+    typ_a = hs_common_virtio_blk_clamp_lifetime(typ_a, 11);
+    typ_b = hs_common_virtio_blk_clamp_lifetime(typ_b, 11);
     uint8_t buf[6];
     memset(buf, 0, sizeof(buf));
     hs_common_virtio_encode_u16(buf + 0, pre, legacy);
@@ -812,7 +812,7 @@ typedef struct
     uint64_t data_len;
 } virtio_blk_seg_summary_t;
 
-static hs_common_virtio_error_t virtio_blk_parse_segment_cmds_locked(
+static hs_common_virtio_error_t hs_common_virtio_blk_parse_segment_cmds_locked(
         hs_common_virtio_blk_t *dev, uint32_t qidx,
         const hs_common_virtio_chain_t *chain,
         uint32_t type, uint64_t rlen, uint64_t wlen, bool legacy,
@@ -870,7 +870,7 @@ static hs_common_virtio_error_t virtio_blk_parse_segment_cmds_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_blk_handle_segment_cmd_locked(
+static hs_common_virtio_error_t hs_common_virtio_blk_handle_segment_cmd_locked(
         hs_common_virtio_blk_t *dev, uint32_t qidx, uint32_t pool_index,
         const hs_common_virtio_chain_t *chain, uint32_t type, uint64_t rlen,
         uint64_t wlen, bool legacy, uint64_t sector_unused)
@@ -878,7 +878,7 @@ static hs_common_virtio_error_t virtio_blk_handle_segment_cmd_locked(
     (void)sector_unused;
     virtio_blk_seg_summary_t summary;
     bool completed = false;
-    hs_common_virtio_error_t err = virtio_blk_parse_segment_cmds_locked(dev, qidx,
+    hs_common_virtio_error_t err = hs_common_virtio_blk_parse_segment_cmds_locked(dev, qidx,
             chain, type, rlen, wlen, legacy, &summary, &completed);
     if(completed || err != HS_COMMON_VIRTIO_OK)
     {
@@ -1176,22 +1176,22 @@ hs_common_virtio_error_t virtio_blk_handle_chain_locked(hs_common_virtio_blk_t *
     switch(type)
     {
     case HS_COMMON_VIRTIO_BLK_T_IN:
-        return virtio_blk_handle_in_locked(dev, qidx, pool_index, chain, flags,
+        return hs_common_virtio_blk_handle_in_locked(dev, qidx, pool_index, chain, flags,
                 sector, rlen, wlen, legacy);
     case HS_COMMON_VIRTIO_BLK_T_OUT:
-        return virtio_blk_handle_out_locked(dev, qidx, pool_index, chain, flags,
+        return hs_common_virtio_blk_handle_out_locked(dev, qidx, pool_index, chain, flags,
                 sector, rlen, wlen, legacy, fua);
     case HS_COMMON_VIRTIO_BLK_T_FLUSH:
-        return virtio_blk_handle_flush_locked(dev, qidx, pool_index, chain,
+        return hs_common_virtio_blk_handle_flush_locked(dev, qidx, pool_index, chain,
                 sector, wlen, legacy, HS_COMMON_VIRTIO_BLK_T_FLUSH);
     case HS_COMMON_VIRTIO_BLK_T_GET_ID:
-        return virtio_blk_handle_get_id_locked(dev, qidx, chain, wlen);
+        return hs_common_virtio_blk_handle_get_id_locked(dev, qidx, chain, wlen);
     case HS_COMMON_VIRTIO_BLK_T_GET_LIFETIME:
-        return virtio_blk_handle_get_lifetime_locked(dev, qidx, chain, wlen, legacy);
+        return hs_common_virtio_blk_handle_get_lifetime_locked(dev, qidx, chain, wlen, legacy);
     case HS_COMMON_VIRTIO_BLK_T_DISCARD:
     case HS_COMMON_VIRTIO_BLK_T_WRITE_ZEROES:
     case HS_COMMON_VIRTIO_BLK_T_SECURE_ERASE:
-        return virtio_blk_handle_segment_cmd_locked(dev, qidx, pool_index, chain,
+        return hs_common_virtio_blk_handle_segment_cmd_locked(dev, qidx, pool_index, chain,
                 type, rlen, wlen, legacy, sector);
     case HS_COMMON_VIRTIO_BLK_T_ZONE_REPORT:
         return virtio_blk_handle_zone_report_locked(dev, qidx, chain, sector,

@@ -26,7 +26,7 @@ bool hs_common_virtio_gpio_backend_get_irq_supported(
     return backend != NULL && backend->irq_supported != 0;
 }
 
-static bool virtio_gpio_names_valid(uint16_t ngpio, const uint8_t *names, uint32_t size)
+static bool hs_common_virtio_gpio_names_valid(uint16_t ngpio, const uint8_t *names, uint32_t size)
 {
     if(size == 0)
     {
@@ -83,7 +83,7 @@ static bool virtio_gpio_names_valid(uint16_t ngpio, const uint8_t *names, uint32
     return true;
 }
 
-static void virtio_gpio_line_init(hs_common_virtio_gpio_line_t *line)
+static void hs_common_virtio_gpio_line_init(hs_common_virtio_gpio_line_t *line)
 {
     memset(line, 0, sizeof(*line));
     line->direction = HS_COMMON_VIRTIO_GPIO_DIRECTION_NONE;
@@ -92,12 +92,12 @@ static void virtio_gpio_line_init(hs_common_virtio_gpio_line_t *line)
     line->irq_masked = 1;
 }
 
-static void virtio_gpio_slots_clear(hs_common_virtio_gpio_t *dev)
+static void hs_common_virtio_gpio_slots_clear(hs_common_virtio_gpio_t *dev)
 {
     memset(dev->event_slots, 0, sizeof(dev->event_slots));
 }
 
-static hs_common_virtio_error_t virtio_gpio_complete_chain_locked(
+static hs_common_virtio_error_t hs_common_virtio_gpio_complete_chain_locked(
         hs_common_virtio_gpio_t *dev, uint32_t queue_index,
         const hs_common_virtio_chain_t *chain, uint32_t used_len, bool has_write)
 {
@@ -118,14 +118,14 @@ static hs_common_virtio_error_t virtio_gpio_complete_chain_locked(
     return hs_common_virtio_queue_complete_locked(q, &c, NULL);
 }
 
-static hs_common_virtio_error_t virtio_gpio_write_byte_locked(
+static hs_common_virtio_error_t hs_common_virtio_gpio_write_byte_locked(
         hs_common_virtio_gpio_t *dev, const hs_common_virtio_chain_t *chain,
         uint32_t offset, uint8_t b)
 {
     return hs_common_virtio_chain_write(chain, &dev->base.mem, offset, &b, 1, NULL);
 }
 
-static hs_common_virtio_error_t virtio_gpio_finish_normal_locked(
+static hs_common_virtio_error_t hs_common_virtio_gpio_finish_normal_locked(
         hs_common_virtio_gpio_t *dev, const hs_common_virtio_chain_t *chain,
         uint8_t status, uint8_t value)
 {
@@ -148,7 +148,7 @@ static hs_common_virtio_error_t virtio_gpio_finish_normal_locked(
     }
     else if(in_len == 1)
     {
-        hs_common_virtio_error_t err = virtio_gpio_write_byte_locked(dev, chain, 0,
+        hs_common_virtio_error_t err = hs_common_virtio_gpio_write_byte_locked(dev, chain, 0,
                 HS_COMMON_VIRTIO_GPIO_ERR);
         if(err != HS_COMMON_VIRTIO_OK)
         {
@@ -157,27 +157,27 @@ static hs_common_virtio_error_t virtio_gpio_finish_normal_locked(
         used_len = 1;
         has_write = true;
     }
-    return virtio_gpio_complete_chain_locked(dev, 0, chain, used_len, has_write);
+    return hs_common_virtio_gpio_complete_chain_locked(dev, 0, chain, used_len, has_write);
 }
 
-static hs_common_virtio_error_t virtio_gpio_finish_status_only_locked(
+static hs_common_virtio_error_t hs_common_virtio_gpio_finish_status_only_locked(
         hs_common_virtio_gpio_t *dev, const hs_common_virtio_chain_t *chain,
         uint8_t status)
 {
     if(chain->writable_len >= 1)
     {
         hs_common_virtio_error_t err =
-                virtio_gpio_write_byte_locked(dev, chain, 0, status);
+                hs_common_virtio_gpio_write_byte_locked(dev, chain, 0, status);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
         }
-        return virtio_gpio_complete_chain_locked(dev, 0, chain, 1, true);
+        return hs_common_virtio_gpio_complete_chain_locked(dev, 0, chain, 1, true);
     }
-    return virtio_gpio_complete_chain_locked(dev, 0, chain, 0, false);
+    return hs_common_virtio_gpio_complete_chain_locked(dev, 0, chain, 0, false);
 }
 
-static void virtio_gpio_abort_line_binding(hs_common_virtio_gpio_t *dev,
+static void hs_common_virtio_gpio_abort_line_binding(hs_common_virtio_gpio_t *dev,
         uint32_t line_idx, uint8_t status)
 {
     hs_common_virtio_gpio_line_t *line = &dev->lines[line_idx];
@@ -196,7 +196,7 @@ static void virtio_gpio_abort_line_binding(hs_common_virtio_gpio_t *dev,
     line->irq_masked = 1;
 }
 
-static bool virtio_gpio_set_direction_backend(hs_common_virtio_gpio_t *dev,
+static bool hs_common_virtio_gpio_set_direction_backend(hs_common_virtio_gpio_t *dev,
         uint32_t line_idx, uint8_t new_direction)
 {
     hs_common_virtio_gpio_line_t *line = &dev->lines[line_idx];
@@ -230,7 +230,7 @@ static bool virtio_gpio_set_direction_backend(hs_common_virtio_gpio_t *dev,
         line->pending_level_valid = 0;
         line->pending_level = 0;
         line->event_done = 0;
-        virtio_gpio_abort_line_binding(dev, line_idx,
+        hs_common_virtio_gpio_abort_line_binding(dev, line_idx,
                 HS_COMMON_VIRTIO_GPIO_IRQ_STATUS_INVALID);
         line->irq_masked = 1;
         return true;
@@ -262,7 +262,7 @@ static bool virtio_gpio_set_direction_backend(hs_common_virtio_gpio_t *dev,
         if(old_irq != HS_COMMON_VIRTIO_GPIO_IRQ_NONE ||
            line->eventq_slot != VIRTIO_GPIO_NO_SLOT)
         {
-            virtio_gpio_abort_line_binding(dev, line_idx,
+            hs_common_virtio_gpio_abort_line_binding(dev, line_idx,
                     HS_COMMON_VIRTIO_GPIO_IRQ_STATUS_INVALID);
         }
         line->irq_type = HS_COMMON_VIRTIO_GPIO_IRQ_NONE;
@@ -288,7 +288,7 @@ static bool virtio_gpio_set_direction_backend(hs_common_virtio_gpio_t *dev,
                 (void)b->set_direction(dev, (uint16_t)line_idx, old_dir);
                 return false;
             }
-            virtio_gpio_abort_line_binding(dev, line_idx,
+            hs_common_virtio_gpio_abort_line_binding(dev, line_idx,
                     HS_COMMON_VIRTIO_GPIO_IRQ_STATUS_INVALID);
             line->irq_type = HS_COMMON_VIRTIO_GPIO_IRQ_NONE;
             line->irq_enabled = 0;
@@ -306,7 +306,7 @@ static bool virtio_gpio_set_direction_backend(hs_common_virtio_gpio_t *dev,
     return false;
 }
 
-static bool virtio_gpio_irq_type_valid(uint32_t type)
+static bool hs_common_virtio_gpio_irq_type_valid(uint32_t type)
 {
     return type == HS_COMMON_VIRTIO_GPIO_IRQ_NONE ||
            type == HS_COMMON_VIRTIO_GPIO_IRQ_EDGE_RISING ||
@@ -316,7 +316,7 @@ static bool virtio_gpio_irq_type_valid(uint32_t type)
            type == HS_COMMON_VIRTIO_GPIO_IRQ_LEVEL_LOW;
 }
 
-static hs_common_virtio_error_t virtio_gpio_handle_request_locked(
+static hs_common_virtio_error_t hs_common_virtio_gpio_handle_request_locked(
         hs_common_virtio_gpio_t *dev, const hs_common_virtio_chain_t *chain)
 {
     uint64_t out_len = chain->readable_len;
@@ -325,14 +325,14 @@ static hs_common_virtio_error_t virtio_gpio_handle_request_locked(
     {
         if(in_len >= 1)
         {
-            return virtio_gpio_finish_status_only_locked(dev, chain,
+            return hs_common_virtio_gpio_finish_status_only_locked(dev, chain,
                     HS_COMMON_VIRTIO_GPIO_ERR);
         }
-        return virtio_gpio_complete_chain_locked(dev, 0, chain, 0, false);
+        return hs_common_virtio_gpio_complete_chain_locked(dev, 0, chain, 0, false);
     }
     if(in_len == 0)
     {
-        return virtio_gpio_complete_chain_locked(dev, 0, chain, 0, false);
+        return hs_common_virtio_gpio_complete_chain_locked(dev, 0, chain, 0, false);
     }
     uint8_t req[8];
     hs_common_virtio_error_t err = hs_common_virtio_chain_read(chain,
@@ -346,7 +346,7 @@ static hs_common_virtio_error_t virtio_gpio_handle_request_locked(
     uint32_t value = hs_common_virtio_decode_u32(req + 4, false);
     if(type != HS_COMMON_VIRTIO_GPIO_MSG_GET_LINE_NAMES && in_len < 2)
     {
-        return virtio_gpio_finish_status_only_locked(dev, chain,
+        return hs_common_virtio_gpio_finish_status_only_locked(dev, chain,
                 HS_COMMON_VIRTIO_GPIO_ERR);
     }
     if(type == HS_COMMON_VIRTIO_GPIO_MSG_GET_LINE_NAMES)
@@ -355,10 +355,10 @@ static hs_common_virtio_error_t virtio_gpio_handle_request_locked(
         if(gpio != 0 || value != 0 || names_size == 0 ||
            in_len < (uint64_t)names_size + 1u)
         {
-            return virtio_gpio_finish_status_only_locked(dev, chain,
+            return hs_common_virtio_gpio_finish_status_only_locked(dev, chain,
                     HS_COMMON_VIRTIO_GPIO_ERR);
         }
-        err = virtio_gpio_write_byte_locked(dev, chain, 0, HS_COMMON_VIRTIO_GPIO_OK);
+        err = hs_common_virtio_gpio_write_byte_locked(dev, chain, 0, HS_COMMON_VIRTIO_GPIO_OK);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
@@ -369,12 +369,12 @@ static hs_common_virtio_error_t virtio_gpio_handle_request_locked(
         {
             return err;
         }
-        return virtio_gpio_complete_chain_locked(dev, 0, chain,
+        return hs_common_virtio_gpio_complete_chain_locked(dev, 0, chain,
                 names_size + 1u, true);
     }
     if(gpio >= dev->backend_copy.ngpio)
     {
-        return virtio_gpio_finish_normal_locked(dev, chain,
+        return hs_common_virtio_gpio_finish_normal_locked(dev, chain,
                 HS_COMMON_VIRTIO_GPIO_ERR, 0);
     }
     hs_common_virtio_gpio_line_t *line = &dev->lines[gpio];
@@ -382,17 +382,17 @@ static hs_common_virtio_error_t virtio_gpio_handle_request_locked(
     switch(type)
     {
     case HS_COMMON_VIRTIO_GPIO_MSG_GET_DIRECTION:
-        return virtio_gpio_finish_normal_locked(dev, chain,
+        return hs_common_virtio_gpio_finish_normal_locked(dev, chain,
                 HS_COMMON_VIRTIO_GPIO_OK, line->direction);
     case HS_COMMON_VIRTIO_GPIO_MSG_SET_DIRECTION:
     {
         if(value > HS_COMMON_VIRTIO_GPIO_DIRECTION_IN)
         {
-            return virtio_gpio_finish_normal_locked(dev, chain,
+            return hs_common_virtio_gpio_finish_normal_locked(dev, chain,
                     HS_COMMON_VIRTIO_GPIO_ERR, 0);
         }
-        bool ok = virtio_gpio_set_direction_backend(dev, gpio, (uint8_t)value);
-        return virtio_gpio_finish_normal_locked(dev, chain,
+        bool ok = hs_common_virtio_gpio_set_direction_backend(dev, gpio, (uint8_t)value);
+        return hs_common_virtio_gpio_finish_normal_locked(dev, chain,
                 ok ? HS_COMMON_VIRTIO_GPIO_OK : HS_COMMON_VIRTIO_GPIO_ERR, 0);
     }
     case HS_COMMON_VIRTIO_GPIO_MSG_GET_VALUE:
@@ -400,17 +400,17 @@ static hs_common_virtio_error_t virtio_gpio_handle_request_locked(
         uint8_t lvl = 0;
         if(!b->get_value(dev, gpio, &lvl))
         {
-            return virtio_gpio_finish_normal_locked(dev, chain,
+            return hs_common_virtio_gpio_finish_normal_locked(dev, chain,
                     HS_COMMON_VIRTIO_GPIO_ERR, 0);
         }
-        return virtio_gpio_finish_normal_locked(dev, chain,
+        return hs_common_virtio_gpio_finish_normal_locked(dev, chain,
                 HS_COMMON_VIRTIO_GPIO_OK, lvl ? 1u : 0u);
     }
     case HS_COMMON_VIRTIO_GPIO_MSG_SET_VALUE:
     {
         if(value > 1)
         {
-            return virtio_gpio_finish_normal_locked(dev, chain,
+            return hs_common_virtio_gpio_finish_normal_locked(dev, chain,
                     HS_COMMON_VIRTIO_GPIO_ERR, 0);
         }
         uint8_t lvl = (uint8_t)value;
@@ -418,22 +418,22 @@ static hs_common_virtio_error_t virtio_gpio_handle_request_locked(
         {
             if(!b->set_value(dev, gpio, lvl))
             {
-                return virtio_gpio_finish_normal_locked(dev, chain,
+                return hs_common_virtio_gpio_finish_normal_locked(dev, chain,
                         HS_COMMON_VIRTIO_GPIO_ERR, 0);
             }
         }
         line->output_value = lvl;
-        return virtio_gpio_finish_normal_locked(dev, chain,
+        return hs_common_virtio_gpio_finish_normal_locked(dev, chain,
                 HS_COMMON_VIRTIO_GPIO_OK, 0);
     }
     case HS_COMMON_VIRTIO_GPIO_MSG_SET_IRQ_TYPE:
     {
         if(!hs_common_virtio_device_feature_negotiated_locked(&dev->base,
                 HS_COMMON_VIRTIO_GPIO_F_IRQ) ||
-           !virtio_gpio_irq_type_valid(value) ||
+           !hs_common_virtio_gpio_irq_type_valid(value) ||
            line->direction == HS_COMMON_VIRTIO_GPIO_DIRECTION_OUT)
         {
-            return virtio_gpio_finish_normal_locked(dev, chain,
+            return hs_common_virtio_gpio_finish_normal_locked(dev, chain,
                     HS_COMMON_VIRTIO_GPIO_ERR, 0);
         }
         uint8_t type8 = (uint8_t)value; /* 已按完整 uint32_t 校验合法类型 */
@@ -442,33 +442,33 @@ static hs_common_virtio_error_t virtio_gpio_handle_request_locked(
             if(b->set_irq_type == NULL ||
                !b->set_irq_type(dev, gpio, HS_COMMON_VIRTIO_GPIO_IRQ_NONE))
             {
-                return virtio_gpio_finish_normal_locked(dev, chain,
+                return hs_common_virtio_gpio_finish_normal_locked(dev, chain,
                         HS_COMMON_VIRTIO_GPIO_ERR, 0);
             }
             line->irq_type = HS_COMMON_VIRTIO_GPIO_IRQ_NONE;
             line->irq_enabled = 0;
             line->irq_latched = 0;
-            virtio_gpio_abort_line_binding(dev, gpio,
+            hs_common_virtio_gpio_abort_line_binding(dev, gpio,
                     HS_COMMON_VIRTIO_GPIO_IRQ_STATUS_INVALID);
             line->irq_masked = 1;
-            return virtio_gpio_finish_normal_locked(dev, chain,
+            return hs_common_virtio_gpio_finish_normal_locked(dev, chain,
                     HS_COMMON_VIRTIO_GPIO_OK, 0);
         }
         if(line->irq_type != HS_COMMON_VIRTIO_GPIO_IRQ_NONE)
         {
             if(line->irq_type != type8)
             {
-                return virtio_gpio_finish_normal_locked(dev, chain,
+                return hs_common_virtio_gpio_finish_normal_locked(dev, chain,
                         HS_COMMON_VIRTIO_GPIO_ERR, 0);
             }
             line->irq_latched = 0;
-            return virtio_gpio_finish_normal_locked(dev, chain,
+            return hs_common_virtio_gpio_finish_normal_locked(dev, chain,
                     HS_COMMON_VIRTIO_GPIO_OK, 0);
         }
         if(b->set_irq_type == NULL ||
            !b->set_irq_type(dev, gpio, type8))
         {
-            return virtio_gpio_finish_normal_locked(dev, chain,
+            return hs_common_virtio_gpio_finish_normal_locked(dev, chain,
                     HS_COMMON_VIRTIO_GPIO_ERR, 0);
         }
         line->irq_type = type8;
@@ -477,19 +477,19 @@ static hs_common_virtio_error_t virtio_gpio_handle_request_locked(
         line->irq_masked = 1;
         if(line->eventq_slot != VIRTIO_GPIO_NO_SLOT)
         {
-            virtio_gpio_abort_line_binding(dev, gpio,
+            hs_common_virtio_gpio_abort_line_binding(dev, gpio,
                     HS_COMMON_VIRTIO_GPIO_IRQ_STATUS_INVALID);
         }
-        return virtio_gpio_finish_normal_locked(dev, chain,
+        return hs_common_virtio_gpio_finish_normal_locked(dev, chain,
                 HS_COMMON_VIRTIO_GPIO_OK, 0);
     }
     default:
-        return virtio_gpio_finish_normal_locked(dev, chain,
+        return hs_common_virtio_gpio_finish_normal_locked(dev, chain,
                 HS_COMMON_VIRTIO_GPIO_ERR, 0);
     }
 }
 
-static int32_t virtio_gpio_find_free_event_slot(hs_common_virtio_gpio_t *dev)
+static int32_t hs_common_virtio_gpio_find_free_event_slot(hs_common_virtio_gpio_t *dev)
 {
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_GPIO_EVENTQ_SIZE_MAX; i++)
     {
@@ -501,7 +501,7 @@ static int32_t virtio_gpio_find_free_event_slot(hs_common_virtio_gpio_t *dev)
     return -1;
 }
 
-static hs_common_virtio_error_t virtio_gpio_release_done_slots_locked(
+static hs_common_virtio_error_t hs_common_virtio_gpio_release_done_slots_locked(
         hs_common_virtio_gpio_t *dev)
 {
     bool in_order = hs_common_virtio_device_feature_negotiated_locked(&dev->base,
@@ -566,7 +566,7 @@ static hs_common_virtio_error_t virtio_gpio_release_done_slots_locked(
         if(in_len >= 1)
         {
             hs_common_virtio_error_t err =
-                    virtio_gpio_write_byte_locked(dev, &chain, 0, status);
+                    hs_common_virtio_gpio_write_byte_locked(dev, &chain, 0, status);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
@@ -574,7 +574,7 @@ static hs_common_virtio_error_t virtio_gpio_release_done_slots_locked(
             used_len = 1;
             has_write = true;
         }
-        hs_common_virtio_error_t err = virtio_gpio_complete_chain_locked(dev, 1,
+        hs_common_virtio_error_t err = hs_common_virtio_gpio_complete_chain_locked(dev, 1,
                 &chain, used_len, has_write);
         if(err != HS_COMMON_VIRTIO_OK)
         {
@@ -585,7 +585,7 @@ static hs_common_virtio_error_t virtio_gpio_release_done_slots_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_gpio_process_eventq_locked(
+static hs_common_virtio_error_t hs_common_virtio_gpio_process_eventq_locked(
         hs_common_virtio_gpio_t *dev, bool active)
 {
     if(active)
@@ -599,7 +599,7 @@ static hs_common_virtio_error_t virtio_gpio_process_eventq_locked(
         {
             while(true)
             {
-                int32_t si = virtio_gpio_find_free_event_slot(dev);
+                int32_t si = hs_common_virtio_gpio_find_free_event_slot(dev);
                 if(si < 0)
                 {
                     break;
@@ -761,15 +761,15 @@ static hs_common_virtio_error_t virtio_gpio_process_eventq_locked(
             hs_common_virtio_gpio_line_t *line = &dev->lines[i];
             if(line->eventq_slot != VIRTIO_GPIO_NO_SLOT)
             {
-                virtio_gpio_abort_line_binding(dev, i,
+                hs_common_virtio_gpio_abort_line_binding(dev, i,
                         HS_COMMON_VIRTIO_GPIO_IRQ_STATUS_INVALID);
             }
         }
     }
-    return virtio_gpio_release_done_slots_locked(dev);
+    return hs_common_virtio_gpio_release_done_slots_locked(dev);
 }
 
-static hs_common_virtio_error_t virtio_gpio_get_features(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
+static hs_common_virtio_error_t hs_common_virtio_gpio_get_features(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
 {
     (void)dev;
     hs_common_virtio_gpio_t *d = (hs_common_virtio_gpio_t *)dev;
@@ -793,20 +793,20 @@ static hs_common_virtio_error_t virtio_gpio_get_features(hs_common_virtio_device
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_gpio_validate_features(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
+static hs_common_virtio_error_t hs_common_virtio_gpio_validate_features(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
 {
     (void)dev;
     (void)guest;
     return HS_COMMON_VIRTIO_OK;
 }
 
-static uint32_t virtio_gpio_config_size_get(hs_common_virtio_device_t *dev)
+static uint32_t hs_common_virtio_gpio_config_size_get(hs_common_virtio_device_t *dev)
 {
     (void)dev;
     return 8u;
 }
 
-static bool virtio_gpio_config_read(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf,
+static bool hs_common_virtio_gpio_config_read(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf,
         size_t len, bool legacy_native)
 {
     (void)dev;
@@ -823,7 +823,7 @@ static bool virtio_gpio_config_read(hs_common_virtio_device_t *dev, uint32_t off
     return true;
 }
 
-static bool virtio_gpio_config_write(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf,
+static bool hs_common_virtio_gpio_config_write(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf,
         size_t len, bool legacy_native)
 {
     (void)dev;
@@ -834,7 +834,7 @@ static bool virtio_gpio_config_write(hs_common_virtio_device_t *dev, uint32_t of
     return false;
 }
 
-static uint32_t virtio_gpio_queue_size_max_get(hs_common_virtio_device_t *dev, uint32_t index)
+static uint32_t hs_common_virtio_gpio_queue_size_max_get(hs_common_virtio_device_t *dev, uint32_t index)
 {
     (void)dev;
     hs_common_virtio_gpio_t *d = (hs_common_virtio_gpio_t *)dev;
@@ -855,7 +855,7 @@ static uint32_t virtio_gpio_queue_size_max_get(hs_common_virtio_device_t *dev, u
     return 0;
 }
 
-static uint32_t virtio_gpio_queue_role_get(hs_common_virtio_device_t *dev, uint32_t index)
+static uint32_t hs_common_virtio_gpio_queue_role_get(hs_common_virtio_device_t *dev, uint32_t index)
 {
     (void)dev;
     hs_common_virtio_gpio_t *d = (hs_common_virtio_gpio_t *)dev;
@@ -875,7 +875,7 @@ static uint32_t virtio_gpio_queue_role_get(hs_common_virtio_device_t *dev, uint3
     return 0;
 }
 
-static hs_common_virtio_error_t virtio_gpio_queue_notify(hs_common_virtio_device_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_gpio_queue_notify(hs_common_virtio_device_t *dev,
         uint32_t queue_index, const hs_common_virtio_notify_data_t *notify)
 {
     (void)dev;
@@ -920,7 +920,7 @@ static hs_common_virtio_error_t virtio_gpio_queue_notify(hs_common_virtio_device
         {
             return err;
         }
-        err = virtio_gpio_handle_request_locked(d, &chain);
+        err = hs_common_virtio_gpio_handle_request_locked(d, &chain);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
@@ -929,7 +929,7 @@ static hs_common_virtio_error_t virtio_gpio_queue_notify(hs_common_virtio_device
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_gpio_queue_reset(hs_common_virtio_device_t *dev, uint32_t queue_index)
+static hs_common_virtio_error_t hs_common_virtio_gpio_queue_reset(hs_common_virtio_device_t *dev, uint32_t queue_index)
 {
     (void)dev;
     hs_common_virtio_gpio_t *d = (hs_common_virtio_gpio_t *)dev;
@@ -954,14 +954,14 @@ static hs_common_virtio_error_t virtio_gpio_queue_reset(hs_common_virtio_device_
             line->event_done = 0;
             line->irq_enabled = (line->irq_type != HS_COMMON_VIRTIO_GPIO_IRQ_NONE) ? 1u : 0u;
         }
-        virtio_gpio_slots_clear(d);
+        hs_common_virtio_gpio_slots_clear(d);
         d->event_work_pending = 0;
         return HS_COMMON_VIRTIO_OK;
     }
     return HS_COMMON_VIRTIO_ERR_QUEUE;
 }
 
-static void virtio_gpio_reset(hs_common_virtio_device_t *dev,
+static void hs_common_virtio_gpio_reset(hs_common_virtio_device_t *dev,
         bool legacy)
 {
     (void)dev;
@@ -985,18 +985,18 @@ static void virtio_gpio_reset(hs_common_virtio_device_t *dev,
             (void)d->backend_copy.set_direction(d,
                     (uint16_t)i, HS_COMMON_VIRTIO_GPIO_DIRECTION_NONE);
         }
-        virtio_gpio_line_init(line);
+        hs_common_virtio_gpio_line_init(line);
     }
     if(d->backend_copy.reset != NULL)
     {
         d->backend_copy.reset(d);
     }
-    virtio_gpio_slots_clear(d);
+    hs_common_virtio_gpio_slots_clear(d);
     d->event_seq_next = 0;
     d->event_work_pending = 0;
 }
 
-static hs_common_virtio_error_t virtio_gpio_loop_internal(hs_common_virtio_device_t *dev)
+static hs_common_virtio_error_t hs_common_virtio_gpio_loop_internal(hs_common_virtio_device_t *dev)
 {
     (void)dev;
     hs_common_virtio_gpio_t *d = (hs_common_virtio_gpio_t *)dev;
@@ -1006,10 +1006,10 @@ static hs_common_virtio_error_t virtio_gpio_loop_internal(hs_common_virtio_devic
     }
     bool active = hs_common_virtio_device_can_process_locked(dev) &&
                   hs_common_virtio_device_config_update_allowed_locked(dev);
-    return virtio_gpio_process_eventq_locked(d, active);
+    return hs_common_virtio_gpio_process_eventq_locked(d, active);
 }
 
-static hs_common_virtio_suspend_result_t virtio_gpio_suspend_ready(hs_common_virtio_device_t *dev, bool suspend)
+static hs_common_virtio_suspend_result_t hs_common_virtio_gpio_suspend_ready(hs_common_virtio_device_t *dev, bool suspend)
 {
     (void)dev;
     hs_common_virtio_gpio_t *d = (hs_common_virtio_gpio_t *)dev;
@@ -1031,7 +1031,7 @@ static hs_common_virtio_suspend_result_t virtio_gpio_suspend_ready(hs_common_vir
     return HS_COMMON_VIRTIO_SUSPEND_READY;
 }
 
-static hs_common_virtio_error_t virtio_gpio_ops_init(hs_common_virtio_device_t *dev)
+static hs_common_virtio_error_t hs_common_virtio_gpio_ops_init(hs_common_virtio_device_t *dev)
 {
     (void)dev;
     hs_common_virtio_gpio_t *d = (hs_common_virtio_gpio_t *)dev;
@@ -1050,7 +1050,7 @@ static hs_common_virtio_error_t virtio_gpio_ops_init(hs_common_virtio_device_t *
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    if(!virtio_gpio_names_valid(b->ngpio, b->names, b->names_size))
+    if(!hs_common_virtio_gpio_names_valid(b->ngpio, b->names, b->names_size))
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
@@ -1059,16 +1059,16 @@ static hs_common_virtio_error_t virtio_gpio_ops_init(hs_common_virtio_device_t *
     d->backend = &d->backend_copy;
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_GPIO_MAX_LINES; i++)
     {
-        virtio_gpio_line_init(&d->lines[i]);
+        hs_common_virtio_gpio_line_init(&d->lines[i]);
     }
-    virtio_gpio_slots_clear(d);
+    hs_common_virtio_gpio_slots_clear(d);
     d->event_seq_next = 0;
     d->event_work_pending = 0;
     d->reserved_flags = 0;
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_gpio_ops_deinit(hs_common_virtio_device_t *dev)
+static void hs_common_virtio_gpio_ops_deinit(hs_common_virtio_device_t *dev)
 {
     (void)dev;
     hs_common_virtio_gpio_t *d = (hs_common_virtio_gpio_t *)dev;
@@ -1076,10 +1076,10 @@ static void virtio_gpio_ops_deinit(hs_common_virtio_device_t *dev)
     {
         return;
     }
-    virtio_gpio_slots_clear(d);
+    hs_common_virtio_gpio_slots_clear(d);
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_GPIO_MAX_LINES; i++)
     {
-        virtio_gpio_line_init(&d->lines[i]);
+        hs_common_virtio_gpio_line_init(&d->lines[i]);
     }
     if(d->backend != NULL && d->backend->deinit != NULL)
     {
@@ -1135,22 +1135,22 @@ hs_common_virtio_error_t hs_common_virtio_gpio_init(hs_common_virtio_gpio_t *dev
             HS_COMMON_VIRTIO_MMIO_VERSION_V3_BIT;
     ops->config_size_max = 8;
     ops->queue_count_max = 2;
-    ops->get_features = virtio_gpio_get_features;
-    ops->validate_features = virtio_gpio_validate_features;
+    ops->get_features = hs_common_virtio_gpio_get_features;
+    ops->validate_features = hs_common_virtio_gpio_validate_features;
     ops->features_commit = NULL;
-    ops->config_size_get = virtio_gpio_config_size_get;
-    ops->config_read = virtio_gpio_config_read;
-    ops->config_write = virtio_gpio_config_write;
-    ops->queue_size_max_get = virtio_gpio_queue_size_max_get;
-    ops->queue_role_get = virtio_gpio_queue_role_get;
+    ops->config_size_get = hs_common_virtio_gpio_config_size_get;
+    ops->config_read = hs_common_virtio_gpio_config_read;
+    ops->config_write = hs_common_virtio_gpio_config_write;
+    ops->queue_size_max_get = hs_common_virtio_gpio_queue_size_max_get;
+    ops->queue_role_get = hs_common_virtio_gpio_queue_role_get;
     ops->get_shm_region = NULL;
-    ops->queue_notify = virtio_gpio_queue_notify;
-    ops->queue_reset = virtio_gpio_queue_reset;
-    ops->suspend_ready = virtio_gpio_suspend_ready;
-    ops->reset = virtio_gpio_reset;
-    ops->loop = virtio_gpio_loop_internal;
-    ops->init = virtio_gpio_ops_init;
-    ops->deinit = virtio_gpio_ops_deinit;
+    ops->queue_notify = hs_common_virtio_gpio_queue_notify;
+    ops->queue_reset = hs_common_virtio_gpio_queue_reset;
+    ops->suspend_ready = hs_common_virtio_gpio_suspend_ready;
+    ops->reset = hs_common_virtio_gpio_reset;
+    ops->loop = hs_common_virtio_gpio_loop_internal;
+    ops->init = hs_common_virtio_gpio_ops_init;
+    ops->deinit = hs_common_virtio_gpio_ops_deinit;
     hs_common_virtio_device_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.ops = ops;

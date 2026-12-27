@@ -12,7 +12,7 @@
 #define VIRTIO_NET_LOOP_LIMIT 16u
 #define VIRTIO_NET_MSG_LIMIT 32u
 
-static uint32_t virtio_net_tx_slot_index(const hs_common_virtio_net_tx_slot_t *slot)
+static uint32_t hs_common_virtio_net_tx_slot_index(const hs_common_virtio_net_tx_slot_t *slot)
 {
     return (uint32_t)(slot - &slot->dev->qstate[slot->queue_index].tx_slots[0]);
 }
@@ -116,7 +116,7 @@ uint32_t virtio_net_queue_role_get_cb(hs_common_virtio_device_t *dev, uint32_t i
     return virtio_net_queue_role_locked(self, index);
 }
 
-static uint64_t virtio_net_next_token_locked(hs_common_virtio_net_t *dev)
+static uint64_t hs_common_virtio_net_next_token_locked(hs_common_virtio_net_t *dev)
 {
     do
     {
@@ -129,7 +129,7 @@ static uint64_t virtio_net_next_token_locked(hs_common_virtio_net_t *dev)
     return dev->next_token;
 }
 
-static bool virtio_net_tx_read_slot_locked(hs_common_virtio_net_tx_slot_t *slot,
+static bool hs_common_virtio_net_tx_read_slot_locked(hs_common_virtio_net_tx_slot_t *slot,
         uint64_t token, uint32_t off, uint8_t *buf, size_t len)
 {
     if(slot == NULL || slot->dev == NULL || token == 0 || token != slot->token ||
@@ -149,13 +149,13 @@ static bool virtio_net_tx_read_slot_locked(hs_common_virtio_net_tx_slot_t *slot,
             (uint64_t)slot->header_len + off, buf, len, NULL) == HS_COMMON_VIRTIO_OK;
 }
 
-static bool virtio_net_tx_read_accessor(hs_common_virtio_net_tx_slot_t *slot,
+static bool hs_common_virtio_net_tx_read_accessor(hs_common_virtio_net_tx_slot_t *slot,
         uint64_t token, uint32_t off, uint8_t *buf, size_t len)
 {
-    return virtio_net_tx_read_slot_locked(slot, token, off, buf, len);
+    return hs_common_virtio_net_tx_read_slot_locked(slot, token, off, buf, len);
 }
 
-static hs_common_virtio_net_tx_slot_t *virtio_net_find_tx_slot_locked(
+static hs_common_virtio_net_tx_slot_t *hs_common_virtio_net_find_tx_slot_locked(
         hs_common_virtio_net_t *dev, uint64_t token)
 {
     if(dev == NULL || token == 0)
@@ -180,8 +180,8 @@ static hs_common_virtio_net_tx_slot_t *virtio_net_find_tx_slot_locked(
 bool hs_common_virtio_net_tx_read_locked(hs_common_virtio_net_t *dev,
         uint64_t token, uint32_t off, uint8_t *buf, size_t len)
 {
-    hs_common_virtio_net_tx_slot_t *slot = virtio_net_find_tx_slot_locked(dev, token);
-    return virtio_net_tx_read_slot_locked(slot, token, off, buf, len);
+    hs_common_virtio_net_tx_slot_t *slot = hs_common_virtio_net_find_tx_slot_locked(dev, token);
+    return hs_common_virtio_net_tx_read_slot_locked(slot, token, off, buf, len);
 }
 
 bool hs_common_virtio_net_tx_read(hs_common_virtio_net_t *dev,
@@ -197,7 +197,7 @@ bool hs_common_virtio_net_tx_read(hs_common_virtio_net_t *dev,
     return ok;
 }
 
-static hs_common_virtio_error_t virtio_net_tx_parse_locked(hs_common_virtio_net_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_net_tx_parse_locked(hs_common_virtio_net_t *dev,
         hs_common_virtio_net_tx_slot_t *slot)
 {
     const hs_common_virtio_chain_t *chain = &slot->chain;
@@ -367,12 +367,12 @@ static hs_common_virtio_error_t virtio_net_tx_parse_locked(hs_common_virtio_net_
     return HS_COMMON_VIRTIO_OK;
 }
 
-static bool virtio_net_coal_active(const hs_common_virtio_net_queue_state_t *qs)
+static bool hs_common_virtio_net_coal_active(const hs_common_virtio_net_queue_state_t *qs)
 {
     return qs->coal_max_packets != 0 || qs->coal_max_usecs != 0;
 }
 
-static hs_common_virtio_error_t virtio_net_tx_finish_head_locked(
+static hs_common_virtio_error_t hs_common_virtio_net_tx_finish_head_locked(
         hs_common_virtio_net_t *dev, uint32_t qidx)
 {
     hs_common_virtio_net_queue_state_t *qs = &dev->qstate[qidx];
@@ -395,7 +395,7 @@ static hs_common_virtio_error_t virtio_net_tx_finish_head_locked(
     c.has_write = 0;
     bool notified = false;
     hs_common_virtio_error_t err;
-    if(virtio_net_coal_active(qs))
+    if(hs_common_virtio_net_coal_active(qs))
     {
         err = hs_common_virtio_queue_complete_batch_locked(q, &c, 1, true, &notified);
     }
@@ -437,7 +437,7 @@ static hs_common_virtio_error_t virtio_net_tx_finish_head_locked(
                 qs->tx_gso_segments_bytes += slot->completion_segments_bytes;
             }
         }
-        if(virtio_net_coal_active(qs))
+        if(hs_common_virtio_net_coal_active(qs))
         {
             if(qs->pending_pkts == 0)
             {
@@ -477,7 +477,7 @@ static hs_common_virtio_error_t virtio_net_tx_finish_head_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_net_tx_prefetch_locked(
+static hs_common_virtio_error_t hs_common_virtio_net_tx_prefetch_locked(
         hs_common_virtio_net_t *dev, uint32_t qidx)
 {
     hs_common_virtio_net_queue_state_t *qs = &dev->qstate[qidx];
@@ -527,7 +527,7 @@ hs_common_virtio_error_t virtio_net_tx_kick_locked(hs_common_virtio_net_t *dev, 
         }
         if(slot->state == VIRTIO_NET_SLOT_DONE)
         {
-            hs_common_virtio_error_t err = virtio_net_tx_finish_head_locked(dev, qidx);
+            hs_common_virtio_error_t err = hs_common_virtio_net_tx_finish_head_locked(dev, qidx);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
@@ -536,7 +536,7 @@ hs_common_virtio_error_t virtio_net_tx_kick_locked(hs_common_virtio_net_t *dev, 
         }
         if(slot->state == VIRTIO_NET_SLOT_HELD)
         {
-            hs_common_virtio_error_t perr = virtio_net_tx_parse_locked(dev, slot);
+            hs_common_virtio_error_t perr = hs_common_virtio_net_tx_parse_locked(dev, slot);
             if(perr != HS_COMMON_VIRTIO_OK)
             {
                 if(perr == HS_COMMON_VIRTIO_ERR_IO)
@@ -547,7 +547,7 @@ hs_common_virtio_error_t virtio_net_tx_kick_locked(hs_common_virtio_net_t *dev, 
                 slot->state = VIRTIO_NET_SLOT_DONE;
                 continue;
             }
-            slot->token = virtio_net_next_token_locked(dev);
+            slot->token = hs_common_virtio_net_next_token_locked(dev);
             dev->next_generation++;
             if(dev->next_generation == 0)
             {
@@ -564,9 +564,9 @@ hs_common_virtio_error_t virtio_net_tx_kick_locked(hs_common_virtio_net_t *dev, 
         memset(&pkt, 0, sizeof(pkt));
         pkt.queue_index = (uint16_t)qidx;
         pkt.slot = (uint32_t)(qidx * HS_COMMON_VIRTIO_NET_DATA_QUEUE_SIZE +
-                               virtio_net_tx_slot_index(slot));
+                               hs_common_virtio_net_tx_slot_index(slot));
         pkt.meta = slot->meta;
-        pkt.read = virtio_net_tx_read_accessor;
+        pkt.read = hs_common_virtio_net_tx_read_accessor;
         pkt.read_ctx = slot;
         hs_common_virtio_net_tx_result_t res = HS_COMMON_VIRTIO_NET_TX_DROPPED;
         if(dev->backend_copy.tx != NULL)
@@ -670,7 +670,7 @@ hs_common_virtio_error_t virtio_net_tx_reset_queue_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_net_rx_clear_queue_locked(hs_common_virtio_net_t *dev, uint32_t qidx)
+static void hs_common_virtio_net_rx_clear_queue_locked(hs_common_virtio_net_t *dev, uint32_t qidx)
 {
     hs_common_virtio_net_queue_state_t *qs = &dev->qstate[qidx];
     memset(qs->rx_pool, 0, sizeof(qs->rx_pool));
@@ -679,18 +679,18 @@ static void virtio_net_rx_clear_queue_locked(hs_common_virtio_net_t *dev, uint32
 }
 
 
-static bool virtio_net_mac_equal(const uint8_t a[6], const uint8_t b[6])
+static bool hs_common_virtio_net_mac_equal(const uint8_t a[6], const uint8_t b[6])
 {
     return memcmp(a, b, 6) == 0;
 }
 
-static bool virtio_net_mac_in_table(
+static bool hs_common_virtio_net_mac_in_table(
         uint8_t table[HS_COMMON_VIRTIO_NET_MAX_MAC_TABLE][6],
         uint32_t count, const uint8_t mac[6])
 {
     for(uint32_t i = 0; i < count; i++)
     {
-        if(virtio_net_mac_equal(table[i], mac))
+        if(hs_common_virtio_net_mac_equal(table[i], mac))
         {
             return true;
         }
@@ -698,7 +698,7 @@ static bool virtio_net_mac_in_table(
     return false;
 }
 
-static void virtio_net_rx_drop_locked(hs_common_virtio_net_t *dev, uint32_t qidx,
+static void hs_common_virtio_net_rx_drop_locked(hs_common_virtio_net_t *dev, uint32_t qidx,
         bool overrun)
 {
     if(qidx >= HS_COMMON_VIRTIO_NET_MAX_QUEUES)
@@ -712,7 +712,7 @@ static void virtio_net_rx_drop_locked(hs_common_virtio_net_t *dev, uint32_t qidx
     }
 }
 
-static bool virtio_net_rx_metadata_valid_locked(hs_common_virtio_net_t *dev,
+static bool hs_common_virtio_net_rx_metadata_valid_locked(hs_common_virtio_net_t *dev,
         const hs_common_virtio_net_rx_packet_t *pkt, uint32_t *drop_qidx,
         bool *csum_bad)
 {
@@ -832,7 +832,7 @@ static bool virtio_net_rx_metadata_valid_locked(hs_common_virtio_net_t *dev,
     return true;
 }
 
-static bool virtio_net_rx_filter_locked(hs_common_virtio_net_t *dev,
+static bool hs_common_virtio_net_rx_filter_locked(hs_common_virtio_net_t *dev,
         const hs_common_virtio_net_rx_packet_t *pkt)
 {
     if(pkt->payload == NULL || pkt->payload_len < 14u)
@@ -867,7 +867,7 @@ static bool virtio_net_rx_filter_locked(hs_common_virtio_net_t *dev,
             accept = false;
         }
         else if(dev->rx_mode_allmulti || dev->m_overflow ||
-                virtio_net_mac_in_table(dev->multicast_table, dev->multicast_count, dst))
+                hs_common_virtio_net_mac_in_table(dev->multicast_table, dev->multicast_count, dst))
         {
             accept = true;
         }
@@ -882,8 +882,8 @@ static bool virtio_net_rx_filter_locked(hs_common_virtio_net_t *dev,
         {
             accept = true;
         }
-        else if(virtio_net_mac_equal(dst, dev->mac) ||
-                virtio_net_mac_in_table(dev->unicast_table, dev->unicast_count, dst))
+        else if(hs_common_virtio_net_mac_equal(dst, dev->mac) ||
+                hs_common_virtio_net_mac_in_table(dev->unicast_table, dev->unicast_count, dst))
         {
             accept = true;
         }
@@ -911,7 +911,7 @@ static bool virtio_net_rx_filter_locked(hs_common_virtio_net_t *dev,
     return true;
 }
 
-static bool virtio_net_rx_steer_locked(hs_common_virtio_net_t *dev,
+static bool hs_common_virtio_net_rx_steer_locked(hs_common_virtio_net_t *dev,
         const hs_common_virtio_net_rx_packet_t *pkt, uint32_t *target_qidx)
 {
     uint32_t nq = virtio_net_effective_nq_locked(dev);
@@ -1003,7 +1003,7 @@ static bool virtio_net_rx_steer_locked(hs_common_virtio_net_t *dev,
     return true;
 }
 
-static void virtio_net_build_rx_hdr_locked(hs_common_virtio_net_t *dev,
+static void hs_common_virtio_net_build_rx_hdr_locked(hs_common_virtio_net_t *dev,
         const hs_common_virtio_net_rx_packet_t *pkt, uint32_t hdr_len,
         uint32_t num_buffers, uint8_t image[VIRTIO_NET_MSG_LIMIT])
 {
@@ -1075,7 +1075,7 @@ static void virtio_net_build_rx_hdr_locked(hs_common_virtio_net_t *dev,
     }
 }
 
-static bool virtio_net_rx_fill_chain_locked(hs_common_virtio_net_t *dev,
+static bool hs_common_virtio_net_rx_fill_chain_locked(hs_common_virtio_net_t *dev,
         const hs_common_virtio_chain_t *chain, uint64_t offset, const uint8_t *data,
         uint32_t len)
 {
@@ -1087,7 +1087,7 @@ static bool virtio_net_rx_fill_chain_locked(hs_common_virtio_net_t *dev,
             HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_net_rx_deliver_locked(hs_common_virtio_net_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_net_rx_deliver_locked(hs_common_virtio_net_t *dev,
         uint32_t qidx, const hs_common_virtio_chain_t *chains, uint32_t n,
         const hs_common_virtio_net_rx_packet_t *pkt, bool from_pool)
 {
@@ -1099,8 +1099,8 @@ static hs_common_virtio_error_t virtio_net_rx_deliver_locked(hs_common_virtio_ne
     }
     uint32_t hdr_len = virtio_net_hdr_len_locked(dev);
     uint8_t hdr[VIRTIO_NET_MSG_LIMIT];
-    virtio_net_build_rx_hdr_locked(dev, pkt, hdr_len, n, hdr);
-    if(!virtio_net_rx_fill_chain_locked(dev, &chains[0], 0, hdr, hdr_len))
+    hs_common_virtio_net_build_rx_hdr_locked(dev, pkt, hdr_len, n, hdr);
+    if(!hs_common_virtio_net_rx_fill_chain_locked(dev, &chains[0], 0, hdr, hdr_len))
     {
         return HS_COMMON_VIRTIO_ERR_IO;
     }
@@ -1125,7 +1125,7 @@ static hs_common_virtio_error_t virtio_net_rx_deliver_locked(hs_common_virtio_ne
             take = (uint64_t)remain < cap_left ? remain : (uint32_t)cap_left;
             if(take > 0)
             {
-                if(!virtio_net_rx_fill_chain_locked(dev, &chains[i],
+                if(!hs_common_virtio_net_rx_fill_chain_locked(dev, &chains[i],
                         write_off, pkt->payload + payload_pos, take))
                 {
                     return HS_COMMON_VIRTIO_ERR_IO;
@@ -1144,7 +1144,7 @@ static hs_common_virtio_error_t virtio_net_rx_deliver_locked(hs_common_virtio_ne
     {
         return HS_COMMON_VIRTIO_ERR_RANGE;
     }
-    bool defer = virtio_net_coal_active(qs);
+    bool defer = hs_common_virtio_net_coal_active(qs);
     bool notified = false;
     hs_common_virtio_error_t err = hs_common_virtio_queue_complete_batch_locked(
             q, items, n, defer, &notified);
@@ -1210,7 +1210,7 @@ static hs_common_virtio_error_t virtio_net_rx_deliver_locked(hs_common_virtio_ne
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_net_rx_gather_pool_locked(
+static hs_common_virtio_error_t hs_common_virtio_net_rx_gather_pool_locked(
         hs_common_virtio_net_t *dev, uint32_t qidx, uint64_t need,
         hs_common_virtio_chain_t *out, uint32_t *out_n)
 {
@@ -1247,7 +1247,7 @@ static hs_common_virtio_error_t virtio_net_rx_gather_pool_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_net_rx_gather_peek_locked(
+static hs_common_virtio_error_t hs_common_virtio_net_rx_gather_peek_locked(
         hs_common_virtio_net_t *dev, uint32_t qidx, uint64_t need,
         hs_common_virtio_chain_t *out, uint32_t *out_n,
         hs_common_virtio_queue_cursor_t *cursor)
@@ -1309,7 +1309,7 @@ static hs_common_virtio_error_t virtio_net_rx_gather_peek_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_net_rx_prefetch_locked(
+static hs_common_virtio_error_t hs_common_virtio_net_rx_prefetch_locked(
         hs_common_virtio_net_t *dev, uint32_t qidx)
 {
     hs_common_virtio_net_queue_state_t *qs = &dev->qstate[qidx];
@@ -1356,7 +1356,7 @@ static hs_common_virtio_error_t virtio_net_rx_prefetch_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_net_rx_has_usable_locked(
+static hs_common_virtio_error_t hs_common_virtio_net_rx_has_usable_locked(
         hs_common_virtio_net_t *dev, bool *has)
 {
     *has = false;
@@ -1414,7 +1414,7 @@ static hs_common_virtio_error_t virtio_net_rx_has_usable_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_net_rx_process_inner_locked(
+static hs_common_virtio_error_t hs_common_virtio_net_rx_process_inner_locked(
         hs_common_virtio_net_t *dev, bool *no_prefetch)
 {
     *no_prefetch = false;
@@ -1426,7 +1426,7 @@ static hs_common_virtio_error_t virtio_net_rx_process_inner_locked(
             break;
         }
         bool has = false;
-        hs_common_virtio_error_t err = virtio_net_rx_has_usable_locked(dev, &has);
+        hs_common_virtio_error_t err = hs_common_virtio_net_rx_has_usable_locked(dev, &has);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
@@ -1449,18 +1449,18 @@ static hs_common_virtio_error_t virtio_net_rx_process_inner_locked(
         bool csum_bad = false;
         if(pkt.payload == NULL || pkt.payload_len < 14u)
         {
-            virtio_net_rx_drop_locked(dev, 0, false);
+            hs_common_virtio_net_rx_drop_locked(dev, 0, false);
             if(dev->backend_copy.rx_release != NULL)
             {
                 dev->backend_copy.rx_release(dev, &pkt);
             }
             continue;
         }
-        if(!virtio_net_rx_metadata_valid_locked(dev, &pkt, NULL, &csum_bad))
+        if(!hs_common_virtio_net_rx_metadata_valid_locked(dev, &pkt, NULL, &csum_bad))
         {
             uint32_t qd = 0;
-            (void)virtio_net_rx_steer_locked(dev, &pkt, &qd);
-            virtio_net_rx_drop_locked(dev, qd, false);
+            (void)hs_common_virtio_net_rx_steer_locked(dev, &pkt, &qd);
+            hs_common_virtio_net_rx_drop_locked(dev, qd, false);
             if(csum_bad)
             {
                 dev->qstate[qd].rx_csum_bad++;
@@ -1471,11 +1471,11 @@ static hs_common_virtio_error_t virtio_net_rx_process_inner_locked(
             }
             continue;
         }
-        if(!virtio_net_rx_filter_locked(dev, &pkt))
+        if(!hs_common_virtio_net_rx_filter_locked(dev, &pkt))
         {
             uint32_t qd = 0;
-            (void)virtio_net_rx_steer_locked(dev, &pkt, &qd);
-            virtio_net_rx_drop_locked(dev, qd, false);
+            (void)hs_common_virtio_net_rx_steer_locked(dev, &pkt, &qd);
+            hs_common_virtio_net_rx_drop_locked(dev, qd, false);
             if(dev->backend_copy.rx_release != NULL)
             {
                 dev->backend_copy.rx_release(dev, &pkt);
@@ -1483,9 +1483,9 @@ static hs_common_virtio_error_t virtio_net_rx_process_inner_locked(
             continue;
         }
         uint32_t qidx = 0;
-        if(!virtio_net_rx_steer_locked(dev, &pkt, &qidx))
+        if(!hs_common_virtio_net_rx_steer_locked(dev, &pkt, &qidx))
         {
-            virtio_net_rx_drop_locked(dev, 0, false);
+            hs_common_virtio_net_rx_drop_locked(dev, 0, false);
             if(dev->backend_copy.rx_release != NULL)
             {
                 dev->backend_copy.rx_release(dev, &pkt);
@@ -1502,7 +1502,7 @@ static hs_common_virtio_error_t virtio_net_rx_process_inner_locked(
         if(qs->rx_count > 0)
         {
             from_pool = true;
-            err = virtio_net_rx_gather_pool_locked(dev, qidx, need,
+            err = hs_common_virtio_net_rx_gather_pool_locked(dev, qidx, need,
                     picked, &picked_n);
             if(err == HS_COMMON_VIRTIO_OK)
             {
@@ -1513,7 +1513,7 @@ static hs_common_virtio_error_t virtio_net_rx_process_inner_locked(
         {
             hs_common_virtio_queue_cursor_t cursor;
             memset(&cursor, 0, sizeof(cursor));
-            err = virtio_net_rx_gather_peek_locked(dev, qidx, need, picked, &picked_n,
+            err = hs_common_virtio_net_rx_gather_peek_locked(dev, qidx, need, picked, &picked_n,
                     &cursor);
             if(err == HS_COMMON_VIRTIO_OK)
             {
@@ -1544,7 +1544,7 @@ static hs_common_virtio_error_t virtio_net_rx_process_inner_locked(
                 }
                 return err;
             }
-            virtio_net_rx_drop_locked(dev, qidx, true);
+            hs_common_virtio_net_rx_drop_locked(dev, qidx, true);
             *no_prefetch = true;
             if(dev->backend_copy.rx_release != NULL)
             {
@@ -1552,7 +1552,7 @@ static hs_common_virtio_error_t virtio_net_rx_process_inner_locked(
             }
             continue;
         }
-        err = virtio_net_rx_deliver_locked(dev, qidx, picked, picked_n, &pkt, from_pool);
+        err = hs_common_virtio_net_rx_deliver_locked(dev, qidx, picked, picked_n, &pkt, from_pool);
         if(dev->backend_copy.rx_release != NULL)
         {
             dev->backend_copy.rx_release(dev, &pkt);
@@ -1568,7 +1568,7 @@ static hs_common_virtio_error_t virtio_net_rx_process_inner_locked(
 hs_common_virtio_error_t virtio_net_rx_process_locked(hs_common_virtio_net_t *dev)
 {
     bool no_prefetch = false;
-    hs_common_virtio_error_t err = virtio_net_rx_process_inner_locked(dev, &no_prefetch);
+    hs_common_virtio_error_t err = hs_common_virtio_net_rx_process_inner_locked(dev, &no_prefetch);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
@@ -1580,7 +1580,7 @@ hs_common_virtio_error_t virtio_net_rx_process_locked(hs_common_virtio_net_t *de
     uint32_t nq = virtio_net_effective_nq_locked(dev);
     for(uint32_t p = 0; p < nq; p++)
     {
-        err = virtio_net_rx_prefetch_locked(dev, 2u * p);
+        err = hs_common_virtio_net_rx_prefetch_locked(dev, 2u * p);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
@@ -1596,7 +1596,7 @@ hs_common_virtio_error_t virtio_net_coal_process_locked(hs_common_virtio_net_t *
     for(uint32_t qi = 0; qi < HS_COMMON_VIRTIO_NET_MAX_QUEUES; qi++)
     {
         hs_common_virtio_net_queue_state_t *qs = &dev->qstate[qi];
-        if(!virtio_net_coal_active(qs))
+        if(!hs_common_virtio_net_coal_active(qs))
         {
             continue;
         }
@@ -1747,7 +1747,7 @@ hs_common_virtio_error_t virtio_net_queue_notify_cb(hs_common_virtio_device_t *d
             return HS_COMMON_VIRTIO_OK;
         }
         self->qstate[queue_index].tx_notifications++;
-        hs_common_virtio_error_t err = virtio_net_tx_prefetch_locked(self, queue_index);
+        hs_common_virtio_error_t err = hs_common_virtio_net_tx_prefetch_locked(self, queue_index);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
@@ -1790,7 +1790,7 @@ hs_common_virtio_error_t virtio_net_queue_reset_cb(hs_common_virtio_device_t *de
     }
     if(role == HS_COMMON_VIRTIO_NET_ROLE_RX)
     {
-        virtio_net_rx_clear_queue_locked(self, queue_index);
+        hs_common_virtio_net_rx_clear_queue_locked(self, queue_index);
         self->qstate[queue_index].coal_max_packets = self->rx_def_packets;
         self->qstate[queue_index].coal_max_usecs = self->rx_def_usecs;
         self->qstate[queue_index].pending_pkts = 0;
@@ -1984,7 +1984,7 @@ hs_common_virtio_error_t virtio_net_loop_cb(hs_common_virtio_device_t *dev)
         if(q != NULL && hs_common_virtio_queue_is_ready_locked(q) &&
            qs->tx_count == 0)
         {
-            err = virtio_net_tx_prefetch_locked(self, qidx);
+            err = hs_common_virtio_net_tx_prefetch_locked(self, qidx);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
@@ -2001,7 +2001,7 @@ hs_common_virtio_error_t virtio_net_loop_cb(hs_common_virtio_device_t *dev)
         else if(q != NULL && hs_common_virtio_queue_is_ready_locked(q) &&
                 qs->tx_count < HS_COMMON_VIRTIO_NET_DATA_QUEUE_SIZE)
         {
-            err = virtio_net_tx_prefetch_locked(self, qidx);
+            err = hs_common_virtio_net_tx_prefetch_locked(self, qidx);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;

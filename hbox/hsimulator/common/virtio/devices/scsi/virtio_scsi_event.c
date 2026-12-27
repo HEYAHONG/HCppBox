@@ -9,7 +9,7 @@
 #include "virtio_scsi_internal.h"
 #include <string.h>
 
-static bool virtio_scsi_event_allowed_locked(hs_common_virtio_scsi_t *dev,
+static bool hs_common_virtio_scsi_event_allowed_locked(hs_common_virtio_scsi_t *dev,
         uint32_t event, const uint8_t lun[8], uint32_t reason)
 {
     uint32_t base = event & 0x7fffffffu;
@@ -60,7 +60,7 @@ static bool virtio_scsi_event_allowed_locked(hs_common_virtio_scsi_t *dev,
     return true;
 }
 
-static bool virtio_scsi_event_deliver_one_locked(hs_common_virtio_scsi_t *dev,
+static bool hs_common_virtio_scsi_event_deliver_one_locked(hs_common_virtio_scsi_t *dev,
         uint32_t event, const uint8_t lun[8], uint32_t reason)
 {
     hs_common_virtio_queue_t *q = hs_common_virtio_device_queue_get_locked(&dev->base, 1);
@@ -131,11 +131,11 @@ static bool virtio_scsi_event_deliver_one_locked(hs_common_virtio_scsi_t *dev,
     return true;
 }
 
-static hs_common_virtio_error_t virtio_scsi_event_deliver_one_checked_locked(
+static hs_common_virtio_error_t hs_common_virtio_scsi_event_deliver_one_checked_locked(
         hs_common_virtio_scsi_t *dev, uint32_t event, const uint8_t lun[8],
         uint32_t reason, bool *delivered)
 {
-    *delivered = virtio_scsi_event_deliver_one_locked(dev, event, lun, reason);
+    *delivered = hs_common_virtio_scsi_event_deliver_one_locked(dev, event, lun, reason);
     return HS_COMMON_VIRTIO_OK;
 }
 
@@ -146,7 +146,7 @@ hs_common_virtio_error_t virtio_scsi_push_event_locked(hs_common_virtio_scsi_t *
     {
         *delivered = false;
     }
-    if(!virtio_scsi_event_allowed_locked(dev, event, lun, reason))
+    if(!hs_common_virtio_scsi_event_allowed_locked(dev, event, lun, reason))
     {
         return HS_COMMON_VIRTIO_OK;
     }
@@ -173,7 +173,7 @@ hs_common_virtio_error_t virtio_scsi_push_event_locked(hs_common_virtio_scsi_t *
         return HS_COMMON_VIRTIO_OK;
     }
     bool d = false;
-    hs_common_virtio_error_t err = virtio_scsi_event_deliver_one_checked_locked(
+    hs_common_virtio_error_t err = hs_common_virtio_scsi_event_deliver_one_checked_locked(
             dev, event, lun, reason, &d);
     if(delivered != NULL)
     {
@@ -234,7 +234,7 @@ hs_common_virtio_error_t virtio_scsi_event_deliver_pending_locked(
         memset(&dev->pending_events[dev->pending_event_count], 0,
                 sizeof(dev->pending_events[0]));
         bool delivered = false;
-        (void)virtio_scsi_event_deliver_one_checked_locked(dev, e.event, e.lun,
+        (void)hs_common_virtio_scsi_event_deliver_one_checked_locked(dev, e.event, e.lun,
                 e.reason, &delivered);
     }
     return HS_COMMON_VIRTIO_OK;
@@ -261,7 +261,7 @@ hs_common_virtio_error_t virtio_scsi_event_deliver_missed_locked(
     uint8_t zero_lun[8];
     memset(zero_lun, 0, sizeof(zero_lun));
     bool delivered = false;
-    (void)virtio_scsi_event_deliver_one_checked_locked(dev,
+    (void)hs_common_virtio_scsi_event_deliver_one_checked_locked(dev,
             HS_COMMON_VIRTIO_SCSI_T_NO_EVENT, zero_lun, 0, &delivered);
     return HS_COMMON_VIRTIO_OK;
 }

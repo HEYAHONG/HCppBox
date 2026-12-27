@@ -11,17 +11,17 @@
 
 #define VIRTIO_CRYPTO_DATA_LOOP_LIMIT 4u
 
-static uint32_t d_rd32(const uint8_t *buf, uint32_t off)
+static uint32_t hs_common_d_rd32(const uint8_t *buf, uint32_t off)
 {
     return hs_common_virtio_decode_u32(buf + off, false);
 }
 
-static uint64_t d_rd64(const uint8_t *buf, uint32_t off)
+static uint64_t hs_common_d_rd64(const uint8_t *buf, uint32_t off)
 {
     return hs_common_virtio_decode_u64(buf + off, false);
 }
 
-static bool d_add_ok(uint64_t a, uint64_t b, uint64_t *out)
+static bool hs_common_d_add_ok(uint64_t a, uint64_t b, uint64_t *out)
 {
     if(a > UINT64_MAX - b)
     {
@@ -31,7 +31,7 @@ static bool d_add_ok(uint64_t a, uint64_t b, uint64_t *out)
     return true;
 }
 
-static hs_common_virtio_error_t d_complete_locked(hs_common_virtio_crypto_t *dev,
+static hs_common_virtio_error_t hs_common_d_complete_locked(hs_common_virtio_crypto_t *dev,
         hs_common_virtio_crypto_slot_t *slot, uint32_t used_len, bool has_write)
 {
     hs_common_virtio_queue_t *q =
@@ -55,13 +55,13 @@ static hs_common_virtio_error_t d_complete_locked(hs_common_virtio_crypto_t *dev
     return err;
 }
 
-static hs_common_virtio_error_t d_write_inhdr_locked(hs_common_virtio_crypto_t *dev,
+static hs_common_virtio_error_t hs_common_d_write_inhdr_locked(hs_common_virtio_crypto_t *dev,
         hs_common_virtio_crypto_slot_t *slot, uint64_t offset, uint8_t status,
         uint32_t used_len)
 {
     if(offset >= slot->chain.writable_len)
     {
-        return d_complete_locked(dev, slot, 0, false);
+        return hs_common_d_complete_locked(dev, slot, 0, false);
     }
     if(hs_common_virtio_chain_write(&slot->chain, &dev->base.mem, offset, &status,
             1, NULL) != HS_COMMON_VIRTIO_OK)
@@ -69,16 +69,16 @@ static hs_common_virtio_error_t d_write_inhdr_locked(hs_common_virtio_crypto_t *
         virtio_crypto_slot_release_locked(slot);
         return HS_COMMON_VIRTIO_ERR_IO;
     }
-    return d_complete_locked(dev, slot, used_len, true);
+    return hs_common_d_complete_locked(dev, slot, used_len, true);
 }
 
-static hs_common_virtio_error_t d_fail_locked(hs_common_virtio_crypto_t *dev,
+static hs_common_virtio_error_t hs_common_d_fail_locked(hs_common_virtio_crypto_t *dev,
         hs_common_virtio_crypto_slot_t *slot, uint32_t status)
 {
-    return d_write_inhdr_locked(dev, slot, slot->out_capacity, (uint8_t)status, 1);
+    return hs_common_d_write_inhdr_locked(dev, slot, slot->out_capacity, (uint8_t)status, 1);
 }
 
-static bool d_write_payload_locked(hs_common_virtio_crypto_t *dev,
+static bool hs_common_d_write_payload_locked(hs_common_virtio_crypto_t *dev,
         hs_common_virtio_crypto_slot_t *slot, uint64_t offset,
         const uint8_t *buf, uint32_t len)
 {
@@ -90,7 +90,7 @@ static bool d_write_payload_locked(hs_common_virtio_crypto_t *dev,
             len, NULL) == HS_COMMON_VIRTIO_OK;
 }
 
-static uint32_t d_iv_alloc_len(uint32_t algo, uint32_t iv_len, uint32_t *status)
+static uint32_t hs_common_d_iv_alloc_len(uint32_t algo, uint32_t iv_len, uint32_t *status)
 {
     if(algo == VIRTIO_CRYPTO_AEAD_GCM)
     {
@@ -123,13 +123,13 @@ static uint32_t d_iv_alloc_len(uint32_t algo, uint32_t iv_len, uint32_t *status)
     return 0;
 }
 
-static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *dev,
+static hs_common_virtio_error_t hs_common_d_process_one_locked(hs_common_virtio_crypto_t *dev,
         hs_common_virtio_crypto_slot_t *slot)
 {
     hs_common_virtio_chain_t *chain = &slot->chain;
     if(chain->readable_len < 24u)
     {
-        return d_complete_locked(dev, slot, 0, false);
+        return hs_common_d_complete_locked(dev, slot, 0, false);
     }
     uint8_t hdr[24];
     if(hs_common_virtio_chain_read(chain, &dev->base.mem, 0, hdr, sizeof(hdr),
@@ -138,10 +138,10 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
         virtio_crypto_slot_release_locked(slot);
         return HS_COMMON_VIRTIO_ERR_IO;
     }
-    uint32_t opcode = d_rd32(hdr, 0);
-    uint32_t header_algo = d_rd32(hdr, 4);
-    uint64_t session_id = d_rd64(hdr, 8);
-    uint32_t flag = d_rd32(hdr, 16);
+    uint32_t opcode = hs_common_d_rd32(hdr, 0);
+    uint32_t header_algo = hs_common_d_rd32(hdr, 4);
+    uint64_t session_id = hs_common_d_rd64(hdr, 8);
+    uint32_t flag = hs_common_d_rd32(hdr, 16);
     slot->opcode = opcode;
     slot->req_algo = header_algo;
     slot->req_flag = flag;
@@ -195,7 +195,7 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
             uint32_t flf_len = rev1 ? 8u : 48u;
             if(chain->readable_len < 24u + (uint64_t)flf_len)
             {
-                return d_complete_locked(dev, slot, 0, false);
+                return hs_common_d_complete_locked(dev, slot, 0, false);
             }
             uint8_t flf[48];
             memset(flf, 0, sizeof(flf));
@@ -205,13 +205,13 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
                 virtio_crypto_slot_release_locked(slot);
                 return HS_COMMON_VIRTIO_ERR_IO;
             }
-            uint32_t dst_len = (flf_len >= 8u) ? d_rd32(flf, 4) : 0;
+            uint32_t dst_len = (flf_len >= 8u) ? hs_common_d_rd32(flf, 4) : 0;
             slot->out_capacity = dst_len;
             if(chain->writable_len < slot->out_capacity + 1u)
             {
-                return d_complete_locked(dev, slot, 0, false);
+                return hs_common_d_complete_locked(dev, slot, 0, false);
             }
-            return d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
+            return hs_common_d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
         }
         bool stat_mode = false;
         uint32_t override_status = VIRTIO_CRYPTO_OK;
@@ -274,7 +274,7 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
         }
         if(chain->readable_len < 24u + (uint64_t)flf_len)
         {
-            return d_complete_locked(dev, slot, 0, false);
+            return hs_common_d_complete_locked(dev, slot, 0, false);
         }
         uint8_t flf[80];
         memset(flf, 0, sizeof(flf));
@@ -307,14 +307,14 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
         case VIRTIO_CRYPTO_SERVICE_HASH:
             if(stat_mode)
             {
-                algo = d_rd32(flf, 0);
-                src_len = d_rd32(flf, 4);
-                result_len = d_rd32(flf, 8);
+                algo = hs_common_d_rd32(flf, 0);
+                src_len = hs_common_d_rd32(flf, 4);
+                result_len = hs_common_d_rd32(flf, 8);
             }
             else
             {
-                src_len = d_rd32(flf, 0);
-                result_len = d_rd32(flf, 4);
+                src_len = hs_common_d_rd32(flf, 0);
+                result_len = hs_common_d_rd32(flf, 4);
             }
             outcap = result_len;
             total_out = result_len;
@@ -322,15 +322,15 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
         case VIRTIO_CRYPTO_SERVICE_MAC:
             if(stat_mode)
             {
-                algo = d_rd32(flf, 0);
-                auth_len = d_rd32(flf, 4);
-                src_len = d_rd32(flf, 8);
-                result_len = d_rd32(flf, 12);
+                algo = hs_common_d_rd32(flf, 0);
+                auth_len = hs_common_d_rd32(flf, 4);
+                src_len = hs_common_d_rd32(flf, 8);
+                result_len = hs_common_d_rd32(flf, 12);
             }
             else
             {
-                src_len = d_rd32(flf, 0);
-                result_len = d_rd32(flf, 4);
+                src_len = hs_common_d_rd32(flf, 0);
+                result_len = hs_common_d_rd32(flf, 4);
             }
             outcap = result_len;
             total_out = result_len;
@@ -338,37 +338,37 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
         case VIRTIO_CRYPTO_SERVICE_CIPHER:
             if(stat_mode && rev1)
             {
-                sym_op_type = d_rd32(flf, 72);
+                sym_op_type = hs_common_d_rd32(flf, 72);
                 if(sym_op_type == VIRTIO_CRYPTO_SYM_OP_CIPHER)
                 {
-                    algo = d_rd32(flf, 0);
-                    key_len = d_rd32(flf, 4);
-                    req_op = d_rd32(flf, 8);
-                    iv_len = d_rd32(flf, 12);
-                    src_len = d_rd32(flf, 16);
-                    dst_len = d_rd32(flf, 20);
+                    algo = hs_common_d_rd32(flf, 0);
+                    key_len = hs_common_d_rd32(flf, 4);
+                    req_op = hs_common_d_rd32(flf, 8);
+                    iv_len = hs_common_d_rd32(flf, 12);
+                    src_len = hs_common_d_rd32(flf, 16);
+                    dst_len = hs_common_d_rd32(flf, 20);
                     outcap = dst_len;
                     total_out = dst_len;
                 }
                 else if(sym_op_type == VIRTIO_CRYPTO_SYM_OP_ALGORITHM_CHAINING)
                 {
-                    chain_order = d_rd32(flf, 0);
-                    aad_len = d_rd32(flf, 4);
-                    algo = d_rd32(flf, 8);
-                    key_len = d_rd32(flf, 12);
-                    req_op = d_rd32(flf, 16);
-                    hash_algo = d_rd32(flf, 20);
-                    auth_len = d_rd32(flf, 24);
-                    hash_mode = d_rd32(flf, 28);
-                    iv_len = d_rd32(flf, 32);
-                    src_len = d_rd32(flf, 36);
-                    dst_len = d_rd32(flf, 40);
-                    cipher_start = d_rd32(flf, 44);
-                    len_cipher = d_rd32(flf, 48);
-                    hash_start = d_rd32(flf, 52);
-                    len_hash = d_rd32(flf, 56);
-                    uint32_t outer_aad = d_rd32(flf, 60);
-                    result_len = d_rd32(flf, 64);
+                    chain_order = hs_common_d_rd32(flf, 0);
+                    aad_len = hs_common_d_rd32(flf, 4);
+                    algo = hs_common_d_rd32(flf, 8);
+                    key_len = hs_common_d_rd32(flf, 12);
+                    req_op = hs_common_d_rd32(flf, 16);
+                    hash_algo = hs_common_d_rd32(flf, 20);
+                    auth_len = hs_common_d_rd32(flf, 24);
+                    hash_mode = hs_common_d_rd32(flf, 28);
+                    iv_len = hs_common_d_rd32(flf, 32);
+                    src_len = hs_common_d_rd32(flf, 36);
+                    dst_len = hs_common_d_rd32(flf, 40);
+                    cipher_start = hs_common_d_rd32(flf, 44);
+                    len_cipher = hs_common_d_rd32(flf, 48);
+                    hash_start = hs_common_d_rd32(flf, 52);
+                    len_hash = hs_common_d_rd32(flf, 56);
+                    uint32_t outer_aad = hs_common_d_rd32(flf, 60);
+                    result_len = hs_common_d_rd32(flf, 64);
                     if(outer_aad != aad_len)
                     {
                         status = VIRTIO_CRYPTO_ERR;
@@ -379,7 +379,7 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
                     {
                         status = VIRTIO_CRYPTO_ERR;
                     }
-                    if(!d_add_ok(dst_len, result_len, &sum))
+                    if(!hs_common_d_add_ok(dst_len, result_len, &sum))
                     {
                         status = VIRTIO_CRYPTO_ERR;
                     }
@@ -389,40 +389,40 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
                 else
                 {
                     status = VIRTIO_CRYPTO_NOTSUPP;
-                    dst_len = d_rd32(flf, 20);
+                    dst_len = hs_common_d_rd32(flf, 20);
                     outcap = dst_len;
                     total_out = dst_len;
                 }
             }
             else
             {
-                sym_op_type = d_rd32(flf, 40);
+                sym_op_type = hs_common_d_rd32(flf, 40);
                 if(sym_op_type == VIRTIO_CRYPTO_SYM_OP_CIPHER)
                 {
-                    iv_len = d_rd32(flf, 0);
-                    src_len = d_rd32(flf, 4);
-                    dst_len = d_rd32(flf, 8);
+                    iv_len = hs_common_d_rd32(flf, 0);
+                    src_len = hs_common_d_rd32(flf, 4);
+                    dst_len = hs_common_d_rd32(flf, 8);
                     outcap = dst_len;
                     total_out = dst_len;
                 }
                 else if(sym_op_type == VIRTIO_CRYPTO_SYM_OP_ALGORITHM_CHAINING)
                 {
-                    iv_len = d_rd32(flf, 0);
-                    src_len = d_rd32(flf, 4);
-                    dst_len = d_rd32(flf, 8);
-                    cipher_start = d_rd32(flf, 12);
-                    len_cipher = d_rd32(flf, 16);
-                    hash_start = d_rd32(flf, 20);
-                    len_hash = d_rd32(flf, 24);
-                    aad_len = d_rd32(flf, 28);
-                    result_len = d_rd32(flf, 32);
+                    iv_len = hs_common_d_rd32(flf, 0);
+                    src_len = hs_common_d_rd32(flf, 4);
+                    dst_len = hs_common_d_rd32(flf, 8);
+                    cipher_start = hs_common_d_rd32(flf, 12);
+                    len_cipher = hs_common_d_rd32(flf, 16);
+                    hash_start = hs_common_d_rd32(flf, 20);
+                    len_hash = hs_common_d_rd32(flf, 24);
+                    aad_len = hs_common_d_rd32(flf, 28);
+                    result_len = hs_common_d_rd32(flf, 32);
                     if((uint64_t)cipher_start + len_cipher > src_len ||
                        (uint64_t)hash_start + len_hash > src_len)
                     {
                         status = VIRTIO_CRYPTO_ERR;
                     }
                     uint64_t sum = 0;
-                    if(!d_add_ok(dst_len, result_len, &sum))
+                    if(!hs_common_d_add_ok(dst_len, result_len, &sum))
                     {
                         status = VIRTIO_CRYPTO_ERR;
                     }
@@ -432,7 +432,7 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
                 else
                 {
                     status = VIRTIO_CRYPTO_NOTSUPP;
-                    dst_len = d_rd32(flf, 8);
+                    dst_len = hs_common_d_rd32(flf, 8);
                     outcap = dst_len;
                     total_out = dst_len;
                 }
@@ -441,22 +441,22 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
         case VIRTIO_CRYPTO_SERVICE_AEAD:
             if(stat_mode)
             {
-                algo = d_rd32(flf, 0);
-                key_len = d_rd32(flf, 4);
-                req_op = d_rd32(flf, 8);
-                iv_len = d_rd32(flf, 12);
-                tag_len = d_rd32(flf, 16);
-                aad_len = d_rd32(flf, 20);
-                src_len = d_rd32(flf, 24);
-                dst_len = d_rd32(flf, 28);
+                algo = hs_common_d_rd32(flf, 0);
+                key_len = hs_common_d_rd32(flf, 4);
+                req_op = hs_common_d_rd32(flf, 8);
+                iv_len = hs_common_d_rd32(flf, 12);
+                tag_len = hs_common_d_rd32(flf, 16);
+                aad_len = hs_common_d_rd32(flf, 20);
+                src_len = hs_common_d_rd32(flf, 24);
+                dst_len = hs_common_d_rd32(flf, 28);
             }
             else
             {
-                iv_len = d_rd32(flf, 0);
-                aad_len = d_rd32(flf, 4);
-                src_len = d_rd32(flf, 8);
-                dst_len = d_rd32(flf, 12);
-                tag_len = d_rd32(flf, 16);
+                iv_len = hs_common_d_rd32(flf, 0);
+                aad_len = hs_common_d_rd32(flf, 4);
+                src_len = hs_common_d_rd32(flf, 8);
+                dst_len = hs_common_d_rd32(flf, 12);
+                tag_len = hs_common_d_rd32(flf, 16);
             }
             outcap = dst_len;
             total_out = dst_len;
@@ -464,25 +464,25 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
         case VIRTIO_CRYPTO_SERVICE_AKCIPHER:
             if(stat_mode)
             {
-                algo = d_rd32(flf, 0);
-                key_type = d_rd32(flf, 4);
-                key_len = d_rd32(flf, 8);
+                algo = hs_common_d_rd32(flf, 0);
+                key_type = hs_common_d_rd32(flf, 4);
+                key_len = hs_common_d_rd32(flf, 8);
                 if(algo == VIRTIO_CRYPTO_AKCIPHER_RSA)
                 {
-                    rsa_padding = d_rd32(flf, 12);
-                    rsa_hash = d_rd32(flf, 16);
+                    rsa_padding = hs_common_d_rd32(flf, 12);
+                    rsa_hash = hs_common_d_rd32(flf, 16);
                 }
                 else
                 {
-                    curve = d_rd32(flf, 12);
+                    curve = hs_common_d_rd32(flf, 12);
                 }
-                src_len = d_rd32(flf, 20);
-                dst_len = d_rd32(flf, 24);
+                src_len = hs_common_d_rd32(flf, 20);
+                dst_len = hs_common_d_rd32(flf, 24);
             }
             else
             {
-                src_len = d_rd32(flf, 0);
-                dst_len = d_rd32(flf, 4);
+                src_len = hs_common_d_rd32(flf, 0);
+                dst_len = hs_common_d_rd32(flf, 4);
             }
             outcap = dst_len;
             total_out = dst_len;
@@ -501,11 +501,11 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
         slot->total_out = total_out;
         if(chain->writable_len < slot->out_capacity + 1u)
         {
-            return d_complete_locked(dev, slot, 0, false);
+            return hs_common_d_complete_locked(dev, slot, 0, false);
         }
         if(status != VIRTIO_CRYPTO_OK)
         {
-            return d_fail_locked(dev, slot, status);
+            return hs_common_d_fail_locked(dev, slot, status);
         }
         /* session / stateless validation */
         hs_common_virtio_crypto_session_t *sess = NULL;
@@ -514,7 +514,7 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
             sess = virtio_crypto_session_find_active_locked(dev, session_id);
             if(sess == NULL || sess->service != service)
             {
-                return d_fail_locked(dev, slot, VIRTIO_CRYPTO_INVSESS);
+                return hs_common_d_fail_locked(dev, slot, VIRTIO_CRYPTO_INVSESS);
             }
             algo = sess->algo;
         }
@@ -719,7 +719,7 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
             if(status == VIRTIO_CRYPTO_OK || status == VIRTIO_CRYPTO_ERR)
             {
                 uint32_t ivs = VIRTIO_CRYPTO_OK;
-                iv_alloc = d_iv_alloc_len(algo, iv_len, &ivs);
+                iv_alloc = hs_common_d_iv_alloc_len(algo, iv_len, &ivs);
                 if(ivs != VIRTIO_CRYPTO_OK)
                 {
                     status = VIRTIO_CRYPTO_NOTSUPP;
@@ -827,7 +827,7 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
             if(is_verify)
             {
                 uint64_t total_src = 0;
-                if(!d_add_ok(src_len, dst_len, &total_src))
+                if(!hs_common_d_add_ok(src_len, dst_len, &total_src))
                 {
                     status = VIRTIO_CRYPTO_ERR;
                 }
@@ -874,17 +874,17 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
         }
         if(status != VIRTIO_CRYPTO_OK)
         {
-            return d_fail_locked(dev, slot, status);
+            return hs_common_d_fail_locked(dev, slot, status);
         }
         if((uint64_t)required_in > dev->max_size ||
            required_in > HS_COMMON_VIRTIO_CRYPTO_MAX_SIZE)
         {
-            return d_fail_locked(dev, slot, VIRTIO_CRYPTO_ERR);
+            return hs_common_d_fail_locked(dev, slot, VIRTIO_CRYPTO_ERR);
         }
         uint64_t prefix = 24u + (uint64_t)flf_len;
         if(prefix + required_in > chain->readable_len)
         {
-            return d_fail_locked(dev, slot, VIRTIO_CRYPTO_ERR);
+            return hs_common_d_fail_locked(dev, slot, VIRTIO_CRYPTO_ERR);
         }
         if(required_in > 0)
         {
@@ -938,7 +938,7 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
             {
                 dev->data_active = 0;
                 dev->data_owner_qidx = VIRTIO_CRYPTO_NO_DATA_OWNER;
-                return d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
+                return hs_common_d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
             }
             st = dev->backend->hash(dev, handle, &slot->hash_args);
             break;
@@ -958,7 +958,7 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
             {
                 dev->data_active = 0;
                 dev->data_owner_qidx = VIRTIO_CRYPTO_NO_DATA_OWNER;
-                return d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
+                return hs_common_d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
             }
             st = dev->backend->mac(dev, handle, &slot->mac_args);
             break;
@@ -1000,7 +1000,7 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
             {
                 dev->data_active = 0;
                 dev->data_owner_qidx = VIRTIO_CRYPTO_NO_DATA_OWNER;
-                return d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
+                return hs_common_d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
             }
             st = dev->backend->cipher(dev, handle, &slot->cipher_args);
             break;
@@ -1026,7 +1026,7 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
             {
                 dev->data_active = 0;
                 dev->data_owner_qidx = VIRTIO_CRYPTO_NO_DATA_OWNER;
-                return d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
+                return hs_common_d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
             }
             st = dev->backend->aead(dev, handle, &slot->aead_args);
             break;
@@ -1052,14 +1052,14 @@ static hs_common_virtio_error_t d_process_one_locked(hs_common_virtio_crypto_t *
             {
                 dev->data_active = 0;
                 dev->data_owner_qidx = VIRTIO_CRYPTO_NO_DATA_OWNER;
-                return d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
+                return hs_common_d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
             }
             st = dev->backend->akcipher(dev, handle, &slot->akcipher_args);
             break;
         default:
             dev->data_active = 0;
             dev->data_owner_qidx = VIRTIO_CRYPTO_NO_DATA_OWNER;
-            return d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
+            return hs_common_d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
         }
         if(st == HS_COMMON_VIRTIO_CRYPTO_PENDING)
         {
@@ -1072,9 +1072,9 @@ unknown_opcode:
     slot->out_capacity = 0;
     if(chain->writable_len < 1u)
     {
-        return d_complete_locked(dev, slot, 0, false);
+        return hs_common_d_complete_locked(dev, slot, 0, false);
     }
-    return d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
+    return hs_common_d_fail_locked(dev, slot, VIRTIO_CRYPTO_NOTSUPP);
 }
 
 hs_common_virtio_error_t virtio_crypto_data_handle_completion_locked(
@@ -1145,7 +1145,7 @@ hs_common_virtio_error_t virtio_crypto_data_handle_completion_locked(
             if(slot->params.op == VIRTIO_CRYPTO_OP_ENCRYPT)
             {
                 uint64_t exp64 = 0;
-                if(!d_add_ok(slot->src_len, slot->params.tag_len, &exp64) ||
+                if(!hs_common_d_add_ok(slot->src_len, slot->params.tag_len, &exp64) ||
                    exp64 > slot->dst_len)
                 {
                     mapped = VIRTIO_CRYPTO_ERR;
@@ -1201,62 +1201,62 @@ hs_common_virtio_error_t virtio_crypto_data_handle_completion_locked(
     }
     if(mapped != VIRTIO_CRYPTO_OK)
     {
-        return d_fail_locked(dev, slot, VIRTIO_CRYPTO_ERR == mapped ? mapped : mapped);
+        return hs_common_d_fail_locked(dev, slot, VIRTIO_CRYPTO_ERR == mapped ? mapped : mapped);
     }
     if(slot->service == VIRTIO_CRYPTO_SERVICE_HASH ||
        slot->service == VIRTIO_CRYPTO_SERVICE_MAC)
     {
-        if(!d_write_payload_locked(dev, slot, 0, dev->data_out, actual))
+        if(!hs_common_d_write_payload_locked(dev, slot, 0, dev->data_out, actual))
         {
             virtio_crypto_slot_release_locked(slot);
             return HS_COMMON_VIRTIO_ERR_IO;
         }
-        return d_write_inhdr_locked(dev, slot, slot->out_capacity,
+        return hs_common_d_write_inhdr_locked(dev, slot, slot->out_capacity,
                 VIRTIO_CRYPTO_OK, actual + 1u);
     }
     if(slot->service == VIRTIO_CRYPTO_SERVICE_CIPHER)
     {
-        if(!d_write_payload_locked(dev, slot, 0, dev->data_out, slot->dst_len))
+        if(!hs_common_d_write_payload_locked(dev, slot, 0, dev->data_out, slot->dst_len))
         {
             virtio_crypto_slot_release_locked(slot);
             return HS_COMMON_VIRTIO_ERR_IO;
         }
         if(slot->params.sym_op_type == VIRTIO_CRYPTO_SYM_OP_ALGORITHM_CHAINING)
         {
-            if(!d_write_payload_locked(dev, slot, slot->dst_len,
+            if(!hs_common_d_write_payload_locked(dev, slot, slot->dst_len,
                     dev->data_out + slot->dst_len, slot->hash_result_len))
             {
                 virtio_crypto_slot_release_locked(slot);
                 return HS_COMMON_VIRTIO_ERR_IO;
             }
         }
-        return d_write_inhdr_locked(dev, slot, slot->out_capacity,
+        return hs_common_d_write_inhdr_locked(dev, slot, slot->out_capacity,
                 VIRTIO_CRYPTO_OK, actual + 1u);
     }
     if(slot->service == VIRTIO_CRYPTO_SERVICE_AEAD)
     {
-        if(!d_write_payload_locked(dev, slot, 0, dev->data_out, actual))
+        if(!hs_common_d_write_payload_locked(dev, slot, 0, dev->data_out, actual))
         {
             virtio_crypto_slot_release_locked(slot);
             return HS_COMMON_VIRTIO_ERR_IO;
         }
-        return d_write_inhdr_locked(dev, slot, slot->out_capacity,
+        return hs_common_d_write_inhdr_locked(dev, slot, slot->out_capacity,
                 VIRTIO_CRYPTO_OK, actual + 1u);
     }
     if(slot->service == VIRTIO_CRYPTO_SERVICE_AKCIPHER)
     {
         if(!slot->is_verify)
         {
-            if(!d_write_payload_locked(dev, slot, 0, dev->data_out, actual))
+            if(!hs_common_d_write_payload_locked(dev, slot, 0, dev->data_out, actual))
             {
                 virtio_crypto_slot_release_locked(slot);
                 return HS_COMMON_VIRTIO_ERR_IO;
             }
         }
-        return d_write_inhdr_locked(dev, slot, slot->out_capacity,
+        return hs_common_d_write_inhdr_locked(dev, slot, slot->out_capacity,
                 VIRTIO_CRYPTO_OK, slot->is_verify ? 1u : actual + 1u);
     }
-    return d_fail_locked(dev, slot, VIRTIO_CRYPTO_ERR);
+    return hs_common_d_fail_locked(dev, slot, VIRTIO_CRYPTO_ERR);
 }
 
 hs_common_virtio_error_t virtio_crypto_process_dataq_locked(
@@ -1301,7 +1301,7 @@ hs_common_virtio_error_t virtio_crypto_process_dataq_locked(
         slot->qidx = sqidx;
         slot->in_use = 1;
         slot->chain = chain;
-        err = d_process_one_locked(dev, slot);
+        err = hs_common_d_process_one_locked(dev, slot);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;

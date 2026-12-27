@@ -16,7 +16,7 @@ bool virtio_gpu_neg_locked(const hs_common_virtio_gpu_t *dev, uint32_t bit)
     return hs_common_virtio_device_feature_negotiated_locked(&dev->base, bit);
 }
 
-static bool virtio_gpu_caps_virgl(const hs_common_virtio_gpu_t *dev)
+static bool hs_common_virtio_gpu_caps_virgl(const hs_common_virtio_gpu_t *dev)
 {
     const hs_common_virtio_gpu_backend_t *b = dev->backend;
     return b != NULL && dev->caps.virgl != 0 &&
@@ -26,19 +26,19 @@ static bool virtio_gpu_caps_virgl(const hs_common_virtio_gpu_t *dev)
            b->submit_3d != NULL;
 }
 
-static bool virtio_gpu_caps_edid(const hs_common_virtio_gpu_t *dev)
+static bool hs_common_virtio_gpu_caps_edid(const hs_common_virtio_gpu_t *dev)
 {
     const hs_common_virtio_gpu_backend_t *b = dev->backend;
     return b != NULL && dev->caps.edid != 0 && b->get_edid != NULL;
 }
 
-static bool virtio_gpu_caps_uuid(const hs_common_virtio_gpu_t *dev)
+static bool hs_common_virtio_gpu_caps_uuid(const hs_common_virtio_gpu_t *dev)
 {
     const hs_common_virtio_gpu_backend_t *b = dev->backend;
     return b != NULL && dev->caps.resource_uuid != 0 && b->resource_uuid != NULL;
 }
 
-static bool virtio_gpu_caps_blob(const hs_common_virtio_gpu_t *dev)
+static bool hs_common_virtio_gpu_caps_blob(const hs_common_virtio_gpu_t *dev)
 {
     const hs_common_virtio_gpu_backend_t *b = dev->backend;
     return b != NULL && dev->caps.resource_blob != 0 &&
@@ -46,14 +46,14 @@ static bool virtio_gpu_caps_blob(const hs_common_virtio_gpu_t *dev)
            b->unmap_blob != NULL;
 }
 
-static bool virtio_gpu_caps_context(const hs_common_virtio_gpu_t *dev)
+static bool hs_common_virtio_gpu_caps_context(const hs_common_virtio_gpu_t *dev)
 {
-    return dev->caps.context_init != 0 && virtio_gpu_caps_virgl(dev);
+    return dev->caps.context_init != 0 && hs_common_virtio_gpu_caps_virgl(dev);
 }
 
-static bool virtio_gpu_caps_blob_alignment(const hs_common_virtio_gpu_t *dev)
+static bool hs_common_virtio_gpu_caps_blob_alignment(const hs_common_virtio_gpu_t *dev)
 {
-    return dev->caps.blob_alignment_valid != 0 && virtio_gpu_caps_blob(dev) &&
+    return dev->caps.blob_alignment_valid != 0 && hs_common_virtio_gpu_caps_blob(dev) &&
            dev->blob_alignment != 0;
 }
 
@@ -62,17 +62,17 @@ bool virtio_gpu_offered_locked(const hs_common_virtio_gpu_t *dev, uint32_t bit)
     switch(bit)
     {
     case HS_COMMON_VIRTIO_GPU_F_VIRGL:
-        return virtio_gpu_caps_virgl(dev);
+        return hs_common_virtio_gpu_caps_virgl(dev);
     case HS_COMMON_VIRTIO_GPU_F_EDID:
-        return virtio_gpu_caps_edid(dev);
+        return hs_common_virtio_gpu_caps_edid(dev);
     case HS_COMMON_VIRTIO_GPU_F_RESOURCE_UUID:
-        return virtio_gpu_caps_uuid(dev);
+        return hs_common_virtio_gpu_caps_uuid(dev);
     case HS_COMMON_VIRTIO_GPU_F_RESOURCE_BLOB:
-        return virtio_gpu_caps_blob(dev);
+        return hs_common_virtio_gpu_caps_blob(dev);
     case HS_COMMON_VIRTIO_GPU_F_CONTEXT_INIT:
-        return virtio_gpu_caps_context(dev);
+        return hs_common_virtio_gpu_caps_context(dev);
     case HS_COMMON_VIRTIO_GPU_F_BLOB_ALIGNMENT:
-        return virtio_gpu_caps_blob_alignment(dev);
+        return hs_common_virtio_gpu_caps_blob_alignment(dev);
     default:
         return false;
     }
@@ -155,7 +155,7 @@ bool virtio_gpu_config_read_cb(hs_common_virtio_device_t *dev, uint32_t offset, 
     hs_common_virtio_encode_u32(image + 4, 0, legacy_native);
     hs_common_virtio_encode_u32(image + 8, d->num_scanouts, legacy_native);
     hs_common_virtio_encode_u32(image + 12, d->num_capsets, legacy_native);
-    uint32_t align = virtio_gpu_caps_blob_alignment(d) ? d->blob_alignment : 0;
+    uint32_t align = hs_common_virtio_gpu_caps_blob_alignment(d) ? d->blob_alignment : 0;
     hs_common_virtio_encode_u32(image + 16, align, legacy_native);
     memcpy(buf, image + offset, len);
     return true;
@@ -346,7 +346,7 @@ void virtio_gpu_apply_deferred_event_locked(hs_common_virtio_gpu_t *dev)
     }
 }
 
-static void virtio_gpu_event_cb(hs_common_virtio_gpu_t *dev, uint32_t event_mask)
+static void hs_common_virtio_gpu_event_cb(hs_common_virtio_gpu_t *dev, uint32_t event_mask)
 {
     if(dev == NULL || event_mask == 0)
     {
@@ -374,5 +374,5 @@ void virtio_gpu_poll_events_locked(hs_common_virtio_gpu_t *dev)
     {
         return;
     }
-    (void)dev->backend->poll_events(dev, virtio_gpu_event_cb, dev);
+    (void)dev->backend->poll_events(dev, hs_common_virtio_gpu_event_cb, dev);
 }

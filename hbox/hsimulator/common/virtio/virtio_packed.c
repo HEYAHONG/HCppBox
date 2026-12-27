@@ -10,7 +10,7 @@
 #include "virtio_device.h"
 #include <string.h>
 
-static hs_common_virtio_error_t virtio_packed_fatal(hs_common_virtio_queue_t *q,
+static hs_common_virtio_error_t hs_common_virtio_packed_fatal(hs_common_virtio_queue_t *q,
         hs_common_virtio_error_t err)
 {
     if(q != NULL && q->dev != NULL)
@@ -20,7 +20,7 @@ static hs_common_virtio_error_t virtio_packed_fatal(hs_common_virtio_queue_t *q,
     return err;
 }
 
-static void virtio_packed_advance(uint32_t size, uint32_t *off, uint32_t *wrap, uint32_t n)
+static void hs_common_virtio_packed_advance(uint32_t size, uint32_t *off, uint32_t *wrap, uint32_t n)
 {
     if(size == 0 || n == 0)
     {
@@ -40,7 +40,7 @@ static void virtio_packed_advance(uint32_t size, uint32_t *off, uint32_t *wrap, 
     *off = (uint32_t)v;
 }
 
-static void virtio_packed_retreat(uint32_t size, uint32_t *off, uint32_t *wrap, uint32_t n)
+static void hs_common_virtio_packed_retreat(uint32_t size, uint32_t *off, uint32_t *wrap, uint32_t n)
 {
     if(size == 0 || n == 0)
     {
@@ -57,7 +57,7 @@ static void virtio_packed_retreat(uint32_t size, uint32_t *off, uint32_t *wrap, 
     }
 }
 
-static bool virtio_packed_flags_available(uint16_t flags, uint32_t wrap)
+static bool hs_common_virtio_packed_flags_available(uint16_t flags, uint32_t wrap)
 {
     bool avail = (flags & HS_COMMON_VIRTIO_DESC_F_AVAIL) != 0;
     bool used = (flags & HS_COMMON_VIRTIO_DESC_F_USED) != 0;
@@ -65,7 +65,7 @@ static bool virtio_packed_flags_available(uint16_t flags, uint32_t wrap)
     return (avail != used) && (avail == wrap_bit);
 }
 
-static hs_common_virtio_error_t virtio_packed_read_flags(hs_common_virtio_queue_t *q,
+static hs_common_virtio_error_t hs_common_virtio_packed_read_flags(hs_common_virtio_queue_t *q,
         uint32_t off, uint16_t *flags)
 {
     uint8_t buf[2];
@@ -79,7 +79,7 @@ static hs_common_virtio_error_t virtio_packed_read_flags(hs_common_virtio_queue_
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_packed_read_desc(hs_common_virtio_queue_t *q,
+static hs_common_virtio_error_t hs_common_virtio_packed_read_desc(hs_common_virtio_queue_t *q,
         uint32_t off, uint64_t *addr, uint32_t *len, uint16_t *id, uint16_t *flags)
 {
     uint8_t buf[16];
@@ -108,7 +108,7 @@ static hs_common_virtio_error_t virtio_packed_read_desc(hs_common_virtio_queue_t
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_packed_add_segment(hs_common_virtio_chain_t *chain,
+static hs_common_virtio_error_t hs_common_virtio_packed_add_segment(hs_common_virtio_chain_t *chain,
         uint64_t addr, uint32_t len, bool write)
 {
     if(!hs_common_virtio_range_valid(addr, len))
@@ -145,7 +145,7 @@ static hs_common_virtio_error_t virtio_packed_add_segment(hs_common_virtio_chain
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_packed_parse_chain(hs_common_virtio_queue_t *q,
+static hs_common_virtio_error_t hs_common_virtio_packed_parse_chain(hs_common_virtio_queue_t *q,
         uint32_t start_off, uint32_t start_wrap, hs_common_virtio_chain_t *chain,
         uint32_t *final_off, uint32_t *final_wrap)
 {
@@ -156,7 +156,7 @@ static hs_common_virtio_error_t virtio_packed_parse_chain(hs_common_virtio_queue
     uint32_t len = 0;
     uint16_t id = 0;
     uint16_t flags = 0;
-    hs_common_virtio_error_t err = virtio_packed_read_desc(q, off, &addr, &len, &id, &flags);
+    hs_common_virtio_error_t err = hs_common_virtio_packed_read_desc(q, off, &addr, &len, &id, &flags);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
@@ -193,7 +193,7 @@ static hs_common_virtio_error_t virtio_packed_parse_chain(hs_common_virtio_queue
             uint64_t eaddr = hs_common_virtio_decode_u64(buf + 0, false);
             uint32_t elen = hs_common_virtio_decode_u32(buf + 8, false);
             uint16_t eflags = hs_common_virtio_decode_u16(buf + 12, false);
-            err = virtio_packed_add_segment(chain, eaddr, elen,
+            err = hs_common_virtio_packed_add_segment(chain, eaddr, elen,
                     (eflags & HS_COMMON_VIRTIO_DESC_F_WRITE) != 0);
             if(err != HS_COMMON_VIRTIO_OK)
             {
@@ -203,7 +203,7 @@ static hs_common_virtio_error_t virtio_packed_parse_chain(hs_common_virtio_queue
         chain->id = id;
         chain->ndescs = 1;
         chain->indirect = 1;
-        virtio_packed_advance(q->size, &off, &wrap, 1);
+        hs_common_virtio_packed_advance(q->size, &off, &wrap, 1);
         *final_off = off;
         *final_wrap = wrap;
         return HS_COMMON_VIRTIO_OK;
@@ -216,17 +216,17 @@ static hs_common_virtio_error_t virtio_packed_parse_chain(hs_common_virtio_queue
         if(!first)
         {
             uint16_t next_flags = 0;
-            err = virtio_packed_read_flags(q, off, &next_flags);
+            err = hs_common_virtio_packed_read_flags(q, off, &next_flags);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
             }
             hs_common_virtio_read_barrier();
-            if(!virtio_packed_flags_available(next_flags, wrap))
+            if(!hs_common_virtio_packed_flags_available(next_flags, wrap))
             {
                 return HS_COMMON_VIRTIO_ERR_DESC;
             }
-            err = virtio_packed_read_desc(q, off, &addr, &len, &id, &flags);
+            err = hs_common_virtio_packed_read_desc(q, off, &addr, &len, &id, &flags);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
@@ -236,7 +236,7 @@ static hs_common_virtio_error_t virtio_packed_parse_chain(hs_common_virtio_queue
         {
             return HS_COMMON_VIRTIO_ERR_DESC;
         }
-        err = virtio_packed_add_segment(chain, addr, len,
+        err = hs_common_virtio_packed_add_segment(chain, addr, len,
                 (flags & HS_COMMON_VIRTIO_DESC_F_WRITE) != 0);
         if(err != HS_COMMON_VIRTIO_OK)
         {
@@ -249,7 +249,7 @@ static hs_common_virtio_error_t virtio_packed_parse_chain(hs_common_virtio_queue
         }
         last_id = id;
         first = false;
-        virtio_packed_advance(q->size, &off, &wrap, 1);
+        hs_common_virtio_packed_advance(q->size, &off, &wrap, 1);
         if((flags & HS_COMMON_VIRTIO_DESC_F_NEXT) == 0)
         {
             break;
@@ -262,7 +262,7 @@ static hs_common_virtio_error_t virtio_packed_parse_chain(hs_common_virtio_queue
     return HS_COMMON_VIRTIO_OK;
 }
 
-static bool virtio_packed_pop_state_ok(hs_common_virtio_queue_t *q)
+static bool hs_common_virtio_packed_pop_state_ok(hs_common_virtio_queue_t *q)
 {
     if(q == NULL || q->dev == NULL || !q->flags.ready ||
        q->flags.broken || q->flags.resetting || q->size == 0)
@@ -279,32 +279,32 @@ hs_common_virtio_error_t hs_common_virtio_packed_pop_locked(
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    if(!virtio_packed_pop_state_ok(q))
+    if(!hs_common_virtio_packed_pop_state_ok(q))
     {
         return HS_COMMON_VIRTIO_ERR_STATE;
     }
     uint16_t flags = 0;
-    hs_common_virtio_error_t err = virtio_packed_read_flags(q, q->next_avail_off, &flags);
+    hs_common_virtio_error_t err = hs_common_virtio_packed_read_flags(q, q->next_avail_off, &flags);
     if(err != HS_COMMON_VIRTIO_OK)
     {
-        return virtio_packed_fatal(q, err);
+        return hs_common_virtio_packed_fatal(q, err);
     }
     hs_common_virtio_read_barrier();
-    if(!virtio_packed_flags_available(flags, q->avail_wrap))
+    if(!hs_common_virtio_packed_flags_available(flags, q->avail_wrap))
     {
         return HS_COMMON_VIRTIO_ERR_EMPTY;
     }
     uint32_t final_off = 0;
     uint32_t final_wrap = 0;
-    err = virtio_packed_parse_chain(q, q->next_avail_off, q->avail_wrap,
+    err = hs_common_virtio_packed_parse_chain(q, q->next_avail_off, q->avail_wrap,
             chain, &final_off, &final_wrap);
     if(err != HS_COMMON_VIRTIO_OK)
     {
-        return virtio_packed_fatal(q, err);
+        return hs_common_virtio_packed_fatal(q, err);
     }
     if((uint64_t)q->inuse + (uint64_t)chain->ndescs > q->size)
     {
-        return virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
+        return hs_common_virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
     }
     hs_common_virtio_write_barrier();
     q->next_avail_off = final_off;
@@ -327,32 +327,32 @@ hs_common_virtio_error_t hs_common_virtio_packed_peek_next_locked(
     {
         return HS_COMMON_VIRTIO_ERR_STATE;
     }
-    if(!virtio_packed_pop_state_ok(q))
+    if(!hs_common_virtio_packed_pop_state_ok(q))
     {
         return HS_COMMON_VIRTIO_ERR_STATE;
     }
     uint16_t flags = 0;
-    hs_common_virtio_error_t err = virtio_packed_read_flags(q, cursor->packed_off, &flags);
+    hs_common_virtio_error_t err = hs_common_virtio_packed_read_flags(q, cursor->packed_off, &flags);
     if(err != HS_COMMON_VIRTIO_OK)
     {
-        return virtio_packed_fatal(q, err);
+        return hs_common_virtio_packed_fatal(q, err);
     }
     hs_common_virtio_read_barrier();
-    if(!virtio_packed_flags_available(flags, cursor->packed_wrap))
+    if(!hs_common_virtio_packed_flags_available(flags, cursor->packed_wrap))
     {
         return HS_COMMON_VIRTIO_ERR_EMPTY;
     }
     uint32_t final_off = 0;
     uint32_t final_wrap = 0;
-    err = virtio_packed_parse_chain(q, cursor->packed_off, cursor->packed_wrap,
+    err = hs_common_virtio_packed_parse_chain(q, cursor->packed_off, cursor->packed_wrap,
             chain, &final_off, &final_wrap);
     if(err != HS_COMMON_VIRTIO_OK)
     {
-        return virtio_packed_fatal(q, err);
+        return hs_common_virtio_packed_fatal(q, err);
     }
     if((uint64_t)q->inuse + cursor->inuse_add + (uint64_t)chain->ndescs > q->size)
     {
-        return virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
+        return hs_common_virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
     }
     chain->seq = cursor->seq_base + cursor->peeked;
     cursor->peeked++;
@@ -373,7 +373,7 @@ hs_common_virtio_error_t hs_common_virtio_packed_peek_commit_locked(
     {
         return HS_COMMON_VIRTIO_ERR_STATE;
     }
-    if(!virtio_packed_pop_state_ok(q))
+    if(!hs_common_virtio_packed_pop_state_ok(q))
     {
         return HS_COMMON_VIRTIO_ERR_STATE;
     }
@@ -413,23 +413,23 @@ hs_common_virtio_error_t hs_common_virtio_packed_avail_count_locked(
     while(found < max_count)
     {
         uint16_t flags = 0;
-        hs_common_virtio_error_t err = virtio_packed_read_flags(q, off, &flags);
+        hs_common_virtio_error_t err = hs_common_virtio_packed_read_flags(q, off, &flags);
         if(err != HS_COMMON_VIRTIO_OK)
         {
-            return virtio_packed_fatal(q, err);
+            return hs_common_virtio_packed_fatal(q, err);
         }
         hs_common_virtio_read_barrier();
-        if(!virtio_packed_flags_available(flags, wrap))
+        if(!hs_common_virtio_packed_flags_available(flags, wrap))
         {
             break;
         }
         hs_common_virtio_chain_t temp;
         uint32_t final_off = 0;
         uint32_t final_wrap = 0;
-        err = virtio_packed_parse_chain(q, off, wrap, &temp, &final_off, &final_wrap);
+        err = hs_common_virtio_packed_parse_chain(q, off, wrap, &temp, &final_off, &final_wrap);
         if(err != HS_COMMON_VIRTIO_OK)
         {
-            return virtio_packed_fatal(q, err);
+            return hs_common_virtio_packed_fatal(q, err);
         }
         off = final_off;
         wrap = final_wrap;
@@ -466,17 +466,17 @@ hs_common_virtio_error_t hs_common_virtio_packed_complete_batch_locked(
     {
         if(items[i].ndescs == 0 || items[i].ndescs > q->size)
         {
-            return virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
+            return hs_common_virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
         }
         if((uint64_t)sum_ndescs + items[i].ndescs > 0xffffffffULL)
         {
-            return virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_RANGE);
+            return hs_common_virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_RANGE);
         }
         sum_ndescs += items[i].ndescs;
     }
     if(sum_ndescs > q->inuse)
     {
-        return virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
+        return hs_common_virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
     }
     bool inorder = hs_common_virtio_device_feature_negotiated_locked(dev,
             HS_COMMON_VIRTIO_F_IN_ORDER);
@@ -486,7 +486,7 @@ hs_common_virtio_error_t hs_common_virtio_packed_complete_batch_locked(
         {
             if(items[i].seq != (uint32_t)(q->seq_complete + i))
             {
-                return virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_ORDER);
+                return hs_common_virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_ORDER);
             }
         }
     }
@@ -504,9 +504,9 @@ hs_common_virtio_error_t hs_common_virtio_packed_complete_batch_locked(
         }
         if(err != HS_COMMON_VIRTIO_OK)
         {
-            return virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+            return hs_common_virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
         }
-        virtio_packed_advance(q->size, &off, &wrap, items[i].ndescs);
+        hs_common_virtio_packed_advance(q->size, &off, &wrap, items[i].ndescs);
     }
     hs_common_virtio_write_barrier();
     uint32_t final_off = off;
@@ -517,7 +517,7 @@ hs_common_virtio_error_t hs_common_virtio_packed_complete_batch_locked(
     for(uint32_t rev = count; rev > 0; rev--)
     {
         uint32_t i = rev - 1;
-        virtio_packed_retreat(q->size, &cur_off, &cur_wrap, items[i].ndescs);
+        hs_common_virtio_packed_retreat(q->size, &cur_off, &cur_wrap, items[i].ndescs);
         uint16_t flags = cur_wrap != 0 ?
                 (uint16_t)(HS_COMMON_VIRTIO_DESC_F_AVAIL | HS_COMMON_VIRTIO_DESC_F_USED) : 0u;
         if(items[i].has_write)
@@ -528,7 +528,7 @@ hs_common_virtio_error_t hs_common_virtio_packed_complete_batch_locked(
                 q->desc_addr + (uint64_t)cur_off * 16u + 14u, false, flags);
         if(err != HS_COMMON_VIRTIO_OK)
         {
-            return virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+            return hs_common_virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
         }
     }
     q->next_used_off = final_off;
@@ -675,7 +675,7 @@ hs_common_virtio_error_t hs_common_virtio_packed_set_avail_notify_suppress_locke
                 HS_COMMON_VIRTIO_RING_EVENT_FLAGS_DISABLE);
         if(err != HS_COMMON_VIRTIO_OK)
         {
-            return virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+            return hs_common_virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
         }
     }
     else if(hs_common_virtio_device_feature_negotiated_locked(q->dev,
@@ -690,14 +690,14 @@ hs_common_virtio_error_t hs_common_virtio_packed_set_avail_notify_suppress_locke
                 &q->dev->mem, q->device_addr, false, off_wrap);
         if(err != HS_COMMON_VIRTIO_OK)
         {
-            return virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+            return hs_common_virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
         }
         hs_common_virtio_write_barrier();
         err = hs_common_virtio_guest_mem_write_u16(&q->dev->mem, q->device_addr + 2u, false,
                 HS_COMMON_VIRTIO_RING_EVENT_FLAGS_DESC);
         if(err != HS_COMMON_VIRTIO_OK)
         {
-            return virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+            return hs_common_virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
         }
     }
     else
@@ -707,7 +707,7 @@ hs_common_virtio_error_t hs_common_virtio_packed_set_avail_notify_suppress_locke
                 HS_COMMON_VIRTIO_RING_EVENT_FLAGS_ENABLE);
         if(err != HS_COMMON_VIRTIO_OK)
         {
-            return virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+            return hs_common_virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
         }
     }
     hs_common_virtio_write_barrier();
@@ -736,7 +736,7 @@ hs_common_virtio_error_t hs_common_virtio_packed_enable_init_locked(
     }
     if(err != HS_COMMON_VIRTIO_OK)
     {
-        return virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+        return hs_common_virtio_packed_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
     }
     hs_common_virtio_write_barrier();
     return HS_COMMON_VIRTIO_OK;

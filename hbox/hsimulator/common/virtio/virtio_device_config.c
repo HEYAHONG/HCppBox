@@ -42,7 +42,7 @@ uint32_t hs_common_virtio_device_config_size_get(
     return size;
 }
 
-static hs_common_virtio_error_t virtio_device_config_validate_args(
+static hs_common_virtio_error_t hs_common_virtio_device_config_validate_args(
         const hs_common_virtio_device_t *dev, uint32_t offset, const void *buf,
         size_t len)
 {
@@ -78,7 +78,7 @@ hs_common_virtio_error_t hs_common_virtio_device_config_read_locked(
     {
         memset(buf, 0, len);
     }
-    hs_common_virtio_error_t err = virtio_device_config_validate_args(dev, offset, buf, len);
+    hs_common_virtio_error_t err = hs_common_virtio_device_config_validate_args(dev, offset, buf, len);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
@@ -99,7 +99,7 @@ hs_common_virtio_error_t hs_common_virtio_device_config_write_locked(
         hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf, size_t len,
         bool legacy_native)
 {
-    hs_common_virtio_error_t err = virtio_device_config_validate_args(dev, offset, buf, len);
+    hs_common_virtio_error_t err = hs_common_virtio_device_config_validate_args(dev, offset, buf, len);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;

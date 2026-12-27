@@ -35,7 +35,7 @@ void virtio_crypto_slot_release_locked(hs_common_virtio_crypto_slot_t *slot)
     slot->qidx = qidx;
 }
 
-static void virtio_crypto_cleanup_locked(hs_common_virtio_crypto_t *dev,
+static void hs_common_virtio_crypto_cleanup_locked(hs_common_virtio_crypto_t *dev,
         bool cancel_backend)
 {
     if(dev == NULL)
@@ -152,7 +152,7 @@ void virtio_crypto_ops_deinit_cb(hs_common_virtio_device_t *dev)
     {
         return;
     }
-    virtio_crypto_cleanup_locked(d, true);
+    hs_common_virtio_crypto_cleanup_locked(d, true);
 }
 
 size_t hs_common_virtio_crypto_get_size(void)
@@ -253,7 +253,7 @@ void virtio_crypto_reset_cb(hs_common_virtio_device_t *dev, bool legacy)
     {
         return;
     }
-    virtio_crypto_cleanup_locked(d, true);
+    hs_common_virtio_crypto_cleanup_locked(d, true);
     uint32_t ready = d->caps.hw_ready & 1u;
     if(d->backend != NULL && d->backend->is_ready != NULL)
     {
@@ -324,7 +324,7 @@ hs_common_virtio_error_t virtio_crypto_queue_reset_cb(hs_common_virtio_device_t 
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_crypto_completion_cb(hs_common_virtio_crypto_t *dev, uint64_t token,
+static void hs_common_virtio_crypto_completion_cb(hs_common_virtio_crypto_t *dev, uint64_t token,
         void *req_ctx, int status)
 {
     if(dev == NULL || token == 0)
@@ -388,7 +388,7 @@ hs_common_virtio_error_t virtio_crypto_loop_cb(hs_common_virtio_device_t *dev)
        d->backend->poll_completions != NULL)
     {
         (void)d->backend->poll_completions(d,
-                virtio_crypto_completion_cb, d, 8u);
+                hs_common_virtio_crypto_completion_cb, d, 8u);
     }
     for(uint32_t i = 0; i < nslots; i++)
     {

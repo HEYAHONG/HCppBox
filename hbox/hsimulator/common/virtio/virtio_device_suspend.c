@@ -104,7 +104,7 @@ bool hs_common_virtio_device_config_update_allowed(const hs_common_virtio_device
     return r;
 }
 
-static bool virtio_device_queues_idle_locked(const hs_common_virtio_device_t *dev)
+static bool hs_common_virtio_device_queues_idle_locked(const hs_common_virtio_device_t *dev)
 {
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_QUEUE_MAX; i++)
     {
@@ -150,7 +150,7 @@ hs_common_virtio_error_t hs_common_virtio_device_loop_locked(hs_common_virtio_de
         {
             res = dev->ops->suspend_ready(dev, true);
         }
-        else if(virtio_device_queues_idle_locked(dev))
+        else if(hs_common_virtio_device_queues_idle_locked(dev))
         {
             res = HS_COMMON_VIRTIO_SUSPEND_READY;
         }
@@ -178,7 +178,7 @@ hs_common_virtio_error_t hs_common_virtio_device_loop_locked(hs_common_virtio_de
         {
             res = dev->ops->suspend_ready(dev, false);
         }
-        else if(virtio_device_queues_idle_locked(dev))
+        else if(hs_common_virtio_device_queues_idle_locked(dev))
         {
             res = HS_COMMON_VIRTIO_SUSPEND_READY;
         }

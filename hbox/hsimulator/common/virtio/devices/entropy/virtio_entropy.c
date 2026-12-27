@@ -14,13 +14,13 @@
 #define VIRTIO_ENTROPY_STATE_ASYNC_PENDING 2u
 #define VIRTIO_ENTROPY_STATE_DONE 3u
 
-static void virtio_entropy_ctx_clear(hs_common_virtio_entropy_req_ctx_t *ctx)
+static void hs_common_virtio_entropy_ctx_clear(hs_common_virtio_entropy_req_ctx_t *ctx)
 {
     memset(ctx, 0, sizeof(*ctx));
     ctx->state = VIRTIO_ENTROPY_STATE_IDLE;
 }
 
-static int32_t virtio_entropy_find_free_ctx(hs_common_virtio_entropy_t *dev)
+static int32_t hs_common_virtio_entropy_find_free_ctx(hs_common_virtio_entropy_t *dev)
 {
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_ENTROPY_BACKEND_SLOTS; i++)
     {
@@ -33,12 +33,12 @@ static int32_t virtio_entropy_find_free_ctx(hs_common_virtio_entropy_t *dev)
     return -1;
 }
 
-static bool virtio_entropy_ctx_active(const hs_common_virtio_entropy_req_ctx_t *ctx)
+static bool hs_common_virtio_entropy_ctx_active(const hs_common_virtio_entropy_req_ctx_t *ctx)
 {
     return ctx->state != VIRTIO_ENTROPY_STATE_IDLE || ctx->token != 0;
 }
 
-static hs_common_virtio_error_t virtio_entropy_mark_done_locked(
+static hs_common_virtio_error_t hs_common_virtio_entropy_mark_done_locked(
         hs_common_virtio_entropy_t *dev, hs_common_virtio_entropy_req_ctx_t *ctx,
         uint32_t used_len, bool has_write)
 {
@@ -50,7 +50,7 @@ static hs_common_virtio_error_t virtio_entropy_mark_done_locked(
             ctx->slot_index, ctx->token, used_len, has_write, true);
 }
 
-static hs_common_virtio_error_t virtio_entropy_try_fill_locked(
+static hs_common_virtio_error_t hs_common_virtio_entropy_try_fill_locked(
         hs_common_virtio_entropy_t *dev, hs_common_virtio_entropy_req_ctx_t *ctx)
 {
     if(ctx == NULL || ctx->state != VIRTIO_ENTROPY_STATE_NEED_DATA)
@@ -59,7 +59,7 @@ static hs_common_virtio_error_t virtio_entropy_try_fill_locked(
     }
     if(ctx->written >= ctx->in_total)
     {
-        return virtio_entropy_mark_done_locked(dev, ctx, (uint32_t)ctx->written,
+        return hs_common_virtio_entropy_mark_done_locked(dev, ctx, (uint32_t)ctx->written,
                 ctx->written > 0);
     }
     uint64_t remain = ctx->in_total - ctx->written;
@@ -79,7 +79,7 @@ static hs_common_virtio_error_t virtio_entropy_try_fill_locked(
     {
         if(ctx->written > 0)
         {
-            return virtio_entropy_mark_done_locked(dev, ctx, (uint32_t)ctx->written, true);
+            return hs_common_virtio_entropy_mark_done_locked(dev, ctx, (uint32_t)ctx->written, true);
         }
         return HS_COMMON_VIRTIO_OK;
     }
@@ -105,12 +105,12 @@ static hs_common_virtio_error_t virtio_entropy_try_fill_locked(
     ctx->has_write = (ctx->written > 0) ? 1u : 0u;
     if(produced < ask || ctx->written >= ctx->in_total)
     {
-        return virtio_entropy_mark_done_locked(dev, ctx, (uint32_t)ctx->written, true);
+        return hs_common_virtio_entropy_mark_done_locked(dev, ctx, (uint32_t)ctx->written, true);
     }
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_entropy_process_ctx_locked(
+static hs_common_virtio_error_t hs_common_virtio_entropy_process_ctx_locked(
         hs_common_virtio_entropy_t *dev, hs_common_virtio_entropy_req_ctx_t *ctx)
 {
     if(ctx == NULL || ctx->state == VIRTIO_ENTROPY_STATE_IDLE)
@@ -147,7 +147,7 @@ static hs_common_virtio_error_t virtio_entropy_process_ctx_locked(
             ctx->async_len = 0;
             if(ctx->written >= ctx->in_total || (size_t)got < ask)
             {
-                return virtio_entropy_mark_done_locked(dev, ctx,
+                return hs_common_virtio_entropy_mark_done_locked(dev, ctx,
                         (uint32_t)ctx->written, true);
             }
             ctx->state = VIRTIO_ENTROPY_STATE_NEED_DATA;
@@ -155,12 +155,12 @@ static hs_common_virtio_error_t virtio_entropy_process_ctx_locked(
     }
     if(ctx->state == VIRTIO_ENTROPY_STATE_NEED_DATA)
     {
-        return virtio_entropy_try_fill_locked(dev, ctx);
+        return hs_common_virtio_entropy_try_fill_locked(dev, ctx);
     }
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_entropy_cleanup_done_locked(hs_common_virtio_entropy_t *dev)
+static void hs_common_virtio_entropy_cleanup_done_locked(hs_common_virtio_entropy_t *dev)
 {
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_ENTROPY_BACKEND_SLOTS; i++)
     {
@@ -185,16 +185,16 @@ static void virtio_entropy_cleanup_done_locked(hs_common_virtio_entropy_t *dev)
         }
         if(slot_released)
         {
-            virtio_entropy_ctx_clear(ctx);
+            hs_common_virtio_entropy_ctx_clear(ctx);
         }
     }
 }
 
-static bool virtio_entropy_has_active_ctx(const hs_common_virtio_entropy_t *dev)
+static bool hs_common_virtio_entropy_has_active_ctx(const hs_common_virtio_entropy_t *dev)
 {
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_ENTROPY_BACKEND_SLOTS; i++)
     {
-        if(virtio_entropy_ctx_active(&dev->ctx[i]))
+        if(hs_common_virtio_entropy_ctx_active(&dev->ctx[i]))
         {
             return true;
         }
@@ -202,21 +202,21 @@ static bool virtio_entropy_has_active_ctx(const hs_common_virtio_entropy_t *dev)
     return false;
 }
 
-static void virtio_entropy_cancel_all_locked(hs_common_virtio_entropy_t *dev)
+static void hs_common_virtio_entropy_cancel_all_locked(hs_common_virtio_entropy_t *dev)
 {
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_ENTROPY_BACKEND_SLOTS; i++)
     {
         hs_common_virtio_entropy_req_ctx_t *ctx = &dev->ctx[i];
-        if(virtio_entropy_ctx_active(ctx) && ctx->token != 0 &&
+        if(hs_common_virtio_entropy_ctx_active(ctx) && ctx->token != 0 &&
            dev->backend_copy.cancel != NULL)
         {
             dev->backend_copy.cancel(dev, ctx->token, ctx);
         }
-        virtio_entropy_ctx_clear(ctx);
+        hs_common_virtio_entropy_ctx_clear(ctx);
     }
 }
 
-static hs_common_virtio_error_t virtio_entropy_get_features(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
+static hs_common_virtio_error_t hs_common_virtio_entropy_get_features(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
 {
     (void)dev;
     if(out == NULL)
@@ -234,26 +234,26 @@ static hs_common_virtio_error_t virtio_entropy_get_features(hs_common_virtio_dev
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_entropy_validate_features(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
+static hs_common_virtio_error_t hs_common_virtio_entropy_validate_features(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
 {
     (void)dev;
     (void)guest;
     return HS_COMMON_VIRTIO_OK;
 }
 
-static uint32_t virtio_entropy_queue_size_max_get(hs_common_virtio_device_t *dev, uint32_t index)
+static uint32_t hs_common_virtio_entropy_queue_size_max_get(hs_common_virtio_device_t *dev, uint32_t index)
 {
     (void)dev;
     return index == 0 ? HS_COMMON_VIRTIO_ENTROPY_REQUESTQ_SIZE_MAX : 0u;
 }
 
-static uint32_t virtio_entropy_queue_role_get(hs_common_virtio_device_t *dev, uint32_t index)
+static uint32_t hs_common_virtio_entropy_queue_role_get(hs_common_virtio_device_t *dev, uint32_t index)
 {
     (void)dev;
     return index == 0 ? 1u : 0u;
 }
 
-static hs_common_virtio_error_t virtio_entropy_queue_notify(hs_common_virtio_device_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_entropy_queue_notify(hs_common_virtio_device_t *dev,
         uint32_t queue_index, const hs_common_virtio_notify_data_t *notify)
 {
     (void)dev;
@@ -273,10 +273,10 @@ static hs_common_virtio_error_t virtio_entropy_queue_notify(hs_common_virtio_dev
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
-    virtio_entropy_cleanup_done_locked(d);
+    hs_common_virtio_entropy_cleanup_done_locked(d);
     while(true)
     {
-        int32_t ci = virtio_entropy_find_free_ctx(d);
+        int32_t ci = hs_common_virtio_entropy_find_free_ctx(d);
         if(ci < 0)
         {
             break;
@@ -322,7 +322,7 @@ static hs_common_virtio_error_t virtio_entropy_queue_notify(hs_common_virtio_dev
                 &slot_index, &token);
         if(err != HS_COMMON_VIRTIO_OK)
         {
-            virtio_entropy_ctx_clear(ctx);
+            hs_common_virtio_entropy_ctx_clear(ctx);
             break;
         }
         ctx->slot_index = slot_index;
@@ -331,11 +331,11 @@ static hs_common_virtio_error_t virtio_entropy_queue_notify(hs_common_virtio_dev
         if(in_total == 0)
         {
             ctx->zero_len = 1;
-            err = virtio_entropy_mark_done_locked(d, ctx, 0, false);
+            err = hs_common_virtio_entropy_mark_done_locked(d, ctx, 0, false);
         }
         else
         {
-            err = virtio_entropy_try_fill_locked(d, ctx);
+            err = hs_common_virtio_entropy_try_fill_locked(d, ctx);
         }
         if(err != HS_COMMON_VIRTIO_OK)
         {
@@ -346,7 +346,7 @@ static hs_common_virtio_error_t virtio_entropy_queue_notify(hs_common_virtio_dev
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_entropy_queue_reset(hs_common_virtio_device_t *dev, uint32_t queue_index)
+static hs_common_virtio_error_t hs_common_virtio_entropy_queue_reset(hs_common_virtio_device_t *dev, uint32_t queue_index)
 {
     (void)dev;
     hs_common_virtio_entropy_t *d = (hs_common_virtio_entropy_t *)dev;
@@ -359,13 +359,13 @@ static hs_common_virtio_error_t virtio_entropy_queue_reset(hs_common_virtio_devi
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
     d->priv_generation++;
-    virtio_entropy_cancel_all_locked(d);
+    hs_common_virtio_entropy_cancel_all_locked(d);
     (void)hs_common_virtio_backend_cancel_queue_locked(&d->helper, 0);
     d->queue_notify_pending = 0;
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_entropy_reset(hs_common_virtio_device_t *dev,
+static void hs_common_virtio_entropy_reset(hs_common_virtio_device_t *dev,
         bool legacy)
 {
     (void)dev;
@@ -376,12 +376,12 @@ static void virtio_entropy_reset(hs_common_virtio_device_t *dev,
         return;
     }
     d->priv_generation++;
-    virtio_entropy_cancel_all_locked(d);
+    hs_common_virtio_entropy_cancel_all_locked(d);
     (void)hs_common_virtio_backend_cancel_all_locked(&d->helper);
     d->queue_notify_pending = 0;
 }
 
-static hs_common_virtio_error_t virtio_entropy_loop_internal(hs_common_virtio_device_t *dev)
+static hs_common_virtio_error_t hs_common_virtio_entropy_loop_internal(hs_common_virtio_device_t *dev)
 {
     (void)dev;
     hs_common_virtio_entropy_t *d = (hs_common_virtio_entropy_t *)dev;
@@ -399,7 +399,7 @@ static hs_common_virtio_error_t virtio_entropy_loop_internal(hs_common_virtio_de
         {
             hs_common_virtio_entropy_req_ctx_t *ctx =
                 (hs_common_virtio_entropy_req_ctx_t *)slot->ctx;
-            err = virtio_entropy_process_ctx_locked(d, ctx);
+            err = hs_common_virtio_entropy_process_ctx_locked(d, ctx);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
@@ -408,11 +408,11 @@ static hs_common_virtio_error_t virtio_entropy_loop_internal(hs_common_virtio_de
         idx = next;
     }
     err = hs_common_virtio_backend_loop_locked(&d->helper);
-    virtio_entropy_cleanup_done_locked(d);
+    hs_common_virtio_entropy_cleanup_done_locked(d);
     return err;
 }
 
-static hs_common_virtio_suspend_result_t virtio_entropy_suspend_ready(hs_common_virtio_device_t *dev, bool suspend)
+static hs_common_virtio_suspend_result_t hs_common_virtio_entropy_suspend_ready(hs_common_virtio_device_t *dev, bool suspend)
 {
     (void)dev;
     hs_common_virtio_entropy_t *d = (hs_common_virtio_entropy_t *)dev;
@@ -420,7 +420,7 @@ static hs_common_virtio_suspend_result_t virtio_entropy_suspend_ready(hs_common_
     {
         return HS_COMMON_VIRTIO_SUSPEND_FAILED;
     }
-    if(virtio_entropy_has_active_ctx(d))
+    if(hs_common_virtio_entropy_has_active_ctx(d))
     {
         return HS_COMMON_VIRTIO_SUSPEND_PENDING;
     }
@@ -431,7 +431,7 @@ static hs_common_virtio_suspend_result_t virtio_entropy_suspend_ready(hs_common_
     return HS_COMMON_VIRTIO_SUSPEND_READY;
 }
 
-static hs_common_virtio_error_t virtio_entropy_ops_init(hs_common_virtio_device_t *dev)
+static hs_common_virtio_error_t hs_common_virtio_entropy_ops_init(hs_common_virtio_device_t *dev)
 {
     (void)dev;
     hs_common_virtio_entropy_t *d = (hs_common_virtio_entropy_t *)dev;
@@ -447,13 +447,13 @@ static hs_common_virtio_error_t virtio_entropy_ops_init(hs_common_virtio_device_
     d->reserved_flags = 0;
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_ENTROPY_BACKEND_SLOTS; i++)
     {
-        virtio_entropy_ctx_clear(&d->ctx[i]);
+        hs_common_virtio_entropy_ctx_clear(&d->ctx[i]);
     }
     return hs_common_virtio_backend_init(&d->helper, &d->base, d->slots,
             HS_COMMON_VIRTIO_ENTROPY_BACKEND_SLOTS);
 }
 
-static void virtio_entropy_ops_deinit(hs_common_virtio_device_t *dev)
+static void hs_common_virtio_entropy_ops_deinit(hs_common_virtio_device_t *dev)
 {
     (void)dev;
     hs_common_virtio_entropy_t *d = (hs_common_virtio_entropy_t *)dev;
@@ -461,7 +461,7 @@ static void virtio_entropy_ops_deinit(hs_common_virtio_device_t *dev)
     {
         return;
     }
-    virtio_entropy_cancel_all_locked(d);
+    hs_common_virtio_entropy_cancel_all_locked(d);
     (void)hs_common_virtio_backend_cancel_all_locked(&d->helper);
     hs_common_virtio_backend_deinit(&d->helper);
     if(d->backend != NULL && d->backend->deinit != NULL)
@@ -536,22 +536,22 @@ hs_common_virtio_error_t hs_common_virtio_entropy_init(
             HS_COMMON_VIRTIO_MMIO_VERSION_V3_BIT;
     ops->config_size_max = 0;
     ops->queue_count_max = 1;
-    ops->get_features = virtio_entropy_get_features;
-    ops->validate_features = virtio_entropy_validate_features;
+    ops->get_features = hs_common_virtio_entropy_get_features;
+    ops->validate_features = hs_common_virtio_entropy_validate_features;
     ops->features_commit = NULL;
     ops->config_size_get = NULL;
     ops->config_read = NULL;
     ops->config_write = NULL;
-    ops->queue_size_max_get = virtio_entropy_queue_size_max_get;
-    ops->queue_role_get = virtio_entropy_queue_role_get;
+    ops->queue_size_max_get = hs_common_virtio_entropy_queue_size_max_get;
+    ops->queue_role_get = hs_common_virtio_entropy_queue_role_get;
     ops->get_shm_region = NULL;
-    ops->queue_notify = virtio_entropy_queue_notify;
-    ops->queue_reset = virtio_entropy_queue_reset;
-    ops->suspend_ready = virtio_entropy_suspend_ready;
-    ops->reset = virtio_entropy_reset;
-    ops->loop = virtio_entropy_loop_internal;
-    ops->init = virtio_entropy_ops_init;
-    ops->deinit = virtio_entropy_ops_deinit;
+    ops->queue_notify = hs_common_virtio_entropy_queue_notify;
+    ops->queue_reset = hs_common_virtio_entropy_queue_reset;
+    ops->suspend_ready = hs_common_virtio_entropy_suspend_ready;
+    ops->reset = hs_common_virtio_entropy_reset;
+    ops->loop = hs_common_virtio_entropy_loop_internal;
+    ops->init = hs_common_virtio_entropy_ops_init;
+    ops->deinit = hs_common_virtio_entropy_ops_deinit;
     hs_common_virtio_device_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.ops = ops;

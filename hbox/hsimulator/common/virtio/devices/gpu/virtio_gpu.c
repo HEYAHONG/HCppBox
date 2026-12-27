@@ -159,7 +159,7 @@ hs_common_virtio_error_t virtio_gpu_complete_slot_locked(hs_common_virtio_gpu_t 
     return err;
 }
 
-static void virtio_gpu_fill_hdr(const hs_common_virtio_gpu_slot_t *slot,
+static void hs_common_virtio_gpu_fill_hdr(const hs_common_virtio_gpu_slot_t *slot,
         uint8_t *buf, uint32_t type)
 {
     bool fence = (slot->req_flags & VIRTIO_GPU_FLAG_FENCE) != 0;
@@ -186,7 +186,7 @@ hs_common_virtio_error_t virtio_gpu_respond_locked(hs_common_virtio_gpu_t *dev,
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
     }
     uint8_t hdr[24];
-    virtio_gpu_fill_hdr(slot, hdr, resp_type);
+    hs_common_virtio_gpu_fill_hdr(slot, hdr, resp_type);
     if(hs_common_virtio_chain_write(&slot->chain, &dev->base.mem, 0, hdr, sizeof(hdr),
             NULL) != HS_COMMON_VIRTIO_OK)
     {
@@ -217,7 +217,7 @@ hs_common_virtio_error_t virtio_gpu_respond_error_locked(hs_common_virtio_gpu_t 
         return virtio_gpu_complete_slot_locked(dev, slot, 0, false);
     }
     uint8_t hdr[24];
-    virtio_gpu_fill_hdr(slot, hdr, resp_type);
+    hs_common_virtio_gpu_fill_hdr(slot, hdr, resp_type);
     if(hs_common_virtio_chain_write(&slot->chain, &dev->base.mem, 0, hdr, sizeof(hdr),
             NULL) != HS_COMMON_VIRTIO_OK)
     {
@@ -252,7 +252,7 @@ int virtio_gpu_map_backend_error(int status)
     }
 }
 
-static void virtio_gpu_cleanup_locked(hs_common_virtio_gpu_t *dev, bool cancel_backend)
+static void hs_common_virtio_gpu_cleanup_locked(hs_common_virtio_gpu_t *dev, bool cancel_backend)
 {
     if(dev == NULL)
     {
@@ -371,7 +371,7 @@ void virtio_gpu_ops_deinit_cb(hs_common_virtio_device_t *dev)
     {
         return;
     }
-    virtio_gpu_cleanup_locked(d, true);
+    hs_common_virtio_gpu_cleanup_locked(d, true);
 }
 
 size_t hs_common_virtio_gpu_get_size(void)
@@ -462,7 +462,7 @@ void virtio_gpu_reset_cb(hs_common_virtio_device_t *dev, bool legacy)
     {
         return;
     }
-    virtio_gpu_cleanup_locked(d, true);
+    hs_common_virtio_gpu_cleanup_locked(d, true);
 }
 
 hs_common_virtio_error_t virtio_gpu_queue_reset_cb(hs_common_virtio_device_t *dev, uint32_t queue_index)
@@ -532,7 +532,7 @@ hs_common_virtio_error_t hs_common_virtio_gpu_guest_write_locked(
     return hs_common_virtio_guest_mem_write(&dev->base.mem, addr, buf, len);
 }
 
-static void virtio_gpu_completion_cb(hs_common_virtio_gpu_t *dev, uint64_t token,
+static void hs_common_virtio_gpu_completion_cb(hs_common_virtio_gpu_t *dev, uint64_t token,
         void *req_ctx, int status)
 {
     if(dev == NULL || token == 0)
@@ -851,7 +851,7 @@ hs_common_virtio_error_t virtio_gpu_loop_cb(hs_common_virtio_device_t *dev)
     if(any_pending && d->backend != NULL && d->backend->poll_completions != NULL)
     {
         (void)d->backend->poll_completions(d,
-                virtio_gpu_completion_cb, d, 8u);
+                hs_common_virtio_gpu_completion_cb, d, 8u);
     }
     for(uint32_t i = 0; i < 2u; i++)
     {

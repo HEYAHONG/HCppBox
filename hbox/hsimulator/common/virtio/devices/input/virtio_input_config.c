@@ -43,7 +43,7 @@ uint32_t virtio_input_config_size_cb(hs_common_virtio_device_t *dev)
     return HS_COMMON_VIRTIO_INPUT_CONFIG_SIZE;
 }
 
-static const hs_common_virtio_input_cfg_entry_t *virtio_input_cfg_find_locked(
+static const hs_common_virtio_input_cfg_entry_t *hs_common_virtio_input_cfg_find_locked(
         const hs_common_virtio_input_t *dev, uint8_t select, uint8_t subsel,
         uint8_t *size_out)
 {
@@ -90,7 +90,7 @@ bool virtio_input_config_read_cb(hs_common_virtio_device_t *dev, uint32_t offset
     image[1] = self->cfg_subsel;
     uint8_t sz = 0;
     const hs_common_virtio_input_cfg_entry_t *e =
-            virtio_input_cfg_find_locked(self, self->cfg_select, self->cfg_subsel, &sz);
+            hs_common_virtio_input_cfg_find_locked(self, self->cfg_select, self->cfg_subsel, &sz);
     if(e != NULL && sz > 0)
     {
         image[2] = sz;

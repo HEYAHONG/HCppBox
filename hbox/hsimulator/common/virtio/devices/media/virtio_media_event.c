@@ -14,17 +14,17 @@
 #define HS_MEDIA_EVENT_ERRNO_PUSHED 1
 #endif
 
-static void me_wr32(uint8_t *buf, uint32_t v)
+static void hs_common_me_wr32(uint8_t *buf, uint32_t v)
 {
     hs_common_virtio_encode_u32(buf, v, false);
 }
 
-static uint32_t me_rd32(const uint8_t *buf)
+static uint32_t hs_common_me_rd32(const uint8_t *buf)
 {
     return hs_common_virtio_decode_u32(buf, false);
 }
 
-static void me_wr64(uint8_t *buf, uint64_t v)
+static void hs_common_me_wr64(uint8_t *buf, uint64_t v)
 {
     hs_common_virtio_encode_u64(buf, v, false);
 }
@@ -39,7 +39,7 @@ void virtio_media_event_clear_locked(hs_common_virtio_media_t *dev)
     dev->events_count = 0;
 }
 
-static bool me_chain_only_write(const hs_common_virtio_chain_t *chain)
+static bool hs_common_me_chain_only_write(const hs_common_virtio_chain_t *chain)
 {
     if(chain == NULL || chain->readable_len != 0 || !chain->has_write)
     {
@@ -55,16 +55,16 @@ static bool me_chain_only_write(const hs_common_virtio_chain_t *chain)
     return true;
 }
 
-static bool me_prepare_dqbuf(uint8_t p[600])
+static bool hs_common_me_prepare_dqbuf(uint8_t p[600])
 {
-    uint32_t type = me_rd32(p + MEDIA_V4L2_BUFFER_OFF_TYPE);
-    uint32_t memory = me_rd32(p + MEDIA_V4L2_BUFFER_OFF_MEMORY);
+    uint32_t type = hs_common_me_rd32(p + MEDIA_V4L2_BUFFER_OFF_TYPE);
+    uint32_t memory = hs_common_me_rd32(p + MEDIA_V4L2_BUFFER_OFF_MEMORY);
     bool multi = (type == MEDIA_V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE ||
                   type == MEDIA_V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE);
     uint8_t *planes = p + MEDIA_V4L2_BUFFER_SIZE;
     if(multi)
     {
-        uint32_t count = me_rd32(p + MEDIA_V4L2_BUFFER_OFF_LENGTH);
+        uint32_t count = hs_common_me_rd32(p + MEDIA_V4L2_BUFFER_OFF_LENGTH);
         if(count > VIRTIO_MEDIA_MAX_PLANES)
         {
             return false;
@@ -131,7 +131,7 @@ int virtio_media_event_push_internal_locked(hs_common_virtio_media_t *dev,
         }
         uint8_t payload[600];
         memcpy(payload, ev->payload, sizeof(payload));
-        if(!me_prepare_dqbuf(payload))
+        if(!hs_common_me_prepare_dqbuf(payload))
         {
             return (int)HS_COMMON_VIRTIO_MEDIA_EINVAL;
         }
@@ -144,8 +144,8 @@ int virtio_media_event_push_internal_locked(hs_common_virtio_media_t *dev,
         hs_common_virtio_media_event_entry_t *e = &dev->events[idx];
         memset(e, 0, sizeof(*e));
         e->size = 608u;
-        me_wr32(e->data + 0, VIRTIO_MEDIA_EVT_DQBUF);
-        me_wr32(e->data + 4, ev->session_id);
+        hs_common_me_wr32(e->data + 0, VIRTIO_MEDIA_EVT_DQBUF);
+        hs_common_me_wr32(e->data + 4, ev->session_id);
         memcpy(e->data + 8, payload, sizeof(payload));
         dev->events_count++;
         return 0;
@@ -165,8 +165,8 @@ int virtio_media_event_push_internal_locked(hs_common_virtio_media_t *dev,
         hs_common_virtio_media_event_entry_t *e = &dev->events[idx];
         memset(e, 0, sizeof(*e));
         e->size = 144u;
-        me_wr32(e->data + 0, VIRTIO_MEDIA_EVT_EVENT);
-        me_wr32(e->data + 4, ev->session_id);
+        hs_common_me_wr32(e->data + 0, VIRTIO_MEDIA_EVT_EVENT);
+        hs_common_me_wr32(e->data + 4, ev->session_id);
         memcpy(e->data + 8, ev->payload, 136u);
         dev->events_count++;
         return 0;
@@ -181,14 +181,14 @@ int virtio_media_event_push_internal_locked(hs_common_virtio_media_t *dev,
     hs_common_virtio_media_event_entry_t *e = &dev->events[idx];
     memset(e, 0, sizeof(*e));
     e->size = 16u;
-    me_wr32(e->data + 0, VIRTIO_MEDIA_EVT_ERROR);
-    me_wr32(e->data + 4, ev->session_id);
-    me_wr32(e->data + 8, ev->errno);
-    me_wr32(e->data + 12, 0);
+    hs_common_me_wr32(e->data + 0, VIRTIO_MEDIA_EVT_ERROR);
+    hs_common_me_wr32(e->data + 4, ev->session_id);
+    hs_common_me_wr32(e->data + 8, ev->errno);
+    hs_common_me_wr32(e->data + 12, 0);
     dev->events_count++;
     sess->state = VIRTIO_MEDIA_SESSION_ERRORED;
     sess->err_errno = ev->errno;
-    (void)me_wr64;
+    (void)hs_common_me_wr64;
     return 0;
 }
 
@@ -237,7 +237,7 @@ bool virtio_media_eventq_valid_locked(hs_common_virtio_media_t *dev)
     bool valid = false;
     if(err == HS_COMMON_VIRTIO_OK)
     {
-        valid = me_chain_only_write(&chain) && chain.writable_len >= 16u;
+        valid = hs_common_me_chain_only_write(&chain) && chain.writable_len >= 16u;
     }
     hs_common_virtio_queue_peek_rollback_locked(q, &cursor);
     return valid;
@@ -292,7 +292,7 @@ hs_common_virtio_error_t virtio_media_events_send_locked(hs_common_virtio_media_
             return err == HS_COMMON_VIRTIO_ERR_STATE ? HS_COMMON_VIRTIO_OK : err;
         }
         hs_common_virtio_media_event_entry_t *e = &dev->events[dev->events_head];
-        if(!me_chain_only_write(&chain) || chain.writable_len < e->size)
+        if(!hs_common_me_chain_only_write(&chain) || chain.writable_len < e->size)
         {
             hs_common_virtio_queue_peek_rollback_locked(q, &cursor);
             break;
@@ -327,7 +327,7 @@ hs_common_virtio_error_t virtio_media_events_send_locked(hs_common_virtio_media_
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void me_event_cb(hs_common_virtio_media_t *dev, const hs_common_virtio_media_event_rec_t *ev)
+static void hs_common_me_event_cb(hs_common_virtio_media_t *dev, const hs_common_virtio_media_event_rec_t *ev)
 {
     if(dev == NULL || ev == NULL)
     {
@@ -357,7 +357,7 @@ void virtio_media_events_poll_locked(hs_common_virtio_media_t *dev)
     }
     uint32_t free_slots = HS_COMMON_VIRTIO_MEDIA_MAX_PENDING_EVENTS - dev->events_count;
     uint32_t max = free_slots > 8u ? 8u : free_slots;
-    (void)dev->backend->poll_events(dev, me_event_cb, dev, max);
+    (void)dev->backend->poll_events(dev, hs_common_me_event_cb, dev, max);
 }
 
 #ifdef HS_MEDIA_EVENT_ERRNO_PUSHED

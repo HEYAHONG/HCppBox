@@ -8,7 +8,7 @@
  **************************************************************/
 #include "virtio_mmio.h"
 
-static bool virtio_mmio_config_args_valid(hs_common_virtio_mmio_t *mmio,
+static bool hs_common_virtio_mmio_config_args_valid(hs_common_virtio_mmio_t *mmio,
         uint32_t config_offset, uint8_t width, uint32_t *size_out)
 {
     if(mmio == NULL || mmio->dev == NULL)
@@ -38,7 +38,7 @@ static bool virtio_mmio_config_args_valid(hs_common_virtio_mmio_t *mmio,
 uint32_t hs_common_virtio_mmio_config_read_locked(hs_common_virtio_mmio_t *mmio,
         uint32_t config_offset, uint8_t width)
 {
-    if(!virtio_mmio_config_args_valid(mmio, config_offset, width, NULL))
+    if(!hs_common_virtio_mmio_config_args_valid(mmio, config_offset, width, NULL))
     {
         return 0;
     }
@@ -64,7 +64,7 @@ uint32_t hs_common_virtio_mmio_config_read_locked(hs_common_virtio_mmio_t *mmio,
 void hs_common_virtio_mmio_config_write_locked(hs_common_virtio_mmio_t *mmio,
         uint32_t config_offset, uint8_t width, uint32_t data)
 {
-    if(!virtio_mmio_config_args_valid(mmio, config_offset, width, NULL))
+    if(!hs_common_virtio_mmio_config_args_valid(mmio, config_offset, width, NULL))
     {
         return;
     }

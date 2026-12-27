@@ -23,7 +23,7 @@ bool virtio_console_host_has_cb(const hs_common_virtio_console_t *dev, uint32_t 
     return host != NULL && hs_common_virtio_feature_test(host, bit);
 }
 
-static bool virtio_console_feature_offered_locked(const hs_common_virtio_console_t *dev,
+static bool hs_common_virtio_console_feature_offered_locked(const hs_common_virtio_console_t *dev,
         uint32_t bit)
 {
     if((dev->features_requested & (1u << bit)) == 0)
@@ -57,7 +57,7 @@ hs_common_virtio_error_t virtio_console_get_features_cb(hs_common_virtio_device_
     hs_common_virtio_features_zero(out);
     for(uint32_t bit = 0; bit < 3u; bit++)
     {
-        if(virtio_console_feature_offered_locked(self, bit))
+        if(hs_common_virtio_console_feature_offered_locked(self, bit))
         {
             hs_common_virtio_feature_set(out, bit);
         }

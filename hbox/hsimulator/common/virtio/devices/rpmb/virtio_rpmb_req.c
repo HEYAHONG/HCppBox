@@ -21,12 +21,12 @@ typedef struct
     uint16_t req_resp;
 } virtio_rpmb_frame_fields_t;
 
-static bool virtio_rpmb_key_available(hs_common_virtio_rpmb_t *dev)
+static bool hs_common_virtio_rpmb_key_available(hs_common_virtio_rpmb_t *dev)
 {
     return dev->backend_copy.key_present(dev);
 }
 
-static void virtio_rpmb_frame_fill(hs_common_virtio_rpmb_t *dev, uint16_t result,
+static void hs_common_virtio_rpmb_frame_fill(hs_common_virtio_rpmb_t *dev, uint16_t result,
         uint16_t req_resp, uint32_t counter, uint16_t address, uint16_t block_count,
         const uint8_t *nonce, const uint8_t *data)
 {
@@ -46,9 +46,9 @@ static void virtio_rpmb_frame_fill(hs_common_virtio_rpmb_t *dev, uint16_t result
     virtio_rpmb_put_u16_be(dev->resp_frame + VIRTIO_RPMB_FRAME_OFF_REQ_RESP, req_resp);
 }
 
-static bool virtio_rpmb_mac_single(hs_common_virtio_rpmb_t *dev)
+static bool hs_common_virtio_rpmb_mac_single(hs_common_virtio_rpmb_t *dev)
 {
-    if(!dev->auth_key_valid || !virtio_rpmb_key_available(dev))
+    if(!dev->auth_key_valid || !hs_common_virtio_rpmb_key_available(dev))
     {
         return false;
     }
@@ -65,26 +65,26 @@ static bool virtio_rpmb_mac_single(hs_common_virtio_rpmb_t *dev)
     return true;
 }
 
-static hs_common_virtio_error_t virtio_rpmb_write_frame_at(hs_common_virtio_rpmb_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_rpmb_write_frame_at(hs_common_virtio_rpmb_t *dev,
         uint32_t frame_idx, const uint8_t frame[512])
 {
     return hs_common_virtio_chain_write(&dev->active_ctx.chain, &dev->base.mem,
             (uint64_t)frame_idx * 512u, frame, 512, NULL);
 }
 
-static hs_common_virtio_error_t virtio_rpmb_single_response(hs_common_virtio_rpmb_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_rpmb_single_response(hs_common_virtio_rpmb_t *dev,
         uint16_t result, uint16_t req_resp, uint32_t counter, uint16_t address,
         const uint8_t *nonce, const uint8_t *data, bool compute_mac)
 {
-    virtio_rpmb_frame_fill(dev, result, req_resp, counter, address, 0, nonce, data);
+    hs_common_virtio_rpmb_frame_fill(dev, result, req_resp, counter, address, 0, nonce, data);
     if(compute_mac)
     {
-        (void)virtio_rpmb_mac_single(dev);
+        (void)hs_common_virtio_rpmb_mac_single(dev);
     }
-    return virtio_rpmb_write_frame_at(dev, 0, dev->resp_frame);
+    return hs_common_virtio_rpmb_write_frame_at(dev, 0, dev->resp_frame);
 }
 
-static hs_common_virtio_error_t virtio_rpmb_complete_locked(hs_common_virtio_rpmb_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_rpmb_complete_locked(hs_common_virtio_rpmb_t *dev,
         const hs_common_virtio_chain_t *chain, uint32_t used_len, bool has_write)
 {
     hs_common_virtio_queue_t *q = hs_common_virtio_device_queue_get_locked(&dev->base, 0);
@@ -102,7 +102,7 @@ static hs_common_virtio_error_t virtio_rpmb_complete_locked(hs_common_virtio_rpm
     return hs_common_virtio_queue_complete_locked(q, &c, NULL);
 }
 
-static bool virtio_rpmb_read_fields(hs_common_virtio_rpmb_t *dev, uint32_t frame_idx,
+static bool hs_common_virtio_rpmb_read_fields(hs_common_virtio_rpmb_t *dev, uint32_t frame_idx,
         virtio_rpmb_frame_fields_t *f)
 {
     uint8_t tail[12];
@@ -120,65 +120,65 @@ static bool virtio_rpmb_read_fields(hs_common_virtio_rpmb_t *dev, uint32_t frame
     return true;
 }
 
-static bool virtio_rpmb_read_key_mac(hs_common_virtio_rpmb_t *dev, uint32_t frame_idx,
+static bool hs_common_virtio_rpmb_read_key_mac(hs_common_virtio_rpmb_t *dev, uint32_t frame_idx,
         uint8_t mac[32])
 {
     return hs_common_virtio_rpmb_req_frame_read_locked(dev, frame_idx,
             VIRTIO_RPMB_FRAME_OFF_KEY_MAC, mac, 32);
 }
 
-static bool virtio_rpmb_read_nonce(hs_common_virtio_rpmb_t *dev, uint32_t frame_idx,
+static bool hs_common_virtio_rpmb_read_nonce(hs_common_virtio_rpmb_t *dev, uint32_t frame_idx,
         uint8_t nonce[16])
 {
     return hs_common_virtio_rpmb_req_frame_read_locked(dev, frame_idx,
             VIRTIO_RPMB_FRAME_OFF_NONCE, nonce, 16);
 }
 
-static bool virtio_rpmb_read_data(hs_common_virtio_rpmb_t *dev, uint32_t frame_idx,
+static bool hs_common_virtio_rpmb_read_data(hs_common_virtio_rpmb_t *dev, uint32_t frame_idx,
         uint8_t data[256])
 {
     return hs_common_virtio_rpmb_req_frame_read_locked(dev, frame_idx,
             VIRTIO_RPMB_FRAME_OFF_DATA, data, 256);
 }
 
-static hs_common_virtio_error_t virtio_rpmb_handle_program_key(hs_common_virtio_rpmb_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_rpmb_handle_program_key(hs_common_virtio_rpmb_t *dev,
         virtio_rpmb_frame_fields_t *f0, uint32_t frames)
 {
     bool has_rr = false;
     if(frames == 2)
     {
         virtio_rpmb_frame_fields_t f1;
-        if(!virtio_rpmb_read_fields(dev, 1, &f1))
+        if(!hs_common_virtio_rpmb_read_fields(dev, 1, &f1))
         {
             return HS_COMMON_VIRTIO_ERR_IO;
         }
         if(f1.req_resp != HS_COMMON_VIRTIO_RPMB_REQ_RESULT_READ)
         {
-            return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
+            return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
         }
         has_rr = true;
         if(dev->active_ctx.chain.writable_len < 512 ||
            (dev->active_ctx.chain.writable_len % 512u) != 0)
         {
-            return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
+            return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
         }
         if(f1.block_count != 1)
         {
             uint32_t cnt = dev->backend_copy.counter_get(dev);
-            hs_common_virtio_error_t err = virtio_rpmb_single_response(dev,
+            hs_common_virtio_error_t err = hs_common_virtio_rpmb_single_response(dev,
                     HS_COMMON_VIRTIO_RPMB_RES_GENERAL_FAILURE,
                     HS_COMMON_VIRTIO_RPMB_RESP_PROGRAM_KEY, cnt, 0, NULL, NULL,
-                    virtio_rpmb_key_available(dev));
+                    hs_common_virtio_rpmb_key_available(dev));
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
             }
-            return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 512, true);
+            return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 512, true);
         }
     }
     else if(frames != 1)
     {
-        return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
+        return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
     }
     uint16_t result;
     if(f0->block_count != 1)
@@ -188,7 +188,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_program_key(hs_common_virtio_
     else
     {
         uint8_t key[32];
-        if(!virtio_rpmb_read_key_mac(dev, 0, key))
+        if(!hs_common_virtio_rpmb_read_key_mac(dev, 0, key))
         {
             return HS_COMMON_VIRTIO_ERR_IO;
         }
@@ -207,27 +207,27 @@ static hs_common_virtio_error_t virtio_rpmb_handle_program_key(hs_common_virtio_
     if(has_rr)
     {
         uint32_t cnt = dev->backend_copy.counter_get(dev);
-        hs_common_virtio_error_t err = virtio_rpmb_single_response(dev, result,
+        hs_common_virtio_error_t err = hs_common_virtio_rpmb_single_response(dev, result,
                 HS_COMMON_VIRTIO_RPMB_RESP_PROGRAM_KEY, cnt, 0, NULL, NULL,
-                virtio_rpmb_key_available(dev));
+                hs_common_virtio_rpmb_key_available(dev));
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
         }
-        return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 512, true);
+        return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 512, true);
     }
-    return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
+    return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
 }
 
-static hs_common_virtio_error_t virtio_rpmb_handle_get_counter(hs_common_virtio_rpmb_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_rpmb_handle_get_counter(hs_common_virtio_rpmb_t *dev,
         virtio_rpmb_frame_fields_t *f0, uint32_t frames)
 {
     if(frames != 1 || dev->active_ctx.chain.writable_len != 512)
     {
-        return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
+        return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
     }
     uint16_t result;
-    bool key_present = virtio_rpmb_key_available(dev);
+    bool key_present = hs_common_virtio_rpmb_key_available(dev);
     if(!key_present)
     {
         result = HS_COMMON_VIRTIO_RPMB_RES_NO_AUTH_KEY;
@@ -241,29 +241,29 @@ static hs_common_virtio_error_t virtio_rpmb_handle_get_counter(hs_common_virtio_
         result = HS_COMMON_VIRTIO_RPMB_RES_OK;
     }
     uint8_t nonce[16];
-    if(!virtio_rpmb_read_nonce(dev, 0, nonce))
+    if(!hs_common_virtio_rpmb_read_nonce(dev, 0, nonce))
     {
         return HS_COMMON_VIRTIO_ERR_IO;
     }
     uint32_t cnt = dev->backend_copy.counter_get(dev);
-    hs_common_virtio_error_t err = virtio_rpmb_single_response(dev, result,
+    hs_common_virtio_error_t err = hs_common_virtio_rpmb_single_response(dev, result,
             HS_COMMON_VIRTIO_RPMB_RESP_GET_COUNTER, cnt, 0, nonce, NULL,
             key_present);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 512, true);
+    return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 512, true);
 }
 
-static hs_common_virtio_error_t virtio_rpmb_handle_data_write(hs_common_virtio_rpmb_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_rpmb_handle_data_write(hs_common_virtio_rpmb_t *dev,
         virtio_rpmb_frame_fields_t *f0, uint32_t frames)
 {
     uint64_t wlen = dev->active_ctx.chain.writable_len;
     uint16_t n = f0->block_count;
     if(f0->req_resp != HS_COMMON_VIRTIO_RPMB_REQ_DATA_WRITE)
     {
-        return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
+        return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
     }
     bool has_rr = false;
     bool tail_block_ok = true;
@@ -273,44 +273,44 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_write(hs_common_virtio_r
         if(frames == 2)
         {
             virtio_rpmb_frame_fields_t ft;
-            if(!virtio_rpmb_read_fields(dev, 1, &ft))
+            if(!hs_common_virtio_rpmb_read_fields(dev, 1, &ft))
             {
                 return HS_COMMON_VIRTIO_ERR_IO;
             }
             if(ft.req_resp != HS_COMMON_VIRTIO_RPMB_REQ_RESULT_READ)
             {
-                return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
+                return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
             }
             has_rr = true;
             tail_block_ok = ft.block_count == 1;
         }
         else if(frames != 1)
         {
-            return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
+            return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
         }
     }
     else if(frames == (uint32_t)n + 1u)
     {
         virtio_rpmb_frame_fields_t ft;
-        if(!virtio_rpmb_read_fields(dev, (uint32_t)n, &ft))
+        if(!hs_common_virtio_rpmb_read_fields(dev, (uint32_t)n, &ft))
         {
             return HS_COMMON_VIRTIO_ERR_IO;
         }
         if(ft.req_resp != HS_COMMON_VIRTIO_RPMB_REQ_RESULT_READ)
         {
-            return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
+            return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
         }
         has_rr = true;
         tail_block_ok = ft.block_count == 1;
     }
     else if(frames != (uint32_t)n)
     {
-        return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
+        return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
     }
     if(has_rr &&
        (wlen < 512 || (wlen % 512u) != 0))
     {
-        return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
+        return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
     }
     bool structure_ok = tail_block_ok;
     if(structure_ok && n > 0)
@@ -318,7 +318,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_write(hs_common_virtio_r
         for(uint32_t i = 0; i < (uint32_t)n; i++)
         {
             virtio_rpmb_frame_fields_t fi;
-            if(!virtio_rpmb_read_fields(dev, i, &fi))
+            if(!hs_common_virtio_rpmb_read_fields(dev, i, &fi))
             {
                 return HS_COMMON_VIRTIO_ERR_IO;
             }
@@ -337,20 +337,20 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_write(hs_common_virtio_r
         if(has_rr)
         {
             uint32_t cnt = dev->backend_copy.counter_get(dev);
-            hs_common_virtio_error_t err = virtio_rpmb_single_response(dev,
+            hs_common_virtio_error_t err = hs_common_virtio_rpmb_single_response(dev,
                     HS_COMMON_VIRTIO_RPMB_RES_GENERAL_FAILURE,
                     HS_COMMON_VIRTIO_RPMB_RESP_DATA_WRITE, cnt, f0->address,
-                    NULL, NULL, virtio_rpmb_key_available(dev));
+                    NULL, NULL, hs_common_virtio_rpmb_key_available(dev));
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
             }
-            return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 512, true);
+            return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 512, true);
         }
-        return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
+        return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
     }
     uint16_t result = HS_COMMON_VIRTIO_RPMB_RES_OK;
-    bool key_present = virtio_rpmb_key_available(dev);
+    bool key_present = hs_common_virtio_rpmb_key_available(dev);
     uint32_t current = dev->backend_copy.counter_get(dev);
     uint32_t total_blocks = (uint32_t)dev->config.capacity * 512u;
     if(!key_present)
@@ -387,7 +387,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_write(hs_common_virtio_r
                 if(i + 1u < (uint32_t)n)
                 {
                     uint8_t km[32];
-                    if(!virtio_rpmb_read_key_mac(dev, i, km))
+                    if(!hs_common_virtio_rpmb_read_key_mac(dev, i, km))
                     {
                         return HS_COMMON_VIRTIO_ERR_IO;
                     }
@@ -416,7 +416,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_write(hs_common_virtio_r
             uint8_t last_km[32];
             if(auth_ok &&
                (!dev->backend_copy.mac_final(dev, out) ||
-                !virtio_rpmb_read_key_mac(dev, (uint32_t)n - 1u, last_km)))
+                !hs_common_virtio_rpmb_read_key_mac(dev, (uint32_t)n - 1u, last_km)))
             {
                 auth_ok = false;
             }
@@ -438,7 +438,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_write(hs_common_virtio_r
             bool write_ok = true;
             for(uint32_t i = 0; i < (uint32_t)n; i++)
             {
-                if(!virtio_rpmb_read_data(dev, i, dev->data_buf))
+                if(!hs_common_virtio_rpmb_read_data(dev, i, dev->data_buf))
                 {
                     return HS_COMMON_VIRTIO_ERR_IO;
                 }
@@ -466,33 +466,33 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_write(hs_common_virtio_r
     }
     if(has_rr)
     {
-        hs_common_virtio_error_t err = virtio_rpmb_single_response(dev, result,
+        hs_common_virtio_error_t err = hs_common_virtio_rpmb_single_response(dev, result,
                 HS_COMMON_VIRTIO_RPMB_RESP_DATA_WRITE, current, f0->address,
                 NULL, NULL, key_present);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
         }
-        return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 512, true);
+        return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 512, true);
     }
-    return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
+    return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
 }
 
-static hs_common_virtio_error_t virtio_rpmb_handle_data_read(hs_common_virtio_rpmb_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_rpmb_handle_data_read(hs_common_virtio_rpmb_t *dev,
         virtio_rpmb_frame_fields_t *f0, uint32_t frames)
 {
     uint64_t wlen = dev->active_ctx.chain.writable_len;
     if(frames != 1 || (wlen % 512u) != 0 || wlen < 512)
     {
-        return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
+        return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
     }
     uint8_t nonce[16];
-    if(!virtio_rpmb_read_nonce(dev, 0, nonce))
+    if(!hs_common_virtio_rpmb_read_nonce(dev, 0, nonce))
     {
         return HS_COMMON_VIRTIO_ERR_IO;
     }
     uint16_t n = f0->block_count;
-    bool key_present = virtio_rpmb_key_available(dev);
+    bool key_present = hs_common_virtio_rpmb_key_available(dev);
     uint32_t current = dev->backend_copy.counter_get(dev);
     uint32_t total_blocks = (uint32_t)dev->config.capacity * 512u;
     bool n_ok = n >= 1 && (dev->config.max_rd_cnt == 0 || n <= dev->config.max_rd_cnt);
@@ -516,14 +516,14 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_read(hs_common_virtio_rp
     {
         uint16_t result_single = key_present ? HS_COMMON_VIRTIO_RPMB_RES_GENERAL_FAILURE :
                 HS_COMMON_VIRTIO_RPMB_RES_NO_AUTH_KEY;
-        hs_common_virtio_error_t err = virtio_rpmb_single_response(dev, result_single,
+        hs_common_virtio_error_t err = hs_common_virtio_rpmb_single_response(dev, result_single,
                 HS_COMMON_VIRTIO_RPMB_RESP_DATA_READ, current, f0->address, nonce,
                 NULL, key_present);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
         }
-        return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 512, true);
+        return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 512, true);
     }
     bool use_mac = key_present && dev->auth_key_valid &&
                    dev->backend_copy.mac_begin(dev, dev->auth_key);
@@ -539,9 +539,9 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_read(hs_common_virtio_rp
                 result = HS_COMMON_VIRTIO_RPMB_RES_READ_FAILURE;
                 break;
             }
-            virtio_rpmb_frame_fill(dev, result, HS_COMMON_VIRTIO_RPMB_RESP_DATA_READ,
+            hs_common_virtio_rpmb_frame_fill(dev, result, HS_COMMON_VIRTIO_RPMB_RESP_DATA_READ,
                     current, f0->address, n, nonce, dev->data_buf);
-            write_err = virtio_rpmb_write_frame_at(dev, i, dev->resp_frame);
+            write_err = hs_common_virtio_rpmb_write_frame_at(dev, i, dev->resp_frame);
             if(write_err != HS_COMMON_VIRTIO_OK)
             {
                 return write_err;
@@ -568,9 +568,9 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_read(hs_common_virtio_rp
         }
         for(uint32_t i = 0; i < (uint32_t)n; i++)
         {
-            virtio_rpmb_frame_fill(dev, result, HS_COMMON_VIRTIO_RPMB_RESP_DATA_READ,
+            hs_common_virtio_rpmb_frame_fill(dev, result, HS_COMMON_VIRTIO_RPMB_RESP_DATA_READ,
                     current, f0->address, n, nonce, NULL);
-            write_err = virtio_rpmb_write_frame_at(dev, i, dev->resp_frame);
+            write_err = hs_common_virtio_rpmb_write_frame_at(dev, i, dev->resp_frame);
             if(write_err != HS_COMMON_VIRTIO_OK)
             {
                 return write_err;
@@ -603,7 +603,7 @@ static hs_common_virtio_error_t virtio_rpmb_handle_data_read(hs_common_virtio_rp
             }
         }
     }
-    return virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain,
+    return hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain,
             (uint32_t)n * 512u, true);
 }
 
@@ -618,13 +618,13 @@ hs_common_virtio_error_t virtio_rpmb_process_active_locked(hs_common_virtio_rpmb
     if(rlen < 512 || (rlen % 512u) != 0 || (wlen % 512u) != 0)
     {
         hs_common_virtio_error_t err =
-            virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
+            hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
         dev->active = 0;
         return err;
     }
     uint32_t frames = (uint32_t)(rlen / 512u);
     virtio_rpmb_frame_fields_t f0;
-    if(!virtio_rpmb_read_fields(dev, 0, &f0))
+    if(!hs_common_virtio_rpmb_read_fields(dev, 0, &f0))
     {
         return HS_COMMON_VIRTIO_ERR_IO;
     }
@@ -632,19 +632,19 @@ hs_common_virtio_error_t virtio_rpmb_process_active_locked(hs_common_virtio_rpmb
     switch(f0.req_resp)
     {
     case HS_COMMON_VIRTIO_RPMB_REQ_PROGRAM_KEY:
-        err = virtio_rpmb_handle_program_key(dev, &f0, frames);
+        err = hs_common_virtio_rpmb_handle_program_key(dev, &f0, frames);
         break;
     case HS_COMMON_VIRTIO_RPMB_REQ_GET_WRITE_COUNTER:
-        err = virtio_rpmb_handle_get_counter(dev, &f0, frames);
+        err = hs_common_virtio_rpmb_handle_get_counter(dev, &f0, frames);
         break;
     case HS_COMMON_VIRTIO_RPMB_REQ_DATA_WRITE:
-        err = virtio_rpmb_handle_data_write(dev, &f0, frames);
+        err = hs_common_virtio_rpmb_handle_data_write(dev, &f0, frames);
         break;
     case HS_COMMON_VIRTIO_RPMB_REQ_DATA_READ:
-        err = virtio_rpmb_handle_data_read(dev, &f0, frames);
+        err = hs_common_virtio_rpmb_handle_data_read(dev, &f0, frames);
         break;
     default:
-        err = virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
+        err = hs_common_virtio_rpmb_complete_locked(dev, &dev->active_ctx.chain, 0, false);
         break;
     }
     if(err == HS_COMMON_VIRTIO_OK)

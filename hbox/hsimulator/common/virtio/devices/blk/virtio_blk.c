@@ -9,7 +9,7 @@
 #include "virtio_blk_internal.h"
 #include <string.h>
 
-static uint32_t virtio_blk_effective_queues(const hs_common_virtio_blk_t *dev)
+static uint32_t hs_common_virtio_blk_effective_queues(const hs_common_virtio_blk_t *dev)
 {
     if(dev == NULL)
     {
@@ -25,23 +25,23 @@ static uint32_t virtio_blk_effective_queues(const hs_common_virtio_blk_t *dev)
     return 1;
 }
 
-static uint32_t virtio_blk_queue_size_max_get_cb(hs_common_virtio_device_t *base,
+static uint32_t hs_common_virtio_blk_queue_size_max_get_cb(hs_common_virtio_device_t *base,
         uint32_t index)
 {
     hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)base;
-    return index < virtio_blk_effective_queues(dev) ?
+    return index < hs_common_virtio_blk_effective_queues(dev) ?
             HS_COMMON_VIRTIO_BLK_QUEUE_SIZE_MAX : 0u;
 }
 
-static uint32_t virtio_blk_queue_role_get_cb(hs_common_virtio_device_t *base,
+static uint32_t hs_common_virtio_blk_queue_role_get_cb(hs_common_virtio_device_t *base,
         uint32_t index)
 {
     hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)base;
-    return index < virtio_blk_effective_queues(dev) ?
+    return index < hs_common_virtio_blk_effective_queues(dev) ?
             HS_COMMON_VIRTIO_BLK_ROLE_REQUEST : 0u;
 }
 
-static hs_common_virtio_error_t virtio_blk_ops_init_cb(hs_common_virtio_device_t *base)
+static hs_common_virtio_error_t hs_common_virtio_blk_ops_init_cb(hs_common_virtio_device_t *base)
 {
     hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)base;
     if(dev == NULL || dev->backend == NULL || dev->backend->config == NULL ||
@@ -115,7 +115,7 @@ static hs_common_virtio_error_t virtio_blk_ops_init_cb(hs_common_virtio_device_t
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_blk_ops_deinit_cb(hs_common_virtio_device_t *base)
+static void hs_common_virtio_blk_ops_deinit_cb(hs_common_virtio_device_t *base)
 {
     hs_common_virtio_blk_t *dev = (hs_common_virtio_blk_t *)base;
     if(dev == NULL)
@@ -143,7 +143,7 @@ static void virtio_blk_ops_deinit_cb(hs_common_virtio_device_t *base)
     }
 }
 
-static void virtio_blk_update_capacity_locked(hs_common_virtio_blk_t *dev,
+static void hs_common_virtio_blk_update_capacity_locked(hs_common_virtio_blk_t *dev,
         uint64_t capacity)
 {
     if(hs_common_virtio_device_config_update_allowed_locked(&dev->base))
@@ -176,7 +176,7 @@ void hs_common_virtio_blk_set_capacity(hs_common_virtio_blk_t *dev,
         return;
     }
     hs_common_virtio_device_lock(&dev->base);
-    virtio_blk_update_capacity_locked(dev, capacity_sectors);
+    hs_common_virtio_blk_update_capacity_locked(dev, capacity_sectors);
     hs_common_virtio_device_unlock_and_flush(&dev->base);
 }
 
@@ -247,14 +247,14 @@ hs_common_virtio_error_t hs_common_virtio_blk_init(hs_common_virtio_blk_t *dev,
     ops->config_size_get = virtio_blk_config_size_cb;
     ops->config_read = virtio_blk_config_read_cb;
     ops->config_write = virtio_blk_config_write_cb;
-    ops->queue_size_max_get = virtio_blk_queue_size_max_get_cb;
-    ops->queue_role_get = virtio_blk_queue_role_get_cb;
+    ops->queue_size_max_get = hs_common_virtio_blk_queue_size_max_get_cb;
+    ops->queue_role_get = hs_common_virtio_blk_queue_role_get_cb;
     ops->queue_notify = virtio_blk_queue_notify_cb;
     ops->queue_reset = virtio_blk_queue_reset_cb;
     ops->reset = virtio_blk_reset_cb;
     ops->loop = virtio_blk_loop_cb;
-    ops->init = virtio_blk_ops_init_cb;
-    ops->deinit = virtio_blk_ops_deinit_cb;
+    ops->init = hs_common_virtio_blk_ops_init_cb;
+    ops->deinit = hs_common_virtio_blk_ops_deinit_cb;
     hs_common_virtio_device_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.ops = ops;

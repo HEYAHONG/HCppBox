@@ -12,7 +12,7 @@
 #define VIRTIO_FS_FUSE_IN_HEADER_SIZE 40u
 #define VIRTIO_FS_FUSE_OUT_HEADER_SIZE 16u
 
-static uint64_t virtio_fs_next_token(hs_common_virtio_fs_t *dev)
+static uint64_t hs_common_virtio_fs_next_token(hs_common_virtio_fs_t *dev)
 {
     do
     {
@@ -30,7 +30,7 @@ void virtio_fs_slot_reset(hs_common_virtio_fs_slot_t *slot)
     }
 }
 
-static hs_common_virtio_fs_slot_t *virtio_fs_find_slot_by_token(
+static hs_common_virtio_fs_slot_t *hs_common_virtio_fs_find_slot_by_token(
         hs_common_virtio_fs_t *dev, uint64_t token)
 {
     if(dev == NULL || token == 0)
@@ -59,7 +59,7 @@ static hs_common_virtio_fs_slot_t *virtio_fs_find_slot_by_token(
     return NULL;
 }
 
-static uint32_t virtio_fs_req_pool_index(hs_common_virtio_fs_t *dev, uint32_t queue_index)
+static uint32_t hs_common_virtio_fs_req_pool_index(hs_common_virtio_fs_t *dev, uint32_t queue_index)
 {
     bool notify = hs_common_virtio_device_feature_negotiated_locked(&dev->base,
             HS_COMMON_VIRTIO_FS_F_NOTIFICATION);
@@ -148,7 +148,7 @@ hs_common_virtio_error_t virtio_fs_complete_slot_locked(hs_common_virtio_fs_t *d
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_fs_write_error_reply_locked(
+static hs_common_virtio_error_t hs_common_virtio_fs_write_error_reply_locked(
         hs_common_virtio_fs_t *dev, uint32_t qidx, const hs_common_virtio_chain_t *chain,
         uint32_t big_endian, uint64_t unique, int32_t error)
 {
@@ -173,14 +173,14 @@ static hs_common_virtio_error_t virtio_fs_write_error_reply_locked(
     return virtio_fs_complete_chain_locked(dev, qidx, chain, used_len, has_write);
 }
 
-static bool virtio_fs_hiprio_opcode_allowed(uint32_t opcode)
+static bool hs_common_virtio_fs_hiprio_opcode_allowed(uint32_t opcode)
 {
     return opcode == HS_COMMON_VIRTIO_FS_FUSE_INTERRUPT ||
            opcode == HS_COMMON_VIRTIO_FS_FUSE_FORGET ||
            opcode == HS_COMMON_VIRTIO_FS_FUSE_BATCH_FORGET;
 }
 
-static hs_common_virtio_fs_slot_t *virtio_fs_alloc_slot(hs_common_virtio_fs_t *dev,
+static hs_common_virtio_fs_slot_t *hs_common_virtio_fs_alloc_slot(hs_common_virtio_fs_t *dev,
         uint32_t qidx, uint32_t role)
 {
     if(role == HS_COMMON_VIRTIO_FS_ROLE_HIPRIO)
@@ -196,7 +196,7 @@ static hs_common_virtio_fs_slot_t *virtio_fs_alloc_slot(hs_common_virtio_fs_t *d
     }
     if(role == HS_COMMON_VIRTIO_FS_ROLE_REQUEST)
     {
-        uint32_t pool = virtio_fs_req_pool_index(dev, qidx);
+        uint32_t pool = hs_common_virtio_fs_req_pool_index(dev, qidx);
         if(pool >= HS_COMMON_VIRTIO_FS_MAX_REQUEST_QUEUES)
         {
             return NULL;
@@ -212,17 +212,17 @@ static hs_common_virtio_fs_slot_t *virtio_fs_alloc_slot(hs_common_virtio_fs_t *d
     return NULL;
 }
 
-static hs_common_virtio_fs_slot_t *virtio_fs_oldest_active_on_queue(
+static hs_common_virtio_fs_slot_t *hs_common_virtio_fs_oldest_active_on_queue(
         hs_common_virtio_fs_t *dev, uint32_t qidx, uint32_t role);
 
-static hs_common_virtio_error_t virtio_fs_try_complete_slot_locked(
+static hs_common_virtio_error_t hs_common_virtio_fs_try_complete_slot_locked(
         hs_common_virtio_fs_t *dev, hs_common_virtio_fs_slot_t *slot)
 {
     if(dev == NULL || slot == NULL || slot->state != VIRTIO_FS_SLOT_ACTIVE)
     {
         return HS_COMMON_VIRTIO_OK;
     }
-    hs_common_virtio_fs_slot_t *oldest = virtio_fs_oldest_active_on_queue(dev,
+    hs_common_virtio_fs_slot_t *oldest = hs_common_virtio_fs_oldest_active_on_queue(dev,
             slot->queue_index, slot->queue_role);
     if(oldest != slot)
     {
@@ -235,7 +235,7 @@ static hs_common_virtio_error_t virtio_fs_try_complete_slot_locked(
     return virtio_fs_complete_slot_locked(dev, slot);
 }
 
-static hs_common_virtio_error_t virtio_fs_handle_chain_locked(
+static hs_common_virtio_error_t hs_common_virtio_fs_handle_chain_locked(
         hs_common_virtio_fs_t *dev, uint32_t qidx, uint32_t role,
         const hs_common_virtio_chain_t *chain)
 {
@@ -296,13 +296,13 @@ static hs_common_virtio_error_t virtio_fs_handle_chain_locked(
     }
     if(in_len < VIRTIO_FS_FUSE_IN_HEADER_SIZE || (uint64_t)in_len != rlen)
     {
-        return virtio_fs_write_error_reply_locked(dev, qidx, chain, big_endian,
+        return hs_common_virtio_fs_write_error_reply_locked(dev, qidx, chain, big_endian,
                 unique, -22);
     }
     if(role == HS_COMMON_VIRTIO_FS_ROLE_HIPRIO &&
-       !virtio_fs_hiprio_opcode_allowed(opcode))
+       !hs_common_virtio_fs_hiprio_opcode_allowed(opcode))
     {
-        return virtio_fs_write_error_reply_locked(dev, qidx, chain, big_endian,
+        return hs_common_virtio_fs_write_error_reply_locked(dev, qidx, chain, big_endian,
                 unique, -22);
     }
     if(is_init)
@@ -312,7 +312,7 @@ static hs_common_virtio_error_t virtio_fs_handle_chain_locked(
         dev->backend_copy.session_reset(dev, true,
                 big_endian != 0);
     }
-    hs_common_virtio_fs_slot_t *slot = virtio_fs_alloc_slot(dev, qidx, role);
+    hs_common_virtio_fs_slot_t *slot = hs_common_virtio_fs_alloc_slot(dev, qidx, role);
     if(slot == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_FULL;
@@ -320,7 +320,7 @@ static hs_common_virtio_error_t virtio_fs_handle_chain_locked(
     virtio_fs_slot_reset(slot);
     slot->state = VIRTIO_FS_SLOT_ACTIVE;
     slot->chain = *chain;
-    slot->token = virtio_fs_next_token(dev);
+    slot->token = hs_common_virtio_fs_next_token(dev);
     slot->queue_index = qidx;
     slot->queue_role = role;
     slot->order = ++dev->next_order;
@@ -380,7 +380,7 @@ static hs_common_virtio_error_t virtio_fs_handle_chain_locked(
         slot->payload_len = 0;
         slot->done = 1;
     }
-    return virtio_fs_try_complete_slot_locked(dev, slot);
+    return hs_common_virtio_fs_try_complete_slot_locked(dev, slot);
 }
 
 hs_common_virtio_error_t virtio_fs_consume_queue_step_locked(
@@ -402,7 +402,7 @@ hs_common_virtio_error_t virtio_fs_consume_queue_step_locked(
     {
         return HS_COMMON_VIRTIO_OK;
     }
-    if(virtio_fs_alloc_slot(dev, queue_index, role) == NULL)
+    if(hs_common_virtio_fs_alloc_slot(dev, queue_index, role) == NULL)
     {
         return HS_COMMON_VIRTIO_OK;
     }
@@ -416,7 +416,7 @@ hs_common_virtio_error_t virtio_fs_consume_queue_step_locked(
     {
         return err;
     }
-    err = virtio_fs_handle_chain_locked(dev, queue_index, role, &chain);
+    err = hs_common_virtio_fs_handle_chain_locked(dev, queue_index, role, &chain);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
@@ -428,7 +428,7 @@ hs_common_virtio_error_t virtio_fs_consume_queue_step_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_fs_slot_t *virtio_fs_oldest_active_on_queue(
+static hs_common_virtio_fs_slot_t *hs_common_virtio_fs_oldest_active_on_queue(
         hs_common_virtio_fs_t *dev, uint32_t qidx, uint32_t role)
 {
     hs_common_virtio_fs_slot_t *oldest = NULL;
@@ -445,7 +445,7 @@ static hs_common_virtio_fs_slot_t *virtio_fs_oldest_active_on_queue(
         }
         return oldest;
     }
-    uint32_t pool = virtio_fs_req_pool_index(dev, qidx);
+    uint32_t pool = hs_common_virtio_fs_req_pool_index(dev, qidx);
     if(pool >= HS_COMMON_VIRTIO_FS_MAX_REQUEST_QUEUES)
     {
         return NULL;
@@ -478,7 +478,7 @@ hs_common_virtio_error_t virtio_fs_process_done_slots_locked(hs_common_virtio_fs
                 continue;
             }
             hs_common_virtio_fs_slot_t *s =
-                    virtio_fs_oldest_active_on_queue(dev, qidx, role);
+                    hs_common_virtio_fs_oldest_active_on_queue(dev, qidx, role);
             if(s != NULL && s->done)
             {
                 hs_common_virtio_error_t err = virtio_fs_complete_slot_locked(dev, s);
@@ -494,10 +494,10 @@ hs_common_virtio_error_t virtio_fs_process_done_slots_locked(hs_common_virtio_fs
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_fs_slot_t *virtio_fs_slot_by_token_checked(
+static hs_common_virtio_fs_slot_t *hs_common_virtio_fs_slot_by_token_checked(
         hs_common_virtio_fs_t *dev, uint64_t token, void *ctx)
 {
-    hs_common_virtio_fs_slot_t *s = virtio_fs_find_slot_by_token(dev, token);
+    hs_common_virtio_fs_slot_t *s = hs_common_virtio_fs_find_slot_by_token(dev, token);
     (void)ctx;
     return s;
 }
@@ -505,7 +505,7 @@ static hs_common_virtio_fs_slot_t *virtio_fs_slot_by_token_checked(
 bool hs_common_virtio_fs_req_read_locked(hs_common_virtio_fs_t *dev, uint64_t token,
         uint32_t offset, void *buf, uint32_t len)
 {
-    hs_common_virtio_fs_slot_t *s = virtio_fs_find_slot_by_token(dev, token);
+    hs_common_virtio_fs_slot_t *s = hs_common_virtio_fs_find_slot_by_token(dev, token);
     if(s == NULL || (buf == NULL && len != 0))
     {
         return false;
@@ -521,7 +521,7 @@ bool hs_common_virtio_fs_req_read_locked(hs_common_virtio_fs_t *dev, uint64_t to
 bool hs_common_virtio_fs_req_read_datain_locked(hs_common_virtio_fs_t *dev, uint64_t token,
         uint32_t offset, void *buf, uint32_t len)
 {
-    hs_common_virtio_fs_slot_t *s = virtio_fs_find_slot_by_token(dev, token);
+    hs_common_virtio_fs_slot_t *s = hs_common_virtio_fs_find_slot_by_token(dev, token);
     if(s == NULL || (buf == NULL && len != 0))
     {
         return false;
@@ -543,7 +543,7 @@ bool hs_common_virtio_fs_req_read_datain_locked(hs_common_virtio_fs_t *dev, uint
 bool hs_common_virtio_fs_req_write_payload_locked(hs_common_virtio_fs_t *dev, uint64_t token,
         uint32_t offset, const void *buf, uint32_t len)
 {
-    hs_common_virtio_fs_slot_t *s = virtio_fs_find_slot_by_token(dev, token);
+    hs_common_virtio_fs_slot_t *s = hs_common_virtio_fs_find_slot_by_token(dev, token);
     if(s == NULL || (buf == NULL && len != 0) || s->writable_len < 16)
     {
         return false;
@@ -561,7 +561,7 @@ bool hs_common_virtio_fs_req_write_payload_locked(hs_common_virtio_fs_t *dev, ui
 void hs_common_virtio_fs_req_complete_locked(hs_common_virtio_fs_t *dev, uint64_t token,
         void *ctx, int32_t error, uint32_t payload_len, bool no_reply)
 {
-    hs_common_virtio_fs_slot_t *s = virtio_fs_slot_by_token_checked(dev, token, ctx);
+    hs_common_virtio_fs_slot_t *s = hs_common_virtio_fs_slot_by_token_checked(dev, token, ctx);
     if(s == NULL || s->done)
     {
         return;

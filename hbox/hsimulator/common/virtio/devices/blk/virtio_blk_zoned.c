@@ -9,7 +9,7 @@
 #include "virtio_blk_internal.h"
 #include <string.h>
 
-static bool virtio_blk_zone_is_seq(const hs_common_virtio_blk_zone_t *z)
+static bool hs_common_virtio_blk_zone_is_seq(const hs_common_virtio_blk_zone_t *z)
 {
     return z != NULL && (z->z_type == HS_COMMON_VIRTIO_BLK_ZT_SWR ||
                          z->z_type == HS_COMMON_VIRTIO_BLK_ZT_SWP);
@@ -194,7 +194,7 @@ uint32_t virtio_blk_zone_check_resources(hs_common_virtio_blk_t *dev,
     return HS_COMMON_VIRTIO_BLK_S_OK;
 }
 
-static void virtio_blk_zone_reset_one(hs_common_virtio_blk_t *dev, uint32_t idx)
+static void hs_common_virtio_blk_zone_reset_one(hs_common_virtio_blk_t *dev, uint32_t idx)
 {
     hs_common_virtio_blk_zone_t *z = &dev->zones[idx];
     if(z->z_type == HS_COMMON_VIRTIO_BLK_ZT_CONV ||
@@ -244,7 +244,7 @@ void virtio_blk_zone_apply_slot_success(hs_common_virtio_blk_t *dev,
         for(uint32_t i = 0; i < dev->zone_count; i++)
         {
             hs_common_virtio_blk_zone_t *z = &dev->zones[i];
-            if(!virtio_blk_zone_is_seq(z))
+            if(!hs_common_virtio_blk_zone_is_seq(z))
             {
                 continue;
             }
@@ -289,7 +289,7 @@ void virtio_blk_zone_apply_slot_success(hs_common_virtio_blk_t *dev,
                              dev->config.zone_sectors;
             for(uint64_t z = first; z < first + zones && z < dev->zone_count; z++)
             {
-                virtio_blk_zone_reset_one(dev, (uint32_t)z);
+                hs_common_virtio_blk_zone_reset_one(dev, (uint32_t)z);
             }
         }
         return;
@@ -301,7 +301,7 @@ void virtio_blk_zone_apply_slot_success(hs_common_virtio_blk_t *dev,
     hs_common_virtio_blk_zone_t *z = &dev->zones[idx];
     if(action == VIRTIO_BLK_ZONE_ACTION_RESET)
     {
-        virtio_blk_zone_reset_one(dev, idx);
+        hs_common_virtio_blk_zone_reset_one(dev, idx);
         return;
     }
     if(action == VIRTIO_BLK_ZONE_ACTION_WRITE ||

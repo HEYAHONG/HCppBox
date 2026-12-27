@@ -23,7 +23,7 @@ bool virtio_net_host_has_cb(const hs_common_virtio_net_t *dev, uint32_t bit)
     return host != NULL && hs_common_virtio_feature_test(host, bit);
 }
 
-static bool virtio_net_feature_cap_ok(const hs_common_virtio_net_t *dev, uint32_t bit)
+static bool hs_common_virtio_net_feature_cap_ok(const hs_common_virtio_net_t *dev, uint32_t bit)
 {
     uint64_t caps = dev->backend_copy.caps[0];
     switch(bit)
@@ -71,7 +71,7 @@ static bool virtio_net_feature_cap_ok(const hs_common_virtio_net_t *dev, uint32_
     }
 }
 
-static bool virtio_net_feature_model_supported(uint32_t bit)
+static bool hs_common_virtio_net_feature_model_supported(uint32_t bit)
 {
     switch(bit)
     {
@@ -135,8 +135,8 @@ hs_common_virtio_error_t virtio_net_get_features_cb(hs_common_virtio_device_t *d
     for(uint32_t bit = 0; bit < 24u; bit++)
     {
         if(!hs_common_virtio_feature_test(&req, bit) ||
-           !virtio_net_feature_model_supported(bit) ||
-           !virtio_net_feature_cap_ok(self, bit))
+           !hs_common_virtio_net_feature_model_supported(bit) ||
+           !hs_common_virtio_net_feature_cap_ok(self, bit))
         {
             continue;
         }
@@ -151,8 +151,8 @@ hs_common_virtio_error_t virtio_net_get_features_cb(hs_common_virtio_device_t *d
         for(uint32_t bit = 50u; bit < 71u; bit++)
         {
             if(!hs_common_virtio_feature_test(&req, bit) ||
-               !virtio_net_feature_model_supported(bit) ||
-               !virtio_net_feature_cap_ok(self, bit))
+               !hs_common_virtio_net_feature_model_supported(bit) ||
+               !hs_common_virtio_net_feature_cap_ok(self, bit))
             {
                 continue;
             }
@@ -289,7 +289,7 @@ hs_common_virtio_error_t virtio_net_get_features_cb(hs_common_virtio_device_t *d
     return HS_COMMON_VIRTIO_OK;
 }
 
-static bool virtio_net_req_host_feature(const hs_common_virtio_features_t *f, uint32_t bit)
+static bool hs_common_virtio_net_req_host_feature(const hs_common_virtio_features_t *f, uint32_t bit)
 {
     return hs_common_virtio_feature_test(f, bit);
 }
@@ -302,57 +302,57 @@ hs_common_virtio_error_t virtio_net_validate_features_cb(hs_common_virtio_device
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    bool csum = virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_CSUM);
-    bool g_csum = virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_CSUM);
-    bool tso4 = virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_TSO4);
-    bool tso6 = virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_TSO6);
-    bool uso = virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_USO);
-    bool ctrl = virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_CTRL_VQ);
-    bool guest_tso4 = virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_TSO4);
-    bool guest_tso6 = virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_TSO6);
-    bool guest_uso4 = virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_USO4);
-    bool guest_uso6 = virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_USO6);
-    if((virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_TSO4) ||
-        virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_TSO6) ||
-        virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_UFO) ||
+    bool csum = hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_CSUM);
+    bool g_csum = hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_CSUM);
+    bool tso4 = hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_TSO4);
+    bool tso6 = hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_TSO6);
+    bool uso = hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_USO);
+    bool ctrl = hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_CTRL_VQ);
+    bool guest_tso4 = hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_TSO4);
+    bool guest_tso6 = hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_TSO6);
+    bool guest_uso4 = hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_USO4);
+    bool guest_uso6 = hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_USO6);
+    if((hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_TSO4) ||
+        hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_TSO6) ||
+        hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_UFO) ||
         uso) && !csum)
     {
         return HS_COMMON_VIRTIO_ERR_BAD_FEATURES;
     }
-    if(virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_ECN) && !(tso4 || tso6))
+    if(hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_ECN) && !(tso4 || tso6))
     {
         return HS_COMMON_VIRTIO_ERR_BAD_FEATURES;
     }
-    if((virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_TSO4) ||
-        virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_TSO6) ||
-        virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_UFO) ||
-        virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_USO4) ||
-        virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_USO6)) && !g_csum)
+    if((hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_TSO4) ||
+        hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_TSO6) ||
+        hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_UFO) ||
+        hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_USO4) ||
+        hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_USO6)) && !g_csum)
     {
         return HS_COMMON_VIRTIO_ERR_BAD_FEATURES;
     }
-    if(virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_ECN) &&
+    if(hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_ECN) &&
        !(guest_tso4 || guest_tso6))
     {
         return HS_COMMON_VIRTIO_ERR_BAD_FEATURES;
     }
-    if(virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_UDP_TUNNEL_GSO) &&
+    if(hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_UDP_TUNNEL_GSO) &&
        !(guest_tso4 && guest_tso6 && guest_uso4 && guest_uso6))
     {
         return HS_COMMON_VIRTIO_ERR_BAD_FEATURES;
     }
-    if(virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_UDP_TUNNEL_GSO_CSUM) &&
-       !virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_UDP_TUNNEL_GSO))
+    if(hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_UDP_TUNNEL_GSO_CSUM) &&
+       !hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_GUEST_UDP_TUNNEL_GSO))
     {
         return HS_COMMON_VIRTIO_ERR_BAD_FEATURES;
     }
-    if(virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_UDP_TUNNEL_GSO) &&
+    if(hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_UDP_TUNNEL_GSO) &&
        !(tso4 && tso6 && uso))
     {
         return HS_COMMON_VIRTIO_ERR_BAD_FEATURES;
     }
-    if(virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_UDP_TUNNEL_GSO_CSUM) &&
-       !virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_UDP_TUNNEL_GSO))
+    if(hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_UDP_TUNNEL_GSO_CSUM) &&
+       !hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HOST_UDP_TUNNEL_GSO))
     {
         return HS_COMMON_VIRTIO_ERR_BAD_FEATURES;
     }
@@ -364,30 +364,30 @@ hs_common_virtio_error_t virtio_net_validate_features_cb(hs_common_virtio_device
     };
     for(size_t i = 0; i < sizeof(ctrl_dep) / sizeof(ctrl_dep[0]); i++)
     {
-        if(virtio_net_req_host_feature(guest, ctrl_dep[i]) && !ctrl)
+        if(hs_common_virtio_net_req_host_feature(guest, ctrl_dep[i]) && !ctrl)
         {
             return HS_COMMON_VIRTIO_ERR_BAD_FEATURES;
         }
     }
-    if(virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HASH_TUNNEL) &&
-       !(ctrl && (virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_RSS) ||
-                  virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HASH_REPORT))))
+    if(hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HASH_TUNNEL) &&
+       !(ctrl && (hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_RSS) ||
+                  hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_HASH_REPORT))))
     {
         return HS_COMMON_VIRTIO_ERR_BAD_FEATURES;
     }
-    if(virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_RSS_CONTEXT) &&
-       !(ctrl && virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_RSS)))
+    if(hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_RSS_CONTEXT) &&
+       !(ctrl && hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_RSS)))
     {
         return HS_COMMON_VIRTIO_ERR_BAD_FEATURES;
     }
-    if(virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_RSC_EXT) && !(tso4 || tso6))
+    if(hs_common_virtio_net_req_host_feature(guest, HS_COMMON_VIRTIO_NET_F_RSC_EXT) && !(tso4 || tso6))
     {
         return HS_COMMON_VIRTIO_ERR_BAD_FEATURES;
     }
     return HS_COMMON_VIRTIO_OK;
 }
 
-static uint64_t virtio_net_guest_offload_map_locked(hs_common_virtio_net_t *dev)
+static uint64_t hs_common_virtio_net_guest_offload_map_locked(hs_common_virtio_net_t *dev)
 {
     uint64_t m = 0;
     if(virtio_net_neg_locked(dev, HS_COMMON_VIRTIO_NET_F_GUEST_CSUM))
@@ -438,7 +438,7 @@ void virtio_net_features_commit_cb(hs_common_virtio_device_t *dev, bool legacy)
     {
         return;
     }
-    self->guest_offloads = virtio_net_guest_offload_map_locked(self);
+    self->guest_offloads = hs_common_virtio_net_guest_offload_map_locked(self);
     hs_common_virtio_device_queues_refresh_locked(&self->base);
 }
 
@@ -479,7 +479,7 @@ uint32_t virtio_net_config_size_cb(hs_common_virtio_device_t *dev)
     return size;
 }
 
-static void virtio_net_build_config_image_locked(hs_common_virtio_net_t *dev,
+static void hs_common_virtio_net_build_config_image_locked(hs_common_virtio_net_t *dev,
         uint8_t image[VIRTIO_NET_CONFIG_MAX], bool legacy_native)
 {
     memset(image, 0, VIRTIO_NET_CONFIG_MAX);
@@ -536,12 +536,12 @@ bool virtio_net_config_read_cb(hs_common_virtio_device_t *dev, uint32_t offset, 
         return false;
     }
     uint8_t image[VIRTIO_NET_CONFIG_MAX];
-    virtio_net_build_config_image_locked(self, image, legacy_native);
+    hs_common_virtio_net_build_config_image_locked(self, image, legacy_native);
     memcpy(buf, image + offset, len);
     return true;
 }
 
-static bool virtio_net_commit_legacy_mac_locked(hs_common_virtio_net_t *dev)
+static bool hs_common_virtio_net_commit_legacy_mac_locked(hs_common_virtio_net_t *dev)
 {
     uint8_t old[6];
     memcpy(old, dev->mac, 6);
@@ -595,7 +595,7 @@ bool virtio_net_config_write_cb(hs_common_virtio_device_t *dev, uint32_t offset,
     }
     if(touched && self->mac_shadow_mask == 0x3fu)
     {
-        return virtio_net_commit_legacy_mac_locked(self);
+        return hs_common_virtio_net_commit_legacy_mac_locked(self);
     }
     return true;
 }
@@ -723,12 +723,12 @@ void virtio_net_apply_config_change_locked(hs_common_virtio_net_t *dev)
     }
 }
 
-static bool virtio_net_speed_valid(uint32_t speed)
+static bool hs_common_virtio_net_speed_valid(uint32_t speed)
 {
     return speed <= 0x7fffffffu || speed == 0xffffffffu;
 }
 
-static bool virtio_net_duplex_valid(uint8_t duplex)
+static bool hs_common_virtio_net_duplex_valid(uint8_t duplex)
 {
     return duplex == 0u || duplex == 1u || duplex == 0xffu;
 }
@@ -848,7 +848,7 @@ bool hs_common_virtio_net_mac_event(hs_common_virtio_net_t *dev, const uint8_t m
 bool hs_common_virtio_net_speed_duplex_event(hs_common_virtio_net_t *dev,
         uint32_t speed, uint8_t duplex)
 {
-    if(dev == NULL || !virtio_net_speed_valid(speed) || !virtio_net_duplex_valid(duplex))
+    if(dev == NULL || !hs_common_virtio_net_speed_valid(speed) || !hs_common_virtio_net_duplex_valid(duplex))
     {
         return false;
     }

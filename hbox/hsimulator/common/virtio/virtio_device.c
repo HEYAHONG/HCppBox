@@ -30,7 +30,7 @@ void hs_common_virtio_device_unlock(hs_common_virtio_device_t *dev)
     }
 }
 
-static bool virtio_device_shm_table_valid(const hs_common_virtio_device_ops_t *ops)
+static bool hs_common_virtio_device_shm_table_valid(const hs_common_virtio_device_ops_t *ops)
 {
     if(ops == NULL)
     {
@@ -105,7 +105,7 @@ hs_common_virtio_error_t hs_common_virtio_device_init(hs_common_virtio_device_t 
             }
         }
     }
-    if(!virtio_device_shm_table_valid(ops))
+    if(!hs_common_virtio_device_shm_table_valid(ops))
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }

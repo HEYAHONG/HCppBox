@@ -9,7 +9,7 @@
 #include "virtio_input_internal.h"
 #include <string.h>
 
-static bool virtio_input_cfg_select_valid(uint8_t select)
+static bool hs_common_virtio_input_cfg_select_valid(uint8_t select)
 {
     switch(select)
     {
@@ -44,7 +44,7 @@ hs_common_virtio_error_t virtio_input_ops_init_cb(hs_common_virtio_device_t *dev
     for(uint32_t i = 0; i < p->entry_count; i++)
     {
         const hs_common_virtio_input_cfg_entry_t *e = &p->entries[i];
-        if(!virtio_input_cfg_select_valid(e->select))
+        if(!hs_common_virtio_input_cfg_select_valid(e->select))
         {
             return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
         }

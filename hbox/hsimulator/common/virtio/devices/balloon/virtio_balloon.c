@@ -24,14 +24,14 @@ uint32_t hs_common_virtio_balloon_backend_get_feature_capabilities(
     return backend != NULL ? backend->feature_capabilities : 0u;
 }
 
-static uint32_t virtio_balloon_capabilities(const hs_common_virtio_balloon_t *dev)
+static uint32_t hs_common_virtio_balloon_capabilities(const hs_common_virtio_balloon_t *dev)
 {
     return dev->backend_copy.feature_capabilities & 0x3Fu;
 }
 
-static uint32_t virtio_balloon_config_size_of(const hs_common_virtio_balloon_t *dev)
+static uint32_t hs_common_virtio_balloon_config_size_of(const hs_common_virtio_balloon_t *dev)
 {
-    uint32_t caps = virtio_balloon_capabilities(dev);
+    uint32_t caps = hs_common_virtio_balloon_capabilities(dev);
     if((caps & (1u << HS_COMMON_VIRTIO_BALLOON_F_PAGE_POISON)) != 0)
     {
         return 16u;
@@ -43,7 +43,7 @@ static uint32_t virtio_balloon_config_size_of(const hs_common_virtio_balloon_t *
     return 8u;
 }
 
-static bool virtio_balloon_banned_contains(const hs_common_virtio_balloon_t *dev,
+static bool hs_common_virtio_balloon_banned_contains(const hs_common_virtio_balloon_t *dev,
         uint32_t cmd_id)
 {
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_BALLOON_ID_HISTORY; i++)
@@ -57,7 +57,7 @@ static bool virtio_balloon_banned_contains(const hs_common_virtio_balloon_t *dev
     return false;
 }
 
-static int32_t virtio_balloon_banned_free_slot(const hs_common_virtio_balloon_t *dev)
+static int32_t hs_common_virtio_balloon_banned_free_slot(const hs_common_virtio_balloon_t *dev)
 {
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_BALLOON_ID_HISTORY; i++)
     {
@@ -69,9 +69,9 @@ static int32_t virtio_balloon_banned_free_slot(const hs_common_virtio_balloon_t 
     return -1;
 }
 
-static bool virtio_balloon_banned_add(hs_common_virtio_balloon_t *dev, uint32_t cmd_id)
+static bool hs_common_virtio_balloon_banned_add(hs_common_virtio_balloon_t *dev, uint32_t cmd_id)
 {
-    int32_t slot = virtio_balloon_banned_free_slot(dev);
+    int32_t slot = hs_common_virtio_balloon_banned_free_slot(dev);
     if(slot < 0)
     {
         return false;
@@ -81,17 +81,17 @@ static bool virtio_balloon_banned_add(hs_common_virtio_balloon_t *dev, uint32_t 
     return true;
 }
 
-static bool virtio_balloon_hint_begin_apply_locked(hs_common_virtio_balloon_t *dev,
+static bool hs_common_virtio_balloon_hint_begin_apply_locked(hs_common_virtio_balloon_t *dev,
         uint32_t cmd_id, bool *changed)
 {
     if(dev == NULL || cmd_id < 2u ||
-       virtio_balloon_banned_contains(dev, cmd_id) ||
+       hs_common_virtio_balloon_banned_contains(dev, cmd_id) ||
        dev->hint_state != HS_COMMON_VIRTIO_BALLOON_HINT_STATE_STOPPED ||
-       virtio_balloon_banned_free_slot(dev) < 0)
+       hs_common_virtio_balloon_banned_free_slot(dev) < 0)
     {
         return false;
     }
-    if(!virtio_balloon_banned_add(dev, cmd_id))
+    if(!hs_common_virtio_balloon_banned_add(dev, cmd_id))
     {
         return false;
     }
@@ -103,7 +103,7 @@ static bool virtio_balloon_hint_begin_apply_locked(hs_common_virtio_balloon_t *d
     return true;
 }
 
-static bool virtio_balloon_hint_stop_apply_locked(hs_common_virtio_balloon_t *dev,
+static bool hs_common_virtio_balloon_hint_stop_apply_locked(hs_common_virtio_balloon_t *dev,
         bool *changed)
 {
     bool ch = dev->free_page_hint_cmd_id != HS_COMMON_VIRTIO_BALLOON_CMD_ID_STOP ||
@@ -116,7 +116,7 @@ static bool virtio_balloon_hint_stop_apply_locked(hs_common_virtio_balloon_t *de
     return true;
 }
 
-static bool virtio_balloon_hint_done_apply_locked(hs_common_virtio_balloon_t *dev,
+static bool hs_common_virtio_balloon_hint_done_apply_locked(hs_common_virtio_balloon_t *dev,
         bool *changed)
 {
     bool ch = dev->free_page_hint_cmd_id != HS_COMMON_VIRTIO_BALLOON_CMD_ID_DONE ||
@@ -129,7 +129,7 @@ static bool virtio_balloon_hint_done_apply_locked(hs_common_virtio_balloon_t *de
     return true;
 }
 
-static hs_common_virtio_error_t virtio_balloon_apply_pending_config_locked(
+static hs_common_virtio_error_t hs_common_virtio_balloon_apply_pending_config_locked(
         hs_common_virtio_balloon_t *dev)
 {
     if(!hs_common_virtio_device_config_update_allowed_locked(&dev->base))
@@ -158,15 +158,15 @@ static hs_common_virtio_error_t virtio_balloon_apply_pending_config_locked(
         bool ok = false;
         if(op == HS_COMMON_VIRTIO_BALLOON_PENDING_OP_BEGIN)
         {
-            ok = virtio_balloon_hint_begin_apply_locked(dev, cmd, &ch);
+            ok = hs_common_virtio_balloon_hint_begin_apply_locked(dev, cmd, &ch);
         }
         else if(op == HS_COMMON_VIRTIO_BALLOON_PENDING_OP_STOP)
         {
-            ok = virtio_balloon_hint_stop_apply_locked(dev, &ch);
+            ok = hs_common_virtio_balloon_hint_stop_apply_locked(dev, &ch);
         }
         else if(op == HS_COMMON_VIRTIO_BALLOON_PENDING_OP_DONE)
         {
-            ok = virtio_balloon_hint_done_apply_locked(dev, &ch);
+            ok = hs_common_virtio_balloon_hint_done_apply_locked(dev, &ch);
         }
         if(ok && ch)
         {
@@ -180,7 +180,7 @@ static hs_common_virtio_error_t virtio_balloon_apply_pending_config_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_balloon_get_features(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
+static hs_common_virtio_error_t hs_common_virtio_balloon_get_features(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
 {
     (void)dev;
     hs_common_virtio_balloon_t *d = (hs_common_virtio_balloon_t *)dev;
@@ -196,7 +196,7 @@ static hs_common_virtio_error_t virtio_balloon_get_features(hs_common_virtio_dev
     hs_common_virtio_feature_set(out, HS_COMMON_VIRTIO_F_NOTIFICATION_DATA);
     hs_common_virtio_feature_set(out, HS_COMMON_VIRTIO_F_RING_RESET);
     hs_common_virtio_feature_set(out, HS_COMMON_VIRTIO_F_SUSPEND);
-    uint32_t caps = virtio_balloon_capabilities(d);
+    uint32_t caps = hs_common_virtio_balloon_capabilities(d);
     for(uint32_t bit = 0; bit <= HS_COMMON_VIRTIO_BALLOON_F_PAGE_REPORTING; bit++)
     {
         if((caps & (1u << bit)) != 0)
@@ -207,7 +207,7 @@ static hs_common_virtio_error_t virtio_balloon_get_features(hs_common_virtio_dev
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_balloon_validate_features(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
+static hs_common_virtio_error_t hs_common_virtio_balloon_validate_features(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
 {
     (void)dev;
     hs_common_virtio_balloon_t *d = (hs_common_virtio_balloon_t *)dev;
@@ -215,7 +215,7 @@ static hs_common_virtio_error_t virtio_balloon_validate_features(hs_common_virti
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    bool offered_bit0 = (virtio_balloon_capabilities(d) &
+    bool offered_bit0 = (hs_common_virtio_balloon_capabilities(d) &
             (1u << HS_COMMON_VIRTIO_BALLOON_F_MUST_TELL_HOST)) != 0;
     if(offered_bit0 && d->backend_copy.require_must_tell_host &&
        !hs_common_virtio_feature_test(guest, HS_COMMON_VIRTIO_BALLOON_F_MUST_TELL_HOST))
@@ -225,14 +225,14 @@ static hs_common_virtio_error_t virtio_balloon_validate_features(hs_common_virti
     return HS_COMMON_VIRTIO_OK;
 }
 
-static uint32_t virtio_balloon_config_size_get(hs_common_virtio_device_t *dev)
+static uint32_t hs_common_virtio_balloon_config_size_get(hs_common_virtio_device_t *dev)
 {
     (void)dev;
     hs_common_virtio_balloon_t *d = (hs_common_virtio_balloon_t *)dev;
-    return d != NULL ? virtio_balloon_config_size_of(d) : 0u;
+    return d != NULL ? hs_common_virtio_balloon_config_size_of(d) : 0u;
 }
 
-static bool virtio_balloon_config_read(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf,
+static bool hs_common_virtio_balloon_config_read(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf,
         size_t len, bool legacy_native)
 {
     (void)dev;
@@ -242,14 +242,14 @@ static bool virtio_balloon_config_read(hs_common_virtio_device_t *dev, uint32_t 
     {
         return false;
     }
-    uint32_t size = virtio_balloon_config_size_of(d);
+    uint32_t size = hs_common_virtio_balloon_config_size_of(d);
     if(offset > size || len > size - offset)
     {
         return false;
     }
     uint8_t snap[16];
     memset(snap, 0, sizeof(snap));
-    uint32_t caps = virtio_balloon_capabilities(d);
+    uint32_t caps = hs_common_virtio_balloon_capabilities(d);
     hs_common_virtio_encode_u32(snap, d->num_pages, false);
     hs_common_virtio_encode_u32(snap + 4, d->actual, false);
     uint32_t hint_cmd = (caps & (1u << HS_COMMON_VIRTIO_BALLOON_F_FREE_PAGE_HINT)) != 0 ?
@@ -262,7 +262,7 @@ static bool virtio_balloon_config_read(hs_common_virtio_device_t *dev, uint32_t 
     return true;
 }
 
-static bool virtio_balloon_config_write(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf,
+static bool hs_common_virtio_balloon_config_write(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf,
         size_t len, bool legacy_native)
 {
     (void)dev;
@@ -272,14 +272,14 @@ static bool virtio_balloon_config_write(hs_common_virtio_device_t *dev, uint32_t
     {
         return false;
     }
-    uint32_t size = virtio_balloon_config_size_of(d);
+    uint32_t size = hs_common_virtio_balloon_config_size_of(d);
     uint64_t start = offset;
     uint64_t end = (uint64_t)offset + (uint64_t)len;
     if(start > size || end > size)
     {
         return false;
     }
-    uint32_t caps = virtio_balloon_capabilities(d);
+    uint32_t caps = hs_common_virtio_balloon_capabilities(d);
     if(start < 8 && end > 4)
     {
         uint64_t s = start > 4 ? start : 4;
@@ -337,7 +337,7 @@ static bool virtio_balloon_config_write(hs_common_virtio_device_t *dev, uint32_t
     return true;
 }
 
-static uint32_t virtio_balloon_queue_size_max_get(hs_common_virtio_device_t *dev, uint32_t index)
+static uint32_t hs_common_virtio_balloon_queue_size_max_get(hs_common_virtio_device_t *dev, uint32_t index)
 {
     (void)dev;
     hs_common_virtio_balloon_t *d = (hs_common_virtio_balloon_t *)dev;
@@ -366,7 +366,7 @@ static uint32_t virtio_balloon_queue_size_max_get(hs_common_virtio_device_t *dev
     }
 }
 
-static uint32_t virtio_balloon_queue_role_get(hs_common_virtio_device_t *dev, uint32_t index)
+static uint32_t hs_common_virtio_balloon_queue_role_get(hs_common_virtio_device_t *dev, uint32_t index)
 {
     (void)dev;
     hs_common_virtio_balloon_t *d = (hs_common_virtio_balloon_t *)dev;
@@ -392,7 +392,7 @@ static uint32_t virtio_balloon_queue_role_get(hs_common_virtio_device_t *dev, ui
     }
 }
 
-static hs_common_virtio_error_t virtio_balloon_enqueue_fifo_locked(
+static hs_common_virtio_error_t hs_common_virtio_balloon_enqueue_fifo_locked(
         hs_common_virtio_balloon_t *dev, uint32_t queue_index,
         hs_common_virtio_balloon_chain_slot_t *slots, uint32_t max,
         uint32_t *head, uint32_t *tail, uint32_t *count)
@@ -430,7 +430,7 @@ static hs_common_virtio_error_t virtio_balloon_enqueue_fifo_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_balloon_queue_notify(hs_common_virtio_device_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_balloon_queue_notify(hs_common_virtio_device_t *dev,
         uint32_t queue_index, const hs_common_virtio_notify_data_t *notify)
 {
     (void)dev;
@@ -443,23 +443,23 @@ static hs_common_virtio_error_t virtio_balloon_queue_notify(hs_common_virtio_dev
     switch(queue_index)
     {
     case 0:
-        return virtio_balloon_enqueue_fifo_locked(d, 0, d->inflate_fifo,
+        return hs_common_virtio_balloon_enqueue_fifo_locked(d, 0, d->inflate_fifo,
                 HS_COMMON_VIRTIO_BALLOON_INFLATEQ_SIZE_MAX, &d->inflate_head,
                 &d->inflate_tail, &d->inflate_count);
     case 1:
-        return virtio_balloon_enqueue_fifo_locked(d, 1, d->deflate_fifo,
+        return hs_common_virtio_balloon_enqueue_fifo_locked(d, 1, d->deflate_fifo,
                 HS_COMMON_VIRTIO_BALLOON_DEFLATEQ_SIZE_MAX, &d->deflate_head,
                 &d->deflate_tail, &d->deflate_count);
     case 2:
-        return virtio_balloon_enqueue_fifo_locked(d, 2, d->stats_fifo,
+        return hs_common_virtio_balloon_enqueue_fifo_locked(d, 2, d->stats_fifo,
                 HS_COMMON_VIRTIO_BALLOON_STATSQ_SIZE_MAX, &d->stats_head,
                 &d->stats_tail, &d->stats_count);
     case 3:
-        return virtio_balloon_enqueue_fifo_locked(d, 3, d->free_page_fifo,
+        return hs_common_virtio_balloon_enqueue_fifo_locked(d, 3, d->free_page_fifo,
                 HS_COMMON_VIRTIO_BALLOON_FREE_PAGE_VQ_SIZE_MAX, &d->free_page_head,
                 &d->free_page_tail, &d->free_page_count);
     case 4:
-        return virtio_balloon_enqueue_fifo_locked(d, 4, d->reporting_fifo,
+        return hs_common_virtio_balloon_enqueue_fifo_locked(d, 4, d->reporting_fifo,
                 HS_COMMON_VIRTIO_BALLOON_REPORTING_VQ_SIZE_MAX, &d->reporting_head,
                 &d->reporting_tail, &d->reporting_count);
     default:
@@ -467,7 +467,7 @@ static hs_common_virtio_error_t virtio_balloon_queue_notify(hs_common_virtio_dev
     }
 }
 
-static void virtio_balloon_clear_fifos_locked(hs_common_virtio_balloon_t *dev)
+static void hs_common_virtio_balloon_clear_fifos_locked(hs_common_virtio_balloon_t *dev)
 {
     memset(dev->inflate_fifo, 0, sizeof(dev->inflate_fifo));
     memset(dev->deflate_fifo, 0, sizeof(dev->deflate_fifo));
@@ -483,7 +483,7 @@ static void virtio_balloon_clear_fifos_locked(hs_common_virtio_balloon_t *dev)
     dev->stats_retained_valid = 0;
 }
 
-static hs_common_virtio_error_t virtio_balloon_queue_reset(hs_common_virtio_device_t *dev, uint32_t queue_index)
+static hs_common_virtio_error_t hs_common_virtio_balloon_queue_reset(hs_common_virtio_device_t *dev, uint32_t queue_index)
 {
     (void)dev;
     hs_common_virtio_balloon_t *d = (hs_common_virtio_balloon_t *)dev;
@@ -549,7 +549,7 @@ static hs_common_virtio_error_t virtio_balloon_queue_reset(hs_common_virtio_devi
     }
 }
 
-static void virtio_balloon_reset(hs_common_virtio_device_t *dev,
+static void hs_common_virtio_balloon_reset(hs_common_virtio_device_t *dev,
         bool legacy)
 {
     (void)dev;
@@ -567,7 +567,7 @@ static void virtio_balloon_reset(hs_common_virtio_device_t *dev,
     }
     memset(&d->report_ctx, 0, sizeof(d->report_ctx));
     memset(&d->hint_ctx, 0, sizeof(d->hint_ctx));
-    virtio_balloon_clear_fifos_locked(d);
+    hs_common_virtio_balloon_clear_fifos_locked(d);
     d->num_pages = 0;
     d->actual = 0;
     d->poison_val = 0;
@@ -597,7 +597,7 @@ static void virtio_balloon_reset(hs_common_virtio_device_t *dev,
     }
 }
 
-static hs_common_virtio_error_t virtio_balloon_loop_internal(hs_common_virtio_device_t *dev)
+static hs_common_virtio_error_t hs_common_virtio_balloon_loop_internal(hs_common_virtio_device_t *dev)
 {
     (void)dev;
     hs_common_virtio_balloon_t *d = (hs_common_virtio_balloon_t *)dev;
@@ -610,7 +610,7 @@ static hs_common_virtio_error_t virtio_balloon_loop_internal(hs_common_virtio_de
     bool drain = hs_common_virtio_device_suspend_pending_locked(dev);
     if(active)
     {
-        hs_common_virtio_error_t err = virtio_balloon_apply_pending_config_locked(d);
+        hs_common_virtio_error_t err = hs_common_virtio_balloon_apply_pending_config_locked(d);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
@@ -624,7 +624,7 @@ static hs_common_virtio_error_t virtio_balloon_loop_internal(hs_common_virtio_de
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_suspend_result_t virtio_balloon_suspend_ready(hs_common_virtio_device_t *dev, bool suspend)
+static hs_common_virtio_suspend_result_t hs_common_virtio_balloon_suspend_ready(hs_common_virtio_device_t *dev, bool suspend)
 {
     (void)dev;
     hs_common_virtio_balloon_t *d = (hs_common_virtio_balloon_t *)dev;
@@ -646,7 +646,7 @@ static hs_common_virtio_suspend_result_t virtio_balloon_suspend_ready(hs_common_
     return HS_COMMON_VIRTIO_SUSPEND_READY;
 }
 
-static hs_common_virtio_error_t virtio_balloon_ops_init(hs_common_virtio_device_t *dev)
+static hs_common_virtio_error_t hs_common_virtio_balloon_ops_init(hs_common_virtio_device_t *dev)
 {
     (void)dev;
     hs_common_virtio_balloon_t *d = (hs_common_virtio_balloon_t *)dev;
@@ -731,7 +731,7 @@ static hs_common_virtio_error_t virtio_balloon_ops_init(hs_common_virtio_device_
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_balloon_ops_deinit(hs_common_virtio_device_t *dev)
+static void hs_common_virtio_balloon_ops_deinit(hs_common_virtio_device_t *dev)
 {
     (void)dev;
     hs_common_virtio_balloon_t *d = (hs_common_virtio_balloon_t *)dev;
@@ -827,7 +827,7 @@ hs_common_virtio_error_t hs_common_virtio_balloon_hint_begin_locked(
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    if(cmd_id < 2u || virtio_balloon_banned_contains(dev, cmd_id))
+    if(cmd_id < 2u || hs_common_virtio_balloon_banned_contains(dev, cmd_id))
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
@@ -835,7 +835,7 @@ hs_common_virtio_error_t hs_common_virtio_balloon_hint_begin_locked(
     {
         return HS_COMMON_VIRTIO_ERR_STATE;
     }
-    if(virtio_balloon_banned_free_slot(dev) < 0)
+    if(hs_common_virtio_balloon_banned_free_slot(dev) < 0)
     {
         return HS_COMMON_VIRTIO_ERR_FULL;
     }
@@ -847,7 +847,7 @@ hs_common_virtio_error_t hs_common_virtio_balloon_hint_begin_locked(
         return HS_COMMON_VIRTIO_OK;
     }
     bool changed = false;
-    if(!virtio_balloon_hint_begin_apply_locked(dev, cmd_id, &changed))
+    if(!hs_common_virtio_balloon_hint_begin_apply_locked(dev, cmd_id, &changed))
     {
         return HS_COMMON_VIRTIO_ERR_STATE;
     }
@@ -888,7 +888,7 @@ hs_common_virtio_error_t hs_common_virtio_balloon_hint_stop_locked(
         return HS_COMMON_VIRTIO_OK;
     }
     bool changed = false;
-    (void)virtio_balloon_hint_stop_apply_locked(dev, &changed);
+    (void)hs_common_virtio_balloon_hint_stop_apply_locked(dev, &changed);
     if(changed)
     {
         return hs_common_virtio_device_config_changed_locked(&dev->base, true);
@@ -925,7 +925,7 @@ hs_common_virtio_error_t hs_common_virtio_balloon_hint_done_locked(
         return HS_COMMON_VIRTIO_OK;
     }
     bool changed = false;
-    (void)virtio_balloon_hint_done_apply_locked(dev, &changed);
+    (void)hs_common_virtio_balloon_hint_done_apply_locked(dev, &changed);
     if(changed)
     {
         return hs_common_virtio_device_config_changed_locked(&dev->base, true);
@@ -1069,22 +1069,22 @@ hs_common_virtio_error_t hs_common_virtio_balloon_init(
             HS_COMMON_VIRTIO_MMIO_VERSION_V3_BIT;
     ops->config_size_max = 16;
     ops->queue_count_max = 5;
-    ops->get_features = virtio_balloon_get_features;
-    ops->validate_features = virtio_balloon_validate_features;
+    ops->get_features = hs_common_virtio_balloon_get_features;
+    ops->validate_features = hs_common_virtio_balloon_validate_features;
     ops->features_commit = NULL;
-    ops->config_size_get = virtio_balloon_config_size_get;
-    ops->config_read = virtio_balloon_config_read;
-    ops->config_write = virtio_balloon_config_write;
-    ops->queue_size_max_get = virtio_balloon_queue_size_max_get;
-    ops->queue_role_get = virtio_balloon_queue_role_get;
+    ops->config_size_get = hs_common_virtio_balloon_config_size_get;
+    ops->config_read = hs_common_virtio_balloon_config_read;
+    ops->config_write = hs_common_virtio_balloon_config_write;
+    ops->queue_size_max_get = hs_common_virtio_balloon_queue_size_max_get;
+    ops->queue_role_get = hs_common_virtio_balloon_queue_role_get;
     ops->get_shm_region = NULL;
-    ops->queue_notify = virtio_balloon_queue_notify;
-    ops->queue_reset = virtio_balloon_queue_reset;
-    ops->suspend_ready = virtio_balloon_suspend_ready;
-    ops->reset = virtio_balloon_reset;
-    ops->loop = virtio_balloon_loop_internal;
-    ops->init = virtio_balloon_ops_init;
-    ops->deinit = virtio_balloon_ops_deinit;
+    ops->queue_notify = hs_common_virtio_balloon_queue_notify;
+    ops->queue_reset = hs_common_virtio_balloon_queue_reset;
+    ops->suspend_ready = hs_common_virtio_balloon_suspend_ready;
+    ops->reset = hs_common_virtio_balloon_reset;
+    ops->loop = hs_common_virtio_balloon_loop_internal;
+    ops->init = hs_common_virtio_balloon_ops_init;
+    ops->deinit = hs_common_virtio_balloon_ops_deinit;
     hs_common_virtio_device_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.ops = ops;

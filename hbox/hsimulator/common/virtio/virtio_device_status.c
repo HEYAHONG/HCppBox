@@ -26,7 +26,7 @@ uint8_t hs_common_virtio_device_status_get(hs_common_virtio_device_t *dev)
     return v;
 }
 
-static bool virtio_device_status_features_valid_locked(hs_common_virtio_device_t *dev)
+static bool hs_common_virtio_device_status_features_valid_locked(hs_common_virtio_device_t *dev)
 {
     if(!hs_common_virtio_features_subset(&dev->guest_features, &dev->host_features))
     {
@@ -78,7 +78,7 @@ hs_common_virtio_error_t hs_common_virtio_device_status_write_locked(
                         ((old & HS_COMMON_VIRTIO_STATUS_FEATURES_OK) == 0);
     if(new_features)
     {
-        if(!virtio_device_status_features_valid_locked(dev))
+        if(!hs_common_virtio_device_status_features_valid_locked(dev))
         {
             return HS_COMMON_VIRTIO_ERR_BAD_FEATURES;
         }

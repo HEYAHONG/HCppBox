@@ -11,27 +11,27 @@
 
 #define VIRTIO_CRYPTO_LOOP_LIMIT 16u
 
-static uint32_t crypto_rd32(const uint8_t *buf, uint32_t off)
+static uint32_t hs_common_crypto_rd32(const uint8_t *buf, uint32_t off)
 {
     return hs_common_virtio_decode_u32(buf + off, false);
 }
 
-static uint64_t crypto_rd64(const uint8_t *buf, uint32_t off)
+static uint64_t hs_common_crypto_rd64(const uint8_t *buf, uint32_t off)
 {
     return hs_common_virtio_decode_u64(buf + off, false);
 }
 
-static void crypto_wr32(uint8_t *buf, uint32_t v)
+static void hs_common_crypto_wr32(uint8_t *buf, uint32_t v)
 {
     hs_common_virtio_encode_u32(buf, v, false);
 }
 
-static void crypto_wr64(uint8_t *buf, uint64_t v)
+static void hs_common_crypto_wr64(uint8_t *buf, uint64_t v)
 {
     hs_common_virtio_encode_u64(buf, v, false);
 }
 
-static bool crypto_ctrl_create_opcode(uint32_t opcode)
+static bool hs_common_crypto_ctrl_create_opcode(uint32_t opcode)
 {
     return opcode == VIRTIO_CRYPTO_CIPHER_CREATE_SESSION ||
            opcode == VIRTIO_CRYPTO_HASH_CREATE_SESSION ||
@@ -40,7 +40,7 @@ static bool crypto_ctrl_create_opcode(uint32_t opcode)
            opcode == VIRTIO_CRYPTO_AKCIPHER_CREATE_SESSION;
 }
 
-static bool crypto_ctrl_destroy_opcode(uint32_t opcode)
+static bool hs_common_crypto_ctrl_destroy_opcode(uint32_t opcode)
 {
     return opcode == VIRTIO_CRYPTO_CIPHER_DESTROY_SESSION ||
            opcode == VIRTIO_CRYPTO_HASH_DESTROY_SESSION ||
@@ -49,7 +49,7 @@ static bool crypto_ctrl_destroy_opcode(uint32_t opcode)
            opcode == VIRTIO_CRYPTO_AKCIPHER_DESTROY_SESSION;
 }
 
-static uint32_t crypto_ctrl_rev1_flf_len(uint32_t opcode)
+static uint32_t hs_common_crypto_ctrl_rev1_flf_len(uint32_t opcode)
 {
     switch(opcode)
     {
@@ -108,9 +108,9 @@ hs_common_virtio_error_t virtio_crypto_ctrl_respond_locked(
     memset(buf, 0, sizeof(buf));
     if(is_create)
     {
-        crypto_wr64(buf + 0, session_id);
-        crypto_wr32(buf + 8, status);
-        crypto_wr32(buf + 12, 0);
+        hs_common_crypto_wr64(buf + 0, session_id);
+        hs_common_crypto_wr32(buf + 8, status);
+        hs_common_crypto_wr32(buf + 12, 0);
     }
     else
     {
@@ -157,7 +157,7 @@ hs_common_virtio_error_t virtio_crypto_ctrl_handle_completion_locked(
     }
     slot->pending = 0;
     slot->completion_ready = 0;
-    if(crypto_ctrl_create_opcode(slot->opcode))
+    if(hs_common_crypto_ctrl_create_opcode(slot->opcode))
     {
         if(status == 0)
         {
@@ -190,7 +190,7 @@ hs_common_virtio_error_t virtio_crypto_ctrl_handle_completion_locked(
         }
         return virtio_crypto_ctrl_respond_locked(dev, slot, true, 0, mapped);
     }
-    if(crypto_ctrl_destroy_opcode(slot->opcode))
+    if(hs_common_crypto_ctrl_destroy_opcode(slot->opcode))
     {
         if(status == 0)
         {
@@ -213,7 +213,7 @@ hs_common_virtio_error_t virtio_crypto_ctrl_destroy_session_locked(
         uint32_t opcode, uint32_t flf_len, const uint8_t *flf)
 {
     (void)flf_len;
-    uint64_t session_id = crypto_rd64(flf, 0);
+    uint64_t session_id = hs_common_crypto_rd64(flf, 0);
     hs_common_virtio_crypto_session_t *sess =
             virtio_crypto_session_find_active_locked(dev, session_id);
     if(sess == NULL)
@@ -268,12 +268,12 @@ hs_common_virtio_error_t virtio_crypto_ctrl_create_session_locked(
     {
     case VIRTIO_CRYPTO_SERVICE_CIPHER:
     {
-        uint32_t op_type = crypto_rd32(flf, 48);
+        uint32_t op_type = hs_common_crypto_rd32(flf, 48);
         if(op_type == VIRTIO_CRYPTO_SYM_OP_CIPHER)
         {
-            uint32_t algo = crypto_rd32(flf, 0);
-            key_len = crypto_rd32(flf, 4);
-            uint32_t op = crypto_rd32(flf, 8);
+            uint32_t algo = hs_common_crypto_rd32(flf, 0);
+            key_len = hs_common_crypto_rd32(flf, 4);
+            uint32_t op = hs_common_crypto_rd32(flf, 8);
             if(!virtio_crypto_cipher_algo_valid(dev, algo) ||
                (op != VIRTIO_CRYPTO_OP_ENCRYPT && op != VIRTIO_CRYPTO_OP_DECRYPT))
             {
@@ -290,16 +290,16 @@ hs_common_virtio_error_t virtio_crypto_ctrl_create_session_locked(
         }
         else if(op_type == VIRTIO_CRYPTO_SYM_OP_ALGORITHM_CHAINING)
         {
-            uint32_t order = crypto_rd32(flf, 0);
-            uint32_t hash_mode = crypto_rd32(flf, 4);
-            uint32_t c_algo = crypto_rd32(flf, 8);
-            key_len = crypto_rd32(flf, 12);
-            uint32_t c_op = crypto_rd32(flf, 16);
-            uint32_t h_algo = crypto_rd32(flf, 24);
-            uint32_t h_len = crypto_rd32(flf, 28);
+            uint32_t order = hs_common_crypto_rd32(flf, 0);
+            uint32_t hash_mode = hs_common_crypto_rd32(flf, 4);
+            uint32_t c_algo = hs_common_crypto_rd32(flf, 8);
+            key_len = hs_common_crypto_rd32(flf, 12);
+            uint32_t c_op = hs_common_crypto_rd32(flf, 16);
+            uint32_t h_algo = hs_common_crypto_rd32(flf, 24);
+            uint32_t h_len = hs_common_crypto_rd32(flf, 28);
             uint32_t a_len = (hash_mode == VIRTIO_CRYPTO_SYM_HASH_MODE_AUTH) ?
-                    crypto_rd32(flf, 32) : 0;
-            uint32_t aad = crypto_rd32(flf, 40);
+                    hs_common_crypto_rd32(flf, 32) : 0;
+            uint32_t aad = hs_common_crypto_rd32(flf, 40);
             if((order != VIRTIO_CRYPTO_SYM_ALG_CHAIN_ORDER_HASH_THEN_CIPHER &&
                 order != VIRTIO_CRYPTO_SYM_ALG_CHAIN_ORDER_CIPHER_THEN_HASH) ||
                (hash_mode != VIRTIO_CRYPTO_SYM_HASH_MODE_PLAIN &&
@@ -354,8 +354,8 @@ hs_common_virtio_error_t virtio_crypto_ctrl_create_session_locked(
     }
     case VIRTIO_CRYPTO_SERVICE_HASH:
     {
-        uint32_t algo = crypto_rd32(flf, 0);
-        uint32_t result_len = crypto_rd32(flf, 4);
+        uint32_t algo = hs_common_crypto_rd32(flf, 0);
+        uint32_t result_len = hs_common_crypto_rd32(flf, 4);
         if(!virtio_crypto_hash_algo_valid(dev, algo))
         {
             status = VIRTIO_CRYPTO_NOTSUPP;
@@ -371,9 +371,9 @@ hs_common_virtio_error_t virtio_crypto_ctrl_create_session_locked(
     }
     case VIRTIO_CRYPTO_SERVICE_MAC:
     {
-        uint32_t algo = crypto_rd32(flf, 0);
-        uint32_t result_len = crypto_rd32(flf, 4);
-        auth_len = crypto_rd32(flf, 8);
+        uint32_t algo = hs_common_crypto_rd32(flf, 0);
+        uint32_t result_len = hs_common_crypto_rd32(flf, 4);
+        auth_len = hs_common_crypto_rd32(flf, 8);
         if(!virtio_crypto_mac_algo_valid(dev, algo))
         {
             status = VIRTIO_CRYPTO_NOTSUPP;
@@ -391,11 +391,11 @@ hs_common_virtio_error_t virtio_crypto_ctrl_create_session_locked(
     }
     case VIRTIO_CRYPTO_SERVICE_AEAD:
     {
-        uint32_t algo = crypto_rd32(flf, 0);
-        key_len = crypto_rd32(flf, 4);
-        uint32_t tag_len = crypto_rd32(flf, 8);
-        uint32_t aad_len = crypto_rd32(flf, 12);
-        uint32_t op = crypto_rd32(flf, 16);
+        uint32_t algo = hs_common_crypto_rd32(flf, 0);
+        key_len = hs_common_crypto_rd32(flf, 4);
+        uint32_t tag_len = hs_common_crypto_rd32(flf, 8);
+        uint32_t aad_len = hs_common_crypto_rd32(flf, 12);
+        uint32_t op = hs_common_crypto_rd32(flf, 16);
         if(!virtio_crypto_aead_algo_valid(dev, algo) ||
            (op != VIRTIO_CRYPTO_OP_ENCRYPT && op != VIRTIO_CRYPTO_OP_DECRYPT))
         {
@@ -416,9 +416,9 @@ hs_common_virtio_error_t virtio_crypto_ctrl_create_session_locked(
     }
     case VIRTIO_CRYPTO_SERVICE_AKCIPHER:
     {
-        uint32_t algo = crypto_rd32(flf, 0);
-        uint32_t key_type = crypto_rd32(flf, 4);
-        key_len = crypto_rd32(flf, 8);
+        uint32_t algo = hs_common_crypto_rd32(flf, 0);
+        uint32_t key_type = hs_common_crypto_rd32(flf, 4);
+        key_len = hs_common_crypto_rd32(flf, 8);
         if(!virtio_crypto_akcipher_algo_valid(dev, algo) ||
            (key_type != VIRTIO_CRYPTO_AKCIPHER_KEY_TYPE_PUBLIC &&
             key_type != VIRTIO_CRYPTO_AKCIPHER_KEY_TYPE_PRIVATE))
@@ -427,8 +427,8 @@ hs_common_virtio_error_t virtio_crypto_ctrl_create_session_locked(
         }
         else if(algo == VIRTIO_CRYPTO_AKCIPHER_RSA)
         {
-            uint32_t padding = crypto_rd32(flf, 12);
-            uint32_t hash_algo = crypto_rd32(flf, 16);
+            uint32_t padding = hs_common_crypto_rd32(flf, 12);
+            uint32_t hash_algo = hs_common_crypto_rd32(flf, 16);
             if(padding != VIRTIO_CRYPTO_RSA_RAW_PADDING &&
                padding != VIRTIO_CRYPTO_RSA_PKCS1_PADDING)
             {
@@ -446,7 +446,7 @@ hs_common_virtio_error_t virtio_crypto_ctrl_create_session_locked(
         }
         else if(algo == VIRTIO_CRYPTO_AKCIPHER_ECDSA)
         {
-            uint32_t curve = crypto_rd32(flf, 12);
+            uint32_t curve = hs_common_crypto_rd32(flf, 12);
             if(curve < VIRTIO_CRYPTO_CURVE_NIST_P192 ||
                curve > VIRTIO_CRYPTO_CURVE_NIST_P521)
             {
@@ -622,9 +622,9 @@ hs_common_virtio_error_t virtio_crypto_process_ctrlq_locked(
             virtio_crypto_slot_release_locked(slot);
             return HS_COMMON_VIRTIO_ERR_IO;
         }
-        uint32_t opcode = crypto_rd32(hdr, 0);
-        bool is_create = crypto_ctrl_create_opcode(opcode);
-        bool is_destroy = crypto_ctrl_destroy_opcode(opcode);
+        uint32_t opcode = hs_common_crypto_rd32(hdr, 0);
+        bool is_create = hs_common_crypto_ctrl_create_opcode(opcode);
+        bool is_destroy = hs_common_crypto_ctrl_destroy_opcode(opcode);
         if(!is_create && !is_destroy)
         {
             if(chain.writable_len >= 16u)
@@ -673,7 +673,7 @@ hs_common_virtio_error_t virtio_crypto_process_ctrlq_locked(
         }
         bool rev1 = virtio_crypto_neg_locked(dev,
                 HS_COMMON_VIRTIO_CRYPTO_F_REVISION_1);
-        uint32_t flf_len = rev1 ? crypto_ctrl_rev1_flf_len(opcode) : 56u;
+        uint32_t flf_len = rev1 ? hs_common_crypto_ctrl_rev1_flf_len(opcode) : 56u;
         if(chain.readable_len < 16u + (uint64_t)flf_len)
         {
             hs_common_virtio_completion_t c;

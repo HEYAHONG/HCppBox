@@ -36,7 +36,7 @@
 
 uint64_t virtio_gpu_next_token_locked(hs_common_virtio_gpu_t *dev);
 
-static inline uint64_t virtio_gpu_prepare_op_locked(hs_common_virtio_gpu_t *dev,
+static inline uint64_t hs_common_virtio_gpu_prepare_op_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot, uint32_t op)
 {
     slot->token = virtio_gpu_next_token_locked(dev);

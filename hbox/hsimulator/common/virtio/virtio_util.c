@@ -9,7 +9,7 @@
 #include "virtio_util.h"
 #include <string.h>
 
-static bool virtio_util_host_is_little_endian(void)
+static bool hs_common_virtio_util_host_is_little_endian(void)
 {
     uint16_t v = 0x0001u;
     const uint8_t *p = (const uint8_t *)&v;
@@ -21,7 +21,7 @@ uint16_t hs_common_virtio_le16_to_cpu(uint16_t v)
     uint8_t b[2];
     b[0] = (uint8_t)(v & 0xFFu);
     b[1] = (uint8_t)(v >> 8);
-    if(virtio_util_host_is_little_endian())
+    if(hs_common_virtio_util_host_is_little_endian())
     {
         uint16_t r;
         memcpy(&r, b, sizeof(r));
@@ -37,7 +37,7 @@ uint32_t hs_common_virtio_le32_to_cpu(uint32_t v)
     b[1] = (uint8_t)((v >> 8) & 0xFFu);
     b[2] = (uint8_t)((v >> 16) & 0xFFu);
     b[3] = (uint8_t)((v >> 24) & 0xFFu);
-    if(virtio_util_host_is_little_endian())
+    if(hs_common_virtio_util_host_is_little_endian())
     {
         uint32_t r;
         memcpy(&r, b, sizeof(r));
@@ -54,7 +54,7 @@ uint64_t hs_common_virtio_le64_to_cpu(uint64_t v)
     {
         b[i] = (uint8_t)((v >> (8u * i)) & 0xFFu);
     }
-    if(virtio_util_host_is_little_endian())
+    if(hs_common_virtio_util_host_is_little_endian())
     {
         uint64_t r;
         memcpy(&r, b, sizeof(r));
@@ -89,7 +89,7 @@ void hs_common_virtio_encode_u16(uint8_t *buf, uint16_t v, bool legacy_native)
     {
         return;
     }
-    if(legacy_native && virtio_util_host_is_little_endian())
+    if(legacy_native && hs_common_virtio_util_host_is_little_endian())
     {
         memcpy(buf, &v, sizeof(v));
         return;
@@ -104,7 +104,7 @@ void hs_common_virtio_encode_u32(uint8_t *buf, uint32_t v, bool legacy_native)
     {
         return;
     }
-    if(legacy_native && virtio_util_host_is_little_endian())
+    if(legacy_native && hs_common_virtio_util_host_is_little_endian())
     {
         memcpy(buf, &v, sizeof(v));
         return;
@@ -121,7 +121,7 @@ void hs_common_virtio_encode_u64(uint8_t *buf, uint64_t v, bool legacy_native)
     {
         return;
     }
-    if(legacy_native && virtio_util_host_is_little_endian())
+    if(legacy_native && hs_common_virtio_util_host_is_little_endian())
     {
         memcpy(buf, &v, sizeof(v));
         return;
@@ -138,7 +138,7 @@ uint16_t hs_common_virtio_decode_u16(const uint8_t *buf, bool legacy_native)
     {
         return 0;
     }
-    if(legacy_native && virtio_util_host_is_little_endian())
+    if(legacy_native && hs_common_virtio_util_host_is_little_endian())
     {
         uint16_t v;
         memcpy(&v, buf, sizeof(v));
@@ -153,7 +153,7 @@ uint32_t hs_common_virtio_decode_u32(const uint8_t *buf, bool legacy_native)
     {
         return 0;
     }
-    if(legacy_native && virtio_util_host_is_little_endian())
+    if(legacy_native && hs_common_virtio_util_host_is_little_endian())
     {
         uint32_t v;
         memcpy(&v, buf, sizeof(v));
@@ -169,7 +169,7 @@ uint64_t hs_common_virtio_decode_u64(const uint8_t *buf, bool legacy_native)
     {
         return 0;
     }
-    if(legacy_native && virtio_util_host_is_little_endian())
+    if(legacy_native && hs_common_virtio_util_host_is_little_endian())
     {
         uint64_t v;
         memcpy(&v, buf, sizeof(v));

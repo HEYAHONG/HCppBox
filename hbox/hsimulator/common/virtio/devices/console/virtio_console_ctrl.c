@@ -124,7 +124,7 @@ bool virtio_console_port_usable_locked(const hs_common_virtio_console_t *dev,
     return port == 0;
 }
 
-static hs_common_virtio_console_event_t *virtio_console_event_find_locked(
+static hs_common_virtio_console_event_t *hs_common_virtio_console_event_find_locked(
         hs_common_virtio_console_t *dev, uint16_t id, uint16_t event)
 {
     for(uint32_t i = 0; i < dev->events_count; i++)
@@ -139,7 +139,7 @@ static hs_common_virtio_console_event_t *virtio_console_event_find_locked(
     return NULL;
 }
 
-static bool virtio_console_event_mergeable(uint16_t event)
+static bool hs_common_virtio_console_event_mergeable(uint16_t event)
 {
     return event == HS_COMMON_VIRTIO_CONSOLE_PORT_OPEN ||
            event == HS_COMMON_VIRTIO_CONSOLE_RESIZE;
@@ -152,8 +152,8 @@ bool virtio_console_event_can_push_locked(hs_common_virtio_console_t *dev,
     {
         return false;
     }
-    if(virtio_console_event_mergeable(event) &&
-       virtio_console_event_find_locked(dev, id, event) != NULL)
+    if(hs_common_virtio_console_event_mergeable(event) &&
+       hs_common_virtio_console_event_find_locked(dev, id, event) != NULL)
     {
         return true;
     }
@@ -168,10 +168,10 @@ bool virtio_console_event_push_locked(hs_common_virtio_console_t *dev,
     {
         return false;
     }
-    if(merge && virtio_console_event_mergeable(event))
+    if(merge && hs_common_virtio_console_event_mergeable(event))
     {
         hs_common_virtio_console_event_t *ev =
-                virtio_console_event_find_locked(dev, id, event);
+                hs_common_virtio_console_event_find_locked(dev, id, event);
         if(ev != NULL)
         {
             ev->value = value;
@@ -221,7 +221,7 @@ bool virtio_console_event_pop_locked(hs_common_virtio_console_t *dev,
     return true;
 }
 
-static bool virtio_console_event_remove_locked(hs_common_virtio_console_t *dev,
+static bool hs_common_virtio_console_event_remove_locked(hs_common_virtio_console_t *dev,
         uint16_t id, uint16_t event)
 {
     if(dev == NULL)
@@ -253,7 +253,7 @@ static bool virtio_console_event_remove_locked(hs_common_virtio_console_t *dev,
     return false;
 }
 
-static bool virtio_console_active_add_locked(hs_common_virtio_console_t *dev,
+static bool hs_common_virtio_console_active_add_locked(hs_common_virtio_console_t *dev,
         uint32_t id, bool is_console, const uint8_t *name, uint8_t name_len)
 {
     if(dev == NULL || id >= dev->max_nr_ports ||
@@ -324,7 +324,7 @@ static bool virtio_console_active_add_locked(hs_common_virtio_console_t *dev,
     return true;
 }
 
-static bool virtio_console_active_remove_locked(hs_common_virtio_console_t *dev,
+static bool hs_common_virtio_console_active_remove_locked(hs_common_virtio_console_t *dev,
         uint32_t id)
 {
     if(dev == NULL || id == 0 || id >= dev->max_nr_ports ||
@@ -354,7 +354,7 @@ static bool virtio_console_active_remove_locked(hs_common_virtio_console_t *dev,
     }
     else
     {
-        (void)virtio_console_event_remove_locked(dev, (uint16_t)id,
+        (void)hs_common_virtio_console_event_remove_locked(dev, (uint16_t)id,
                 HS_COMMON_VIRTIO_CONSOLE_DEVICE_ADD);
         p->add_pending = 0;
     }
@@ -375,7 +375,7 @@ static bool virtio_console_active_remove_locked(hs_common_virtio_console_t *dev,
     return true;
 }
 
-static hs_common_virtio_error_t virtio_console_active_open_locked(
+static hs_common_virtio_error_t hs_common_virtio_console_active_open_locked(
         hs_common_virtio_console_t *dev, uint32_t id, bool open)
 {
     if(dev == NULL || id >= dev->max_nr_ports ||
@@ -411,7 +411,7 @@ static hs_common_virtio_error_t virtio_console_active_open_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_console_active_resize_locked(
+static hs_common_virtio_error_t hs_common_virtio_console_active_resize_locked(
         hs_common_virtio_console_t *dev, uint32_t id, uint16_t cols, uint16_t rows)
 {
     if(dev == NULL || id >= dev->max_nr_ports ||
@@ -537,7 +537,7 @@ void virtio_console_pending_control_enqueue_locked(hs_common_virtio_console_t *d
     }
 }
 
-static hs_common_virtio_error_t virtio_console_send_one_event_locked(
+static hs_common_virtio_error_t hs_common_virtio_console_send_one_event_locked(
         hs_common_virtio_console_t *dev, hs_common_virtio_queue_t *q)
 {
     while(dev->events_count > 0 && dev->ctrl_rx_count > 0)
@@ -703,7 +703,7 @@ hs_common_virtio_error_t virtio_console_send_ctrl_event_locked(
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    return virtio_console_send_one_event_locked(dev, q);
+    return hs_common_virtio_console_send_one_event_locked(dev, q);
 }
 
 hs_common_virtio_error_t virtio_console_ctrl_tx_process_locked(
@@ -825,7 +825,7 @@ hs_common_virtio_error_t virtio_console_pending_events_apply_locked(
         hs_common_virtio_console_port_t *p = &dev->ports[pid];
         if(p->pend_add)
         {
-            if(virtio_console_active_add_locked(dev, pid, p->pend_add_is_console != 0,
+            if(hs_common_virtio_console_active_add_locked(dev, pid, p->pend_add_is_console != 0,
                     p->pend_add_name, p->pend_add_name_len))
             {
                 p->pend_add = 0;
@@ -833,7 +833,7 @@ hs_common_virtio_error_t virtio_console_pending_events_apply_locked(
         }
         if(p->pend_open)
         {
-            hs_common_virtio_error_t err = virtio_console_active_open_locked(dev, pid,
+            hs_common_virtio_error_t err = hs_common_virtio_console_active_open_locked(dev, pid,
                     p->pend_open_value != 0);
             if(err == HS_COMMON_VIRTIO_OK)
             {
@@ -852,7 +852,7 @@ hs_common_virtio_error_t virtio_console_pending_events_apply_locked(
         }
         if(p->pend_resize)
         {
-            hs_common_virtio_error_t err = virtio_console_active_resize_locked(dev, pid,
+            hs_common_virtio_error_t err = hs_common_virtio_console_active_resize_locked(dev, pid,
                     p->pend_resize_cols, p->pend_resize_rows);
             if(err == HS_COMMON_VIRTIO_OK)
             {
@@ -865,7 +865,7 @@ hs_common_virtio_error_t virtio_console_pending_events_apply_locked(
         }
         if(p->pend_remove)
         {
-            if(virtio_console_active_remove_locked(dev, pid))
+            if(hs_common_virtio_console_active_remove_locked(dev, pid))
             {
                 p->pend_remove = 0;
             }
@@ -944,7 +944,7 @@ bool hs_common_virtio_console_port_open_event(hs_common_virtio_console_t *dev,
         }
         else
         {
-            ok = virtio_console_active_open_locked(dev, port, open) ==
+            ok = hs_common_virtio_console_active_open_locked(dev, port, open) ==
                     HS_COMMON_VIRTIO_OK;
         }
     }
@@ -984,7 +984,7 @@ bool hs_common_virtio_console_port_add_event(hs_common_virtio_console_t *dev,
         else
         {
             const uint8_t *nptr = (const uint8_t *)name;
-            ok = virtio_console_active_add_locked(dev, id, is_console, nptr, name_len);
+            ok = hs_common_virtio_console_active_add_locked(dev, id, is_console, nptr, name_len);
         }
     }
     hs_common_virtio_device_unlock_and_flush(&dev->base);
@@ -1012,7 +1012,7 @@ bool hs_common_virtio_console_port_remove_event(hs_common_virtio_console_t *dev,
         }
         else
         {
-            ok = virtio_console_active_remove_locked(dev, id);
+            ok = hs_common_virtio_console_active_remove_locked(dev, id);
         }
     }
     hs_common_virtio_device_unlock_and_flush(&dev->base);
@@ -1041,7 +1041,7 @@ bool hs_common_virtio_console_resize_event(hs_common_virtio_console_t *dev,
         else
         {
             hs_common_virtio_error_t err =
-                    virtio_console_active_resize_locked(dev, id, cols, rows);
+                    hs_common_virtio_console_active_resize_locked(dev, id, cols, rows);
             if(err == HS_COMMON_VIRTIO_OK)
             {
                 ok = true;

@@ -9,7 +9,7 @@
 #include "virtio_device.h"
 #include <string.h>
 
-static bool virtio_device_features_modern_allowed(uint32_t bit)
+static bool hs_common_virtio_device_features_modern_allowed(uint32_t bit)
 {
     if(bit <= 23u || bit == 42u || bit >= 50u)
     {
@@ -33,7 +33,7 @@ static bool virtio_device_features_modern_allowed(uint32_t bit)
     }
 }
 
-static hs_common_virtio_error_t virtio_device_features_build(
+static hs_common_virtio_error_t hs_common_virtio_device_features_build(
         const hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
 {
     if(dev == NULL || dev->ops == NULL || out == NULL)
@@ -66,7 +66,7 @@ static hs_common_virtio_error_t virtio_device_features_build(
     {
         for(uint32_t bit = 0; bit < HS_COMMON_VIRTIO_FEATURE_BITS; bit++)
         {
-            if(virtio_device_features_modern_allowed(bit) &&
+            if(hs_common_virtio_device_features_modern_allowed(bit) &&
                hs_common_virtio_feature_test(&raw, bit))
             {
                 hs_common_virtio_feature_set(out, bit);
@@ -85,7 +85,7 @@ hs_common_virtio_error_t hs_common_virtio_device_features_calc_locked(
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
     hs_common_virtio_features_t tmp;
-    hs_common_virtio_error_t err = virtio_device_features_build(dev, &tmp);
+    hs_common_virtio_error_t err = hs_common_virtio_device_features_build(dev, &tmp);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
@@ -292,7 +292,7 @@ hs_common_virtio_error_t hs_common_virtio_device_host_features_refresh_locked(
         return HS_COMMON_VIRTIO_ERR_STATE;
     }
     hs_common_virtio_features_t tmp;
-    hs_common_virtio_error_t err = virtio_device_features_build(dev, &tmp);
+    hs_common_virtio_error_t err = hs_common_virtio_device_features_build(dev, &tmp);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;

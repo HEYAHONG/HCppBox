@@ -11,24 +11,24 @@
 
 #define VIRTIO_IOMMU_LOOP_LIMIT 16u
 
-static uint32_t ir_rd32(const uint8_t *buf, uint32_t off)
+static uint32_t hs_common_ir_rd32(const uint8_t *buf, uint32_t off)
 {
     return hs_common_virtio_decode_u32(buf + off, false);
 }
 
-static uint64_t ir_rd64(const uint8_t *buf, uint32_t off)
+static uint64_t hs_common_ir_rd64(const uint8_t *buf, uint32_t off)
 {
     return hs_common_virtio_decode_u64(buf + off, false);
 }
 
-static void ir_slot_clear(hs_common_virtio_iommu_t *dev)
+static void hs_common_ir_slot_clear(hs_common_virtio_iommu_t *dev)
 {
     hs_common_virtio_iommu_request_slot_t *slot = &dev->request;
     memset(slot, 0, sizeof(*slot));
     slot->dev = dev;
 }
 
-static hs_common_virtio_error_t ir_complete_locked(hs_common_virtio_iommu_t *dev,
+static hs_common_virtio_error_t hs_common_ir_complete_locked(hs_common_virtio_iommu_t *dev,
         uint32_t used_len, bool has_write)
 {
     hs_common_virtio_iommu_request_slot_t *slot = &dev->request;
@@ -36,7 +36,7 @@ static hs_common_virtio_error_t ir_complete_locked(hs_common_virtio_iommu_t *dev
             hs_common_virtio_device_queue_get_locked(&dev->base, 0u);
     if(q == NULL)
     {
-        ir_slot_clear(dev);
+        hs_common_ir_slot_clear(dev);
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
     hs_common_virtio_completion_t c;
@@ -49,13 +49,13 @@ static hs_common_virtio_error_t ir_complete_locked(hs_common_virtio_iommu_t *dev
     bool notified = false;
     hs_common_virtio_error_t err =
             hs_common_virtio_queue_complete_locked(q, &c, &notified);
-    ir_slot_clear(dev);
+    hs_common_ir_slot_clear(dev);
     return err;
 }
 
-static hs_common_virtio_error_t ir_complete_zero_locked(hs_common_virtio_iommu_t *dev)
+static hs_common_virtio_error_t hs_common_ir_complete_zero_locked(hs_common_virtio_iommu_t *dev)
 {
-    return ir_complete_locked(dev, 0, false);
+    return hs_common_ir_complete_locked(dev, 0, false);
 }
 
 hs_common_virtio_error_t virtio_iommu_tail_respond_locked(hs_common_virtio_iommu_t *dev,
@@ -72,7 +72,7 @@ hs_common_virtio_error_t virtio_iommu_tail_respond_locked(hs_common_virtio_iommu
     }
     if(slot->chain.writable_len < 4u)
     {
-        return ir_complete_zero_locked(dev);
+        return hs_common_ir_complete_zero_locked(dev);
     }
     uint8_t tail[4];
     memset(tail, 0, sizeof(tail));
@@ -80,19 +80,19 @@ hs_common_virtio_error_t virtio_iommu_tail_respond_locked(hs_common_virtio_iommu
     if(hs_common_virtio_chain_write(&slot->chain, &dev->base.mem, 0, tail,
             sizeof(tail), NULL) != HS_COMMON_VIRTIO_OK)
     {
-        ir_slot_clear(dev);
+        hs_common_ir_slot_clear(dev);
         return HS_COMMON_VIRTIO_ERR_IO;
     }
-    return ir_complete_locked(dev, 4u, true);
+    return hs_common_ir_complete_locked(dev, 4u, true);
 }
 
-static bool ir_range_overlap(uint64_t a_start, uint64_t a_end,
+static bool hs_common_ir_range_overlap(uint64_t a_start, uint64_t a_end,
         uint64_t b_start, uint64_t b_end)
 {
     return !(a_end < b_start || b_end < a_start);
 }
 
-static uint32_t ir_map_status(int status)
+static uint32_t hs_common_ir_map_status(int status)
 {
     if(status == 0)
     {
@@ -105,13 +105,13 @@ static uint32_t ir_map_status(int status)
     return VIRTIO_IOMMU_S_DEVERR;
 }
 
-static hs_common_virtio_error_t ir_handle_attach_locked(hs_common_virtio_iommu_t *dev,
+static hs_common_virtio_error_t hs_common_ir_handle_attach_locked(hs_common_virtio_iommu_t *dev,
         const uint8_t *buf)
 {
     hs_common_virtio_iommu_request_slot_t *slot = &dev->request;
-    uint32_t domain = ir_rd32(buf, 4);
-    uint32_t endpoint = ir_rd32(buf, 8);
-    uint32_t flags = ir_rd32(buf, 12);
+    uint32_t domain = hs_common_ir_rd32(buf, 4);
+    uint32_t endpoint = hs_common_ir_rd32(buf, 8);
+    uint32_t flags = hs_common_ir_rd32(buf, 12);
     if(buf[16] != 0 || buf[17] != 0 || buf[18] != 0 || buf[19] != 0)
     {
         return virtio_iommu_tail_respond_locked(dev, VIRTIO_IOMMU_S_INVAL);
@@ -206,12 +206,12 @@ static hs_common_virtio_error_t ir_handle_attach_locked(hs_common_virtio_iommu_t
     return virtio_iommu_request_handle_completion_locked(dev, st);
 }
 
-static hs_common_virtio_error_t ir_handle_detach_locked(hs_common_virtio_iommu_t *dev,
+static hs_common_virtio_error_t hs_common_ir_handle_detach_locked(hs_common_virtio_iommu_t *dev,
         const uint8_t *buf)
 {
     hs_common_virtio_iommu_request_slot_t *slot = &dev->request;
-    uint32_t domain = ir_rd32(buf, 4);
-    uint32_t endpoint = ir_rd32(buf, 8);
+    uint32_t domain = hs_common_ir_rd32(buf, 4);
+    uint32_t endpoint = hs_common_ir_rd32(buf, 8);
     hs_common_virtio_iommu_endpoint_t *ep =
             virtio_iommu_endpoint_find_locked(dev, endpoint);
     if(ep == NULL)
@@ -260,15 +260,15 @@ static hs_common_virtio_error_t ir_handle_detach_locked(hs_common_virtio_iommu_t
     return virtio_iommu_request_handle_completion_locked(dev, st);
 }
 
-static hs_common_virtio_error_t ir_handle_map_locked(hs_common_virtio_iommu_t *dev,
+static hs_common_virtio_error_t hs_common_ir_handle_map_locked(hs_common_virtio_iommu_t *dev,
         const uint8_t *buf)
 {
     hs_common_virtio_iommu_request_slot_t *slot = &dev->request;
-    uint32_t domain = ir_rd32(buf, 4);
-    uint64_t virt_start = ir_rd64(buf, 8);
-    uint64_t virt_end = ir_rd64(buf, 16);
-    uint64_t phys_start = ir_rd64(buf, 24);
-    uint32_t flags = ir_rd32(buf, 32);
+    uint32_t domain = hs_common_ir_rd32(buf, 4);
+    uint64_t virt_start = hs_common_ir_rd64(buf, 8);
+    uint64_t virt_end = hs_common_ir_rd64(buf, 16);
+    uint64_t phys_start = hs_common_ir_rd64(buf, 24);
+    uint32_t flags = hs_common_ir_rd32(buf, 32);
     if(!virtio_iommu_neg_locked(dev, VIRTIO_IOMMU_F_MAP_UNMAP))
     {
         return virtio_iommu_tail_respond_locked(dev, VIRTIO_IOMMU_S_UNSUPP);
@@ -334,7 +334,7 @@ static hs_common_virtio_error_t ir_handle_map_locked(hs_common_virtio_iommu_t *d
     {
         hs_common_virtio_iommu_mapping_t *m = &dev->mappings[i];
         if(m->used != 0 && m->domain_id == domain &&
-           ir_range_overlap(m->virt_start, m->virt_end, virt_start, virt_end))
+           hs_common_ir_range_overlap(m->virt_start, m->virt_end, virt_start, virt_end))
         {
             return virtio_iommu_tail_respond_locked(dev, VIRTIO_IOMMU_S_INVAL);
         }
@@ -349,7 +349,7 @@ static hs_common_virtio_error_t ir_handle_map_locked(hs_common_virtio_iommu_t *d
         for(uint32_t k = 0; k < ep->prop_count &&
                 k < HS_COMMON_VIRTIO_IOMMU_MAX_PROPS_PER_ENDPOINT; k++)
         {
-            if(ir_range_overlap(ep->props[k].start, ep->props[k].end,
+            if(hs_common_ir_range_overlap(ep->props[k].start, ep->props[k].end,
                     virt_start, virt_end))
             {
                 return virtio_iommu_tail_respond_locked(dev, VIRTIO_IOMMU_S_INVAL);
@@ -383,13 +383,13 @@ static hs_common_virtio_error_t ir_handle_map_locked(hs_common_virtio_iommu_t *d
     return virtio_iommu_request_handle_completion_locked(dev, st);
 }
 
-static hs_common_virtio_error_t ir_handle_unmap_locked(hs_common_virtio_iommu_t *dev,
+static hs_common_virtio_error_t hs_common_ir_handle_unmap_locked(hs_common_virtio_iommu_t *dev,
         const uint8_t *buf)
 {
     hs_common_virtio_iommu_request_slot_t *slot = &dev->request;
-    uint32_t domain = ir_rd32(buf, 4);
-    uint64_t virt_start = ir_rd64(buf, 8);
-    uint64_t virt_end = ir_rd64(buf, 16);
+    uint32_t domain = hs_common_ir_rd32(buf, 4);
+    uint64_t virt_start = hs_common_ir_rd64(buf, 8);
+    uint64_t virt_end = hs_common_ir_rd64(buf, 16);
     if(!virtio_iommu_neg_locked(dev, VIRTIO_IOMMU_F_MAP_UNMAP))
     {
         return virtio_iommu_tail_respond_locked(dev, VIRTIO_IOMMU_S_UNSUPP);
@@ -425,7 +425,7 @@ static hs_common_virtio_error_t ir_handle_unmap_locked(hs_common_virtio_iommu_t 
         {
             continue;
         }
-        if(ir_range_overlap(m->virt_start, m->virt_end, virt_start, virt_end))
+        if(hs_common_ir_range_overlap(m->virt_start, m->virt_end, virt_start, virt_end))
         {
             any = true;
             if(m->virt_start < virt_start || m->virt_end > virt_end)
@@ -456,11 +456,11 @@ static hs_common_virtio_error_t ir_handle_unmap_locked(hs_common_virtio_iommu_t 
     return virtio_iommu_request_handle_completion_locked(dev, st);
 }
 
-static hs_common_virtio_error_t ir_handle_probe_locked(hs_common_virtio_iommu_t *dev,
+static hs_common_virtio_error_t hs_common_ir_handle_probe_locked(hs_common_virtio_iommu_t *dev,
         const uint8_t *buf)
 {
     hs_common_virtio_iommu_request_slot_t *slot = &dev->request;
-    uint32_t endpoint = ir_rd32(buf, 4);
+    uint32_t endpoint = hs_common_ir_rd32(buf, 4);
     hs_common_virtio_iommu_endpoint_t *ep =
             virtio_iommu_endpoint_find_locked(dev, endpoint);
     uint32_t ep_idx = 0;
@@ -528,7 +528,7 @@ hs_common_virtio_error_t virtio_iommu_request_handle_completion_locked(
     }
     slot->pending = 0;
     slot->completion_ready = 0;
-    uint32_t result = ir_map_status(status);
+    uint32_t result = hs_common_ir_map_status(status);
     if(slot->type == VIRTIO_IOMMU_T_PROBE)
     {
         return virtio_iommu_probe_finish_locked(dev, result);
@@ -642,7 +642,7 @@ hs_common_virtio_error_t virtio_iommu_request_handle_completion_locked(
             {
                 hs_common_virtio_iommu_mapping_t *m = &dev->mappings[i];
                 if(m->used != 0 && m->domain_id == slot->domain &&
-                   ir_range_overlap(m->virt_start, m->virt_end,
+                   hs_common_ir_range_overlap(m->virt_start, m->virt_end,
                            slot->virt_start, slot->virt_end))
                 {
                     memset(m, 0, sizeof(*m));
@@ -668,7 +668,7 @@ void virtio_iommu_request_cancel_locked(hs_common_virtio_iommu_t *dev)
         dev->backend->cancel(dev, dev->request.token, &dev->request);
     }
     dev->request.token = 0;
-    ir_slot_clear(dev);
+    hs_common_ir_slot_clear(dev);
 }
 
 hs_common_virtio_error_t virtio_iommu_process_requestq_locked(
@@ -702,12 +702,12 @@ hs_common_virtio_error_t virtio_iommu_process_requestq_locked(
         {
             return err;
         }
-        ir_slot_clear(dev);
+        hs_common_ir_slot_clear(dev);
         slot->active = 1;
         slot->chain = chain;
         if(chain.readable_len < 4u)
         {
-            err = ir_complete_zero_locked(dev);
+            err = hs_common_ir_complete_zero_locked(dev);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
@@ -719,7 +719,7 @@ hs_common_virtio_error_t virtio_iommu_process_requestq_locked(
         if(hs_common_virtio_chain_read(&slot->chain, &dev->base.mem, 0, buf, 4,
                 NULL) != HS_COMMON_VIRTIO_OK)
         {
-            ir_slot_clear(dev);
+            hs_common_ir_slot_clear(dev);
             return HS_COMMON_VIRTIO_ERR_IO;
         }
         uint32_t type = buf[0];
@@ -746,7 +746,7 @@ hs_common_virtio_error_t virtio_iommu_process_requestq_locked(
         }
         if(minlen == 0 || chain.readable_len < minlen)
         {
-            err = ir_complete_zero_locked(dev);
+            err = hs_common_ir_complete_zero_locked(dev);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
@@ -757,7 +757,7 @@ hs_common_virtio_error_t virtio_iommu_process_requestq_locked(
         {
             if(!virtio_iommu_neg_locked(dev, VIRTIO_IOMMU_F_PROBE))
             {
-                err = ir_complete_zero_locked(dev);
+                err = hs_common_ir_complete_zero_locked(dev);
                 if(err != HS_COMMON_VIRTIO_OK)
                 {
                     return err;
@@ -766,7 +766,7 @@ hs_common_virtio_error_t virtio_iommu_process_requestq_locked(
             }
             if(chain.writable_len < (uint64_t)dev->caps.probe_size + 4u)
             {
-                err = ir_complete_zero_locked(dev);
+                err = hs_common_ir_complete_zero_locked(dev);
                 if(err != HS_COMMON_VIRTIO_OK)
                 {
                     return err;
@@ -776,7 +776,7 @@ hs_common_virtio_error_t virtio_iommu_process_requestq_locked(
         }
         else if(chain.writable_len < 4u)
         {
-            err = ir_complete_zero_locked(dev);
+            err = hs_common_ir_complete_zero_locked(dev);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
@@ -786,28 +786,28 @@ hs_common_virtio_error_t virtio_iommu_process_requestq_locked(
         if(hs_common_virtio_chain_read(&slot->chain, &dev->base.mem, 0, buf,
                 minlen, NULL) != HS_COMMON_VIRTIO_OK)
         {
-            ir_slot_clear(dev);
+            hs_common_ir_slot_clear(dev);
             return HS_COMMON_VIRTIO_ERR_IO;
         }
         switch(type)
         {
         case VIRTIO_IOMMU_T_ATTACH:
-            err = ir_handle_attach_locked(dev, buf);
+            err = hs_common_ir_handle_attach_locked(dev, buf);
             break;
         case VIRTIO_IOMMU_T_DETACH:
-            err = ir_handle_detach_locked(dev, buf);
+            err = hs_common_ir_handle_detach_locked(dev, buf);
             break;
         case VIRTIO_IOMMU_T_MAP:
-            err = ir_handle_map_locked(dev, buf);
+            err = hs_common_ir_handle_map_locked(dev, buf);
             break;
         case VIRTIO_IOMMU_T_UNMAP:
-            err = ir_handle_unmap_locked(dev, buf);
+            err = hs_common_ir_handle_unmap_locked(dev, buf);
             break;
         case VIRTIO_IOMMU_T_PROBE:
-            err = ir_handle_probe_locked(dev, buf);
+            err = hs_common_ir_handle_probe_locked(dev, buf);
             break;
         default:
-            err = ir_complete_zero_locked(dev);
+            err = hs_common_ir_complete_zero_locked(dev);
             break;
         }
         if(err != HS_COMMON_VIRTIO_OK)

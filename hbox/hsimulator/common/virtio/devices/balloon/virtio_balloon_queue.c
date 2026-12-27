@@ -12,7 +12,7 @@
 #define VIRTIO_BALLOON_SLOT_QUEUED 1u
 #define VIRTIO_BALLOON_SLOT_WAIT 2u
 
-static uint64_t virtio_balloon_next_token(hs_common_virtio_balloon_t *dev)
+static uint64_t hs_common_virtio_balloon_next_token(hs_common_virtio_balloon_t *dev)
 {
     do
     {
@@ -21,7 +21,7 @@ static uint64_t virtio_balloon_next_token(hs_common_virtio_balloon_t *dev)
     return dev->next_token;
 }
 
-static bool virtio_balloon_seg_find(const hs_common_virtio_chain_t *chain,
+static bool hs_common_virtio_balloon_seg_find(const hs_common_virtio_chain_t *chain,
         uint16_t index, uint64_t *addr, uint32_t *len, uint64_t *stream_off)
 {
     uint32_t ordinal = 0;
@@ -46,7 +46,7 @@ static bool virtio_balloon_seg_find(const hs_common_virtio_chain_t *chain,
     return false;
 }
 
-static uint16_t virtio_balloon_seg_count(const hs_common_virtio_chain_t *chain)
+static uint16_t hs_common_virtio_balloon_seg_count(const hs_common_virtio_chain_t *chain)
 {
     uint16_t count = 0;
     for(uint32_t i = 0; i < chain->seg_count; i++)
@@ -59,20 +59,20 @@ static uint16_t virtio_balloon_seg_count(const hs_common_virtio_chain_t *chain)
     return count;
 }
 
-static bool virtio_balloon_ctx_aligned(
+static bool hs_common_virtio_balloon_ctx_aligned(
         const hs_common_virtio_balloon_page_ctx_t *ctx)
 {
     return ctx != NULL &&
            (((uintptr_t)ctx) % _Alignof(hs_common_virtio_balloon_page_ctx_t)) == 0;
 }
 
-static bool virtio_balloon_pages_validate(
+static bool hs_common_virtio_balloon_pages_validate(
         hs_common_virtio_balloon_page_ctx_t *ctx, uint64_t token,
         uint32_t generation, bool is_report,
         hs_common_virtio_balloon_t **dev_out,
         hs_common_virtio_balloon_page_ctx_t **ctx_out)
 {
-    if(!virtio_balloon_ctx_aligned(ctx) || token == 0)
+    if(!hs_common_virtio_balloon_ctx_aligned(ctx) || token == 0)
     {
         return false;
     }
@@ -107,12 +107,12 @@ static bool virtio_balloon_pages_validate(
     return true;
 }
 
-static bool virtio_balloon_pages_get_callback(hs_common_virtio_balloon_page_ctx_t *ctxp, uint64_t token,
+static bool hs_common_virtio_balloon_pages_get_callback(hs_common_virtio_balloon_page_ctx_t *ctxp, uint64_t token,
         uint32_t generation, uint16_t index, uint64_t *gpa, size_t *len)
 {
     hs_common_virtio_balloon_t *dev = NULL;
     hs_common_virtio_balloon_page_ctx_t *ctx = NULL;
-    if(!virtio_balloon_pages_validate(ctxp, token, generation, true, &dev, &ctx))
+    if(!hs_common_virtio_balloon_pages_validate(ctxp, token, generation, true, &dev, &ctx))
     {
         return false;
     }
@@ -123,7 +123,7 @@ static bool virtio_balloon_pages_get_callback(hs_common_virtio_balloon_page_ctx_
     }
     uint64_t addr = 0;
     uint32_t seg_len = 0;
-    if(!virtio_balloon_seg_find(&ctx->chain, index, &addr, &seg_len, NULL))
+    if(!hs_common_virtio_balloon_seg_find(&ctx->chain, index, &addr, &seg_len, NULL))
     {
         return false;
     }
@@ -132,13 +132,13 @@ static bool virtio_balloon_pages_get_callback(hs_common_virtio_balloon_page_ctx_
     return true;
 }
 
-static bool virtio_balloon_pages_write_callback(hs_common_virtio_balloon_page_ctx_t *ctxp, uint64_t token,
+static bool hs_common_virtio_balloon_pages_write_callback(hs_common_virtio_balloon_page_ctx_t *ctxp, uint64_t token,
         uint32_t generation, uint16_t index, size_t off,
         const uint8_t *data, size_t len)
 {
     hs_common_virtio_balloon_t *dev = NULL;
     hs_common_virtio_balloon_page_ctx_t *ctx = NULL;
-    if(!virtio_balloon_pages_validate(ctxp, token, generation, true, &dev, &ctx))
+    if(!hs_common_virtio_balloon_pages_validate(ctxp, token, generation, true, &dev, &ctx))
     {
         return false;
     }
@@ -149,7 +149,7 @@ static bool virtio_balloon_pages_write_callback(hs_common_virtio_balloon_page_ct
     uint64_t addr = 0;
     uint32_t seg_len = 0;
     uint64_t stream_off = 0;
-    if(!virtio_balloon_seg_find(&ctx->chain, index, &addr, &seg_len, &stream_off))
+    if(!hs_common_virtio_balloon_seg_find(&ctx->chain, index, &addr, &seg_len, &stream_off))
     {
         return false;
     }
@@ -179,12 +179,12 @@ static bool virtio_balloon_pages_write_callback(hs_common_virtio_balloon_page_ct
             stream_off + (uint64_t)off, data, len, NULL) == HS_COMMON_VIRTIO_OK;
 }
 
-static bool virtio_balloon_hint_get_callback(hs_common_virtio_balloon_page_ctx_t *ctxp, uint64_t token,
+static bool hs_common_virtio_balloon_hint_get_callback(hs_common_virtio_balloon_page_ctx_t *ctxp, uint64_t token,
         uint32_t generation, uint16_t index, uint64_t *gpa, size_t *len)
 {
     hs_common_virtio_balloon_t *dev = NULL;
     hs_common_virtio_balloon_page_ctx_t *ctx = NULL;
-    if(!virtio_balloon_pages_validate(ctxp, token, generation, false, &dev, &ctx))
+    if(!hs_common_virtio_balloon_pages_validate(ctxp, token, generation, false, &dev, &ctx))
     {
         return false;
     }
@@ -195,7 +195,7 @@ static bool virtio_balloon_hint_get_callback(hs_common_virtio_balloon_page_ctx_t
     }
     uint64_t addr = 0;
     uint32_t seg_len = 0;
-    if(!virtio_balloon_seg_find(&ctx->chain, index, &addr, &seg_len, NULL))
+    if(!hs_common_virtio_balloon_seg_find(&ctx->chain, index, &addr, &seg_len, NULL))
     {
         return false;
     }
@@ -204,13 +204,13 @@ static bool virtio_balloon_hint_get_callback(hs_common_virtio_balloon_page_ctx_t
     return true;
 }
 
-static bool virtio_balloon_hint_write_callback(hs_common_virtio_balloon_page_ctx_t *ctxp, uint64_t token,
+static bool hs_common_virtio_balloon_hint_write_callback(hs_common_virtio_balloon_page_ctx_t *ctxp, uint64_t token,
         uint32_t generation, uint16_t index, size_t off,
         const uint8_t *data, size_t len)
 {
     hs_common_virtio_balloon_t *dev = NULL;
     hs_common_virtio_balloon_page_ctx_t *ctx = NULL;
-    if(!virtio_balloon_pages_validate(ctxp, token, generation, false, &dev, &ctx))
+    if(!hs_common_virtio_balloon_pages_validate(ctxp, token, generation, false, &dev, &ctx))
     {
         return false;
     }
@@ -221,7 +221,7 @@ static bool virtio_balloon_hint_write_callback(hs_common_virtio_balloon_page_ctx
     uint64_t addr = 0;
     uint32_t seg_len = 0;
     uint64_t stream_off = 0;
-    if(!virtio_balloon_seg_find(&ctx->chain, index, &addr, &seg_len, &stream_off))
+    if(!hs_common_virtio_balloon_seg_find(&ctx->chain, index, &addr, &seg_len, &stream_off))
     {
         return false;
     }
@@ -239,7 +239,7 @@ static bool virtio_balloon_hint_write_callback(hs_common_virtio_balloon_page_ctx
             stream_off + (uint64_t)off, data, len, NULL) == HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_balloon_complete_chain_q_locked(
+static hs_common_virtio_error_t hs_common_virtio_balloon_complete_chain_q_locked(
         hs_common_virtio_balloon_t *dev, uint32_t qidx,
         const hs_common_virtio_chain_t *chain, uint32_t used_len, bool has_write)
 {
@@ -259,7 +259,7 @@ static hs_common_virtio_error_t virtio_balloon_complete_chain_q_locked(
     return hs_common_virtio_queue_complete_locked(q, &c, NULL);
 }
 
-static hs_common_virtio_error_t virtio_balloon_finish_fifo_head_locked(
+static hs_common_virtio_error_t hs_common_virtio_balloon_finish_fifo_head_locked(
         hs_common_virtio_balloon_t *dev, uint32_t qidx,
         hs_common_virtio_balloon_chain_slot_t *slots, uint32_t max,
         uint32_t *head, uint32_t *tail, uint32_t *count)
@@ -272,7 +272,7 @@ static hs_common_virtio_error_t virtio_balloon_finish_fifo_head_locked(
     hs_common_virtio_balloon_chain_slot_t *slot = &slots[*head];
     hs_common_virtio_chain_t chain = slot->chain;
     hs_common_virtio_error_t err =
-            virtio_balloon_complete_chain_q_locked(dev, qidx, &chain, 0, false);
+            hs_common_virtio_balloon_complete_chain_q_locked(dev, qidx, &chain, 0, false);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
@@ -283,7 +283,7 @@ static hs_common_virtio_error_t virtio_balloon_finish_fifo_head_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_balloon_process_inflate_locked(
+static hs_common_virtio_error_t hs_common_virtio_balloon_process_inflate_locked(
         hs_common_virtio_balloon_t *dev, bool active)
 {
     while(dev->inflate_count > 0)
@@ -307,7 +307,7 @@ static hs_common_virtio_error_t virtio_balloon_process_inflate_locked(
                 (void)dev->backend_copy.inflate_pfn(dev, pfn);
             }
         }
-        hs_common_virtio_error_t err = virtio_balloon_finish_fifo_head_locked(dev, 0,
+        hs_common_virtio_error_t err = hs_common_virtio_balloon_finish_fifo_head_locked(dev, 0,
                 dev->inflate_fifo, HS_COMMON_VIRTIO_BALLOON_INFLATEQ_SIZE_MAX,
                 &dev->inflate_head, &dev->inflate_tail, &dev->inflate_count);
         if(err != HS_COMMON_VIRTIO_OK)
@@ -318,7 +318,7 @@ static hs_common_virtio_error_t virtio_balloon_process_inflate_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_balloon_process_deflate_locked(
+static hs_common_virtio_error_t hs_common_virtio_balloon_process_deflate_locked(
         hs_common_virtio_balloon_t *dev, bool active)
 {
     while(dev->deflate_count > 0)
@@ -342,7 +342,7 @@ static hs_common_virtio_error_t virtio_balloon_process_deflate_locked(
                 (void)dev->backend_copy.deflate_pfn(dev, pfn);
             }
         }
-        hs_common_virtio_error_t err = virtio_balloon_finish_fifo_head_locked(dev, 1,
+        hs_common_virtio_error_t err = hs_common_virtio_balloon_finish_fifo_head_locked(dev, 1,
                 dev->deflate_fifo, HS_COMMON_VIRTIO_BALLOON_DEFLATEQ_SIZE_MAX,
                 &dev->deflate_head, &dev->deflate_tail, &dev->deflate_count);
         if(err != HS_COMMON_VIRTIO_OK)
@@ -353,7 +353,7 @@ static hs_common_virtio_error_t virtio_balloon_process_deflate_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_balloon_complete_stats_retained_locked(
+static hs_common_virtio_error_t hs_common_virtio_balloon_complete_stats_retained_locked(
         hs_common_virtio_balloon_t *dev)
 {
     if(!dev->stats_retained_valid)
@@ -362,7 +362,7 @@ static hs_common_virtio_error_t virtio_balloon_complete_stats_retained_locked(
     }
     hs_common_virtio_chain_t chain = dev->stats_retained.chain;
     hs_common_virtio_error_t err =
-            virtio_balloon_complete_chain_q_locked(dev, 2, &chain, 0, false);
+            hs_common_virtio_balloon_complete_chain_q_locked(dev, 2, &chain, 0, false);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
@@ -372,7 +372,7 @@ static hs_common_virtio_error_t virtio_balloon_complete_stats_retained_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_balloon_process_stats_locked(
+static hs_common_virtio_error_t hs_common_virtio_balloon_process_stats_locked(
         hs_common_virtio_balloon_t *dev, bool active)
 {
     if(!active)
@@ -381,13 +381,13 @@ static hs_common_virtio_error_t virtio_balloon_process_stats_locked(
         if(dev->stats_retained_valid)
         {
             hs_common_virtio_error_t err =
-                    virtio_balloon_complete_stats_retained_locked(dev);
+                    hs_common_virtio_balloon_complete_stats_retained_locked(dev);
             if(err != HS_COMMON_VIRTIO_OK) return err;
             dev->stats_requested = 0;
         }
         while(dev->stats_count > 0)
         {
-            hs_common_virtio_error_t err = virtio_balloon_finish_fifo_head_locked(dev, 2,
+            hs_common_virtio_error_t err = hs_common_virtio_balloon_finish_fifo_head_locked(dev, 2,
                     dev->stats_fifo, HS_COMMON_VIRTIO_BALLOON_STATSQ_SIZE_MAX,
                     &dev->stats_head, &dev->stats_tail, &dev->stats_count);
             if(err != HS_COMMON_VIRTIO_OK) return err;
@@ -399,7 +399,7 @@ static hs_common_virtio_error_t virtio_balloon_process_stats_locked(
         if(dev->stats_retained_valid && dev->stats_count > 0)
         {
             hs_common_virtio_error_t err =
-                    virtio_balloon_complete_stats_retained_locked(dev);
+                    hs_common_virtio_balloon_complete_stats_retained_locked(dev);
             if(err != HS_COMMON_VIRTIO_OK) return err;
             continue;
         }
@@ -460,7 +460,7 @@ static hs_common_virtio_error_t virtio_balloon_process_stats_locked(
             if(do_complete)
             {
                 hs_common_virtio_error_t err =
-                        virtio_balloon_complete_stats_retained_locked(dev);
+                        hs_common_virtio_balloon_complete_stats_retained_locked(dev);
                 if(err != HS_COMMON_VIRTIO_OK) return err;
                 dev->stats_requested = 0;
             }
@@ -470,7 +470,7 @@ static hs_common_virtio_error_t virtio_balloon_process_stats_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static bool virtio_balloon_hint_error_stop_apply_locked(
+static bool hs_common_virtio_balloon_hint_error_stop_apply_locked(
         hs_common_virtio_balloon_t *dev, bool *changed)
 {
     bool ch = dev->free_page_hint_cmd_id != HS_COMMON_VIRTIO_BALLOON_CMD_ID_STOP ||
@@ -482,13 +482,13 @@ static bool virtio_balloon_hint_error_stop_apply_locked(
     return true;
 }
 
-static hs_common_virtio_error_t virtio_balloon_hint_error_locked(
+static hs_common_virtio_error_t hs_common_virtio_balloon_hint_error_locked(
         hs_common_virtio_balloon_t *dev, bool active)
 {
     if(active && hs_common_virtio_device_config_update_allowed_locked(&dev->base))
     {
         bool changed = false;
-        (void)virtio_balloon_hint_error_stop_apply_locked(dev, &changed);
+        (void)hs_common_virtio_balloon_hint_error_stop_apply_locked(dev, &changed);
         if(changed)
         {
             return hs_common_virtio_device_config_changed_locked(&dev->base, true);
@@ -501,16 +501,16 @@ static hs_common_virtio_error_t virtio_balloon_hint_error_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_balloon_hint_process_pages_locked(
+static hs_common_virtio_error_t hs_common_virtio_balloon_hint_process_pages_locked(
         hs_common_virtio_balloon_t *dev, const hs_common_virtio_chain_t *chain,
         uint32_t cmd_id, bool active)
 {
-    uint16_t count = virtio_balloon_seg_count(chain);
+    uint16_t count = hs_common_virtio_balloon_seg_count(chain);
     if(count == 0)
     {
         return HS_COMMON_VIRTIO_OK;
     }
-    uint64_t token = virtio_balloon_next_token(dev);
+    uint64_t token = hs_common_virtio_balloon_next_token(dev);
     hs_common_virtio_balloon_page_ctx_t *ctx = &dev->hint_ctx;
     memset(ctx, 0, sizeof(*ctx));
     ctx->owner = dev;
@@ -526,8 +526,8 @@ static hs_common_virtio_error_t virtio_balloon_hint_process_pages_locked(
     memset(&pages, 0, sizeof(pages));
     pages.ctx = ctx;
     pages.count = count;
-    pages.get = virtio_balloon_hint_get_callback;
-    pages.write = virtio_balloon_hint_write_callback;
+    pages.get = hs_common_virtio_balloon_hint_get_callback;
+    pages.write = hs_common_virtio_balloon_hint_write_callback;
     hs_common_virtio_balloon_backend_result_t res = dev->backend_copy.hint_pages(
             dev, token, ctx, cmd_id, &pages);
     ctx->active = 0;
@@ -535,12 +535,12 @@ static hs_common_virtio_error_t virtio_balloon_hint_process_pages_locked(
     ctx->done = 1;
     if(res != HS_COMMON_VIRTIO_BALLOON_BACKEND_OK)
     {
-        return virtio_balloon_hint_error_locked(dev, active);
+        return hs_common_virtio_balloon_hint_error_locked(dev, active);
     }
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_balloon_process_free_page_locked(
+static hs_common_virtio_error_t hs_common_virtio_balloon_process_free_page_locked(
         hs_common_virtio_balloon_t *dev, bool active)
 {
     while(dev->free_page_count > 0)
@@ -558,7 +558,7 @@ static hs_common_virtio_error_t virtio_balloon_process_free_page_locked(
                    dev->free_page_hint_cmd_id >= 2u && !dev->hint_done_active)
                 {
                     hs_common_virtio_error_t err =
-                            virtio_balloon_hint_process_pages_locked(dev, &chain,
+                            hs_common_virtio_balloon_hint_process_pages_locked(dev, &chain,
                                     dev->free_page_hint_cmd_id, active);
                     if(err != HS_COMMON_VIRTIO_OK) return err;
                 }
@@ -590,7 +590,7 @@ static hs_common_virtio_error_t virtio_balloon_process_free_page_locked(
                        dev->hint_state == HS_COMMON_VIRTIO_BALLOON_HINT_STATE_REQUESTED)
                     {
                         dev->hint_state = HS_COMMON_VIRTIO_BALLOON_HINT_STATE_ACTIVE;
-                        err = virtio_balloon_hint_process_pages_locked(dev, &chain,
+                        err = hs_common_virtio_balloon_hint_process_pages_locked(dev, &chain,
                                 dev->free_page_hint_cmd_id, active);
                         if(err != HS_COMMON_VIRTIO_OK) return err;
                     }
@@ -602,7 +602,7 @@ static hs_common_virtio_error_t virtio_balloon_process_free_page_locked(
                 }
             }
         }
-        hs_common_virtio_error_t err = virtio_balloon_finish_fifo_head_locked(dev, 3,
+        hs_common_virtio_error_t err = hs_common_virtio_balloon_finish_fifo_head_locked(dev, 3,
                 dev->free_page_fifo, HS_COMMON_VIRTIO_BALLOON_FREE_PAGE_VQ_SIZE_MAX,
                 &dev->free_page_head, &dev->free_page_tail, &dev->free_page_count);
         if(err != HS_COMMON_VIRTIO_OK) return err;
@@ -610,7 +610,7 @@ static hs_common_virtio_error_t virtio_balloon_process_free_page_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_balloon_process_reporting_locked(
+static hs_common_virtio_error_t hs_common_virtio_balloon_process_reporting_locked(
         hs_common_virtio_balloon_t *dev, bool active)
 {
     while(dev->reporting_count > 0)
@@ -624,7 +624,7 @@ static hs_common_virtio_error_t virtio_balloon_process_reporting_locked(
                 break;
             }
             memset(&dev->report_ctx, 0, sizeof(dev->report_ctx));
-            hs_common_virtio_error_t err = virtio_balloon_finish_fifo_head_locked(dev, 4,
+            hs_common_virtio_error_t err = hs_common_virtio_balloon_finish_fifo_head_locked(dev, 4,
                     dev->reporting_fifo,
                     HS_COMMON_VIRTIO_BALLOON_REPORTING_VQ_SIZE_MAX,
                     &dev->reporting_head, &dev->reporting_tail,
@@ -634,7 +634,7 @@ static hs_common_virtio_error_t virtio_balloon_process_reporting_locked(
         }
         if(!active)
         {
-            hs_common_virtio_error_t err = virtio_balloon_finish_fifo_head_locked(dev, 4,
+            hs_common_virtio_error_t err = hs_common_virtio_balloon_finish_fifo_head_locked(dev, 4,
                     dev->reporting_fifo,
                     HS_COMMON_VIRTIO_BALLOON_REPORTING_VQ_SIZE_MAX,
                     &dev->reporting_head, &dev->reporting_tail,
@@ -643,10 +643,10 @@ static hs_common_virtio_error_t virtio_balloon_process_reporting_locked(
             continue;
         }
         hs_common_virtio_chain_t chain = slot->chain;
-        uint16_t count = virtio_balloon_seg_count(&chain);
+        uint16_t count = hs_common_virtio_balloon_seg_count(&chain);
         if(count == 0 || chain.writable_len == 0)
         {
-            hs_common_virtio_error_t err = virtio_balloon_finish_fifo_head_locked(dev, 4,
+            hs_common_virtio_error_t err = hs_common_virtio_balloon_finish_fifo_head_locked(dev, 4,
                     dev->reporting_fifo,
                     HS_COMMON_VIRTIO_BALLOON_REPORTING_VQ_SIZE_MAX,
                     &dev->reporting_head, &dev->reporting_tail,
@@ -654,7 +654,7 @@ static hs_common_virtio_error_t virtio_balloon_process_reporting_locked(
             if(err != HS_COMMON_VIRTIO_OK) return err;
             continue;
         }
-        uint64_t token = virtio_balloon_next_token(dev);
+        uint64_t token = hs_common_virtio_balloon_next_token(dev);
         hs_common_virtio_balloon_page_ctx_t *ctx = &dev->report_ctx;
         memset(ctx, 0, sizeof(*ctx));
         ctx->owner = dev;
@@ -673,8 +673,8 @@ static hs_common_virtio_error_t virtio_balloon_process_reporting_locked(
         memset(&pages, 0, sizeof(pages));
         pages.ctx = ctx;
         pages.count = count;
-        pages.get = virtio_balloon_pages_get_callback;
-        pages.write = virtio_balloon_pages_write_callback;
+        pages.get = hs_common_virtio_balloon_pages_get_callback;
+        pages.write = hs_common_virtio_balloon_pages_write_callback;
         hs_common_virtio_balloon_backend_result_t res = dev->backend_copy.report_pages(
                 dev, token, ctx, &pages,
                 ctx->poison_negotiated != 0, ctx->poison_val);
@@ -691,7 +691,7 @@ static hs_common_virtio_error_t virtio_balloon_process_reporting_locked(
         ctx->phase = VIRTIO_BALLOON_PAGE_PHASE_IDLE;
         ctx->done = 1;
         memset(ctx, 0, sizeof(*ctx));
-        hs_common_virtio_error_t err = virtio_balloon_finish_fifo_head_locked(dev, 4,
+        hs_common_virtio_error_t err = hs_common_virtio_balloon_finish_fifo_head_locked(dev, 4,
                 dev->reporting_fifo,
                 HS_COMMON_VIRTIO_BALLOON_REPORTING_VQ_SIZE_MAX,
                 &dev->reporting_head, &dev->reporting_tail,
@@ -705,13 +705,13 @@ hs_common_virtio_error_t hs_common_virtio_balloon_process_queues_locked(
         hs_common_virtio_balloon_t *dev, bool active)
 {
     hs_common_virtio_error_t err =
-            virtio_balloon_process_inflate_locked(dev, active);
+            hs_common_virtio_balloon_process_inflate_locked(dev, active);
     if(err != HS_COMMON_VIRTIO_OK) return err;
-    err = virtio_balloon_process_deflate_locked(dev, active);
+    err = hs_common_virtio_balloon_process_deflate_locked(dev, active);
     if(err != HS_COMMON_VIRTIO_OK) return err;
-    err = virtio_balloon_process_stats_locked(dev, active);
+    err = hs_common_virtio_balloon_process_stats_locked(dev, active);
     if(err != HS_COMMON_VIRTIO_OK) return err;
-    err = virtio_balloon_process_free_page_locked(dev, active);
+    err = hs_common_virtio_balloon_process_free_page_locked(dev, active);
     if(err != HS_COMMON_VIRTIO_OK) return err;
-    return virtio_balloon_process_reporting_locked(dev, active);
+    return hs_common_virtio_balloon_process_reporting_locked(dev, active);
 }

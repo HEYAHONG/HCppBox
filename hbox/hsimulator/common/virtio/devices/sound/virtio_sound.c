@@ -22,7 +22,7 @@ uint64_t virtio_sound_next_token_locked(hs_common_virtio_sound_t *dev)
     return dev->next_token;
 }
 
-static bool sc_ctl_name_valid(const uint8_t name[44], uint8_t out[44])
+static bool hs_common_sc_ctl_name_valid(const uint8_t name[44], uint8_t out[44])
 {
     memset(out, 0, 44);
     bool found_nul = false;
@@ -48,7 +48,7 @@ static bool sc_ctl_name_valid(const uint8_t name[44], uint8_t out[44])
     return true;
 }
 
-static bool sc_ctl_validate(hs_common_virtio_sound_t *dev,
+static bool hs_common_sc_ctl_validate(hs_common_virtio_sound_t *dev,
         const hs_common_virtio_sound_ctl_cfg_t *cfg, uint8_t name_norm[44])
 {
     (void)dev;
@@ -92,7 +92,7 @@ static bool sc_ctl_validate(hs_common_virtio_sound_t *dev,
     {
         return false;
     }
-    if(!sc_ctl_name_valid(cfg->name, name_norm))
+    if(!hs_common_sc_ctl_name_valid(cfg->name, name_norm))
     {
         return false;
     }
@@ -208,7 +208,7 @@ hs_common_virtio_error_t virtio_sound_ops_init_cb(hs_common_virtio_device_t *dev
     {
         const hs_common_virtio_sound_ctl_cfg_t *cc = &b->controls[i];
         uint8_t name_norm[44];
-        if(!sc_ctl_validate(d, cc, name_norm))
+        if(!hs_common_sc_ctl_validate(d, cc, name_norm))
         {
             return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
         }
@@ -432,7 +432,7 @@ hs_common_virtio_error_t virtio_sound_queue_notify_cb(hs_common_virtio_device_t 
     }
 }
 
-static void virtio_sound_completion_cb(hs_common_virtio_sound_t *dev, uint64_t token,
+static void hs_common_virtio_sound_completion_cb(hs_common_virtio_sound_t *dev, uint64_t token,
         void *req_ctx, int status)
 {
     if(dev == NULL || token == 0)
@@ -468,7 +468,7 @@ hs_common_virtio_error_t virtio_sound_loop_cb(hs_common_virtio_device_t *dev)
            !hs_common_virtio_queue_is_resetting_locked(q0))
         {
             (void)d->backend->poll_completions(d,
-                    virtio_sound_completion_cb, d, 1u);
+                    hs_common_virtio_sound_completion_cb, d, 1u);
         }
     }
     if(d->ctrl.active && d->ctrl.pending && d->ctrl.completion_ready)

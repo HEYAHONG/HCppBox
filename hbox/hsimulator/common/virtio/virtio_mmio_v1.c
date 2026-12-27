@@ -9,7 +9,7 @@
 #include "virtio_mmio_v1.h"
 #include <string.h>
 
-static bool virtio_mmio_v1_selected_queue_locked(hs_common_virtio_mmio_t *mmio,
+static bool hs_common_virtio_mmio_v1_selected_queue_locked(hs_common_virtio_mmio_t *mmio,
         hs_common_virtio_queue_t **q_out)
 {
     if(q_out != NULL)
@@ -58,7 +58,7 @@ uint32_t hs_common_virtio_mmio_v1_read_locked(hs_common_virtio_mmio_t *mmio,
     case 0x034u:
     {
         hs_common_virtio_queue_t *q = NULL;
-        if(virtio_mmio_v1_selected_queue_locked(mmio, &q) && q->legacy_pfn == 0)
+        if(hs_common_virtio_mmio_v1_selected_queue_locked(mmio, &q) && q->legacy_pfn == 0)
         {
             return q->size_max;
         }
@@ -67,7 +67,7 @@ uint32_t hs_common_virtio_mmio_v1_read_locked(hs_common_virtio_mmio_t *mmio,
     case 0x040u:
     {
         hs_common_virtio_queue_t *q = NULL;
-        if(virtio_mmio_v1_selected_queue_locked(mmio, &q))
+        if(hs_common_virtio_mmio_v1_selected_queue_locked(mmio, &q))
         {
             return q->legacy_pfn;
         }
@@ -130,7 +130,7 @@ void hs_common_virtio_mmio_v1_write_locked(hs_common_virtio_mmio_t *mmio,
     case 0x038u:
     {
         hs_common_virtio_queue_t *q = NULL;
-        if(virtio_mmio_v1_selected_queue_locked(mmio, &q) &&
+        if(hs_common_virtio_mmio_v1_selected_queue_locked(mmio, &q) &&
            q->legacy_pfn == 0 && data >= 1u && data <= q->size_max &&
            hs_common_virtio_is_power_of_two(data))
         {
@@ -143,7 +143,7 @@ void hs_common_virtio_mmio_v1_write_locked(hs_common_virtio_mmio_t *mmio,
     case 0x03cu:
     {
         hs_common_virtio_queue_t *q = NULL;
-        if(virtio_mmio_v1_selected_queue_locked(mmio, &q) && q->legacy_pfn == 0)
+        if(hs_common_virtio_mmio_v1_selected_queue_locked(mmio, &q) && q->legacy_pfn == 0)
         {
             if(data == 0)
             {
@@ -159,7 +159,7 @@ void hs_common_virtio_mmio_v1_write_locked(hs_common_virtio_mmio_t *mmio,
     case 0x040u:
     {
         hs_common_virtio_queue_t *q = NULL;
-        if(virtio_mmio_v1_selected_queue_locked(mmio, &q))
+        if(hs_common_virtio_mmio_v1_selected_queue_locked(mmio, &q))
         {
             if(data == 0)
             {

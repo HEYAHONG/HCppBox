@@ -9,7 +9,7 @@
 #include "virtio_blk_internal.h"
 #include <string.h>
 
-static bool virtio_blk_has_active_zone_slot_locked(hs_common_virtio_blk_t *dev)
+static bool hs_common_virtio_blk_has_active_zone_slot_locked(hs_common_virtio_blk_t *dev)
 {
     for(uint32_t p = 0; p < HS_COMMON_VIRTIO_BLK_MAX_QUEUES; p++)
     {
@@ -26,7 +26,7 @@ static bool virtio_blk_has_active_zone_slot_locked(hs_common_virtio_blk_t *dev)
     return false;
 }
 
-static bool virtio_blk_chain_zone_modifies_locked(hs_common_virtio_blk_t *dev,
+static bool hs_common_virtio_blk_chain_zone_modifies_locked(hs_common_virtio_blk_t *dev,
         const hs_common_virtio_chain_t *chain)
 {
     if(chain == NULL || chain->readable_len < 16)
@@ -72,7 +72,7 @@ hs_common_virtio_error_t virtio_blk_consume_queue_locked(hs_common_virtio_blk_t 
     }
     for(;;)
     {
-        if(virtio_blk_has_active_zone_slot_locked(dev))
+        if(hs_common_virtio_blk_has_active_zone_slot_locked(dev))
         {
             bool has = false;
             hs_common_virtio_error_t pe =
@@ -103,7 +103,7 @@ hs_common_virtio_error_t virtio_blk_consume_queue_locked(hs_common_virtio_blk_t 
             bool conflict = false;
             if(pe == HS_COMMON_VIRTIO_OK)
             {
-                conflict = virtio_blk_chain_zone_modifies_locked(dev, &next);
+                conflict = hs_common_virtio_blk_chain_zone_modifies_locked(dev, &next);
             }
             else if(pe != HS_COMMON_VIRTIO_ERR_EMPTY &&
                     pe != HS_COMMON_VIRTIO_ERR_STATE)
@@ -207,7 +207,7 @@ hs_common_virtio_error_t virtio_blk_apply_pending_config_locked(hs_common_virtio
     return HS_COMMON_VIRTIO_OK;
 }
 
-static uint32_t virtio_blk_effective_queues_locked(hs_common_virtio_blk_t *dev)
+static uint32_t hs_common_virtio_blk_effective_queues_locked(hs_common_virtio_blk_t *dev)
 {
     bool mq = virtio_blk_neg_locked(dev, HS_COMMON_VIRTIO_BLK_F_MQ);
     if(mq && dev->config.num_queues > 1 &&
@@ -227,14 +227,14 @@ hs_common_virtio_error_t virtio_blk_queue_notify_cb(hs_common_virtio_device_t *b
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    if(queue_index >= virtio_blk_effective_queues_locked(dev))
+    if(queue_index >= hs_common_virtio_blk_effective_queues_locked(dev))
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
     return virtio_blk_consume_queue_locked(dev, queue_index, queue_index);
 }
 
-static void virtio_blk_cancel_pool_locked(hs_common_virtio_blk_t *dev, uint32_t pool,
+static void hs_common_virtio_blk_cancel_pool_locked(hs_common_virtio_blk_t *dev, uint32_t pool,
         uint32_t only_qidx, bool match_q)
 {
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_BLK_REQ_SLOTS; i++)
@@ -263,11 +263,11 @@ hs_common_virtio_error_t virtio_blk_queue_reset_cb(hs_common_virtio_device_t *ba
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    if(queue_index >= virtio_blk_effective_queues_locked(dev))
+    if(queue_index >= hs_common_virtio_blk_effective_queues_locked(dev))
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
-    virtio_blk_cancel_pool_locked(dev, queue_index, queue_index, true);
+    hs_common_virtio_blk_cancel_pool_locked(dev, queue_index, queue_index, true);
     return HS_COMMON_VIRTIO_OK;
 }
 
@@ -281,7 +281,7 @@ void virtio_blk_reset_cb(hs_common_virtio_device_t *base, bool legacy)
     }
     for(uint32_t p = 0; p < HS_COMMON_VIRTIO_BLK_MAX_QUEUES; p++)
     {
-        virtio_blk_cancel_pool_locked(dev, p, 0, false);
+        hs_common_virtio_blk_cancel_pool_locked(dev, p, 0, false);
     }
     dev->writeback = dev->initial_writeback;
     dev->zoned_hidden = 0;
@@ -325,7 +325,7 @@ hs_common_virtio_error_t virtio_blk_loop_cb(hs_common_virtio_device_t *base)
     {
         return err;
     }
-    uint32_t nq = virtio_blk_effective_queues_locked(dev);
+    uint32_t nq = hs_common_virtio_blk_effective_queues_locked(dev);
     for(uint32_t q = 0; q < nq; q++)
     {
         err = virtio_blk_consume_queue_locked(dev, q, q);

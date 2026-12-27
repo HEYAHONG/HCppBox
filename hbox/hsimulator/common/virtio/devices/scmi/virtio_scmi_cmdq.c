@@ -11,17 +11,17 @@
 
 #define VIRTIO_SCMI_CMD_LOOP_LIMIT 16u
 
-static uint32_t scmi_rd32(const uint8_t *buf)
+static uint32_t hs_common_scmi_rd32(const uint8_t *buf)
 {
     return hs_common_virtio_decode_u32(buf, false);
 }
 
-static void scmi_wr32(uint8_t *buf, uint32_t v)
+static void hs_common_scmi_wr32(uint8_t *buf, uint32_t v)
 {
     hs_common_virtio_encode_u32(buf, v, false);
 }
 
-static uint32_t scmi_norm_hdr(uint32_t hdr)
+static uint32_t hs_common_scmi_norm_hdr(uint32_t hdr)
 {
     /* 保留 message_id(0..7), protocol_id(10..17), token_id(18..27) */
     return hdr & 0x0ffffcffu;
@@ -52,7 +52,7 @@ void virtio_scmi_cmd_cancel_locked(hs_common_virtio_scmi_t *dev)
     virtio_scmi_cmd_clear_locked(dev);
 }
 
-static hs_common_virtio_error_t scmi_cmd_complete_locked(
+static hs_common_virtio_error_t hs_common_scmi_cmd_complete_locked(
         hs_common_virtio_scmi_t *dev, uint32_t used_len, bool has_write)
 {
     hs_common_virtio_scmi_cmd_slot_t *slot = &dev->cmd;
@@ -77,33 +77,33 @@ static hs_common_virtio_error_t scmi_cmd_complete_locked(
     return err;
 }
 
-static hs_common_virtio_error_t scmi_cmd_complete_zero_locked(
+static hs_common_virtio_error_t hs_common_scmi_cmd_complete_zero_locked(
         hs_common_virtio_scmi_t *dev)
 {
-    return scmi_cmd_complete_locked(dev, 0, false);
+    return hs_common_scmi_cmd_complete_locked(dev, 0, false);
 }
 
-static hs_common_virtio_error_t scmi_cmd_respond_status_locked(
+static hs_common_virtio_error_t hs_common_scmi_cmd_respond_status_locked(
         hs_common_virtio_scmi_t *dev, uint32_t req_hdr, int32_t status)
 {
     hs_common_virtio_scmi_cmd_slot_t *slot = &dev->cmd;
     if(slot->chain.writable_len < 8u)
     {
-        return scmi_cmd_complete_zero_locked(dev);
+        return hs_common_scmi_cmd_complete_zero_locked(dev);
     }
     uint8_t buf[8];
-    scmi_wr32(buf + 0, scmi_norm_hdr(req_hdr));
-    scmi_wr32(buf + 4, (uint32_t)status);
+    hs_common_scmi_wr32(buf + 0, hs_common_scmi_norm_hdr(req_hdr));
+    hs_common_scmi_wr32(buf + 4, (uint32_t)status);
     if(hs_common_virtio_chain_write(&slot->chain, &dev->base.mem, 0, buf,
             sizeof(buf), NULL) != HS_COMMON_VIRTIO_OK)
     {
         virtio_scmi_cmd_clear_locked(dev);
         return HS_COMMON_VIRTIO_ERR_IO;
     }
-    return scmi_cmd_complete_locked(dev, 8u, true);
+    return hs_common_scmi_cmd_complete_locked(dev, 8u, true);
 }
 
-static hs_common_virtio_error_t scmi_cmd_finish_locked(
+static hs_common_virtio_error_t hs_common_scmi_cmd_finish_locked(
         hs_common_virtio_scmi_t *dev, int transport_status)
 {
     hs_common_virtio_scmi_cmd_slot_t *slot = &dev->cmd;
@@ -136,7 +136,7 @@ static hs_common_virtio_error_t scmi_cmd_finish_locked(
         slot->out_len = 0;
     }
     uint32_t hdr_src = slot->out_hdr_valid != 0 ? slot->out_hdr : slot->req_hdr;
-    uint32_t hdr = scmi_norm_hdr(hdr_src);
+    uint32_t hdr = hs_common_scmi_norm_hdr(hdr_src);
     if(slot->out_status == SCMI_SUCCESS &&
        (uint64_t)8u + slot->out_len > slot->chain.writable_len)
     {
@@ -148,8 +148,8 @@ static hs_common_virtio_error_t scmi_cmd_finish_locked(
         slot->out_len = 0;
     }
     uint8_t buf[8];
-    scmi_wr32(buf + 0, hdr);
-    scmi_wr32(buf + 4, (uint32_t)slot->out_status);
+    hs_common_scmi_wr32(buf + 0, hdr);
+    hs_common_scmi_wr32(buf + 4, (uint32_t)slot->out_status);
     if(hs_common_virtio_chain_write(&slot->chain, &dev->base.mem, 0, buf,
             sizeof(buf), NULL) != HS_COMMON_VIRTIO_OK)
     {
@@ -165,7 +165,7 @@ static hs_common_virtio_error_t scmi_cmd_finish_locked(
             return HS_COMMON_VIRTIO_ERR_IO;
         }
     }
-    return scmi_cmd_complete_locked(dev, 8u + slot->out_len, true);
+    return hs_common_scmi_cmd_complete_locked(dev, 8u + slot->out_len, true);
 }
 
 hs_common_virtio_error_t virtio_scmi_cmd_handle_completion_locked(
@@ -177,7 +177,7 @@ hs_common_virtio_error_t virtio_scmi_cmd_handle_completion_locked(
     }
     dev->cmd.pending = 0;
     dev->cmd.completion_ready = 0;
-    return scmi_cmd_finish_locked(dev, status);
+    return hs_common_scmi_cmd_finish_locked(dev, status);
 }
 
 hs_common_virtio_error_t virtio_scmi_cmd_process_locked(hs_common_virtio_scmi_t *dev)
@@ -216,7 +216,7 @@ hs_common_virtio_error_t virtio_scmi_cmd_process_locked(hs_common_virtio_scmi_t 
         slot->chain = chain;
         if(chain.readable_len < 4u || chain.writable_len < 8u)
         {
-            err = scmi_cmd_complete_zero_locked(dev);
+            err = hs_common_scmi_cmd_complete_zero_locked(dev);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
@@ -230,11 +230,11 @@ hs_common_virtio_error_t virtio_scmi_cmd_process_locked(hs_common_virtio_scmi_t 
             virtio_scmi_cmd_clear_locked(dev);
             return HS_COMMON_VIRTIO_ERR_IO;
         }
-        uint32_t hdr = scmi_rd32(hdrbuf);
+        uint32_t hdr = hs_common_scmi_rd32(hdrbuf);
         slot->req_hdr = hdr;
         if(((hdr >> 8) & 0x3u) != 0u)
         {
-            err = scmi_cmd_respond_status_locked(dev, hdr, SCMI_ERR_PROTOCOL);
+            err = hs_common_scmi_cmd_respond_status_locked(dev, hdr, SCMI_ERR_PROTOCOL);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
@@ -244,7 +244,7 @@ hs_common_virtio_error_t virtio_scmi_cmd_process_locked(hs_common_virtio_scmi_t 
         uint64_t params_len64 = chain.readable_len - 4u;
         if(params_len64 > HS_COMMON_VIRTIO_SCMI_MAX_MSG_SIZE - 4u)
         {
-            err = scmi_cmd_respond_status_locked(dev, hdr, SCMI_ERR_PARAMS);
+            err = hs_common_scmi_cmd_respond_status_locked(dev, hdr, SCMI_ERR_PARAMS);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
@@ -275,7 +275,7 @@ hs_common_virtio_error_t virtio_scmi_cmd_process_locked(hs_common_virtio_scmi_t 
         slot->pending = 0;
         if(dev->backend->command == NULL)
         {
-            err = scmi_cmd_finish_locked(dev, SCMI_ERR_GENERIC);
+            err = hs_common_scmi_cmd_finish_locked(dev, SCMI_ERR_GENERIC);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
@@ -293,7 +293,7 @@ hs_common_virtio_error_t virtio_scmi_cmd_process_locked(hs_common_virtio_scmi_t 
             slot->pending = 1;
             return HS_COMMON_VIRTIO_OK;
         }
-        err = scmi_cmd_finish_locked(dev, st);
+        err = hs_common_scmi_cmd_finish_locked(dev, st);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;

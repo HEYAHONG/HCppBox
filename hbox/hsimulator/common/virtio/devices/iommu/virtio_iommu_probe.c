@@ -9,17 +9,17 @@
 #include "virtio_iommu_internal.h"
 #include <string.h>
 
-static void probe_wr16(uint8_t *buf, uint16_t v)
+static void hs_common_probe_wr16(uint8_t *buf, uint16_t v)
 {
     hs_common_virtio_encode_u16(buf, v, false);
 }
 
-static void probe_wr64(uint8_t *buf, uint64_t v)
+static void hs_common_probe_wr64(uint8_t *buf, uint64_t v)
 {
     hs_common_virtio_encode_u64(buf, v, false);
 }
 
-static hs_common_virtio_error_t probe_complete_locked(hs_common_virtio_iommu_t *dev,
+static hs_common_virtio_error_t hs_common_probe_complete_locked(hs_common_virtio_iommu_t *dev,
         uint32_t used_len, bool has_write)
 {
     hs_common_virtio_iommu_request_slot_t *slot = &dev->request;
@@ -46,7 +46,7 @@ static hs_common_virtio_error_t probe_complete_locked(hs_common_virtio_iommu_t *
     return err;
 }
 
-static hs_common_virtio_error_t probe_write_zeros_locked(hs_common_virtio_iommu_t *dev,
+static hs_common_virtio_error_t hs_common_probe_write_zeros_locked(hs_common_virtio_iommu_t *dev,
         uint64_t offset, uint32_t len)
 {
     static const uint8_t zeros[256] = { 0 };
@@ -64,7 +64,7 @@ static hs_common_virtio_error_t probe_write_zeros_locked(hs_common_virtio_iommu_
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t probe_write_tail_locked(hs_common_virtio_iommu_t *dev,
+static hs_common_virtio_error_t hs_common_probe_write_tail_locked(hs_common_virtio_iommu_t *dev,
         uint64_t offset, uint8_t status)
 {
     uint8_t tail[4] = { 0, 0, 0, 0 };
@@ -87,9 +87,9 @@ hs_common_virtio_error_t virtio_iommu_probe_zero_tail_locked(
     hs_common_virtio_iommu_request_slot_t *slot = &dev->request;
     if(slot->chain.writable_len < (uint64_t)dev->caps.probe_size + 4u)
     {
-        return probe_complete_locked(dev, 0, false);
+        return hs_common_probe_complete_locked(dev, 0, false);
     }
-    hs_common_virtio_error_t err = probe_write_zeros_locked(dev, 0,
+    hs_common_virtio_error_t err = hs_common_probe_write_zeros_locked(dev, 0,
             dev->caps.probe_size);
     if(err != HS_COMMON_VIRTIO_OK)
     {
@@ -97,14 +97,14 @@ hs_common_virtio_error_t virtio_iommu_probe_zero_tail_locked(
         slot->dev = dev;
         return err;
     }
-    err = probe_write_tail_locked(dev, dev->caps.probe_size, (uint8_t)status);
+    err = hs_common_probe_write_tail_locked(dev, dev->caps.probe_size, (uint8_t)status);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         memset(slot, 0, sizeof(*slot));
         slot->dev = dev;
         return err;
     }
-    return probe_complete_locked(dev, dev->caps.probe_size + 4u, true);
+    return hs_common_probe_complete_locked(dev, dev->caps.probe_size + 4u, true);
 }
 
 hs_common_virtio_error_t virtio_iommu_probe_finish_locked(
@@ -166,11 +166,11 @@ hs_common_virtio_error_t virtio_iommu_probe_finish_locked(
             const hs_common_virtio_iommu_probe_prop_t *p = &slot->probe_props[i];
             uint8_t prop[24];
             memset(prop, 0, sizeof(prop));
-            probe_wr16(prop + 0, (uint16_t)VIRTIO_IOMMU_PROBE_T_RESV_MEM);
-            probe_wr16(prop + 2, 20u);
+            hs_common_probe_wr16(prop + 0, (uint16_t)VIRTIO_IOMMU_PROBE_T_RESV_MEM);
+            hs_common_probe_wr16(prop + 2, 20u);
             prop[4] = p->subtype;
-            probe_wr64(prop + 8, p->start);
-            probe_wr64(prop + 16, p->end);
+            hs_common_probe_wr64(prop + 8, p->start);
+            hs_common_probe_wr64(prop + 16, p->end);
             if(hs_common_virtio_chain_write(&slot->chain, &dev->base.mem,
                     (uint64_t)i * 24u, prop, sizeof(prop), NULL) != HS_COMMON_VIRTIO_OK)
             {
@@ -182,7 +182,7 @@ hs_common_virtio_error_t virtio_iommu_probe_finish_locked(
         uint32_t used_bytes = count * 24u;
         if(used_bytes < dev->caps.probe_size)
         {
-            hs_common_virtio_error_t err = probe_write_zeros_locked(dev, used_bytes,
+            hs_common_virtio_error_t err = hs_common_probe_write_zeros_locked(dev, used_bytes,
                     dev->caps.probe_size - used_bytes);
             if(err != HS_COMMON_VIRTIO_OK)
             {
@@ -191,7 +191,7 @@ hs_common_virtio_error_t virtio_iommu_probe_finish_locked(
                 return err;
             }
         }
-        hs_common_virtio_error_t err = probe_write_tail_locked(dev,
+        hs_common_virtio_error_t err = hs_common_probe_write_tail_locked(dev,
                 dev->caps.probe_size, VIRTIO_IOMMU_S_OK);
         if(err != HS_COMMON_VIRTIO_OK)
         {
@@ -217,7 +217,7 @@ hs_common_virtio_error_t virtio_iommu_probe_finish_locked(
                 memset(ep->props[i].reserved, 0, sizeof(ep->props[i].reserved));
             }
         }
-        return probe_complete_locked(dev, dev->caps.probe_size + 4u, true);
+        return hs_common_probe_complete_locked(dev, dev->caps.probe_size + 4u, true);
     }
     return virtio_iommu_probe_zero_tail_locked(dev, status);
 }

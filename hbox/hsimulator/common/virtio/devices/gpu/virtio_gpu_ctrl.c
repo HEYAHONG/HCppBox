@@ -12,22 +12,22 @@
 #define VIRTIO_GPU_LOOP_LIMIT 16u
 #define VIRTIO_GPU_CAPSET_CHUNK 256u
 
-static uint32_t gpu_rd32(const uint8_t *buf, uint32_t off)
+static uint32_t hs_common_gpu_rd32(const uint8_t *buf, uint32_t off)
 {
     return hs_common_virtio_decode_u32(buf + off, false);
 }
 
-static uint64_t gpu_rd64(const uint8_t *buf, uint32_t off)
+static uint64_t hs_common_gpu_rd64(const uint8_t *buf, uint32_t off)
 {
     return hs_common_virtio_decode_u64(buf + off, false);
 }
 
-static void gpu_wr32(uint8_t *buf, uint32_t v)
+static void hs_common_gpu_wr32(uint8_t *buf, uint32_t v)
 {
     hs_common_virtio_encode_u32(buf, v, false);
 }
 
-static hs_common_virtio_error_t gpu_read_req_locked(hs_common_virtio_gpu_t *dev,
+static hs_common_virtio_error_t hs_common_gpu_read_req_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot, uint32_t off, uint8_t *buf, size_t len)
 {
     if(hs_common_virtio_chain_read(&slot->chain, &dev->base.mem, off, buf, len,
@@ -39,7 +39,7 @@ static hs_common_virtio_error_t gpu_read_req_locked(hs_common_virtio_gpu_t *dev,
     return HS_COMMON_VIRTIO_OK;
 }
 
-static bool gpu_u64_add(uint64_t a, uint64_t b, uint64_t *out)
+static bool hs_common_gpu_u64_add(uint64_t a, uint64_t b, uint64_t *out)
 {
     if(a > UINT64_MAX - b)
     {
@@ -49,7 +49,7 @@ static bool gpu_u64_add(uint64_t a, uint64_t b, uint64_t *out)
     return true;
 }
 
-static bool gpu_u64_mul(uint64_t a, uint64_t b, uint64_t *out)
+static bool hs_common_gpu_u64_mul(uint64_t a, uint64_t b, uint64_t *out)
 {
     if(a != 0 && b > UINT64_MAX / a)
     {
@@ -59,7 +59,7 @@ static bool gpu_u64_mul(uint64_t a, uint64_t b, uint64_t *out)
     return true;
 }
 
-static bool gpu_read_backing_locked(hs_common_virtio_gpu_t *dev,
+static bool hs_common_gpu_read_backing_locked(hs_common_virtio_gpu_t *dev,
         const hs_common_virtio_gpu_resource_t *res, uint64_t offset,
         uint8_t *buf, uint32_t len)
 {
@@ -95,7 +95,7 @@ static bool gpu_read_backing_locked(hs_common_virtio_gpu_t *dev,
     return done == len;
 }
 
-static hs_common_virtio_error_t gpu_cmd_get_display_info_locked(
+static hs_common_virtio_error_t hs_common_gpu_cmd_get_display_info_locked(
         hs_common_virtio_gpu_t *dev, hs_common_virtio_gpu_slot_t *slot)
 {
     if(slot->chain.writable_len < 408u)
@@ -105,7 +105,7 @@ static hs_common_virtio_error_t gpu_cmd_get_display_info_locked(
     }
     uint8_t payload[384];
     memset(payload, 0, sizeof(payload));
-    uint64_t token = virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_NONE);
+    uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_NONE);
     for(uint32_t i = 0; i < dev->num_scanouts; i++)
     {
         hs_common_virtio_gpu_scanout_cfg_t info;
@@ -126,18 +126,18 @@ static hs_common_virtio_error_t gpu_cmd_get_display_info_locked(
             }
         }
         uint8_t *p = payload + i * 24u;
-        gpu_wr32(p + 0, info.x);
-        gpu_wr32(p + 4, info.y);
-        gpu_wr32(p + 8, info.width);
-        gpu_wr32(p + 12, info.height);
-        gpu_wr32(p + 16, info.enabled ? 1u : 0u);
-        gpu_wr32(p + 20, 0);
+        hs_common_gpu_wr32(p + 0, info.x);
+        hs_common_gpu_wr32(p + 4, info.y);
+        hs_common_gpu_wr32(p + 8, info.width);
+        hs_common_gpu_wr32(p + 12, info.height);
+        hs_common_gpu_wr32(p + 16, info.enabled ? 1u : 0u);
+        hs_common_gpu_wr32(p + 20, 0);
     }
     return virtio_gpu_respond_locked(dev, slot, VIRTIO_GPU_RESP_OK_DISPLAY_INFO,
             payload, sizeof(payload));
 }
 
-static hs_common_virtio_error_t gpu_cmd_get_capset_locked(hs_common_virtio_gpu_t *dev,
+static hs_common_virtio_error_t hs_common_gpu_cmd_get_capset_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot)
 {
     if(slot->chain.readable_len < 32u)
@@ -146,14 +146,14 @@ static hs_common_virtio_error_t gpu_cmd_get_capset_locked(hs_common_virtio_gpu_t
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
     }
     uint8_t buf[32];
-    hs_common_virtio_error_t err = gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
+    hs_common_virtio_error_t err = hs_common_gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    uint32_t capset_id = gpu_rd32(buf, 24);
-    uint32_t capset_version = gpu_rd32(buf, 28);
-    uint64_t token = virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_NONE);
+    uint32_t capset_id = hs_common_gpu_rd32(buf, 24);
+    uint32_t capset_version = hs_common_gpu_rd32(buf, 28);
+    uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_NONE);
     hs_common_virtio_gpu_capset_cache_t *match = NULL;
     for(uint32_t i = 0; i < dev->num_capsets && i < HS_COMMON_VIRTIO_GPU_MAX_CAPSETS; i++)
     {
@@ -231,13 +231,13 @@ static hs_common_virtio_error_t gpu_cmd_get_capset_locked(hs_common_virtio_gpu_t
     }
     uint8_t hdr[24];
     memset(hdr, 0, sizeof(hdr));
-    gpu_wr32(hdr + 0, VIRTIO_GPU_RESP_OK_CAPSET);
+    hs_common_gpu_wr32(hdr + 0, VIRTIO_GPU_RESP_OK_CAPSET);
     if((slot->req_flags & VIRTIO_GPU_FLAG_FENCE) != 0)
     {
-        gpu_wr32(hdr + 4, VIRTIO_GPU_FLAG_FENCE);
+        hs_common_gpu_wr32(hdr + 4, VIRTIO_GPU_FLAG_FENCE);
         hs_common_virtio_encode_u64(hdr + 8, slot->fence_id, false);
     }
-    gpu_wr32(hdr + 16, slot->req_ctx_id);
+    hs_common_gpu_wr32(hdr + 16, slot->req_ctx_id);
     if(hs_common_virtio_chain_write(&slot->chain, &dev->base.mem, 0, hdr, sizeof(hdr),
             NULL) != HS_COMMON_VIRTIO_OK)
     {
@@ -247,7 +247,7 @@ static hs_common_virtio_error_t gpu_cmd_get_capset_locked(hs_common_virtio_gpu_t
     return virtio_gpu_complete_slot_locked(dev, slot, (uint32_t)need, true);
 }
 
-static hs_common_virtio_error_t gpu_cmd_transfer_2d_locked(hs_common_virtio_gpu_t *dev,
+static hs_common_virtio_error_t hs_common_gpu_cmd_transfer_2d_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot)
 {
     if(slot->chain.readable_len < 56u)
@@ -256,17 +256,17 @@ static hs_common_virtio_error_t gpu_cmd_transfer_2d_locked(hs_common_virtio_gpu_
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
     }
     uint8_t buf[56];
-    hs_common_virtio_error_t err = gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
+    hs_common_virtio_error_t err = hs_common_gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    uint32_t rx = gpu_rd32(buf, 24);
-    uint32_t ry = gpu_rd32(buf, 28);
-    uint32_t rw = gpu_rd32(buf, 32);
-    uint32_t rh = gpu_rd32(buf, 36);
-    uint64_t offset = gpu_rd64(buf, 40);
-    uint32_t resource_id = gpu_rd32(buf, 48);
+    uint32_t rx = hs_common_gpu_rd32(buf, 24);
+    uint32_t ry = hs_common_gpu_rd32(buf, 28);
+    uint32_t rw = hs_common_gpu_rd32(buf, 32);
+    uint32_t rh = hs_common_gpu_rd32(buf, 36);
+    uint64_t offset = hs_common_gpu_rd64(buf, 40);
+    uint32_t resource_id = hs_common_gpu_rd32(buf, 48);
     hs_common_virtio_gpu_resource_t *res = virtio_gpu_resource_find_locked(dev,
             resource_id);
     if(res == NULL || res->kind != 1u || res->backing_count == 0)
@@ -282,10 +282,10 @@ static hs_common_virtio_error_t gpu_cmd_transfer_2d_locked(hs_common_virtio_gpu_
     }
     uint64_t stride = (uint64_t)res->width * 4u;
     uint64_t last_row = 0, tail = 0, total_end = 0;
-    if(!gpu_u64_mul((uint64_t)(rh - 1u), stride, &last_row) ||
-       !gpu_u64_mul((uint64_t)rw, 4u, &tail) ||
-       !gpu_u64_add(offset, last_row, &total_end) ||
-       !gpu_u64_add(total_end, tail, &total_end) ||
+    if(!hs_common_gpu_u64_mul((uint64_t)(rh - 1u), stride, &last_row) ||
+       !hs_common_gpu_u64_mul((uint64_t)rw, 4u, &tail) ||
+       !hs_common_gpu_u64_add(offset, last_row, &total_end) ||
+       !hs_common_gpu_u64_add(total_end, tail, &total_end) ||
        total_end > res->backing_total)
     {
         return virtio_gpu_respond_error_locked(dev, slot,
@@ -296,20 +296,20 @@ static hs_common_virtio_error_t gpu_cmd_transfer_2d_locked(hs_common_virtio_gpu_
         return virtio_gpu_respond_error_locked(dev, slot,
                 HS_COMMON_VIRTIO_GPU_ERR_UNSPEC);
     }
-    uint64_t token = virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_NONE);
+    uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_NONE);
     uint32_t row_bytes = rw * 4u;
     for(uint32_t h = 0; h < rh; h++)
     {
         uint64_t row_off = 0;
-        if(!gpu_u64_mul((uint64_t)h, stride, &row_off) ||
-           !gpu_u64_add(offset, row_off, &row_off))
+        if(!hs_common_gpu_u64_mul((uint64_t)h, stride, &row_off) ||
+           !hs_common_gpu_u64_add(offset, row_off, &row_off))
         {
             return virtio_gpu_respond_error_locked(dev, slot,
                     HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
         }
         uint64_t dst_off = 0;
-        if(!gpu_u64_mul((uint64_t)(ry + h), stride, &dst_off) ||
-           !gpu_u64_add(dst_off, (uint64_t)rx * 4u, &dst_off))
+        if(!hs_common_gpu_u64_mul((uint64_t)(ry + h), stride, &dst_off) ||
+           !hs_common_gpu_u64_add(dst_off, (uint64_t)rx * 4u, &dst_off))
         {
             return virtio_gpu_respond_error_locked(dev, slot,
                     HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
@@ -322,7 +322,7 @@ static hs_common_virtio_error_t gpu_cmd_transfer_2d_locked(hs_common_virtio_gpu_
             {
                 chunk = HS_COMMON_VIRTIO_GPU_COPY_CHUNK;
             }
-            if(!gpu_read_backing_locked(dev, res, row_off + done, dev->copy_chunk, chunk))
+            if(!hs_common_gpu_read_backing_locked(dev, res, row_off + done, dev->copy_chunk, chunk))
             {
                 return virtio_gpu_respond_error_locked(dev, slot,
                         HS_COMMON_VIRTIO_GPU_ERR_UNSPEC);
@@ -345,7 +345,7 @@ static hs_common_virtio_error_t gpu_cmd_transfer_2d_locked(hs_common_virtio_gpu_
     return virtio_gpu_respond_locked(dev, slot, VIRTIO_GPU_RESP_OK_NODATA, NULL, 0);
 }
 
-static hs_common_virtio_error_t gpu_cmd_attach_locked(hs_common_virtio_gpu_t *dev,
+static hs_common_virtio_error_t hs_common_gpu_cmd_attach_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot)
 {
     if(slot->chain.readable_len < 32u)
@@ -354,13 +354,13 @@ static hs_common_virtio_error_t gpu_cmd_attach_locked(hs_common_virtio_gpu_t *de
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
     }
     uint8_t buf[32];
-    hs_common_virtio_error_t err = gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
+    hs_common_virtio_error_t err = hs_common_gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    uint32_t resource_id = gpu_rd32(buf, 24);
-    uint32_t nr = gpu_rd32(buf, 28);
+    uint32_t resource_id = hs_common_gpu_rd32(buf, 24);
+    uint32_t nr = hs_common_gpu_rd32(buf, 28);
     uint64_t total = 32u + (uint64_t)nr * 16u;
     if(total < 32u || total > slot->chain.readable_len)
     {
@@ -399,20 +399,20 @@ static hs_common_virtio_error_t gpu_cmd_attach_locked(hs_common_virtio_gpu_t *de
     {
         uint8_t ebuf[16];
         uint64_t off = 32u + (uint64_t)i * 16u;
-        if(gpu_read_req_locked(dev, slot, (uint32_t)off, ebuf, sizeof(ebuf)) !=
+        if(hs_common_gpu_read_req_locked(dev, slot, (uint32_t)off, ebuf, sizeof(ebuf)) !=
            HS_COMMON_VIRTIO_OK)
         {
             return HS_COMMON_VIRTIO_ERR_IO;
         }
-        uint64_t addr = gpu_rd64(ebuf, 0);
-        uint32_t length = gpu_rd32(ebuf, 8);
+        uint64_t addr = hs_common_gpu_rd64(ebuf, 0);
+        uint32_t length = hs_common_gpu_rd32(ebuf, 8);
         uint64_t end = 0;
-        if(length == 0 || !gpu_u64_add(addr, length, &end))
+        if(length == 0 || !hs_common_gpu_u64_add(addr, length, &end))
         {
             return virtio_gpu_respond_error_locked(dev, slot,
                     HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
         }
-        if(!gpu_u64_add(total_len, length, &total_len))
+        if(!hs_common_gpu_u64_add(total_len, length, &total_len))
         {
             return virtio_gpu_respond_error_locked(dev, slot,
                     HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
@@ -435,7 +435,7 @@ static hs_common_virtio_error_t gpu_cmd_attach_locked(hs_common_virtio_gpu_t *de
     }
     slot->resource_id = resource_id;
     slot->nr_entries = nr;
-    uint64_t token = virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_ATTACH);
+    uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_ATTACH);
     int st = dev->backend->resource_attach_backing(dev, token, slot,
             resource_id, slot->entries, nr);
     if(st == HS_COMMON_VIRTIO_GPU_PENDING)
@@ -446,7 +446,7 @@ static hs_common_virtio_error_t gpu_cmd_attach_locked(hs_common_virtio_gpu_t *de
     return virtio_gpu_handle_completion_locked(dev, slot, st);
 }
 
-static hs_common_virtio_error_t gpu_cmd_set_scanout_locked(hs_common_virtio_gpu_t *dev,
+static hs_common_virtio_error_t hs_common_gpu_cmd_set_scanout_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot)
 {
     if(slot->chain.readable_len < 48u)
@@ -455,17 +455,17 @@ static hs_common_virtio_error_t gpu_cmd_set_scanout_locked(hs_common_virtio_gpu_
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
     }
     uint8_t buf[48];
-    hs_common_virtio_error_t err = gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
+    hs_common_virtio_error_t err = hs_common_gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    uint32_t rx = gpu_rd32(buf, 24);
-    uint32_t ry = gpu_rd32(buf, 28);
-    uint32_t rw = gpu_rd32(buf, 32);
-    uint32_t rh = gpu_rd32(buf, 36);
-    uint32_t scanout_id = gpu_rd32(buf, 40);
-    uint32_t resource_id = gpu_rd32(buf, 44);
+    uint32_t rx = hs_common_gpu_rd32(buf, 24);
+    uint32_t ry = hs_common_gpu_rd32(buf, 28);
+    uint32_t rw = hs_common_gpu_rd32(buf, 32);
+    uint32_t rh = hs_common_gpu_rd32(buf, 36);
+    uint32_t scanout_id = hs_common_gpu_rd32(buf, 40);
+    uint32_t resource_id = hs_common_gpu_rd32(buf, 44);
     if(scanout_id >= dev->num_scanouts)
     {
         return virtio_gpu_respond_error_locked(dev, slot,
@@ -524,7 +524,7 @@ static hs_common_virtio_error_t gpu_cmd_set_scanout_locked(hs_common_virtio_gpu_
         strides = zero_strides;
         offsets = zero_offsets;
     }
-    uint64_t token = virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_SET_SCANOUT);
+    uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_SET_SCANOUT);
     int st = dev->backend->set_scanout(dev, token, slot,
             slot->scanout_id, &slot->scanout_cfg, slot->scanout_format,
             strides, offsets, slot->blob_size);
@@ -536,7 +536,7 @@ static hs_common_virtio_error_t gpu_cmd_set_scanout_locked(hs_common_virtio_gpu_
     return virtio_gpu_handle_completion_locked(dev, slot, st);
 }
 
-static hs_common_virtio_error_t gpu_cmd_flush_locked(hs_common_virtio_gpu_t *dev,
+static hs_common_virtio_error_t hs_common_gpu_cmd_flush_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot)
 {
     if(slot->chain.readable_len < 48u)
@@ -545,16 +545,16 @@ static hs_common_virtio_error_t gpu_cmd_flush_locked(hs_common_virtio_gpu_t *dev
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
     }
     uint8_t buf[48];
-    hs_common_virtio_error_t err = gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
+    hs_common_virtio_error_t err = hs_common_gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    uint32_t rx = gpu_rd32(buf, 24);
-    uint32_t ry = gpu_rd32(buf, 28);
-    uint32_t rw = gpu_rd32(buf, 32);
-    uint32_t rh = gpu_rd32(buf, 36);
-    uint32_t resource_id = gpu_rd32(buf, 40);
+    uint32_t rx = hs_common_gpu_rd32(buf, 24);
+    uint32_t ry = hs_common_gpu_rd32(buf, 28);
+    uint32_t rw = hs_common_gpu_rd32(buf, 32);
+    uint32_t rh = hs_common_gpu_rd32(buf, 36);
+    uint32_t resource_id = hs_common_gpu_rd32(buf, 40);
     hs_common_virtio_gpu_resource_t *res = virtio_gpu_resource_find_locked(dev,
             resource_id);
     if(res == NULL)
@@ -578,7 +578,7 @@ static hs_common_virtio_error_t gpu_cmd_flush_locked(hs_common_virtio_gpu_t *dev
     slot->rect.y = ry;
     slot->rect.width = rw;
     slot->rect.height = rh;
-    uint64_t token = virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_FLUSH);
+    uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_FLUSH);
     int st = dev->backend->flush(dev, token, slot, resource_id,
             &slot->rect);
     if(st == HS_COMMON_VIRTIO_GPU_PENDING)
@@ -589,7 +589,7 @@ static hs_common_virtio_error_t gpu_cmd_flush_locked(hs_common_virtio_gpu_t *dev
     return virtio_gpu_handle_completion_locked(dev, slot, st);
 }
 
-static hs_common_virtio_error_t gpu_cmd_create_2d_locked(hs_common_virtio_gpu_t *dev,
+static hs_common_virtio_error_t hs_common_gpu_cmd_create_2d_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot)
 {
     if(slot->chain.readable_len < 40u)
@@ -598,15 +598,15 @@ static hs_common_virtio_error_t gpu_cmd_create_2d_locked(hs_common_virtio_gpu_t 
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
     }
     uint8_t buf[40];
-    hs_common_virtio_error_t err = gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
+    hs_common_virtio_error_t err = hs_common_gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    uint32_t resource_id = gpu_rd32(buf, 24);
-    uint32_t format = gpu_rd32(buf, 28);
-    uint32_t width = gpu_rd32(buf, 32);
-    uint32_t height = gpu_rd32(buf, 36);
+    uint32_t resource_id = hs_common_gpu_rd32(buf, 24);
+    uint32_t format = hs_common_gpu_rd32(buf, 28);
+    uint32_t width = hs_common_gpu_rd32(buf, 32);
+    uint32_t height = hs_common_gpu_rd32(buf, 36);
     if(resource_id == 0 ||
        virtio_gpu_resource_find_locked(dev, resource_id) != NULL)
     {
@@ -621,8 +621,8 @@ static hs_common_virtio_error_t gpu_cmd_create_2d_locked(hs_common_virtio_gpu_t 
     uint64_t pixels = 0, bytes = 0;
     if(!virtio_gpu_format_valid(format) || width == 0 || height == 0 ||
        width > HS_COMMON_VIRTIO_GPU_MAX_DIM || height > HS_COMMON_VIRTIO_GPU_MAX_DIM ||
-       !gpu_u64_mul(width, height, &pixels) ||
-       !gpu_u64_mul(pixels, 4u, &bytes) ||
+       !hs_common_gpu_u64_mul(width, height, &pixels) ||
+       !hs_common_gpu_u64_mul(pixels, 4u, &bytes) ||
        bytes > HS_COMMON_VIRTIO_GPU_MAX_RESOURCE_BYTES)
     {
         return virtio_gpu_respond_error_locked(dev, slot,
@@ -637,7 +637,7 @@ static hs_common_virtio_error_t gpu_cmd_create_2d_locked(hs_common_virtio_gpu_t 
     slot->format = format;
     slot->width = width;
     slot->height = height;
-    uint64_t token = virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_CREATE_2D);
+    uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_CREATE_2D);
     int st = dev->backend->resource_create_2d(dev, token, slot,
             resource_id, format, width, height);
     if(st == HS_COMMON_VIRTIO_GPU_PENDING)
@@ -648,7 +648,7 @@ static hs_common_virtio_error_t gpu_cmd_create_2d_locked(hs_common_virtio_gpu_t 
     return virtio_gpu_handle_completion_locked(dev, slot, st);
 }
 
-static hs_common_virtio_error_t gpu_cmd_get_edid_locked(hs_common_virtio_gpu_t *dev,
+static hs_common_virtio_error_t hs_common_gpu_cmd_get_edid_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot)
 {
     if(!virtio_gpu_neg_locked(dev, HS_COMMON_VIRTIO_GPU_F_EDID))
@@ -662,12 +662,12 @@ static hs_common_virtio_error_t gpu_cmd_get_edid_locked(hs_common_virtio_gpu_t *
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
     }
     uint8_t buf[32];
-    hs_common_virtio_error_t err = gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
+    hs_common_virtio_error_t err = hs_common_gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    uint32_t scanout = gpu_rd32(buf, 24);
+    uint32_t scanout = hs_common_gpu_rd32(buf, 24);
     if(scanout >= dev->num_scanouts)
     {
         return virtio_gpu_respond_error_locked(dev, slot,
@@ -681,7 +681,7 @@ static hs_common_virtio_error_t gpu_cmd_get_edid_locked(hs_common_virtio_gpu_t *
     memset(slot->edid, 0, sizeof(slot->edid));
     slot->edid_size = 0;
     slot->scanout_id = scanout;
-    uint64_t token = virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_EDID);
+    uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_EDID);
     int st = dev->backend->get_edid != NULL ?
             dev->backend->get_edid(dev, token, slot, scanout,
                     slot->edid, &slot->edid_size) :
@@ -694,7 +694,7 @@ static hs_common_virtio_error_t gpu_cmd_get_edid_locked(hs_common_virtio_gpu_t *
     return virtio_gpu_handle_completion_locked(dev, slot, st);
 }
 
-static hs_common_virtio_error_t gpu_cmd_get_capset_info_locked(
+static hs_common_virtio_error_t hs_common_gpu_cmd_get_capset_info_locked(
         hs_common_virtio_gpu_t *dev, hs_common_virtio_gpu_slot_t *slot)
 {
     if(slot->chain.readable_len < 32u)
@@ -703,12 +703,12 @@ static hs_common_virtio_error_t gpu_cmd_get_capset_info_locked(
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
     }
     uint8_t buf[32];
-    hs_common_virtio_error_t err = gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
+    hs_common_virtio_error_t err = hs_common_gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    uint32_t index = gpu_rd32(buf, 24);
+    uint32_t index = hs_common_gpu_rd32(buf, 24);
     if(index >= dev->num_capsets)
     {
         return virtio_gpu_respond_error_locked(dev, slot,
@@ -728,7 +728,7 @@ static hs_common_virtio_error_t gpu_cmd_get_capset_info_locked(
         return virtio_gpu_respond_error_locked(dev, slot,
                 HS_COMMON_VIRTIO_GPU_ERR_UNSPEC);
     }
-    uint64_t token = virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_CAPSET_INFO);
+    uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_CAPSET_INFO);
     int st = dev->backend->get_capset_info(dev, token, slot, index,
             &slot->capset_id, &slot->capset_max_version, &slot->capset_max_size);
     if(st == HS_COMMON_VIRTIO_GPU_PENDING)
@@ -739,7 +739,7 @@ static hs_common_virtio_error_t gpu_cmd_get_capset_info_locked(
     return virtio_gpu_handle_completion_locked(dev, slot, st);
 }
 
-static hs_common_virtio_error_t gpu_cmd_uuid_locked(hs_common_virtio_gpu_t *dev,
+static hs_common_virtio_error_t hs_common_gpu_cmd_uuid_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot)
 {
     if(!virtio_gpu_neg_locked(dev, HS_COMMON_VIRTIO_GPU_F_RESOURCE_UUID))
@@ -753,12 +753,12 @@ static hs_common_virtio_error_t gpu_cmd_uuid_locked(hs_common_virtio_gpu_t *dev,
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
     }
     uint8_t buf[32];
-    hs_common_virtio_error_t err = gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
+    hs_common_virtio_error_t err = hs_common_gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    uint32_t resource_id = gpu_rd32(buf, 24);
+    uint32_t resource_id = hs_common_gpu_rd32(buf, 24);
     hs_common_virtio_gpu_resource_t *res = virtio_gpu_resource_find_locked(dev,
             resource_id);
     if(res == NULL)
@@ -784,7 +784,7 @@ static hs_common_virtio_error_t gpu_cmd_uuid_locked(hs_common_virtio_gpu_t *dev,
                 HS_COMMON_VIRTIO_GPU_ERR_UNSPEC);
     }
     memset(slot->uuid, 0, sizeof(slot->uuid));
-    uint64_t token = virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_UUID);
+    uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_UUID);
     int st = dev->backend->resource_uuid(dev, token, slot,
             resource_id, slot->uuid);
     if(st == HS_COMMON_VIRTIO_GPU_PENDING)
@@ -795,7 +795,7 @@ static hs_common_virtio_error_t gpu_cmd_uuid_locked(hs_common_virtio_gpu_t *dev,
     return virtio_gpu_handle_completion_locked(dev, slot, st);
 }
 
-static hs_common_virtio_error_t gpu_cmd_detach_locked(hs_common_virtio_gpu_t *dev,
+static hs_common_virtio_error_t hs_common_gpu_cmd_detach_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot)
 {
     if(slot->chain.readable_len < 32u)
@@ -804,12 +804,12 @@ static hs_common_virtio_error_t gpu_cmd_detach_locked(hs_common_virtio_gpu_t *de
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
     }
     uint8_t buf[32];
-    hs_common_virtio_error_t err = gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
+    hs_common_virtio_error_t err = hs_common_gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    uint32_t resource_id = gpu_rd32(buf, 24);
+    uint32_t resource_id = hs_common_gpu_rd32(buf, 24);
     hs_common_virtio_gpu_resource_t *res = virtio_gpu_resource_find_locked(dev,
             resource_id);
     if(res == NULL)
@@ -822,7 +822,7 @@ static hs_common_virtio_error_t gpu_cmd_detach_locked(hs_common_virtio_gpu_t *de
     {
         return virtio_gpu_handle_completion_locked(dev, slot, 0);
     }
-    uint64_t token = virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_DETACH);
+    uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_DETACH);
     int st = dev->backend->resource_detach_backing(dev, token, slot,
             resource_id);
     if(st == HS_COMMON_VIRTIO_GPU_PENDING)
@@ -833,7 +833,7 @@ static hs_common_virtio_error_t gpu_cmd_detach_locked(hs_common_virtio_gpu_t *de
     return virtio_gpu_handle_completion_locked(dev, slot, st);
 }
 
-static hs_common_virtio_error_t gpu_cmd_unref_locked(hs_common_virtio_gpu_t *dev,
+static hs_common_virtio_error_t hs_common_gpu_cmd_unref_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot)
 {
     if(slot->chain.readable_len < 32u)
@@ -842,16 +842,16 @@ static hs_common_virtio_error_t gpu_cmd_unref_locked(hs_common_virtio_gpu_t *dev
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
     }
     uint8_t buf[32];
-    hs_common_virtio_error_t err = gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
+    hs_common_virtio_error_t err = hs_common_gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    slot->resource_id = gpu_rd32(buf, 24);
+    slot->resource_id = hs_common_gpu_rd32(buf, 24);
     return virtio_gpu_blob_unref_start_locked(dev, slot);
 }
 
-static hs_common_virtio_error_t gpu_cmd_ctx_create_locked(hs_common_virtio_gpu_t *dev,
+static hs_common_virtio_error_t hs_common_gpu_cmd_ctx_create_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot)
 {
     if(slot->chain.readable_len < 96u)
@@ -860,13 +860,13 @@ static hs_common_virtio_error_t gpu_cmd_ctx_create_locked(hs_common_virtio_gpu_t
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
     }
     uint8_t buf[96];
-    hs_common_virtio_error_t err = gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
+    hs_common_virtio_error_t err = hs_common_gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    uint32_t nlen = gpu_rd32(buf, 24);
-    uint32_t context_init = gpu_rd32(buf, 28);
+    uint32_t nlen = hs_common_gpu_rd32(buf, 24);
+    uint32_t context_init = hs_common_gpu_rd32(buf, 28);
     if(nlen > 64u)
     {
         return virtio_gpu_respond_error_locked(dev, slot,
@@ -891,7 +891,7 @@ static hs_common_virtio_error_t gpu_cmd_ctx_create_locked(hs_common_virtio_gpu_t
         return virtio_gpu_respond_error_locked(dev, slot,
                 HS_COMMON_VIRTIO_GPU_ERR_UNSPEC);
     }
-    uint64_t token = virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_CTX_CREATE);
+    uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_CTX_CREATE);
     int st = dev->backend->ctx_create(dev, token, slot,
             slot->req_ctx_id, context_init, slot->debug_name);
     if(st == HS_COMMON_VIRTIO_GPU_PENDING)
@@ -902,7 +902,7 @@ static hs_common_virtio_error_t gpu_cmd_ctx_create_locked(hs_common_virtio_gpu_t
     return virtio_gpu_handle_completion_locked(dev, slot, st);
 }
 
-static hs_common_virtio_error_t gpu_cmd_ctx_destroy_locked(hs_common_virtio_gpu_t *dev,
+static hs_common_virtio_error_t hs_common_gpu_cmd_ctx_destroy_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot)
 {
     if(virtio_gpu_context_find_locked(dev, slot->req_ctx_id) == NULL)
@@ -915,7 +915,7 @@ static hs_common_virtio_error_t gpu_cmd_ctx_destroy_locked(hs_common_virtio_gpu_
         return virtio_gpu_respond_error_locked(dev, slot,
                 HS_COMMON_VIRTIO_GPU_ERR_UNSPEC);
     }
-    uint64_t token = virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_CTX_DESTROY);
+    uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_CTX_DESTROY);
     int st = dev->backend->ctx_destroy(dev, token, slot, slot->req_ctx_id);
     if(st == HS_COMMON_VIRTIO_GPU_PENDING)
     {
@@ -925,7 +925,7 @@ static hs_common_virtio_error_t gpu_cmd_ctx_destroy_locked(hs_common_virtio_gpu_
     return virtio_gpu_handle_completion_locked(dev, slot, st);
 }
 
-static hs_common_virtio_error_t gpu_cmd_ctx_resource_locked(
+static hs_common_virtio_error_t hs_common_gpu_cmd_ctx_resource_locked(
         hs_common_virtio_gpu_t *dev, hs_common_virtio_gpu_slot_t *slot, bool attach)
 {
     if(slot->chain.readable_len < 32u)
@@ -934,12 +934,12 @@ static hs_common_virtio_error_t gpu_cmd_ctx_resource_locked(
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
     }
     uint8_t buf[32];
-    hs_common_virtio_error_t err = gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
+    hs_common_virtio_error_t err = hs_common_gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    uint32_t resource_id = gpu_rd32(buf, 24);
+    uint32_t resource_id = hs_common_gpu_rd32(buf, 24);
     if(virtio_gpu_context_find_locked(dev, slot->req_ctx_id) == NULL)
     {
         return virtio_gpu_respond_error_locked(dev, slot,
@@ -959,7 +959,7 @@ static hs_common_virtio_error_t gpu_cmd_ctx_resource_locked(
                 HS_COMMON_VIRTIO_GPU_ERR_UNSPEC);
     }
     slot->resource_id = resource_id;
-    uint64_t token = virtio_gpu_prepare_op_locked(dev, slot,
+    uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot,
             attach ? VIRTIO_GPU_OP_CTX_ATTACH : VIRTIO_GPU_OP_CTX_DETACH);
     int st = cb(dev, token, slot, slot->req_ctx_id, resource_id);
     if(st == HS_COMMON_VIRTIO_GPU_PENDING)
@@ -970,7 +970,7 @@ static hs_common_virtio_error_t gpu_cmd_ctx_resource_locked(
     return virtio_gpu_handle_completion_locked(dev, slot, st);
 }
 
-static hs_common_virtio_error_t gpu_cmd_create_3d_locked(hs_common_virtio_gpu_t *dev,
+static hs_common_virtio_error_t hs_common_gpu_cmd_create_3d_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot)
 {
     if(slot->chain.readable_len < 72u)
@@ -979,13 +979,13 @@ static hs_common_virtio_error_t gpu_cmd_create_3d_locked(hs_common_virtio_gpu_t 
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
     }
     uint8_t buf[72];
-    hs_common_virtio_error_t err = gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
+    hs_common_virtio_error_t err = hs_common_gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    uint32_t resource_id = gpu_rd32(buf, 24);
-    uint32_t flags = gpu_rd32(buf, 64);
+    uint32_t resource_id = hs_common_gpu_rd32(buf, 24);
+    uint32_t flags = hs_common_gpu_rd32(buf, 64);
     if(resource_id == 0 ||
        virtio_gpu_resource_find_locked(dev, resource_id) != NULL)
     {
@@ -1004,15 +1004,15 @@ static hs_common_virtio_error_t gpu_cmd_create_3d_locked(hs_common_virtio_gpu_t 
     }
     memset(&slot->args3d, 0, sizeof(slot->args3d));
     slot->args3d.resource_id = resource_id;
-    slot->args3d.target = gpu_rd32(buf, 28);
-    slot->args3d.format = gpu_rd32(buf, 32);
-    slot->args3d.bind = gpu_rd32(buf, 36);
-    slot->args3d.width = gpu_rd32(buf, 40);
-    slot->args3d.height = gpu_rd32(buf, 44);
-    slot->args3d.depth = gpu_rd32(buf, 48);
-    slot->args3d.array_size = gpu_rd32(buf, 52);
-    slot->args3d.last_level = gpu_rd32(buf, 56);
-    slot->args3d.nr_samples = gpu_rd32(buf, 60);
+    slot->args3d.target = hs_common_gpu_rd32(buf, 28);
+    slot->args3d.format = hs_common_gpu_rd32(buf, 32);
+    slot->args3d.bind = hs_common_gpu_rd32(buf, 36);
+    slot->args3d.width = hs_common_gpu_rd32(buf, 40);
+    slot->args3d.height = hs_common_gpu_rd32(buf, 44);
+    slot->args3d.depth = hs_common_gpu_rd32(buf, 48);
+    slot->args3d.array_size = hs_common_gpu_rd32(buf, 52);
+    slot->args3d.last_level = hs_common_gpu_rd32(buf, 56);
+    slot->args3d.nr_samples = hs_common_gpu_rd32(buf, 60);
     slot->args3d.flags = flags;
     if(dev->backend->resource_create_3d == NULL)
     {
@@ -1020,7 +1020,7 @@ static hs_common_virtio_error_t gpu_cmd_create_3d_locked(hs_common_virtio_gpu_t 
                 HS_COMMON_VIRTIO_GPU_ERR_UNSPEC);
     }
     slot->resource_id = resource_id;
-    uint64_t token = virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_CREATE_3D);
+    uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_CREATE_3D);
     int st = dev->backend->resource_create_3d(dev, token, slot,
             resource_id, &slot->args3d);
     if(st == HS_COMMON_VIRTIO_GPU_PENDING)
@@ -1031,7 +1031,7 @@ static hs_common_virtio_error_t gpu_cmd_create_3d_locked(hs_common_virtio_gpu_t 
     return virtio_gpu_handle_completion_locked(dev, slot, st);
 }
 
-static hs_common_virtio_error_t gpu_cmd_transfer_3d_locked(hs_common_virtio_gpu_t *dev,
+static hs_common_virtio_error_t hs_common_gpu_cmd_transfer_3d_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot, bool to_host)
 {
     if(slot->chain.readable_len < 72u)
@@ -1040,19 +1040,19 @@ static hs_common_virtio_error_t gpu_cmd_transfer_3d_locked(hs_common_virtio_gpu_
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
     }
     uint8_t buf[72];
-    hs_common_virtio_error_t err = gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
+    hs_common_virtio_error_t err = hs_common_gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    uint32_t bx = gpu_rd32(buf, 24);
-    uint32_t by = gpu_rd32(buf, 28);
-    uint32_t bz = gpu_rd32(buf, 32);
-    uint32_t bw = gpu_rd32(buf, 36);
-    uint32_t bh = gpu_rd32(buf, 40);
-    uint32_t bd = gpu_rd32(buf, 44);
-    uint64_t offset = gpu_rd64(buf, 48);
-    uint32_t resource_id = gpu_rd32(buf, 56);
+    uint32_t bx = hs_common_gpu_rd32(buf, 24);
+    uint32_t by = hs_common_gpu_rd32(buf, 28);
+    uint32_t bz = hs_common_gpu_rd32(buf, 32);
+    uint32_t bw = hs_common_gpu_rd32(buf, 36);
+    uint32_t bh = hs_common_gpu_rd32(buf, 40);
+    uint32_t bd = hs_common_gpu_rd32(buf, 44);
+    uint64_t offset = hs_common_gpu_rd64(buf, 48);
+    uint32_t resource_id = hs_common_gpu_rd32(buf, 56);
     if(virtio_gpu_context_find_locked(dev, slot->req_ctx_id) == NULL)
     {
         return virtio_gpu_respond_error_locked(dev, slot,
@@ -1081,9 +1081,9 @@ static hs_common_virtio_error_t gpu_cmd_transfer_3d_locked(hs_common_virtio_gpu_
     slot->transfer.d = bd;
     slot->transfer.offset = offset;
     slot->transfer.resource_id = resource_id;
-    slot->transfer.level = gpu_rd32(buf, 60);
-    slot->transfer.stride = gpu_rd32(buf, 64);
-    slot->transfer.layer_stride = gpu_rd32(buf, 68);
+    slot->transfer.level = hs_common_gpu_rd32(buf, 60);
+    slot->transfer.stride = hs_common_gpu_rd32(buf, 64);
+    slot->transfer.layer_stride = hs_common_gpu_rd32(buf, 68);
     slot->resource_id = resource_id;
     slot->to_host = to_host ? 1u : 0u;
     if(dev->backend->transfer_3d == NULL)
@@ -1091,7 +1091,7 @@ static hs_common_virtio_error_t gpu_cmd_transfer_3d_locked(hs_common_virtio_gpu_
         return virtio_gpu_respond_error_locked(dev, slot,
                 HS_COMMON_VIRTIO_GPU_ERR_UNSPEC);
     }
-    uint64_t token = virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_TRANSFER_3D);
+    uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_TRANSFER_3D);
     int st = dev->backend->transfer_3d(dev, token, slot,
             &dev->base.mem, slot->req_ctx_id, resource_id, &slot->transfer,
             to_host ? 1 : 0);
@@ -1103,7 +1103,7 @@ static hs_common_virtio_error_t gpu_cmd_transfer_3d_locked(hs_common_virtio_gpu_
     return virtio_gpu_handle_completion_locked(dev, slot, st);
 }
 
-static hs_common_virtio_error_t gpu_cmd_submit_3d_locked(hs_common_virtio_gpu_t *dev,
+static hs_common_virtio_error_t hs_common_gpu_cmd_submit_3d_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot)
 {
     if(slot->chain.readable_len < 32u)
@@ -1112,12 +1112,12 @@ static hs_common_virtio_error_t gpu_cmd_submit_3d_locked(hs_common_virtio_gpu_t 
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
     }
     uint8_t buf[32];
-    hs_common_virtio_error_t err = gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
+    hs_common_virtio_error_t err = hs_common_gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    uint32_t size = gpu_rd32(buf, 24);
+    uint32_t size = hs_common_gpu_rd32(buf, 24);
     if(size == 0)
     {
         return virtio_gpu_respond_error_locked(dev, slot,
@@ -1138,7 +1138,7 @@ static hs_common_virtio_error_t gpu_cmd_submit_3d_locked(hs_common_virtio_gpu_t 
         return virtio_gpu_respond_error_locked(dev, slot,
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_CONTEXT_ID);
     }
-    if(gpu_read_req_locked(dev, slot, 32, slot->submit_cmd, size) !=
+    if(hs_common_gpu_read_req_locked(dev, slot, 32, slot->submit_cmd, size) !=
        HS_COMMON_VIRTIO_OK)
     {
         return HS_COMMON_VIRTIO_ERR_IO;
@@ -1149,7 +1149,7 @@ static hs_common_virtio_error_t gpu_cmd_submit_3d_locked(hs_common_virtio_gpu_t 
         return virtio_gpu_respond_error_locked(dev, slot,
                 HS_COMMON_VIRTIO_GPU_ERR_UNSPEC);
     }
-    uint64_t token = virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_SUBMIT_3D);
+    uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_SUBMIT_3D);
     int st = dev->backend->submit_3d(dev, token, slot,
             slot->req_ctx_id, slot->submit_cmd, size);
     if(st == HS_COMMON_VIRTIO_GPU_PENDING)
@@ -1160,35 +1160,35 @@ static hs_common_virtio_error_t gpu_cmd_submit_3d_locked(hs_common_virtio_gpu_t 
     return virtio_gpu_handle_completion_locked(dev, slot, st);
 }
 
-static hs_common_virtio_error_t gpu_handle_ctrl_locked(hs_common_virtio_gpu_t *dev,
+static hs_common_virtio_error_t hs_common_gpu_handle_ctrl_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot)
 {
     switch(slot->req_type)
     {
     case VIRTIO_GPU_CMD_GET_DISPLAY_INFO:
-        return gpu_cmd_get_display_info_locked(dev, slot);
+        return hs_common_gpu_cmd_get_display_info_locked(dev, slot);
     case VIRTIO_GPU_CMD_GET_EDID:
-        return gpu_cmd_get_edid_locked(dev, slot);
+        return hs_common_gpu_cmd_get_edid_locked(dev, slot);
     case VIRTIO_GPU_CMD_RESOURCE_CREATE_2D:
-        return gpu_cmd_create_2d_locked(dev, slot);
+        return hs_common_gpu_cmd_create_2d_locked(dev, slot);
     case VIRTIO_GPU_CMD_RESOURCE_UNREF:
-        return gpu_cmd_unref_locked(dev, slot);
+        return hs_common_gpu_cmd_unref_locked(dev, slot);
     case VIRTIO_GPU_CMD_RESOURCE_ATTACH_BACKING:
-        return gpu_cmd_attach_locked(dev, slot);
+        return hs_common_gpu_cmd_attach_locked(dev, slot);
     case VIRTIO_GPU_CMD_RESOURCE_DETACH_BACKING:
-        return gpu_cmd_detach_locked(dev, slot);
+        return hs_common_gpu_cmd_detach_locked(dev, slot);
     case VIRTIO_GPU_CMD_SET_SCANOUT:
-        return gpu_cmd_set_scanout_locked(dev, slot);
+        return hs_common_gpu_cmd_set_scanout_locked(dev, slot);
     case VIRTIO_GPU_CMD_RESOURCE_FLUSH:
-        return gpu_cmd_flush_locked(dev, slot);
+        return hs_common_gpu_cmd_flush_locked(dev, slot);
     case VIRTIO_GPU_CMD_TRANSFER_TO_HOST_2D:
-        return gpu_cmd_transfer_2d_locked(dev, slot);
+        return hs_common_gpu_cmd_transfer_2d_locked(dev, slot);
     case VIRTIO_GPU_CMD_GET_CAPSET_INFO:
-        return gpu_cmd_get_capset_info_locked(dev, slot);
+        return hs_common_gpu_cmd_get_capset_info_locked(dev, slot);
     case VIRTIO_GPU_CMD_GET_CAPSET:
-        return gpu_cmd_get_capset_locked(dev, slot);
+        return hs_common_gpu_cmd_get_capset_locked(dev, slot);
     case VIRTIO_GPU_CMD_RESOURCE_ASSIGN_UUID:
-        return gpu_cmd_uuid_locked(dev, slot);
+        return hs_common_gpu_cmd_uuid_locked(dev, slot);
     case VIRTIO_GPU_CMD_RESOURCE_CREATE_BLOB:
         return virtio_gpu_blob_cmd_create_locked(dev, slot);
     case VIRTIO_GPU_CMD_SET_SCANOUT_BLOB:
@@ -1212,40 +1212,40 @@ static hs_common_virtio_error_t gpu_handle_ctrl_locked(hs_common_virtio_gpu_t *d
         }
         if(slot->req_type == VIRTIO_GPU_CMD_CTX_CREATE)
         {
-            return gpu_cmd_ctx_create_locked(dev, slot);
+            return hs_common_gpu_cmd_ctx_create_locked(dev, slot);
         }
         if(slot->req_type == VIRTIO_GPU_CMD_CTX_DESTROY)
         {
-            return gpu_cmd_ctx_destroy_locked(dev, slot);
+            return hs_common_gpu_cmd_ctx_destroy_locked(dev, slot);
         }
         if(slot->req_type == VIRTIO_GPU_CMD_CTX_ATTACH_RESOURCE)
         {
-            return gpu_cmd_ctx_resource_locked(dev, slot, true);
+            return hs_common_gpu_cmd_ctx_resource_locked(dev, slot, true);
         }
         if(slot->req_type == VIRTIO_GPU_CMD_CTX_DETACH_RESOURCE)
         {
-            return gpu_cmd_ctx_resource_locked(dev, slot, false);
+            return hs_common_gpu_cmd_ctx_resource_locked(dev, slot, false);
         }
         if(slot->req_type == VIRTIO_GPU_CMD_RESOURCE_CREATE_3D)
         {
-            return gpu_cmd_create_3d_locked(dev, slot);
+            return hs_common_gpu_cmd_create_3d_locked(dev, slot);
         }
         if(slot->req_type == VIRTIO_GPU_CMD_TRANSFER_TO_HOST_3D)
         {
-            return gpu_cmd_transfer_3d_locked(dev, slot, true);
+            return hs_common_gpu_cmd_transfer_3d_locked(dev, slot, true);
         }
         if(slot->req_type == VIRTIO_GPU_CMD_TRANSFER_FROM_HOST_3D)
         {
-            return gpu_cmd_transfer_3d_locked(dev, slot, false);
+            return hs_common_gpu_cmd_transfer_3d_locked(dev, slot, false);
         }
-        return gpu_cmd_submit_3d_locked(dev, slot);
+        return hs_common_gpu_cmd_submit_3d_locked(dev, slot);
     default:
         return virtio_gpu_respond_error_locked(dev, slot,
                 HS_COMMON_VIRTIO_GPU_ERR_UNSPEC);
     }
 }
 
-static hs_common_virtio_error_t gpu_handle_cursor_locked(hs_common_virtio_gpu_t *dev,
+static hs_common_virtio_error_t hs_common_gpu_handle_cursor_locked(hs_common_virtio_gpu_t *dev,
         hs_common_virtio_gpu_slot_t *slot)
 {
     if(slot->req_type != VIRTIO_GPU_CMD_UPDATE_CURSOR &&
@@ -1260,17 +1260,17 @@ static hs_common_virtio_error_t gpu_handle_cursor_locked(hs_common_virtio_gpu_t 
                 HS_COMMON_VIRTIO_GPU_ERR_INVALID_PARAMETER);
     }
     uint8_t buf[56];
-    hs_common_virtio_error_t err = gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
+    hs_common_virtio_error_t err = hs_common_gpu_read_req_locked(dev, slot, 0, buf, sizeof(buf));
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    uint32_t scanout_id = gpu_rd32(buf, 24);
-    uint32_t pos_x = gpu_rd32(buf, 28);
-    uint32_t pos_y = gpu_rd32(buf, 32);
-    uint32_t resource_id = gpu_rd32(buf, 40);
-    uint32_t hot_x = gpu_rd32(buf, 44);
-    uint32_t hot_y = gpu_rd32(buf, 48);
+    uint32_t scanout_id = hs_common_gpu_rd32(buf, 24);
+    uint32_t pos_x = hs_common_gpu_rd32(buf, 28);
+    uint32_t pos_y = hs_common_gpu_rd32(buf, 32);
+    uint32_t resource_id = hs_common_gpu_rd32(buf, 40);
+    uint32_t hot_x = hs_common_gpu_rd32(buf, 44);
+    uint32_t hot_y = hs_common_gpu_rd32(buf, 48);
     if(scanout_id >= dev->num_scanouts)
     {
         return virtio_gpu_respond_error_locked(dev, slot,
@@ -1302,7 +1302,7 @@ static hs_common_virtio_error_t gpu_handle_cursor_locked(hs_common_virtio_gpu_t 
             return virtio_gpu_respond_error_locked(dev, slot,
                     HS_COMMON_VIRTIO_GPU_ERR_UNSPEC);
         }
-        uint64_t token = virtio_gpu_prepare_op_locked(dev, slot,
+        uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot,
                 VIRTIO_GPU_OP_CURSOR_UPDATE);
         int st = dev->backend->cursor_update(dev, token, slot,
                 &slot->pos, resource_id, hot_x, hot_y);
@@ -1318,7 +1318,7 @@ static hs_common_virtio_error_t gpu_handle_cursor_locked(hs_common_virtio_gpu_t 
         return virtio_gpu_respond_error_locked(dev, slot,
                 HS_COMMON_VIRTIO_GPU_ERR_UNSPEC);
     }
-    uint64_t token = virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_CURSOR_MOVE);
+    uint64_t token = hs_common_virtio_gpu_prepare_op_locked(dev, slot, VIRTIO_GPU_OP_CURSOR_MOVE);
     int st = dev->backend->cursor_move(dev, token, slot, &slot->pos);
     if(st == HS_COMMON_VIRTIO_GPU_PENDING)
     {
@@ -1376,15 +1376,15 @@ hs_common_virtio_error_t virtio_gpu_process_queue_locked(hs_common_virtio_gpu_t 
             continue;
         }
         uint8_t hdr[24];
-        err = gpu_read_req_locked(dev, slot, 0, hdr, sizeof(hdr));
+        err = hs_common_gpu_read_req_locked(dev, slot, 0, hdr, sizeof(hdr));
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
         }
-        slot->req_type = gpu_rd32(hdr, 0);
-        slot->req_flags = gpu_rd32(hdr, 4);
-        slot->fence_id = gpu_rd64(hdr, 8);
-        slot->req_ctx_id = gpu_rd32(hdr, 16);
+        slot->req_type = hs_common_gpu_rd32(hdr, 0);
+        slot->req_flags = hs_common_gpu_rd32(hdr, 4);
+        slot->fence_id = hs_common_gpu_rd64(hdr, 8);
+        slot->req_ctx_id = hs_common_gpu_rd32(hdr, 16);
         slot->ring_idx = hdr[20];
         if(((slot->req_flags & VIRTIO_GPU_FLAG_INFO_RING_IDX) != 0 &&
             !virtio_gpu_neg_locked(dev, HS_COMMON_VIRTIO_GPU_F_CONTEXT_INIT)) ||
@@ -1398,8 +1398,8 @@ hs_common_virtio_error_t virtio_gpu_process_queue_locked(hs_common_virtio_gpu_t 
             }
             continue;
         }
-        err = qidx == 0 ? gpu_handle_ctrl_locked(dev, slot) :
-                gpu_handle_cursor_locked(dev, slot);
+        err = qidx == 0 ? hs_common_gpu_handle_ctrl_locked(dev, slot) :
+                hs_common_gpu_handle_cursor_locked(dev, slot);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;

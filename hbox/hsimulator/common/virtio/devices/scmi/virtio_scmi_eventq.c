@@ -12,12 +12,12 @@
 #define VIRTIO_SCMI_EINVAL 22
 #define VIRTIO_SCMI_ENOSPC 28
 
-static void se_wr32(uint8_t *buf, uint32_t v)
+static void hs_common_se_wr32(uint8_t *buf, uint32_t v)
 {
     hs_common_virtio_encode_u32(buf, v, false);
 }
 
-static bool se_chain_only_write(const hs_common_virtio_chain_t *chain)
+static bool hs_common_se_chain_only_write(const hs_common_virtio_chain_t *chain)
 {
     if(chain == NULL || chain->readable_len != 0 || !chain->has_write)
     {
@@ -167,7 +167,7 @@ bool virtio_scmi_eventq_valid_locked(hs_common_virtio_scmi_t *dev)
     bool valid = false;
     if(err == HS_COMMON_VIRTIO_OK)
     {
-        valid = se_chain_only_write(&chain) && chain.writable_len >= 4u;
+        valid = hs_common_se_chain_only_write(&chain) && chain.writable_len >= 4u;
     }
     hs_common_virtio_queue_peek_rollback_locked(q, &cursor);
     return valid;
@@ -221,7 +221,7 @@ hs_common_virtio_error_t virtio_scmi_events_send_locked(hs_common_virtio_scmi_t 
             hs_common_virtio_queue_peek_rollback_locked(q, &cursor);
             return err == HS_COMMON_VIRTIO_ERR_STATE ? HS_COMMON_VIRTIO_OK : err;
         }
-        if(!se_chain_only_write(&chain) || chain.writable_len < 4u)
+        if(!hs_common_se_chain_only_write(&chain) || chain.writable_len < 4u)
         {
             hs_common_virtio_queue_peek_rollback_locked(q, &cursor);
             break;
@@ -260,7 +260,7 @@ hs_common_virtio_error_t virtio_scmi_events_send_locked(hs_common_virtio_scmi_t 
             return err;
         }
         uint8_t hbuf[4];
-        se_wr32(hbuf, entry->hdr);
+        hs_common_se_wr32(hbuf, entry->hdr);
         if(hs_common_virtio_chain_write(&chain, &dev->base.mem, 0, hbuf,
                 sizeof(hbuf), NULL) != HS_COMMON_VIRTIO_OK)
         {
@@ -302,7 +302,7 @@ hs_common_virtio_error_t virtio_scmi_events_send_locked(hs_common_virtio_scmi_t 
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void se_event_cb(hs_common_virtio_scmi_t *dev, const hs_common_virtio_scmi_p2a_msg_t *m)
+static void hs_common_se_event_cb(hs_common_virtio_scmi_t *dev, const hs_common_virtio_scmi_p2a_msg_t *m)
 {
     if(dev == NULL || m == NULL)
     {
@@ -350,5 +350,5 @@ void virtio_scmi_events_poll_locked(hs_common_virtio_scmi_t *dev)
     {
         max = 8u;
     }
-    (void)dev->backend->poll_events(dev, se_event_cb, dev, max);
+    (void)dev->backend->poll_events(dev, hs_common_se_event_cb, dev, max);
 }

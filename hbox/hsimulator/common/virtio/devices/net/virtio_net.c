@@ -9,7 +9,7 @@
 #include "virtio_net_internal.h"
 #include <string.h>
 
-static bool virtio_net_req_feature(const hs_common_virtio_net_params_t *p, uint32_t bit)
+static bool hs_common_virtio_net_req_feature(const hs_common_virtio_net_params_t *p, uint32_t bit)
 {
     return hs_common_virtio_feature_test(&p->requested_features, bit);
 }
@@ -49,15 +49,15 @@ hs_common_virtio_error_t virtio_net_ops_init_cb(hs_common_virtio_device_t *dev)
     }
     uint64_t caps = self->backend_copy.caps[0];
     bool hash_cap = (caps & HS_COMMON_VIRTIO_NET_CAP_RX_HASH) != 0;
-    if(hash_cap && (virtio_net_req_feature(p, HS_COMMON_VIRTIO_NET_F_RSS) ||
-                    virtio_net_req_feature(p, HS_COMMON_VIRTIO_NET_F_HASH_REPORT)))
+    if(hash_cap && (hs_common_virtio_net_req_feature(p, HS_COMMON_VIRTIO_NET_F_RSS) ||
+                    hs_common_virtio_net_req_feature(p, HS_COMMON_VIRTIO_NET_F_HASH_REPORT)))
     {
         if(p->rss_max_key_size < HS_COMMON_VIRTIO_NET_RSS_MAX_KEY_SIZE)
         {
             return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
         }
     }
-    if(hash_cap && virtio_net_req_feature(p, HS_COMMON_VIRTIO_NET_F_RSS))
+    if(hash_cap && hs_common_virtio_net_req_feature(p, HS_COMMON_VIRTIO_NET_F_RSS))
     {
         if(p->rss_max_indirection_table_length <
            HS_COMMON_VIRTIO_NET_RSS_MAX_TABLE_LEN)
@@ -65,7 +65,7 @@ hs_common_virtio_error_t virtio_net_ops_init_cb(hs_common_virtio_device_t *dev)
             return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
         }
     }
-    if(virtio_net_req_feature(p, HS_COMMON_VIRTIO_NET_F_RSS_CONTEXT))
+    if(hs_common_virtio_net_req_feature(p, HS_COMMON_VIRTIO_NET_F_RSS_CONTEXT))
     {
         if(p->max_rss_contexts < 1u ||
            p->max_rss_contexts > HS_COMMON_VIRTIO_NET_MAX_RSS_CONTEXTS)

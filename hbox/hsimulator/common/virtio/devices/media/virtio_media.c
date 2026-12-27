@@ -283,7 +283,7 @@ hs_common_virtio_error_t virtio_media_queue_notify_cb(hs_common_virtio_device_t 
     return virtio_media_events_send_locked(d);
 }
 
-static void virtio_media_completion_cb(hs_common_virtio_media_t *dev, uint64_t token,
+static void hs_common_virtio_media_completion_cb(hs_common_virtio_media_t *dev, uint64_t token,
         void *req_ctx, int status)
 {
     if(dev == NULL || token == 0)
@@ -322,7 +322,7 @@ hs_common_virtio_error_t virtio_media_loop_cb(hs_common_virtio_device_t *dev)
            !hs_common_virtio_queue_is_resetting_locked(q0))
         {
             (void)d->backend->poll_completions(d,
-                    virtio_media_completion_cb, d, 8u);
+                    hs_common_virtio_media_completion_cb, d, 8u);
         }
     }
     if(d->cmd.active && d->cmd.pending && d->cmd.completion_ready)

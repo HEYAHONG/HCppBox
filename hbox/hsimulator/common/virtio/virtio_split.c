@@ -10,7 +10,7 @@
 #include "virtio_device.h"
 #include <string.h>
 
-static hs_common_virtio_error_t virtio_split_fatal(hs_common_virtio_queue_t *q,
+static hs_common_virtio_error_t hs_common_virtio_split_fatal(hs_common_virtio_queue_t *q,
         hs_common_virtio_error_t err)
 {
     if(q != NULL && q->dev != NULL)
@@ -20,7 +20,7 @@ static hs_common_virtio_error_t virtio_split_fatal(hs_common_virtio_queue_t *q,
     return err;
 }
 
-static hs_common_virtio_error_t virtio_split_read_desc(hs_common_virtio_queue_t *q,
+static hs_common_virtio_error_t hs_common_virtio_split_read_desc(hs_common_virtio_queue_t *q,
         uint32_t index, uint64_t *addr, uint32_t *len, uint16_t *flags, uint16_t *next)
 {
     uint8_t buf[16];
@@ -50,7 +50,7 @@ static hs_common_virtio_error_t virtio_split_read_desc(hs_common_virtio_queue_t 
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_split_add_segment(hs_common_virtio_chain_t *chain,
+static hs_common_virtio_error_t hs_common_virtio_split_add_segment(hs_common_virtio_chain_t *chain,
         uint64_t addr, uint32_t len, bool write)
 {
     if(!hs_common_virtio_range_valid(addr, len))
@@ -87,7 +87,7 @@ static hs_common_virtio_error_t virtio_split_add_segment(hs_common_virtio_chain_
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_split_parse_chain(hs_common_virtio_queue_t *q,
+static hs_common_virtio_error_t hs_common_virtio_split_parse_chain(hs_common_virtio_queue_t *q,
         uint32_t head, hs_common_virtio_chain_t *chain)
 {
     memset(chain, 0, sizeof(*chain));
@@ -105,7 +105,7 @@ static hs_common_virtio_error_t virtio_split_parse_chain(hs_common_virtio_queue_
         uint32_t len = 0;
         uint16_t flags = 0;
         uint16_t next = 0;
-        hs_common_virtio_error_t err = virtio_split_read_desc(q, cur, &addr, &len, &flags, &next);
+        hs_common_virtio_error_t err = hs_common_virtio_split_read_desc(q, cur, &addr, &len, &flags, &next);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
@@ -161,7 +161,7 @@ static hs_common_virtio_error_t virtio_split_parse_chain(hs_common_virtio_queue_
                     return HS_COMMON_VIRTIO_ERR_DESC;
                 }
                 bool ewrite = (eflags & HS_COMMON_VIRTIO_DESC_F_WRITE) != 0;
-                err = virtio_split_add_segment(chain, eaddr, elen, ewrite);
+                err = hs_common_virtio_split_add_segment(chain, eaddr, elen, ewrite);
                 if(err != HS_COMMON_VIRTIO_OK)
                 {
                     return err;
@@ -184,7 +184,7 @@ static hs_common_virtio_error_t virtio_split_parse_chain(hs_common_virtio_queue_
             break;
         }
         bool write = (flags & HS_COMMON_VIRTIO_DESC_F_WRITE) != 0;
-        err = virtio_split_add_segment(chain, addr, len, write);
+        err = hs_common_virtio_split_add_segment(chain, addr, len, write);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
@@ -204,7 +204,7 @@ static hs_common_virtio_error_t virtio_split_parse_chain(hs_common_virtio_queue_
     return HS_COMMON_VIRTIO_OK;
 }
 
-static bool virtio_split_pop_state_ok(hs_common_virtio_queue_t *q)
+static bool hs_common_virtio_split_pop_state_ok(hs_common_virtio_queue_t *q)
 {
     if(q == NULL || q->dev == NULL || !q->flags.ready ||
        q->flags.broken || q->flags.resetting || q->size == 0)
@@ -221,7 +221,7 @@ hs_common_virtio_error_t hs_common_virtio_split_pop_locked(
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    if(!virtio_split_pop_state_ok(q))
+    if(!hs_common_virtio_split_pop_state_ok(q))
     {
         return HS_COMMON_VIRTIO_ERR_STATE;
     }
@@ -231,13 +231,13 @@ hs_common_virtio_error_t hs_common_virtio_split_pop_locked(
             &q->dev->mem, q->driver_addr + 2u, legacy, &avail_idx);
     if(err != HS_COMMON_VIRTIO_OK)
     {
-        return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+        return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
     }
     hs_common_virtio_read_barrier();
     uint16_t avail = (uint16_t)(avail_idx - q->last_avail_idx);
     if(avail > q->size)
     {
-        return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
+        return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
     }
     if(avail == 0)
     {
@@ -245,7 +245,7 @@ hs_common_virtio_error_t hs_common_virtio_split_pop_locked(
     }
     if(q->inuse >= q->size)
     {
-        return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
+        return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
     }
     uint16_t next_idx = q->last_avail_idx;
     uint16_t head = 0;
@@ -253,17 +253,17 @@ hs_common_virtio_error_t hs_common_virtio_split_pop_locked(
             q->driver_addr + 4u + 2u * (uint32_t)(next_idx % q->size), legacy, &head);
     if(err != HS_COMMON_VIRTIO_OK)
     {
-        return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+        return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
     }
     next_idx++;
     if(head >= q->size)
     {
-        return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
+        return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
     }
-    err = virtio_split_parse_chain(q, head, chain);
+    err = hs_common_virtio_split_parse_chain(q, head, chain);
     if(err != HS_COMMON_VIRTIO_OK)
     {
-        return virtio_split_fatal(q, err);
+        return hs_common_virtio_split_fatal(q, err);
     }
     q->last_avail_idx = next_idx;
     q->inuse++;
@@ -277,7 +277,7 @@ hs_common_virtio_error_t hs_common_virtio_split_pop_locked(
                 q->device_addr + 4u + 8u * (uint64_t)q->size, legacy, q->last_avail_idx);
         if(err != HS_COMMON_VIRTIO_OK)
         {
-            return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+            return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
         }
         hs_common_virtio_write_barrier();
     }
@@ -296,7 +296,7 @@ hs_common_virtio_error_t hs_common_virtio_split_peek_next_locked(
     {
         return HS_COMMON_VIRTIO_ERR_STATE;
     }
-    if(!virtio_split_pop_state_ok(q))
+    if(!hs_common_virtio_split_pop_state_ok(q))
     {
         return HS_COMMON_VIRTIO_ERR_STATE;
     }
@@ -306,13 +306,13 @@ hs_common_virtio_error_t hs_common_virtio_split_peek_next_locked(
             &q->dev->mem, q->driver_addr + 2u, legacy, &avail_idx);
     if(err != HS_COMMON_VIRTIO_OK)
     {
-        return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+        return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
     }
     hs_common_virtio_read_barrier();
     uint16_t avail = (uint16_t)(avail_idx - cursor->split_next_idx);
     if(avail > q->size)
     {
-        return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
+        return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
     }
     if(avail == 0)
     {
@@ -324,21 +324,21 @@ hs_common_virtio_error_t hs_common_virtio_split_peek_next_locked(
             q->driver_addr + 4u + 2u * (uint32_t)(next_idx % q->size), legacy, &head);
     if(err != HS_COMMON_VIRTIO_OK)
     {
-        return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+        return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
     }
     next_idx++;
     if(head >= q->size)
     {
-        return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
+        return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
     }
-    err = virtio_split_parse_chain(q, head, chain);
+    err = hs_common_virtio_split_parse_chain(q, head, chain);
     if(err != HS_COMMON_VIRTIO_OK)
     {
-        return virtio_split_fatal(q, err);
+        return hs_common_virtio_split_fatal(q, err);
     }
     if((uint64_t)q->inuse + cursor->inuse_add + 1u > q->size)
     {
-        return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
+        return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
     }
     chain->seq = cursor->seq_base + cursor->peeked;
     cursor->peeked++;
@@ -358,7 +358,7 @@ hs_common_virtio_error_t hs_common_virtio_split_peek_commit_locked(
     {
         return HS_COMMON_VIRTIO_ERR_STATE;
     }
-    if(!virtio_split_pop_state_ok(q))
+    if(!hs_common_virtio_split_pop_state_ok(q))
     {
         return HS_COMMON_VIRTIO_ERR_STATE;
     }
@@ -378,7 +378,7 @@ hs_common_virtio_error_t hs_common_virtio_split_peek_commit_locked(
                 q->flags.legacy != 0, q->last_avail_idx);
         if(err != HS_COMMON_VIRTIO_OK)
         {
-            return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+            return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
         }
         hs_common_virtio_write_barrier();
     }
@@ -408,13 +408,13 @@ hs_common_virtio_error_t hs_common_virtio_split_avail_count_locked(
             &q->dev->mem, q->driver_addr + 2u, legacy, &avail_idx);
     if(err != HS_COMMON_VIRTIO_OK)
     {
-        return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+        return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
     }
     hs_common_virtio_read_barrier();
     uint16_t avail = (uint16_t)(avail_idx - q->last_avail_idx);
     if(avail > q->size)
     {
-        return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
+        return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
     }
     *count = avail < max_count ? (uint32_t)avail : max_count;
     return HS_COMMON_VIRTIO_OK;
@@ -444,7 +444,7 @@ hs_common_virtio_error_t hs_common_virtio_split_complete_batch_locked(
     }
     if(count > q->inuse)
     {
-        return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
+        return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_DESC);
     }
     bool inorder = hs_common_virtio_device_feature_negotiated_locked(dev,
             HS_COMMON_VIRTIO_F_IN_ORDER);
@@ -454,7 +454,7 @@ hs_common_virtio_error_t hs_common_virtio_split_complete_batch_locked(
         {
             if(items[i].seq != (uint32_t)(q->seq_complete + i))
             {
-                return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_ORDER);
+                return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_ORDER);
             }
         }
     }
@@ -471,7 +471,7 @@ hs_common_virtio_error_t hs_common_virtio_split_complete_batch_locked(
         }
         if(err != HS_COMMON_VIRTIO_OK)
         {
-            return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+            return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
         }
         hs_common_virtio_write_barrier();
     }
@@ -481,7 +481,7 @@ hs_common_virtio_error_t hs_common_virtio_split_complete_batch_locked(
             &dev->mem, q->device_addr + 2u, legacy, new_used);
     if(err != HS_COMMON_VIRTIO_OK)
     {
-        return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+        return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
     }
     q->used_idx = new_used;
     q->inuse -= count;
@@ -625,7 +625,7 @@ hs_common_virtio_error_t hs_common_virtio_split_set_avail_notify_suppress_locked
                 &q->dev->mem, q->device_addr, legacy, &flags);
         if(err != HS_COMMON_VIRTIO_OK)
         {
-            return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+            return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
         }
         if((flags & HS_COMMON_VIRTIO_USED_F_NO_NOTIFY) != 0)
         {
@@ -634,7 +634,7 @@ hs_common_virtio_error_t hs_common_virtio_split_set_avail_notify_suppress_locked
                     &q->dev->mem, q->device_addr, legacy, flags);
             if(err != HS_COMMON_VIRTIO_OK)
             {
-                return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+                return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
             }
         }
         uint16_t event = enable_notify ? q->last_avail_idx :
@@ -643,7 +643,7 @@ hs_common_virtio_error_t hs_common_virtio_split_set_avail_notify_suppress_locked
                 q->device_addr + 4u + 8u * (uint64_t)q->size, legacy, event);
         if(err != HS_COMMON_VIRTIO_OK)
         {
-            return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+            return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
         }
         hs_common_virtio_write_barrier();
     }
@@ -654,7 +654,7 @@ hs_common_virtio_error_t hs_common_virtio_split_set_avail_notify_suppress_locked
                 &q->dev->mem, q->device_addr, legacy, &flags);
         if(err != HS_COMMON_VIRTIO_OK)
         {
-            return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+            return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
         }
         if(enable_notify)
         {
@@ -668,7 +668,7 @@ hs_common_virtio_error_t hs_common_virtio_split_set_avail_notify_suppress_locked
                 &q->dev->mem, q->device_addr, legacy, flags);
         if(err != HS_COMMON_VIRTIO_OK)
         {
-            return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+            return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
         }
         hs_common_virtio_write_barrier();
     }
@@ -704,7 +704,7 @@ hs_common_virtio_error_t hs_common_virtio_split_enable_init_locked(
     }
     if(err != HS_COMMON_VIRTIO_OK)
     {
-        return virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
+        return hs_common_virtio_split_fatal(q, HS_COMMON_VIRTIO_ERR_IO);
     }
     hs_common_virtio_write_barrier();
     return HS_COMMON_VIRTIO_OK;

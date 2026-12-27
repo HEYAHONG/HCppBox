@@ -9,12 +9,12 @@
 #include "virtio_media_internal.h"
 #include <string.h>
 
-static uint32_t mv_rd32(const uint8_t *buf)
+static uint32_t hs_common_mv_rd32(const uint8_t *buf)
 {
     return hs_common_virtio_decode_u32(buf, false);
 }
 
-static bool mv_nonzero8(const uint8_t *buf)
+static bool hs_common_mv_nonzero8(const uint8_t *buf)
 {
     for(uint32_t i = 0; i < 8u; i++)
     {
@@ -26,7 +26,7 @@ static bool mv_nonzero8(const uint8_t *buf)
     return false;
 }
 
-static bool mv_fits(uint32_t len, uint32_t off, uint32_t size)
+static bool hs_common_mv_fits(uint32_t len, uint32_t off, uint32_t size)
 {
     return off <= len && size <= len - off;
 }
@@ -54,23 +54,23 @@ void virtio_media_ioctl_apply_pointer_rules_locked(hs_common_virtio_media_t *dev
         {
             return;
         }
-        uint32_t type = mv_rd32(in + MEDIA_V4L2_BUFFER_OFF_TYPE);
-        uint32_t memory = mv_rd32(in + MEDIA_V4L2_BUFFER_OFF_MEMORY);
+        uint32_t type = hs_common_mv_rd32(in + MEDIA_V4L2_BUFFER_OFF_TYPE);
+        uint32_t memory = hs_common_mv_rd32(in + MEDIA_V4L2_BUFFER_OFF_MEMORY);
         bool multi = (type == MEDIA_V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE ||
                       type == MEDIA_V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE);
         if(multi)
         {
-            uint32_t count = mv_rd32(in + MEDIA_V4L2_BUFFER_OFF_LENGTH);
+            uint32_t count = hs_common_mv_rd32(in + MEDIA_V4L2_BUFFER_OFF_LENGTH);
             const uint8_t *in_ptr = in + MEDIA_V4L2_BUFFER_OFF_M;
-            if(count > 0 || mv_nonzero8(in_ptr))
+            if(count > 0 || hs_common_mv_nonzero8(in_ptr))
             {
                 memcpy(out + MEDIA_V4L2_BUFFER_OFF_M, in_ptr, 8u);
             }
             for(uint32_t i = 0; i < count && i < VIRTIO_MEDIA_MAX_PLANES; i++)
             {
                 uint32_t poff = MEDIA_V4L2_BUFFER_SIZE + i * MEDIA_V4L2_PLANE_SIZE;
-                if(!mv_fits(in_len, poff, MEDIA_V4L2_PLANE_SIZE) ||
-                   !mv_fits(out_len, poff, MEDIA_V4L2_PLANE_SIZE))
+                if(!hs_common_mv_fits(in_len, poff, MEDIA_V4L2_PLANE_SIZE) ||
+                   !hs_common_mv_fits(out_len, poff, MEDIA_V4L2_PLANE_SIZE))
                 {
                     break;
                 }
@@ -110,9 +110,9 @@ void virtio_media_ioctl_apply_pointer_rules_locked(hs_common_virtio_media_t *dev
         {
             return;
         }
-        uint32_t count = mv_rd32(in + MEDIA_V4L2_EXT_CONTROLS_OFF_COUNT);
+        uint32_t count = hs_common_mv_rd32(in + MEDIA_V4L2_EXT_CONTROLS_OFF_COUNT);
         const uint8_t *in_ptr = in + MEDIA_V4L2_EXT_CONTROLS_OFF_CONTROLS;
-        if(count > 0 || mv_nonzero8(in_ptr))
+        if(count > 0 || hs_common_mv_nonzero8(in_ptr))
         {
             memcpy(out + MEDIA_V4L2_EXT_CONTROLS_OFF_CONTROLS, in_ptr, 8u);
         }
@@ -120,12 +120,12 @@ void virtio_media_ioctl_apply_pointer_rules_locked(hs_common_virtio_media_t *dev
         {
             uint32_t coff = MEDIA_V4L2_EXT_CONTROLS_SIZE +
                     i * MEDIA_V4L2_EXT_CONTROL_SIZE;
-            if(!mv_fits(in_len, coff, MEDIA_V4L2_EXT_CONTROL_SIZE) ||
-               !mv_fits(out_len, coff, MEDIA_V4L2_EXT_CONTROL_SIZE))
+            if(!hs_common_mv_fits(in_len, coff, MEDIA_V4L2_EXT_CONTROL_SIZE) ||
+               !hs_common_mv_fits(out_len, coff, MEDIA_V4L2_EXT_CONTROL_SIZE))
             {
                 break;
             }
-            uint32_t size = mv_rd32(in + coff + MEDIA_V4L2_EXT_CONTROL_OFF_SIZE);
+            uint32_t size = hs_common_mv_rd32(in + coff + MEDIA_V4L2_EXT_CONTROL_OFF_SIZE);
             const uint8_t *u = in + coff + MEDIA_V4L2_EXT_CONTROL_OFF_VALUE;
             if(size > 0)
             {
@@ -136,8 +136,8 @@ void virtio_media_ioctl_apply_pointer_rules_locked(hs_common_virtio_media_t *dev
     }
     if(code == MEDIA_VIDIOC_EXPBUF)
     {
-        if(mv_fits(in_len, MEDIA_V4L2_EXPORTBUFFER_OFF_FD, 4u) &&
-           mv_fits(out_len, MEDIA_V4L2_EXPORTBUFFER_OFF_FD, 4u))
+        if(hs_common_mv_fits(in_len, MEDIA_V4L2_EXPORTBUFFER_OFF_FD, 4u) &&
+           hs_common_mv_fits(out_len, MEDIA_V4L2_EXPORTBUFFER_OFF_FD, 4u))
         {
             memcpy(out + MEDIA_V4L2_EXPORTBUFFER_OFF_FD,
                     in + MEDIA_V4L2_EXPORTBUFFER_OFF_FD, 4u);

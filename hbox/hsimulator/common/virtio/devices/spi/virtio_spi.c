@@ -14,30 +14,30 @@
 #define VIRTIO_SPI_STATE_WAIT 2u
 #define VIRTIO_SPI_STATE_DONE 3u
 
-static bool virtio_spi_tx_read(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t token, uint32_t generation,
+static bool hs_common_virtio_spi_tx_read(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t token, uint32_t generation,
         size_t off, uint8_t *data, size_t len);
-static bool virtio_spi_tx_write(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t token, uint32_t generation,
+static bool hs_common_virtio_spi_tx_write(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t token, uint32_t generation,
         size_t off, const uint8_t *data, size_t len);
-static bool virtio_spi_rx_read(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t token, uint32_t generation,
+static bool hs_common_virtio_spi_rx_read(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t token, uint32_t generation,
         size_t off, uint8_t *data, size_t len);
-static bool virtio_spi_rx_write(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t token, uint32_t generation,
+static bool hs_common_virtio_spi_rx_write(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t token, uint32_t generation,
         size_t off, const uint8_t *data, size_t len);
 
-static void virtio_spi_ctx_clear(hs_common_virtio_spi_t *dev)
+static void hs_common_virtio_spi_ctx_clear(hs_common_virtio_spi_t *dev)
 {
     memset(&dev->active_ctx, 0, sizeof(dev->active_ctx));
     dev->active_ctx.state = VIRTIO_SPI_STATE_IDLE;
     dev->active_ctx.tx_buf.ctx = &dev->active_ctx;
     dev->active_ctx.tx_buf.kind = 1;
-    dev->active_ctx.tx_buf.read = virtio_spi_tx_read;
-    dev->active_ctx.tx_buf.write = virtio_spi_tx_write;
+    dev->active_ctx.tx_buf.read = hs_common_virtio_spi_tx_read;
+    dev->active_ctx.tx_buf.write = hs_common_virtio_spi_tx_write;
     dev->active_ctx.rx_buf.ctx = &dev->active_ctx;
     dev->active_ctx.rx_buf.kind = 2;
-    dev->active_ctx.rx_buf.read = virtio_spi_rx_read;
-    dev->active_ctx.rx_buf.write = virtio_spi_rx_write;
+    dev->active_ctx.rx_buf.read = hs_common_virtio_spi_rx_read;
+    dev->active_ctx.rx_buf.write = hs_common_virtio_spi_rx_write;
 }
 
-static uint64_t virtio_spi_next_token(hs_common_virtio_spi_t *dev)
+static uint64_t hs_common_virtio_spi_next_token(hs_common_virtio_spi_t *dev)
 {
     do
     {
@@ -46,16 +46,16 @@ static uint64_t virtio_spi_next_token(hs_common_virtio_spi_t *dev)
     return dev->next_token;
 }
 
-static bool virtio_spi_ctx_aligned(const hs_common_virtio_spi_req_ctx_t *ctx)
+static bool hs_common_virtio_spi_ctx_aligned(const hs_common_virtio_spi_req_ctx_t *ctx)
 {
     return ctx != NULL &&
            (((uintptr_t)ctx) % _Alignof(hs_common_virtio_spi_req_ctx_t)) == 0;
 }
 
-static bool virtio_spi_access_valid(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t token, uint32_t generation,
+static bool hs_common_virtio_spi_access_valid(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t token, uint32_t generation,
         hs_common_virtio_spi_t **dev_out)
 {
-    if(!virtio_spi_ctx_aligned(ctxp))
+    if(!hs_common_virtio_spi_ctx_aligned(ctxp))
     {
         return false;
     }
@@ -81,11 +81,11 @@ static bool virtio_spi_access_valid(hs_common_virtio_spi_req_ctx_t *ctxp, uint64
     return true;
 }
 
-static bool virtio_spi_tx_read(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t token, uint32_t generation,
+static bool hs_common_virtio_spi_tx_read(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t token, uint32_t generation,
         size_t off, uint8_t *data, size_t len)
 {
     hs_common_virtio_spi_t *dev = NULL;
-    if(!virtio_spi_access_valid(ctxp, token, generation, &dev))
+    if(!hs_common_virtio_spi_access_valid(ctxp, token, generation, &dev))
     {
         return false;
     }
@@ -99,7 +99,7 @@ static bool virtio_spi_tx_read(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t to
             (uint64_t)32u + (uint64_t)off, data, len, NULL) == HS_COMMON_VIRTIO_OK;
 }
 
-static bool virtio_spi_tx_write(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t token, uint32_t generation,
+static bool hs_common_virtio_spi_tx_write(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t token, uint32_t generation,
         size_t off, const uint8_t *data, size_t len)
 {
     (void)ctxp;
@@ -111,7 +111,7 @@ static bool virtio_spi_tx_write(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t t
     return false;
 }
 
-static bool virtio_spi_rx_read(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t token, uint32_t generation,
+static bool hs_common_virtio_spi_rx_read(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t token, uint32_t generation,
         size_t off, uint8_t *data, size_t len)
 {
     (void)ctxp;
@@ -123,11 +123,11 @@ static bool virtio_spi_rx_read(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t to
     return false;
 }
 
-static bool virtio_spi_rx_write(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t token, uint32_t generation,
+static bool hs_common_virtio_spi_rx_write(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t token, uint32_t generation,
         size_t off, const uint8_t *data, size_t len)
 {
     hs_common_virtio_spi_t *dev = NULL;
-    if(!virtio_spi_access_valid(ctxp, token, generation, &dev))
+    if(!hs_common_virtio_spi_access_valid(ctxp, token, generation, &dev))
     {
         return false;
     }
@@ -159,7 +159,7 @@ static bool virtio_spi_rx_write(hs_common_virtio_spi_req_ctx_t *ctxp, uint64_t t
     return true;
 }
 
-static hs_common_virtio_error_t virtio_spi_complete_chain_locked(
+static hs_common_virtio_error_t hs_common_virtio_spi_complete_chain_locked(
         hs_common_virtio_spi_t *dev, const hs_common_virtio_chain_t *chain,
         uint32_t used_len, bool has_write)
 {
@@ -179,7 +179,7 @@ static hs_common_virtio_error_t virtio_spi_complete_chain_locked(
     return hs_common_virtio_queue_complete_locked(q, &c, NULL);
 }
 
-static hs_common_virtio_error_t virtio_spi_write_result_locked(
+static hs_common_virtio_error_t hs_common_virtio_spi_write_result_locked(
         hs_common_virtio_spi_t *dev, const hs_common_virtio_chain_t *chain,
         uint32_t result_off, uint8_t result, uint32_t used_len)
 {
@@ -190,27 +190,27 @@ static hs_common_virtio_error_t virtio_spi_write_result_locked(
     {
         return err;
     }
-    return virtio_spi_complete_chain_locked(dev, chain, used_len, true);
+    return hs_common_virtio_spi_complete_chain_locked(dev, chain, used_len, true);
 }
 
-static hs_common_virtio_error_t virtio_spi_finish_bad_chain_locked(
+static hs_common_virtio_error_t hs_common_virtio_spi_finish_bad_chain_locked(
         hs_common_virtio_spi_t *dev, const hs_common_virtio_chain_t *chain,
         uint8_t result)
 {
     uint64_t in_len = chain->writable_len;
     if(in_len == 0)
     {
-        return virtio_spi_complete_chain_locked(dev, chain, 0, false);
+        return hs_common_virtio_spi_complete_chain_locked(dev, chain, 0, false);
     }
     if(in_len > 0xffffffffULL)
     {
         return HS_COMMON_VIRTIO_ERR_RANGE;
     }
-    return virtio_spi_write_result_locked(dev, chain, (uint32_t)(in_len - 1),
+    return hs_common_virtio_spi_write_result_locked(dev, chain, (uint32_t)(in_len - 1),
             result, (uint32_t)in_len);
 }
 
-static hs_common_virtio_error_t virtio_spi_finalize_active_locked(
+static hs_common_virtio_error_t hs_common_virtio_spi_finalize_active_locked(
         hs_common_virtio_spi_t *dev)
 {
     hs_common_virtio_spi_req_ctx_t *ctx = &dev->active_ctx;
@@ -232,13 +232,13 @@ static hs_common_virtio_error_t virtio_spi_finalize_active_locked(
     {
         result = HS_COMMON_VIRTIO_SPI_TRANS_ERR;
     }
-    hs_common_virtio_error_t err = virtio_spi_write_result_locked(dev, &chain,
+    hs_common_virtio_error_t err = hs_common_virtio_spi_write_result_locked(dev, &chain,
             result_off, result, used_len);
-    virtio_spi_ctx_clear(dev);
+    hs_common_virtio_spi_ctx_clear(dev);
     return err;
 }
 
-static bool virtio_spi_check_nbits(uint8_t nbits, uint8_t supported)
+static bool hs_common_virtio_spi_check_nbits(uint8_t nbits, uint8_t supported)
 {
     if(nbits == 0 || nbits == 1)
     {
@@ -259,7 +259,7 @@ static bool virtio_spi_check_nbits(uint8_t nbits, uint8_t supported)
     return false;
 }
 
-static bool virtio_spi_validate_params(const hs_common_virtio_spi_config_t *cfg,
+static bool hs_common_virtio_spi_validate_params(const hs_common_virtio_spi_config_t *cfg,
         const hs_common_virtio_spi_transfer_head_cfg_t *head)
 {
     if(head->chip_select_id >= cfg->cs_max_number)
@@ -289,8 +289,8 @@ static bool virtio_spi_validate_params(const hs_common_virtio_spi_config_t *cfg,
     {
         return false;
     }
-    if(!virtio_spi_check_nbits(head->tx_nbits, cfg->tx_nbits_supported) ||
-       !virtio_spi_check_nbits(head->rx_nbits, cfg->rx_nbits_supported))
+    if(!hs_common_virtio_spi_check_nbits(head->tx_nbits, cfg->tx_nbits_supported) ||
+       !hs_common_virtio_spi_check_nbits(head->rx_nbits, cfg->rx_nbits_supported))
     {
         return false;
     }
@@ -356,18 +356,18 @@ static bool virtio_spi_validate_params(const hs_common_virtio_spi_config_t *cfg,
     return true;
 }
 
-static hs_common_virtio_error_t virtio_spi_handle_chain_locked(
+static hs_common_virtio_error_t hs_common_virtio_spi_handle_chain_locked(
         hs_common_virtio_spi_t *dev, const hs_common_virtio_chain_t *chain)
 {
     uint64_t out_len64 = chain->readable_len;
     uint64_t in_len64 = chain->writable_len;
     if(in_len64 == 0)
     {
-        return virtio_spi_complete_chain_locked(dev, chain, 0, false);
+        return hs_common_virtio_spi_complete_chain_locked(dev, chain, 0, false);
     }
     if(out_len64 < 32u || in_len64 > 0xffffffffULL || out_len64 > 0xffffffffULL)
     {
-        return virtio_spi_finish_bad_chain_locked(dev, chain,
+        return hs_common_virtio_spi_finish_bad_chain_locked(dev, chain,
                 HS_COMMON_VIRTIO_SPI_TRANS_PARAM_ERR);
     }
     uint8_t hdr[32];
@@ -400,16 +400,16 @@ static hs_common_virtio_error_t virtio_spi_handle_chain_locked(
     bool full_duplex = tx_len > 0 && rx_len > 0;
     if(full_duplex && tx_len != rx_len)
     {
-        return virtio_spi_finish_bad_chain_locked(dev, chain,
+        return hs_common_virtio_spi_finish_bad_chain_locked(dev, chain,
                 HS_COMMON_VIRTIO_SPI_TRANS_PARAM_ERR);
     }
-    if(!virtio_spi_validate_params(&dev->backend_copy.config, &head))
+    if(!hs_common_virtio_spi_validate_params(&dev->backend_copy.config, &head))
     {
-        return virtio_spi_finish_bad_chain_locked(dev, chain,
+        return hs_common_virtio_spi_finish_bad_chain_locked(dev, chain,
                 HS_COMMON_VIRTIO_SPI_TRANS_PARAM_ERR);
     }
-    uint64_t token = virtio_spi_next_token(dev);
-    virtio_spi_ctx_clear(dev);
+    uint64_t token = hs_common_virtio_spi_next_token(dev);
+    hs_common_virtio_spi_ctx_clear(dev);
     hs_common_virtio_spi_req_ctx_t *ctx = &dev->active_ctx;
     ctx->chain = *chain;
     ctx->token = token;
@@ -434,13 +434,13 @@ static hs_common_virtio_error_t virtio_spi_handle_chain_locked(
     ctx->tx_buf.ctx = ctx;
     ctx->tx_buf.kind = 1;
     ctx->tx_buf.len = tx_len;
-    ctx->tx_buf.read = virtio_spi_tx_read;
-    ctx->tx_buf.write = virtio_spi_tx_write;
+    ctx->tx_buf.read = hs_common_virtio_spi_tx_read;
+    ctx->tx_buf.write = hs_common_virtio_spi_tx_write;
     ctx->rx_buf.ctx = ctx;
     ctx->rx_buf.kind = 2;
     ctx->rx_buf.len = rx_len;
-    ctx->rx_buf.read = virtio_spi_rx_read;
-    ctx->rx_buf.write = virtio_spi_rx_write;
+    ctx->rx_buf.read = hs_common_virtio_spi_rx_read;
+    ctx->rx_buf.write = hs_common_virtio_spi_rx_write;
     hs_common_virtio_spi_backend_result_t res = dev->backend_copy.transfer(
             dev, token, ctx, &head, &ctx->tx_buf, &ctx->rx_buf);
     if(res == HS_COMMON_VIRTIO_SPI_BACKEND_PENDING)
@@ -454,15 +454,15 @@ static hs_common_virtio_error_t virtio_spi_handle_chain_locked(
             HS_COMMON_VIRTIO_SPI_TRANS_OK : HS_COMMON_VIRTIO_SPI_TRANS_ERR;
     ctx->done = 1;
     ctx->async_pending = 0;
-    return virtio_spi_finalize_active_locked(dev);
+    return hs_common_virtio_spi_finalize_active_locked(dev);
 }
 
-static hs_common_virtio_error_t virtio_spi_process_locked(hs_common_virtio_spi_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_spi_process_locked(hs_common_virtio_spi_t *dev,
         bool active)
 {
     if(dev->active_ctx.state == VIRTIO_SPI_STATE_WAIT && dev->active_ctx.done)
     {
-        hs_common_virtio_error_t err = virtio_spi_finalize_active_locked(dev);
+        hs_common_virtio_error_t err = hs_common_virtio_spi_finalize_active_locked(dev);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
@@ -494,7 +494,7 @@ static hs_common_virtio_error_t virtio_spi_process_locked(hs_common_virtio_spi_t
         {
             return err;
         }
-        err = virtio_spi_handle_chain_locked(dev, &chain);
+        err = hs_common_virtio_spi_handle_chain_locked(dev, &chain);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
@@ -507,7 +507,7 @@ static hs_common_virtio_error_t virtio_spi_process_locked(hs_common_virtio_spi_t
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_spi_get_features(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
+static hs_common_virtio_error_t hs_common_virtio_spi_get_features(hs_common_virtio_device_t *dev, hs_common_virtio_features_t *out)
 {
     (void)dev;
     if(out == NULL)
@@ -525,20 +525,20 @@ static hs_common_virtio_error_t virtio_spi_get_features(hs_common_virtio_device_
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_spi_validate_features(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
+static hs_common_virtio_error_t hs_common_virtio_spi_validate_features(hs_common_virtio_device_t *dev, const hs_common_virtio_features_t *guest)
 {
     (void)dev;
     (void)guest;
     return HS_COMMON_VIRTIO_OK;
 }
 
-static uint32_t virtio_spi_config_size_get(hs_common_virtio_device_t *dev)
+static uint32_t hs_common_virtio_spi_config_size_get(hs_common_virtio_device_t *dev)
 {
     (void)dev;
     return 32u;
 }
 
-static bool virtio_spi_config_read(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf,
+static bool hs_common_virtio_spi_config_read(hs_common_virtio_device_t *dev, uint32_t offset, uint8_t *buf,
         size_t len, bool legacy_native)
 {
     (void)dev;
@@ -565,7 +565,7 @@ static bool virtio_spi_config_read(hs_common_virtio_device_t *dev, uint32_t offs
     return true;
 }
 
-static bool virtio_spi_config_write(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf,
+static bool hs_common_virtio_spi_config_write(hs_common_virtio_device_t *dev, uint32_t offset, const uint8_t *buf,
         size_t len, bool legacy_native)
 {
     (void)dev;
@@ -576,19 +576,19 @@ static bool virtio_spi_config_write(hs_common_virtio_device_t *dev, uint32_t off
     return false;
 }
 
-static uint32_t virtio_spi_queue_size_max_get(hs_common_virtio_device_t *dev, uint32_t index)
+static uint32_t hs_common_virtio_spi_queue_size_max_get(hs_common_virtio_device_t *dev, uint32_t index)
 {
     (void)dev;
     return index == 0 ? HS_COMMON_VIRTIO_SPI_REQUESTQ_SIZE_MAX : 0u;
 }
 
-static uint32_t virtio_spi_queue_role_get(hs_common_virtio_device_t *dev, uint32_t index)
+static uint32_t hs_common_virtio_spi_queue_role_get(hs_common_virtio_device_t *dev, uint32_t index)
 {
     (void)dev;
     return index == 0 ? 1u : 0u;
 }
 
-static hs_common_virtio_error_t virtio_spi_queue_notify(hs_common_virtio_device_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_spi_queue_notify(hs_common_virtio_device_t *dev,
         uint32_t queue_index, const hs_common_virtio_notify_data_t *notify)
 {
     (void)dev;
@@ -606,7 +606,7 @@ static hs_common_virtio_error_t virtio_spi_queue_notify(hs_common_virtio_device_
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_spi_queue_reset(hs_common_virtio_device_t *dev, uint32_t queue_index)
+static hs_common_virtio_error_t hs_common_virtio_spi_queue_reset(hs_common_virtio_device_t *dev, uint32_t queue_index)
 {
     (void)dev;
     hs_common_virtio_spi_t *d = (hs_common_virtio_spi_t *)dev;
@@ -624,13 +624,13 @@ static hs_common_virtio_error_t virtio_spi_queue_reset(hs_common_virtio_device_t
         d->backend_copy.cancel(d, d->active_ctx.token,
                 &d->active_ctx);
     }
-    virtio_spi_ctx_clear(d);
+    hs_common_virtio_spi_ctx_clear(d);
     d->priv_generation++;
     d->request_work_pending = 0;
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_spi_reset(hs_common_virtio_device_t *dev,
+static void hs_common_virtio_spi_reset(hs_common_virtio_device_t *dev,
         bool legacy)
 {
     (void)dev;
@@ -646,12 +646,12 @@ static void virtio_spi_reset(hs_common_virtio_device_t *dev,
         d->backend_copy.cancel(d, d->active_ctx.token,
                 &d->active_ctx);
     }
-    virtio_spi_ctx_clear(d);
+    hs_common_virtio_spi_ctx_clear(d);
     d->priv_generation++;
     d->request_work_pending = 0;
 }
 
-static hs_common_virtio_error_t virtio_spi_loop_internal(hs_common_virtio_device_t *dev)
+static hs_common_virtio_error_t hs_common_virtio_spi_loop_internal(hs_common_virtio_device_t *dev)
 {
     (void)dev;
     hs_common_virtio_spi_t *d = (hs_common_virtio_spi_t *)dev;
@@ -661,10 +661,10 @@ static hs_common_virtio_error_t virtio_spi_loop_internal(hs_common_virtio_device
     }
     bool active = hs_common_virtio_device_can_process_locked(dev) &&
                   hs_common_virtio_device_config_update_allowed_locked(dev);
-    return virtio_spi_process_locked(d, active);
+    return hs_common_virtio_spi_process_locked(d, active);
 }
 
-static hs_common_virtio_suspend_result_t virtio_spi_suspend_ready(hs_common_virtio_device_t *dev, bool suspend)
+static hs_common_virtio_suspend_result_t hs_common_virtio_spi_suspend_ready(hs_common_virtio_device_t *dev, bool suspend)
 {
     (void)dev;
     hs_common_virtio_spi_t *d = (hs_common_virtio_spi_t *)dev;
@@ -683,7 +683,7 @@ static hs_common_virtio_suspend_result_t virtio_spi_suspend_ready(hs_common_virt
     return HS_COMMON_VIRTIO_SUSPEND_READY;
 }
 
-static hs_common_virtio_error_t virtio_spi_ops_init(hs_common_virtio_device_t *dev)
+static hs_common_virtio_error_t hs_common_virtio_spi_ops_init(hs_common_virtio_device_t *dev)
 {
     (void)dev;
     hs_common_virtio_spi_t *d = (hs_common_virtio_spi_t *)dev;
@@ -708,11 +708,11 @@ static hs_common_virtio_error_t virtio_spi_ops_init(hs_common_virtio_device_t *d
     d->priv_generation = 0;
     d->request_work_pending = 0;
     d->reserved_flags = 0;
-    virtio_spi_ctx_clear(d);
+    hs_common_virtio_spi_ctx_clear(d);
     return HS_COMMON_VIRTIO_OK;
 }
 
-static void virtio_spi_ops_deinit(hs_common_virtio_device_t *dev)
+static void hs_common_virtio_spi_ops_deinit(hs_common_virtio_device_t *dev)
 {
     (void)dev;
     hs_common_virtio_spi_t *d = (hs_common_virtio_spi_t *)dev;
@@ -726,7 +726,7 @@ static void virtio_spi_ops_deinit(hs_common_virtio_device_t *dev)
         d->backend_copy.cancel(d, d->active_ctx.token,
                 &d->active_ctx);
     }
-    virtio_spi_ctx_clear(d);
+    hs_common_virtio_spi_ctx_clear(d);
     if(d->backend != NULL && d->backend->deinit != NULL)
     {
         d->backend->deinit(d);
@@ -788,22 +788,22 @@ hs_common_virtio_error_t hs_common_virtio_spi_init(hs_common_virtio_spi_t *dev,
             HS_COMMON_VIRTIO_MMIO_VERSION_V3_BIT;
     ops->config_size_max = 32;
     ops->queue_count_max = 1;
-    ops->get_features = virtio_spi_get_features;
-    ops->validate_features = virtio_spi_validate_features;
+    ops->get_features = hs_common_virtio_spi_get_features;
+    ops->validate_features = hs_common_virtio_spi_validate_features;
     ops->features_commit = NULL;
-    ops->config_size_get = virtio_spi_config_size_get;
-    ops->config_read = virtio_spi_config_read;
-    ops->config_write = virtio_spi_config_write;
-    ops->queue_size_max_get = virtio_spi_queue_size_max_get;
-    ops->queue_role_get = virtio_spi_queue_role_get;
+    ops->config_size_get = hs_common_virtio_spi_config_size_get;
+    ops->config_read = hs_common_virtio_spi_config_read;
+    ops->config_write = hs_common_virtio_spi_config_write;
+    ops->queue_size_max_get = hs_common_virtio_spi_queue_size_max_get;
+    ops->queue_role_get = hs_common_virtio_spi_queue_role_get;
     ops->get_shm_region = NULL;
-    ops->queue_notify = virtio_spi_queue_notify;
-    ops->queue_reset = virtio_spi_queue_reset;
-    ops->suspend_ready = virtio_spi_suspend_ready;
-    ops->reset = virtio_spi_reset;
-    ops->loop = virtio_spi_loop_internal;
-    ops->init = virtio_spi_ops_init;
-    ops->deinit = virtio_spi_ops_deinit;
+    ops->queue_notify = hs_common_virtio_spi_queue_notify;
+    ops->queue_reset = hs_common_virtio_spi_queue_reset;
+    ops->suspend_ready = hs_common_virtio_spi_suspend_ready;
+    ops->reset = hs_common_virtio_spi_reset;
+    ops->loop = hs_common_virtio_spi_loop_internal;
+    ops->init = hs_common_virtio_spi_ops_init;
+    ops->deinit = hs_common_virtio_spi_ops_deinit;
     hs_common_virtio_device_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.ops = ops;

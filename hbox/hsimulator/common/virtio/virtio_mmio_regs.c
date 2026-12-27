@@ -8,7 +8,7 @@
  **************************************************************/
 #include "virtio_mmio.h"
 
-static bool virtio_mmio_regs_selected_queue_locked(hs_common_virtio_mmio_t *mmio,
+static bool hs_common_virtio_mmio_regs_selected_queue_locked(hs_common_virtio_mmio_t *mmio,
         hs_common_virtio_queue_t **q_out)
 {
     if(q_out != NULL)
@@ -34,7 +34,7 @@ static bool virtio_mmio_regs_selected_queue_locked(hs_common_virtio_mmio_t *mmio
     return index < dev->queue_count_max && q->size_max > 0 && q->role != 0;
 }
 
-static bool virtio_mmio_regs_queue_reset_supported_locked(hs_common_virtio_mmio_t *mmio,
+static bool hs_common_virtio_mmio_regs_queue_reset_supported_locked(hs_common_virtio_mmio_t *mmio,
         hs_common_virtio_queue_t *q, bool avail)
 {
     if(mmio == NULL || mmio->dev == NULL || !avail || q == NULL || q->size_max == 0 || q->role == 0)
@@ -82,13 +82,13 @@ uint32_t hs_common_virtio_mmio_regs_read_locked(hs_common_virtio_mmio_t *mmio,
     case 0x034u:
     {
         hs_common_virtio_queue_t *q = NULL;
-        bool avail = virtio_mmio_regs_selected_queue_locked(mmio, &q);
+        bool avail = hs_common_virtio_mmio_regs_selected_queue_locked(mmio, &q);
         return (avail && q != NULL) ? q->size_max : 0;
     }
     case 0x044u:
     {
         hs_common_virtio_queue_t *q = NULL;
-        bool avail = virtio_mmio_regs_selected_queue_locked(mmio, &q);
+        bool avail = hs_common_virtio_mmio_regs_selected_queue_locked(mmio, &q);
         return (avail && q != NULL && q->flags.ready) ? 1u : 0u;
     }
     case 0x060u:
@@ -103,8 +103,8 @@ uint32_t hs_common_virtio_mmio_regs_read_locked(hs_common_virtio_mmio_t *mmio,
     case 0x0c0u:
     {
         hs_common_virtio_queue_t *q = NULL;
-        bool avail = virtio_mmio_regs_selected_queue_locked(mmio, &q);
-        if(!virtio_mmio_regs_queue_reset_supported_locked(mmio, q, avail))
+        bool avail = hs_common_virtio_mmio_regs_selected_queue_locked(mmio, &q);
+        if(!hs_common_virtio_mmio_regs_queue_reset_supported_locked(mmio, q, avail))
         {
             return 0;
         }
@@ -165,7 +165,7 @@ void hs_common_virtio_mmio_regs_write_locked(hs_common_virtio_mmio_t *mmio,
     case 0x038u:
     {
         hs_common_virtio_queue_t *q = NULL;
-        bool avail = virtio_mmio_regs_selected_queue_locked(mmio, &q);
+        bool avail = hs_common_virtio_mmio_regs_selected_queue_locked(mmio, &q);
         if(avail && q != NULL && !q->flags.ready && !q->flags.resetting)
         {
             (void)hs_common_virtio_queue_set_size_locked(q, data);
@@ -175,7 +175,7 @@ void hs_common_virtio_mmio_regs_write_locked(hs_common_virtio_mmio_t *mmio,
     case 0x044u:
     {
         hs_common_virtio_queue_t *q = NULL;
-        bool avail = virtio_mmio_regs_selected_queue_locked(mmio, &q);
+        bool avail = hs_common_virtio_mmio_regs_selected_queue_locked(mmio, &q);
         if(avail && q != NULL)
         {
             if(data == 0)
@@ -213,7 +213,7 @@ void hs_common_virtio_mmio_regs_write_locked(hs_common_virtio_mmio_t *mmio,
     case 0x0a4u:
     {
         hs_common_virtio_queue_t *q = NULL;
-        bool avail = virtio_mmio_regs_selected_queue_locked(mmio, &q);
+        bool avail = hs_common_virtio_mmio_regs_selected_queue_locked(mmio, &q);
         if(!avail || q == NULL || q->flags.ready || q->flags.resetting)
         {
             break;
@@ -254,8 +254,8 @@ void hs_common_virtio_mmio_regs_write_locked(hs_common_virtio_mmio_t *mmio,
             break;
         }
         hs_common_virtio_queue_t *q = NULL;
-        bool avail = virtio_mmio_regs_selected_queue_locked(mmio, &q);
-        if(!virtio_mmio_regs_queue_reset_supported_locked(mmio, q, avail))
+        bool avail = hs_common_virtio_mmio_regs_selected_queue_locked(mmio, &q);
+        if(!hs_common_virtio_mmio_regs_queue_reset_supported_locked(mmio, q, avail))
         {
             break;
         }

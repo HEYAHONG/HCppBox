@@ -13,22 +13,22 @@
 #define VIRTIO_SOUND_ENOSPC 28
 #define VIRTIO_SOUND_EINVAL 22
 
-static uint32_t sp_rd32(const uint8_t *buf, uint32_t off)
+static uint32_t hs_common_sp_rd32(const uint8_t *buf, uint32_t off)
 {
     return hs_common_virtio_decode_u32(buf + off, false);
 }
 
-static void sp_wr32(uint8_t *buf, uint32_t v)
+static void hs_common_sp_wr32(uint8_t *buf, uint32_t v)
 {
     hs_common_virtio_encode_u32(buf, v, false);
 }
 
-static void sp_wr16(uint8_t *buf, uint16_t v)
+static void hs_common_sp_wr16(uint8_t *buf, uint16_t v)
 {
     hs_common_virtio_encode_u16(buf, v, false);
 }
 
-static void sp_slot_clear(hs_common_virtio_sound_io_slot_t *slot)
+static void hs_common_sp_slot_clear(hs_common_virtio_sound_io_slot_t *slot)
 {
     if(slot == NULL)
     {
@@ -42,7 +42,7 @@ static void sp_slot_clear(hs_common_virtio_sound_io_slot_t *slot)
 hs_common_virtio_error_t virtio_sound_pcm_drain_stream_io_locked(
         hs_common_virtio_sound_t *dev, uint32_t stream_id);
 
-static hs_common_virtio_error_t sp_complete_chain_status_locked(
+static hs_common_virtio_error_t hs_common_sp_complete_chain_status_locked(
         hs_common_virtio_sound_t *dev, uint32_t qidx,
         const hs_common_virtio_chain_t *chain, uint64_t offset,
         bool have_status, uint32_t status, uint32_t latency, uint32_t used_len)
@@ -50,8 +50,8 @@ static hs_common_virtio_error_t sp_complete_chain_status_locked(
     if(have_status)
     {
         uint8_t stbuf[8];
-        sp_wr32(stbuf + 0, status);
-        sp_wr32(stbuf + 4, latency);
+        hs_common_sp_wr32(stbuf + 0, status);
+        hs_common_sp_wr32(stbuf + 4, latency);
         if(hs_common_virtio_chain_write(chain, &dev->base.mem, offset, stbuf,
                 sizeof(stbuf), NULL) != HS_COMMON_VIRTIO_OK)
         {
@@ -75,19 +75,19 @@ static hs_common_virtio_error_t sp_complete_chain_status_locked(
     return hs_common_virtio_queue_complete_locked(q, &c, &notified);
 }
 
-static hs_common_virtio_error_t sp_complete_slot_locked(
+static hs_common_virtio_error_t hs_common_sp_complete_slot_locked(
         hs_common_virtio_sound_t *dev, hs_common_virtio_sound_io_slot_t *slot,
         uint64_t offset, uint32_t status, uint32_t latency, uint32_t used_len)
 {
     uint32_t qidx = slot->direction ? 3u : 2u;
-    hs_common_virtio_error_t err = sp_complete_chain_status_locked(dev, qidx,
+    hs_common_virtio_error_t err = hs_common_sp_complete_chain_status_locked(dev, qidx,
             &slot->chain, offset, true, status, latency, used_len);
     slot->token = 0;
-    sp_slot_clear(slot);
+    hs_common_sp_slot_clear(slot);
     return err;
 }
 
-static bool sp_find_free_slot(hs_common_virtio_sound_io_slot_t *slots,
+static bool hs_common_sp_find_free_slot(hs_common_virtio_sound_io_slot_t *slots,
         uint32_t *index_out)
 {
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_SND_MAX_PENDING_IO; i++)
@@ -101,7 +101,7 @@ static bool sp_find_free_slot(hs_common_virtio_sound_io_slot_t *slots,
     return false;
 }
 
-static bool sp_find_next_slot(hs_common_virtio_sound_io_slot_t *slots,
+static bool hs_common_sp_find_next_slot(hs_common_virtio_sound_io_slot_t *slots,
         bool stream_filter, uint32_t stream_id, uint32_t *index_out)
 {
     bool found = false;
@@ -159,7 +159,7 @@ hs_common_virtio_error_t virtio_sound_pcm_process_tx_locked(hs_common_virtio_sou
         }
         if(chain.writable_len < 8u)
         {
-            err = sp_complete_chain_status_locked(dev, 2u, &chain, 0, false, 0, 0, 0);
+            err = hs_common_sp_complete_chain_status_locked(dev, 2u, &chain, 0, false, 0, 0, 0);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
@@ -168,7 +168,7 @@ hs_common_virtio_error_t virtio_sound_pcm_process_tx_locked(hs_common_virtio_sou
         }
         if(chain.readable_len < 4u)
         {
-            err = sp_complete_chain_status_locked(dev, 2u, &chain, 0, true,
+            err = hs_common_sp_complete_chain_status_locked(dev, 2u, &chain, 0, true,
                     VIRTIO_SND_S_BAD_MSG, 0, 8u);
             if(err != HS_COMMON_VIRTIO_OK)
             {
@@ -180,10 +180,10 @@ hs_common_virtio_error_t virtio_sound_pcm_process_tx_locked(hs_common_virtio_sou
         if(hs_common_virtio_chain_read(&chain, &dev->base.mem, 0, xbuf, sizeof(xbuf),
                 NULL) != HS_COMMON_VIRTIO_OK)
         {
-            sp_complete_chain_status_locked(dev, 2u, &chain, 0, false, 0, 0, 0);
+            hs_common_sp_complete_chain_status_locked(dev, 2u, &chain, 0, false, 0, 0, 0);
             return HS_COMMON_VIRTIO_ERR_IO;
         }
-        uint32_t stream_id = sp_rd32(xbuf, 0);
+        uint32_t stream_id = hs_common_sp_rd32(xbuf, 0);
         bool ok = stream_id < dev->stream_count &&
                 dev->streams[stream_id].cfg.direction == VIRTIO_SND_D_OUTPUT &&
                 (dev->streams[stream_id].state == VIRTIO_SOUND_STATE_PREPARED ||
@@ -192,7 +192,7 @@ hs_common_virtio_error_t virtio_sound_pcm_process_tx_locked(hs_common_virtio_sou
         uint64_t frame64 = chain.readable_len - 4u;
         if(!ok || frame64 > 0xffffffffu)
         {
-            err = sp_complete_chain_status_locked(dev, 2u, &chain, 0, true,
+            err = hs_common_sp_complete_chain_status_locked(dev, 2u, &chain, 0, true,
                     VIRTIO_SND_S_BAD_MSG, 0, 8u);
             if(err != HS_COMMON_VIRTIO_OK)
             {
@@ -201,9 +201,9 @@ hs_common_virtio_error_t virtio_sound_pcm_process_tx_locked(hs_common_virtio_sou
             continue;
         }
         uint32_t idx = 0;
-        if(!sp_find_free_slot(dev->tx_slots, &idx))
+        if(!hs_common_sp_find_free_slot(dev->tx_slots, &idx))
         {
-            err = sp_complete_chain_status_locked(dev, 2u, &chain, 0, true,
+            err = hs_common_sp_complete_chain_status_locked(dev, 2u, &chain, 0, true,
                     VIRTIO_SND_S_IO_ERR, 0, 8u);
             if(err != HS_COMMON_VIRTIO_OK)
             {
@@ -212,7 +212,7 @@ hs_common_virtio_error_t virtio_sound_pcm_process_tx_locked(hs_common_virtio_sou
             continue;
         }
         hs_common_virtio_sound_io_slot_t *slot = &dev->tx_slots[idx];
-        sp_slot_clear(slot);
+        hs_common_sp_slot_clear(slot);
         slot->dev = dev;
         slot->active = 1;
         slot->direction = 0;
@@ -233,14 +233,14 @@ hs_common_virtio_error_t virtio_sound_pcm_process_tx_locked(hs_common_virtio_sou
         for(;;)
         {
             uint32_t idx = 0;
-            if(!sp_find_next_slot(dev->tx_slots, true, sid, &idx))
+            if(!hs_common_sp_find_next_slot(dev->tx_slots, true, sid, &idx))
             {
                 break;
             }
             hs_common_virtio_sound_io_slot_t *slot = &dev->tx_slots[idx];
             if(slot->frame_len == 0 || slot->consumed >= slot->frame_len)
             {
-                hs_common_virtio_error_t err = sp_complete_slot_locked(dev, slot, 0,
+                hs_common_virtio_error_t err = hs_common_sp_complete_slot_locked(dev, slot, 0,
                         VIRTIO_SND_S_OK, stream->latency_bytes, 8u);
                 if(err != HS_COMMON_VIRTIO_OK)
                 {
@@ -261,7 +261,7 @@ hs_common_virtio_error_t virtio_sound_pcm_process_tx_locked(hs_common_virtio_sou
                         NULL) != HS_COMMON_VIRTIO_OK)
                 {
                     slot->token = 0;
-                    sp_slot_clear(slot);
+                    hs_common_sp_slot_clear(slot);
                     return HS_COMMON_VIRTIO_ERR_IO;
                 }
                 uint32_t written = 0;
@@ -272,7 +272,7 @@ hs_common_virtio_error_t virtio_sound_pcm_process_tx_locked(hs_common_virtio_sou
                         -1;
                 if(st != 0)
                 {
-                    hs_common_virtio_error_t err = sp_complete_slot_locked(dev, slot, 0,
+                    hs_common_virtio_error_t err = hs_common_sp_complete_slot_locked(dev, slot, 0,
                             VIRTIO_SND_S_IO_ERR, 0, 8u);
                     if(err != HS_COMMON_VIRTIO_OK)
                     {
@@ -293,7 +293,7 @@ hs_common_virtio_error_t virtio_sound_pcm_process_tx_locked(hs_common_virtio_sou
                 slot->consumed += written;
                 if(slot->consumed >= slot->frame_len)
                 {
-                    hs_common_virtio_error_t err = sp_complete_slot_locked(dev, slot, 0,
+                    hs_common_virtio_error_t err = hs_common_sp_complete_slot_locked(dev, slot, 0,
                             VIRTIO_SND_S_OK, stream->latency_bytes, 8u);
                     if(err != HS_COMMON_VIRTIO_OK)
                     {
@@ -339,7 +339,7 @@ hs_common_virtio_error_t virtio_sound_pcm_process_rx_locked(hs_common_virtio_sou
         }
         if(chain.writable_len < 8u)
         {
-            err = sp_complete_chain_status_locked(dev, 3u, &chain, 0, false, 0, 0, 0);
+            err = hs_common_sp_complete_chain_status_locked(dev, 3u, &chain, 0, false, 0, 0, 0);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
@@ -348,7 +348,7 @@ hs_common_virtio_error_t virtio_sound_pcm_process_rx_locked(hs_common_virtio_sou
         }
         if(chain.readable_len < 4u)
         {
-            err = sp_complete_chain_status_locked(dev, 3u, &chain, 0, true,
+            err = hs_common_sp_complete_chain_status_locked(dev, 3u, &chain, 0, true,
                     VIRTIO_SND_S_BAD_MSG, 0, 8u);
             if(err != HS_COMMON_VIRTIO_OK)
             {
@@ -360,10 +360,10 @@ hs_common_virtio_error_t virtio_sound_pcm_process_rx_locked(hs_common_virtio_sou
         if(hs_common_virtio_chain_read(&chain, &dev->base.mem, 0, xbuf, sizeof(xbuf),
                 NULL) != HS_COMMON_VIRTIO_OK)
         {
-            sp_complete_chain_status_locked(dev, 3u, &chain, 0, false, 0, 0, 0);
+            hs_common_sp_complete_chain_status_locked(dev, 3u, &chain, 0, false, 0, 0, 0);
             return HS_COMMON_VIRTIO_ERR_IO;
         }
-        uint32_t stream_id = sp_rd32(xbuf, 0);
+        uint32_t stream_id = hs_common_sp_rd32(xbuf, 0);
         bool ok = stream_id < dev->stream_count &&
                 dev->streams[stream_id].cfg.direction == VIRTIO_SND_D_INPUT &&
                 (dev->streams[stream_id].state == VIRTIO_SOUND_STATE_PREPARED ||
@@ -372,7 +372,7 @@ hs_common_virtio_error_t virtio_sound_pcm_process_rx_locked(hs_common_virtio_sou
         uint64_t cap64 = chain.writable_len - 8u;
         if(!ok || cap64 > 0xffffffffu)
         {
-            err = sp_complete_chain_status_locked(dev, 3u, &chain, 0, true,
+            err = hs_common_sp_complete_chain_status_locked(dev, 3u, &chain, 0, true,
                     VIRTIO_SND_S_BAD_MSG, 0, 8u);
             if(err != HS_COMMON_VIRTIO_OK)
             {
@@ -381,9 +381,9 @@ hs_common_virtio_error_t virtio_sound_pcm_process_rx_locked(hs_common_virtio_sou
             continue;
         }
         uint32_t idx = 0;
-        if(!sp_find_free_slot(dev->rx_slots, &idx))
+        if(!hs_common_sp_find_free_slot(dev->rx_slots, &idx))
         {
-            err = sp_complete_chain_status_locked(dev, 3u, &chain, 0, true,
+            err = hs_common_sp_complete_chain_status_locked(dev, 3u, &chain, 0, true,
                     VIRTIO_SND_S_IO_ERR, 0, 8u);
             if(err != HS_COMMON_VIRTIO_OK)
             {
@@ -392,7 +392,7 @@ hs_common_virtio_error_t virtio_sound_pcm_process_rx_locked(hs_common_virtio_sou
             continue;
         }
         hs_common_virtio_sound_io_slot_t *slot = &dev->rx_slots[idx];
-        sp_slot_clear(slot);
+        hs_common_sp_slot_clear(slot);
         slot->dev = dev;
         slot->active = 1;
         slot->direction = 1;
@@ -413,14 +413,14 @@ hs_common_virtio_error_t virtio_sound_pcm_process_rx_locked(hs_common_virtio_sou
         for(;;)
         {
             uint32_t idx = 0;
-            if(!sp_find_next_slot(dev->rx_slots, true, sid, &idx))
+            if(!hs_common_sp_find_next_slot(dev->rx_slots, true, sid, &idx))
             {
                 break;
             }
             hs_common_virtio_sound_io_slot_t *slot = &dev->rx_slots[idx];
             if(slot->recorded >= slot->capacity)
             {
-                hs_common_virtio_error_t err = sp_complete_slot_locked(dev, slot,
+                hs_common_virtio_error_t err = hs_common_sp_complete_slot_locked(dev, slot,
                         slot->recorded, VIRTIO_SND_S_OK, stream->latency_bytes,
                         slot->recorded + 8u);
                 if(err != HS_COMMON_VIRTIO_OK)
@@ -445,7 +445,7 @@ hs_common_virtio_error_t virtio_sound_pcm_process_rx_locked(hs_common_virtio_sou
                         -1;
                 if(st != 0)
                 {
-                    hs_common_virtio_error_t err = sp_complete_slot_locked(dev, slot, 0,
+                    hs_common_virtio_error_t err = hs_common_sp_complete_slot_locked(dev, slot, 0,
                             VIRTIO_SND_S_IO_ERR, 0, 8u);
                     if(err != HS_COMMON_VIRTIO_OK)
                     {
@@ -468,13 +468,13 @@ hs_common_virtio_error_t virtio_sound_pcm_process_rx_locked(hs_common_virtio_sou
                         NULL) != HS_COMMON_VIRTIO_OK)
                 {
                     slot->token = 0;
-                    sp_slot_clear(slot);
+                    hs_common_sp_slot_clear(slot);
                     return HS_COMMON_VIRTIO_ERR_IO;
                 }
                 slot->recorded += got;
                 if(slot->recorded >= slot->capacity)
                 {
-                    hs_common_virtio_error_t err = sp_complete_slot_locked(dev, slot,
+                    hs_common_virtio_error_t err = hs_common_sp_complete_slot_locked(dev, slot,
                             slot->recorded, VIRTIO_SND_S_OK, stream->latency_bytes,
                             slot->recorded + 8u);
                     if(err != HS_COMMON_VIRTIO_OK)
@@ -511,7 +511,7 @@ void virtio_sound_pcm_clear_slots_locked(hs_common_virtio_sound_t *dev, bool tx,
                 dev->backend->cancel(dev, slot->token, slot);
             }
             slot->token = 0;
-            sp_slot_clear(slot);
+            hs_common_sp_slot_clear(slot);
             slot->dev = dev;
         }
         dev->tx_seq = 0;
@@ -527,7 +527,7 @@ void virtio_sound_pcm_clear_slots_locked(hs_common_virtio_sound_t *dev, bool tx,
                 dev->backend->cancel(dev, slot->token, slot);
             }
             slot->token = 0;
-            sp_slot_clear(slot);
+            hs_common_sp_slot_clear(slot);
             slot->dev = dev;
         }
         dev->rx_seq = 0;
@@ -555,14 +555,14 @@ hs_common_virtio_error_t virtio_sound_pcm_drain_stream_io_locked(
     for(;;)
     {
         uint32_t idx = 0;
-        if(!sp_find_next_slot(dev->tx_slots, true, stream_id, &idx))
+        if(!hs_common_sp_find_next_slot(dev->tx_slots, true, stream_id, &idx))
         {
             break;
         }
         hs_common_virtio_sound_io_slot_t *slot = &dev->tx_slots[idx];
         uint32_t latency = slot->stream_id < dev->stream_count ?
                 dev->streams[slot->stream_id].latency_bytes : 0;
-        hs_common_virtio_error_t err = sp_complete_slot_locked(dev, slot, 0,
+        hs_common_virtio_error_t err = hs_common_sp_complete_slot_locked(dev, slot, 0,
                 VIRTIO_SND_S_OK, latency, 8u);
         if(err != HS_COMMON_VIRTIO_OK)
         {
@@ -572,14 +572,14 @@ hs_common_virtio_error_t virtio_sound_pcm_drain_stream_io_locked(
     for(;;)
     {
         uint32_t idx = 0;
-        if(!sp_find_next_slot(dev->rx_slots, true, stream_id, &idx))
+        if(!hs_common_sp_find_next_slot(dev->rx_slots, true, stream_id, &idx))
         {
             break;
         }
         hs_common_virtio_sound_io_slot_t *slot = &dev->rx_slots[idx];
         uint32_t latency = slot->stream_id < dev->stream_count ?
                 dev->streams[slot->stream_id].latency_bytes : 0;
-        hs_common_virtio_error_t err = sp_complete_slot_locked(dev, slot,
+        hs_common_virtio_error_t err = hs_common_sp_complete_slot_locked(dev, slot,
                 slot->recorded, VIRTIO_SND_S_OK, latency, slot->recorded + 8u);
         if(err != HS_COMMON_VIRTIO_OK)
         {
@@ -657,7 +657,7 @@ hs_common_virtio_error_t hs_common_virtio_sound_guest_write_locked(
     return hs_common_virtio_guest_mem_write(&dev->base.mem, addr, buf, len);
 }
 
-static bool sp_chain_only_write(const hs_common_virtio_chain_t *chain)
+static bool hs_common_sp_chain_only_write(const hs_common_virtio_chain_t *chain)
 {
     if(chain == NULL || chain->readable_len != 0 || !chain->has_write)
     {
@@ -699,27 +699,27 @@ bool virtio_sound_eventq_valid_buffer_locked(hs_common_virtio_sound_t *dev)
     bool valid = false;
     if(err == HS_COMMON_VIRTIO_OK)
     {
-        valid = sp_chain_only_write(&chain) && chain.writable_len >= 8u;
+        valid = hs_common_sp_chain_only_write(&chain) && chain.writable_len >= 8u;
     }
     hs_common_virtio_queue_peek_rollback_locked(q, &cursor);
     return valid;
 }
 
-static void sp_serialize_event(const hs_common_virtio_sound_event_rec_t *ev,
+static void hs_common_sp_serialize_event(const hs_common_virtio_sound_event_rec_t *ev,
         uint8_t out[8])
 {
     memset(out, 0, 8);
-    sp_wr32(out + 0, ev->type);
+    hs_common_sp_wr32(out + 0, ev->type);
     if(ev->type == VIRTIO_SND_EVT_CTL_NOTIFY)
     {
         uint16_t id = (uint16_t)(ev->arg0 & 0xffffu);
         uint16_t mask = (uint16_t)(ev->arg1 & 0xffffu);
-        sp_wr16(out + 4, id);
-        sp_wr16(out + 6, mask);
+        hs_common_sp_wr16(out + 4, id);
+        hs_common_sp_wr16(out + 6, mask);
     }
     else
     {
-        sp_wr32(out + 4, ev->arg0);
+        hs_common_sp_wr32(out + 4, ev->arg0);
     }
 }
 
@@ -922,7 +922,7 @@ hs_common_virtio_error_t virtio_sound_event_try_send_locked(hs_common_virtio_sou
             hs_common_virtio_queue_peek_rollback_locked(q, &cursor);
             return err == HS_COMMON_VIRTIO_ERR_STATE ? HS_COMMON_VIRTIO_OK : err;
         }
-        if(!sp_chain_only_write(&chain) || chain.writable_len < 8u)
+        if(!hs_common_sp_chain_only_write(&chain) || chain.writable_len < 8u)
         {
             hs_common_virtio_queue_peek_rollback_locked(q, &cursor);
             break;
@@ -933,7 +933,7 @@ hs_common_virtio_error_t virtio_sound_event_try_send_locked(hs_common_virtio_sou
             return err;
         }
         uint8_t evbuf[8];
-        sp_serialize_event(&dev->events[dev->events_head], evbuf);
+        hs_common_sp_serialize_event(&dev->events[dev->events_head], evbuf);
         if(hs_common_virtio_chain_write(&chain, &dev->base.mem, 0, evbuf,
                 sizeof(evbuf), NULL) != HS_COMMON_VIRTIO_OK)
         {
@@ -972,7 +972,7 @@ void virtio_sound_events_clear_locked(hs_common_virtio_sound_t *dev)
     dev->pending_jack_connected_mask = 0;
 }
 
-static void sp_event_cb(hs_common_virtio_sound_t *dev, const hs_common_virtio_sound_event_rec_t *ev)
+static void hs_common_sp_event_cb(hs_common_virtio_sound_t *dev, const hs_common_virtio_sound_event_rec_t *ev)
 {
     if(dev == NULL || ev == NULL)
     {
@@ -1002,5 +1002,5 @@ void virtio_sound_events_poll_locked(hs_common_virtio_sound_t *dev)
     }
     uint32_t free_slots = HS_COMMON_VIRTIO_SND_MAX_PENDING_EVENTS - dev->events_count;
     uint32_t max = free_slots > 8u ? 8u : free_slots;
-    (void)dev->backend->poll_events(dev, sp_event_cb, dev, max);
+    (void)dev->backend->poll_events(dev, hs_common_sp_event_cb, dev, max);
 }

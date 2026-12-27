@@ -158,7 +158,7 @@ void hs_common_virtio_scsi_ctrl_complete(hs_common_virtio_scsi_t *dev, uint64_t 
     hs_common_virtio_device_unlock_and_flush(&dev->base);
 }
 
-static bool virtio_scsi_tmf_response_valid(uint8_t response)
+static bool hs_common_virtio_scsi_tmf_response_valid(uint8_t response)
 {
     switch(response)
     {
@@ -178,7 +178,7 @@ static bool virtio_scsi_tmf_response_valid(uint8_t response)
     }
 }
 
-static bool virtio_scsi_ctrl_response_valid(uint8_t response)
+static bool hs_common_virtio_scsi_ctrl_response_valid(uint8_t response)
 {
     switch(response)
     {
@@ -196,7 +196,7 @@ static bool virtio_scsi_ctrl_response_valid(uint8_t response)
     }
 }
 
-static bool virtio_scsi_tmf_canceled_pending_locked(hs_common_virtio_scsi_t *dev)
+static bool hs_common_virtio_scsi_tmf_canceled_pending_locked(hs_common_virtio_scsi_t *dev)
 {
     if(dev == NULL)
     {
@@ -217,15 +217,15 @@ static bool virtio_scsi_tmf_canceled_pending_locked(hs_common_virtio_scsi_t *dev
     return false;
 }
 
-static bool virtio_scsi_ctrl_tmf_deferred_locked(hs_common_virtio_scsi_t *dev,
+static bool hs_common_virtio_scsi_ctrl_tmf_deferred_locked(hs_common_virtio_scsi_t *dev,
         hs_common_virtio_scsi_slot_t *slot)
 {
     return dev != NULL && slot != NULL && slot->is_ctrl &&
            slot->ctrl_type == HS_COMMON_VIRTIO_SCSI_T_TMF &&
-           virtio_scsi_tmf_canceled_pending_locked(dev);
+           hs_common_virtio_scsi_tmf_canceled_pending_locked(dev);
 }
 
-static bool virtio_scsi_req_target_active_locked(hs_common_virtio_scsi_t *dev,
+static bool hs_common_virtio_scsi_req_target_active_locked(hs_common_virtio_scsi_t *dev,
         uint8_t target)
 {
     if(dev == NULL)
@@ -262,7 +262,7 @@ hs_common_virtio_error_t virtio_scsi_complete_ctrl_slot_locked(
     if(slot->ctrl_type == HS_COMMON_VIRTIO_SCSI_T_TMF)
     {
         uint8_t response = (uint8_t)slot->ctrl_response;
-        if(!virtio_scsi_tmf_response_valid(response))
+        if(!hs_common_virtio_scsi_tmf_response_valid(response))
         {
             response = HS_COMMON_VIRTIO_SCSI_S_FAILURE;
         }
@@ -283,7 +283,7 @@ hs_common_virtio_error_t virtio_scsi_complete_ctrl_slot_locked(
     {
         uint32_t event_actual = slot->event_actual & slot->event_requested;
         uint8_t response = (uint8_t)slot->ctrl_response;
-        if(!virtio_scsi_ctrl_response_valid(response))
+        if(!hs_common_virtio_scsi_ctrl_response_valid(response))
         {
             response = HS_COMMON_VIRTIO_SCSI_S_FAILURE;
         }
@@ -318,14 +318,14 @@ hs_common_virtio_error_t virtio_scsi_complete_ctrl_slot_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_scsi_ctrl_write_status_locked(
+static hs_common_virtio_error_t hs_common_virtio_scsi_ctrl_write_status_locked(
         hs_common_virtio_scsi_t *dev, uint32_t qidx,
         const hs_common_virtio_chain_t *chain, uint32_t used_len, bool has_write)
 {
     return virtio_scsi_complete_req_chain_locked(dev, qidx, chain, used_len, has_write);
 }
 
-static hs_common_virtio_error_t virtio_scsi_ctrl_zero_and_fail_locked(
+static hs_common_virtio_error_t hs_common_virtio_scsi_ctrl_zero_and_fail_locked(
         hs_common_virtio_scsi_t *dev, const hs_common_virtio_chain_t *chain,
         uint32_t wlen, uint8_t response)
 {
@@ -353,10 +353,10 @@ static hs_common_virtio_error_t virtio_scsi_ctrl_zero_and_fail_locked(
     {
         return err;
     }
-    return virtio_scsi_ctrl_write_status_locked(dev, 0, chain, wlen, true);
+    return hs_common_virtio_scsi_ctrl_write_status_locked(dev, 0, chain, wlen, true);
 }
 
-static hs_common_virtio_error_t virtio_scsi_ctrl_write_response_locked(
+static hs_common_virtio_error_t hs_common_virtio_scsi_ctrl_write_response_locked(
         hs_common_virtio_scsi_t *dev, const hs_common_virtio_chain_t *chain,
         bool legacy_native, uint8_t response)
 {
@@ -374,10 +374,10 @@ static hs_common_virtio_error_t virtio_scsi_ctrl_write_response_locked(
         has_write = true;
     }
     (void)legacy_native;
-    return virtio_scsi_ctrl_write_status_locked(dev, 0, chain, used_len, has_write);
+    return hs_common_virtio_scsi_ctrl_write_status_locked(dev, 0, chain, used_len, has_write);
 }
 
-static hs_common_virtio_error_t virtio_scsi_ctrl_write_an_locked(
+static hs_common_virtio_error_t hs_common_virtio_scsi_ctrl_write_an_locked(
         hs_common_virtio_scsi_t *dev, const hs_common_virtio_chain_t *chain,
         bool legacy_native, uint32_t event_actual, uint8_t response)
 {
@@ -398,22 +398,22 @@ static hs_common_virtio_error_t virtio_scsi_ctrl_write_an_locked(
         used_len = 5;
         has_write = true;
     }
-    return virtio_scsi_ctrl_write_status_locked(dev, 0, chain, used_len, has_write);
+    return hs_common_virtio_scsi_ctrl_write_status_locked(dev, 0, chain, used_len, has_write);
 }
 
-static bool virtio_scsi_req_slot_matches_lun(const hs_common_virtio_scsi_slot_t *s,
+static bool hs_common_virtio_scsi_req_slot_matches_lun(const hs_common_virtio_scsi_slot_t *s,
         const uint8_t lun[8])
 {
     return memcmp(s->lun, lun, 8) == 0;
 }
 
-static bool virtio_scsi_req_slot_matches_nexus(const hs_common_virtio_scsi_slot_t *s,
+static bool hs_common_virtio_scsi_req_slot_matches_nexus(const hs_common_virtio_scsi_slot_t *s,
         const uint8_t lun[8])
 {
     return s->lun[1] == lun[1];
 }
 
-static hs_common_virtio_error_t virtio_scsi_tmf_cancel_matches_locked(
+static hs_common_virtio_error_t hs_common_virtio_scsi_tmf_cancel_matches_locked(
         hs_common_virtio_scsi_t *dev, uint32_t subtype, const uint8_t lun[8],
         uint64_t id, bool *task_found, bool *lun_found)
 {
@@ -426,9 +426,9 @@ static hs_common_virtio_error_t virtio_scsi_tmf_cancel_matches_locked(
             {
                 continue;
             }
-            bool lun_match = virtio_scsi_req_slot_matches_lun(s, lun);
+            bool lun_match = hs_common_virtio_scsi_req_slot_matches_lun(s, lun);
             bool task_match = lun_match && s->id == id;
-            bool nexus_match = virtio_scsi_req_slot_matches_nexus(s, lun);
+            bool nexus_match = hs_common_virtio_scsi_req_slot_matches_nexus(s, lun);
             bool match = false;
             bool cancel = false;
             uint8_t response = HS_COMMON_VIRTIO_SCSI_S_ABORTED;
@@ -494,7 +494,7 @@ static hs_common_virtio_error_t virtio_scsi_tmf_cancel_matches_locked(
     return virtio_scsi_process_done_slots_locked(dev);
 }
 
-static hs_common_virtio_error_t virtio_scsi_ctrl_handle_tmf_locked(
+static hs_common_virtio_error_t hs_common_virtio_scsi_ctrl_handle_tmf_locked(
         hs_common_virtio_scsi_t *dev, const hs_common_virtio_chain_t *chain)
 {
     bool legacy = hs_common_virtio_device_is_legacy_locked(&dev->base);
@@ -502,12 +502,12 @@ static hs_common_virtio_error_t virtio_scsi_ctrl_handle_tmf_locked(
     uint64_t wlen64 = chain->writable_len;
     if(rlen64 < 24)
     {
-        return virtio_scsi_ctrl_write_response_locked(dev, chain, legacy,
+        return hs_common_virtio_scsi_ctrl_write_response_locked(dev, chain, legacy,
                 HS_COMMON_VIRTIO_SCSI_S_FAILURE);
     }
     if(wlen64 < 1)
     {
-        return virtio_scsi_ctrl_write_status_locked(dev, 0, chain, 0, false);
+        return hs_common_virtio_scsi_ctrl_write_status_locked(dev, 0, chain, 0, false);
     }
     uint8_t msg[20];
     hs_common_virtio_error_t err = hs_common_virtio_chain_read(chain, &dev->base.mem,
@@ -522,13 +522,13 @@ static hs_common_virtio_error_t virtio_scsi_ctrl_handle_tmf_locked(
     uint64_t id = hs_common_virtio_decode_u64(msg + 12, legacy);
     if(subtype > HS_COMMON_VIRTIO_SCSI_TMF_QUERY_TASK_SET)
     {
-        return virtio_scsi_ctrl_write_response_locked(dev, chain, legacy,
+        return hs_common_virtio_scsi_ctrl_write_response_locked(dev, chain, legacy,
                 HS_COMMON_VIRTIO_SCSI_S_FUNCTION_REJECTED);
     }
     if(subtype == HS_COMMON_VIRTIO_SCSI_TMF_I_T_NEXUS_RESET)
     {
         /* I_T nexus reset 针对整个 target，忽略单级 LUN 字段，仅按 lun[1] 判定 target。 */
-        bool target_exists = virtio_scsi_req_target_active_locked(dev, lun[1]);
+        bool target_exists = hs_common_virtio_scsi_req_target_active_locked(dev, lun[1]);
         if(!target_exists && dev->backend_copy.lun_info != NULL)
         {
             uint8_t target_lun[8];
@@ -543,7 +543,7 @@ static hs_common_virtio_error_t virtio_scsi_ctrl_handle_tmf_locked(
         }
         if(!target_exists && dev->backend_copy.lun_info != NULL)
         {
-            return virtio_scsi_ctrl_write_response_locked(dev, chain, legacy,
+            return hs_common_virtio_scsi_ctrl_write_response_locked(dev, chain, legacy,
                     HS_COMMON_VIRTIO_SCSI_S_BAD_TARGET);
         }
     }
@@ -552,13 +552,13 @@ static hs_common_virtio_error_t virtio_scsi_ctrl_handle_tmf_locked(
         uint8_t lun_response = HS_COMMON_VIRTIO_SCSI_S_OK;
         if(!virtio_scsi_validate_lun_for_ctrl_locked(dev, lun, &lun_response))
         {
-            return virtio_scsi_ctrl_write_response_locked(dev, chain, legacy,
+            return hs_common_virtio_scsi_ctrl_write_response_locked(dev, chain, legacy,
                     lun_response);
         }
     }
     bool task_found = false;
     bool lun_found = false;
-    err = virtio_scsi_tmf_cancel_matches_locked(dev, subtype, lun, id,
+    err = hs_common_virtio_scsi_tmf_cancel_matches_locked(dev, subtype, lun, id,
             &task_found, &lun_found);
     if(err != HS_COMMON_VIRTIO_OK)
     {
@@ -599,7 +599,7 @@ static hs_common_virtio_error_t virtio_scsi_ctrl_handle_tmf_locked(
     {
         slot->ctrl_response = default_response;
         slot->done = 1;
-        if(virtio_scsi_ctrl_tmf_deferred_locked(dev, slot))
+        if(hs_common_virtio_scsi_ctrl_tmf_deferred_locked(dev, slot))
         {
             return HS_COMMON_VIRTIO_OK;
         }
@@ -629,14 +629,14 @@ static hs_common_virtio_error_t virtio_scsi_ctrl_handle_tmf_locked(
                 HS_COMMON_VIRTIO_SCSI_S_FAILURE;
         slot->done = 1;
     }
-    if(virtio_scsi_ctrl_tmf_deferred_locked(dev, slot))
+    if(hs_common_virtio_scsi_ctrl_tmf_deferred_locked(dev, slot))
     {
         return HS_COMMON_VIRTIO_OK;
     }
     return virtio_scsi_complete_ctrl_slot_locked(dev, slot);
 }
 
-static hs_common_virtio_error_t virtio_scsi_ctrl_handle_an_locked(
+static hs_common_virtio_error_t hs_common_virtio_scsi_ctrl_handle_an_locked(
         hs_common_virtio_scsi_t *dev, const hs_common_virtio_chain_t *chain,
         uint32_t type)
 {
@@ -647,14 +647,14 @@ static hs_common_virtio_error_t virtio_scsi_ctrl_handle_an_locked(
     {
         if(wlen64 >= 5)
         {
-            return virtio_scsi_ctrl_write_an_locked(dev, chain, legacy, 0,
+            return hs_common_virtio_scsi_ctrl_write_an_locked(dev, chain, legacy, 0,
                     HS_COMMON_VIRTIO_SCSI_S_FAILURE);
         }
-        return virtio_scsi_ctrl_write_status_locked(dev, 0, chain, 0, false);
+        return hs_common_virtio_scsi_ctrl_write_status_locked(dev, 0, chain, 0, false);
     }
     if(wlen64 < 5)
     {
-        return virtio_scsi_ctrl_write_status_locked(dev, 0, chain, 0, false);
+        return hs_common_virtio_scsi_ctrl_write_status_locked(dev, 0, chain, 0, false);
     }
     uint8_t msg[12];
     hs_common_virtio_error_t err = hs_common_virtio_chain_read(chain, &dev->base.mem,
@@ -669,7 +669,7 @@ static hs_common_virtio_error_t virtio_scsi_ctrl_handle_an_locked(
     uint8_t lun_response = HS_COMMON_VIRTIO_SCSI_S_OK;
     if(!virtio_scsi_validate_lun_for_ctrl_locked(dev, lun, &lun_response))
     {
-        return virtio_scsi_ctrl_write_an_locked(dev, chain, legacy, 0, lun_response);
+        return hs_common_virtio_scsi_ctrl_write_an_locked(dev, chain, legacy, 0, lun_response);
     }
     hs_common_virtio_scsi_slot_t *slot = virtio_scsi_alloc_ctrl_slot_locked(dev);
     if(slot == NULL)
@@ -754,7 +754,7 @@ hs_common_virtio_error_t virtio_scsi_process_ctrl_locked(hs_common_virtio_scsi_t
         bool legacy = hs_common_virtio_device_is_legacy_locked(&dev->base);
         if(chain.readable_len < 4)
         {
-            err = virtio_scsi_ctrl_write_status_locked(dev, 0, &chain, 0, false);
+            err = hs_common_virtio_scsi_ctrl_write_status_locked(dev, 0, &chain, 0, false);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
@@ -771,24 +771,24 @@ hs_common_virtio_error_t virtio_scsi_process_ctrl_locked(hs_common_virtio_scsi_t
         uint32_t type = hs_common_virtio_decode_u32(type_buf, legacy);
         if(type == HS_COMMON_VIRTIO_SCSI_T_TMF)
         {
-            err = virtio_scsi_ctrl_handle_tmf_locked(dev, &chain);
+            err = hs_common_virtio_scsi_ctrl_handle_tmf_locked(dev, &chain);
         }
         else if(type == HS_COMMON_VIRTIO_SCSI_T_AN_QUERY ||
                 type == HS_COMMON_VIRTIO_SCSI_T_AN_SUBSCRIBE)
         {
-            err = virtio_scsi_ctrl_handle_an_locked(dev, &chain, type);
+            err = hs_common_virtio_scsi_ctrl_handle_an_locked(dev, &chain, type);
         }
         else
         {
             uint64_t wlen64 = chain.writable_len;
             if(wlen64 >= 1 && wlen64 <= 0xffffffffULL)
             {
-                err = virtio_scsi_ctrl_zero_and_fail_locked(dev, &chain,
+                err = hs_common_virtio_scsi_ctrl_zero_and_fail_locked(dev, &chain,
                         (uint32_t)wlen64, HS_COMMON_VIRTIO_SCSI_S_FAILURE);
             }
             else
             {
-                err = virtio_scsi_ctrl_write_status_locked(dev, 0, &chain, 0, false);
+                err = hs_common_virtio_scsi_ctrl_write_status_locked(dev, 0, &chain, 0, false);
             }
         }
         if(err != HS_COMMON_VIRTIO_OK)
@@ -799,7 +799,7 @@ hs_common_virtio_error_t virtio_scsi_process_ctrl_locked(hs_common_virtio_scsi_t
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_scsi_slot_t *virtio_scsi_oldest_done_ctrl_slot(
+static hs_common_virtio_scsi_slot_t *hs_common_virtio_scsi_oldest_done_ctrl_slot(
         hs_common_virtio_scsi_t *dev)
 {
     hs_common_virtio_scsi_slot_t *oldest = NULL;
@@ -815,7 +815,7 @@ static hs_common_virtio_scsi_slot_t *virtio_scsi_oldest_done_ctrl_slot(
     return oldest;
 }
 
-static hs_common_virtio_scsi_slot_t *virtio_scsi_oldest_slot_in_pool(
+static hs_common_virtio_scsi_slot_t *hs_common_virtio_scsi_oldest_slot_in_pool(
         hs_common_virtio_scsi_t *dev, uint32_t pool)
 {
     hs_common_virtio_scsi_slot_t *oldest = NULL;
@@ -837,8 +837,8 @@ hs_common_virtio_error_t virtio_scsi_process_done_slots_locked(hs_common_virtio_
     while(progress)
     {
         progress = false;
-        hs_common_virtio_scsi_slot_t *c = virtio_scsi_oldest_done_ctrl_slot(dev);
-        if(c != NULL && c->done && !virtio_scsi_ctrl_tmf_deferred_locked(dev, c))
+        hs_common_virtio_scsi_slot_t *c = hs_common_virtio_scsi_oldest_done_ctrl_slot(dev);
+        if(c != NULL && c->done && !hs_common_virtio_scsi_ctrl_tmf_deferred_locked(dev, c))
         {
             hs_common_virtio_error_t err = virtio_scsi_complete_ctrl_slot_locked(dev, c);
             if(err != HS_COMMON_VIRTIO_OK)
@@ -850,7 +850,7 @@ hs_common_virtio_error_t virtio_scsi_process_done_slots_locked(hs_common_virtio_
         }
         for(uint32_t p = 0; p < HS_COMMON_VIRTIO_SCSI_MAX_QUEUES; p++)
         {
-            hs_common_virtio_scsi_slot_t *s = virtio_scsi_oldest_slot_in_pool(dev, p);
+            hs_common_virtio_scsi_slot_t *s = hs_common_virtio_scsi_oldest_slot_in_pool(dev, p);
             if(s != NULL && s->done)
             {
                 hs_common_virtio_error_t err = virtio_scsi_complete_req_slot_locked(dev, s);

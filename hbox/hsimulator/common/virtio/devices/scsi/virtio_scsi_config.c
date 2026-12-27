@@ -57,7 +57,7 @@ uint32_t virtio_scsi_config_size_cb(hs_common_virtio_device_t *base)
     return 36u;
 }
 
-static void virtio_scsi_config_build_snapshot(hs_common_virtio_scsi_t *dev,
+static void hs_common_virtio_scsi_config_build_snapshot(hs_common_virtio_scsi_t *dev,
         uint8_t snap[36], bool legacy_native)
 {
     memset(snap, 0, 36);
@@ -82,7 +82,7 @@ bool virtio_scsi_config_read_cb(hs_common_virtio_device_t *base, uint32_t offset
         return false;
     }
     uint8_t snap[36];
-    virtio_scsi_config_build_snapshot(dev, snap, legacy_native);
+    hs_common_virtio_scsi_config_build_snapshot(dev, snap, legacy_native);
     memcpy(buf, snap + offset, len);
     return true;
 }
@@ -102,7 +102,7 @@ bool virtio_scsi_config_write_cb(hs_common_virtio_device_t *base, uint32_t offse
         return false;
     }
     uint8_t snap[36];
-    virtio_scsi_config_build_snapshot(dev, snap, legacy_native);
+    hs_common_virtio_scsi_config_build_snapshot(dev, snap, legacy_native);
     memcpy(snap + offset, buf, len);
     uint32_t new_sense = hs_common_virtio_decode_u32(snap + 20, legacy_native);
     uint32_t new_cdb = hs_common_virtio_decode_u32(snap + 24, legacy_native);

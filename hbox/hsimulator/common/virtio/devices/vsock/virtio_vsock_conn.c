@@ -9,7 +9,7 @@
 #include "virtio_vsock_internal.h"
 #include <string.h>
 
-static uint32_t virtio_vsock_conn_gen_bump(uint32_t gen)
+static uint32_t hs_common_virtio_vsock_conn_gen_bump(uint32_t gen)
 {
     gen++;
     if(gen == 0)
@@ -71,7 +71,7 @@ uint32_t virtio_vsock_conn_alloc_locked(hs_common_virtio_vsock_t *dev)
     {
         if(dev->conns[i].state == HS_COMMON_VIRTIO_VSOCK_CONN_FREE)
         {
-            uint32_t gen = virtio_vsock_conn_gen_bump(dev->conns[i].generation);
+            uint32_t gen = hs_common_virtio_vsock_conn_gen_bump(dev->conns[i].generation);
             memset(&dev->conns[i], 0, sizeof(dev->conns[i]));
             dev->conns[i].generation = gen;
             dev->conns[i].dev_buf_alloc = dev->buf_alloc;
@@ -95,7 +95,7 @@ void virtio_vsock_conn_release_locked(hs_common_virtio_vsock_t *dev, uint32_t sl
     {
         return;
     }
-    uint32_t gen = virtio_vsock_conn_gen_bump(c->generation);
+    uint32_t gen = hs_common_virtio_vsock_conn_gen_bump(c->generation);
     uint32_t bid = c->backend_id;
     uint32_t closed_notified = c->closed_notified;
     if(notify_closed && !closed_notified && dev->backend_copy.closed != NULL)
@@ -203,7 +203,7 @@ void virtio_vsock_ctrl_out_clear_locked(hs_common_virtio_vsock_t *dev)
     dev->ctrl_count = 0;
 }
 
-static bool virtio_vsock_ctrl_out_push_conn_ex_locked(hs_common_virtio_vsock_t *dev,
+static bool hs_common_virtio_vsock_ctrl_out_push_conn_ex_locked(hs_common_virtio_vsock_t *dev,
         int32_t slot, hs_common_virtio_vsock_conn_t *conn, uint16_t op, uint32_t flags,
         bool release_on_send)
 {
@@ -228,7 +228,7 @@ static bool virtio_vsock_ctrl_out_push_conn_ex_locked(hs_common_virtio_vsock_t *
 bool virtio_vsock_ctrl_out_push_conn_locked(hs_common_virtio_vsock_t *dev,
         int32_t slot, hs_common_virtio_vsock_conn_t *conn, uint16_t op, uint32_t flags)
 {
-    return virtio_vsock_ctrl_out_push_conn_ex_locked(dev, slot, conn, op, flags, false);
+    return hs_common_virtio_vsock_ctrl_out_push_conn_ex_locked(dev, slot, conn, op, flags, false);
 }
 
 bool virtio_vsock_ctrl_out_push_rst_snapshot_locked(hs_common_virtio_vsock_t *dev,
@@ -277,7 +277,7 @@ void virtio_vsock_conn_queue_rst_locked(hs_common_virtio_vsock_t *dev, uint32_t 
        (c->rst_pending && virtio_vsock_ctrl_out_can_push_locked(dev)))
     {
         if(virtio_vsock_ctrl_out_can_push_locked(dev) &&
-           virtio_vsock_ctrl_out_push_conn_ex_locked(dev, (int32_t)slot, c,
+           hs_common_virtio_vsock_ctrl_out_push_conn_ex_locked(dev, (int32_t)slot, c,
                    HS_COMMON_VIRTIO_VSOCK_OP_RST, 0, true))
         {
             c->rst_pending = 0;
@@ -446,7 +446,7 @@ void virtio_vsock_transport_reset_cleanup_locked(hs_common_virtio_vsock_t *dev)
         hs_common_virtio_vsock_conn_t *c = &dev->conns[i];
         if(c->state != HS_COMMON_VIRTIO_VSOCK_CONN_FREE)
         {
-            uint32_t gen = virtio_vsock_conn_gen_bump(c->generation);
+            uint32_t gen = hs_common_virtio_vsock_conn_gen_bump(c->generation);
             memset(c, 0, sizeof(*c));
             c->generation = gen;
             c->state = HS_COMMON_VIRTIO_VSOCK_CONN_FREE;

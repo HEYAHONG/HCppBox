@@ -10,7 +10,7 @@
 #include "virtio_device.h"
 #include <string.h>
 
-static hs_common_virtio_error_t virtio_backend_chain_transfer(
+static hs_common_virtio_error_t hs_common_virtio_backend_chain_transfer(
         const hs_common_virtio_chain_t *chain,
         const hs_common_virtio_guest_mem_t *mem, bool is_write,
         uint64_t offset, void *buf, const void *cbuf, size_t len, size_t *actual_len)
@@ -88,14 +88,14 @@ hs_common_virtio_error_t hs_common_virtio_chain_read(const hs_common_virtio_chai
         const hs_common_virtio_guest_mem_t *mem, uint64_t offset, void *buf, size_t len,
         size_t *actual_len)
 {
-    return virtio_backend_chain_transfer(chain, mem, false, offset, buf, NULL, len, actual_len);
+    return hs_common_virtio_backend_chain_transfer(chain, mem, false, offset, buf, NULL, len, actual_len);
 }
 
 hs_common_virtio_error_t hs_common_virtio_chain_write(const hs_common_virtio_chain_t *chain,
         const hs_common_virtio_guest_mem_t *mem, uint64_t offset, const void *buf, size_t len,
         size_t *actual_len)
 {
-    return virtio_backend_chain_transfer(chain, mem, true, offset, NULL, buf, len, actual_len);
+    return hs_common_virtio_backend_chain_transfer(chain, mem, true, offset, NULL, buf, len, actual_len);
 }
 
 size_t hs_common_virtio_backend_get_size(void)

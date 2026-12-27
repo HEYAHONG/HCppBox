@@ -11,7 +11,7 @@
 
 #define VIRTIO_CONSOLE_LOOP_LIMIT 16u
 
-static uint64_t virtio_console_next_token_locked(hs_common_virtio_console_t *dev)
+static uint64_t hs_common_virtio_console_next_token_locked(hs_common_virtio_console_t *dev)
 {
     do
     {
@@ -24,17 +24,17 @@ static uint64_t virtio_console_next_token_locked(hs_common_virtio_console_t *dev
     return dev->next_token;
 }
 
-static uint32_t virtio_console_port_tx_qidx(uint32_t port)
+static uint32_t hs_common_virtio_console_port_tx_qidx(uint32_t port)
 {
     return port == 0 ? 1u : (2u * port + 3u);
 }
 
-static uint32_t virtio_console_port_rx_qidx(uint32_t port)
+static uint32_t hs_common_virtio_console_port_rx_qidx(uint32_t port)
 {
     return port == 0 ? 0u : (2u * port + 2u);
 }
 
-static void virtio_console_port_remove_rx_front(hs_common_virtio_console_t *dev,
+static void hs_common_virtio_console_port_remove_rx_front(hs_common_virtio_console_t *dev,
         uint32_t port, uint32_t count)
 {
     hs_common_virtio_console_port_t *p = &dev->ports[port];
@@ -59,7 +59,7 @@ hs_common_virtio_error_t virtio_console_port_prefetch_rx_locked(
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
     hs_common_virtio_console_port_t *p = &dev->ports[port];
-    uint32_t qidx = virtio_console_port_rx_qidx(port);
+    uint32_t qidx = hs_common_virtio_console_port_rx_qidx(port);
     hs_common_virtio_queue_t *q = hs_common_virtio_device_queue_get_locked(&dev->base, qidx);
     if(q == NULL || !hs_common_virtio_queue_is_ready_locked(q) ||
        hs_common_virtio_queue_is_resetting_locked(q))
@@ -159,8 +159,8 @@ void virtio_console_port_stop_data_locked(hs_common_virtio_console_t *dev, uint3
         return;
     }
     hs_common_virtio_console_port_t *p = &dev->ports[port];
-    uint32_t txq = virtio_console_port_tx_qidx(port);
-    uint32_t rxq = virtio_console_port_rx_qidx(port);
+    uint32_t txq = hs_common_virtio_console_port_tx_qidx(port);
+    uint32_t rxq = hs_common_virtio_console_port_rx_qidx(port);
     hs_common_virtio_queue_t *qtx = hs_common_virtio_device_queue_get_locked(&dev->base, txq);
     hs_common_virtio_queue_t *qrx = hs_common_virtio_device_queue_get_locked(&dev->base, rxq);
     while(p->tx_count > 0)
@@ -228,7 +228,7 @@ hs_common_virtio_error_t virtio_console_port_tx_kick_locked(hs_common_virtio_con
     }
     hs_common_virtio_console_port_t *p = &dev->ports[port];
     hs_common_virtio_queue_t *q = hs_common_virtio_device_queue_get_locked(&dev->base,
-            virtio_console_port_tx_qidx(port));
+            hs_common_virtio_console_port_tx_qidx(port));
     if(q == NULL)
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
@@ -239,7 +239,7 @@ hs_common_virtio_error_t virtio_console_port_tx_kick_locked(hs_common_virtio_con
         hs_common_virtio_console_tx_slot_t *slot = &p->tx_slots[p->tx_head];
         if(slot->token == 0)
         {
-            slot->token = virtio_console_next_token_locked(dev);
+            slot->token = hs_common_virtio_console_next_token_locked(dev);
             dev->next_generation++;
             if(dev->next_generation == 0)
             {
@@ -336,7 +336,7 @@ hs_common_virtio_error_t virtio_console_rx_process_locked(hs_common_virtio_conso
             continue;
         }
         hs_common_virtio_console_port_t *p = &dev->ports[port];
-        uint32_t qidx = virtio_console_port_rx_qidx(port);
+        uint32_t qidx = hs_common_virtio_console_port_rx_qidx(port);
         hs_common_virtio_queue_t *q =
                 hs_common_virtio_device_queue_get_locked(&dev->base, qidx);
         if(q == NULL || !hs_common_virtio_queue_is_ready_locked(q) ||
@@ -377,7 +377,7 @@ hs_common_virtio_error_t virtio_console_rx_process_locked(hs_common_virtio_conso
                 size_t cap = chain->writable_len;
                 if(cap == 0)
                 {
-                    virtio_console_port_remove_rx_front(dev, port, 1);
+                    hs_common_virtio_console_port_remove_rx_front(dev, port, 1);
                     continue;
                 }
                 size_t take = len < cap ? len : cap;
@@ -408,7 +408,7 @@ hs_common_virtio_error_t virtio_console_rx_process_locked(hs_common_virtio_conso
                     }
                     return err;
                 }
-                virtio_console_port_remove_rx_front(dev, port, 1);
+                hs_common_virtio_console_port_remove_rx_front(dev, port, 1);
                 consumed += take;
                 len -= take;
             }
@@ -691,15 +691,15 @@ hs_common_virtio_suspend_result_t virtio_console_suspend_ready_cb(hs_common_virt
     return HS_COMMON_VIRTIO_SUSPEND_READY;
 }
 
-static hs_common_virtio_error_t virtio_console_drain_all_locked(
+static hs_common_virtio_error_t hs_common_virtio_console_drain_all_locked(
         hs_common_virtio_console_t *dev)
 {
     hs_common_virtio_error_t first_err = HS_COMMON_VIRTIO_OK;
     for(uint32_t pid = 0; pid < HS_COMMON_VIRTIO_CONSOLE_MAX_PORTS; pid++)
     {
         hs_common_virtio_console_port_t *p = &dev->ports[pid];
-        uint32_t txq = virtio_console_port_tx_qidx(pid);
-        uint32_t rxq = virtio_console_port_rx_qidx(pid);
+        uint32_t txq = hs_common_virtio_console_port_tx_qidx(pid);
+        uint32_t rxq = hs_common_virtio_console_port_rx_qidx(pid);
         hs_common_virtio_queue_t *qtx =
                 hs_common_virtio_device_queue_get_locked(&dev->base, txq);
         hs_common_virtio_queue_t *qrx =
@@ -811,7 +811,7 @@ hs_common_virtio_error_t virtio_console_loop_cb(hs_common_virtio_device_t *dev)
     }
     if(drain)
     {
-        return virtio_console_drain_all_locked(self);
+        return hs_common_virtio_console_drain_all_locked(self);
     }
     hs_common_virtio_error_t err = virtio_console_pending_events_apply_locked(self);
     if(err != HS_COMMON_VIRTIO_OK && err != HS_COMMON_VIRTIO_ERR_STATE)

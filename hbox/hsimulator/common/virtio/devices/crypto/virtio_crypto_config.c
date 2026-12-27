@@ -16,7 +16,7 @@ bool virtio_crypto_neg_locked(const hs_common_virtio_crypto_t *dev, uint32_t bit
     return hs_common_virtio_device_feature_negotiated_locked(&dev->base, bit);
 }
 
-static bool virtio_crypto_feature_offered(const hs_common_virtio_crypto_t *dev,
+static bool hs_common_virtio_crypto_feature_offered(const hs_common_virtio_crypto_t *dev,
         uint32_t bit)
 {
     switch(bit)
@@ -48,7 +48,7 @@ hs_common_virtio_error_t virtio_crypto_get_features_cb(hs_common_virtio_device_t
     hs_common_virtio_features_zero(out);
     for(uint32_t bit = 0; bit < 6u; bit++)
     {
-        if(virtio_crypto_feature_offered(d, bit))
+        if(hs_common_virtio_crypto_feature_offered(d, bit))
         {
             hs_common_virtio_feature_set(out, bit);
         }
@@ -80,7 +80,7 @@ hs_common_virtio_error_t virtio_crypto_validate_features_cb(hs_common_virtio_dev
         {
             return HS_COMMON_VIRTIO_ERR_BAD_FEATURES;
         }
-        if(!virtio_crypto_feature_offered(d, bit))
+        if(!hs_common_virtio_crypto_feature_offered(d, bit))
         {
             return HS_COMMON_VIRTIO_ERR_BAD_FEATURES;
         }

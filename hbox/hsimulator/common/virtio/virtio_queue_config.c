@@ -12,7 +12,7 @@
 #include "virtio_device.h"
 #include <string.h>
 
-static bool virtio_queue_config_available(const hs_common_virtio_queue_t *q)
+static bool hs_common_virtio_queue_config_available(const hs_common_virtio_queue_t *q)
 {
     return q != NULL && q->dev != NULL && q->size_max > 0 && q->role != 0;
 }
@@ -25,7 +25,7 @@ size_t hs_common_virtio_queue_get_size(void)
 hs_common_virtio_error_t hs_common_virtio_queue_set_size_locked(
         hs_common_virtio_queue_t *q, uint32_t size)
 {
-    if(!virtio_queue_config_available(q) || q->flags.ready)
+    if(!hs_common_virtio_queue_config_available(q) || q->flags.ready)
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
@@ -38,10 +38,10 @@ hs_common_virtio_error_t hs_common_virtio_queue_set_size_locked(
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_queue_config_set_addr(
+static hs_common_virtio_error_t hs_common_virtio_queue_config_set_addr(
         hs_common_virtio_queue_t *q, uint64_t *field, uint32_t which, uint64_t addr)
 {
-    if(!virtio_queue_config_available(q) || q->flags.ready)
+    if(!hs_common_virtio_queue_config_available(q) || q->flags.ready)
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
@@ -69,7 +69,7 @@ hs_common_virtio_error_t hs_common_virtio_queue_set_desc_addr_locked(
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    return virtio_queue_config_set_addr(q, &q->desc_addr, 1u, addr);
+    return hs_common_virtio_queue_config_set_addr(q, &q->desc_addr, 1u, addr);
 }
 
 hs_common_virtio_error_t hs_common_virtio_queue_set_desc_low_locked(
@@ -80,7 +80,7 @@ hs_common_virtio_error_t hs_common_virtio_queue_set_desc_low_locked(
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
     uint64_t addr = (q->desc_addr & 0xffffffff00000000ULL) | (uint64_t)v;
-    return virtio_queue_config_set_addr(q, &q->desc_addr, 1u, addr);
+    return hs_common_virtio_queue_config_set_addr(q, &q->desc_addr, 1u, addr);
 }
 
 hs_common_virtio_error_t hs_common_virtio_queue_set_desc_high_locked(
@@ -91,7 +91,7 @@ hs_common_virtio_error_t hs_common_virtio_queue_set_desc_high_locked(
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
     uint64_t addr = (q->desc_addr & 0xffffffffULL) | (((uint64_t)v) << 32);
-    return virtio_queue_config_set_addr(q, &q->desc_addr, 1u, addr);
+    return hs_common_virtio_queue_config_set_addr(q, &q->desc_addr, 1u, addr);
 }
 
 hs_common_virtio_error_t hs_common_virtio_queue_set_driver_addr_locked(
@@ -101,7 +101,7 @@ hs_common_virtio_error_t hs_common_virtio_queue_set_driver_addr_locked(
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    return virtio_queue_config_set_addr(q, &q->driver_addr, 2u, addr);
+    return hs_common_virtio_queue_config_set_addr(q, &q->driver_addr, 2u, addr);
 }
 
 hs_common_virtio_error_t hs_common_virtio_queue_set_driver_low_locked(
@@ -112,7 +112,7 @@ hs_common_virtio_error_t hs_common_virtio_queue_set_driver_low_locked(
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
     uint64_t addr = (q->driver_addr & 0xffffffff00000000ULL) | (uint64_t)v;
-    return virtio_queue_config_set_addr(q, &q->driver_addr, 2u, addr);
+    return hs_common_virtio_queue_config_set_addr(q, &q->driver_addr, 2u, addr);
 }
 
 hs_common_virtio_error_t hs_common_virtio_queue_set_driver_high_locked(
@@ -123,7 +123,7 @@ hs_common_virtio_error_t hs_common_virtio_queue_set_driver_high_locked(
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
     uint64_t addr = (q->driver_addr & 0xffffffffULL) | (((uint64_t)v) << 32);
-    return virtio_queue_config_set_addr(q, &q->driver_addr, 2u, addr);
+    return hs_common_virtio_queue_config_set_addr(q, &q->driver_addr, 2u, addr);
 }
 
 hs_common_virtio_error_t hs_common_virtio_queue_set_device_addr_locked(
@@ -133,7 +133,7 @@ hs_common_virtio_error_t hs_common_virtio_queue_set_device_addr_locked(
     {
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
-    return virtio_queue_config_set_addr(q, &q->device_addr, 3u, addr);
+    return hs_common_virtio_queue_config_set_addr(q, &q->device_addr, 3u, addr);
 }
 
 hs_common_virtio_error_t hs_common_virtio_queue_set_device_low_locked(
@@ -144,7 +144,7 @@ hs_common_virtio_error_t hs_common_virtio_queue_set_device_low_locked(
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
     uint64_t addr = (q->device_addr & 0xffffffff00000000ULL) | (uint64_t)v;
-    return virtio_queue_config_set_addr(q, &q->device_addr, 3u, addr);
+    return hs_common_virtio_queue_config_set_addr(q, &q->device_addr, 3u, addr);
 }
 
 hs_common_virtio_error_t hs_common_virtio_queue_set_device_high_locked(
@@ -155,7 +155,7 @@ hs_common_virtio_error_t hs_common_virtio_queue_set_device_high_locked(
         return HS_COMMON_VIRTIO_ERR_INVALID_ARG;
     }
     uint64_t addr = (q->device_addr & 0xffffffffULL) | (((uint64_t)v) << 32);
-    return virtio_queue_config_set_addr(q, &q->device_addr, 3u, addr);
+    return hs_common_virtio_queue_config_set_addr(q, &q->device_addr, 3u, addr);
 }
 
 hs_common_virtio_error_t hs_common_virtio_queue_enable_locked(hs_common_virtio_queue_t *q)
@@ -178,7 +178,7 @@ hs_common_virtio_error_t hs_common_virtio_queue_enable_locked(hs_common_virtio_q
     {
         return HS_COMMON_VIRTIO_ERR_STATE;
     }
-    if(!virtio_queue_config_available(q) || q->flags.broken)
+    if(!hs_common_virtio_queue_config_available(q) || q->flags.broken)
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }
@@ -312,7 +312,7 @@ hs_common_virtio_error_t hs_common_virtio_queue_reset_with_hook_locked(
 hs_common_virtio_error_t hs_common_virtio_queue_legacy_activate_locked(
         hs_common_virtio_queue_t *q, uint32_t pfn, uint32_t guest_page_size)
 {
-    if(!virtio_queue_config_available(q) || pfn == 0 || q->legacy_pfn != 0)
+    if(!hs_common_virtio_queue_config_available(q) || pfn == 0 || q->legacy_pfn != 0)
     {
         return HS_COMMON_VIRTIO_ERR_QUEUE;
     }

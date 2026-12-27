@@ -12,7 +12,7 @@
 #define VIRTIO_MEM_REQ_SIZE 24u
 #define VIRTIO_MEM_RESP_SIZE 10u
 
-static uint64_t virtio_mem_next_token(hs_common_virtio_mem_t *dev)
+static uint64_t hs_common_virtio_mem_next_token(hs_common_virtio_mem_t *dev)
 {
     do
     {
@@ -21,13 +21,13 @@ static uint64_t virtio_mem_next_token(hs_common_virtio_mem_t *dev)
     return dev->next_token;
 }
 
-static void virtio_mem_slot_clear(hs_common_virtio_mem_t *dev)
+static void hs_common_virtio_mem_slot_clear(hs_common_virtio_mem_t *dev)
 {
     memset(&dev->active_ctx, 0, sizeof(dev->active_ctx));
     dev->active_ctx.state = VIRTIO_MEM_STATE_IDLE;
 }
 
-static bool virtio_mem_bit_get(const hs_common_virtio_mem_t *dev, uint32_t block)
+static bool hs_common_virtio_mem_bit_get(const hs_common_virtio_mem_t *dev, uint32_t block)
 {
     if(block >= HS_COMMON_VIRTIO_MEM_MAX_BLOCKS)
     {
@@ -36,7 +36,7 @@ static bool virtio_mem_bit_get(const hs_common_virtio_mem_t *dev, uint32_t block
     return (dev->plugged_bitmap[block / 8u] & (uint8_t)(1u << (block % 8u))) != 0;
 }
 
-static void virtio_mem_bit_set(hs_common_virtio_mem_t *dev, uint32_t block, bool value)
+static void hs_common_virtio_mem_bit_set(hs_common_virtio_mem_t *dev, uint32_t block, bool value)
 {
     if(block >= HS_COMMON_VIRTIO_MEM_MAX_BLOCKS)
     {
@@ -53,7 +53,7 @@ static void virtio_mem_bit_set(hs_common_virtio_mem_t *dev, uint32_t block, bool
     }
 }
 
-static bool virtio_mem_range_check(hs_common_virtio_mem_t *dev, uint64_t addr,
+static bool hs_common_virtio_mem_range_check(hs_common_virtio_mem_t *dev, uint64_t addr,
         uint16_t nb_blocks, uint32_t *first_block)
 {
     if(nb_blocks == 0 || dev->block_size == 0)
@@ -86,7 +86,7 @@ static bool virtio_mem_range_check(hs_common_virtio_mem_t *dev, uint64_t addr,
     return true;
 }
 
-static hs_common_virtio_error_t virtio_mem_write_resp_locked(hs_common_virtio_mem_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_mem_write_resp_locked(hs_common_virtio_mem_t *dev,
         const hs_common_virtio_chain_t *chain, uint16_t resp_type, uint16_t state,
         bool *has_write)
 {
@@ -108,7 +108,7 @@ static hs_common_virtio_error_t virtio_mem_write_resp_locked(hs_common_virtio_me
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_error_t virtio_mem_complete_chain_locked(hs_common_virtio_mem_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_mem_complete_chain_locked(hs_common_virtio_mem_t *dev,
         const hs_common_virtio_chain_t *chain, uint32_t used_len, bool has_write)
 {
     hs_common_virtio_queue_t *q = hs_common_virtio_device_queue_get_locked(&dev->base, 0);
@@ -126,7 +126,7 @@ static hs_common_virtio_error_t virtio_mem_complete_chain_locked(hs_common_virti
     return hs_common_virtio_queue_complete_locked(q, &c, NULL);
 }
 
-static hs_common_virtio_error_t virtio_mem_commit_result_locked(hs_common_virtio_mem_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_mem_commit_result_locked(hs_common_virtio_mem_t *dev,
         bool active)
 {
     hs_common_virtio_chain_t chain = dev->active_ctx.chain;
@@ -144,7 +144,7 @@ static hs_common_virtio_error_t virtio_mem_commit_result_locked(hs_common_virtio
     {
         if(resp_type == HS_COMMON_VIRTIO_MEM_RESP_ACK)
         {
-            if(!virtio_mem_range_check(dev, addr, nb_blocks, &first_block))
+            if(!hs_common_virtio_mem_range_check(dev, addr, nb_blocks, &first_block))
             {
                 resp_type = HS_COMMON_VIRTIO_MEM_RESP_ERROR;
             }
@@ -153,7 +153,7 @@ static hs_common_virtio_error_t virtio_mem_commit_result_locked(hs_common_virtio
                 bool plug = req_type == HS_COMMON_VIRTIO_MEM_REQ_PLUG;
                 for(uint32_t i = 0; i < nb_blocks; i++)
                 {
-                    virtio_mem_bit_set(dev, first_block + i, plug);
+                    hs_common_virtio_mem_bit_set(dev, first_block + i, plug);
                 }
                 if(plug)
                 {
@@ -197,22 +197,22 @@ static hs_common_virtio_error_t virtio_mem_commit_result_locked(hs_common_virtio
         state = dev->active_ctx.resp_state;
     }
     bool wrote = false;
-    hs_common_virtio_error_t err = virtio_mem_write_resp_locked(dev, &chain,
+    hs_common_virtio_error_t err = hs_common_virtio_mem_write_resp_locked(dev, &chain,
             (uint16_t)resp_type, state, &wrote);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    err = virtio_mem_complete_chain_locked(dev, &chain, VIRTIO_MEM_RESP_SIZE, true);
+    err = hs_common_virtio_mem_complete_chain_locked(dev, &chain, VIRTIO_MEM_RESP_SIZE, true);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    virtio_mem_slot_clear(dev);
+    hs_common_virtio_mem_slot_clear(dev);
     return HS_COMMON_VIRTIO_OK;
 }
 
-static hs_common_virtio_mem_backend_result_t virtio_mem_backend_result(
+static hs_common_virtio_mem_backend_result_t hs_common_virtio_mem_backend_result(
         hs_common_virtio_mem_backend_result_t r)
 {
     switch(r)
@@ -230,22 +230,22 @@ static hs_common_virtio_mem_backend_result_t virtio_mem_backend_result(
     }
 }
 
-static hs_common_virtio_error_t virtio_mem_finish_direct_locked(hs_common_virtio_mem_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_mem_finish_direct_locked(hs_common_virtio_mem_t *dev,
         const hs_common_virtio_chain_t *chain, uint16_t resp_type, uint16_t state,
         bool active)
 {
     (void)active;
     bool wrote = false;
-    hs_common_virtio_error_t err = virtio_mem_write_resp_locked(dev, chain, resp_type,
+    hs_common_virtio_error_t err = hs_common_virtio_mem_write_resp_locked(dev, chain, resp_type,
             state, &wrote);
     if(err != HS_COMMON_VIRTIO_OK)
     {
         return err;
     }
-    return virtio_mem_complete_chain_locked(dev, chain, VIRTIO_MEM_RESP_SIZE, wrote);
+    return hs_common_virtio_mem_complete_chain_locked(dev, chain, VIRTIO_MEM_RESP_SIZE, wrote);
 }
 
-static hs_common_virtio_error_t virtio_mem_handle_chain_locked(hs_common_virtio_mem_t *dev,
+static hs_common_virtio_error_t hs_common_virtio_mem_handle_chain_locked(hs_common_virtio_mem_t *dev,
         const hs_common_virtio_chain_t *chain, bool active)
 {
     bool legacy_native = hs_common_virtio_device_is_legacy_locked(&dev->base);
@@ -253,11 +253,11 @@ static hs_common_virtio_error_t virtio_mem_handle_chain_locked(hs_common_virtio_
     uint64_t wlen = chain->writable_len;
     if(wlen < VIRTIO_MEM_RESP_SIZE || rlen < 2)
     {
-        return virtio_mem_complete_chain_locked(dev, chain, 0, false);
+        return hs_common_virtio_mem_complete_chain_locked(dev, chain, 0, false);
     }
     if(rlen < VIRTIO_MEM_REQ_SIZE)
     {
-        return virtio_mem_finish_direct_locked(dev, chain,
+        return hs_common_virtio_mem_finish_direct_locked(dev, chain,
                 HS_COMMON_VIRTIO_MEM_RESP_ERROR, 0, active);
     }
     uint8_t req_buf[VIRTIO_MEM_REQ_SIZE];
@@ -272,21 +272,21 @@ static hs_common_virtio_error_t virtio_mem_handle_chain_locked(hs_common_virtio_
     uint16_t nb = hs_common_virtio_decode_u16(req_buf + 16, legacy_native);
     if(type > HS_COMMON_VIRTIO_MEM_REQ_STATE)
     {
-        return virtio_mem_finish_direct_locked(dev, chain,
+        return hs_common_virtio_mem_finish_direct_locked(dev, chain,
                 HS_COMMON_VIRTIO_MEM_RESP_ERROR, 0, active);
     }
     if(type == HS_COMMON_VIRTIO_MEM_REQ_STATE)
     {
         uint32_t first = 0;
-        if(!virtio_mem_range_check(dev, addr, nb, &first))
+        if(!hs_common_virtio_mem_range_check(dev, addr, nb, &first))
         {
-            return virtio_mem_finish_direct_locked(dev, chain,
+            return hs_common_virtio_mem_finish_direct_locked(dev, chain,
                     HS_COMMON_VIRTIO_MEM_RESP_ERROR, 0, active);
         }
         uint32_t plugged = 0;
         for(uint32_t i = 0; i < nb; i++)
         {
-            if(virtio_mem_bit_get(dev, first + i))
+            if(hs_common_virtio_mem_bit_get(dev, first + i))
             {
                 plugged++;
             }
@@ -304,21 +304,21 @@ static hs_common_virtio_error_t virtio_mem_handle_chain_locked(hs_common_virtio_
         {
             state = HS_COMMON_VIRTIO_MEM_STATE_MIXED;
         }
-        return virtio_mem_finish_direct_locked(dev, chain,
+        return hs_common_virtio_mem_finish_direct_locked(dev, chain,
                 HS_COMMON_VIRTIO_MEM_RESP_ACK, state, active);
     }
     if(type == HS_COMMON_VIRTIO_MEM_REQ_PLUG)
     {
         uint32_t first = 0;
-        if(!virtio_mem_range_check(dev, addr, nb, &first))
+        if(!hs_common_virtio_mem_range_check(dev, addr, nb, &first))
         {
-            return virtio_mem_finish_direct_locked(dev, chain,
+            return hs_common_virtio_mem_finish_direct_locked(dev, chain,
                     HS_COMMON_VIRTIO_MEM_RESP_ERROR, 0, active);
         }
         bool any_plugged = false;
         for(uint32_t i = 0; i < nb; i++)
         {
-            if(virtio_mem_bit_get(dev, first + i))
+            if(hs_common_virtio_mem_bit_get(dev, first + i))
             {
                 any_plugged = true;
                 break;
@@ -326,29 +326,29 @@ static hs_common_virtio_error_t virtio_mem_handle_chain_locked(hs_common_virtio_
         }
         if(any_plugged)
         {
-            return virtio_mem_finish_direct_locked(dev, chain,
+            return hs_common_virtio_mem_finish_direct_locked(dev, chain,
                     HS_COMMON_VIRTIO_MEM_RESP_ERROR, 0, active);
         }
         uint64_t add = (uint64_t)nb * dev->block_size;
         if(add > dev->requested_size ||
            dev->plugged_size > dev->requested_size - add)
         {
-            return virtio_mem_finish_direct_locked(dev, chain,
+            return hs_common_virtio_mem_finish_direct_locked(dev, chain,
                     HS_COMMON_VIRTIO_MEM_RESP_NACK, 0, active);
         }
     }
     else if(type == HS_COMMON_VIRTIO_MEM_REQ_UNPLUG)
     {
         uint32_t first = 0;
-        if(!virtio_mem_range_check(dev, addr, nb, &first))
+        if(!hs_common_virtio_mem_range_check(dev, addr, nb, &first))
         {
-            return virtio_mem_finish_direct_locked(dev, chain,
+            return hs_common_virtio_mem_finish_direct_locked(dev, chain,
                     HS_COMMON_VIRTIO_MEM_RESP_ERROR, 0, active);
         }
         bool any_unplugged = false;
         for(uint32_t i = 0; i < nb; i++)
         {
-            if(!virtio_mem_bit_get(dev, first + i))
+            if(!hs_common_virtio_mem_bit_get(dev, first + i))
             {
                 any_unplugged = true;
                 break;
@@ -356,17 +356,17 @@ static hs_common_virtio_error_t virtio_mem_handle_chain_locked(hs_common_virtio_
         }
         if(any_unplugged)
         {
-            return virtio_mem_finish_direct_locked(dev, chain,
+            return hs_common_virtio_mem_finish_direct_locked(dev, chain,
                     HS_COMMON_VIRTIO_MEM_RESP_ERROR, 0, active);
         }
     }
 
-    virtio_mem_slot_clear(dev);
+    hs_common_virtio_mem_slot_clear(dev);
     dev->active_ctx.chain = *chain;
     dev->active_ctx.req_type = type;
     dev->active_ctx.addr = addr;
     dev->active_ctx.nb_blocks = nb;
-    uint64_t token = virtio_mem_next_token(dev);
+    uint64_t token = hs_common_virtio_mem_next_token(dev);
     dev->active_ctx.token = token;
     dev->active_ctx.generation = (uint32_t)token;
     dev->active_ctx.state = VIRTIO_MEM_STATE_WAIT;
@@ -377,7 +377,7 @@ static hs_common_virtio_error_t virtio_mem_handle_chain_locked(hs_common_virtio_
         hs_common_virtio_mem_backend_result_t r =
             dev->backend_copy.unplug_all(dev, token,
                     &dev->active_ctx);
-        result = (uint32_t)virtio_mem_backend_result(r);
+        result = (uint32_t)hs_common_virtio_mem_backend_result(r);
         if(result == (uint32_t)HS_COMMON_VIRTIO_MEM_BACKEND_PENDING)
         {
             return HS_COMMON_VIRTIO_OK;
@@ -394,7 +394,7 @@ static hs_common_virtio_error_t virtio_mem_handle_chain_locked(hs_common_virtio_
             dev->backend_copy.set_blocks(dev, token,
                     &dev->active_ctx, addr, nb,
                     type == HS_COMMON_VIRTIO_MEM_REQ_PLUG);
-        result = (uint32_t)virtio_mem_backend_result(r);
+        result = (uint32_t)hs_common_virtio_mem_backend_result(r);
         if(result == (uint32_t)HS_COMMON_VIRTIO_MEM_BACKEND_PENDING)
         {
             return HS_COMMON_VIRTIO_OK;
@@ -414,7 +414,7 @@ static hs_common_virtio_error_t virtio_mem_handle_chain_locked(hs_common_virtio_
     }
     dev->active_ctx.result = result;
     dev->active_ctx.done = 1;
-    return virtio_mem_commit_result_locked(dev, active);
+    return hs_common_virtio_mem_commit_result_locked(dev, active);
 }
 
 hs_common_virtio_error_t virtio_mem_apply_pending_config_locked(hs_common_virtio_mem_t *dev)
@@ -475,7 +475,7 @@ hs_common_virtio_error_t virtio_mem_loop_cb(hs_common_virtio_device_t *base)
     if(active && dev->active_ctx.state == VIRTIO_MEM_STATE_WAIT &&
        dev->active_ctx.done)
     {
-        hs_common_virtio_error_t err = virtio_mem_commit_result_locked(dev, true);
+        hs_common_virtio_error_t err = hs_common_virtio_mem_commit_result_locked(dev, true);
         if(err != HS_COMMON_VIRTIO_OK)
         {
             return err;
@@ -518,7 +518,7 @@ hs_common_virtio_error_t virtio_mem_loop_cb(hs_common_virtio_device_t *base)
             {
                 return err;
             }
-            err = virtio_mem_handle_chain_locked(dev, &chain, active);
+            err = hs_common_virtio_mem_handle_chain_locked(dev, &chain, active);
             if(err != HS_COMMON_VIRTIO_OK)
             {
                 return err;
@@ -618,7 +618,7 @@ hs_common_virtio_error_t virtio_mem_queue_reset_cb(hs_common_virtio_device_t *ba
         dev->backend_copy.cancel(dev,
                 dev->active_ctx.token, &dev->active_ctx);
     }
-    virtio_mem_slot_clear(dev);
+    hs_common_virtio_mem_slot_clear(dev);
     dev->flags.queue_pending = 0;
     dev->flags.req_done = 0;
     return HS_COMMON_VIRTIO_OK;
@@ -638,7 +638,7 @@ void virtio_mem_reset_cb(hs_common_virtio_device_t *base, bool legacy)
         dev->backend_copy.cancel(dev,
                 dev->active_ctx.token, &dev->active_ctx);
     }
-    virtio_mem_slot_clear(dev);
+    hs_common_virtio_mem_slot_clear(dev);
     dev->flags.queue_pending = 0;
     dev->flags.req_done = 0;
     dev->flags.backend_operational = 0;

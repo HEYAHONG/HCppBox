@@ -9,14 +9,14 @@
 #include "virtio_blk_internal.h"
 #include <string.h>
 
-static bool virtio_blk_wce_offered(const hs_common_virtio_blk_t *dev)
+static bool hs_common_virtio_blk_wce_offered(const hs_common_virtio_blk_t *dev)
 {
     return dev != NULL && dev->config.supports_config_wce != 0 &&
            dev->config.supports_flush != 0 &&
            dev->backend_copy.set_cache_mode != NULL;
 }
 
-static bool virtio_blk_zoned_feature_offered(const hs_common_virtio_blk_t *dev)
+static bool hs_common_virtio_blk_zoned_feature_offered(const hs_common_virtio_blk_t *dev)
 {
     return dev != NULL && dev->zoned_offered != 0;
 }
@@ -59,7 +59,7 @@ hs_common_virtio_error_t virtio_blk_get_features_cb(hs_common_virtio_device_t *b
     {
         hs_common_virtio_feature_set(out, HS_COMMON_VIRTIO_BLK_F_TOPOLOGY);
     }
-    if(virtio_blk_wce_offered(dev))
+    if(hs_common_virtio_blk_wce_offered(dev))
     {
         hs_common_virtio_feature_set(out, HS_COMMON_VIRTIO_BLK_F_CONFIG_WCE);
     }
@@ -126,7 +126,7 @@ hs_common_virtio_error_t virtio_blk_validate_features_cb(hs_common_virtio_device
         return HS_COMMON_VIRTIO_ERR_BAD_FEATURES;
     }
     if(dev->config.zoned_model == HS_COMMON_VIRTIO_BLK_Z_HM &&
-       virtio_blk_zoned_feature_offered(dev) &&
+       hs_common_virtio_blk_zoned_feature_offered(dev) &&
        hs_common_virtio_feature_test(&dev->base.host_features,
                HS_COMMON_VIRTIO_BLK_F_ZONED) &&
        !hs_common_virtio_feature_test(guest, HS_COMMON_VIRTIO_BLK_F_ZONED))
@@ -148,7 +148,7 @@ void virtio_blk_features_commit_cb(hs_common_virtio_device_t *base,
             HS_COMMON_VIRTIO_BLK_F_CONFIG_WCE);
     bool neg_flush = hs_common_virtio_device_feature_negotiated_locked(base,
             HS_COMMON_VIRTIO_BLK_F_FLUSH);
-    if(!legacy && neg_wce && !neg_flush && virtio_blk_wce_offered(dev))
+    if(!legacy && neg_wce && !neg_flush && hs_common_virtio_blk_wce_offered(dev))
     {
         uint8_t old_wb = dev->writeback;
         dev->writeback = 0;
@@ -172,7 +172,7 @@ void virtio_blk_features_commit_cb(hs_common_virtio_device_t *base,
     }
     bool neg_zoned = hs_common_virtio_device_feature_negotiated_locked(base,
             HS_COMMON_VIRTIO_BLK_F_ZONED);
-    bool should_hide = virtio_blk_zoned_feature_offered(dev) &&
+    bool should_hide = hs_common_virtio_blk_zoned_feature_offered(dev) &&
             hs_common_virtio_device_transport_version_get_locked(base) !=
                     HS_COMMON_VIRTIO_MMIO_VERSION_1 &&
             dev->config.zoned_model == HS_COMMON_VIRTIO_BLK_Z_HA && !neg_zoned;
@@ -195,7 +195,7 @@ uint32_t virtio_blk_config_size_cb(hs_common_virtio_device_t *base)
     return 96u;
 }
 
-static bool virtio_blk_feature_offered(const hs_common_virtio_blk_t *dev, uint32_t bit)
+static bool hs_common_virtio_blk_feature_offered(const hs_common_virtio_blk_t *dev, uint32_t bit)
 {
     return hs_common_virtio_feature_test(&dev->base.host_features, bit);
 }
@@ -212,47 +212,47 @@ bool virtio_blk_config_read_cb(hs_common_virtio_device_t *base, uint32_t offset,
     memset(snap, 0, sizeof(snap));
     const hs_common_virtio_blk_backend_config_t *c = &dev->config;
     hs_common_virtio_encode_u64(snap + 0, dev->capacity_sectors, legacy_native);
-    if(virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_SIZE_MAX))
+    if(hs_common_virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_SIZE_MAX))
     {
         hs_common_virtio_encode_u32(snap + 8, c->size_max, legacy_native);
     }
-    if(virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_SEG_MAX))
+    if(hs_common_virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_SEG_MAX))
     {
         hs_common_virtio_encode_u32(snap + 12, c->seg_max, legacy_native);
     }
-    if(virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_GEOMETRY))
+    if(hs_common_virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_GEOMETRY))
     {
         hs_common_virtio_encode_u16(snap + 16, c->geometry_cylinders, legacy_native);
         snap[18] = c->geometry_heads;
         snap[19] = c->geometry_sectors;
     }
-    if(virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_BLK_SIZE))
+    if(hs_common_virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_BLK_SIZE))
     {
         hs_common_virtio_encode_u32(snap + 20, c->blk_size, legacy_native);
     }
-    if(virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_TOPOLOGY))
+    if(hs_common_virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_TOPOLOGY))
     {
         snap[24] = c->physical_block_exp;
         snap[25] = c->alignment_offset;
         hs_common_virtio_encode_u16(snap + 26, c->min_io_size, legacy_native);
         hs_common_virtio_encode_u32(snap + 28, c->opt_io_size, legacy_native);
     }
-    if(virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_CONFIG_WCE))
+    if(hs_common_virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_CONFIG_WCE))
     {
         snap[32] = dev->writeback;
     }
-    if(virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_MQ))
+    if(hs_common_virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_MQ))
     {
         hs_common_virtio_encode_u16(snap + 34, c->num_queues, legacy_native);
     }
-    if(virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_DISCARD))
+    if(hs_common_virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_DISCARD))
     {
         hs_common_virtio_encode_u32(snap + 36, c->max_discard_sectors, legacy_native);
         hs_common_virtio_encode_u32(snap + 40, c->max_discard_seg, legacy_native);
         hs_common_virtio_encode_u32(snap + 44, c->discard_sector_alignment,
                 legacy_native);
     }
-    if(virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_WRITE_ZEROES))
+    if(hs_common_virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_WRITE_ZEROES))
     {
         hs_common_virtio_encode_u32(snap + 48, c->max_write_zeroes_sectors,
                 legacy_native);
@@ -260,7 +260,7 @@ bool virtio_blk_config_read_cb(hs_common_virtio_device_t *base, uint32_t offset,
                 legacy_native);
         snap[56] = dev->write_zeroes_may_unmap;
     }
-    if(virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_SECURE_ERASE))
+    if(hs_common_virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_SECURE_ERASE))
     {
         hs_common_virtio_encode_u32(snap + 60, c->max_secure_erase_sectors,
                 legacy_native);
@@ -269,7 +269,7 @@ bool virtio_blk_config_read_cb(hs_common_virtio_device_t *base, uint32_t offset,
         hs_common_virtio_encode_u32(snap + 68, c->secure_erase_sector_alignment,
                 legacy_native);
     }
-    if(virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_ZONED) &&
+    if(hs_common_virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_ZONED) &&
        !dev->zoned_hidden)
     {
         hs_common_virtio_encode_u32(snap + 72, c->zone_sectors, legacy_native);
@@ -292,7 +292,7 @@ bool virtio_blk_config_write_cb(hs_common_virtio_device_t *base, uint32_t offset
     {
         return false;
     }
-    if(!virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_CONFIG_WCE))
+    if(!hs_common_virtio_blk_feature_offered(dev, HS_COMMON_VIRTIO_BLK_F_CONFIG_WCE))
     {
         return false;
     }
