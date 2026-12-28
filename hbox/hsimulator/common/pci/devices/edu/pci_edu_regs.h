@@ -1,0 +1,42 @@
+/***************************************************************
+ * Name:      pci_edu_regs.h
+ * Purpose:   声明QEMU EDU设备寄存器与常量
+ * Author:    HYH (hyhsystem.cn)
+ * Created:   2026-12-28
+ * Copyright: HYH (hyhsystem.cn)
+ * License:   MIT
+ **************************************************************/
+#ifndef __HS_COMMON_PCI_DEVICE_EDU_REGS_H__
+#define __HS_COMMON_PCI_DEVICE_EDU_REGS_H__
+
+#define HS_COMMON_PCI_EDU_VENDOR_ID 0x1234u
+#define HS_COMMON_PCI_EDU_DEVICE_ID 0x11e8u
+#define HS_COMMON_PCI_EDU_REVISION 0x10u
+#define HS_COMMON_PCI_EDU_BAR0_SIZE 0x100000u
+#define HS_COMMON_PCI_EDU_ID_VALUE 0x010000edu
+#define HS_COMMON_PCI_EDU_DMA_BUFFER_OFFSET 0x40000u
+#define HS_COMMON_PCI_EDU_DMA_BUFFER_SIZE 4096u
+#define HS_COMMON_PCI_EDU_DMA_MASK_DEFAULT 0x0fffffffu
+#define HS_COMMON_PCI_EDU_FACT_STEPS_DEFAULT 64u
+
+#define HS_COMMON_PCI_EDU_REG_ID 0x00u
+#define HS_COMMON_PCI_EDU_REG_ADDR4 0x04u
+#define HS_COMMON_PCI_EDU_REG_FACT 0x08u
+#define HS_COMMON_PCI_EDU_REG_STATUS 0x20u
+#define HS_COMMON_PCI_EDU_REG_IRQ_STATUS 0x24u
+#define HS_COMMON_PCI_EDU_REG_IRQ_RAISE 0x60u
+#define HS_COMMON_PCI_EDU_REG_IRQ_ACK 0x64u
+#define HS_COMMON_PCI_EDU_REG_DMA_SRC 0x80u
+#define HS_COMMON_PCI_EDU_REG_DMA_DST 0x88u
+#define HS_COMMON_PCI_EDU_REG_DMA_CNT 0x90u
+#define HS_COMMON_PCI_EDU_REG_DMA_CMD 0x98u
+
+#define HS_COMMON_PCI_EDU_STATUS_COMPUTING 0x01u
+#define HS_COMMON_PCI_EDU_STATUS_IRQFACT 0x80u
+#define HS_COMMON_PCI_EDU_IRQ_FACT 0x00000001u
+#define HS_COMMON_PCI_EDU_IRQ_DMA 0x00000100u
+#define HS_COMMON_PCI_EDU_DMA_CMD_RUN 0x1u
+#define HS_COMMON_PCI_EDU_DMA_CMD_DIR 0x2u
+#define HS_COMMON_PCI_EDU_DMA_CMD_IRQ 0x4u
+
+#endif // __HS_COMMON_PCI_DEVICE_EDU_REGS_H__

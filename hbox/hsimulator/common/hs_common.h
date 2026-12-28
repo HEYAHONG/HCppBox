@@ -13,6 +13,8 @@
 #include "stdbool.h"
 #include "serial/8250/8250.h"
 #include "virtio/virtio.h"
+#include "usb/usb.h"
+#include "pci/pci.h"
 
 #endif // __HS_COMMON_H__
 
