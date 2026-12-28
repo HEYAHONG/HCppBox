@@ -466,6 +466,191 @@ hs_common_virtio_error_t hs_common_virtio_sound_guest_write_locked(
         hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
         uint64_t addr, const uint8_t *buf, size_t len);
 
+/* 公开运行时/后端/协议结构辅助函数 */
+void hs_common_virtio_sound_runtime_init(hs_common_virtio_sound_runtime_t *runtime);
+void hs_common_virtio_sound_runtime_set_io(hs_common_virtio_sound_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem,
+        const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr);
+void hs_common_virtio_sound_runtime_get_io(const hs_common_virtio_sound_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem,
+        hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr);
+void hs_common_virtio_sound_runtime_set_transport_version(
+        hs_common_virtio_sound_runtime_t *runtime, uint32_t transport_version);
+uint32_t hs_common_virtio_sound_runtime_get_transport_version(
+        const hs_common_virtio_sound_runtime_t *runtime);
+
+void hs_common_virtio_sound_backend_init(hs_common_virtio_sound_backend_t *backend);
+void hs_common_virtio_sound_backend_set_usr(hs_common_virtio_sound_backend_t *backend,
+        void *usr);
+void *hs_common_virtio_sound_backend_get_usr(
+        const hs_common_virtio_sound_backend_t *backend);
+void hs_common_virtio_sound_virtio_snd_hdr_init(struct virtio_snd_hdr *msg);
+void hs_common_virtio_sound_virtio_snd_event_init(struct virtio_snd_event *msg);
+void hs_common_virtio_sound_virtio_snd_info_init(struct virtio_snd_info *msg);
+void hs_common_virtio_sound_virtio_snd_query_info_init(struct virtio_snd_query_info *msg);
+void hs_common_virtio_sound_virtio_snd_jack_hdr_init(struct virtio_snd_jack_hdr *msg);
+void hs_common_virtio_sound_virtio_snd_jack_remap_init(struct virtio_snd_jack_remap *msg);
+void hs_common_virtio_sound_virtio_snd_pcm_hdr_init(struct virtio_snd_pcm_hdr *msg);
+void hs_common_virtio_sound_virtio_snd_pcm_set_params_init(struct virtio_snd_pcm_set_params *msg);
+void hs_common_virtio_sound_virtio_snd_pcm_xfer_init(struct virtio_snd_pcm_xfer *msg);
+void hs_common_virtio_sound_virtio_snd_pcm_status_init(struct virtio_snd_pcm_status *msg);
+void hs_common_virtio_sound_virtio_snd_ctl_hdr_init(struct virtio_snd_ctl_hdr *msg);
+void hs_common_virtio_sound_virtio_snd_ctl_iec958_init(struct virtio_snd_ctl_iec958 *msg);
+void hs_common_virtio_sound_virtio_snd_ctl_value_init(struct virtio_snd_ctl_value *msg);
+void hs_common_virtio_sound_virtio_snd_ctl_tlv_init(struct virtio_snd_ctl_tlv *msg);
+void hs_common_virtio_sound_virtio_snd_ctl_event_init(struct virtio_snd_ctl_event *msg);
+
+/* 公开结构辅助函数 */
+void hs_common_virtio_sound_jack_cfg_init(hs_common_virtio_sound_jack_cfg_t *obj);
+void hs_common_virtio_sound_stream_cfg_init(hs_common_virtio_sound_stream_cfg_t *obj);
+void hs_common_virtio_sound_chmap_cfg_init(hs_common_virtio_sound_chmap_cfg_t *obj);
+void hs_common_virtio_sound_ctl_cfg_init(hs_common_virtio_sound_ctl_cfg_t *obj);
+void hs_common_virtio_sound_event_rec_init(hs_common_virtio_sound_event_rec_t *obj);
+void hs_common_virtio_sound_pcm_params_init(hs_common_virtio_sound_pcm_params_t *obj);
+void hs_common_virtio_sound_jack_cfg_set_identity(hs_common_virtio_sound_jack_cfg_t *obj, uint32_t hda_fn_nid, uint32_t features, uint32_t hda_reg_defconf, uint32_t hda_reg_caps);
+void hs_common_virtio_sound_jack_cfg_get_identity(const hs_common_virtio_sound_jack_cfg_t *obj, uint32_t * hda_fn_nid, uint32_t * features, uint32_t * hda_reg_defconf, uint32_t * hda_reg_caps);
+void hs_common_virtio_sound_jack_cfg_set_connected(hs_common_virtio_sound_jack_cfg_t *obj,
+        bool connected);
+bool hs_common_virtio_sound_jack_cfg_get_connected(
+        const hs_common_virtio_sound_jack_cfg_t *obj);
+void hs_common_virtio_sound_stream_cfg_set_header(hs_common_virtio_sound_stream_cfg_t *obj, uint32_t hda_fn_nid, uint32_t features, uint64_t formats, uint64_t rates);
+void hs_common_virtio_sound_stream_cfg_get_header(const hs_common_virtio_sound_stream_cfg_t *obj, uint32_t * hda_fn_nid, uint32_t * features, uint64_t * formats, uint64_t * rates);
+void hs_common_virtio_sound_stream_cfg_set_format(hs_common_virtio_sound_stream_cfg_t *obj, uint8_t direction, uint8_t channels_min, uint8_t channels_max, uint32_t max_buffer_bytes);
+void hs_common_virtio_sound_stream_cfg_get_format(const hs_common_virtio_sound_stream_cfg_t *obj, uint8_t * direction, uint8_t * channels_min, uint8_t * channels_max, uint32_t * max_buffer_bytes);
+void hs_common_virtio_sound_chmap_cfg_set_header(hs_common_virtio_sound_chmap_cfg_t *obj, uint32_t hda_fn_nid, uint8_t direction, uint8_t channels);
+void hs_common_virtio_sound_chmap_cfg_get_header(const hs_common_virtio_sound_chmap_cfg_t *obj, uint32_t * hda_fn_nid, uint8_t * direction, uint8_t * channels);
+void hs_common_virtio_sound_chmap_cfg_set_positions(
+        hs_common_virtio_sound_chmap_cfg_t *obj,
+        const uint8_t positions[VIRTIO_SND_CHMAP_MAX_SIZE]);
+void hs_common_virtio_sound_chmap_cfg_get_positions(
+        const hs_common_virtio_sound_chmap_cfg_t *obj,
+        uint8_t positions[VIRTIO_SND_CHMAP_MAX_SIZE]);
+void hs_common_virtio_sound_ctl_cfg_set_header(hs_common_virtio_sound_ctl_cfg_t *obj, uint32_t hda_fn_nid, uint32_t role, uint32_t type, uint32_t access, uint32_t count, uint32_t index);
+void hs_common_virtio_sound_ctl_cfg_get_header(const hs_common_virtio_sound_ctl_cfg_t *obj, uint32_t * hda_fn_nid, uint32_t * role, uint32_t * type, uint32_t * access, uint32_t * count, uint32_t * index);
+void hs_common_virtio_sound_ctl_cfg_set_name(hs_common_virtio_sound_ctl_cfg_t *obj,
+        const char *name);
+void hs_common_virtio_sound_ctl_cfg_get_name(const hs_common_virtio_sound_ctl_cfg_t *obj,
+        char name[44]);
+void hs_common_virtio_sound_ctl_cfg_set_integer(hs_common_virtio_sound_ctl_cfg_t *obj,
+        uint32_t min, uint32_t max, uint32_t step);
+void hs_common_virtio_sound_ctl_cfg_get_integer(const hs_common_virtio_sound_ctl_cfg_t *obj,
+        uint32_t *min, uint32_t *max, uint32_t *step);
+void hs_common_virtio_sound_ctl_cfg_set_integer64(hs_common_virtio_sound_ctl_cfg_t *obj,
+        uint64_t min, uint64_t max, uint64_t step);
+void hs_common_virtio_sound_ctl_cfg_get_integer64(const hs_common_virtio_sound_ctl_cfg_t *obj,
+        uint64_t *min, uint64_t *max, uint64_t *step);
+void hs_common_virtio_sound_ctl_cfg_set_enumerated(hs_common_virtio_sound_ctl_cfg_t *obj,
+        uint32_t items);
+uint32_t hs_common_virtio_sound_ctl_cfg_get_enumerated(
+        const hs_common_virtio_sound_ctl_cfg_t *obj);
+void hs_common_virtio_sound_event_rec_set_all(hs_common_virtio_sound_event_rec_t *obj, uint32_t type, uint32_t arg0, uint32_t arg1);
+void hs_common_virtio_sound_event_rec_get_all(const hs_common_virtio_sound_event_rec_t *obj, uint32_t * type, uint32_t * arg0, uint32_t * arg1);
+void hs_common_virtio_sound_pcm_params_set_buffer(hs_common_virtio_sound_pcm_params_t *obj, uint32_t buffer_bytes, uint32_t period_bytes, uint32_t features);
+void hs_common_virtio_sound_pcm_params_get_buffer(const hs_common_virtio_sound_pcm_params_t *obj, uint32_t * buffer_bytes, uint32_t * period_bytes, uint32_t * features);
+void hs_common_virtio_sound_pcm_params_set_format(hs_common_virtio_sound_pcm_params_t *obj, uint8_t channels, uint8_t format, uint8_t rate);
+void hs_common_virtio_sound_pcm_params_get_format(const hs_common_virtio_sound_pcm_params_t *obj, uint8_t * channels, uint8_t * format, uint8_t * rate);
+
+void hs_common_virtio_sound_backend_set_config(hs_common_virtio_sound_backend_t *backend,
+        uint32_t queue_size, uint32_t flags);
+void hs_common_virtio_sound_backend_get_config(const hs_common_virtio_sound_backend_t *backend,
+        uint32_t *queue_size, uint32_t *flags);
+void hs_common_virtio_sound_backend_set_jacks(hs_common_virtio_sound_backend_t *backend,
+        const hs_common_virtio_sound_jack_cfg_t *jacks, uint32_t jack_count,
+        int (*jack_remap)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t jack_id, uint32_t association, uint32_t sequence));
+void hs_common_virtio_sound_backend_get_jacks(const hs_common_virtio_sound_backend_t *backend,
+        const hs_common_virtio_sound_jack_cfg_t **jacks, uint32_t *jack_count,
+        int (**jack_remap)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t jack_id, uint32_t association, uint32_t sequence));
+void hs_common_virtio_sound_backend_set_streams(hs_common_virtio_sound_backend_t *backend,
+        const hs_common_virtio_sound_stream_cfg_t *streams, uint32_t stream_count,
+        int (*pcm_set_params)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t stream_id, const hs_common_virtio_sound_pcm_params_t *p),
+        int (*pcm_prepare)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t stream_id),
+        int (*pcm_release)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t stream_id),
+        int (*pcm_start)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t stream_id),
+        int (*pcm_stop)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t stream_id));
+void hs_common_virtio_sound_backend_get_streams(const hs_common_virtio_sound_backend_t *backend,
+        const hs_common_virtio_sound_stream_cfg_t **streams, uint32_t *stream_count,
+        int (**pcm_set_params)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t stream_id, const hs_common_virtio_sound_pcm_params_t *p),
+        int (**pcm_prepare)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t stream_id),
+        int (**pcm_release)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t stream_id),
+        int (**pcm_start)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t stream_id),
+        int (**pcm_stop)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t stream_id));
+void hs_common_virtio_sound_backend_set_pcm_io_callbacks(
+        hs_common_virtio_sound_backend_t *backend,
+        int (*pcm_write)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx, uint32_t stream_id, const uint8_t *data, uint32_t len, uint32_t *written, uint32_t *latency_bytes),
+        int (*pcm_read)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx, uint32_t stream_id, uint8_t *buf, uint32_t max_len, uint32_t *read_len, uint32_t *latency_bytes));
+void hs_common_virtio_sound_backend_get_pcm_io_callbacks(
+        const hs_common_virtio_sound_backend_t *backend,
+        int (**pcm_write)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx, uint32_t stream_id, const uint8_t *data, uint32_t len, uint32_t *written, uint32_t *latency_bytes),
+        int (**pcm_read)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx, uint32_t stream_id, uint8_t *buf, uint32_t max_len, uint32_t *read_len, uint32_t *latency_bytes));
+void hs_common_virtio_sound_backend_set_chmaps(hs_common_virtio_sound_backend_t *backend,
+        const hs_common_virtio_sound_chmap_cfg_t *chmaps, uint32_t chmap_count);
+void hs_common_virtio_sound_backend_get_chmaps(const hs_common_virtio_sound_backend_t *backend,
+        const hs_common_virtio_sound_chmap_cfg_t **chmaps, uint32_t *chmap_count);
+void hs_common_virtio_sound_backend_set_controls(hs_common_virtio_sound_backend_t *backend,
+        const hs_common_virtio_sound_ctl_cfg_t *controls, uint32_t control_count,
+        int (*ctl_read)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t control_id, uint8_t value[512]),
+        int (*ctl_write)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t control_id, const uint8_t value[512]),
+        int (*ctl_enum_item)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t control_id, uint32_t item_index, uint8_t item[64]),
+        int (*tlv_info)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t control_id, uint32_t *type, uint32_t *length),
+        int (*tlv_read)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t control_id, uint32_t offset, uint8_t *buf, uint32_t len,
+                uint32_t *copied),
+        int (*tlv_write)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t control_id, uint32_t type, const uint8_t *value, uint32_t length),
+        int (*tlv_command)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t control_id, uint32_t type, const uint8_t *value, uint32_t length));
+void hs_common_virtio_sound_backend_get_controls(const hs_common_virtio_sound_backend_t *backend,
+        const hs_common_virtio_sound_ctl_cfg_t **controls, uint32_t *control_count,
+        int (**ctl_read)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t control_id, uint8_t value[512]),
+        int (**ctl_write)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t control_id, const uint8_t value[512]),
+        int (**ctl_enum_item)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t control_id, uint32_t item_index, uint8_t item[64]),
+        int (**tlv_info)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t control_id, uint32_t *type, uint32_t *length),
+        int (**tlv_read)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t control_id, uint32_t offset, uint8_t *buf, uint32_t len,
+                uint32_t *copied),
+        int (**tlv_write)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t control_id, uint32_t type, const uint8_t *value, uint32_t length),
+        int (**tlv_command)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx,
+                uint32_t control_id, uint32_t type, const uint8_t *value, uint32_t length));
+void hs_common_virtio_sound_backend_set_event_callbacks(
+        hs_common_virtio_sound_backend_t *backend,
+        int (*poll_completions)(hs_common_virtio_sound_t *dev, void (*cb)(hs_common_virtio_sound_t *dev, uint64_t token, void *req_ctx, int status), hs_common_virtio_sound_t *poll_ctx, uint32_t max),
+        int (*poll_events)(hs_common_virtio_sound_t *dev, void (*cb)(hs_common_virtio_sound_t *dev, const hs_common_virtio_sound_event_rec_t *ev), hs_common_virtio_sound_t *poll_ctx, uint32_t max));
+void hs_common_virtio_sound_backend_get_event_callbacks(
+        const hs_common_virtio_sound_backend_t *backend,
+        int (**poll_completions)(hs_common_virtio_sound_t *dev, void (*cb)(hs_common_virtio_sound_t *dev, uint64_t token, void *req_ctx, int status), hs_common_virtio_sound_t *poll_ctx, uint32_t max),
+        int (**poll_events)(hs_common_virtio_sound_t *dev, void (*cb)(hs_common_virtio_sound_t *dev, const hs_common_virtio_sound_event_rec_t *ev), hs_common_virtio_sound_t *poll_ctx, uint32_t max));
+void hs_common_virtio_sound_backend_set_lifecycle_callbacks(
+        hs_common_virtio_sound_backend_t *backend,
+        void (*cancel)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx),
+        void (*reset)(hs_common_virtio_sound_t *dev));
+void hs_common_virtio_sound_backend_get_lifecycle_callbacks(
+        const hs_common_virtio_sound_backend_t *backend,
+        void (**cancel)(hs_common_virtio_sound_t *dev, uint64_t token, void *ctx),
+        void (**reset)(hs_common_virtio_sound_t *dev));
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

@@ -27,18 +27,21 @@ static bool run(void)
     hs_common_virtio_device_deinit(&dev.base);
     HS_VIRTIO_TEST_CHECK(dev.deinit_calls == 1);
 
-    hs_common_virtio_guest_mem_t gm = { hs_virtio_test_mem_read_cb, hs_virtio_test_mem_write_cb, &mem };
+    hs_common_virtio_guest_mem_t gm;
+    hs_common_virtio_guest_mem_init(&gm);
+    hs_common_virtio_guest_mem_set_callbacks(&gm,
+            hs_virtio_test_mem_read_cb, hs_virtio_test_mem_write_cb, &mem);
+    hs_common_virtio_lock_t half_lock;
+    hs_common_virtio_lock_init(&half_lock);
+    hs_common_virtio_lock_set_callbacks(&half_lock, hs_virtio_test_lock_cb, NULL, NULL);
     hs_common_virtio_device_config_t cfg;
-    memset(&cfg, 0, sizeof(cfg));
-    cfg.ops = &dev.ops;
-    cfg.usr = &dev;
-    cfg.mem = gm;
-    cfg.lock.lock = hs_virtio_test_lock_cb;
-    cfg.transport_version = HS_COMMON_VIRTIO_MMIO_VERSION_2;
+    hs_common_virtio_device_config_init(&cfg);
+    hs_common_virtio_device_config_set_ops(&cfg, &dev.ops, &dev);
+    hs_common_virtio_device_config_set_io(&cfg, &gm, &half_lock, NULL, NULL);
+    hs_common_virtio_device_config_set_transport_version(&cfg, HS_COMMON_VIRTIO_MMIO_VERSION_2);
     hs_common_virtio_device_t dummy;
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_init(&dummy, &cfg) == HS_COMMON_VIRTIO_ERR_INVALID_ARG);
-    cfg.lock.lock = NULL;
-    cfg.lock.unlock = hs_virtio_test_unlock_cb;
+    hs_common_virtio_lock_set_callbacks(&half_lock, NULL, hs_virtio_test_unlock_cb, NULL);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_device_init(&dummy, &cfg) == HS_COMMON_VIRTIO_ERR_INVALID_ARG);
     return true;
 }

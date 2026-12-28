@@ -8,6 +8,7 @@
  **************************************************************/
 #include "virtio_guest_mem.h"
 #include "virtio_util.h"
+#include <string.h>
 
 hs_common_virtio_error_t hs_common_virtio_guest_mem_read(const hs_common_virtio_guest_mem_t *m,
         uint64_t addr, void *buf, size_t len)
@@ -142,4 +143,45 @@ hs_common_virtio_error_t hs_common_virtio_guest_mem_write_u64(const hs_common_vi
     uint8_t buf[8];
     hs_common_virtio_encode_u64(buf, val, legacy_native);
     return hs_common_virtio_guest_mem_write(m, addr, buf, sizeof(buf));
+}
+
+void hs_common_virtio_guest_mem_init(hs_common_virtio_guest_mem_t *mem)
+{
+    if(mem == NULL)
+    {
+        return;
+    }
+    memset(mem, 0, sizeof(*mem));
+}
+
+void hs_common_virtio_guest_mem_set_callbacks(hs_common_virtio_guest_mem_t *mem,
+        hs_common_virtio_guest_mem_read_callback_t read,
+        hs_common_virtio_guest_mem_write_callback_t write, void *usr)
+{
+    if(mem == NULL)
+    {
+        return;
+    }
+    mem->read = read;
+    mem->write = write;
+    mem->usr = usr;
+}
+
+void hs_common_virtio_guest_mem_get_callbacks(const hs_common_virtio_guest_mem_t *mem,
+        hs_common_virtio_guest_mem_read_callback_t *read,
+        hs_common_virtio_guest_mem_write_callback_t *write)
+{
+    if(read != NULL)
+    {
+        *read = mem != NULL ? mem->read : NULL;
+    }
+    if(write != NULL)
+    {
+        *write = mem != NULL ? mem->write : NULL;
+    }
+}
+
+void *hs_common_virtio_guest_mem_get_usr(const hs_common_virtio_guest_mem_t *mem)
+{
+    return mem != NULL ? mem->usr : NULL;
 }

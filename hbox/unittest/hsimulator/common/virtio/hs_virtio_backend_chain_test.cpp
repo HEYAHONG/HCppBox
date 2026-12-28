@@ -4,7 +4,10 @@ static bool run(void)
 {
     hs_virtio_test_mem_t mem;
     hs_virtio_test_mem_init(&mem);
-    hs_common_virtio_guest_mem_t gm = { hs_virtio_test_mem_read_cb, hs_virtio_test_mem_write_cb, &mem };
+    hs_common_virtio_guest_mem_t gm;
+    hs_common_virtio_guest_mem_init(&gm);
+    hs_common_virtio_guest_mem_set_callbacks(&gm,
+            hs_virtio_test_mem_read_cb, hs_virtio_test_mem_write_cb, &mem);
     hs_virtio_test_mem_store_u8(&mem, 0x1000, 0xaa);
     hs_virtio_test_mem_store_u8(&mem, 0x1001, 0xbb);
     hs_virtio_test_mem_store_u8(&mem, 0x2000, 0xcc);

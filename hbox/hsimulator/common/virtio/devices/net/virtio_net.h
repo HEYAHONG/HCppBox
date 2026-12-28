@@ -441,6 +441,219 @@ typedef struct hs_common_virtio_net_runtime
     uint32_t transport_version;
 } hs_common_virtio_net_runtime_t;
 
+
+void hs_common_virtio_net_tx_meta_init(hs_common_virtio_net_tx_meta_t *meta);
+void hs_common_virtio_net_tx_meta_set_flags_gso(hs_common_virtio_net_tx_meta_t *meta,
+        uint8_t flags, uint8_t gso_type, uint16_t hdr_len, uint16_t gso_size);
+void hs_common_virtio_net_tx_meta_get_flags_gso(const hs_common_virtio_net_tx_meta_t *meta,
+        uint8_t *flags, uint8_t *gso_type, uint16_t *hdr_len, uint16_t *gso_size);
+void hs_common_virtio_net_tx_meta_set_csum(hs_common_virtio_net_tx_meta_t *meta,
+        uint16_t csum_start, uint16_t csum_offset);
+void hs_common_virtio_net_tx_meta_get_csum(const hs_common_virtio_net_tx_meta_t *meta,
+        uint16_t *csum_start, uint16_t *csum_offset);
+void hs_common_virtio_net_tx_meta_set_tunnel(hs_common_virtio_net_tx_meta_t *meta,
+        uint16_t outer_th_offset, uint16_t inner_nh_offset, uint16_t outer_nh_offset);
+void hs_common_virtio_net_tx_meta_get_tunnel(const hs_common_virtio_net_tx_meta_t *meta,
+        uint16_t *outer_th_offset, uint16_t *inner_nh_offset, uint16_t *outer_nh_offset);
+void hs_common_virtio_net_tx_meta_set_payload_len(hs_common_virtio_net_tx_meta_t *meta,
+        uint32_t payload_len);
+uint32_t hs_common_virtio_net_tx_meta_get_payload_len(
+        const hs_common_virtio_net_tx_meta_t *meta);
+
+void hs_common_virtio_net_tx_packet_init(hs_common_virtio_net_tx_packet_t *pkt);
+void hs_common_virtio_net_tx_packet_set_queue(hs_common_virtio_net_tx_packet_t *pkt,
+        uint16_t queue_index, uint32_t slot);
+void hs_common_virtio_net_tx_packet_get_queue(const hs_common_virtio_net_tx_packet_t *pkt,
+        uint16_t *queue_index, uint32_t *slot);
+void hs_common_virtio_net_tx_packet_set_meta(hs_common_virtio_net_tx_packet_t *pkt,
+        const hs_common_virtio_net_tx_meta_t *meta);
+void hs_common_virtio_net_tx_packet_get_meta(const hs_common_virtio_net_tx_packet_t *pkt,
+        hs_common_virtio_net_tx_meta_t *meta);
+void hs_common_virtio_net_tx_packet_set_reader(hs_common_virtio_net_tx_packet_t *pkt,
+        hs_common_virtio_net_tx_read_fn read, hs_common_virtio_net_tx_slot_t *read_ctx);
+void hs_common_virtio_net_tx_packet_get_reader(const hs_common_virtio_net_tx_packet_t *pkt,
+        hs_common_virtio_net_tx_read_fn *read, hs_common_virtio_net_tx_slot_t **read_ctx);
+
+void hs_common_virtio_net_tx_completion_init(
+        hs_common_virtio_net_tx_completion_t *completion);
+void hs_common_virtio_net_tx_completion_set_token(
+        hs_common_virtio_net_tx_completion_t *completion, uint64_t token, void *ctx);
+void hs_common_virtio_net_tx_completion_get_token(
+        const hs_common_virtio_net_tx_completion_t *completion, uint64_t *token, void **ctx);
+void hs_common_virtio_net_tx_completion_set_result(
+        hs_common_virtio_net_tx_completion_t *completion, uint8_t status,
+        uint32_t tx_bytes, uint32_t segments, uint64_t segments_bytes);
+void hs_common_virtio_net_tx_completion_get_result(
+        const hs_common_virtio_net_tx_completion_t *completion, uint8_t *status,
+        uint32_t *tx_bytes, uint32_t *segments, uint64_t *segments_bytes);
+
+void hs_common_virtio_net_rx_packet_init(hs_common_virtio_net_rx_packet_t *pkt);
+void hs_common_virtio_net_rx_packet_set_queue_hint(
+        hs_common_virtio_net_rx_packet_t *pkt, uint16_t queue_hint);
+uint16_t hs_common_virtio_net_rx_packet_get_queue_hint(
+        const hs_common_virtio_net_rx_packet_t *pkt);
+void hs_common_virtio_net_rx_packet_set_flags_gso(hs_common_virtio_net_rx_packet_t *pkt,
+        uint8_t flags, uint8_t gso_type, uint16_t hdr_len, uint16_t gso_size,
+        bool gso_ecn);
+void hs_common_virtio_net_rx_packet_get_flags_gso(const hs_common_virtio_net_rx_packet_t *pkt,
+        uint8_t *flags, uint8_t *gso_type, uint16_t *hdr_len, uint16_t *gso_size,
+        bool *gso_ecn);
+void hs_common_virtio_net_rx_packet_set_csum(hs_common_virtio_net_rx_packet_t *pkt,
+        uint16_t csum_start, uint16_t csum_offset, bool csum_bad);
+void hs_common_virtio_net_rx_packet_get_csum(const hs_common_virtio_net_rx_packet_t *pkt,
+        uint16_t *csum_start, uint16_t *csum_offset, bool *csum_bad);
+void hs_common_virtio_net_rx_packet_set_tunnel(hs_common_virtio_net_rx_packet_t *pkt,
+        uint16_t outer_th_offset, uint16_t inner_nh_offset, uint16_t outer_nh_offset);
+void hs_common_virtio_net_rx_packet_get_tunnel(const hs_common_virtio_net_rx_packet_t *pkt,
+        uint16_t *outer_th_offset, uint16_t *inner_nh_offset, uint16_t *outer_nh_offset);
+void hs_common_virtio_net_rx_packet_set_hash(hs_common_virtio_net_rx_packet_t *pkt,
+        uint32_t hash_value, uint16_t hash_report);
+void hs_common_virtio_net_rx_packet_get_hash(const hs_common_virtio_net_rx_packet_t *pkt,
+        uint32_t *hash_value, uint16_t *hash_report);
+void hs_common_virtio_net_rx_packet_set_rsc(hs_common_virtio_net_rx_packet_t *pkt,
+        uint16_t rsc_segments, uint16_t rsc_dup_acks, bool rsc_valid);
+void hs_common_virtio_net_rx_packet_get_rsc(const hs_common_virtio_net_rx_packet_t *pkt,
+        uint16_t *rsc_segments, uint16_t *rsc_dup_acks, bool *rsc_valid);
+void hs_common_virtio_net_rx_packet_set_payload(hs_common_virtio_net_rx_packet_t *pkt,
+        const uint8_t *payload, uint32_t payload_len);
+void hs_common_virtio_net_rx_packet_get_payload(const hs_common_virtio_net_rx_packet_t *pkt,
+        const uint8_t **payload, uint32_t *payload_len);
+
+void hs_common_virtio_net_params_init(hs_common_virtio_net_params_t *params);
+void hs_common_virtio_net_params_set_mac(hs_common_virtio_net_params_t *params,
+        const uint8_t mac[6]);
+void hs_common_virtio_net_params_get_mac(const hs_common_virtio_net_params_t *params,
+        uint8_t mac[6]);
+void hs_common_virtio_net_params_set_link(hs_common_virtio_net_params_t *params,
+        uint16_t max_virtqueue_pairs, uint16_t mtu, uint32_t speed, uint8_t duplex,
+        bool link_up, bool standby);
+void hs_common_virtio_net_params_get_link(const hs_common_virtio_net_params_t *params,
+        uint16_t *max_virtqueue_pairs, uint16_t *mtu, uint32_t *speed, uint8_t *duplex,
+        bool *link_up, bool *standby);
+void hs_common_virtio_net_params_set_rss(hs_common_virtio_net_params_t *params,
+        uint8_t rss_max_key_size, uint16_t rss_max_indirection_table_length,
+        uint32_t supported_hash_types, uint32_t supported_tunnel_types,
+        uint16_t max_rss_contexts);
+void hs_common_virtio_net_params_get_rss(const hs_common_virtio_net_params_t *params,
+        uint8_t *rss_max_key_size, uint16_t *rss_max_indirection_table_length,
+        uint32_t *supported_hash_types, uint32_t *supported_tunnel_types,
+        uint16_t *max_rss_contexts);
+void hs_common_virtio_net_params_set_features(hs_common_virtio_net_params_t *params,
+        const hs_common_virtio_features_t *requested_features);
+void hs_common_virtio_net_params_get_features(const hs_common_virtio_net_params_t *params,
+        hs_common_virtio_features_t *requested_features);
+
+void hs_common_virtio_net_rss_config_init(hs_common_virtio_net_rss_config_t *cfg);
+void hs_common_virtio_net_rss_config_set_hash(hs_common_virtio_net_rss_config_t *cfg,
+        uint32_t hash_types, uint16_t indirection_mask, uint16_t unclassified);
+void hs_common_virtio_net_rss_config_get_hash(const hs_common_virtio_net_rss_config_t *cfg,
+        uint32_t *hash_types, uint16_t *indirection_mask, uint16_t *unclassified);
+void hs_common_virtio_net_rss_config_set_table(hs_common_virtio_net_rss_config_t *cfg,
+        const uint16_t *table, uint16_t table_len);
+void hs_common_virtio_net_rss_config_get_table(const hs_common_virtio_net_rss_config_t *cfg,
+        uint16_t table[HS_COMMON_VIRTIO_NET_RSS_MAX_TABLE_LEN], uint16_t *table_len);
+void hs_common_virtio_net_rss_config_set_key(hs_common_virtio_net_rss_config_t *cfg,
+        const uint8_t *key, uint8_t key_len);
+void hs_common_virtio_net_rss_config_get_key(const hs_common_virtio_net_rss_config_t *cfg,
+        uint8_t key[HS_COMMON_VIRTIO_NET_RSS_MAX_KEY_SIZE], uint8_t *key_len);
+void hs_common_virtio_net_rss_config_set_max_tx_vq(hs_common_virtio_net_rss_config_t *cfg,
+        uint16_t max_tx_vq);
+uint16_t hs_common_virtio_net_rss_config_get_max_tx_vq(
+        const hs_common_virtio_net_rss_config_t *cfg);
+
+void hs_common_virtio_net_rss_context_init(hs_common_virtio_net_rss_context_t *ctx);
+void hs_common_virtio_net_rss_context_set_used(hs_common_virtio_net_rss_context_t *ctx,
+        bool used);
+bool hs_common_virtio_net_rss_context_get_used(const hs_common_virtio_net_rss_context_t *ctx);
+void hs_common_virtio_net_rss_context_set_id(hs_common_virtio_net_rss_context_t *ctx,
+        uint16_t id);
+uint16_t hs_common_virtio_net_rss_context_get_id(
+        const hs_common_virtio_net_rss_context_t *ctx);
+void hs_common_virtio_net_rss_context_set_config(hs_common_virtio_net_rss_context_t *ctx,
+        const hs_common_virtio_net_rss_config_t *cfg);
+void hs_common_virtio_net_rss_context_get_config(const hs_common_virtio_net_rss_context_t *ctx,
+        hs_common_virtio_net_rss_config_t *cfg);
+
+void hs_common_virtio_net_backend_init(hs_common_virtio_net_backend_t *backend);
+void hs_common_virtio_net_backend_set_usr(hs_common_virtio_net_backend_t *backend, void *usr);
+void *hs_common_virtio_net_backend_get_usr(const hs_common_virtio_net_backend_t *backend);
+void hs_common_virtio_net_backend_set_caps(hs_common_virtio_net_backend_t *backend,
+        uint64_t caps0, uint64_t caps1);
+void hs_common_virtio_net_backend_get_caps(const hs_common_virtio_net_backend_t *backend,
+        uint64_t *caps0, uint64_t *caps1);
+void hs_common_virtio_net_backend_set_params(hs_common_virtio_net_backend_t *backend,
+        const hs_common_virtio_net_params_t *params);
+void hs_common_virtio_net_backend_get_params(const hs_common_virtio_net_backend_t *backend,
+        hs_common_virtio_net_params_t *params);
+void hs_common_virtio_net_backend_set_tx_callbacks(hs_common_virtio_net_backend_t *backend,
+        hs_common_virtio_net_tx_result_t (*tx)(hs_common_virtio_net_t *dev,
+                const hs_common_virtio_net_tx_packet_t *pkt, uint64_t token, void *ctx),
+        bool (*tx_poll)(hs_common_virtio_net_t *dev,
+                hs_common_virtio_net_tx_completion_t *out),
+        void (*tx_cancel)(hs_common_virtio_net_t *dev, uint64_t token, void *ctx));
+void hs_common_virtio_net_backend_get_tx_callbacks(
+        const hs_common_virtio_net_backend_t *backend,
+        hs_common_virtio_net_tx_result_t (**tx)(hs_common_virtio_net_t *dev,
+                const hs_common_virtio_net_tx_packet_t *pkt, uint64_t token, void *ctx),
+        bool (**tx_poll)(hs_common_virtio_net_t *dev,
+                hs_common_virtio_net_tx_completion_t *out),
+        void (**tx_cancel)(hs_common_virtio_net_t *dev, uint64_t token, void *ctx));
+void hs_common_virtio_net_backend_set_rx_callbacks(hs_common_virtio_net_backend_t *backend,
+        int (*rx_poll)(hs_common_virtio_net_t *dev, hs_common_virtio_net_rx_packet_t *pkt),
+        void (*rx_release)(hs_common_virtio_net_t *dev,
+                const hs_common_virtio_net_rx_packet_t *pkt));
+void hs_common_virtio_net_backend_get_rx_callbacks(
+        const hs_common_virtio_net_backend_t *backend,
+        int (**rx_poll)(hs_common_virtio_net_t *dev,
+                hs_common_virtio_net_rx_packet_t *pkt),
+        void (**rx_release)(hs_common_virtio_net_t *dev,
+                const hs_common_virtio_net_rx_packet_t *pkt));
+void hs_common_virtio_net_backend_set_control_callbacks(
+        hs_common_virtio_net_backend_t *backend,
+        void (*guest_offloads_changed)(hs_common_virtio_net_t *dev, uint64_t offloads),
+        void (*mq_changed)(hs_common_virtio_net_t *dev, uint16_t enabled_tx_pairs,
+                uint16_t enabled_rx_pairs),
+        void (*rss_changed)(hs_common_virtio_net_t *dev, const uint16_t *table,
+                uint16_t table_len, uint16_t unclassified),
+        void (*hash_changed)(hs_common_virtio_net_t *dev, uint32_t hash_types,
+                const uint8_t *key, uint32_t key_len, uint32_t tunnel_types),
+        void (*mac_changed)(hs_common_virtio_net_t *dev, const uint8_t mac[6]));
+void hs_common_virtio_net_backend_get_control_callbacks(
+        const hs_common_virtio_net_backend_t *backend,
+        void (**guest_offloads_changed)(hs_common_virtio_net_t *dev, uint64_t offloads),
+        void (**mq_changed)(hs_common_virtio_net_t *dev, uint16_t enabled_tx_pairs,
+                uint16_t enabled_rx_pairs),
+        void (**rss_changed)(hs_common_virtio_net_t *dev, const uint16_t *table,
+                uint16_t table_len, uint16_t unclassified),
+        void (**hash_changed)(hs_common_virtio_net_t *dev, uint32_t hash_types,
+                const uint8_t *key, uint32_t key_len, uint32_t tunnel_types),
+        void (**mac_changed)(hs_common_virtio_net_t *dev, const uint8_t mac[6]));
+void hs_common_virtio_net_backend_set_time_callback(hs_common_virtio_net_backend_t *backend,
+        uint64_t (*time_us)(hs_common_virtio_net_t *dev));
+void hs_common_virtio_net_backend_get_time_callback(
+        const hs_common_virtio_net_backend_t *backend,
+        uint64_t (**time_us)(hs_common_virtio_net_t *dev));
+void hs_common_virtio_net_backend_set_lifecycle_callbacks(
+        hs_common_virtio_net_backend_t *backend,
+        void (*stop)(hs_common_virtio_net_t *dev),
+        void (*reset)(hs_common_virtio_net_t *dev));
+void hs_common_virtio_net_backend_get_lifecycle_callbacks(
+        const hs_common_virtio_net_backend_t *backend,
+        void (**stop)(hs_common_virtio_net_t *dev),
+        void (**reset)(hs_common_virtio_net_t *dev));
+
+void hs_common_virtio_net_runtime_init(hs_common_virtio_net_runtime_t *runtime);
+void hs_common_virtio_net_runtime_set_io(hs_common_virtio_net_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem, const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr);
+void hs_common_virtio_net_runtime_set_transport_version(
+        hs_common_virtio_net_runtime_t *runtime, uint32_t version);
+void hs_common_virtio_net_runtime_get_io(const hs_common_virtio_net_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem, hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr);
+uint32_t hs_common_virtio_net_runtime_get_transport_version(
+        const hs_common_virtio_net_runtime_t *runtime);
+
 size_t hs_common_virtio_net_get_size(void);
 hs_common_virtio_error_t hs_common_virtio_net_init(hs_common_virtio_net_t *dev,
         const hs_common_virtio_net_backend_t *backend,

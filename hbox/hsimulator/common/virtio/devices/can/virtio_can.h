@@ -200,6 +200,84 @@ void hs_common_virtio_can_tx_complete(hs_common_virtio_can_t *dev,
 void hs_common_virtio_can_notify_busoff_locked(hs_common_virtio_can_t *dev);
 void hs_common_virtio_can_notify_busoff(hs_common_virtio_can_t *dev);
 
+void hs_common_virtio_can_runtime_init(hs_common_virtio_can_runtime_t *runtime);
+void hs_common_virtio_can_runtime_set_io(hs_common_virtio_can_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem,
+        const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr);
+void hs_common_virtio_can_runtime_get_io(const hs_common_virtio_can_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem, hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr);
+void hs_common_virtio_can_runtime_set_transport_version(hs_common_virtio_can_runtime_t *runtime,
+        uint32_t transport_version);
+uint32_t hs_common_virtio_can_runtime_get_transport_version(const hs_common_virtio_can_runtime_t *runtime);
+
+void hs_common_virtio_can_frame_init(hs_common_virtio_can_frame_t *frame);
+void hs_common_virtio_can_frame_set_identifier(hs_common_virtio_can_frame_t *frame,
+        uint32_t can_id);
+uint32_t hs_common_virtio_can_frame_get_identifier(
+        const hs_common_virtio_can_frame_t *frame);
+void hs_common_virtio_can_frame_set_flags(hs_common_virtio_can_frame_t *frame,
+        uint32_t flags);
+uint32_t hs_common_virtio_can_frame_get_flags(
+        const hs_common_virtio_can_frame_t *frame);
+void hs_common_virtio_can_frame_set_length(hs_common_virtio_can_frame_t *frame,
+        uint16_t length, uint8_t reserved_classic_dlc);
+void hs_common_virtio_can_frame_get_length(const hs_common_virtio_can_frame_t *frame,
+        uint16_t *length, uint8_t *reserved_classic_dlc);
+void hs_common_virtio_can_frame_set_reserved(hs_common_virtio_can_frame_t *frame,
+        uint8_t padding, uint16_t reserved_xl_priority);
+void hs_common_virtio_can_frame_get_reserved(const hs_common_virtio_can_frame_t *frame,
+        uint8_t *padding, uint16_t *reserved_xl_priority);
+
+void hs_common_virtio_can_backend_init(hs_common_virtio_can_backend_t *backend);
+void hs_common_virtio_can_backend_set_usr(hs_common_virtio_can_backend_t *backend,
+        void *usr);
+void *hs_common_virtio_can_backend_get_usr(const hs_common_virtio_can_backend_t *backend);
+void hs_common_virtio_can_backend_set_capabilities(hs_common_virtio_can_backend_t *backend,
+        bool classic, bool fd, bool rtr_frames, bool late_tx_ack);
+void hs_common_virtio_can_backend_get_capabilities(
+        const hs_common_virtio_can_backend_t *backend, bool *classic, bool *fd,
+        bool *rtr_frames, bool *late_tx_ack);
+void hs_common_virtio_can_backend_set_io_callbacks(
+        hs_common_virtio_can_backend_t *backend,
+        hs_common_virtio_can_backend_result_t (*start)(hs_common_virtio_can_t *dev,
+                uint64_t token, void *ctx),
+        hs_common_virtio_can_backend_result_t (*stop)(hs_common_virtio_can_t *dev,
+                uint64_t token, void *ctx),
+        hs_common_virtio_can_backend_result_t (*transmit)(hs_common_virtio_can_t *dev,
+                uint64_t token, void *ctx, const hs_common_virtio_can_frame_t *frame,
+                const uint8_t *sdu),
+        bool (*receive)(hs_common_virtio_can_t *dev, void *ctx,
+                hs_common_virtio_can_frame_t *frame, uint8_t *data, size_t max_len,
+                size_t *len));
+void hs_common_virtio_can_backend_get_io_callbacks(
+        const hs_common_virtio_can_backend_t *backend,
+        hs_common_virtio_can_backend_result_t (**start)(hs_common_virtio_can_t *dev,
+                uint64_t token, void *ctx),
+        hs_common_virtio_can_backend_result_t (**stop)(hs_common_virtio_can_t *dev,
+                uint64_t token, void *ctx),
+        hs_common_virtio_can_backend_result_t (**transmit)(hs_common_virtio_can_t *dev,
+                uint64_t token, void *ctx, const hs_common_virtio_can_frame_t *frame,
+                const uint8_t *sdu),
+        bool (**receive)(hs_common_virtio_can_t *dev, void *ctx,
+                hs_common_virtio_can_frame_t *frame, uint8_t *data, size_t max_len,
+                size_t *len));
+void hs_common_virtio_can_backend_set_lifecycle(
+        hs_common_virtio_can_backend_t *backend,
+        void (*cancel)(hs_common_virtio_can_t *dev, uint64_t token, void *ctx),
+        hs_common_virtio_suspend_result_t (*suspend)(hs_common_virtio_can_t *dev,
+                bool suspend),
+        void (*reset)(hs_common_virtio_can_t *dev),
+        void (*deinit)(hs_common_virtio_can_t *dev));
+void hs_common_virtio_can_backend_get_lifecycle(
+        const hs_common_virtio_can_backend_t *backend,
+        void (**cancel)(hs_common_virtio_can_t *dev, uint64_t token, void *ctx),
+        hs_common_virtio_suspend_result_t (**suspend)(hs_common_virtio_can_t *dev,
+                bool suspend),
+        void (**reset)(hs_common_virtio_can_t *dev),
+        void (**deinit)(hs_common_virtio_can_t *dev));
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

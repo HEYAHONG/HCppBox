@@ -106,21 +106,24 @@ static inline hs_common_virtio_error_t hs_gpio_setup(
     memset(mock, 0, sizeof(*mock));
     mock->fail_line = 0xffffu;
     mock->suspend_result = HS_COMMON_VIRTIO_SUSPEND_READY;
-    memset(backend, 0, sizeof(*backend));
-    backend->usr = mock;
-    backend->ngpio = ngpio;
+    hs_common_virtio_gpio_backend_init(backend);
+    hs_common_virtio_gpio_backend_set_usr(backend, mock);
+    hs_common_virtio_gpio_backend_set_config(backend, ngpio, names, names_size);
     hs_common_virtio_gpio_backend_set_irq_supported(backend, irq);
-    backend->names = names;
-    backend->names_size = names_size;
-    backend->get_value = hs_gpio_mock_get_value;
-    backend->set_value = hs_gpio_mock_set_value;
-    backend->set_direction = hs_gpio_mock_set_direction;
-    backend->set_irq_type = hs_gpio_mock_set_irq_type;
-    backend->reset = hs_gpio_mock_reset;
-    backend->suspend = hs_gpio_mock_suspend;
-    backend->deinit = hs_gpio_mock_deinit;
+    hs_common_virtio_gpio_backend_set_io_callbacks(backend,
+            hs_gpio_mock_get_value, hs_gpio_mock_set_value,
+            hs_gpio_mock_set_direction);
+    hs_common_virtio_gpio_backend_set_irq_callback(backend,
+            hs_gpio_mock_set_irq_type);
+    hs_common_virtio_gpio_backend_set_lifecycle(backend,
+            hs_gpio_mock_reset, hs_gpio_mock_suspend, hs_gpio_mock_deinit);
     hs_common_virtio_gpio_runtime_t rt;
-    HS_VT_ENV_RUNTIME_INIT(rt, (*env), version);
+    hs_common_virtio_gpio_runtime_init(&rt);
+    hs_common_virtio_guest_mem_t mem = hs_vt_mem_get(&env->mem);
+    hs_common_virtio_lock_t lock = hs_vt_lock_get(&env->lock);
+    hs_common_virtio_gpio_runtime_set_io(&rt, &mem, &lock,
+            hs_virtio_test_irq_cb, &env->irq);
+    hs_common_virtio_gpio_runtime_set_transport_version(&rt, version);
     return hs_common_virtio_gpio_init(dev, backend, &rt);
 }
 

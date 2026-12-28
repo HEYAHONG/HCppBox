@@ -68,3 +68,56 @@ bool virtio_rpmb_config_write_cb(hs_common_virtio_device_t *base, uint32_t offse
     (void)legacy_native;
     return false;
 }
+
+void hs_common_virtio_rpmb_backend_config_init(hs_common_virtio_rpmb_backend_config_t *config)
+{
+    if(config == NULL)
+    {
+        return;
+    }
+    memset(config, 0, sizeof(*config));
+    config->capacity = 1u;
+    config->max_wr_cnt = 0u;
+    config->max_rd_cnt = 0u;
+}
+
+void hs_common_virtio_rpmb_backend_config_set_capacity(
+        hs_common_virtio_rpmb_backend_config_t *config, uint8_t capacity)
+{
+    if(config != NULL)
+    {
+        config->capacity = capacity;
+    }
+}
+
+uint8_t hs_common_virtio_rpmb_backend_config_get_capacity(
+        const hs_common_virtio_rpmb_backend_config_t *config)
+{
+    return config != NULL ? config->capacity : 0u;
+}
+
+void hs_common_virtio_rpmb_backend_config_set_limits(
+        hs_common_virtio_rpmb_backend_config_t *config,
+        uint8_t max_wr_cnt, uint8_t max_rd_cnt)
+{
+    if(config == NULL)
+    {
+        return;
+    }
+    config->max_wr_cnt = max_wr_cnt;
+    config->max_rd_cnt = max_rd_cnt;
+}
+
+void hs_common_virtio_rpmb_backend_config_get_limits(
+        const hs_common_virtio_rpmb_backend_config_t *config,
+        uint8_t *max_wr_cnt, uint8_t *max_rd_cnt)
+{
+    if(max_wr_cnt != NULL)
+    {
+        *max_wr_cnt = config != NULL ? config->max_wr_cnt : 0u;
+    }
+    if(max_rd_cnt != NULL)
+    {
+        *max_rd_cnt = config != NULL ? config->max_rd_cnt : 0u;
+    }
+}

@@ -307,6 +307,105 @@ int hs_common_virtio_iommu_fault_push(hs_common_virtio_iommu_t *dev,
 int hs_common_virtio_iommu_fault_push_locked(hs_common_virtio_iommu_t *dev,
         const hs_common_virtio_iommu_fault_rec_t *fault);
 
+/* 公开运行时/后端/协议结构辅助函数 */
+void hs_common_virtio_iommu_runtime_init(hs_common_virtio_iommu_runtime_t *runtime);
+void hs_common_virtio_iommu_runtime_set_io(hs_common_virtio_iommu_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem,
+        const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr);
+void hs_common_virtio_iommu_runtime_get_io(const hs_common_virtio_iommu_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem,
+        hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr);
+void hs_common_virtio_iommu_runtime_set_transport_version(
+        hs_common_virtio_iommu_runtime_t *runtime, uint32_t transport_version);
+uint32_t hs_common_virtio_iommu_runtime_get_transport_version(
+        const hs_common_virtio_iommu_runtime_t *runtime);
+
+void hs_common_virtio_iommu_backend_init(hs_common_virtio_iommu_backend_t *backend);
+void hs_common_virtio_iommu_backend_set_usr(hs_common_virtio_iommu_backend_t *backend,
+        void *usr);
+void *hs_common_virtio_iommu_backend_get_usr(
+        const hs_common_virtio_iommu_backend_t *backend);
+void hs_common_virtio_iommu_virtio_iommu_req_head_init(struct virtio_iommu_req_head *msg);
+void hs_common_virtio_iommu_virtio_iommu_req_tail_init(struct virtio_iommu_req_tail *msg);
+void hs_common_virtio_iommu_virtio_iommu_req_attach_init(struct virtio_iommu_req_attach *msg);
+void hs_common_virtio_iommu_virtio_iommu_req_detach_init(struct virtio_iommu_req_detach *msg);
+void hs_common_virtio_iommu_virtio_iommu_req_map_init(struct virtio_iommu_req_map *msg);
+void hs_common_virtio_iommu_virtio_iommu_req_unmap_init(struct virtio_iommu_req_unmap *msg);
+void hs_common_virtio_iommu_virtio_iommu_req_probe_init(struct virtio_iommu_req_probe *msg);
+void hs_common_virtio_iommu_virtio_iommu_probe_property_init(struct virtio_iommu_probe_property *msg);
+void hs_common_virtio_iommu_virtio_iommu_probe_resv_mem_init(struct virtio_iommu_probe_resv_mem *msg);
+void hs_common_virtio_iommu_virtio_iommu_fault_init(struct virtio_iommu_fault *msg);
+
+/* 公开结构辅助函数 */
+void hs_common_virtio_iommu_caps_init(hs_common_virtio_iommu_caps_t *obj);
+void hs_common_virtio_iommu_probe_prop_init(hs_common_virtio_iommu_probe_prop_t *obj);
+void hs_common_virtio_iommu_fault_rec_init(hs_common_virtio_iommu_fault_rec_t *obj);
+void hs_common_virtio_iommu_caps_set_features(hs_common_virtio_iommu_caps_t *obj, bool input_range_valid, bool domain_range_valid, bool map_unmap, bool bypass, bool probe, bool mmio, bool bypass_config);
+void hs_common_virtio_iommu_caps_get_features(const hs_common_virtio_iommu_caps_t *obj, bool * input_range_valid, bool * domain_range_valid, bool * map_unmap, bool * bypass, bool * probe, bool * mmio, bool * bypass_config);
+void hs_common_virtio_iommu_caps_set_input_range(hs_common_virtio_iommu_caps_t *obj, uint64_t page_size_mask, uint64_t input_start, uint64_t input_end);
+void hs_common_virtio_iommu_caps_get_input_range(const hs_common_virtio_iommu_caps_t *obj, uint64_t * page_size_mask, uint64_t * input_start, uint64_t * input_end);
+void hs_common_virtio_iommu_caps_set_domain_range(hs_common_virtio_iommu_caps_t *obj, uint32_t domain_start, uint32_t domain_end);
+void hs_common_virtio_iommu_caps_get_domain_range(const hs_common_virtio_iommu_caps_t *obj, uint32_t * domain_start, uint32_t * domain_end);
+void hs_common_virtio_iommu_caps_set_probe(hs_common_virtio_iommu_caps_t *obj, uint32_t probe_size, uint8_t initial_bypass, uint64_t phys_addr_limit);
+void hs_common_virtio_iommu_caps_get_probe(const hs_common_virtio_iommu_caps_t *obj, uint32_t * probe_size, uint8_t * initial_bypass, uint64_t * phys_addr_limit);
+void hs_common_virtio_iommu_probe_prop_set_all(hs_common_virtio_iommu_probe_prop_t *obj, uint8_t subtype, uint64_t start, uint64_t end);
+void hs_common_virtio_iommu_probe_prop_get_all(const hs_common_virtio_iommu_probe_prop_t *obj, uint8_t * subtype, uint64_t * start, uint64_t * end);
+void hs_common_virtio_iommu_fault_rec_set_all(hs_common_virtio_iommu_fault_rec_t *obj, uint8_t reason, uint32_t flags, uint32_t endpoint, uint64_t address);
+void hs_common_virtio_iommu_fault_rec_get_all(const hs_common_virtio_iommu_fault_rec_t *obj, uint8_t * reason, uint32_t * flags, uint32_t * endpoint, uint64_t * address);
+
+void hs_common_virtio_iommu_backend_set_caps_probe(
+        hs_common_virtio_iommu_backend_t *backend,
+        uint32_t requestq_size, uint32_t eventq_size,
+        const hs_common_virtio_iommu_caps_t *caps,
+        int (*get_caps)(hs_common_virtio_iommu_t *dev, hs_common_virtio_iommu_caps_t *caps),
+        int (*endpoint_exists)(hs_common_virtio_iommu_t *dev, uint32_t endpoint),
+        int (*probe)(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx,
+                uint32_t endpoint, hs_common_virtio_iommu_probe_prop_t *props,
+                uint32_t max_props, uint32_t *count));
+void hs_common_virtio_iommu_backend_get_caps_probe(
+        const hs_common_virtio_iommu_backend_t *backend,
+        uint32_t *requestq_size, uint32_t *eventq_size,
+        hs_common_virtio_iommu_caps_t *caps,
+        int (**get_caps)(hs_common_virtio_iommu_t *dev, hs_common_virtio_iommu_caps_t *caps),
+        int (**endpoint_exists)(hs_common_virtio_iommu_t *dev, uint32_t endpoint),
+        int (**probe)(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx,
+                uint32_t endpoint, hs_common_virtio_iommu_probe_prop_t *props,
+                uint32_t max_props, uint32_t *count));
+void hs_common_virtio_iommu_backend_set_attach_detach_callbacks(
+        hs_common_virtio_iommu_backend_t *backend,
+        int (*attach)(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx, uint32_t endpoint, uint32_t domain, uint32_t flags),
+        int (*detach)(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx, uint32_t endpoint, uint32_t domain));
+void hs_common_virtio_iommu_backend_get_attach_detach_callbacks(
+        const hs_common_virtio_iommu_backend_t *backend,
+        int (**attach)(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx, uint32_t endpoint, uint32_t domain, uint32_t flags),
+        int (**detach)(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx, uint32_t endpoint, uint32_t domain));
+void hs_common_virtio_iommu_backend_set_map_unmap_callbacks(
+        hs_common_virtio_iommu_backend_t *backend,
+        int (*map)(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx, uint32_t domain, uint64_t virt_start, uint64_t virt_end, uint64_t phys_start, uint32_t flags),
+        int (*unmap)(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx, uint32_t domain, uint64_t virt_start, uint64_t virt_end));
+void hs_common_virtio_iommu_backend_get_map_unmap_callbacks(
+        const hs_common_virtio_iommu_backend_t *backend,
+        int (**map)(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx, uint32_t domain, uint64_t virt_start, uint64_t virt_end, uint64_t phys_start, uint32_t flags),
+        int (**unmap)(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx, uint32_t domain, uint64_t virt_start, uint64_t virt_end));
+void hs_common_virtio_iommu_backend_set_poll_callbacks(
+        hs_common_virtio_iommu_backend_t *backend,
+        int (*poll_completions)(hs_common_virtio_iommu_t *dev, void (*cb)(hs_common_virtio_iommu_t *dev, uint64_t token, void *req_ctx, int status), hs_common_virtio_iommu_t *poll_ctx, uint32_t max),
+        int (*poll_faults)(hs_common_virtio_iommu_t *dev, void (*cb)(hs_common_virtio_iommu_t *dev, const hs_common_virtio_iommu_fault_rec_t *f), hs_common_virtio_iommu_t *poll_ctx, uint32_t max));
+void hs_common_virtio_iommu_backend_get_poll_callbacks(
+        const hs_common_virtio_iommu_backend_t *backend,
+        int (**poll_completions)(hs_common_virtio_iommu_t *dev, void (*cb)(hs_common_virtio_iommu_t *dev, uint64_t token, void *req_ctx, int status), hs_common_virtio_iommu_t *poll_ctx, uint32_t max),
+        int (**poll_faults)(hs_common_virtio_iommu_t *dev, void (*cb)(hs_common_virtio_iommu_t *dev, const hs_common_virtio_iommu_fault_rec_t *f), hs_common_virtio_iommu_t *poll_ctx, uint32_t max));
+void hs_common_virtio_iommu_backend_set_lifecycle_callbacks(
+        hs_common_virtio_iommu_backend_t *backend,
+        void (*cancel)(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx),
+        void (*reset)(hs_common_virtio_iommu_t *dev));
+void hs_common_virtio_iommu_backend_get_lifecycle_callbacks(
+        const hs_common_virtio_iommu_backend_t *backend,
+        void (**cancel)(hs_common_virtio_iommu_t *dev, uint64_t token, void *ctx),
+        void (**reset)(hs_common_virtio_iommu_t *dev));
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

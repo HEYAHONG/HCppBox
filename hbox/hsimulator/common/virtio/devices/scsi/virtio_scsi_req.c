@@ -831,3 +831,104 @@ bool hs_common_virtio_scsi_req_write_pi_in(hs_common_virtio_scsi_t *dev, uint64_
     hs_common_virtio_device_unlock_and_flush(&dev->base);
     return ok;
 }
+
+void hs_common_virtio_scsi_req_view_init(hs_common_virtio_scsi_req_view_t *view)
+{
+    if(view != NULL)
+    {
+        memset(view, 0, sizeof(*view));
+    }
+}
+
+void hs_common_virtio_scsi_req_view_set_header(hs_common_virtio_scsi_req_view_t *view,
+        const uint8_t lun[8], uint64_t id, uint8_t task_attr, uint8_t prio, uint8_t crn)
+{
+    if(view == NULL)
+    {
+        return;
+    }
+    if(lun != NULL)
+    {
+        memcpy(view->lun, lun, 8u);
+    }
+    else
+    {
+        memset(view->lun, 0, sizeof(view->lun));
+    }
+    view->id = id;
+    view->task_attr = task_attr;
+    view->prio = prio;
+    view->crn = crn;
+}
+
+void hs_common_virtio_scsi_req_view_get_header(const hs_common_virtio_scsi_req_view_t *view,
+        uint8_t lun[8], uint64_t *id, uint8_t *task_attr, uint8_t *prio, uint8_t *crn)
+{
+    if(lun != NULL)
+    {
+        if(view != NULL) memcpy(lun, view->lun, 8u);
+        else memset(lun, 0, 8u);
+    }
+    if(id != NULL) *id = view != NULL ? view->id : 0u;
+    if(task_attr != NULL) *task_attr = view != NULL ? view->task_attr : 0u;
+    if(prio != NULL) *prio = view != NULL ? view->prio : 0u;
+    if(crn != NULL) *crn = view != NULL ? view->crn : 0u;
+}
+
+void hs_common_virtio_scsi_req_view_set_layout(hs_common_virtio_scsi_req_view_t *view,
+        uint32_t cdb_size, uint32_t sense_size,
+        uint32_t readable_len, uint32_t writable_len, uint32_t legacy)
+{
+    if(view == NULL)
+    {
+        return;
+    }
+    view->cdb_size = cdb_size;
+    view->sense_size = sense_size;
+    view->readable_len = readable_len;
+    view->writable_len = writable_len;
+    view->legacy = legacy;
+}
+
+void hs_common_virtio_scsi_req_view_get_layout(const hs_common_virtio_scsi_req_view_t *view,
+        uint32_t *cdb_size, uint32_t *sense_size,
+        uint32_t *readable_len, uint32_t *writable_len, uint32_t *legacy)
+{
+    if(cdb_size != NULL) *cdb_size = view != NULL ? view->cdb_size : 0u;
+    if(sense_size != NULL) *sense_size = view != NULL ? view->sense_size : 0u;
+    if(readable_len != NULL) *readable_len = view != NULL ? view->readable_len : 0u;
+    if(writable_len != NULL) *writable_len = view != NULL ? view->writable_len : 0u;
+    if(legacy != NULL) *legacy = view != NULL ? view->legacy : 0u;
+}
+
+void hs_common_virtio_scsi_req_view_set_transfer(hs_common_virtio_scsi_req_view_t *view,
+        uint32_t pi_bytesout, uint32_t pi_bytesin,
+        uint32_t dataout_len, uint32_t datain_len, uint32_t bidirectional,
+        uint32_t dataout_offset, uint32_t datain_offset)
+{
+    if(view == NULL)
+    {
+        return;
+    }
+    view->pi_bytesout = pi_bytesout;
+    view->pi_bytesin = pi_bytesin;
+    view->dataout_len = dataout_len;
+    view->datain_len = datain_len;
+    view->bidirectional = bidirectional;
+    view->dataout_offset = dataout_offset;
+    view->datain_offset = datain_offset;
+}
+
+void hs_common_virtio_scsi_req_view_get_transfer(const hs_common_virtio_scsi_req_view_t *view,
+        uint32_t *pi_bytesout, uint32_t *pi_bytesin,
+        uint32_t *dataout_len, uint32_t *datain_len, uint32_t *bidirectional,
+        uint32_t *dataout_offset, uint32_t *datain_offset)
+{
+    if(pi_bytesout != NULL) *pi_bytesout = view != NULL ? view->pi_bytesout : 0u;
+    if(pi_bytesin != NULL) *pi_bytesin = view != NULL ? view->pi_bytesin : 0u;
+    if(dataout_len != NULL) *dataout_len = view != NULL ? view->dataout_len : 0u;
+    if(datain_len != NULL) *datain_len = view != NULL ? view->datain_len : 0u;
+    if(bidirectional != NULL) *bidirectional = view != NULL ? view->bidirectional : 0u;
+    if(dataout_offset != NULL) *dataout_offset = view != NULL ? view->dataout_offset : 0u;
+    if(datain_offset != NULL) *datain_offset = view != NULL ? view->datain_offset : 0u;
+}

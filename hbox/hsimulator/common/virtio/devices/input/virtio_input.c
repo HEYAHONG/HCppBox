@@ -212,3 +212,258 @@ hs_common_virtio_error_t hs_common_virtio_input_loop(hs_common_virtio_input_t *d
     }
     return hs_common_virtio_mmio_loop(&dev->mmio);
 }
+
+/* public struct helpers */
+void hs_common_virtio_input_event_init(hs_common_virtio_input_event_t *ev)
+{
+    if(ev == NULL) return;
+    memset(ev, 0, sizeof(*ev));
+}
+
+void hs_common_virtio_input_event_set_type_code(hs_common_virtio_input_event_t *ev,
+        uint16_t type, uint16_t code)
+{
+    if(ev == NULL) return;
+    ev->type = type;
+    ev->code = code;
+}
+
+void hs_common_virtio_input_event_get_type_code(const hs_common_virtio_input_event_t *ev,
+        uint16_t *type, uint16_t *code)
+{
+    if(type != NULL) *type = ev != NULL ? ev->type : 0;
+    if(code != NULL) *code = ev != NULL ? ev->code : 0;
+}
+
+void hs_common_virtio_input_event_set_value(hs_common_virtio_input_event_t *ev,
+        uint32_t value)
+{
+    if(ev == NULL) return;
+    ev->value = value;
+}
+
+uint32_t hs_common_virtio_input_event_get_value(const hs_common_virtio_input_event_t *ev)
+{
+    return ev != NULL ? ev->value : 0;
+}
+
+void hs_common_virtio_input_cfg_entry_init(hs_common_virtio_input_cfg_entry_t *entry)
+{
+    if(entry == NULL) return;
+    memset(entry, 0, sizeof(*entry));
+}
+
+void hs_common_virtio_input_cfg_entry_set_key(hs_common_virtio_input_cfg_entry_t *entry,
+        uint8_t select, uint8_t subsel)
+{
+    if(entry == NULL) return;
+    entry->select = select;
+    entry->subsel = subsel;
+}
+
+void hs_common_virtio_input_cfg_entry_get_key(const hs_common_virtio_input_cfg_entry_t *entry,
+        uint8_t *select, uint8_t *subsel)
+{
+    if(select != NULL) *select = entry != NULL ? entry->select : 0;
+    if(subsel != NULL) *subsel = entry != NULL ? entry->subsel : 0;
+}
+
+void hs_common_virtio_input_cfg_entry_set_data(hs_common_virtio_input_cfg_entry_t *entry,
+        const uint8_t *data, uint8_t size)
+{
+    if(entry == NULL) return;
+    memset(entry->data, 0, sizeof(entry->data));
+    if(data == NULL || size == 0)
+    {
+        entry->size = 0;
+        return;
+    }
+    if(size > sizeof(entry->data)) size = (uint8_t)sizeof(entry->data);
+    memcpy(entry->data, data, size);
+    entry->size = size;
+}
+
+void hs_common_virtio_input_cfg_entry_get_data(const hs_common_virtio_input_cfg_entry_t *entry,
+        uint8_t data[128], uint8_t *size)
+{
+    uint8_t n = entry != NULL ? entry->size : 0;
+    if(n > 128u) n = 128u;
+    if(data != NULL)
+    {
+        memset(data, 0, 128u);
+        if(entry != NULL) memcpy(data, entry->data, n);
+    }
+    if(size != NULL) *size = n;
+}
+
+void hs_common_virtio_input_params_init(hs_common_virtio_input_params_t *params)
+{
+    if(params == NULL) return;
+    memset(params, 0, sizeof(*params));
+}
+
+void hs_common_virtio_input_params_set_entries(hs_common_virtio_input_params_t *params,
+        const hs_common_virtio_input_cfg_entry_t *entries, uint32_t entry_count)
+{
+    if(params == NULL) return;
+    if(entries == NULL)
+    {
+        params->entries = NULL;
+        params->entry_count = 0;
+        return;
+    }
+    params->entries = entries;
+    params->entry_count = entry_count;
+}
+
+void hs_common_virtio_input_params_get_entries(const hs_common_virtio_input_params_t *params,
+        const hs_common_virtio_input_cfg_entry_t **entries, uint32_t *entry_count)
+{
+    if(entries != NULL) *entries = params != NULL ? params->entries : NULL;
+    if(entry_count != NULL) *entry_count = params != NULL ? params->entry_count : 0;
+}
+
+void hs_common_virtio_input_backend_init(hs_common_virtio_input_backend_t *backend)
+{
+    if(backend == NULL) return;
+    memset(backend, 0, sizeof(*backend));
+    hs_common_virtio_input_params_init(&backend->params);
+}
+
+void hs_common_virtio_input_backend_set_usr(hs_common_virtio_input_backend_t *backend,
+        void *usr)
+{
+    if(backend == NULL) return;
+    backend->usr = usr;
+}
+
+void *hs_common_virtio_input_backend_get_usr(const hs_common_virtio_input_backend_t *backend)
+{
+    return backend != NULL ? backend->usr : NULL;
+}
+
+void hs_common_virtio_input_backend_set_params(hs_common_virtio_input_backend_t *backend,
+        const hs_common_virtio_input_params_t *params)
+{
+    if(backend == NULL) return;
+    if(params != NULL) backend->params = *params;
+    else hs_common_virtio_input_params_init(&backend->params);
+}
+
+void hs_common_virtio_input_backend_get_params(const hs_common_virtio_input_backend_t *backend,
+        hs_common_virtio_input_params_t *params)
+{
+    if(params == NULL) return;
+    if(backend != NULL) *params = backend->params;
+    else hs_common_virtio_input_params_init(params);
+}
+
+void hs_common_virtio_input_backend_set_event_callbacks(
+        hs_common_virtio_input_backend_t *backend,
+        void (*status)(hs_common_virtio_input_t *dev,
+                const hs_common_virtio_input_event_t *ev),
+        void (*events_dropped)(hs_common_virtio_input_t *dev, uint32_t count))
+{
+    if(backend == NULL) return;
+    backend->status = status;
+    backend->events_dropped = events_dropped;
+}
+
+void hs_common_virtio_input_backend_get_event_callbacks(
+        const hs_common_virtio_input_backend_t *backend,
+        void (**status)(hs_common_virtio_input_t *dev,
+                const hs_common_virtio_input_event_t *ev),
+        void (**events_dropped)(hs_common_virtio_input_t *dev, uint32_t count))
+{
+    if(status != NULL) *status = backend != NULL ? backend->status : NULL;
+    if(events_dropped != NULL) *events_dropped = backend != NULL ? backend->events_dropped : NULL;
+}
+
+void hs_common_virtio_input_backend_set_active_callback(
+        hs_common_virtio_input_backend_t *backend,
+        void (*active)(hs_common_virtio_input_t *dev, bool active))
+{
+    if(backend == NULL) return;
+    backend->active = active;
+}
+
+void hs_common_virtio_input_backend_get_active_callback(
+        const hs_common_virtio_input_backend_t *backend,
+        void (**active)(hs_common_virtio_input_t *dev, bool active))
+{
+    if(active != NULL) *active = backend != NULL ? backend->active : NULL;
+}
+
+void hs_common_virtio_input_backend_set_lifecycle_callbacks(
+        hs_common_virtio_input_backend_t *backend,
+        void (*queue_reset)(hs_common_virtio_input_t *dev, uint16_t queue_index),
+        void (*reset)(hs_common_virtio_input_t *dev),
+        void (*stop)(hs_common_virtio_input_t *dev))
+{
+    if(backend == NULL) return;
+    backend->queue_reset = queue_reset;
+    backend->reset = reset;
+    backend->stop = stop;
+}
+
+void hs_common_virtio_input_backend_get_lifecycle_callbacks(
+        const hs_common_virtio_input_backend_t *backend,
+        void (**queue_reset)(hs_common_virtio_input_t *dev, uint16_t queue_index),
+        void (**reset)(hs_common_virtio_input_t *dev),
+        void (**stop)(hs_common_virtio_input_t *dev))
+{
+    if(queue_reset != NULL) *queue_reset = backend != NULL ? backend->queue_reset : NULL;
+    if(reset != NULL) *reset = backend != NULL ? backend->reset : NULL;
+    if(stop != NULL) *stop = backend != NULL ? backend->stop : NULL;
+}
+
+void hs_common_virtio_input_runtime_init(hs_common_virtio_input_runtime_t *runtime)
+{
+    if(runtime == NULL) return;
+    memset(runtime, 0, sizeof(*runtime));
+    runtime->transport_version = HS_COMMON_VIRTIO_MMIO_VERSION_3;
+}
+
+void hs_common_virtio_input_runtime_set_io(hs_common_virtio_input_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem, const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr)
+{
+    if(runtime == NULL) return;
+    if(mem != NULL) runtime->mem = *mem;
+    else hs_common_virtio_guest_mem_init(&runtime->mem);
+    if(lock != NULL) runtime->lock = *lock;
+    else hs_common_virtio_lock_init(&runtime->lock);
+    runtime->irq = irq;
+    runtime->irq_usr = irq_usr;
+}
+
+void hs_common_virtio_input_runtime_set_transport_version(
+        hs_common_virtio_input_runtime_t *runtime, uint32_t version)
+{
+    if(runtime == NULL) return;
+    runtime->transport_version = version;
+}
+
+void hs_common_virtio_input_runtime_get_io(const hs_common_virtio_input_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem, hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr)
+{
+    if(mem != NULL)
+    {
+        if(runtime != NULL) *mem = runtime->mem;
+        else hs_common_virtio_guest_mem_init(mem);
+    }
+    if(lock != NULL)
+    {
+        if(runtime != NULL) *lock = runtime->lock;
+        else hs_common_virtio_lock_init(lock);
+    }
+    if(irq != NULL) *irq = runtime != NULL ? runtime->irq : NULL;
+    if(irq_usr != NULL) *irq_usr = runtime != NULL ? runtime->irq_usr : NULL;
+}
+
+uint32_t hs_common_virtio_input_runtime_get_transport_version(
+        const hs_common_virtio_input_runtime_t *runtime)
+{
+    return runtime != NULL ? runtime->transport_version : 0;
+}

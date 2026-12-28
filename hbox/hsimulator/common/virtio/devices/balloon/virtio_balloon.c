@@ -1126,3 +1126,395 @@ hs_common_virtio_error_t hs_common_virtio_balloon_loop(hs_common_virtio_balloon_
     }
     return hs_common_virtio_mmio_loop(&dev->mmio);
 }
+
+void hs_common_virtio_balloon_runtime_init(hs_common_virtio_balloon_runtime_t *runtime)
+{
+    if(runtime == NULL)
+    {
+        return;
+    }
+    memset(runtime, 0, sizeof(*runtime));
+    runtime->transport_version = HS_COMMON_VIRTIO_MMIO_VERSION_3;
+}
+
+void hs_common_virtio_balloon_runtime_set_io(hs_common_virtio_balloon_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem,
+        const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr)
+{
+    if(runtime == NULL)
+    {
+        return;
+    }
+    if(mem != NULL)
+    {
+        runtime->mem = *mem;
+    }
+    else
+    {
+        hs_common_virtio_guest_mem_init(&runtime->mem);
+    }
+    if(lock != NULL)
+    {
+        runtime->lock = *lock;
+    }
+    else
+    {
+        hs_common_virtio_lock_init(&runtime->lock);
+    }
+    runtime->irq = irq;
+    runtime->irq_usr = irq_usr;
+}
+
+void hs_common_virtio_balloon_runtime_get_io(const hs_common_virtio_balloon_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem, hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr)
+{
+    if(mem != NULL)
+    {
+        if(runtime != NULL)
+        {
+            *mem = runtime->mem;
+        }
+        else
+        {
+            hs_common_virtio_guest_mem_init(mem);
+        }
+    }
+    if(lock != NULL)
+    {
+        if(runtime != NULL)
+        {
+            *lock = runtime->lock;
+        }
+        else
+        {
+            hs_common_virtio_lock_init(lock);
+        }
+    }
+    if(irq != NULL)
+    {
+        *irq = runtime != NULL ? runtime->irq : NULL;
+    }
+    if(irq_usr != NULL)
+    {
+        *irq_usr = runtime != NULL ? runtime->irq_usr : NULL;
+    }
+}
+
+void hs_common_virtio_balloon_runtime_set_transport_version(hs_common_virtio_balloon_runtime_t *runtime,
+        uint32_t transport_version)
+{
+    if(runtime == NULL)
+    {
+        return;
+    }
+    runtime->transport_version = transport_version;
+}
+
+uint32_t hs_common_virtio_balloon_runtime_get_transport_version(const hs_common_virtio_balloon_runtime_t *runtime)
+{
+    return runtime != NULL ? runtime->transport_version : 0u;
+}
+
+void hs_common_virtio_balloon_pages_init(hs_common_virtio_balloon_pages_t *pages)
+{
+    if(pages == NULL)
+    {
+        return;
+    }
+    memset(pages, 0, sizeof(*pages));
+}
+
+void hs_common_virtio_balloon_pages_set_accessor(hs_common_virtio_balloon_pages_t *pages,
+        hs_common_virtio_balloon_page_ctx_t *ctx, uint16_t count,
+        bool (*get)(hs_common_virtio_balloon_page_ctx_t *ctx, uint64_t token,
+                uint32_t generation, uint16_t index, uint64_t *gpa, size_t *len),
+        bool (*write)(hs_common_virtio_balloon_page_ctx_t *ctx, uint64_t token,
+                uint32_t generation, uint16_t index, size_t off,
+                const uint8_t *data, size_t len))
+{
+    if(pages == NULL)
+    {
+        return;
+    }
+    pages->ctx = ctx;
+    pages->count = count;
+    pages->get = get;
+    pages->write = write;
+}
+
+void hs_common_virtio_balloon_pages_get_accessor(
+        const hs_common_virtio_balloon_pages_t *pages,
+        hs_common_virtio_balloon_page_ctx_t **ctx, uint16_t *count,
+        bool (**get)(hs_common_virtio_balloon_page_ctx_t *ctx, uint64_t token,
+                uint32_t generation, uint16_t index, uint64_t *gpa, size_t *len),
+        bool (**write)(hs_common_virtio_balloon_page_ctx_t *ctx, uint64_t token,
+                uint32_t generation, uint16_t index, size_t off,
+                const uint8_t *data, size_t len))
+{
+    if(ctx != NULL)
+    {
+        *ctx = pages != NULL ? pages->ctx : NULL;
+    }
+    if(count != NULL)
+    {
+        *count = pages != NULL ? pages->count : 0u;
+    }
+    if(get != NULL)
+    {
+        *get = pages != NULL ? pages->get : NULL;
+    }
+    if(write != NULL)
+    {
+        *write = pages != NULL ? pages->write : NULL;
+    }
+}
+
+void hs_common_virtio_balloon_backend_init(hs_common_virtio_balloon_backend_t *backend)
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    memset(backend, 0, sizeof(*backend));
+}
+
+void hs_common_virtio_balloon_backend_set_usr(hs_common_virtio_balloon_backend_t *backend,
+        void *usr)
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    backend->usr = usr;
+}
+
+void *hs_common_virtio_balloon_backend_get_usr(
+        const hs_common_virtio_balloon_backend_t *backend)
+{
+    return backend != NULL ? backend->usr : NULL;
+}
+
+void hs_common_virtio_balloon_backend_set_policy(
+        hs_common_virtio_balloon_backend_t *backend, uint32_t capabilities,
+        bool require_must_tell_host, bool reporting_requires_poison)
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    backend->feature_capabilities = capabilities;
+    backend->require_must_tell_host = require_must_tell_host ? 1u : 0u;
+    backend->reporting_requires_poison = reporting_requires_poison ? 1u : 0u;
+}
+
+void hs_common_virtio_balloon_backend_get_policy(
+        const hs_common_virtio_balloon_backend_t *backend, uint32_t *capabilities,
+        bool *require_must_tell_host, bool *reporting_requires_poison)
+{
+    if(capabilities != NULL)
+    {
+        *capabilities = backend != NULL ? backend->feature_capabilities : 0u;
+    }
+    if(require_must_tell_host != NULL)
+    {
+        *require_must_tell_host = backend != NULL &&
+                backend->require_must_tell_host != 0;
+    }
+    if(reporting_requires_poison != NULL)
+    {
+        *reporting_requires_poison = backend != NULL &&
+                backend->reporting_requires_poison != 0;
+    }
+}
+
+void hs_common_virtio_balloon_backend_set_page_callbacks(
+        hs_common_virtio_balloon_backend_t *backend,
+        bool (*inflate_pfn)(hs_common_virtio_balloon_t *dev, uint32_t pfn),
+        bool (*deflate_pfn)(hs_common_virtio_balloon_t *dev, uint32_t pfn))
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    backend->inflate_pfn = inflate_pfn;
+    backend->deflate_pfn = deflate_pfn;
+}
+
+void hs_common_virtio_balloon_backend_get_page_callbacks(
+        const hs_common_virtio_balloon_backend_t *backend,
+        bool (**inflate_pfn)(hs_common_virtio_balloon_t *dev, uint32_t pfn),
+        bool (**deflate_pfn)(hs_common_virtio_balloon_t *dev, uint32_t pfn))
+{
+    if(inflate_pfn != NULL)
+    {
+        *inflate_pfn = backend != NULL ? backend->inflate_pfn : NULL;
+    }
+    if(deflate_pfn != NULL)
+    {
+        *deflate_pfn = backend != NULL ? backend->deflate_pfn : NULL;
+    }
+}
+
+void hs_common_virtio_balloon_backend_set_stats_callbacks(
+        hs_common_virtio_balloon_backend_t *backend,
+        void (*stats_begin)(hs_common_virtio_balloon_t *dev),
+        void (*stats_tag)(hs_common_virtio_balloon_t *dev, uint16_t tag, uint64_t val),
+        void (*stats_commit)(hs_common_virtio_balloon_t *dev),
+        bool (*stats_poll)(hs_common_virtio_balloon_t *dev),
+        void (*stats_reset)(hs_common_virtio_balloon_t *dev))
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    backend->stats_begin = stats_begin;
+    backend->stats_tag = stats_tag;
+    backend->stats_commit = stats_commit;
+    backend->stats_poll = stats_poll;
+    backend->stats_reset = stats_reset;
+}
+
+void hs_common_virtio_balloon_backend_get_stats_callbacks(
+        const hs_common_virtio_balloon_backend_t *backend,
+        void (**stats_begin)(hs_common_virtio_balloon_t *dev),
+        void (**stats_tag)(hs_common_virtio_balloon_t *dev, uint16_t tag, uint64_t val),
+        void (**stats_commit)(hs_common_virtio_balloon_t *dev),
+        bool (**stats_poll)(hs_common_virtio_balloon_t *dev),
+        void (**stats_reset)(hs_common_virtio_balloon_t *dev))
+{
+    if(stats_begin != NULL)
+    {
+        *stats_begin = backend != NULL ? backend->stats_begin : NULL;
+    }
+    if(stats_tag != NULL)
+    {
+        *stats_tag = backend != NULL ? backend->stats_tag : NULL;
+    }
+    if(stats_commit != NULL)
+    {
+        *stats_commit = backend != NULL ? backend->stats_commit : NULL;
+    }
+    if(stats_poll != NULL)
+    {
+        *stats_poll = backend != NULL ? backend->stats_poll : NULL;
+    }
+    if(stats_reset != NULL)
+    {
+        *stats_reset = backend != NULL ? backend->stats_reset : NULL;
+    }
+}
+
+void hs_common_virtio_balloon_backend_set_request_callbacks(
+        hs_common_virtio_balloon_backend_t *backend,
+        hs_common_virtio_balloon_backend_result_t (*hint_pages)(
+                hs_common_virtio_balloon_t *dev, uint64_t token, void *ctx,
+                uint32_t cmd_id, const hs_common_virtio_balloon_pages_t *pages),
+        hs_common_virtio_balloon_backend_result_t (*report_pages)(
+                hs_common_virtio_balloon_t *dev, uint64_t token, void *ctx,
+                const hs_common_virtio_balloon_pages_t *pages,
+                bool poison_negotiated, uint32_t poison_val),
+        void (*cancel)(hs_common_virtio_balloon_t *dev, uint64_t token, void *ctx))
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    backend->hint_pages = hint_pages;
+    backend->report_pages = report_pages;
+    backend->cancel = cancel;
+}
+
+void hs_common_virtio_balloon_backend_get_request_callbacks(
+        const hs_common_virtio_balloon_backend_t *backend,
+        hs_common_virtio_balloon_backend_result_t (**hint_pages)(
+                hs_common_virtio_balloon_t *dev, uint64_t token, void *ctx,
+                uint32_t cmd_id, const hs_common_virtio_balloon_pages_t *pages),
+        hs_common_virtio_balloon_backend_result_t (**report_pages)(
+                hs_common_virtio_balloon_t *dev, uint64_t token, void *ctx,
+                const hs_common_virtio_balloon_pages_t *pages,
+                bool poison_negotiated, uint32_t poison_val),
+        void (**cancel)(hs_common_virtio_balloon_t *dev, uint64_t token, void *ctx))
+{
+    if(hint_pages != NULL)
+    {
+        *hint_pages = backend != NULL ? backend->hint_pages : NULL;
+    }
+    if(report_pages != NULL)
+    {
+        *report_pages = backend != NULL ? backend->report_pages : NULL;
+    }
+    if(cancel != NULL)
+    {
+        *cancel = backend != NULL ? backend->cancel : NULL;
+    }
+}
+
+void hs_common_virtio_balloon_backend_set_config_callbacks(
+        hs_common_virtio_balloon_backend_t *backend,
+        void (*actual_changed)(hs_common_virtio_balloon_t *dev, uint32_t actual),
+        void (*poison_val_changed)(hs_common_virtio_balloon_t *dev,
+                uint32_t poison_val))
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    backend->actual_changed = actual_changed;
+    backend->poison_val_changed = poison_val_changed;
+}
+
+void hs_common_virtio_balloon_backend_get_config_callbacks(
+        const hs_common_virtio_balloon_backend_t *backend,
+        void (**actual_changed)(hs_common_virtio_balloon_t *dev, uint32_t actual),
+        void (**poison_val_changed)(hs_common_virtio_balloon_t *dev,
+                uint32_t poison_val))
+{
+    if(actual_changed != NULL)
+    {
+        *actual_changed = backend != NULL ? backend->actual_changed : NULL;
+    }
+    if(poison_val_changed != NULL)
+    {
+        *poison_val_changed = backend != NULL ? backend->poison_val_changed : NULL;
+    }
+}
+
+void hs_common_virtio_balloon_backend_set_lifecycle(
+        hs_common_virtio_balloon_backend_t *backend,
+        hs_common_virtio_suspend_result_t (*suspend)(hs_common_virtio_balloon_t *dev,
+                bool suspend),
+        void (*reset)(hs_common_virtio_balloon_t *dev),
+        void (*deinit)(hs_common_virtio_balloon_t *dev))
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    backend->suspend = suspend;
+    backend->reset = reset;
+    backend->deinit = deinit;
+}
+
+void hs_common_virtio_balloon_backend_get_lifecycle(
+        const hs_common_virtio_balloon_backend_t *backend,
+        hs_common_virtio_suspend_result_t (**suspend)(hs_common_virtio_balloon_t *dev,
+                bool suspend),
+        void (**reset)(hs_common_virtio_balloon_t *dev),
+        void (**deinit)(hs_common_virtio_balloon_t *dev))
+{
+    if(suspend != NULL)
+    {
+        *suspend = backend != NULL ? backend->suspend : NULL;
+    }
+    if(reset != NULL)
+    {
+        *reset = backend != NULL ? backend->reset : NULL;
+    }
+    if(deinit != NULL)
+    {
+        *deinit = backend != NULL ? backend->deinit : NULL;
+    }
+}
+

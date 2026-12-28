@@ -14,7 +14,10 @@ static bool run(void)
     const hs_common_virtio_features_t *hf = hs_common_virtio_device_host_features_get(&dev.base);
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_feature_test(hf, HS_COMMON_VIRTIO_F_ANY_LAYOUT));
     HS_VIRTIO_TEST_CHECK(hs_common_virtio_feature_test(hf, HS_COMMON_VIRTIO_F_BAD_FEATURE));
-    hs_common_virtio_guest_mem_t gm = { hs_virtio_test_mem_read_cb, hs_virtio_test_mem_write_cb, &mem };
+    hs_common_virtio_guest_mem_t gm;
+    hs_common_virtio_guest_mem_init(&gm);
+    hs_common_virtio_guest_mem_set_callbacks(&gm,
+            hs_virtio_test_mem_read_cb, hs_virtio_test_mem_write_cb, &mem);
     hs_virtio_test_mem_store_u8(&mem, 0x7100, 0x5a);
     hs_virtio_test_mem_store_u8(&mem, 0x7200, 0x00);
     hs_common_virtio_chain_t chain;

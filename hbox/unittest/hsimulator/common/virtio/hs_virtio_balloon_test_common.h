@@ -249,28 +249,30 @@ static inline hs_common_virtio_error_t hs_balloon_setup(
     hs_vt_env_init(env);
     memset(mock, 0, sizeof(*mock));
     mock->suspend_result = HS_COMMON_VIRTIO_SUSPEND_READY;
-    memset(backend, 0, sizeof(*backend));
-    backend->usr = mock;
-    hs_common_virtio_balloon_backend_set_feature_capabilities(backend, caps);
-    backend->require_must_tell_host = require_must_tell ? 1u : 0u;
-    backend->reporting_requires_poison = reporting_requires_poison ? 1u : 0u;
-    backend->inflate_pfn = hs_balloon_mock_inflate_pfn;
-    backend->deflate_pfn = hs_balloon_mock_deflate_pfn;
-    backend->stats_begin = hs_balloon_mock_stats_begin;
-    backend->stats_tag = hs_balloon_mock_stats_tag;
-    backend->stats_commit = hs_balloon_mock_stats_commit;
-    backend->stats_poll = hs_balloon_mock_stats_poll;
-    backend->stats_reset = hs_balloon_mock_stats_reset;
-    backend->hint_pages = hs_balloon_mock_hint;
-    backend->report_pages = hs_balloon_mock_report;
-    backend->cancel = hs_balloon_mock_cancel;
-    backend->actual_changed = hs_balloon_mock_actual_changed;
-    backend->poison_val_changed = hs_balloon_mock_poison_changed;
-    backend->suspend = hs_balloon_mock_suspend;
-    backend->reset = hs_balloon_mock_reset;
-    backend->deinit = hs_balloon_mock_deinit;
+    hs_common_virtio_balloon_backend_init(backend);
+    hs_common_virtio_balloon_backend_set_usr(backend, mock);
+    hs_common_virtio_balloon_backend_set_policy(backend, caps,
+            require_must_tell, reporting_requires_poison);
+    hs_common_virtio_balloon_backend_set_page_callbacks(backend,
+            hs_balloon_mock_inflate_pfn, hs_balloon_mock_deflate_pfn);
+    hs_common_virtio_balloon_backend_set_stats_callbacks(backend,
+            hs_balloon_mock_stats_begin, hs_balloon_mock_stats_tag,
+            hs_balloon_mock_stats_commit, hs_balloon_mock_stats_poll,
+            hs_balloon_mock_stats_reset);
+    hs_common_virtio_balloon_backend_set_request_callbacks(backend,
+            hs_balloon_mock_hint, hs_balloon_mock_report, hs_balloon_mock_cancel);
+    hs_common_virtio_balloon_backend_set_config_callbacks(backend,
+            hs_balloon_mock_actual_changed, hs_balloon_mock_poison_changed);
+    hs_common_virtio_balloon_backend_set_lifecycle(backend,
+            hs_balloon_mock_suspend, hs_balloon_mock_reset,
+            hs_balloon_mock_deinit);
     hs_common_virtio_balloon_runtime_t rt;
-    HS_VT_ENV_RUNTIME_INIT(rt, (*env), version);
+    hs_common_virtio_balloon_runtime_init(&rt);
+    hs_common_virtio_guest_mem_t mem = hs_vt_mem_get(&env->mem);
+    hs_common_virtio_lock_t lock = hs_vt_lock_get(&env->lock);
+    hs_common_virtio_balloon_runtime_set_io(&rt, &mem, &lock,
+            hs_virtio_test_irq_cb, &env->irq);
+    hs_common_virtio_balloon_runtime_set_transport_version(&rt, version);
     return hs_common_virtio_balloon_init(dev, backend, &rt);
 }
 

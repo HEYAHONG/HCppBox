@@ -326,3 +326,472 @@ bool virtio_blk_config_write_cb(hs_common_virtio_device_t *base, uint32_t offset
     }
     return true;
 }
+
+void hs_common_virtio_blk_backend_config_init(hs_common_virtio_blk_backend_config_t *config)
+{
+    if(config == NULL)
+    {
+        return;
+    }
+    memset(config, 0, sizeof(*config));
+    config->capacity_sectors = 0x100u;
+    config->size_max = 4096u;
+    config->seg_max = 32u;
+    config->blk_size = 512u;
+    config->num_queues = 1u;
+    config->geometry_valid = 1u;
+    config->geometry_cylinders = 16u;
+    config->geometry_heads = 2u;
+    config->geometry_sectors = 8u;
+    config->topology_valid = 1u;
+    config->physical_block_exp = 1u;
+    config->alignment_offset = 2u;
+    config->min_io_size = 4u;
+    config->opt_io_size = 8u;
+    config->read_only = 0u;
+    config->supports_flush = 1u;
+    config->supports_config_wce = 1u;
+    config->initial_writeback = 1u;
+    config->supports_discard = 1u;
+    config->max_discard_sectors = 8u;
+    config->max_discard_seg = 2u;
+    config->discard_sector_alignment = 1u;
+    config->supports_write_zeroes = 1u;
+    config->max_write_zeroes_sectors = 8u;
+    config->max_write_zeroes_seg = 2u;
+    config->write_zeroes_may_unmap = 1u;
+    config->supports_lifetime = 1u;
+    config->supports_secure_erase = 1u;
+    config->max_secure_erase_sectors = 8u;
+    config->max_secure_erase_seg = 2u;
+    config->secure_erase_sector_alignment = 1u;
+    config->zoned_model = HS_COMMON_VIRTIO_BLK_Z_NONE;
+    config->write_granularity = 512u;
+    config->supports_req_flags = 1u;
+    config->supports_req_flags_fua = 1u;
+    memcpy(config->id, "virtio-blk", 10u);
+}
+
+void hs_common_virtio_blk_backend_config_set_capacity(hs_common_virtio_blk_backend_config_t *config,
+        uint64_t capacity_sectors, uint32_t size_max, uint32_t seg_max)
+{
+    if(config == NULL)
+    {
+        return;
+    }
+    config->capacity_sectors = capacity_sectors;
+    config->size_max = size_max;
+    config->seg_max = seg_max;
+}
+
+void hs_common_virtio_blk_backend_config_get_capacity(
+        const hs_common_virtio_blk_backend_config_t *config,
+        uint64_t *capacity_sectors, uint32_t *size_max, uint32_t *seg_max)
+{
+    if(capacity_sectors != NULL)
+    {
+        *capacity_sectors = config != NULL ? config->capacity_sectors : 0u;
+    }
+    if(size_max != NULL)
+    {
+        *size_max = config != NULL ? config->size_max : 0u;
+    }
+    if(seg_max != NULL)
+    {
+        *seg_max = config != NULL ? config->seg_max : 0u;
+    }
+}
+
+void hs_common_virtio_blk_backend_config_set_block_size(
+        hs_common_virtio_blk_backend_config_t *config, uint32_t blk_size)
+{
+    if(config != NULL)
+    {
+        config->blk_size = blk_size;
+    }
+}
+
+uint32_t hs_common_virtio_blk_backend_config_get_block_size(
+        const hs_common_virtio_blk_backend_config_t *config)
+{
+    return config != NULL ? config->blk_size : 0u;
+}
+
+void hs_common_virtio_blk_backend_config_set_queues(
+        hs_common_virtio_blk_backend_config_t *config, uint16_t num_queues)
+{
+    if(config != NULL)
+    {
+        config->num_queues = num_queues;
+    }
+}
+
+uint16_t hs_common_virtio_blk_backend_config_get_queues(
+        const hs_common_virtio_blk_backend_config_t *config)
+{
+    return config != NULL ? config->num_queues : 0u;
+}
+
+void hs_common_virtio_blk_backend_config_set_cache(
+        hs_common_virtio_blk_backend_config_t *config,
+        uint8_t read_only, uint8_t supports_flush,
+        uint8_t supports_config_wce, uint8_t initial_writeback)
+{
+    if(config == NULL)
+    {
+        return;
+    }
+    config->read_only = read_only;
+    config->supports_flush = supports_flush;
+    config->supports_config_wce = supports_config_wce;
+    config->initial_writeback = initial_writeback;
+}
+
+void hs_common_virtio_blk_backend_config_get_cache(
+        const hs_common_virtio_blk_backend_config_t *config,
+        uint8_t *read_only, uint8_t *supports_flush,
+        uint8_t *supports_config_wce, uint8_t *initial_writeback)
+{
+    if(read_only != NULL)
+    {
+        *read_only = config != NULL ? config->read_only : 0u;
+    }
+    if(supports_flush != NULL)
+    {
+        *supports_flush = config != NULL ? config->supports_flush : 0u;
+    }
+    if(supports_config_wce != NULL)
+    {
+        *supports_config_wce = config != NULL ? config->supports_config_wce : 0u;
+    }
+    if(initial_writeback != NULL)
+    {
+        *initial_writeback = config != NULL ? config->initial_writeback : 0u;
+    }
+}
+
+void hs_common_virtio_blk_backend_config_set_geometry(
+        hs_common_virtio_blk_backend_config_t *config,
+        uint8_t valid, uint16_t cylinders, uint8_t heads, uint8_t sectors)
+{
+    if(config == NULL)
+    {
+        return;
+    }
+    config->geometry_valid = valid;
+    config->geometry_cylinders = cylinders;
+    config->geometry_heads = heads;
+    config->geometry_sectors = sectors;
+}
+
+void hs_common_virtio_blk_backend_config_get_geometry(
+        const hs_common_virtio_blk_backend_config_t *config,
+        uint8_t *valid, uint16_t *cylinders, uint8_t *heads, uint8_t *sectors)
+{
+    if(valid != NULL)
+    {
+        *valid = config != NULL ? config->geometry_valid : 0u;
+    }
+    if(cylinders != NULL)
+    {
+        *cylinders = config != NULL ? config->geometry_cylinders : 0u;
+    }
+    if(heads != NULL)
+    {
+        *heads = config != NULL ? config->geometry_heads : 0u;
+    }
+    if(sectors != NULL)
+    {
+        *sectors = config != NULL ? config->geometry_sectors : 0u;
+    }
+}
+
+void hs_common_virtio_blk_backend_config_set_topology(
+        hs_common_virtio_blk_backend_config_t *config,
+        uint8_t valid, uint8_t physical_block_exp, uint8_t alignment_offset,
+        uint16_t min_io_size, uint32_t opt_io_size)
+{
+    if(config == NULL)
+    {
+        return;
+    }
+    config->topology_valid = valid;
+    config->physical_block_exp = physical_block_exp;
+    config->alignment_offset = alignment_offset;
+    config->min_io_size = min_io_size;
+    config->opt_io_size = opt_io_size;
+}
+
+void hs_common_virtio_blk_backend_config_get_topology(
+        const hs_common_virtio_blk_backend_config_t *config,
+        uint8_t *valid, uint8_t *physical_block_exp, uint8_t *alignment_offset,
+        uint16_t *min_io_size, uint32_t *opt_io_size)
+{
+    if(valid != NULL)
+    {
+        *valid = config != NULL ? config->topology_valid : 0u;
+    }
+    if(physical_block_exp != NULL)
+    {
+        *physical_block_exp = config != NULL ? config->physical_block_exp : 0u;
+    }
+    if(alignment_offset != NULL)
+    {
+        *alignment_offset = config != NULL ? config->alignment_offset : 0u;
+    }
+    if(min_io_size != NULL)
+    {
+        *min_io_size = config != NULL ? config->min_io_size : 0u;
+    }
+    if(opt_io_size != NULL)
+    {
+        *opt_io_size = config != NULL ? config->opt_io_size : 0u;
+    }
+}
+
+void hs_common_virtio_blk_backend_config_set_discard(
+        hs_common_virtio_blk_backend_config_t *config,
+        uint8_t supports_discard, uint32_t max_discard_sectors,
+        uint32_t max_discard_seg, uint32_t discard_sector_alignment)
+{
+    if(config == NULL)
+    {
+        return;
+    }
+    config->supports_discard = supports_discard;
+    config->max_discard_sectors = max_discard_sectors;
+    config->max_discard_seg = max_discard_seg;
+    config->discard_sector_alignment = discard_sector_alignment;
+}
+
+void hs_common_virtio_blk_backend_config_get_discard(
+        const hs_common_virtio_blk_backend_config_t *config,
+        uint8_t *supports_discard, uint32_t *max_discard_sectors,
+        uint32_t *max_discard_seg, uint32_t *discard_sector_alignment)
+{
+    if(supports_discard != NULL)
+    {
+        *supports_discard = config != NULL ? config->supports_discard : 0u;
+    }
+    if(max_discard_sectors != NULL)
+    {
+        *max_discard_sectors = config != NULL ? config->max_discard_sectors : 0u;
+    }
+    if(max_discard_seg != NULL)
+    {
+        *max_discard_seg = config != NULL ? config->max_discard_seg : 0u;
+    }
+    if(discard_sector_alignment != NULL)
+    {
+        *discard_sector_alignment = config != NULL ?
+                config->discard_sector_alignment : 0u;
+    }
+}
+
+void hs_common_virtio_blk_backend_config_set_write_zeroes(
+        hs_common_virtio_blk_backend_config_t *config,
+        uint8_t supports_write_zeroes, uint32_t max_write_zeroes_sectors,
+        uint32_t max_write_zeroes_seg, uint8_t write_zeroes_may_unmap)
+{
+    if(config == NULL)
+    {
+        return;
+    }
+    config->supports_write_zeroes = supports_write_zeroes;
+    config->max_write_zeroes_sectors = max_write_zeroes_sectors;
+    config->max_write_zeroes_seg = max_write_zeroes_seg;
+    config->write_zeroes_may_unmap = write_zeroes_may_unmap;
+}
+
+void hs_common_virtio_blk_backend_config_get_write_zeroes(
+        const hs_common_virtio_blk_backend_config_t *config,
+        uint8_t *supports_write_zeroes, uint32_t *max_write_zeroes_sectors,
+        uint32_t *max_write_zeroes_seg, uint8_t *write_zeroes_may_unmap)
+{
+    if(supports_write_zeroes != NULL)
+    {
+        *supports_write_zeroes = config != NULL ? config->supports_write_zeroes : 0u;
+    }
+    if(max_write_zeroes_sectors != NULL)
+    {
+        *max_write_zeroes_sectors = config != NULL ?
+                config->max_write_zeroes_sectors : 0u;
+    }
+    if(max_write_zeroes_seg != NULL)
+    {
+        *max_write_zeroes_seg = config != NULL ? config->max_write_zeroes_seg : 0u;
+    }
+    if(write_zeroes_may_unmap != NULL)
+    {
+        *write_zeroes_may_unmap = config != NULL ?
+                config->write_zeroes_may_unmap : 0u;
+    }
+}
+
+void hs_common_virtio_blk_backend_config_set_lifetime(
+        hs_common_virtio_blk_backend_config_t *config, uint8_t supports_lifetime)
+{
+    if(config != NULL)
+    {
+        config->supports_lifetime = supports_lifetime;
+    }
+}
+
+uint8_t hs_common_virtio_blk_backend_config_get_lifetime(
+        const hs_common_virtio_blk_backend_config_t *config)
+{
+    return config != NULL ? config->supports_lifetime : 0u;
+}
+
+void hs_common_virtio_blk_backend_config_set_secure_erase(
+        hs_common_virtio_blk_backend_config_t *config,
+        uint8_t supports_secure_erase, uint32_t max_secure_erase_sectors,
+        uint32_t max_secure_erase_seg, uint32_t secure_erase_sector_alignment)
+{
+    if(config == NULL)
+    {
+        return;
+    }
+    config->supports_secure_erase = supports_secure_erase;
+    config->max_secure_erase_sectors = max_secure_erase_sectors;
+    config->max_secure_erase_seg = max_secure_erase_seg;
+    config->secure_erase_sector_alignment = secure_erase_sector_alignment;
+}
+
+void hs_common_virtio_blk_backend_config_get_secure_erase(
+        const hs_common_virtio_blk_backend_config_t *config,
+        uint8_t *supports_secure_erase, uint32_t *max_secure_erase_sectors,
+        uint32_t *max_secure_erase_seg, uint32_t *secure_erase_sector_alignment)
+{
+    if(supports_secure_erase != NULL)
+    {
+        *supports_secure_erase = config != NULL ?
+                config->supports_secure_erase : 0u;
+    }
+    if(max_secure_erase_sectors != NULL)
+    {
+        *max_secure_erase_sectors = config != NULL ?
+                config->max_secure_erase_sectors : 0u;
+    }
+    if(max_secure_erase_seg != NULL)
+    {
+        *max_secure_erase_seg = config != NULL ?
+                config->max_secure_erase_seg : 0u;
+    }
+    if(secure_erase_sector_alignment != NULL)
+    {
+        *secure_erase_sector_alignment = config != NULL ?
+                config->secure_erase_sector_alignment : 0u;
+    }
+}
+
+void hs_common_virtio_blk_backend_config_set_zoned(
+        hs_common_virtio_blk_backend_config_t *config,
+        uint8_t zoned_model, uint32_t zone_sectors, uint32_t max_open_zones,
+        uint32_t max_active_zones, uint32_t max_append_sectors,
+        uint32_t write_granularity)
+{
+    if(config == NULL)
+    {
+        return;
+    }
+    config->zoned_model = zoned_model;
+    config->zone_sectors = zone_sectors;
+    config->max_open_zones = max_open_zones;
+    config->max_active_zones = max_active_zones;
+    config->max_append_sectors = max_append_sectors;
+    config->write_granularity = write_granularity;
+}
+
+void hs_common_virtio_blk_backend_config_get_zoned(
+        const hs_common_virtio_blk_backend_config_t *config,
+        uint8_t *zoned_model, uint32_t *zone_sectors, uint32_t *max_open_zones,
+        uint32_t *max_active_zones, uint32_t *max_append_sectors,
+        uint32_t *write_granularity)
+{
+    if(zoned_model != NULL)
+    {
+        *zoned_model = config != NULL ? config->zoned_model : 0u;
+    }
+    if(zone_sectors != NULL)
+    {
+        *zone_sectors = config != NULL ? config->zone_sectors : 0u;
+    }
+    if(max_open_zones != NULL)
+    {
+        *max_open_zones = config != NULL ? config->max_open_zones : 0u;
+    }
+    if(max_active_zones != NULL)
+    {
+        *max_active_zones = config != NULL ? config->max_active_zones : 0u;
+    }
+    if(max_append_sectors != NULL)
+    {
+        *max_append_sectors = config != NULL ? config->max_append_sectors : 0u;
+    }
+    if(write_granularity != NULL)
+    {
+        *write_granularity = config != NULL ? config->write_granularity : 0u;
+    }
+}
+
+void hs_common_virtio_blk_backend_config_set_req_flags(
+        hs_common_virtio_blk_backend_config_t *config,
+        uint8_t supports_req_flags, uint8_t supports_req_flags_fua)
+{
+    if(config == NULL)
+    {
+        return;
+    }
+    config->supports_req_flags = supports_req_flags;
+    config->supports_req_flags_fua = supports_req_flags_fua;
+}
+
+void hs_common_virtio_blk_backend_config_get_req_flags(
+        const hs_common_virtio_blk_backend_config_t *config,
+        uint8_t *supports_req_flags, uint8_t *supports_req_flags_fua)
+{
+    if(supports_req_flags != NULL)
+    {
+        *supports_req_flags = config != NULL ? config->supports_req_flags : 0u;
+    }
+    if(supports_req_flags_fua != NULL)
+    {
+        *supports_req_flags_fua = config != NULL ?
+                config->supports_req_flags_fua : 0u;
+    }
+}
+
+void hs_common_virtio_blk_backend_config_set_id(
+        hs_common_virtio_blk_backend_config_t *config, const uint8_t id[20])
+{
+    if(config == NULL)
+    {
+        return;
+    }
+    if(id != NULL)
+    {
+        memcpy(config->id, id, 20u);
+    }
+    else
+    {
+        memset(config->id, 0, sizeof(config->id));
+    }
+}
+
+void hs_common_virtio_blk_backend_config_get_id(
+        const hs_common_virtio_blk_backend_config_t *config, uint8_t id[20])
+{
+    if(id == NULL)
+    {
+        return;
+    }
+    if(config != NULL)
+    {
+        memcpy(id, config->id, 20u);
+    }
+    else
+    {
+        memset(id, 0, 20u);
+    }
+}

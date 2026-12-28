@@ -272,6 +272,162 @@ typedef struct hs_common_virtio_vsock_runtime
     uint32_t transport_version;
 } hs_common_virtio_vsock_runtime_t;
 
+
+void hs_common_virtio_vsock_params_init(hs_common_virtio_vsock_params_t *params);
+void hs_common_virtio_vsock_params_set_cid(hs_common_virtio_vsock_params_t *params,
+        uint64_t guest_cid);
+uint64_t hs_common_virtio_vsock_params_get_cid(
+        const hs_common_virtio_vsock_params_t *params);
+void hs_common_virtio_vsock_params_set_features(hs_common_virtio_vsock_params_t *params,
+        uint32_t features);
+uint32_t hs_common_virtio_vsock_params_get_features(
+        const hs_common_virtio_vsock_params_t *params);
+void hs_common_virtio_vsock_params_set_limits(hs_common_virtio_vsock_params_t *params,
+        uint32_t max_conns, uint32_t buf_alloc);
+void hs_common_virtio_vsock_params_get_limits(const hs_common_virtio_vsock_params_t *params,
+        uint32_t *max_conns, uint32_t *buf_alloc);
+
+void hs_common_virtio_vsock_connect_req_init(hs_common_virtio_vsock_connect_req_t *req);
+void hs_common_virtio_vsock_connect_req_set_source(
+        hs_common_virtio_vsock_connect_req_t *req, uint64_t src_cid, uint32_t src_port);
+void hs_common_virtio_vsock_connect_req_get_source(
+        const hs_common_virtio_vsock_connect_req_t *req, uint64_t *src_cid, uint32_t *src_port);
+void hs_common_virtio_vsock_connect_req_set_destination(
+        hs_common_virtio_vsock_connect_req_t *req, uint64_t dst_cid, uint32_t dst_port);
+void hs_common_virtio_vsock_connect_req_get_destination(
+        const hs_common_virtio_vsock_connect_req_t *req, uint64_t *dst_cid, uint32_t *dst_port);
+void hs_common_virtio_vsock_connect_req_set_type(hs_common_virtio_vsock_connect_req_t *req,
+        uint16_t type);
+uint16_t hs_common_virtio_vsock_connect_req_get_type(
+        const hs_common_virtio_vsock_connect_req_t *req);
+
+void hs_common_virtio_vsock_completion_init(hs_common_virtio_vsock_completion_t *completion);
+void hs_common_virtio_vsock_completion_set_token(
+        hs_common_virtio_vsock_completion_t *completion, uint64_t token, void *ctx);
+void hs_common_virtio_vsock_completion_get_token(
+        const hs_common_virtio_vsock_completion_t *completion, uint64_t *token, void **ctx);
+void hs_common_virtio_vsock_completion_set_result(
+        hs_common_virtio_vsock_completion_t *completion, uint32_t op, uint32_t status,
+        uint32_t consumed);
+void hs_common_virtio_vsock_completion_get_result(
+        const hs_common_virtio_vsock_completion_t *completion, uint32_t *op, uint32_t *status,
+        uint32_t *consumed);
+
+void hs_common_virtio_vsock_backend_init(hs_common_virtio_vsock_backend_t *backend);
+void hs_common_virtio_vsock_backend_set_usr(hs_common_virtio_vsock_backend_t *backend,
+        void *usr);
+void *hs_common_virtio_vsock_backend_get_usr(const hs_common_virtio_vsock_backend_t *backend);
+void hs_common_virtio_vsock_backend_set_caps(hs_common_virtio_vsock_backend_t *backend,
+        uint32_t caps);
+uint32_t hs_common_virtio_vsock_backend_get_caps(
+        const hs_common_virtio_vsock_backend_t *backend);
+void hs_common_virtio_vsock_backend_set_params(hs_common_virtio_vsock_backend_t *backend,
+        const hs_common_virtio_vsock_params_t *params);
+void hs_common_virtio_vsock_backend_get_params(const hs_common_virtio_vsock_backend_t *backend,
+        hs_common_virtio_vsock_params_t *params);
+void hs_common_virtio_vsock_backend_set_connection_callbacks(
+        hs_common_virtio_vsock_backend_t *backend,
+        hs_common_virtio_vsock_res_t (*request_connect)(hs_common_virtio_vsock_t *dev,
+                const hs_common_virtio_vsock_connect_req_t *req,
+                uint64_t token, void *ctx, uint32_t *backend_id),
+        void (*connected)(hs_common_virtio_vsock_t *dev, uint32_t backend_id),
+        void (*shutdown)(hs_common_virtio_vsock_t *dev, uint32_t backend_id,
+                uint32_t flags_mask),
+        void (*peer_rst)(hs_common_virtio_vsock_t *dev, uint32_t backend_id),
+        void (*credit_changed)(hs_common_virtio_vsock_t *dev, uint32_t backend_id,
+                uint32_t peer_buf_alloc, uint32_t peer_fwd_cnt),
+        void (*closed)(hs_common_virtio_vsock_t *dev, uint32_t backend_id));
+void hs_common_virtio_vsock_backend_get_connection_callbacks(
+        const hs_common_virtio_vsock_backend_t *backend,
+        hs_common_virtio_vsock_res_t (**request_connect)(hs_common_virtio_vsock_t *dev,
+                const hs_common_virtio_vsock_connect_req_t *req,
+                uint64_t token, void *ctx, uint32_t *backend_id),
+        void (**connected)(hs_common_virtio_vsock_t *dev, uint32_t backend_id),
+        void (**shutdown)(hs_common_virtio_vsock_t *dev, uint32_t backend_id,
+                uint32_t flags_mask),
+        void (**peer_rst)(hs_common_virtio_vsock_t *dev, uint32_t backend_id),
+        void (**credit_changed)(hs_common_virtio_vsock_t *dev, uint32_t backend_id,
+                uint32_t peer_buf_alloc, uint32_t peer_fwd_cnt),
+        void (**closed)(hs_common_virtio_vsock_t *dev, uint32_t backend_id));
+void hs_common_virtio_vsock_backend_set_tx_callbacks(
+        hs_common_virtio_vsock_backend_t *backend,
+        hs_common_virtio_vsock_res_t (*tx_data)(hs_common_virtio_vsock_t *dev,
+                uint32_t backend_id, const uint8_t *data, size_t len, uint32_t flags,
+                uint64_t token, void *ctx, size_t *consumed),
+        void (*cancel)(hs_common_virtio_vsock_t *dev, uint64_t token, void *ctx));
+void hs_common_virtio_vsock_backend_get_tx_callbacks(
+        const hs_common_virtio_vsock_backend_t *backend,
+        hs_common_virtio_vsock_res_t (**tx_data)(hs_common_virtio_vsock_t *dev,
+                uint32_t backend_id, const uint8_t *data, size_t len, uint32_t flags,
+                uint64_t token, void *ctx, size_t *consumed),
+        void (**cancel)(hs_common_virtio_vsock_t *dev, uint64_t token, void *ctx));
+void hs_common_virtio_vsock_backend_set_rx_callbacks(
+        hs_common_virtio_vsock_backend_t *backend,
+        int (*rx_poll)(hs_common_virtio_vsock_t *dev, uint32_t backend_id,
+                const uint8_t **data, size_t *len, uint32_t *flags),
+        void (*rx_consume)(hs_common_virtio_vsock_t *dev, uint32_t backend_id,
+                size_t consumed));
+void hs_common_virtio_vsock_backend_get_rx_callbacks(
+        const hs_common_virtio_vsock_backend_t *backend,
+        int (**rx_poll)(hs_common_virtio_vsock_t *dev, uint32_t backend_id,
+                const uint8_t **data, size_t *len, uint32_t *flags),
+        void (**rx_consume)(hs_common_virtio_vsock_t *dev, uint32_t backend_id,
+                size_t consumed));
+void hs_common_virtio_vsock_backend_set_completion_callback(
+        hs_common_virtio_vsock_backend_t *backend,
+        bool (*poll_completion)(hs_common_virtio_vsock_t *dev,
+                hs_common_virtio_vsock_completion_t *out));
+void hs_common_virtio_vsock_backend_get_completion_callback(
+        const hs_common_virtio_vsock_backend_t *backend,
+        bool (**poll_completion)(hs_common_virtio_vsock_t *dev,
+                hs_common_virtio_vsock_completion_t *out));
+void hs_common_virtio_vsock_backend_set_time_callback(
+        hs_common_virtio_vsock_backend_t *backend,
+        uint64_t (*time_us)(hs_common_virtio_vsock_t *dev));
+void hs_common_virtio_vsock_backend_get_time_callback(
+        const hs_common_virtio_vsock_backend_t *backend,
+        uint64_t (**time_us)(hs_common_virtio_vsock_t *dev));
+void hs_common_virtio_vsock_backend_set_lifecycle_callbacks(
+        hs_common_virtio_vsock_backend_t *backend,
+        void (*queue_reset)(hs_common_virtio_vsock_t *dev, uint16_t queue_index),
+        void (*stop)(hs_common_virtio_vsock_t *dev),
+        void (*reset)(hs_common_virtio_vsock_t *dev));
+void hs_common_virtio_vsock_backend_get_lifecycle_callbacks(
+        const hs_common_virtio_vsock_backend_t *backend,
+        void (**queue_reset)(hs_common_virtio_vsock_t *dev, uint16_t queue_index),
+        void (**stop)(hs_common_virtio_vsock_t *dev),
+        void (**reset)(hs_common_virtio_vsock_t *dev));
+
+void hs_common_virtio_vsock_ctrl_out_init(hs_common_virtio_vsock_ctrl_out_t *ctrl);
+void hs_common_virtio_vsock_ctrl_out_set_address(hs_common_virtio_vsock_ctrl_out_t *ctrl,
+        uint64_t src_cid, uint64_t dst_cid, uint32_t src_port, uint32_t dst_port);
+void hs_common_virtio_vsock_ctrl_out_get_address(const hs_common_virtio_vsock_ctrl_out_t *ctrl,
+        uint64_t *src_cid, uint64_t *dst_cid, uint32_t *src_port, uint32_t *dst_port);
+void hs_common_virtio_vsock_ctrl_out_set_packet(hs_common_virtio_vsock_ctrl_out_t *ctrl,
+        uint16_t len, uint16_t type, uint16_t op, uint32_t flags);
+void hs_common_virtio_vsock_ctrl_out_get_packet(const hs_common_virtio_vsock_ctrl_out_t *ctrl,
+        uint16_t *len, uint16_t *type, uint16_t *op, uint32_t *flags);
+void hs_common_virtio_vsock_ctrl_out_set_conn(hs_common_virtio_vsock_ctrl_out_t *ctrl,
+        int32_t conn_slot, uint32_t conn_generation);
+void hs_common_virtio_vsock_ctrl_out_get_conn(const hs_common_virtio_vsock_ctrl_out_t *ctrl,
+        int32_t *conn_slot, uint32_t *conn_generation);
+void hs_common_virtio_vsock_ctrl_out_set_flags(hs_common_virtio_vsock_ctrl_out_t *ctrl,
+        bool use_conn, bool fill_credit, bool release_on_send);
+void hs_common_virtio_vsock_ctrl_out_get_flags(const hs_common_virtio_vsock_ctrl_out_t *ctrl,
+        bool *use_conn, bool *fill_credit, bool *release_on_send);
+
+void hs_common_virtio_vsock_runtime_init(hs_common_virtio_vsock_runtime_t *runtime);
+void hs_common_virtio_vsock_runtime_set_io(hs_common_virtio_vsock_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem, const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr);
+void hs_common_virtio_vsock_runtime_set_transport_version(
+        hs_common_virtio_vsock_runtime_t *runtime, uint32_t version);
+void hs_common_virtio_vsock_runtime_get_io(const hs_common_virtio_vsock_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem, hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr);
+uint32_t hs_common_virtio_vsock_runtime_get_transport_version(
+        const hs_common_virtio_vsock_runtime_t *runtime);
+
 size_t hs_common_virtio_vsock_get_size(void);
 hs_common_virtio_error_t hs_common_virtio_vsock_init(hs_common_virtio_vsock_t *dev,
         const hs_common_virtio_vsock_backend_t *backend,

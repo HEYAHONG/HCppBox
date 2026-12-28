@@ -117,6 +117,79 @@ typedef struct hs_common_virtio_input_runtime
     uint32_t transport_version;
 } hs_common_virtio_input_runtime_t;
 
+
+void hs_common_virtio_input_event_init(hs_common_virtio_input_event_t *ev);
+void hs_common_virtio_input_event_set_type_code(hs_common_virtio_input_event_t *ev,
+        uint16_t type, uint16_t code);
+void hs_common_virtio_input_event_get_type_code(const hs_common_virtio_input_event_t *ev,
+        uint16_t *type, uint16_t *code);
+void hs_common_virtio_input_event_set_value(hs_common_virtio_input_event_t *ev,
+        uint32_t value);
+uint32_t hs_common_virtio_input_event_get_value(const hs_common_virtio_input_event_t *ev);
+
+void hs_common_virtio_input_cfg_entry_init(hs_common_virtio_input_cfg_entry_t *entry);
+void hs_common_virtio_input_cfg_entry_set_key(hs_common_virtio_input_cfg_entry_t *entry,
+        uint8_t select, uint8_t subsel);
+void hs_common_virtio_input_cfg_entry_get_key(const hs_common_virtio_input_cfg_entry_t *entry,
+        uint8_t *select, uint8_t *subsel);
+void hs_common_virtio_input_cfg_entry_set_data(hs_common_virtio_input_cfg_entry_t *entry,
+        const uint8_t *data, uint8_t size);
+void hs_common_virtio_input_cfg_entry_get_data(const hs_common_virtio_input_cfg_entry_t *entry,
+        uint8_t data[128], uint8_t *size);
+
+void hs_common_virtio_input_params_init(hs_common_virtio_input_params_t *params);
+void hs_common_virtio_input_params_set_entries(hs_common_virtio_input_params_t *params,
+        const hs_common_virtio_input_cfg_entry_t *entries, uint32_t entry_count);
+void hs_common_virtio_input_params_get_entries(const hs_common_virtio_input_params_t *params,
+        const hs_common_virtio_input_cfg_entry_t **entries, uint32_t *entry_count);
+
+void hs_common_virtio_input_backend_init(hs_common_virtio_input_backend_t *backend);
+void hs_common_virtio_input_backend_set_usr(hs_common_virtio_input_backend_t *backend,
+        void *usr);
+void *hs_common_virtio_input_backend_get_usr(const hs_common_virtio_input_backend_t *backend);
+void hs_common_virtio_input_backend_set_params(hs_common_virtio_input_backend_t *backend,
+        const hs_common_virtio_input_params_t *params);
+void hs_common_virtio_input_backend_get_params(const hs_common_virtio_input_backend_t *backend,
+        hs_common_virtio_input_params_t *params);
+void hs_common_virtio_input_backend_set_event_callbacks(
+        hs_common_virtio_input_backend_t *backend,
+        void (*status)(hs_common_virtio_input_t *dev,
+                const hs_common_virtio_input_event_t *ev),
+        void (*events_dropped)(hs_common_virtio_input_t *dev, uint32_t count));
+void hs_common_virtio_input_backend_get_event_callbacks(
+        const hs_common_virtio_input_backend_t *backend,
+        void (**status)(hs_common_virtio_input_t *dev,
+                const hs_common_virtio_input_event_t *ev),
+        void (**events_dropped)(hs_common_virtio_input_t *dev, uint32_t count));
+void hs_common_virtio_input_backend_set_active_callback(
+        hs_common_virtio_input_backend_t *backend,
+        void (*active)(hs_common_virtio_input_t *dev, bool active));
+void hs_common_virtio_input_backend_get_active_callback(
+        const hs_common_virtio_input_backend_t *backend,
+        void (**active)(hs_common_virtio_input_t *dev, bool active));
+void hs_common_virtio_input_backend_set_lifecycle_callbacks(
+        hs_common_virtio_input_backend_t *backend,
+        void (*queue_reset)(hs_common_virtio_input_t *dev, uint16_t queue_index),
+        void (*reset)(hs_common_virtio_input_t *dev),
+        void (*stop)(hs_common_virtio_input_t *dev));
+void hs_common_virtio_input_backend_get_lifecycle_callbacks(
+        const hs_common_virtio_input_backend_t *backend,
+        void (**queue_reset)(hs_common_virtio_input_t *dev, uint16_t queue_index),
+        void (**reset)(hs_common_virtio_input_t *dev),
+        void (**stop)(hs_common_virtio_input_t *dev));
+
+void hs_common_virtio_input_runtime_init(hs_common_virtio_input_runtime_t *runtime);
+void hs_common_virtio_input_runtime_set_io(hs_common_virtio_input_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem, const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr);
+void hs_common_virtio_input_runtime_set_transport_version(
+        hs_common_virtio_input_runtime_t *runtime, uint32_t version);
+void hs_common_virtio_input_runtime_get_io(const hs_common_virtio_input_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem, hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr);
+uint32_t hs_common_virtio_input_runtime_get_transport_version(
+        const hs_common_virtio_input_runtime_t *runtime);
+
 size_t hs_common_virtio_input_get_size(void);
 hs_common_virtio_error_t hs_common_virtio_input_init(hs_common_virtio_input_t *dev,
         const hs_common_virtio_input_backend_t *backend,

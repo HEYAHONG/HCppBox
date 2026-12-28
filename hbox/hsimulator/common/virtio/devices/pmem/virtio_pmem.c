@@ -607,3 +607,203 @@ hs_common_virtio_error_t hs_common_virtio_pmem_loop(hs_common_virtio_pmem_t *dev
     }
     return hs_common_virtio_mmio_loop(&dev->mmio);
 }
+
+void hs_common_virtio_pmem_runtime_init(hs_common_virtio_pmem_runtime_t *runtime)
+{
+    if(runtime == NULL)
+    {
+        return;
+    }
+    memset(runtime, 0, sizeof(*runtime));
+    runtime->transport_version = HS_COMMON_VIRTIO_MMIO_VERSION_3;
+}
+
+void hs_common_virtio_pmem_runtime_set_io(hs_common_virtio_pmem_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem,
+        const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr)
+{
+    if(runtime == NULL)
+    {
+        return;
+    }
+    if(mem != NULL)
+    {
+        runtime->mem = *mem;
+    }
+    else
+    {
+        hs_common_virtio_guest_mem_init(&runtime->mem);
+    }
+    if(lock != NULL)
+    {
+        runtime->lock = *lock;
+    }
+    else
+    {
+        hs_common_virtio_lock_init(&runtime->lock);
+    }
+    runtime->irq = irq;
+    runtime->irq_usr = irq_usr;
+}
+
+void hs_common_virtio_pmem_runtime_get_io(const hs_common_virtio_pmem_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem, hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr)
+{
+    if(mem != NULL)
+    {
+        if(runtime != NULL)
+        {
+            *mem = runtime->mem;
+        }
+        else
+        {
+            hs_common_virtio_guest_mem_init(mem);
+        }
+    }
+    if(lock != NULL)
+    {
+        if(runtime != NULL)
+        {
+            *lock = runtime->lock;
+        }
+        else
+        {
+            hs_common_virtio_lock_init(lock);
+        }
+    }
+    if(irq != NULL)
+    {
+        *irq = runtime != NULL ? runtime->irq : NULL;
+    }
+    if(irq_usr != NULL)
+    {
+        *irq_usr = runtime != NULL ? runtime->irq_usr : NULL;
+    }
+}
+
+void hs_common_virtio_pmem_runtime_set_transport_version(hs_common_virtio_pmem_runtime_t *runtime,
+        uint32_t transport_version)
+{
+    if(runtime == NULL)
+    {
+        return;
+    }
+    runtime->transport_version = transport_version;
+}
+
+uint32_t hs_common_virtio_pmem_runtime_get_transport_version(const hs_common_virtio_pmem_runtime_t *runtime)
+{
+    return runtime != NULL ? runtime->transport_version : 0u;
+}
+
+void hs_common_virtio_pmem_backend_init(hs_common_virtio_pmem_backend_t *backend)
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    memset(backend, 0, sizeof(*backend));
+}
+
+void hs_common_virtio_pmem_backend_set_usr(hs_common_virtio_pmem_backend_t *backend,
+        void *usr)
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    backend->usr = usr;
+}
+
+void *hs_common_virtio_pmem_backend_get_usr(
+        const hs_common_virtio_pmem_backend_t *backend)
+{
+    return backend != NULL ? backend->usr : NULL;
+}
+
+void hs_common_virtio_pmem_backend_set_region(hs_common_virtio_pmem_backend_t *backend,
+        uint64_t start, uint64_t size)
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    backend->start = start;
+    backend->size = size;
+}
+
+void hs_common_virtio_pmem_backend_get_region(
+        const hs_common_virtio_pmem_backend_t *backend, uint64_t *start, uint64_t *size)
+{
+    if(start != NULL)
+    {
+        *start = backend != NULL ? backend->start : 0u;
+    }
+    if(size != NULL)
+    {
+        *size = backend != NULL ? backend->size : 0u;
+    }
+}
+
+void hs_common_virtio_pmem_backend_set_callbacks(
+        hs_common_virtio_pmem_backend_t *backend,
+        hs_common_virtio_pmem_backend_result_t (*flush)(hs_common_virtio_pmem_t *dev,
+                uint64_t token, void *ctx))
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    backend->flush = flush;
+}
+
+void hs_common_virtio_pmem_backend_get_callbacks(
+        const hs_common_virtio_pmem_backend_t *backend,
+        hs_common_virtio_pmem_backend_result_t (**flush)(hs_common_virtio_pmem_t *dev,
+                uint64_t token, void *ctx))
+{
+    if(flush != NULL)
+    {
+        *flush = backend != NULL ? backend->flush : NULL;
+    }
+}
+
+void hs_common_virtio_pmem_backend_set_lifecycle(
+        hs_common_virtio_pmem_backend_t *backend,
+        void (*cancel)(hs_common_virtio_pmem_t *dev, uint64_t token, void *ctx),
+        hs_common_virtio_suspend_result_t (*suspend)(hs_common_virtio_pmem_t *dev,
+                bool suspend),
+        void (*deinit)(hs_common_virtio_pmem_t *dev))
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    backend->cancel = cancel;
+    backend->suspend = suspend;
+    backend->deinit = deinit;
+}
+
+void hs_common_virtio_pmem_backend_get_lifecycle(
+        const hs_common_virtio_pmem_backend_t *backend,
+        void (**cancel)(hs_common_virtio_pmem_t *dev, uint64_t token, void *ctx),
+        hs_common_virtio_suspend_result_t (**suspend)(hs_common_virtio_pmem_t *dev,
+                bool suspend),
+        void (**deinit)(hs_common_virtio_pmem_t *dev))
+{
+    if(cancel != NULL)
+    {
+        *cancel = backend != NULL ? backend->cancel : NULL;
+    }
+    if(suspend != NULL)
+    {
+        *suspend = backend != NULL ? backend->suspend : NULL;
+    }
+    if(deinit != NULL)
+    {
+        *deinit = backend != NULL ? backend->deinit : NULL;
+    }
+}
+

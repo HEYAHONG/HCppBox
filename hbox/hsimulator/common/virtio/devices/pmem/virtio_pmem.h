@@ -96,6 +96,48 @@ void hs_common_virtio_pmem_flush_complete_locked(hs_common_virtio_pmem_t *dev,
 void hs_common_virtio_pmem_flush_complete(hs_common_virtio_pmem_t *dev,
         void *ctx, uint64_t token, bool ok);
 
+void hs_common_virtio_pmem_runtime_init(hs_common_virtio_pmem_runtime_t *runtime);
+void hs_common_virtio_pmem_runtime_set_io(hs_common_virtio_pmem_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem,
+        const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr);
+void hs_common_virtio_pmem_runtime_get_io(const hs_common_virtio_pmem_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem, hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr);
+void hs_common_virtio_pmem_runtime_set_transport_version(hs_common_virtio_pmem_runtime_t *runtime,
+        uint32_t transport_version);
+uint32_t hs_common_virtio_pmem_runtime_get_transport_version(const hs_common_virtio_pmem_runtime_t *runtime);
+
+void hs_common_virtio_pmem_backend_init(hs_common_virtio_pmem_backend_t *backend);
+void hs_common_virtio_pmem_backend_set_usr(hs_common_virtio_pmem_backend_t *backend,
+        void *usr);
+void *hs_common_virtio_pmem_backend_get_usr(
+        const hs_common_virtio_pmem_backend_t *backend);
+void hs_common_virtio_pmem_backend_set_region(hs_common_virtio_pmem_backend_t *backend,
+        uint64_t start, uint64_t size);
+void hs_common_virtio_pmem_backend_get_region(
+        const hs_common_virtio_pmem_backend_t *backend, uint64_t *start, uint64_t *size);
+void hs_common_virtio_pmem_backend_set_callbacks(
+        hs_common_virtio_pmem_backend_t *backend,
+        hs_common_virtio_pmem_backend_result_t (*flush)(hs_common_virtio_pmem_t *dev,
+                uint64_t token, void *ctx));
+void hs_common_virtio_pmem_backend_get_callbacks(
+        const hs_common_virtio_pmem_backend_t *backend,
+        hs_common_virtio_pmem_backend_result_t (**flush)(hs_common_virtio_pmem_t *dev,
+                uint64_t token, void *ctx));
+void hs_common_virtio_pmem_backend_set_lifecycle(
+        hs_common_virtio_pmem_backend_t *backend,
+        void (*cancel)(hs_common_virtio_pmem_t *dev, uint64_t token, void *ctx),
+        hs_common_virtio_suspend_result_t (*suspend)(hs_common_virtio_pmem_t *dev,
+                bool suspend),
+        void (*deinit)(hs_common_virtio_pmem_t *dev));
+void hs_common_virtio_pmem_backend_get_lifecycle(
+        const hs_common_virtio_pmem_backend_t *backend,
+        void (**cancel)(hs_common_virtio_pmem_t *dev, uint64_t token, void *ctx),
+        hs_common_virtio_suspend_result_t (**suspend)(hs_common_virtio_pmem_t *dev,
+                bool suspend),
+        void (**deinit)(hs_common_virtio_pmem_t *dev));
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

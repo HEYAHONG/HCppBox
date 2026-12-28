@@ -1212,3 +1212,224 @@ hs_common_virtio_error_t virtio_blk_handle_chain_locked(hs_common_virtio_blk_t *
     }
 }
 
+
+void hs_common_virtio_blk_discard_write_zeroes_init(
+        hs_common_virtio_blk_discard_write_zeroes_t *seg)
+{
+    if(seg == NULL)
+    {
+        return;
+    }
+    memset(seg, 0, sizeof(*seg));
+}
+
+void hs_common_virtio_blk_discard_write_zeroes_set(
+        hs_common_virtio_blk_discard_write_zeroes_t *seg,
+        uint64_t sector, uint32_t num_sectors, bool unmap)
+{
+    if(seg == NULL)
+    {
+        return;
+    }
+    seg->sector = sector;
+    seg->num_sectors = num_sectors;
+    seg->flags.unmap = unmap ? 1u : 0u;
+    seg->flags.reserved = 0u;
+}
+
+void hs_common_virtio_blk_discard_write_zeroes_get(
+        const hs_common_virtio_blk_discard_write_zeroes_t *seg,
+        uint64_t *sector, uint32_t *num_sectors, bool *unmap)
+{
+    if(sector != NULL)
+    {
+        *sector = seg != NULL ? seg->sector : 0u;
+    }
+    if(num_sectors != NULL)
+    {
+        *num_sectors = seg != NULL ? seg->num_sectors : 0u;
+    }
+    if(unmap != NULL)
+    {
+        *unmap = seg != NULL ? (seg->flags.unmap != 0) : false;
+    }
+}
+
+void hs_common_virtio_blk_zone_init(hs_common_virtio_blk_zone_t *zone)
+{
+    if(zone == NULL)
+    {
+        return;
+    }
+    memset(zone, 0, sizeof(*zone));
+}
+
+void hs_common_virtio_blk_zone_set(hs_common_virtio_blk_zone_t *zone,
+        uint64_t z_cap, uint64_t z_start, uint64_t z_wp,
+        uint8_t z_type, uint8_t z_state)
+{
+    if(zone == NULL)
+    {
+        return;
+    }
+    zone->z_cap = z_cap;
+    zone->z_start = z_start;
+    zone->z_wp = z_wp;
+    zone->z_type = z_type;
+    zone->z_state = z_state;
+    zone->reserved = 0u;
+}
+
+void hs_common_virtio_blk_zone_get(const hs_common_virtio_blk_zone_t *zone,
+        uint64_t *z_cap, uint64_t *z_start, uint64_t *z_wp,
+        uint8_t *z_type, uint8_t *z_state)
+{
+    if(z_cap != NULL)
+    {
+        *z_cap = zone != NULL ? zone->z_cap : 0u;
+    }
+    if(z_start != NULL)
+    {
+        *z_start = zone != NULL ? zone->z_start : 0u;
+    }
+    if(z_wp != NULL)
+    {
+        *z_wp = zone != NULL ? zone->z_wp : 0u;
+    }
+    if(z_type != NULL)
+    {
+        *z_type = zone != NULL ? zone->z_type : 0u;
+    }
+    if(z_state != NULL)
+    {
+        *z_state = zone != NULL ? zone->z_state : 0u;
+    }
+}
+
+void hs_common_virtio_blk_req_view_init(hs_common_virtio_blk_req_view_t *view)
+{
+    if(view == NULL)
+    {
+        return;
+    }
+    memset(view, 0, sizeof(*view));
+}
+
+void hs_common_virtio_blk_req_view_set_request(hs_common_virtio_blk_req_view_t *view,
+        uint32_t type, uint32_t flags, uint64_t sector, uint64_t data_len,
+        uint32_t fua, uint32_t unmap, uint32_t legacy)
+{
+    if(view == NULL)
+    {
+        return;
+    }
+    view->type = type;
+    view->flags = flags;
+    view->sector = sector;
+    view->data_len = data_len;
+    view->fua = fua;
+    view->unmap = unmap;
+    view->legacy = legacy;
+}
+
+void hs_common_virtio_blk_req_view_get_request(const hs_common_virtio_blk_req_view_t *view,
+        uint32_t *type, uint32_t *flags, uint64_t *sector, uint64_t *data_len,
+        uint32_t *fua, uint32_t *unmap, uint32_t *legacy)
+{
+    if(type != NULL) *type = view != NULL ? view->type : 0u;
+    if(flags != NULL) *flags = view != NULL ? view->flags : 0u;
+    if(sector != NULL) *sector = view != NULL ? view->sector : 0u;
+    if(data_len != NULL) *data_len = view != NULL ? view->data_len : 0u;
+    if(fua != NULL) *fua = view != NULL ? view->fua : 0u;
+    if(unmap != NULL) *unmap = view != NULL ? view->unmap : 0u;
+    if(legacy != NULL) *legacy = view != NULL ? view->legacy : 0u;
+}
+
+void hs_common_virtio_blk_req_view_set_layout(hs_common_virtio_blk_req_view_t *view,
+        uint32_t data_offset, uint32_t segment_count, uint32_t data_offset_rd)
+{
+    if(view == NULL)
+    {
+        return;
+    }
+    view->data_offset = data_offset;
+    view->segment_count = segment_count;
+    view->data_offset_rd = data_offset_rd;
+}
+
+void hs_common_virtio_blk_req_view_get_layout(const hs_common_virtio_blk_req_view_t *view,
+        uint32_t *data_offset, uint32_t *segment_count, uint32_t *data_offset_rd)
+{
+    if(data_offset != NULL) *data_offset = view != NULL ? view->data_offset : 0u;
+    if(segment_count != NULL) *segment_count = view != NULL ? view->segment_count : 0u;
+    if(data_offset_rd != NULL) *data_offset_rd = view != NULL ? view->data_offset_rd : 0u;
+}
+
+void hs_common_virtio_blk_req_view_set_stability(hs_common_virtio_blk_req_view_t *view,
+        uint32_t stable, uint32_t writeback_snapshot)
+{
+    if(view == NULL)
+    {
+        return;
+    }
+    view->stable = stable;
+    view->writeback_snapshot = writeback_snapshot;
+}
+
+void hs_common_virtio_blk_req_view_get_stability(const hs_common_virtio_blk_req_view_t *view,
+        uint32_t *stable, uint32_t *writeback_snapshot)
+{
+    if(stable != NULL) *stable = view != NULL ? view->stable : 0u;
+    if(writeback_snapshot != NULL)
+    {
+        *writeback_snapshot = view != NULL ? view->writeback_snapshot : 0u;
+    }
+}
+
+void hs_common_virtio_blk_req_view_set_read_plan(hs_common_virtio_blk_req_view_t *view,
+        uint32_t read_plan_index, uint32_t read_plan_count,
+        uint64_t read_range_sector, uint32_t read_range_len,
+        uint32_t read_range_offset, uint32_t zone_index)
+{
+    if(view == NULL)
+    {
+        return;
+    }
+    view->read_plan_index = read_plan_index;
+    view->read_plan_count = read_plan_count;
+    view->read_range_sector = read_range_sector;
+    view->read_range_len = read_range_len;
+    view->read_range_offset = read_range_offset;
+    view->zone_index = zone_index;
+}
+
+void hs_common_virtio_blk_req_view_get_read_plan(const hs_common_virtio_blk_req_view_t *view,
+        uint32_t *read_plan_index, uint32_t *read_plan_count,
+        uint64_t *read_range_sector, uint32_t *read_range_len,
+        uint32_t *read_range_offset, uint32_t *zone_index)
+{
+    if(read_plan_index != NULL)
+    {
+        *read_plan_index = view != NULL ? view->read_plan_index : 0u;
+    }
+    if(read_plan_count != NULL)
+    {
+        *read_plan_count = view != NULL ? view->read_plan_count : 0u;
+    }
+    if(read_range_sector != NULL)
+    {
+        *read_range_sector = view != NULL ? view->read_range_sector : 0u;
+    }
+    if(read_range_len != NULL)
+    {
+        *read_range_len = view != NULL ? view->read_range_len : 0u;
+    }
+    if(read_range_offset != NULL)
+    {
+        *read_range_offset = view != NULL ? view->read_range_offset : 0u;
+    }
+    if(zone_index != NULL)
+    {
+        *zone_index = view != NULL ? view->zone_index : 0u;
+    }
+}

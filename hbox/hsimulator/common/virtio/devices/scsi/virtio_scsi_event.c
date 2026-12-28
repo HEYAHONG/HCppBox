@@ -265,3 +265,72 @@ hs_common_virtio_error_t virtio_scsi_event_deliver_missed_locked(
             HS_COMMON_VIRTIO_SCSI_T_NO_EVENT, zero_lun, 0, &delivered);
     return HS_COMMON_VIRTIO_OK;
 }
+
+void hs_common_virtio_scsi_event_init(hs_common_virtio_scsi_event_t *event)
+{
+    if(event != NULL)
+    {
+        memset(event, 0, sizeof(*event));
+    }
+}
+
+void hs_common_virtio_scsi_event_set(hs_common_virtio_scsi_event_t *event,
+        uint32_t type, const uint8_t lun[8], uint32_t reason)
+{
+    if(event == NULL)
+    {
+        return;
+    }
+    event->event = type;
+    if(lun != NULL) memcpy(event->lun, lun, 8u);
+    else memset(event->lun, 0, sizeof(event->lun));
+    event->reason = reason;
+}
+
+void hs_common_virtio_scsi_event_get(const hs_common_virtio_scsi_event_t *event,
+        uint32_t *type, uint8_t lun[8], uint32_t *reason)
+{
+    if(type != NULL) *type = event != NULL ? event->event : 0u;
+    if(lun != NULL)
+    {
+        if(event != NULL) memcpy(lun, event->lun, 8u);
+        else memset(lun, 0, 8u);
+    }
+    if(reason != NULL) *reason = event != NULL ? event->reason : 0u;
+}
+
+void hs_common_virtio_scsi_subscription_init(
+        hs_common_virtio_scsi_subscription_t *subscription)
+{
+    if(subscription != NULL)
+    {
+        memset(subscription, 0, sizeof(*subscription));
+    }
+}
+
+void hs_common_virtio_scsi_subscription_set(
+        hs_common_virtio_scsi_subscription_t *subscription,
+        const uint8_t lun[8], uint32_t mask, uint32_t valid)
+{
+    if(subscription == NULL)
+    {
+        return;
+    }
+    if(lun != NULL) memcpy(subscription->lun, lun, 8u);
+    else memset(subscription->lun, 0, sizeof(subscription->lun));
+    subscription->mask = mask;
+    subscription->valid = valid;
+}
+
+void hs_common_virtio_scsi_subscription_get(
+        const hs_common_virtio_scsi_subscription_t *subscription,
+        uint8_t lun[8], uint32_t *mask, uint32_t *valid)
+{
+    if(lun != NULL)
+    {
+        if(subscription != NULL) memcpy(lun, subscription->lun, 8u);
+        else memset(lun, 0, 8u);
+    }
+    if(mask != NULL) *mask = subscription != NULL ? subscription->mask : 0u;
+    if(valid != NULL) *valid = subscription != NULL ? subscription->valid : 0u;
+}

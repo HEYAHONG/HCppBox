@@ -638,3 +638,231 @@ hs_common_virtio_error_t hs_common_virtio_i2c_loop(hs_common_virtio_i2c_t *dev)
     }
     return hs_common_virtio_mmio_loop(&dev->mmio);
 }
+
+void hs_common_virtio_i2c_runtime_init(hs_common_virtio_i2c_runtime_t *runtime)
+{
+    if(runtime == NULL)
+    {
+        return;
+    }
+    memset(runtime, 0, sizeof(*runtime));
+    runtime->transport_version = HS_COMMON_VIRTIO_MMIO_VERSION_3;
+}
+
+void hs_common_virtio_i2c_runtime_set_io(hs_common_virtio_i2c_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem,
+        const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr)
+{
+    if(runtime == NULL)
+    {
+        return;
+    }
+    if(mem != NULL)
+    {
+        runtime->mem = *mem;
+    }
+    else
+    {
+        hs_common_virtio_guest_mem_init(&runtime->mem);
+    }
+    if(lock != NULL)
+    {
+        runtime->lock = *lock;
+    }
+    else
+    {
+        hs_common_virtio_lock_init(&runtime->lock);
+    }
+    runtime->irq = irq;
+    runtime->irq_usr = irq_usr;
+}
+
+void hs_common_virtio_i2c_runtime_get_io(const hs_common_virtio_i2c_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem, hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr)
+{
+    if(mem != NULL)
+    {
+        if(runtime != NULL)
+        {
+            *mem = runtime->mem;
+        }
+        else
+        {
+            hs_common_virtio_guest_mem_init(mem);
+        }
+    }
+    if(lock != NULL)
+    {
+        if(runtime != NULL)
+        {
+            *lock = runtime->lock;
+        }
+        else
+        {
+            hs_common_virtio_lock_init(lock);
+        }
+    }
+    if(irq != NULL)
+    {
+        *irq = runtime != NULL ? runtime->irq : NULL;
+    }
+    if(irq_usr != NULL)
+    {
+        *irq_usr = runtime != NULL ? runtime->irq_usr : NULL;
+    }
+}
+
+void hs_common_virtio_i2c_runtime_set_transport_version(hs_common_virtio_i2c_runtime_t *runtime,
+        uint32_t transport_version)
+{
+    if(runtime == NULL)
+    {
+        return;
+    }
+    runtime->transport_version = transport_version;
+}
+
+uint32_t hs_common_virtio_i2c_runtime_get_transport_version(const hs_common_virtio_i2c_runtime_t *runtime)
+{
+    return runtime != NULL ? runtime->transport_version : 0u;
+}
+
+void hs_common_virtio_i2c_buf_init(hs_common_virtio_i2c_buf_t *buf)
+{
+    if(buf == NULL)
+    {
+        return;
+    }
+    memset(buf, 0, sizeof(*buf));
+}
+
+void hs_common_virtio_i2c_buf_set_accessor(hs_common_virtio_i2c_buf_t *buf,
+        hs_common_virtio_i2c_req_ctx_t *ctx, size_t len,
+        bool (*read)(hs_common_virtio_i2c_req_ctx_t *ctx, uint64_t token,
+                uint32_t generation, size_t off, uint8_t *data, size_t len),
+        bool (*write)(hs_common_virtio_i2c_req_ctx_t *ctx, uint64_t token,
+                uint32_t generation, size_t off, const uint8_t *data, size_t len))
+{
+    if(buf == NULL)
+    {
+        return;
+    }
+    buf->ctx = ctx;
+    buf->len = len;
+    buf->read = read;
+    buf->write = write;
+}
+
+void hs_common_virtio_i2c_buf_get_accessor(const hs_common_virtio_i2c_buf_t *buf,
+        hs_common_virtio_i2c_req_ctx_t **ctx, size_t *len,
+        bool (**read)(hs_common_virtio_i2c_req_ctx_t *ctx, uint64_t token,
+                uint32_t generation, size_t off, uint8_t *data, size_t len),
+        bool (**write)(hs_common_virtio_i2c_req_ctx_t *ctx, uint64_t token,
+                uint32_t generation, size_t off, const uint8_t *data, size_t len))
+{
+    if(ctx != NULL)
+    {
+        *ctx = buf != NULL ? buf->ctx : NULL;
+    }
+    if(len != NULL)
+    {
+        *len = buf != NULL ? buf->len : 0u;
+    }
+    if(read != NULL)
+    {
+        *read = buf != NULL ? buf->read : NULL;
+    }
+    if(write != NULL)
+    {
+        *write = buf != NULL ? buf->write : NULL;
+    }
+}
+
+void hs_common_virtio_i2c_backend_init(hs_common_virtio_i2c_backend_t *backend)
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    memset(backend, 0, sizeof(*backend));
+}
+
+void hs_common_virtio_i2c_backend_set_usr(hs_common_virtio_i2c_backend_t *backend,
+        void *usr)
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    backend->usr = usr;
+}
+
+void *hs_common_virtio_i2c_backend_get_usr(const hs_common_virtio_i2c_backend_t *backend)
+{
+    return backend != NULL ? backend->usr : NULL;
+}
+
+void hs_common_virtio_i2c_backend_set_callbacks(
+        hs_common_virtio_i2c_backend_t *backend,
+        hs_common_virtio_i2c_backend_result_t (*xfer)(hs_common_virtio_i2c_t *dev,
+                uint64_t token, void *ctx, uint16_t addr, uint32_t flags,
+                bool is_read, const hs_common_virtio_i2c_buf_t *buf))
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    backend->xfer = xfer;
+}
+
+void hs_common_virtio_i2c_backend_get_callbacks(
+        const hs_common_virtio_i2c_backend_t *backend,
+        hs_common_virtio_i2c_backend_result_t (**xfer)(hs_common_virtio_i2c_t *dev,
+                uint64_t token, void *ctx, uint16_t addr, uint32_t flags,
+                bool is_read, const hs_common_virtio_i2c_buf_t *buf))
+{
+    if(xfer != NULL)
+    {
+        *xfer = backend != NULL ? backend->xfer : NULL;
+    }
+}
+
+void hs_common_virtio_i2c_backend_set_lifecycle(
+        hs_common_virtio_i2c_backend_t *backend,
+        void (*cancel)(hs_common_virtio_i2c_t *dev, uint64_t token, void *ctx),
+        hs_common_virtio_suspend_result_t (*suspend)(hs_common_virtio_i2c_t *dev,
+                bool suspend),
+        void (*deinit)(hs_common_virtio_i2c_t *dev))
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    backend->cancel = cancel;
+    backend->suspend = suspend;
+    backend->deinit = deinit;
+}
+
+void hs_common_virtio_i2c_backend_get_lifecycle(
+        const hs_common_virtio_i2c_backend_t *backend,
+        void (**cancel)(hs_common_virtio_i2c_t *dev, uint64_t token, void *ctx),
+        hs_common_virtio_suspend_result_t (**suspend)(hs_common_virtio_i2c_t *dev,
+                bool suspend),
+        void (**deinit)(hs_common_virtio_i2c_t *dev))
+{
+    if(cancel != NULL)
+    {
+        *cancel = backend != NULL ? backend->cancel : NULL;
+    }
+    if(suspend != NULL)
+    {
+        *suspend = backend != NULL ? backend->suspend : NULL;
+    }
+    if(deinit != NULL)
+    {
+        *deinit = backend != NULL ? backend->deinit : NULL;
+    }
+}
+

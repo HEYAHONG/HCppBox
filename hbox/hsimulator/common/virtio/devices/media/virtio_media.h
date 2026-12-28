@@ -278,6 +278,154 @@ hs_common_virtio_error_t hs_common_virtio_media_guest_write_locked(
         hs_common_virtio_media_t *dev, uint64_t token, void *ctx,
         uint64_t addr, const uint8_t *buf, size_t len);
 
+/* 公开运行时/后端/协议结构辅助函数 */
+void hs_common_virtio_media_runtime_init(hs_common_virtio_media_runtime_t *runtime);
+void hs_common_virtio_media_runtime_set_io(hs_common_virtio_media_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem,
+        const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr);
+void hs_common_virtio_media_runtime_get_io(const hs_common_virtio_media_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem,
+        hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr);
+void hs_common_virtio_media_runtime_set_transport_version(
+        hs_common_virtio_media_runtime_t *runtime, uint32_t transport_version);
+uint32_t hs_common_virtio_media_runtime_get_transport_version(
+        const hs_common_virtio_media_runtime_t *runtime);
+
+void hs_common_virtio_media_backend_init(hs_common_virtio_media_backend_t *backend);
+void hs_common_virtio_media_backend_set_usr(hs_common_virtio_media_backend_t *backend,
+        void *usr);
+void *hs_common_virtio_media_backend_get_usr(
+        const hs_common_virtio_media_backend_t *backend);
+void hs_common_virtio_media_virtio_media_cmd_header_init(struct virtio_media_cmd_header *msg);
+void hs_common_virtio_media_virtio_media_resp_header_init(struct virtio_media_resp_header *msg);
+void hs_common_virtio_media_virtio_media_cmd_open_init(struct virtio_media_cmd_open *msg);
+void hs_common_virtio_media_virtio_media_resp_open_init(struct virtio_media_resp_open *msg);
+void hs_common_virtio_media_virtio_media_cmd_close_init(struct virtio_media_cmd_close *msg);
+void hs_common_virtio_media_virtio_media_cmd_ioctl_init(struct virtio_media_cmd_ioctl *msg);
+void hs_common_virtio_media_virtio_media_resp_ioctl_init(struct virtio_media_resp_ioctl *msg);
+void hs_common_virtio_media_virtio_media_cmd_mmap_init(struct virtio_media_cmd_mmap *msg);
+void hs_common_virtio_media_virtio_media_resp_mmap_init(struct virtio_media_resp_mmap *msg);
+void hs_common_virtio_media_virtio_media_cmd_munmap_init(struct virtio_media_cmd_munmap *msg);
+void hs_common_virtio_media_virtio_media_resp_munmap_init(struct virtio_media_resp_munmap *msg);
+void hs_common_virtio_media_virtio_media_sg_entry_init(struct virtio_media_sg_entry *msg);
+void hs_common_virtio_media_virtio_media_event_header_init(struct virtio_media_event_header *msg);
+void hs_common_virtio_media_virtio_media_event_error_init(struct virtio_media_event_error *msg);
+void hs_common_virtio_media_virtio_media_event_dqbuf_init(struct virtio_media_event_dqbuf *msg);
+void hs_common_virtio_media_virtio_media_event_event_init(struct virtio_media_event_event *msg);
+
+void hs_common_virtio_media_config_init(hs_common_virtio_media_config_t *cfg);
+void hs_common_virtio_media_config_set_caps(hs_common_virtio_media_config_t *cfg,
+        uint32_t device_caps, uint32_t device_type);
+void hs_common_virtio_media_config_get_caps(const hs_common_virtio_media_config_t *cfg,
+        uint32_t *device_caps, uint32_t *device_type);
+void hs_common_virtio_media_config_set_card(hs_common_virtio_media_config_t *cfg,
+        const uint8_t card[32]);
+void hs_common_virtio_media_config_get_card(const hs_common_virtio_media_config_t *cfg,
+        uint8_t card[32]);
+
+void hs_common_virtio_media_event_rec_init(hs_common_virtio_media_event_rec_t *ev);
+void hs_common_virtio_media_event_rec_set_header(hs_common_virtio_media_event_rec_t *ev,
+        uint32_t kind, uint32_t session_id, uint32_t err_no);
+void hs_common_virtio_media_event_rec_get_header(const hs_common_virtio_media_event_rec_t *ev,
+        uint32_t *kind, uint32_t *session_id, uint32_t *err_no);
+void hs_common_virtio_media_event_rec_set_payload(hs_common_virtio_media_event_rec_t *ev,
+        const uint8_t *payload, uint32_t payload_len);
+void hs_common_virtio_media_event_rec_get_payload(const hs_common_virtio_media_event_rec_t *ev,
+        const uint8_t **payload, uint32_t *payload_len);
+
+void hs_common_virtio_media_backend_set_config_event(
+        hs_common_virtio_media_backend_t *backend,
+        uint32_t queue_size, uint64_t shm0_base, uint64_t shm0_size,
+        const hs_common_virtio_media_config_t *config,
+        int (*get_config)(hs_common_virtio_media_t *dev, hs_common_virtio_media_config_t *cfg),
+        int (*get_shm_region)(hs_common_virtio_media_t *dev, uint32_t shmid,
+                uint64_t *base, uint64_t *length),
+        int (*poll_events)(hs_common_virtio_media_t *dev,
+                void (*cb)(hs_common_virtio_media_t *dev,
+                        const hs_common_virtio_media_event_rec_t *ev),
+                hs_common_virtio_media_t *poll_ctx, uint32_t max));
+void hs_common_virtio_media_backend_get_config_event(
+        const hs_common_virtio_media_backend_t *backend,
+        uint32_t *queue_size, uint64_t *shm0_base, uint64_t *shm0_size,
+        hs_common_virtio_media_config_t *config,
+        int (**get_config)(hs_common_virtio_media_t *dev, hs_common_virtio_media_config_t *cfg),
+        int (**get_shm_region)(hs_common_virtio_media_t *dev, uint32_t shmid,
+                uint64_t *base, uint64_t *length),
+        int (**poll_events)(hs_common_virtio_media_t *dev,
+                void (*cb)(hs_common_virtio_media_t *dev,
+                        const hs_common_virtio_media_event_rec_t *ev),
+                hs_common_virtio_media_t *poll_ctx, uint32_t max));
+
+void hs_common_virtio_media_backend_set_session_callbacks(
+        hs_common_virtio_media_backend_t *backend,
+        int (*session_open)(hs_common_virtio_media_t *dev, uint64_t token, void *ctx,
+                uint32_t session_id, uintptr_t *handle),
+        int (*session_close)(hs_common_virtio_media_t *dev, uint64_t token, void *ctx,
+                uintptr_t handle));
+void hs_common_virtio_media_backend_get_session_callbacks(
+        const hs_common_virtio_media_backend_t *backend,
+        int (**session_open)(hs_common_virtio_media_t *dev, uint64_t token, void *ctx,
+                uint32_t session_id, uintptr_t *handle),
+        int (**session_close)(hs_common_virtio_media_t *dev, uint64_t token, void *ctx,
+                uintptr_t handle));
+
+void hs_common_virtio_media_backend_set_ioctl_callback(
+        hs_common_virtio_media_backend_t *backend,
+        int (*ioctl)(hs_common_virtio_media_t *dev, uint64_t token, void *ctx,
+                uintptr_t session_handle, uint32_t session_id, uint32_t code,
+                uint32_t dir, const uint8_t *in, uint32_t in_len,
+                uint8_t *out, uint32_t out_cap, uint32_t *out_len));
+void hs_common_virtio_media_backend_get_ioctl_callback(
+        const hs_common_virtio_media_backend_t *backend,
+        int (**ioctl)(hs_common_virtio_media_t *dev, uint64_t token, void *ctx,
+                uintptr_t session_handle, uint32_t session_id, uint32_t code,
+                uint32_t dir, const uint8_t *in, uint32_t in_len,
+                uint8_t *out, uint32_t out_cap, uint32_t *out_len));
+
+void hs_common_virtio_media_backend_set_mmap_callback(
+        hs_common_virtio_media_backend_t *backend,
+        int (*mmap)(hs_common_virtio_media_t *dev, uint64_t token, void *ctx,
+                uintptr_t session_handle, uint32_t offset, uint32_t flags,
+                uint64_t *driver_addr, uint64_t *len));
+void hs_common_virtio_media_backend_get_mmap_callback(
+        const hs_common_virtio_media_backend_t *backend,
+        int (**mmap)(hs_common_virtio_media_t *dev, uint64_t token, void *ctx,
+                uintptr_t session_handle, uint32_t offset, uint32_t flags,
+                uint64_t *driver_addr, uint64_t *len));
+
+void hs_common_virtio_media_backend_set_munmap_callback(
+        hs_common_virtio_media_backend_t *backend,
+        int (*munmap)(hs_common_virtio_media_t *dev, uint64_t token, void *ctx,
+                uint64_t driver_addr));
+void hs_common_virtio_media_backend_get_munmap_callback(
+        const hs_common_virtio_media_backend_t *backend,
+        int (**munmap)(hs_common_virtio_media_t *dev, uint64_t token, void *ctx,
+                uint64_t driver_addr));
+
+void hs_common_virtio_media_backend_set_poll_completion_callbacks(
+        hs_common_virtio_media_backend_t *backend,
+        int (*poll_completions)(hs_common_virtio_media_t *dev,
+                void (*cb)(hs_common_virtio_media_t *dev, uint64_t token, void *req_ctx,
+                        int status),
+                hs_common_virtio_media_t *poll_ctx, uint32_t max));
+void hs_common_virtio_media_backend_get_poll_completion_callbacks(
+        const hs_common_virtio_media_backend_t *backend,
+        int (**poll_completions)(hs_common_virtio_media_t *dev,
+                void (*cb)(hs_common_virtio_media_t *dev, uint64_t token, void *req_ctx,
+                        int status),
+                hs_common_virtio_media_t *poll_ctx, uint32_t max));
+
+void hs_common_virtio_media_backend_set_lifecycle_callbacks(
+        hs_common_virtio_media_backend_t *backend,
+        void (*cancel)(hs_common_virtio_media_t *dev, uint64_t token, void *ctx),
+        void (*reset)(hs_common_virtio_media_t *dev));
+void hs_common_virtio_media_backend_get_lifecycle_callbacks(
+        const hs_common_virtio_media_backend_t *backend,
+        void (**cancel)(hs_common_virtio_media_t *dev, uint64_t token, void *ctx),
+        void (**reset)(hs_common_virtio_media_t *dev));
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

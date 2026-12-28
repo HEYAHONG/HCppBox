@@ -644,3 +644,110 @@ void hs_common_virtio_fs_notify_pending(hs_common_virtio_fs_t *dev)
     hs_common_virtio_fs_notify_pending_locked(dev);
     hs_common_virtio_device_unlock_and_flush(&dev->base);
 }
+
+void hs_common_virtio_fs_req_view_init(hs_common_virtio_fs_req_view_t *view)
+{
+    if(view != NULL)
+    {
+        memset(view, 0, sizeof(*view));
+    }
+}
+
+void hs_common_virtio_fs_req_view_set_request(hs_common_virtio_fs_req_view_t *view,
+        uint32_t opcode, uint64_t unique, uint64_t nodeid,
+        uint32_t uid, uint32_t gid, uint32_t pid, uint16_t total_extlen)
+{
+    if(view == NULL)
+    {
+        return;
+    }
+    view->opcode = opcode;
+    view->unique = unique;
+    view->nodeid = nodeid;
+    view->uid = uid;
+    view->gid = gid;
+    view->pid = pid;
+    view->total_extlen = total_extlen;
+}
+
+void hs_common_virtio_fs_req_view_get_request(const hs_common_virtio_fs_req_view_t *view,
+        uint32_t *opcode, uint64_t *unique, uint64_t *nodeid,
+        uint32_t *uid, uint32_t *gid, uint32_t *pid, uint16_t *total_extlen)
+{
+    if(opcode != NULL) *opcode = view != NULL ? view->opcode : 0u;
+    if(unique != NULL) *unique = view != NULL ? view->unique : 0u;
+    if(nodeid != NULL) *nodeid = view != NULL ? view->nodeid : 0u;
+    if(uid != NULL) *uid = view != NULL ? view->uid : 0u;
+    if(gid != NULL) *gid = view != NULL ? view->gid : 0u;
+    if(pid != NULL) *pid = view != NULL ? view->pid : 0u;
+    if(total_extlen != NULL) *total_extlen = view != NULL ? view->total_extlen : 0u;
+}
+
+void hs_common_virtio_fs_req_view_set_layout(hs_common_virtio_fs_req_view_t *view,
+        uint32_t in_len, uint32_t datain_len,
+        uint32_t writable_len, uint32_t payload_capacity)
+{
+    if(view == NULL)
+    {
+        return;
+    }
+    view->in_len = in_len;
+    view->datain_len = datain_len;
+    view->writable_len = writable_len;
+    view->payload_capacity = payload_capacity;
+}
+
+void hs_common_virtio_fs_req_view_get_layout(const hs_common_virtio_fs_req_view_t *view,
+        uint32_t *in_len, uint32_t *datain_len,
+        uint32_t *writable_len, uint32_t *payload_capacity)
+{
+    if(in_len != NULL) *in_len = view != NULL ? view->in_len : 0u;
+    if(datain_len != NULL) *datain_len = view != NULL ? view->datain_len : 0u;
+    if(writable_len != NULL) *writable_len = view != NULL ? view->writable_len : 0u;
+    if(payload_capacity != NULL)
+    {
+        *payload_capacity = view != NULL ? view->payload_capacity : 0u;
+    }
+}
+
+void hs_common_virtio_fs_req_view_set_flags(hs_common_virtio_fs_req_view_t *view,
+        uint32_t big_endian, uint32_t is_init,
+        uint32_t from_hiprio, uint32_t legacy)
+{
+    if(view == NULL)
+    {
+        return;
+    }
+    view->big_endian = big_endian;
+    view->is_init = is_init;
+    view->from_hiprio = from_hiprio;
+    view->legacy = legacy;
+}
+
+void hs_common_virtio_fs_req_view_get_flags(const hs_common_virtio_fs_req_view_t *view,
+        uint32_t *big_endian, uint32_t *is_init,
+        uint32_t *from_hiprio, uint32_t *legacy)
+{
+    if(big_endian != NULL) *big_endian = view != NULL ? view->big_endian : 0u;
+    if(is_init != NULL) *is_init = view != NULL ? view->is_init : 0u;
+    if(from_hiprio != NULL) *from_hiprio = view != NULL ? view->from_hiprio : 0u;
+    if(legacy != NULL) *legacy = view != NULL ? view->legacy : 0u;
+}
+
+void hs_common_virtio_fs_req_view_set_queue(hs_common_virtio_fs_req_view_t *view,
+        uint32_t queue_index, uint32_t queue_role)
+{
+    if(view == NULL)
+    {
+        return;
+    }
+    view->queue_index = queue_index;
+    view->queue_role = queue_role;
+}
+
+void hs_common_virtio_fs_req_view_get_queue(const hs_common_virtio_fs_req_view_t *view,
+        uint32_t *queue_index, uint32_t *queue_role)
+{
+    if(queue_index != NULL) *queue_index = view != NULL ? view->queue_index : 0u;
+    if(queue_role != NULL) *queue_role = view != NULL ? view->queue_role : 0u;
+}

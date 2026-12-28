@@ -38,7 +38,27 @@ void hs_common_virtio_write_barrier(void);
 
 uint32_t hs_common_virtio_notify_data_encode(const hs_common_virtio_notify_data_t *d);
 void hs_common_virtio_notify_data_decode(uint32_t raw, hs_common_virtio_notify_data_t *d);
+void hs_common_virtio_notify_data_init(hs_common_virtio_notify_data_t *d);
+void hs_common_virtio_notify_data_set(hs_common_virtio_notify_data_t *d,
+        uint16_t vq_index, uint16_t next_off, bool next_wrap);
+void hs_common_virtio_notify_data_get(const hs_common_virtio_notify_data_t *d,
+        uint16_t *vq_index, uint16_t *next_off, bool *next_wrap);
 
+void hs_common_virtio_seg_init(hs_common_virtio_seg_t *seg);
+void hs_common_virtio_seg_set(hs_common_virtio_seg_t *seg, uint64_t addr,
+        uint32_t len, bool write);
+void hs_common_virtio_seg_get(const hs_common_virtio_seg_t *seg,
+        uint64_t *addr, uint32_t *len, bool *write);
+
+void hs_common_virtio_chain_init(hs_common_virtio_chain_t *chain);
+
+void hs_common_virtio_completion_init(hs_common_virtio_completion_t *completion);
+void hs_common_virtio_completion_set(hs_common_virtio_completion_t *completion,
+        uint32_t id, uint32_t len, uint32_t ndescs, uint32_t seq, bool has_write);
+void hs_common_virtio_completion_get(const hs_common_virtio_completion_t *completion,
+        uint32_t *id, uint32_t *len, uint32_t *ndescs, uint32_t *seq, bool *has_write);
+
+void hs_common_virtio_features_init(hs_common_virtio_features_t *f);
 void hs_common_virtio_features_zero(hs_common_virtio_features_t *f);
 bool hs_common_virtio_feature_test(const hs_common_virtio_features_t *f, uint32_t bit);
 void hs_common_virtio_feature_set(hs_common_virtio_features_t *f, uint32_t bit);

@@ -374,3 +374,144 @@ void hs_common_virtio_features_or(hs_common_virtio_features_t *out,
         out->word[i] = a->word[i] | b->word[i];
     }
 }
+
+void hs_common_virtio_notify_data_init(hs_common_virtio_notify_data_t *d)
+{
+    if(d == NULL)
+    {
+        return;
+    }
+    memset(d, 0, sizeof(*d));
+}
+
+void hs_common_virtio_notify_data_set(hs_common_virtio_notify_data_t *d,
+        uint16_t vq_index, uint16_t next_off, bool next_wrap)
+{
+    if(d == NULL)
+    {
+        return;
+    }
+    memset(d, 0, sizeof(*d));
+    d->vq_index = vq_index;
+    d->next_off = next_off;
+    d->next_wrap = next_wrap ? 1u : 0u;
+}
+
+void hs_common_virtio_notify_data_get(const hs_common_virtio_notify_data_t *d,
+        uint16_t *vq_index, uint16_t *next_off, bool *next_wrap)
+{
+    if(vq_index != NULL)
+    {
+        *vq_index = d != NULL ? d->vq_index : 0;
+    }
+    if(next_off != NULL)
+    {
+        *next_off = d != NULL ? d->next_off : 0;
+    }
+    if(next_wrap != NULL)
+    {
+        *next_wrap = d != NULL ? (d->next_wrap != 0) : false;
+    }
+}
+
+void hs_common_virtio_seg_init(hs_common_virtio_seg_t *seg)
+{
+    if(seg == NULL)
+    {
+        return;
+    }
+    memset(seg, 0, sizeof(*seg));
+}
+
+void hs_common_virtio_seg_set(hs_common_virtio_seg_t *seg, uint64_t addr,
+        uint32_t len, bool write)
+{
+    if(seg == NULL)
+    {
+        return;
+    }
+    memset(seg, 0, sizeof(*seg));
+    seg->addr = addr;
+    seg->len = len;
+    seg->write = write ? 1u : 0u;
+}
+
+void hs_common_virtio_seg_get(const hs_common_virtio_seg_t *seg,
+        uint64_t *addr, uint32_t *len, bool *write)
+{
+    if(addr != NULL)
+    {
+        *addr = seg != NULL ? seg->addr : 0;
+    }
+    if(len != NULL)
+    {
+        *len = seg != NULL ? seg->len : 0;
+    }
+    if(write != NULL)
+    {
+        *write = seg != NULL ? (seg->write != 0) : false;
+    }
+}
+
+void hs_common_virtio_chain_init(hs_common_virtio_chain_t *chain)
+{
+    if(chain == NULL)
+    {
+        return;
+    }
+    memset(chain, 0, sizeof(*chain));
+}
+
+void hs_common_virtio_completion_init(hs_common_virtio_completion_t *completion)
+{
+    if(completion == NULL)
+    {
+        return;
+    }
+    memset(completion, 0, sizeof(*completion));
+}
+
+void hs_common_virtio_completion_set(hs_common_virtio_completion_t *completion,
+        uint32_t id, uint32_t len, uint32_t ndescs, uint32_t seq, bool has_write)
+{
+    if(completion == NULL)
+    {
+        return;
+    }
+    memset(completion, 0, sizeof(*completion));
+    completion->id = id;
+    completion->len = len;
+    completion->ndescs = ndescs;
+    completion->seq = seq;
+    completion->has_write = has_write ? 1u : 0u;
+}
+
+void hs_common_virtio_completion_get(const hs_common_virtio_completion_t *completion,
+        uint32_t *id, uint32_t *len, uint32_t *ndescs, uint32_t *seq, bool *has_write)
+{
+    if(id != NULL)
+    {
+        *id = completion != NULL ? completion->id : 0;
+    }
+    if(len != NULL)
+    {
+        *len = completion != NULL ? completion->len : 0;
+    }
+    if(ndescs != NULL)
+    {
+        *ndescs = completion != NULL ? completion->ndescs : 0;
+    }
+    if(seq != NULL)
+    {
+        *seq = completion != NULL ? completion->seq : 0;
+    }
+    if(has_write != NULL)
+    {
+        *has_write = completion != NULL ? (completion->has_write != 0) : false;
+    }
+}
+
+void hs_common_virtio_features_init(hs_common_virtio_features_t *f)
+{
+    hs_common_virtio_features_zero(f);
+}

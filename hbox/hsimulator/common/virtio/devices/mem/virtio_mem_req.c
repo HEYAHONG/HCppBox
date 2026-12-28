@@ -649,3 +649,148 @@ void virtio_mem_reset_cb(hs_common_virtio_device_t *base, bool legacy)
         dev->backend_copy.reset(dev);
     }
 }
+
+void hs_common_virtio_mem_req_init(hs_common_virtio_mem_req_t *req)
+{
+    if(req != NULL) memset(req, 0, sizeof(*req));
+}
+
+void hs_common_virtio_mem_req_set(hs_common_virtio_mem_req_t *req,
+        uint16_t type, uint64_t addr, uint16_t nb_blocks)
+{
+    if(req == NULL)
+    {
+        return;
+    }
+    memset(req, 0, sizeof(*req));
+    req->type = type;
+    req->u.plug.addr = addr;
+    req->u.plug.nb_blocks = nb_blocks;
+    req->u.unplug.addr = addr;
+    req->u.unplug.nb_blocks = nb_blocks;
+    req->u.state.addr = addr;
+    req->u.state.nb_blocks = nb_blocks;
+}
+
+void hs_common_virtio_mem_req_get(const hs_common_virtio_mem_req_t *req,
+        uint16_t *type, uint64_t *addr, uint16_t *nb_blocks)
+{
+    if(type != NULL) *type = req != NULL ? req->type : 0u;
+    if(addr != NULL)
+    {
+        if(req == NULL) *addr = 0u;
+        else if(req->type == HS_COMMON_VIRTIO_MEM_REQ_UNPLUG) *addr = req->u.unplug.addr;
+        else if(req->type == HS_COMMON_VIRTIO_MEM_REQ_STATE) *addr = req->u.state.addr;
+        else *addr = req->u.plug.addr;
+    }
+    if(nb_blocks != NULL)
+    {
+        if(req == NULL) *nb_blocks = 0u;
+        else if(req->type == HS_COMMON_VIRTIO_MEM_REQ_UNPLUG)
+            *nb_blocks = req->u.unplug.nb_blocks;
+        else if(req->type == HS_COMMON_VIRTIO_MEM_REQ_STATE)
+            *nb_blocks = req->u.state.nb_blocks;
+        else *nb_blocks = req->u.plug.nb_blocks;
+    }
+}
+
+void hs_common_virtio_mem_resp_init(hs_common_virtio_mem_resp_t *resp)
+{
+    if(resp != NULL) memset(resp, 0, sizeof(*resp));
+}
+
+void hs_common_virtio_mem_resp_set(hs_common_virtio_mem_resp_t *resp,
+        uint16_t type, uint16_t state)
+{
+    if(resp == NULL) return;
+    memset(resp, 0, sizeof(*resp));
+    resp->type = type;
+    resp->u.state.state = state;
+}
+
+void hs_common_virtio_mem_resp_get(const hs_common_virtio_mem_resp_t *resp,
+        uint16_t *type, uint16_t *state)
+{
+    if(type != NULL) *type = resp != NULL ? resp->type : 0u;
+    if(state != NULL)
+    {
+        *state = resp != NULL ? resp->u.state.state : 0u;
+    }
+}
+
+void hs_common_virtio_mem_req_ctx_init(hs_common_virtio_mem_req_ctx_t *ctx)
+{
+    if(ctx == NULL) return;
+    memset(ctx, 0, sizeof(*ctx));
+    hs_common_virtio_chain_init(&ctx->chain);
+}
+
+void hs_common_virtio_mem_req_ctx_set_chain(hs_common_virtio_mem_req_ctx_t *ctx,
+        const hs_common_virtio_chain_t *chain)
+{
+    if(ctx == NULL) return;
+    if(chain != NULL) ctx->chain = *chain;
+    else hs_common_virtio_chain_init(&ctx->chain);
+}
+
+void hs_common_virtio_mem_req_ctx_get_chain(const hs_common_virtio_mem_req_ctx_t *ctx,
+        hs_common_virtio_chain_t *chain)
+{
+    if(chain == NULL) return;
+    if(ctx != NULL) *chain = ctx->chain;
+    else hs_common_virtio_chain_init(chain);
+}
+
+void hs_common_virtio_mem_req_ctx_set_request(hs_common_virtio_mem_req_ctx_t *ctx,
+        uint32_t req_type, uint64_t addr, uint16_t nb_blocks,
+        uint64_t token, uint32_t generation)
+{
+    if(ctx == NULL) return;
+    ctx->req_type = req_type;
+    ctx->addr = addr;
+    ctx->nb_blocks = nb_blocks;
+    ctx->token = token;
+    ctx->generation = generation;
+}
+
+void hs_common_virtio_mem_req_ctx_get_request(const hs_common_virtio_mem_req_ctx_t *ctx,
+        uint32_t *req_type, uint64_t *addr, uint16_t *nb_blocks,
+        uint64_t *token, uint32_t *generation)
+{
+    if(req_type != NULL) *req_type = ctx != NULL ? ctx->req_type : 0u;
+    if(addr != NULL) *addr = ctx != NULL ? ctx->addr : 0u;
+    if(nb_blocks != NULL) *nb_blocks = ctx != NULL ? ctx->nb_blocks : 0u;
+    if(token != NULL) *token = ctx != NULL ? ctx->token : 0u;
+    if(generation != NULL) *generation = ctx != NULL ? ctx->generation : 0u;
+}
+
+void hs_common_virtio_mem_req_ctx_set_result(hs_common_virtio_mem_req_ctx_t *ctx,
+        uint32_t state, uint32_t result, uint32_t resp_type,
+        uint16_t resp_state, bool has_write, bool done, uint32_t used_len)
+{
+    if(ctx == NULL) return;
+    ctx->state = state;
+    ctx->result = result;
+    ctx->resp_type = resp_type;
+    ctx->resp_state = resp_state;
+    ctx->has_write = has_write ? 1u : 0u;
+    ctx->done = done ? 1u : 0u;
+    ctx->reserved_flags = 0u;
+    ctx->used_len = used_len;
+}
+
+void hs_common_virtio_mem_req_ctx_get_result(const hs_common_virtio_mem_req_ctx_t *ctx,
+        uint32_t *state, uint32_t *result, uint32_t *resp_type,
+        uint16_t *resp_state, bool *has_write, bool *done, uint32_t *used_len)
+{
+    if(state != NULL) *state = ctx != NULL ? ctx->state : 0u;
+    if(result != NULL) *result = ctx != NULL ? ctx->result : 0u;
+    if(resp_type != NULL) *resp_type = ctx != NULL ? ctx->resp_type : 0u;
+    if(resp_state != NULL) *resp_state = ctx != NULL ? ctx->resp_state : 0u;
+    if(has_write != NULL)
+    {
+        *has_write = ctx != NULL ? (ctx->has_write != 0) : false;
+    }
+    if(done != NULL) *done = ctx != NULL ? (ctx->done != 0) : false;
+    if(used_len != NULL) *used_len = ctx != NULL ? ctx->used_len : 0u;
+}

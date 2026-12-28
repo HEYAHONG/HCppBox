@@ -143,3 +143,163 @@ bool hs_common_virtio_rpmb_req_write(hs_common_virtio_rpmb_t *dev,
     hs_common_virtio_device_unlock_and_flush(&dev->base);
     return ok;
 }
+
+void hs_common_virtio_rpmb_frame_init(hs_common_virtio_rpmb_frame_t *frame)
+{
+    if(frame != NULL)
+    {
+        memset(frame, 0, sizeof(*frame));
+    }
+}
+
+void hs_common_virtio_rpmb_frame_set_key_mac(hs_common_virtio_rpmb_frame_t *frame,
+        const uint8_t key_mac[32])
+{
+    if(frame == NULL)
+    {
+        return;
+    }
+    if(key_mac != NULL) memcpy(frame->key_mac, key_mac, 32u);
+    else memset(frame->key_mac, 0, sizeof(frame->key_mac));
+}
+
+void hs_common_virtio_rpmb_frame_get_key_mac(const hs_common_virtio_rpmb_frame_t *frame,
+        uint8_t key_mac[32])
+{
+    if(key_mac == NULL)
+    {
+        return;
+    }
+    if(frame != NULL) memcpy(key_mac, frame->key_mac, 32u);
+    else memset(key_mac, 0, 32u);
+}
+
+void hs_common_virtio_rpmb_frame_set_data(hs_common_virtio_rpmb_frame_t *frame,
+        const uint8_t data[256])
+{
+    if(frame == NULL)
+    {
+        return;
+    }
+    if(data != NULL) memcpy(frame->data, data, 256u);
+    else memset(frame->data, 0, sizeof(frame->data));
+}
+
+void hs_common_virtio_rpmb_frame_get_data(const hs_common_virtio_rpmb_frame_t *frame,
+        uint8_t data[256])
+{
+    if(data == NULL)
+    {
+        return;
+    }
+    if(frame != NULL) memcpy(data, frame->data, 256u);
+    else memset(data, 0, 256u);
+}
+
+void hs_common_virtio_rpmb_frame_set_nonce(hs_common_virtio_rpmb_frame_t *frame,
+        const uint8_t nonce[16])
+{
+    if(frame == NULL)
+    {
+        return;
+    }
+    if(nonce != NULL) memcpy(frame->nonce, nonce, 16u);
+    else memset(frame->nonce, 0, sizeof(frame->nonce));
+}
+
+void hs_common_virtio_rpmb_frame_get_nonce(const hs_common_virtio_rpmb_frame_t *frame,
+        uint8_t nonce[16])
+{
+    if(nonce == NULL)
+    {
+        return;
+    }
+    if(frame != NULL) memcpy(nonce, frame->nonce, 16u);
+    else memset(nonce, 0, 16u);
+}
+
+void hs_common_virtio_rpmb_frame_set_header(hs_common_virtio_rpmb_frame_t *frame,
+        uint32_t write_counter, uint16_t address, uint16_t block_count,
+        uint16_t result, uint16_t req_resp)
+{
+    if(frame == NULL)
+    {
+        return;
+    }
+    virtio_rpmb_put_u32_be(frame->write_counter, write_counter);
+    virtio_rpmb_put_u16_be(frame->address, address);
+    virtio_rpmb_put_u16_be(frame->block_count, block_count);
+    virtio_rpmb_put_u16_be(frame->result, result);
+    virtio_rpmb_put_u16_be(frame->req_resp, req_resp);
+}
+
+void hs_common_virtio_rpmb_frame_get_header(const hs_common_virtio_rpmb_frame_t *frame,
+        uint32_t *write_counter, uint16_t *address, uint16_t *block_count,
+        uint16_t *result, uint16_t *req_resp)
+{
+    if(write_counter != NULL)
+    {
+        *write_counter = frame != NULL ?
+                virtio_rpmb_get_u32_be(frame->write_counter) : 0u;
+    }
+    if(address != NULL)
+    {
+        *address = frame != NULL ? virtio_rpmb_get_u16_be(frame->address) : 0u;
+    }
+    if(block_count != NULL)
+    {
+        *block_count = frame != NULL ?
+                virtio_rpmb_get_u16_be(frame->block_count) : 0u;
+    }
+    if(result != NULL)
+    {
+        *result = frame != NULL ? virtio_rpmb_get_u16_be(frame->result) : 0u;
+    }
+    if(req_resp != NULL)
+    {
+        *req_resp = frame != NULL ? virtio_rpmb_get_u16_be(frame->req_resp) : 0u;
+    }
+}
+
+void hs_common_virtio_rpmb_req_ctx_init(hs_common_virtio_rpmb_req_ctx_t *ctx)
+{
+    if(ctx == NULL)
+    {
+        return;
+    }
+    memset(ctx, 0, sizeof(*ctx));
+    hs_common_virtio_chain_init(&ctx->chain);
+}
+
+void hs_common_virtio_rpmb_req_ctx_set(hs_common_virtio_rpmb_req_ctx_t *ctx,
+        const hs_common_virtio_chain_t *chain, uint32_t state)
+{
+    if(ctx == NULL)
+    {
+        return;
+    }
+    if(chain != NULL)
+    {
+        ctx->chain = *chain;
+    }
+    else
+    {
+        hs_common_virtio_chain_init(&ctx->chain);
+    }
+    ctx->state = state;
+    ctx->reserved_flags = 0u;
+}
+
+void hs_common_virtio_rpmb_req_ctx_get(const hs_common_virtio_rpmb_req_ctx_t *ctx,
+        hs_common_virtio_chain_t *chain, uint32_t *state)
+{
+    if(chain != NULL)
+    {
+        if(ctx != NULL) *chain = ctx->chain;
+        else hs_common_virtio_chain_init(chain);
+    }
+    if(state != NULL)
+    {
+        *state = ctx != NULL ? ctx->state : 0u;
+    }
+}

@@ -360,6 +360,38 @@ void virtio_media_events_poll_locked(hs_common_virtio_media_t *dev)
     (void)dev->backend->poll_events(dev, hs_common_me_event_cb, dev, max);
 }
 
+void hs_common_virtio_media_event_rec_init(hs_common_virtio_media_event_rec_t *ev)
+{
+    if(ev == NULL) { return; }
+    memset(ev, 0, sizeof(*ev));
+}
+void hs_common_virtio_media_event_rec_set_header(hs_common_virtio_media_event_rec_t *ev,
+        uint32_t kind, uint32_t session_id, uint32_t err_no)
+{
+    if(ev == NULL) { return; }
+    ev->kind = kind; ev->session_id = session_id; ev->errno = err_no; ev->reserved = 0u;
+}
+void hs_common_virtio_media_event_rec_get_header(const hs_common_virtio_media_event_rec_t *ev,
+        uint32_t *kind, uint32_t *session_id, uint32_t *err_no)
+{
+    if(kind != NULL) { *kind = ev != NULL ? ev->kind : 0u; }
+    if(session_id != NULL) { *session_id = ev != NULL ? ev->session_id : 0u; }
+    if(err_no != NULL) { *err_no = ev != NULL ? ev->errno : 0u; }
+}
+void hs_common_virtio_media_event_rec_set_payload(hs_common_virtio_media_event_rec_t *ev,
+        const uint8_t *payload, uint32_t payload_len)
+{
+    if(ev == NULL) { return; }
+    ev->payload = payload;
+    ev->payload_len = payload != NULL ? payload_len : 0u;
+}
+void hs_common_virtio_media_event_rec_get_payload(const hs_common_virtio_media_event_rec_t *ev,
+        const uint8_t **payload, uint32_t *payload_len)
+{
+    if(payload != NULL) { *payload = ev != NULL ? ev->payload : NULL; }
+    if(payload_len != NULL) { *payload_len = ev != NULL ? ev->payload_len : 0u; }
+}
+
 #ifdef HS_MEDIA_EVENT_ERRNO_PUSHED
 #pragma pop_macro("errno")
 #undef HS_MEDIA_EVENT_ERRNO_PUSHED

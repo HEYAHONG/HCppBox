@@ -133,6 +133,61 @@ void hs_common_virtio_gpio_notify_level_locked(hs_common_virtio_gpio_t *dev,
 void hs_common_virtio_gpio_notify_level(hs_common_virtio_gpio_t *dev,
         uint16_t gpio, uint8_t level);
 
+void hs_common_virtio_gpio_runtime_init(hs_common_virtio_gpio_runtime_t *runtime);
+void hs_common_virtio_gpio_runtime_set_io(hs_common_virtio_gpio_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem,
+        const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr);
+void hs_common_virtio_gpio_runtime_get_io(const hs_common_virtio_gpio_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem, hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr);
+void hs_common_virtio_gpio_runtime_set_transport_version(hs_common_virtio_gpio_runtime_t *runtime,
+        uint32_t transport_version);
+uint32_t hs_common_virtio_gpio_runtime_get_transport_version(const hs_common_virtio_gpio_runtime_t *runtime);
+
+void hs_common_virtio_gpio_backend_init(hs_common_virtio_gpio_backend_t *backend);
+void hs_common_virtio_gpio_backend_set_usr(hs_common_virtio_gpio_backend_t *backend,
+        void *usr);
+void *hs_common_virtio_gpio_backend_get_usr(
+        const hs_common_virtio_gpio_backend_t *backend);
+void hs_common_virtio_gpio_backend_set_config(hs_common_virtio_gpio_backend_t *backend,
+        uint16_t ngpio, const uint8_t *names, uint32_t names_size);
+void hs_common_virtio_gpio_backend_get_config(
+        const hs_common_virtio_gpio_backend_t *backend, uint16_t *ngpio,
+        const uint8_t **names, uint32_t *names_size);
+void hs_common_virtio_gpio_backend_set_io_callbacks(
+        hs_common_virtio_gpio_backend_t *backend,
+        bool (*get_value)(hs_common_virtio_gpio_t *dev, uint16_t gpio, uint8_t *level),
+        bool (*set_value)(hs_common_virtio_gpio_t *dev, uint16_t gpio, uint8_t level),
+        bool (*set_direction)(hs_common_virtio_gpio_t *dev, uint16_t gpio,
+                uint8_t direction));
+void hs_common_virtio_gpio_backend_get_io_callbacks(
+        const hs_common_virtio_gpio_backend_t *backend,
+        bool (**get_value)(hs_common_virtio_gpio_t *dev, uint16_t gpio, uint8_t *level),
+        bool (**set_value)(hs_common_virtio_gpio_t *dev, uint16_t gpio, uint8_t level),
+        bool (**set_direction)(hs_common_virtio_gpio_t *dev, uint16_t gpio,
+                uint8_t direction));
+void hs_common_virtio_gpio_backend_set_irq_callback(
+        hs_common_virtio_gpio_backend_t *backend,
+        bool (*set_irq_type)(hs_common_virtio_gpio_t *dev, uint16_t gpio,
+                uint8_t irq_type));
+void hs_common_virtio_gpio_backend_get_irq_callback(
+        const hs_common_virtio_gpio_backend_t *backend,
+        bool (**set_irq_type)(hs_common_virtio_gpio_t *dev, uint16_t gpio,
+                uint8_t irq_type));
+void hs_common_virtio_gpio_backend_set_lifecycle(
+        hs_common_virtio_gpio_backend_t *backend,
+        void (*reset)(hs_common_virtio_gpio_t *dev),
+        hs_common_virtio_suspend_result_t (*suspend)(hs_common_virtio_gpio_t *dev,
+                bool suspend),
+        void (*deinit)(hs_common_virtio_gpio_t *dev));
+void hs_common_virtio_gpio_backend_get_lifecycle(
+        const hs_common_virtio_gpio_backend_t *backend,
+        void (**reset)(hs_common_virtio_gpio_t *dev),
+        hs_common_virtio_suspend_result_t (**suspend)(hs_common_virtio_gpio_t *dev,
+                bool suspend),
+        void (**deinit)(hs_common_virtio_gpio_t *dev));
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

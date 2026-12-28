@@ -299,3 +299,170 @@ void hs_common_virtio_mem_deinit(hs_common_virtio_mem_t *dev)
     hs_common_virtio_mmio_deinit(&dev->mmio);
     hs_common_virtio_device_deinit(&dev->base);
 }
+
+void hs_common_virtio_mem_runtime_init(hs_common_virtio_mem_runtime_t *runtime)
+{
+    if(runtime == NULL)
+    {
+        return;
+    }
+    memset(runtime, 0, sizeof(*runtime));
+    runtime->transport_version = HS_COMMON_VIRTIO_MMIO_VERSION_3;
+}
+
+void hs_common_virtio_mem_runtime_set_io(hs_common_virtio_mem_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem,
+        const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr)
+{
+    if(runtime == NULL)
+    {
+        return;
+    }
+    if(mem != NULL) runtime->mem = *mem;
+    else hs_common_virtio_guest_mem_init(&runtime->mem);
+    if(lock != NULL) runtime->lock = *lock;
+    else hs_common_virtio_lock_init(&runtime->lock);
+    runtime->irq = irq;
+    runtime->irq_usr = irq_usr;
+}
+
+void hs_common_virtio_mem_runtime_get_io(const hs_common_virtio_mem_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem,
+        hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr)
+{
+    if(mem != NULL)
+    {
+        if(runtime != NULL) *mem = runtime->mem;
+        else hs_common_virtio_guest_mem_init(mem);
+    }
+    if(lock != NULL)
+    {
+        if(runtime != NULL) *lock = runtime->lock;
+        else hs_common_virtio_lock_init(lock);
+    }
+    if(irq != NULL) *irq = runtime != NULL ? runtime->irq : NULL;
+    if(irq_usr != NULL) *irq_usr = runtime != NULL ? runtime->irq_usr : NULL;
+}
+
+void hs_common_virtio_mem_runtime_set_transport_version(
+        hs_common_virtio_mem_runtime_t *runtime, uint32_t transport_version)
+{
+    if(runtime != NULL) runtime->transport_version = transport_version;
+}
+
+uint32_t hs_common_virtio_mem_runtime_get_transport_version(
+        const hs_common_virtio_mem_runtime_t *runtime)
+{
+    return runtime != NULL ? runtime->transport_version : 0u;
+}
+
+void hs_common_virtio_mem_backend_init(hs_common_virtio_mem_backend_t *backend)
+{
+    if(backend != NULL) memset(backend, 0, sizeof(*backend));
+}
+
+void hs_common_virtio_mem_backend_set_usr(hs_common_virtio_mem_backend_t *backend, void *usr)
+{
+    if(backend != NULL) backend->usr = usr;
+}
+
+void *hs_common_virtio_mem_backend_get_usr(const hs_common_virtio_mem_backend_t *backend)
+{
+    return backend != NULL ? backend->usr : NULL;
+}
+
+void hs_common_virtio_mem_backend_set_config(hs_common_virtio_mem_backend_t *backend,
+        const hs_common_virtio_mem_backend_config_t *config)
+{
+    if(backend != NULL) backend->config = config;
+}
+
+const hs_common_virtio_mem_backend_config_t *hs_common_virtio_mem_backend_get_config(
+        const hs_common_virtio_mem_backend_t *backend)
+{
+    return backend != NULL ? backend->config : NULL;
+}
+
+void hs_common_virtio_mem_backend_set_memory_callbacks(
+        hs_common_virtio_mem_backend_t *backend,
+        hs_common_virtio_mem_set_blocks_callback_t set_blocks,
+        hs_common_virtio_mem_unplug_all_callback_t unplug_all)
+{
+    if(backend == NULL) return;
+    backend->set_blocks = set_blocks;
+    backend->unplug_all = unplug_all;
+}
+
+void hs_common_virtio_mem_backend_get_memory_callbacks(
+        const hs_common_virtio_mem_backend_t *backend,
+        hs_common_virtio_mem_set_blocks_callback_t *set_blocks,
+        hs_common_virtio_mem_unplug_all_callback_t *unplug_all)
+{
+    if(set_blocks != NULL)
+    {
+        *set_blocks = backend != NULL ? backend->set_blocks : NULL;
+    }
+    if(unplug_all != NULL)
+    {
+        *unplug_all = backend != NULL ? backend->unplug_all : NULL;
+    }
+}
+
+void hs_common_virtio_mem_backend_set_async_callbacks(
+        hs_common_virtio_mem_backend_t *backend,
+        hs_common_virtio_mem_cancel_callback_t cancel,
+        hs_common_virtio_mem_poll_callback_t poll)
+{
+    if(backend == NULL) return;
+    backend->cancel = cancel;
+    backend->poll = poll;
+}
+
+void hs_common_virtio_mem_backend_get_async_callbacks(
+        const hs_common_virtio_mem_backend_t *backend,
+        hs_common_virtio_mem_cancel_callback_t *cancel,
+        hs_common_virtio_mem_poll_callback_t *poll)
+{
+    if(cancel != NULL) *cancel = backend != NULL ? backend->cancel : NULL;
+    if(poll != NULL) *poll = backend != NULL ? backend->poll : NULL;
+}
+
+void hs_common_virtio_mem_backend_set_power_callbacks(
+        hs_common_virtio_mem_backend_t *backend,
+        hs_common_virtio_mem_suspend_callback_t suspend,
+        hs_common_virtio_mem_resume_callback_t resume)
+{
+    if(backend == NULL) return;
+    backend->suspend = suspend;
+    backend->resume = resume;
+}
+
+void hs_common_virtio_mem_backend_get_power_callbacks(
+        const hs_common_virtio_mem_backend_t *backend,
+        hs_common_virtio_mem_suspend_callback_t *suspend,
+        hs_common_virtio_mem_resume_callback_t *resume)
+{
+    if(suspend != NULL) *suspend = backend != NULL ? backend->suspend : NULL;
+    if(resume != NULL) *resume = backend != NULL ? backend->resume : NULL;
+}
+
+void hs_common_virtio_mem_backend_set_lifecycle_callbacks(
+        hs_common_virtio_mem_backend_t *backend,
+        hs_common_virtio_mem_reset_callback_t reset,
+        hs_common_virtio_mem_deinit_callback_t deinit)
+{
+    if(backend == NULL) return;
+    backend->reset = reset;
+    backend->deinit = deinit;
+}
+
+void hs_common_virtio_mem_backend_get_lifecycle_callbacks(
+        const hs_common_virtio_mem_backend_t *backend,
+        hs_common_virtio_mem_reset_callback_t *reset,
+        hs_common_virtio_mem_deinit_callback_t *deinit)
+{
+    if(reset != NULL) *reset = backend != NULL ? backend->reset : NULL;
+    if(deinit != NULL) *deinit = backend != NULL ? backend->deinit : NULL;
+}

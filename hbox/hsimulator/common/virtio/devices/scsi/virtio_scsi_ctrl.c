@@ -865,3 +865,47 @@ hs_common_virtio_error_t virtio_scsi_process_done_slots_locked(hs_common_virtio_
     }
     return HS_COMMON_VIRTIO_OK;
 }
+
+void hs_common_virtio_scsi_ctrl_view_init(hs_common_virtio_scsi_ctrl_view_t *view)
+{
+    if(view != NULL)
+    {
+        memset(view, 0, sizeof(*view));
+    }
+}
+
+void hs_common_virtio_scsi_ctrl_view_set(hs_common_virtio_scsi_ctrl_view_t *view,
+        uint32_t type, uint32_t subtype, const uint8_t lun[8],
+        uint64_t id, uint32_t event_requested, uint32_t legacy)
+{
+    if(view == NULL)
+    {
+        return;
+    }
+    view->type = type;
+    view->subtype = subtype;
+    if(lun != NULL) memcpy(view->lun, lun, 8u);
+    else memset(view->lun, 0, sizeof(view->lun));
+    view->id = id;
+    view->event_requested = event_requested;
+    view->legacy = legacy;
+}
+
+void hs_common_virtio_scsi_ctrl_view_get(const hs_common_virtio_scsi_ctrl_view_t *view,
+        uint32_t *type, uint32_t *subtype, uint8_t lun[8],
+        uint64_t *id, uint32_t *event_requested, uint32_t *legacy)
+{
+    if(type != NULL) *type = view != NULL ? view->type : 0u;
+    if(subtype != NULL) *subtype = view != NULL ? view->subtype : 0u;
+    if(lun != NULL)
+    {
+        if(view != NULL) memcpy(lun, view->lun, 8u);
+        else memset(lun, 0, 8u);
+    }
+    if(id != NULL) *id = view != NULL ? view->id : 0u;
+    if(event_requested != NULL)
+    {
+        *event_requested = view != NULL ? view->event_requested : 0u;
+    }
+    if(legacy != NULL) *legacy = view != NULL ? view->legacy : 0u;
+}

@@ -114,3 +114,79 @@ uint32_t virtio_fs_queue_role_for_index(hs_common_virtio_fs_t *dev, uint32_t ind
     }
     return 0;
 }
+
+void hs_common_virtio_fs_backend_config_init(hs_common_virtio_fs_backend_config_t *config)
+{
+    if(config == NULL)
+    {
+        return;
+    }
+    memset(config, 0, sizeof(*config));
+    memcpy(config->tag, "virtio-fs", 9u);
+    config->num_request_queues = 1u;
+    config->supports_notification = 0u;
+    config->notify_buf_size = 64u;
+}
+
+void hs_common_virtio_fs_backend_config_set_tag(
+        hs_common_virtio_fs_backend_config_t *config, const uint8_t tag[36])
+{
+    if(config == NULL)
+    {
+        return;
+    }
+    if(tag != NULL) memcpy(config->tag, tag, 36u);
+    else memset(config->tag, 0, sizeof(config->tag));
+}
+
+void hs_common_virtio_fs_backend_config_get_tag(
+        const hs_common_virtio_fs_backend_config_t *config, uint8_t tag[36])
+{
+    if(tag == NULL)
+    {
+        return;
+    }
+    if(config != NULL) memcpy(tag, config->tag, 36u);
+    else memset(tag, 0, 36u);
+}
+
+void hs_common_virtio_fs_backend_config_set_queues(
+        hs_common_virtio_fs_backend_config_t *config, uint32_t num_request_queues)
+{
+    if(config != NULL)
+    {
+        config->num_request_queues = num_request_queues;
+    }
+}
+
+uint32_t hs_common_virtio_fs_backend_config_get_queues(
+        const hs_common_virtio_fs_backend_config_t *config)
+{
+    return config != NULL ? config->num_request_queues : 0u;
+}
+
+void hs_common_virtio_fs_backend_config_set_notification(
+        hs_common_virtio_fs_backend_config_t *config,
+        uint8_t supports_notification, uint32_t notify_buf_size)
+{
+    if(config == NULL)
+    {
+        return;
+    }
+    config->supports_notification = supports_notification;
+    config->notify_buf_size = notify_buf_size;
+}
+
+void hs_common_virtio_fs_backend_config_get_notification(
+        const hs_common_virtio_fs_backend_config_t *config,
+        uint8_t *supports_notification, uint32_t *notify_buf_size)
+{
+    if(supports_notification != NULL)
+    {
+        *supports_notification = config != NULL ? config->supports_notification : 0u;
+    }
+    if(notify_buf_size != NULL)
+    {
+        *notify_buf_size = config != NULL ? config->notify_buf_size : 0u;
+    }
+}

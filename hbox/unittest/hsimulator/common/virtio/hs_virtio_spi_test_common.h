@@ -132,15 +132,21 @@ static inline hs_common_virtio_error_t hs_spi_setup(
     hs_vt_env_init(env);
     memset(mock, 0, sizeof(*mock));
     mock->suspend_result = HS_COMMON_VIRTIO_SUSPEND_READY;
-    memset(backend, 0, sizeof(*backend));
-    backend->usr = mock;
-    backend->config = cfg != NULL ? *cfg : hs_spi_default_config();
-    backend->transfer = hs_spi_mock_transfer;
-    backend->cancel = hs_spi_mock_cancel;
-    backend->suspend = hs_spi_mock_suspend;
-    backend->deinit = hs_spi_mock_deinit;
+    hs_common_virtio_spi_backend_init(backend);
+    hs_common_virtio_spi_backend_set_usr(backend, mock);
+    hs_common_virtio_spi_config_t spi_cfg = cfg != NULL ? *cfg :
+            hs_spi_default_config();
+    hs_common_virtio_spi_backend_set_config(backend, &spi_cfg);
+    hs_common_virtio_spi_backend_set_callbacks(backend, hs_spi_mock_transfer);
+    hs_common_virtio_spi_backend_set_lifecycle(backend,
+            hs_spi_mock_cancel, hs_spi_mock_suspend, hs_spi_mock_deinit);
     hs_common_virtio_spi_runtime_t rt;
-    HS_VT_ENV_RUNTIME_INIT(rt, (*env), version);
+    hs_common_virtio_spi_runtime_init(&rt);
+    hs_common_virtio_guest_mem_t mem = hs_vt_mem_get(&env->mem);
+    hs_common_virtio_lock_t lock = hs_vt_lock_get(&env->lock);
+    hs_common_virtio_spi_runtime_set_io(&rt, &mem, &lock,
+            hs_virtio_test_irq_cb, &env->irq);
+    hs_common_virtio_spi_runtime_set_transport_version(&rt, version);
     return hs_common_virtio_spi_init(dev, backend, &rt);
 }
 

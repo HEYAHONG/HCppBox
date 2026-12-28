@@ -28,6 +28,15 @@ struct hs_common_virtio_guest_mem
     void *usr;
 };
 
+void hs_common_virtio_guest_mem_init(hs_common_virtio_guest_mem_t *mem);
+void hs_common_virtio_guest_mem_set_callbacks(hs_common_virtio_guest_mem_t *mem,
+        hs_common_virtio_guest_mem_read_callback_t read,
+        hs_common_virtio_guest_mem_write_callback_t write, void *usr);
+void hs_common_virtio_guest_mem_get_callbacks(const hs_common_virtio_guest_mem_t *mem,
+        hs_common_virtio_guest_mem_read_callback_t *read,
+        hs_common_virtio_guest_mem_write_callback_t *write);
+void *hs_common_virtio_guest_mem_get_usr(const hs_common_virtio_guest_mem_t *mem);
+
 hs_common_virtio_error_t hs_common_virtio_guest_mem_read(const hs_common_virtio_guest_mem_t *m,
         uint64_t addr, void *buf, size_t len);
 hs_common_virtio_error_t hs_common_virtio_guest_mem_write(const hs_common_virtio_guest_mem_t *m,

@@ -463,25 +463,25 @@ static inline void hs_virtio_test_device_setup(hs_virtio_test_device_t *m,
     {
         irq->lock = lock;
     }
-    m->ops.device_id = (uint8_t)HS_COMMON_VIRTIO_DEVICE_ID_NET;
-    m->ops.vendor_id = HS_COMMON_VIRTIO_DEFAULT_VENDOR_ID;
-    m->ops.supported_versions = HS_COMMON_VIRTIO_MMIO_VERSION_V1_BIT |
-            HS_COMMON_VIRTIO_MMIO_VERSION_V2_BIT | HS_COMMON_VIRTIO_MMIO_VERSION_V3_BIT;
-    m->ops.config_size_max = 0;
-    m->ops.queue_count_max = queue_count;
+    hs_common_virtio_device_ops_init(&m->ops);
+    hs_common_virtio_device_ops_set_identity(&m->ops,
+            (uint8_t)HS_COMMON_VIRTIO_DEVICE_ID_NET,
+            HS_COMMON_VIRTIO_DEFAULT_VENDOR_ID,
+            HS_COMMON_VIRTIO_MMIO_VERSION_V1_BIT |
+            HS_COMMON_VIRTIO_MMIO_VERSION_V2_BIT |
+            HS_COMMON_VIRTIO_MMIO_VERSION_V3_BIT);
     for(uint32_t i = 0; i < HS_COMMON_VIRTIO_QUEUE_MAX; i++)
     {
         m->max_sizes[i] = max_size;
     }
-    m->ops.queue_max_sizes = m->max_sizes;
-    m->ops.init = hs_virtio_test_dummy_init;
-    m->ops.deinit = hs_virtio_test_dummy_deinit;
-    m->ops.config_read = hs_virtio_test_dummy_config_read;
-    m->ops.config_write = hs_virtio_test_dummy_config_write;
-    m->ops.queue_notify = hs_virtio_test_dummy_queue_notify;
-    m->ops.queue_reset = hs_virtio_test_dummy_queue_reset;
-    m->ops.reset = hs_virtio_test_dummy_reset;
-    m->ops.loop = hs_virtio_test_dummy_loop;
+    hs_common_virtio_device_ops_set_capacity(&m->ops, 0, queue_count, m->max_sizes);
+    hs_common_virtio_device_ops_set_lifecycle_callbacks(&m->ops,
+            hs_virtio_test_dummy_init, hs_virtio_test_dummy_deinit,
+            hs_virtio_test_dummy_reset, hs_virtio_test_dummy_loop, NULL);
+    hs_common_virtio_device_ops_set_config_callbacks(&m->ops, NULL,
+            hs_virtio_test_dummy_config_read, hs_virtio_test_dummy_config_write);
+    hs_common_virtio_device_ops_set_queue_callbacks(&m->ops, NULL, NULL,
+            hs_virtio_test_dummy_queue_notify, hs_virtio_test_dummy_queue_reset);
     m->notify_result = HS_COMMON_VIRTIO_OK;
     m->queue_reset_result = HS_COMMON_VIRTIO_OK;
     m->loop_result = HS_COMMON_VIRTIO_OK;
@@ -494,24 +494,22 @@ static inline void hs_virtio_test_device_setup(hs_virtio_test_device_t *m,
 static inline hs_common_virtio_error_t hs_virtio_test_device_init(hs_virtio_test_device_t *m)
 {
     hs_common_virtio_device_config_t cfg;
-    memset(&cfg, 0, sizeof(cfg));
-    cfg.ops = &m->ops;
-    cfg.usr = m;
-    cfg.mem.read = hs_virtio_test_mem_read_cb;
-    cfg.mem.write = hs_virtio_test_mem_write_cb;
-    cfg.mem.usr = m->mem;
+    hs_common_virtio_guest_mem_t mem;
+    hs_common_virtio_lock_t lock;
+    hs_common_virtio_device_config_init(&cfg);
+    hs_common_virtio_guest_mem_init(&mem);
+    hs_common_virtio_guest_mem_set_callbacks(&mem,
+            hs_virtio_test_mem_read_cb, hs_virtio_test_mem_write_cb, m->mem);
+    hs_common_virtio_lock_init(&lock);
     if(m->lock != NULL)
     {
-        cfg.lock.lock = hs_virtio_test_lock_cb;
-        cfg.lock.unlock = hs_virtio_test_unlock_cb;
-        cfg.lock.usr = m->lock;
+        hs_common_virtio_lock_set_callbacks(&lock,
+                hs_virtio_test_lock_cb, hs_virtio_test_unlock_cb, m->lock);
     }
-    if(m->irq != NULL)
-    {
-        cfg.irq = hs_virtio_test_irq_cb;
-        cfg.irq_usr = m->irq;
-    }
-    cfg.transport_version = m->version;
+    hs_common_virtio_device_config_set_ops(&cfg, &m->ops, m);
+    hs_common_virtio_device_config_set_io(&cfg, &mem, &lock,
+            m->irq != NULL ? hs_virtio_test_irq_cb : NULL, m->irq);
+    hs_common_virtio_device_config_set_transport_version(&cfg, m->version);
     return hs_common_virtio_device_init(&m->base, &cfg);
 }
 

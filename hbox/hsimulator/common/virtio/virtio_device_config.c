@@ -237,3 +237,117 @@ hs_common_virtio_error_t hs_common_virtio_device_config_changed(
 {
     return hs_common_virtio_device_config_changed_ex(dev, true);
 }
+
+void hs_common_virtio_device_config_init(hs_common_virtio_device_config_t *cfg)
+{
+    if(cfg == NULL)
+    {
+        return;
+    }
+    memset(cfg, 0, sizeof(*cfg));
+    cfg->transport_version = HS_COMMON_VIRTIO_MMIO_VERSION_3;
+}
+
+void hs_common_virtio_device_config_set_ops(hs_common_virtio_device_config_t *cfg,
+        const hs_common_virtio_device_ops_t *ops, void *usr)
+{
+    if(cfg == NULL)
+    {
+        return;
+    }
+    cfg->ops = ops;
+    cfg->usr = usr;
+}
+
+void hs_common_virtio_device_config_set_io(hs_common_virtio_device_config_t *cfg,
+        const hs_common_virtio_guest_mem_t *mem,
+        const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr)
+{
+    if(cfg == NULL)
+    {
+        return;
+    }
+    if(mem != NULL)
+    {
+        cfg->mem = *mem;
+    }
+    else
+    {
+        memset(&cfg->mem, 0, sizeof(cfg->mem));
+    }
+    if(lock != NULL)
+    {
+        cfg->lock = *lock;
+    }
+    else
+    {
+        memset(&cfg->lock, 0, sizeof(cfg->lock));
+    }
+    cfg->irq = irq;
+    cfg->irq_usr = irq_usr;
+}
+
+void hs_common_virtio_device_config_set_transport_version(
+        hs_common_virtio_device_config_t *cfg, uint32_t version)
+{
+    if(cfg == NULL)
+    {
+        return;
+    }
+    cfg->transport_version = version;
+}
+
+const hs_common_virtio_device_ops_t *hs_common_virtio_device_config_get_ops(
+        const hs_common_virtio_device_config_t *cfg)
+{
+    return cfg != NULL ? cfg->ops : NULL;
+}
+
+void *hs_common_virtio_device_config_get_usr(
+        const hs_common_virtio_device_config_t *cfg)
+{
+    return cfg != NULL ? cfg->usr : NULL;
+}
+
+void hs_common_virtio_device_config_get_io(const hs_common_virtio_device_config_t *cfg,
+        hs_common_virtio_guest_mem_t *mem, hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr)
+{
+    if(mem != NULL)
+    {
+        if(cfg != NULL)
+        {
+            *mem = cfg->mem;
+        }
+        else
+        {
+            hs_common_virtio_guest_mem_init(mem);
+        }
+    }
+    if(lock != NULL)
+    {
+        if(cfg != NULL)
+        {
+            *lock = cfg->lock;
+        }
+        else
+        {
+            hs_common_virtio_lock_init(lock);
+        }
+    }
+    if(irq != NULL)
+    {
+        *irq = cfg != NULL ? cfg->irq : NULL;
+    }
+    if(irq_usr != NULL)
+    {
+        *irq_usr = cfg != NULL ? cfg->irq_usr : NULL;
+    }
+}
+
+uint32_t hs_common_virtio_device_config_get_transport_version(
+        const hs_common_virtio_device_config_t *cfg)
+{
+    return cfg != NULL ? cfg->transport_version : 0;
+}

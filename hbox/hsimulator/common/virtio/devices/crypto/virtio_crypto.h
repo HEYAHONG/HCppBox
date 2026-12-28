@@ -660,6 +660,211 @@ void hs_common_virtio_crypto_hw_ready_set(hs_common_virtio_crypto_t *dev, bool r
 void hs_common_virtio_crypto_hw_ready_set_locked(hs_common_virtio_crypto_t *dev,
         bool ready);
 
+/* 公开运行时/后端/协议结构辅助函数 */
+void hs_common_virtio_crypto_runtime_init(hs_common_virtio_crypto_runtime_t *runtime);
+void hs_common_virtio_crypto_runtime_set_io(hs_common_virtio_crypto_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem,
+        const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr);
+void hs_common_virtio_crypto_runtime_get_io(const hs_common_virtio_crypto_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem,
+        hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr);
+void hs_common_virtio_crypto_runtime_set_transport_version(
+        hs_common_virtio_crypto_runtime_t *runtime, uint32_t transport_version);
+uint32_t hs_common_virtio_crypto_runtime_get_transport_version(
+        const hs_common_virtio_crypto_runtime_t *runtime);
+
+void hs_common_virtio_crypto_backend_init(hs_common_virtio_crypto_backend_t *backend);
+void hs_common_virtio_crypto_backend_set_usr(hs_common_virtio_crypto_backend_t *backend,
+        void *usr);
+void *hs_common_virtio_crypto_backend_get_usr(
+        const hs_common_virtio_crypto_backend_t *backend);
+void hs_common_virtio_crypto_virtio_crypto_ctrl_header_init(struct virtio_crypto_ctrl_header *msg);
+void hs_common_virtio_crypto_virtio_crypto_op_header_init(struct virtio_crypto_op_header *msg);
+void hs_common_virtio_crypto_virtio_crypto_inhdr_init(struct virtio_crypto_inhdr *msg);
+void hs_common_virtio_crypto_virtio_crypto_create_session_input_init(struct virtio_crypto_create_session_input *msg);
+void hs_common_virtio_crypto_virtio_crypto_destroy_session_input_init(struct virtio_crypto_destroy_session_input *msg);
+void hs_common_virtio_crypto_virtio_crypto_cipher_session_flf_init(struct virtio_crypto_cipher_session_flf *msg);
+void hs_common_virtio_crypto_virtio_crypto_alg_chain_session_flf_init(struct virtio_crypto_alg_chain_session_flf *msg);
+void hs_common_virtio_crypto_virtio_crypto_sym_create_session_flf_init(struct virtio_crypto_sym_create_session_flf *msg);
+void hs_common_virtio_crypto_virtio_crypto_hash_create_session_flf_init(struct virtio_crypto_hash_create_session_flf *msg);
+void hs_common_virtio_crypto_virtio_crypto_mac_create_session_flf_init(struct virtio_crypto_mac_create_session_flf *msg);
+void hs_common_virtio_crypto_virtio_crypto_aead_create_session_flf_init(struct virtio_crypto_aead_create_session_flf *msg);
+void hs_common_virtio_crypto_virtio_crypto_akcipher_create_session_flf_init(struct virtio_crypto_akcipher_create_session_flf *msg);
+void hs_common_virtio_crypto_virtio_crypto_destroy_session_flf_init(struct virtio_crypto_destroy_session_flf *msg);
+void hs_common_virtio_crypto_virtio_crypto_rsa_session_para_init(struct virtio_crypto_rsa_session_para *msg);
+void hs_common_virtio_crypto_virtio_crypto_ecdsa_session_para_init(struct virtio_crypto_ecdsa_session_para *msg);
+void hs_common_virtio_crypto_virtio_crypto_hash_data_flf_init(struct virtio_crypto_hash_data_flf *msg);
+void hs_common_virtio_crypto_virtio_crypto_hash_data_flf_stateless_init(struct virtio_crypto_hash_data_flf_stateless *msg);
+void hs_common_virtio_crypto_virtio_crypto_mac_data_flf_init(struct virtio_crypto_mac_data_flf *msg);
+void hs_common_virtio_crypto_virtio_crypto_mac_data_flf_stateless_init(struct virtio_crypto_mac_data_flf_stateless *msg);
+void hs_common_virtio_crypto_virtio_crypto_cipher_data_flf_init(struct virtio_crypto_cipher_data_flf *msg);
+void hs_common_virtio_crypto_virtio_crypto_alg_chain_data_flf_init(struct virtio_crypto_alg_chain_data_flf *msg);
+void hs_common_virtio_crypto_virtio_crypto_sym_data_flf_init(struct virtio_crypto_sym_data_flf *msg);
+void hs_common_virtio_crypto_virtio_crypto_cipher_data_flf_stateless_init(struct virtio_crypto_cipher_data_flf_stateless *msg);
+void hs_common_virtio_crypto_virtio_crypto_alg_chain_data_flf_stateless_init(struct virtio_crypto_alg_chain_data_flf_stateless *msg);
+void hs_common_virtio_crypto_virtio_crypto_sym_data_flf_stateless_init(struct virtio_crypto_sym_data_flf_stateless *msg);
+void hs_common_virtio_crypto_virtio_crypto_aead_data_flf_init(struct virtio_crypto_aead_data_flf *msg);
+void hs_common_virtio_crypto_virtio_crypto_aead_data_flf_stateless_init(struct virtio_crypto_aead_data_flf_stateless *msg);
+void hs_common_virtio_crypto_virtio_crypto_akcipher_data_flf_init(struct virtio_crypto_akcipher_data_flf *msg);
+void hs_common_virtio_crypto_virtio_crypto_akcipher_data_flf_stateless_init(struct virtio_crypto_akcipher_data_flf_stateless *msg);
+void hs_common_virtio_crypto_virtio_crypto_ipsec_data_flf_init(struct virtio_crypto_ipsec_data_flf *msg);
+
+/* 公开结构辅助函数 */
+void hs_common_virtio_crypto_caps_init(hs_common_virtio_crypto_caps_t *obj);
+void hs_common_virtio_crypto_session_params_init(hs_common_virtio_crypto_session_params_t *obj);
+void hs_common_virtio_crypto_hash_args_init(hs_common_virtio_crypto_hash_args_t *obj);
+void hs_common_virtio_crypto_mac_args_init(hs_common_virtio_crypto_mac_args_t *obj);
+void hs_common_virtio_crypto_cipher_args_init(hs_common_virtio_crypto_cipher_args_t *obj);
+void hs_common_virtio_crypto_aead_args_init(hs_common_virtio_crypto_aead_args_t *obj);
+void hs_common_virtio_crypto_akcipher_args_init(hs_common_virtio_crypto_akcipher_args_t *obj);
+void hs_common_virtio_crypto_caps_set_services(hs_common_virtio_crypto_caps_t *obj, uint32_t services);
+void hs_common_virtio_crypto_caps_get_services(const hs_common_virtio_crypto_caps_t *obj, uint32_t * services);
+void hs_common_virtio_crypto_caps_set_algorithms(hs_common_virtio_crypto_caps_t *obj, uint32_t cipher_algo_l, uint32_t cipher_algo_h, uint32_t hash_algo, uint32_t mac_algo_l, uint32_t mac_algo_h, uint32_t aead_algo, uint32_t akcipher_algo);
+void hs_common_virtio_crypto_caps_get_algorithms(const hs_common_virtio_crypto_caps_t *obj, uint32_t * cipher_algo_l, uint32_t * cipher_algo_h, uint32_t * hash_algo, uint32_t * mac_algo_l, uint32_t * mac_algo_h, uint32_t * aead_algo, uint32_t * akcipher_algo);
+void hs_common_virtio_crypto_caps_set_limits(hs_common_virtio_crypto_caps_t *obj, uint32_t max_dataqueues, uint32_t max_cipher_key_len, uint32_t max_auth_key_len, uint64_t max_size);
+void hs_common_virtio_crypto_caps_get_limits(const hs_common_virtio_crypto_caps_t *obj, uint32_t * max_dataqueues, uint32_t * max_cipher_key_len, uint32_t * max_auth_key_len, uint64_t * max_size);
+void hs_common_virtio_crypto_caps_set_features(hs_common_virtio_crypto_caps_t *obj, bool revision_1, bool stateless_cipher, bool stateless_hash, bool stateless_mac, bool stateless_aead, bool stateless_akcipher, bool hw_ready);
+void hs_common_virtio_crypto_caps_get_features(const hs_common_virtio_crypto_caps_t *obj, bool * revision_1, bool * stateless_cipher, bool * stateless_hash, bool * stateless_mac, bool * stateless_aead, bool * stateless_akcipher, bool * hw_ready);
+void hs_common_virtio_crypto_session_params_set_service(hs_common_virtio_crypto_session_params_t *obj, uint32_t service, uint32_t algo, uint32_t op);
+void hs_common_virtio_crypto_session_params_get_service(const hs_common_virtio_crypto_session_params_t *obj, uint32_t * service, uint32_t * algo, uint32_t * op);
+void hs_common_virtio_crypto_session_params_set_symmetric(hs_common_virtio_crypto_session_params_t *obj, uint32_t sym_op_type, uint32_t alg_chain_order, uint32_t hash_mode, uint32_t hash_algo, uint32_t hash_result_len, uint32_t cipher_key_len, uint32_t auth_key_len, uint32_t aad_len, uint32_t tag_len);
+void hs_common_virtio_crypto_session_params_get_symmetric(const hs_common_virtio_crypto_session_params_t *obj, uint32_t * sym_op_type, uint32_t * alg_chain_order, uint32_t * hash_mode, uint32_t * hash_algo, uint32_t * hash_result_len, uint32_t * cipher_key_len, uint32_t * auth_key_len, uint32_t * aad_len, uint32_t * tag_len);
+void hs_common_virtio_crypto_session_params_set_asymmetric(hs_common_virtio_crypto_session_params_t *obj, uint32_t rsa_padding_algo, uint32_t rsa_hash_algo, uint32_t ec_curve_id, uint32_t key_type);
+void hs_common_virtio_crypto_session_params_get_asymmetric(const hs_common_virtio_crypto_session_params_t *obj, uint32_t * rsa_padding_algo, uint32_t * rsa_hash_algo, uint32_t * ec_curve_id, uint32_t * key_type);
+void hs_common_virtio_crypto_hash_args_set_context(hs_common_virtio_crypto_hash_args_t *obj, uint64_t token, void * ctx);
+void hs_common_virtio_crypto_hash_args_get_context(const hs_common_virtio_crypto_hash_args_t *obj, uint64_t * token, void ** ctx);
+void hs_common_virtio_crypto_mac_args_set_context(hs_common_virtio_crypto_mac_args_t *obj, uint64_t token, void * ctx);
+void hs_common_virtio_crypto_mac_args_get_context(const hs_common_virtio_crypto_mac_args_t *obj, uint64_t * token, void ** ctx);
+void hs_common_virtio_crypto_cipher_args_set_context(hs_common_virtio_crypto_cipher_args_t *obj, uint64_t token, void * ctx);
+void hs_common_virtio_crypto_cipher_args_get_context(const hs_common_virtio_crypto_cipher_args_t *obj, uint64_t * token, void ** ctx);
+void hs_common_virtio_crypto_aead_args_set_context(hs_common_virtio_crypto_aead_args_t *obj, uint64_t token, void * ctx);
+void hs_common_virtio_crypto_aead_args_get_context(const hs_common_virtio_crypto_aead_args_t *obj, uint64_t * token, void ** ctx);
+void hs_common_virtio_crypto_akcipher_args_set_context(hs_common_virtio_crypto_akcipher_args_t *obj, uint64_t token, void * ctx);
+void hs_common_virtio_crypto_akcipher_args_get_context(const hs_common_virtio_crypto_akcipher_args_t *obj, uint64_t * token, void ** ctx);
+void hs_common_virtio_crypto_hash_args_set_request(hs_common_virtio_crypto_hash_args_t *obj, uint32_t algo, const uint8_t * src, uint32_t src_len);
+void hs_common_virtio_crypto_hash_args_get_request(const hs_common_virtio_crypto_hash_args_t *obj, uint32_t * algo, const uint8_t ** src, uint32_t * src_len);
+void hs_common_virtio_crypto_hash_args_set_output(hs_common_virtio_crypto_hash_args_t *obj, uint8_t * out, uint32_t out_cap, uint32_t out_len);
+void hs_common_virtio_crypto_hash_args_get_output(const hs_common_virtio_crypto_hash_args_t *obj, uint8_t ** out, uint32_t * out_cap, uint32_t * out_len);
+void hs_common_virtio_crypto_mac_args_set_algorithm(hs_common_virtio_crypto_mac_args_t *obj, uint32_t algo);
+void hs_common_virtio_crypto_mac_args_get_algorithm(const hs_common_virtio_crypto_mac_args_t *obj, uint32_t * algo);
+void hs_common_virtio_crypto_mac_args_set_auth_key(hs_common_virtio_crypto_mac_args_t *obj, const uint8_t * auth_key, uint32_t auth_key_len);
+void hs_common_virtio_crypto_mac_args_get_auth_key(const hs_common_virtio_crypto_mac_args_t *obj, const uint8_t ** auth_key, uint32_t * auth_key_len);
+void hs_common_virtio_crypto_mac_args_set_input(hs_common_virtio_crypto_mac_args_t *obj, const uint8_t * src, uint32_t src_len);
+void hs_common_virtio_crypto_mac_args_get_input(const hs_common_virtio_crypto_mac_args_t *obj, const uint8_t ** src, uint32_t * src_len);
+void hs_common_virtio_crypto_mac_args_set_output(hs_common_virtio_crypto_mac_args_t *obj, uint8_t * out, uint32_t out_cap, uint32_t out_len);
+void hs_common_virtio_crypto_mac_args_get_output(const hs_common_virtio_crypto_mac_args_t *obj, uint8_t ** out, uint32_t * out_cap, uint32_t * out_len);
+void hs_common_virtio_crypto_cipher_args_set_algorithm(hs_common_virtio_crypto_cipher_args_t *obj, uint32_t algo, uint32_t op, uint32_t sym_op_type, uint32_t alg_chain_order, uint32_t hash_mode);
+void hs_common_virtio_crypto_cipher_args_get_algorithm(const hs_common_virtio_crypto_cipher_args_t *obj, uint32_t * algo, uint32_t * op, uint32_t * sym_op_type, uint32_t * alg_chain_order, uint32_t * hash_mode);
+void hs_common_virtio_crypto_cipher_args_set_hash(hs_common_virtio_crypto_cipher_args_t *obj, uint32_t hash_algo, uint32_t hash_result_len);
+void hs_common_virtio_crypto_cipher_args_get_hash(const hs_common_virtio_crypto_cipher_args_t *obj, uint32_t * hash_algo, uint32_t * hash_result_len);
+void hs_common_virtio_crypto_cipher_args_set_cipher_key(hs_common_virtio_crypto_cipher_args_t *obj, const uint8_t * cipher_key, uint32_t cipher_key_len);
+void hs_common_virtio_crypto_cipher_args_get_cipher_key(const hs_common_virtio_crypto_cipher_args_t *obj, const uint8_t ** cipher_key, uint32_t * cipher_key_len);
+void hs_common_virtio_crypto_cipher_args_set_auth_key(hs_common_virtio_crypto_cipher_args_t *obj, const uint8_t * auth_key, uint32_t auth_key_len);
+void hs_common_virtio_crypto_cipher_args_get_auth_key(const hs_common_virtio_crypto_cipher_args_t *obj, const uint8_t ** auth_key, uint32_t * auth_key_len);
+void hs_common_virtio_crypto_cipher_args_set_iv(hs_common_virtio_crypto_cipher_args_t *obj, const uint8_t * iv, uint32_t iv_len);
+void hs_common_virtio_crypto_cipher_args_get_iv(const hs_common_virtio_crypto_cipher_args_t *obj, const uint8_t ** iv, uint32_t * iv_len);
+void hs_common_virtio_crypto_cipher_args_set_src(hs_common_virtio_crypto_cipher_args_t *obj, const uint8_t * src, uint32_t src_len);
+void hs_common_virtio_crypto_cipher_args_get_src(const hs_common_virtio_crypto_cipher_args_t *obj, const uint8_t ** src, uint32_t * src_len);
+void hs_common_virtio_crypto_cipher_args_set_aad(hs_common_virtio_crypto_cipher_args_t *obj, const uint8_t * aad, uint32_t aad_len);
+void hs_common_virtio_crypto_cipher_args_get_aad(const hs_common_virtio_crypto_cipher_args_t *obj, const uint8_t ** aad, uint32_t * aad_len);
+void hs_common_virtio_crypto_cipher_args_set_offsets(hs_common_virtio_crypto_cipher_args_t *obj, uint32_t cipher_start_src_offset, uint32_t len_to_cipher, uint32_t hash_start_src_offset, uint32_t len_to_hash);
+void hs_common_virtio_crypto_cipher_args_get_offsets(const hs_common_virtio_crypto_cipher_args_t *obj, uint32_t * cipher_start_src_offset, uint32_t * len_to_cipher, uint32_t * hash_start_src_offset, uint32_t * len_to_hash);
+void hs_common_virtio_crypto_cipher_args_set_output(hs_common_virtio_crypto_cipher_args_t *obj, uint8_t * dst, uint32_t dst_cap, uint32_t dst_len, uint8_t * hash_out, uint32_t hash_cap, uint32_t hash_len);
+void hs_common_virtio_crypto_cipher_args_get_output(const hs_common_virtio_crypto_cipher_args_t *obj, uint8_t ** dst, uint32_t * dst_cap, uint32_t * dst_len, uint8_t ** hash_out, uint32_t * hash_cap, uint32_t * hash_len);
+void hs_common_virtio_crypto_aead_args_set_algorithm(hs_common_virtio_crypto_aead_args_t *obj, uint32_t algo, uint32_t op, uint32_t tag_len);
+void hs_common_virtio_crypto_aead_args_get_algorithm(const hs_common_virtio_crypto_aead_args_t *obj, uint32_t * algo, uint32_t * op, uint32_t * tag_len);
+void hs_common_virtio_crypto_aead_args_set_key(hs_common_virtio_crypto_aead_args_t *obj, const uint8_t * key, uint32_t key_len);
+void hs_common_virtio_crypto_aead_args_get_key(const hs_common_virtio_crypto_aead_args_t *obj, const uint8_t ** key, uint32_t * key_len);
+void hs_common_virtio_crypto_aead_args_set_iv(hs_common_virtio_crypto_aead_args_t *obj, const uint8_t * iv, uint32_t iv_len);
+void hs_common_virtio_crypto_aead_args_get_iv(const hs_common_virtio_crypto_aead_args_t *obj, const uint8_t ** iv, uint32_t * iv_len);
+void hs_common_virtio_crypto_aead_args_set_input(hs_common_virtio_crypto_aead_args_t *obj, const uint8_t * src, uint32_t src_len);
+void hs_common_virtio_crypto_aead_args_get_input(const hs_common_virtio_crypto_aead_args_t *obj, const uint8_t ** src, uint32_t * src_len);
+void hs_common_virtio_crypto_aead_args_set_aad(hs_common_virtio_crypto_aead_args_t *obj, const uint8_t * aad, uint32_t aad_len);
+void hs_common_virtio_crypto_aead_args_get_aad(const hs_common_virtio_crypto_aead_args_t *obj, const uint8_t ** aad, uint32_t * aad_len);
+void hs_common_virtio_crypto_aead_args_set_output(hs_common_virtio_crypto_aead_args_t *obj, uint8_t * dst, uint32_t dst_cap, uint32_t dst_len);
+void hs_common_virtio_crypto_aead_args_get_output(const hs_common_virtio_crypto_aead_args_t *obj, uint8_t ** dst, uint32_t * dst_cap, uint32_t * dst_len);
+void hs_common_virtio_crypto_akcipher_args_set_algorithm(hs_common_virtio_crypto_akcipher_args_t *obj, uint32_t algo, uint32_t key_type, uint32_t opcode);
+void hs_common_virtio_crypto_akcipher_args_get_algorithm(const hs_common_virtio_crypto_akcipher_args_t *obj, uint32_t * algo, uint32_t * key_type, uint32_t * opcode);
+void hs_common_virtio_crypto_akcipher_args_set_key(hs_common_virtio_crypto_akcipher_args_t *obj, const uint8_t * key, uint32_t key_len);
+void hs_common_virtio_crypto_akcipher_args_get_key(const hs_common_virtio_crypto_akcipher_args_t *obj, const uint8_t ** key, uint32_t * key_len);
+void hs_common_virtio_crypto_akcipher_args_set_params(hs_common_virtio_crypto_akcipher_args_t *obj, uint32_t rsa_padding_algo, uint32_t rsa_hash_algo, uint32_t ec_curve_id);
+void hs_common_virtio_crypto_akcipher_args_get_params(const hs_common_virtio_crypto_akcipher_args_t *obj, uint32_t * rsa_padding_algo, uint32_t * rsa_hash_algo, uint32_t * ec_curve_id);
+void hs_common_virtio_crypto_akcipher_args_set_input(hs_common_virtio_crypto_akcipher_args_t *obj, const uint8_t * src, uint32_t src_len, uint32_t verify_data_len);
+void hs_common_virtio_crypto_akcipher_args_get_input(const hs_common_virtio_crypto_akcipher_args_t *obj, const uint8_t ** src, uint32_t * src_len, uint32_t * verify_data_len);
+void hs_common_virtio_crypto_akcipher_args_set_output(hs_common_virtio_crypto_akcipher_args_t *obj, uint8_t * dst, uint32_t dst_cap, uint32_t dst_len);
+void hs_common_virtio_crypto_akcipher_args_get_output(const hs_common_virtio_crypto_akcipher_args_t *obj, uint8_t ** dst, uint32_t * dst_cap, uint32_t * dst_len);
+
+void hs_common_virtio_crypto_backend_set_caps_ready(
+        hs_common_virtio_crypto_backend_t *backend,
+        const hs_common_virtio_crypto_caps_t *caps, uint32_t queue_size,
+        int (*get_caps)(hs_common_virtio_crypto_t *dev, hs_common_virtio_crypto_caps_t *caps),
+        int (*is_ready)(hs_common_virtio_crypto_t *dev, uint32_t *ready));
+void hs_common_virtio_crypto_backend_get_caps_ready(
+        const hs_common_virtio_crypto_backend_t *backend,
+        hs_common_virtio_crypto_caps_t *caps, uint32_t *queue_size,
+        int (**get_caps)(hs_common_virtio_crypto_t *dev, hs_common_virtio_crypto_caps_t *caps),
+        int (**is_ready)(hs_common_virtio_crypto_t *dev, uint32_t *ready));
+void hs_common_virtio_crypto_backend_set_session_callbacks(
+        hs_common_virtio_crypto_backend_t *backend,
+        int (*session_create)(hs_common_virtio_crypto_t *dev, uint64_t token, void *ctx, const hs_common_virtio_crypto_session_params_t *p, const uint8_t *key, uint32_t key_len, const uint8_t *auth_key, uint32_t auth_key_len, uintptr_t *handle),
+        int (*session_destroy)(hs_common_virtio_crypto_t *dev, uint64_t token, void *ctx, uintptr_t handle));
+void hs_common_virtio_crypto_backend_get_session_callbacks(
+        const hs_common_virtio_crypto_backend_t *backend,
+        int (**session_create)(hs_common_virtio_crypto_t *dev, uint64_t token, void *ctx, const hs_common_virtio_crypto_session_params_t *p, const uint8_t *key, uint32_t key_len, const uint8_t *auth_key, uint32_t auth_key_len, uintptr_t *handle),
+        int (**session_destroy)(hs_common_virtio_crypto_t *dev, uint64_t token, void *ctx, uintptr_t handle));
+void hs_common_virtio_crypto_backend_set_hash_callback(
+        hs_common_virtio_crypto_backend_t *backend,
+        int (*hash)(hs_common_virtio_crypto_t *dev, uintptr_t session_handle, hs_common_virtio_crypto_hash_args_t *args));
+void hs_common_virtio_crypto_backend_get_hash_callback(
+        const hs_common_virtio_crypto_backend_t *backend,
+        int (**hash)(hs_common_virtio_crypto_t *dev, uintptr_t session_handle, hs_common_virtio_crypto_hash_args_t *args));
+void hs_common_virtio_crypto_backend_set_mac_callback(
+        hs_common_virtio_crypto_backend_t *backend,
+        int (*mac)(hs_common_virtio_crypto_t *dev, uintptr_t session_handle, hs_common_virtio_crypto_mac_args_t *args));
+void hs_common_virtio_crypto_backend_get_mac_callback(
+        const hs_common_virtio_crypto_backend_t *backend,
+        int (**mac)(hs_common_virtio_crypto_t *dev, uintptr_t session_handle, hs_common_virtio_crypto_mac_args_t *args));
+void hs_common_virtio_crypto_backend_set_cipher_callback(
+        hs_common_virtio_crypto_backend_t *backend,
+        int (*cipher)(hs_common_virtio_crypto_t *dev, uintptr_t session_handle, hs_common_virtio_crypto_cipher_args_t *args));
+void hs_common_virtio_crypto_backend_get_cipher_callback(
+        const hs_common_virtio_crypto_backend_t *backend,
+        int (**cipher)(hs_common_virtio_crypto_t *dev, uintptr_t session_handle, hs_common_virtio_crypto_cipher_args_t *args));
+void hs_common_virtio_crypto_backend_set_aead_callback(
+        hs_common_virtio_crypto_backend_t *backend,
+        int (*aead)(hs_common_virtio_crypto_t *dev, uintptr_t session_handle, hs_common_virtio_crypto_aead_args_t *args));
+void hs_common_virtio_crypto_backend_get_aead_callback(
+        const hs_common_virtio_crypto_backend_t *backend,
+        int (**aead)(hs_common_virtio_crypto_t *dev, uintptr_t session_handle, hs_common_virtio_crypto_aead_args_t *args));
+void hs_common_virtio_crypto_backend_set_akcipher_callback(
+        hs_common_virtio_crypto_backend_t *backend,
+        int (*akcipher)(hs_common_virtio_crypto_t *dev, uintptr_t session_handle, hs_common_virtio_crypto_akcipher_args_t *args));
+void hs_common_virtio_crypto_backend_get_akcipher_callback(
+        const hs_common_virtio_crypto_backend_t *backend,
+        int (**akcipher)(hs_common_virtio_crypto_t *dev, uintptr_t session_handle, hs_common_virtio_crypto_akcipher_args_t *args));
+void hs_common_virtio_crypto_backend_set_ipsec_callback(
+        hs_common_virtio_crypto_backend_t *backend,
+        int (*ipsec)(hs_common_virtio_crypto_t *dev, uintptr_t session_or_resource, const uint8_t *src, uint32_t src_len, uint8_t *dst, uint32_t dst_cap, uint32_t *dst_len));
+void hs_common_virtio_crypto_backend_get_ipsec_callback(
+        const hs_common_virtio_crypto_backend_t *backend,
+        int (**ipsec)(hs_common_virtio_crypto_t *dev, uintptr_t session_or_resource, const uint8_t *src, uint32_t src_len, uint8_t *dst, uint32_t dst_cap, uint32_t *dst_len));
+void hs_common_virtio_crypto_backend_set_completion_callback(
+        hs_common_virtio_crypto_backend_t *backend,
+        int (*poll_completions)(hs_common_virtio_crypto_t *dev, void (*cb)(hs_common_virtio_crypto_t *dev, uint64_t token, void *req_ctx, int status), hs_common_virtio_crypto_t *poll_ctx, uint32_t max));
+void hs_common_virtio_crypto_backend_get_completion_callback(
+        const hs_common_virtio_crypto_backend_t *backend,
+        int (**poll_completions)(hs_common_virtio_crypto_t *dev, void (*cb)(hs_common_virtio_crypto_t *dev, uint64_t token, void *req_ctx, int status), hs_common_virtio_crypto_t *poll_ctx, uint32_t max));
+void hs_common_virtio_crypto_backend_set_lifecycle_callbacks(
+        hs_common_virtio_crypto_backend_t *backend,
+        void (*cancel)(hs_common_virtio_crypto_t *dev, uint64_t token, void *ctx),
+        void (*reset)(hs_common_virtio_crypto_t *dev));
+void hs_common_virtio_crypto_backend_get_lifecycle_callbacks(
+        const hs_common_virtio_crypto_backend_t *backend,
+        void (**cancel)(hs_common_virtio_crypto_t *dev, uint64_t token, void *ctx),
+        void (**reset)(hs_common_virtio_crypto_t *dev));
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

@@ -117,3 +117,112 @@ bool virtio_mem_config_write_cb(hs_common_virtio_device_t *base, uint32_t offset
     (void)legacy_native;
     return false;
 }
+
+void hs_common_virtio_mem_backend_config_init(hs_common_virtio_mem_backend_config_t *config)
+{
+    if(config == NULL)
+    {
+        return;
+    }
+    memset(config, 0, sizeof(*config));
+    config->block_size = 0x1000u;
+    config->node_id = 5u;
+    config->node_id_valid = 1u;
+    config->addr = 0x100000u;
+    config->region_size = 0x4000u;
+    config->usable_region_size = 0x2000u;
+    config->requested_size = 0x2000u;
+    config->unplugged_inaccessible = 1u;
+    config->require_unplugged_inaccessible = 0u;
+    config->supports_persistent_suspend = 1u;
+}
+
+void hs_common_virtio_mem_backend_config_set_block(
+        hs_common_virtio_mem_backend_config_t *config,
+        uint64_t block_size, uint16_t node_id, uint8_t node_id_valid)
+{
+    if(config == NULL) return;
+    config->block_size = block_size;
+    config->node_id = node_id;
+    config->node_id_valid = node_id_valid;
+}
+
+void hs_common_virtio_mem_backend_config_get_block(
+        const hs_common_virtio_mem_backend_config_t *config,
+        uint64_t *block_size, uint16_t *node_id, uint8_t *node_id_valid)
+{
+    if(block_size != NULL)
+    {
+        *block_size = config != NULL ? config->block_size : 0u;
+    }
+    if(node_id != NULL) *node_id = config != NULL ? config->node_id : 0u;
+    if(node_id_valid != NULL)
+    {
+        *node_id_valid = config != NULL ? config->node_id_valid : 0u;
+    }
+}
+
+void hs_common_virtio_mem_backend_config_set_region(
+        hs_common_virtio_mem_backend_config_t *config,
+        uint64_t addr, uint64_t region_size,
+        uint64_t usable_region_size, uint64_t requested_size)
+{
+    if(config == NULL) return;
+    config->addr = addr;
+    config->region_size = region_size;
+    config->usable_region_size = usable_region_size;
+    config->requested_size = requested_size;
+}
+
+void hs_common_virtio_mem_backend_config_get_region(
+        const hs_common_virtio_mem_backend_config_t *config,
+        uint64_t *addr, uint64_t *region_size,
+        uint64_t *usable_region_size, uint64_t *requested_size)
+{
+    if(addr != NULL) *addr = config != NULL ? config->addr : 0u;
+    if(region_size != NULL)
+    {
+        *region_size = config != NULL ? config->region_size : 0u;
+    }
+    if(usable_region_size != NULL)
+    {
+        *usable_region_size = config != NULL ? config->usable_region_size : 0u;
+    }
+    if(requested_size != NULL)
+    {
+        *requested_size = config != NULL ? config->requested_size : 0u;
+    }
+}
+
+void hs_common_virtio_mem_backend_config_set_features(
+        hs_common_virtio_mem_backend_config_t *config,
+        uint8_t unplugged_inaccessible, uint8_t require_unplugged_inaccessible,
+        uint8_t supports_persistent_suspend)
+{
+    if(config == NULL) return;
+    config->unplugged_inaccessible = unplugged_inaccessible;
+    config->require_unplugged_inaccessible = require_unplugged_inaccessible;
+    config->supports_persistent_suspend = supports_persistent_suspend;
+}
+
+void hs_common_virtio_mem_backend_config_get_features(
+        const hs_common_virtio_mem_backend_config_t *config,
+        uint8_t *unplugged_inaccessible, uint8_t *require_unplugged_inaccessible,
+        uint8_t *supports_persistent_suspend)
+{
+    if(unplugged_inaccessible != NULL)
+    {
+        *unplugged_inaccessible = config != NULL ?
+                config->unplugged_inaccessible : 0u;
+    }
+    if(require_unplugged_inaccessible != NULL)
+    {
+        *require_unplugged_inaccessible = config != NULL ?
+                config->require_unplugged_inaccessible : 0u;
+    }
+    if(supports_persistent_suspend != NULL)
+    {
+        *supports_persistent_suspend = config != NULL ?
+                config->supports_persistent_suspend : 0u;
+    }
+}

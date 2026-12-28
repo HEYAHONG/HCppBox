@@ -231,6 +231,111 @@ uint32_t hs_common_virtio_balloon_get_hint_cmd_id_locked(
 uint32_t hs_common_virtio_balloon_get_hint_cmd_id(
         const hs_common_virtio_balloon_t *dev);
 
+void hs_common_virtio_balloon_runtime_init(hs_common_virtio_balloon_runtime_t *runtime);
+void hs_common_virtio_balloon_runtime_set_io(hs_common_virtio_balloon_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem,
+        const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr);
+void hs_common_virtio_balloon_runtime_get_io(const hs_common_virtio_balloon_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem, hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr);
+void hs_common_virtio_balloon_runtime_set_transport_version(hs_common_virtio_balloon_runtime_t *runtime,
+        uint32_t transport_version);
+uint32_t hs_common_virtio_balloon_runtime_get_transport_version(const hs_common_virtio_balloon_runtime_t *runtime);
+
+void hs_common_virtio_balloon_pages_init(hs_common_virtio_balloon_pages_t *pages);
+void hs_common_virtio_balloon_pages_set_accessor(hs_common_virtio_balloon_pages_t *pages,
+        hs_common_virtio_balloon_page_ctx_t *ctx, uint16_t count,
+        bool (*get)(hs_common_virtio_balloon_page_ctx_t *ctx, uint64_t token,
+                uint32_t generation, uint16_t index, uint64_t *gpa, size_t *len),
+        bool (*write)(hs_common_virtio_balloon_page_ctx_t *ctx, uint64_t token,
+                uint32_t generation, uint16_t index, size_t off,
+                const uint8_t *data, size_t len));
+void hs_common_virtio_balloon_pages_get_accessor(
+        const hs_common_virtio_balloon_pages_t *pages,
+        hs_common_virtio_balloon_page_ctx_t **ctx, uint16_t *count,
+        bool (**get)(hs_common_virtio_balloon_page_ctx_t *ctx, uint64_t token,
+                uint32_t generation, uint16_t index, uint64_t *gpa, size_t *len),
+        bool (**write)(hs_common_virtio_balloon_page_ctx_t *ctx, uint64_t token,
+                uint32_t generation, uint16_t index, size_t off,
+                const uint8_t *data, size_t len));
+
+void hs_common_virtio_balloon_backend_init(hs_common_virtio_balloon_backend_t *backend);
+void hs_common_virtio_balloon_backend_set_usr(hs_common_virtio_balloon_backend_t *backend,
+        void *usr);
+void *hs_common_virtio_balloon_backend_get_usr(
+        const hs_common_virtio_balloon_backend_t *backend);
+void hs_common_virtio_balloon_backend_set_policy(
+        hs_common_virtio_balloon_backend_t *backend, uint32_t capabilities,
+        bool require_must_tell_host, bool reporting_requires_poison);
+void hs_common_virtio_balloon_backend_get_policy(
+        const hs_common_virtio_balloon_backend_t *backend, uint32_t *capabilities,
+        bool *require_must_tell_host, bool *reporting_requires_poison);
+void hs_common_virtio_balloon_backend_set_page_callbacks(
+        hs_common_virtio_balloon_backend_t *backend,
+        bool (*inflate_pfn)(hs_common_virtio_balloon_t *dev, uint32_t pfn),
+        bool (*deflate_pfn)(hs_common_virtio_balloon_t *dev, uint32_t pfn));
+void hs_common_virtio_balloon_backend_get_page_callbacks(
+        const hs_common_virtio_balloon_backend_t *backend,
+        bool (**inflate_pfn)(hs_common_virtio_balloon_t *dev, uint32_t pfn),
+        bool (**deflate_pfn)(hs_common_virtio_balloon_t *dev, uint32_t pfn));
+void hs_common_virtio_balloon_backend_set_stats_callbacks(
+        hs_common_virtio_balloon_backend_t *backend,
+        void (*stats_begin)(hs_common_virtio_balloon_t *dev),
+        void (*stats_tag)(hs_common_virtio_balloon_t *dev, uint16_t tag, uint64_t val),
+        void (*stats_commit)(hs_common_virtio_balloon_t *dev),
+        bool (*stats_poll)(hs_common_virtio_balloon_t *dev),
+        void (*stats_reset)(hs_common_virtio_balloon_t *dev));
+void hs_common_virtio_balloon_backend_get_stats_callbacks(
+        const hs_common_virtio_balloon_backend_t *backend,
+        void (**stats_begin)(hs_common_virtio_balloon_t *dev),
+        void (**stats_tag)(hs_common_virtio_balloon_t *dev, uint16_t tag, uint64_t val),
+        void (**stats_commit)(hs_common_virtio_balloon_t *dev),
+        bool (**stats_poll)(hs_common_virtio_balloon_t *dev),
+        void (**stats_reset)(hs_common_virtio_balloon_t *dev));
+void hs_common_virtio_balloon_backend_set_request_callbacks(
+        hs_common_virtio_balloon_backend_t *backend,
+        hs_common_virtio_balloon_backend_result_t (*hint_pages)(
+                hs_common_virtio_balloon_t *dev, uint64_t token, void *ctx,
+                uint32_t cmd_id, const hs_common_virtio_balloon_pages_t *pages),
+        hs_common_virtio_balloon_backend_result_t (*report_pages)(
+                hs_common_virtio_balloon_t *dev, uint64_t token, void *ctx,
+                const hs_common_virtio_balloon_pages_t *pages,
+                bool poison_negotiated, uint32_t poison_val),
+        void (*cancel)(hs_common_virtio_balloon_t *dev, uint64_t token, void *ctx));
+void hs_common_virtio_balloon_backend_get_request_callbacks(
+        const hs_common_virtio_balloon_backend_t *backend,
+        hs_common_virtio_balloon_backend_result_t (**hint_pages)(
+                hs_common_virtio_balloon_t *dev, uint64_t token, void *ctx,
+                uint32_t cmd_id, const hs_common_virtio_balloon_pages_t *pages),
+        hs_common_virtio_balloon_backend_result_t (**report_pages)(
+                hs_common_virtio_balloon_t *dev, uint64_t token, void *ctx,
+                const hs_common_virtio_balloon_pages_t *pages,
+                bool poison_negotiated, uint32_t poison_val),
+        void (**cancel)(hs_common_virtio_balloon_t *dev, uint64_t token, void *ctx));
+void hs_common_virtio_balloon_backend_set_config_callbacks(
+        hs_common_virtio_balloon_backend_t *backend,
+        void (*actual_changed)(hs_common_virtio_balloon_t *dev, uint32_t actual),
+        void (*poison_val_changed)(hs_common_virtio_balloon_t *dev,
+                uint32_t poison_val));
+void hs_common_virtio_balloon_backend_get_config_callbacks(
+        const hs_common_virtio_balloon_backend_t *backend,
+        void (**actual_changed)(hs_common_virtio_balloon_t *dev, uint32_t actual),
+        void (**poison_val_changed)(hs_common_virtio_balloon_t *dev,
+                uint32_t poison_val));
+void hs_common_virtio_balloon_backend_set_lifecycle(
+        hs_common_virtio_balloon_backend_t *backend,
+        hs_common_virtio_suspend_result_t (*suspend)(hs_common_virtio_balloon_t *dev,
+                bool suspend),
+        void (*reset)(hs_common_virtio_balloon_t *dev),
+        void (*deinit)(hs_common_virtio_balloon_t *dev));
+void hs_common_virtio_balloon_backend_get_lifecycle(
+        const hs_common_virtio_balloon_backend_t *backend,
+        hs_common_virtio_suspend_result_t (**suspend)(hs_common_virtio_balloon_t *dev,
+                bool suspend),
+        void (**reset)(hs_common_virtio_balloon_t *dev),
+        void (**deinit)(hs_common_virtio_balloon_t *dev));
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

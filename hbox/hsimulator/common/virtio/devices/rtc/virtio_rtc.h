@@ -167,6 +167,81 @@ void hs_common_virtio_rtc_notify_alarm_locked(hs_common_virtio_rtc_t *dev,
 void hs_common_virtio_rtc_notify_alarm(hs_common_virtio_rtc_t *dev,
         uint16_t clock_id);
 
+void hs_common_virtio_rtc_runtime_init(hs_common_virtio_rtc_runtime_t *runtime);
+void hs_common_virtio_rtc_runtime_set_io(hs_common_virtio_rtc_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem,
+        const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr);
+void hs_common_virtio_rtc_runtime_get_io(const hs_common_virtio_rtc_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem, hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr);
+void hs_common_virtio_rtc_runtime_set_transport_version(hs_common_virtio_rtc_runtime_t *runtime,
+        uint32_t transport_version);
+uint32_t hs_common_virtio_rtc_runtime_get_transport_version(const hs_common_virtio_rtc_runtime_t *runtime);
+
+void hs_common_virtio_rtc_clock_info_init(
+        hs_common_virtio_rtc_clock_info_t *clock_info);
+void hs_common_virtio_rtc_clock_info_set_type(
+        hs_common_virtio_rtc_clock_info_t *clock_info, uint8_t type,
+        uint8_t leap_second_smearing);
+void hs_common_virtio_rtc_clock_info_get_type(
+        const hs_common_virtio_rtc_clock_info_t *clock_info, uint8_t *type,
+        uint8_t *leap_second_smearing);
+void hs_common_virtio_rtc_clock_info_set_alarm_capable(
+        hs_common_virtio_rtc_clock_info_t *clock_info, bool alarm_capable);
+bool hs_common_virtio_rtc_clock_info_get_alarm_capable(
+        const hs_common_virtio_rtc_clock_info_t *clock_info);
+void hs_common_virtio_rtc_clock_info_set_cross_counter_mask(
+        hs_common_virtio_rtc_clock_info_t *clock_info, uint32_t mask);
+uint32_t hs_common_virtio_rtc_clock_info_get_cross_counter_mask(
+        const hs_common_virtio_rtc_clock_info_t *clock_info);
+
+void hs_common_virtio_rtc_backend_init(hs_common_virtio_rtc_backend_t *backend);
+void hs_common_virtio_rtc_backend_set_usr(hs_common_virtio_rtc_backend_t *backend,
+        void *usr);
+void *hs_common_virtio_rtc_backend_get_usr(const hs_common_virtio_rtc_backend_t *backend);
+void hs_common_virtio_rtc_backend_set_clocks(hs_common_virtio_rtc_backend_t *backend,
+        const hs_common_virtio_rtc_clock_info_t *clocks, uint16_t num_clocks);
+void hs_common_virtio_rtc_backend_get_clocks(
+        const hs_common_virtio_rtc_backend_t *backend,
+        const hs_common_virtio_rtc_clock_info_t **clocks, uint16_t *num_clocks);
+void hs_common_virtio_rtc_backend_set_clock_callbacks(
+        hs_common_virtio_rtc_backend_t *backend,
+        hs_common_virtio_rtc_backend_result_t (*read_clock_snapshot)(
+                hs_common_virtio_rtc_t *dev, uint16_t clock_id,
+                uint64_t *reading_ns),
+        hs_common_virtio_rtc_backend_result_t (*read_clock)(hs_common_virtio_rtc_t *dev,
+                uint64_t token, void *ctx, uint16_t clock_id, uint64_t *reading_ns),
+        hs_common_virtio_rtc_backend_result_t (*read_cross)(hs_common_virtio_rtc_t *dev,
+                uint64_t token, void *ctx, uint16_t clock_id, uint8_t hw_counter,
+                uint64_t *reading_ns, uint64_t *counter_cycles),
+        hs_common_virtio_rtc_backend_result_t (*cross_cap)(hs_common_virtio_rtc_t *dev,
+                uint16_t clock_id, uint8_t hw_counter, uint8_t *supported));
+void hs_common_virtio_rtc_backend_get_clock_callbacks(
+        const hs_common_virtio_rtc_backend_t *backend,
+        hs_common_virtio_rtc_backend_result_t (**read_clock_snapshot)(
+                hs_common_virtio_rtc_t *dev, uint16_t clock_id,
+                uint64_t *reading_ns),
+        hs_common_virtio_rtc_backend_result_t (**read_clock)(hs_common_virtio_rtc_t *dev,
+                uint64_t token, void *ctx, uint16_t clock_id, uint64_t *reading_ns),
+        hs_common_virtio_rtc_backend_result_t (**read_cross)(hs_common_virtio_rtc_t *dev,
+                uint64_t token, void *ctx, uint16_t clock_id, uint8_t hw_counter,
+                uint64_t *reading_ns, uint64_t *counter_cycles),
+        hs_common_virtio_rtc_backend_result_t (**cross_cap)(hs_common_virtio_rtc_t *dev,
+                uint16_t clock_id, uint8_t hw_counter, uint8_t *supported));
+void hs_common_virtio_rtc_backend_set_lifecycle(
+        hs_common_virtio_rtc_backend_t *backend,
+        void (*cancel)(hs_common_virtio_rtc_t *dev, uint64_t token, void *ctx),
+        hs_common_virtio_suspend_result_t (*suspend)(hs_common_virtio_rtc_t *dev,
+                bool suspend),
+        void (*deinit)(hs_common_virtio_rtc_t *dev));
+void hs_common_virtio_rtc_backend_get_lifecycle(
+        const hs_common_virtio_rtc_backend_t *backend,
+        void (**cancel)(hs_common_virtio_rtc_t *dev, uint64_t token, void *ctx),
+        hs_common_virtio_suspend_result_t (**suspend)(hs_common_virtio_rtc_t *dev,
+                bool suspend),
+        void (**deinit)(hs_common_virtio_rtc_t *dev));
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

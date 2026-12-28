@@ -6,20 +6,18 @@
 static inline hs_common_virtio_guest_mem_t hs_vt_mem_get(hs_virtio_test_mem_t *m)
 {
     hs_common_virtio_guest_mem_t mem;
-    memset(&mem, 0, sizeof(mem));
-    mem.read = hs_virtio_test_mem_read_cb;
-    mem.write = hs_virtio_test_mem_write_cb;
-    mem.usr = m;
+    hs_common_virtio_guest_mem_init(&mem);
+    hs_common_virtio_guest_mem_set_callbacks(&mem,
+            hs_virtio_test_mem_read_cb, hs_virtio_test_mem_write_cb, m);
     return mem;
 }
 
 static inline hs_common_virtio_lock_t hs_vt_lock_get(hs_virtio_test_lock_t *l)
 {
     hs_common_virtio_lock_t lock;
-    memset(&lock, 0, sizeof(lock));
-    lock.lock = hs_virtio_test_lock_cb;
-    lock.unlock = hs_virtio_test_unlock_cb;
-    lock.usr = l;
+    hs_common_virtio_lock_init(&lock);
+    hs_common_virtio_lock_set_callbacks(&lock,
+            hs_virtio_test_lock_cb, hs_virtio_test_unlock_cb, l);
     return lock;
 }
 

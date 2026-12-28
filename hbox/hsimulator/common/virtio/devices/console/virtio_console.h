@@ -193,6 +193,100 @@ typedef struct hs_common_virtio_console_runtime
     uint32_t transport_version;
 } hs_common_virtio_console_runtime_t;
 
+
+void hs_common_virtio_console_port_cfg_init(hs_common_virtio_console_port_cfg_t *cfg);
+void hs_common_virtio_console_port_cfg_set_size(hs_common_virtio_console_port_cfg_t *cfg,
+        uint16_t cols, uint16_t rows);
+void hs_common_virtio_console_port_cfg_get_size(const hs_common_virtio_console_port_cfg_t *cfg,
+        uint16_t *cols, uint16_t *rows);
+void hs_common_virtio_console_port_cfg_set_name(hs_common_virtio_console_port_cfg_t *cfg,
+        const char *name, uint8_t name_len);
+void hs_common_virtio_console_port_cfg_get_name(const hs_common_virtio_console_port_cfg_t *cfg,
+        const char **name, uint8_t *name_len);
+void hs_common_virtio_console_port_cfg_set_flags(hs_common_virtio_console_port_cfg_t *cfg,
+        bool is_console, bool exists, bool host_open);
+void hs_common_virtio_console_port_cfg_get_flags(const hs_common_virtio_console_port_cfg_t *cfg,
+        bool *is_console, bool *exists, bool *host_open);
+
+void hs_common_virtio_console_params_init(hs_common_virtio_console_params_t *params);
+void hs_common_virtio_console_params_set_features(hs_common_virtio_console_params_t *params,
+        uint16_t features);
+void hs_common_virtio_console_params_get_features(const hs_common_virtio_console_params_t *params,
+        uint16_t *features);
+void hs_common_virtio_console_params_set_size(hs_common_virtio_console_params_t *params,
+        uint16_t cols, uint16_t rows);
+void hs_common_virtio_console_params_get_size(const hs_common_virtio_console_params_t *params,
+        uint16_t *cols, uint16_t *rows, bool *cols_rows_valid);
+void hs_common_virtio_console_params_set_ports(hs_common_virtio_console_params_t *params,
+        const hs_common_virtio_console_port_cfg_t *ports, uint32_t max_nr_ports);
+void hs_common_virtio_console_params_get_ports(const hs_common_virtio_console_params_t *params,
+        const hs_common_virtio_console_port_cfg_t **ports, uint32_t *max_nr_ports);
+
+void hs_common_virtio_console_backend_init(hs_common_virtio_console_backend_t *backend);
+void hs_common_virtio_console_backend_set_usr(hs_common_virtio_console_backend_t *backend,
+        void *usr);
+void *hs_common_virtio_console_backend_get_usr(const hs_common_virtio_console_backend_t *backend);
+void hs_common_virtio_console_backend_set_params(hs_common_virtio_console_backend_t *backend,
+        const hs_common_virtio_console_params_t *params);
+void hs_common_virtio_console_backend_get_params(const hs_common_virtio_console_backend_t *backend,
+        hs_common_virtio_console_params_t *params);
+void hs_common_virtio_console_backend_set_event_callbacks(
+        hs_common_virtio_console_backend_t *backend,
+        void (*emerg_write)(hs_common_virtio_console_t *dev, uint8_t ch),
+        void (*port_open)(hs_common_virtio_console_t *dev, uint32_t port_id, bool open),
+        void (*port_ready)(hs_common_virtio_console_t *dev, uint32_t port_id),
+        void (*port_removed)(hs_common_virtio_console_t *dev, uint32_t port_id));
+void hs_common_virtio_console_backend_get_event_callbacks(
+        const hs_common_virtio_console_backend_t *backend,
+        void (**emerg_write)(hs_common_virtio_console_t *dev, uint8_t ch),
+        void (**port_open)(hs_common_virtio_console_t *dev, uint32_t port_id, bool open),
+        void (**port_ready)(hs_common_virtio_console_t *dev, uint32_t port_id),
+        void (**port_removed)(hs_common_virtio_console_t *dev, uint32_t port_id));
+void hs_common_virtio_console_backend_set_tx_callbacks(
+        hs_common_virtio_console_backend_t *backend,
+        size_t (*port_tx)(hs_common_virtio_console_t *dev, uint32_t port_id,
+                const uint8_t *data, size_t len, uint64_t token, void *ctx),
+        void (*port_tx_cancel)(hs_common_virtio_console_t *dev, uint64_t token, void *ctx));
+void hs_common_virtio_console_backend_get_tx_callbacks(
+        const hs_common_virtio_console_backend_t *backend,
+        size_t (**port_tx)(hs_common_virtio_console_t *dev, uint32_t port_id,
+                const uint8_t *data, size_t len, uint64_t token, void *ctx),
+        void (**port_tx_cancel)(hs_common_virtio_console_t *dev, uint64_t token, void *ctx));
+void hs_common_virtio_console_backend_set_rx_callbacks(
+        hs_common_virtio_console_backend_t *backend,
+        int (*rx_poll)(hs_common_virtio_console_t *dev, uint32_t port_id,
+                const uint8_t **data, size_t *len),
+        void (*rx_consume)(hs_common_virtio_console_t *dev, uint32_t port_id,
+                size_t consumed));
+void hs_common_virtio_console_backend_get_rx_callbacks(
+        const hs_common_virtio_console_backend_t *backend,
+        int (**rx_poll)(hs_common_virtio_console_t *dev, uint32_t port_id,
+                const uint8_t **data, size_t *len),
+        void (**rx_consume)(hs_common_virtio_console_t *dev, uint32_t port_id,
+                size_t consumed));
+void hs_common_virtio_console_backend_set_lifecycle_callbacks(
+        hs_common_virtio_console_backend_t *backend,
+        void (*queue_reset)(hs_common_virtio_console_t *dev, uint16_t queue_index),
+        void (*reset)(hs_common_virtio_console_t *dev),
+        void (*stop)(hs_common_virtio_console_t *dev));
+void hs_common_virtio_console_backend_get_lifecycle_callbacks(
+        const hs_common_virtio_console_backend_t *backend,
+        void (**queue_reset)(hs_common_virtio_console_t *dev, uint16_t queue_index),
+        void (**reset)(hs_common_virtio_console_t *dev),
+        void (**stop)(hs_common_virtio_console_t *dev));
+
+void hs_common_virtio_console_runtime_init(hs_common_virtio_console_runtime_t *runtime);
+void hs_common_virtio_console_runtime_set_io(hs_common_virtio_console_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem, const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr);
+void hs_common_virtio_console_runtime_set_transport_version(
+        hs_common_virtio_console_runtime_t *runtime, uint32_t version);
+void hs_common_virtio_console_runtime_get_io(const hs_common_virtio_console_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem, hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr);
+uint32_t hs_common_virtio_console_runtime_get_transport_version(
+        const hs_common_virtio_console_runtime_t *runtime);
+
 size_t hs_common_virtio_console_get_size(void);
 hs_common_virtio_error_t hs_common_virtio_console_init(hs_common_virtio_console_t *dev,
         const hs_common_virtio_console_backend_t *backend,

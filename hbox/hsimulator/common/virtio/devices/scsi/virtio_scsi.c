@@ -332,3 +332,254 @@ hs_common_virtio_error_t hs_common_virtio_scsi_loop(hs_common_virtio_scsi_t *dev
     }
     return hs_common_virtio_mmio_loop(&dev->mmio);
 }
+
+void hs_common_virtio_scsi_runtime_init(hs_common_virtio_scsi_runtime_t *runtime)
+{
+    if(runtime == NULL)
+    {
+        return;
+    }
+    memset(runtime, 0, sizeof(*runtime));
+    runtime->transport_version = HS_COMMON_VIRTIO_MMIO_VERSION_3;
+}
+
+void hs_common_virtio_scsi_runtime_set_io(hs_common_virtio_scsi_runtime_t *runtime,
+        const hs_common_virtio_guest_mem_t *mem,
+        const hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t irq, void *irq_usr)
+{
+    if(runtime == NULL)
+    {
+        return;
+    }
+    if(mem != NULL)
+    {
+        runtime->mem = *mem;
+    }
+    else
+    {
+        hs_common_virtio_guest_mem_init(&runtime->mem);
+    }
+    if(lock != NULL)
+    {
+        runtime->lock = *lock;
+    }
+    else
+    {
+        hs_common_virtio_lock_init(&runtime->lock);
+    }
+    runtime->irq = irq;
+    runtime->irq_usr = irq_usr;
+}
+
+void hs_common_virtio_scsi_runtime_get_io(const hs_common_virtio_scsi_runtime_t *runtime,
+        hs_common_virtio_guest_mem_t *mem,
+        hs_common_virtio_lock_t *lock,
+        hs_common_virtio_irq_callback_t *irq, void **irq_usr)
+{
+    if(mem != NULL)
+    {
+        if(runtime != NULL)
+        {
+            *mem = runtime->mem;
+        }
+        else
+        {
+            hs_common_virtio_guest_mem_init(mem);
+        }
+    }
+    if(lock != NULL)
+    {
+        if(runtime != NULL)
+        {
+            *lock = runtime->lock;
+        }
+        else
+        {
+            hs_common_virtio_lock_init(lock);
+        }
+    }
+    if(irq != NULL)
+    {
+        *irq = runtime != NULL ? runtime->irq : NULL;
+    }
+    if(irq_usr != NULL)
+    {
+        *irq_usr = runtime != NULL ? runtime->irq_usr : NULL;
+    }
+}
+
+void hs_common_virtio_scsi_runtime_set_transport_version(
+        hs_common_virtio_scsi_runtime_t *runtime, uint32_t transport_version)
+{
+    if(runtime != NULL)
+    {
+        runtime->transport_version = transport_version;
+    }
+}
+
+uint32_t hs_common_virtio_scsi_runtime_get_transport_version(
+        const hs_common_virtio_scsi_runtime_t *runtime)
+{
+    return runtime != NULL ? runtime->transport_version : 0u;
+}
+
+void hs_common_virtio_scsi_backend_init(hs_common_virtio_scsi_backend_t *backend)
+{
+    if(backend != NULL)
+    {
+        memset(backend, 0, sizeof(*backend));
+    }
+}
+
+void hs_common_virtio_scsi_backend_set_usr(hs_common_virtio_scsi_backend_t *backend, void *usr)
+{
+    if(backend != NULL)
+    {
+        backend->usr = usr;
+    }
+}
+
+void *hs_common_virtio_scsi_backend_get_usr(const hs_common_virtio_scsi_backend_t *backend)
+{
+    return backend != NULL ? backend->usr : NULL;
+}
+
+void hs_common_virtio_scsi_backend_set_config(hs_common_virtio_scsi_backend_t *backend,
+        const hs_common_virtio_scsi_backend_config_t *config)
+{
+    if(backend != NULL)
+    {
+        backend->config = config;
+    }
+}
+
+const hs_common_virtio_scsi_backend_config_t *hs_common_virtio_scsi_backend_get_config(
+        const hs_common_virtio_scsi_backend_t *backend)
+{
+    return backend != NULL ? backend->config : NULL;
+}
+
+void hs_common_virtio_scsi_backend_set_request_callbacks(
+        hs_common_virtio_scsi_backend_t *backend,
+        hs_common_virtio_scsi_submit_callback_t submit)
+{
+    if(backend != NULL)
+    {
+        backend->submit = submit;
+    }
+}
+
+void hs_common_virtio_scsi_backend_get_request_callbacks(
+        const hs_common_virtio_scsi_backend_t *backend,
+        hs_common_virtio_scsi_submit_callback_t *submit)
+{
+    if(submit != NULL)
+    {
+        *submit = backend != NULL ? backend->submit : NULL;
+    }
+}
+
+void hs_common_virtio_scsi_backend_set_ctrl_callbacks(
+        hs_common_virtio_scsi_backend_t *backend,
+        hs_common_virtio_scsi_tmf_callback_t tmf,
+        hs_common_virtio_scsi_an_callback_t an)
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    backend->tmf = tmf;
+    backend->an = an;
+}
+
+void hs_common_virtio_scsi_backend_get_ctrl_callbacks(
+        const hs_common_virtio_scsi_backend_t *backend,
+        hs_common_virtio_scsi_tmf_callback_t *tmf,
+        hs_common_virtio_scsi_an_callback_t *an)
+{
+    if(tmf != NULL)
+    {
+        *tmf = backend != NULL ? backend->tmf : NULL;
+    }
+    if(an != NULL)
+    {
+        *an = backend != NULL ? backend->an : NULL;
+    }
+}
+
+void hs_common_virtio_scsi_backend_set_lun_callbacks(
+        hs_common_virtio_scsi_backend_t *backend,
+        hs_common_virtio_scsi_lun_info_callback_t lun_info)
+{
+    if(backend != NULL)
+    {
+        backend->lun_info = lun_info;
+    }
+}
+
+void hs_common_virtio_scsi_backend_get_lun_callbacks(
+        const hs_common_virtio_scsi_backend_t *backend,
+        hs_common_virtio_scsi_lun_info_callback_t *lun_info)
+{
+    if(lun_info != NULL)
+    {
+        *lun_info = backend != NULL ? backend->lun_info : NULL;
+    }
+}
+
+void hs_common_virtio_scsi_backend_set_async_callbacks(
+        hs_common_virtio_scsi_backend_t *backend,
+        hs_common_virtio_scsi_cancel_callback_t cancel,
+        hs_common_virtio_scsi_poll_callback_t poll)
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    backend->cancel = cancel;
+    backend->poll = poll;
+}
+
+void hs_common_virtio_scsi_backend_get_async_callbacks(
+        const hs_common_virtio_scsi_backend_t *backend,
+        hs_common_virtio_scsi_cancel_callback_t *cancel,
+        hs_common_virtio_scsi_poll_callback_t *poll)
+{
+    if(cancel != NULL)
+    {
+        *cancel = backend != NULL ? backend->cancel : NULL;
+    }
+    if(poll != NULL)
+    {
+        *poll = backend != NULL ? backend->poll : NULL;
+    }
+}
+
+void hs_common_virtio_scsi_backend_set_lifecycle_callbacks(
+        hs_common_virtio_scsi_backend_t *backend,
+        hs_common_virtio_scsi_reset_callback_t reset,
+        hs_common_virtio_scsi_deinit_callback_t deinit)
+{
+    if(backend == NULL)
+    {
+        return;
+    }
+    backend->reset = reset;
+    backend->deinit = deinit;
+}
+
+void hs_common_virtio_scsi_backend_get_lifecycle_callbacks(
+        const hs_common_virtio_scsi_backend_t *backend,
+        hs_common_virtio_scsi_reset_callback_t *reset,
+        hs_common_virtio_scsi_deinit_callback_t *deinit)
+{
+    if(reset != NULL)
+    {
+        *reset = backend != NULL ? backend->reset : NULL;
+    }
+    if(deinit != NULL)
+    {
+        *deinit = backend != NULL ? backend->deinit : NULL;
+    }
+}
