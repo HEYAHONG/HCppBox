@@ -41,10 +41,28 @@ struct hs_common_usb_lock
     void *usr;
 };
 
+/**
+ * \brief 初始化组件实例
+ * \param lock 锁结构指针，可为空
+ */
 void hs_common_usb_lock_init(hs_common_usb_lock_t *lock);
+/**
+ * \brief 设置组件相关参数
+ * \param lock 锁结构指针，可为空
+ * \param lock_cb 加锁回调函数指针，可为空
+ * \param unlock_cb 解锁回调函数指针，可为空
+ * \param usr 用户上下文指针，可为空
+ */
 void hs_common_usb_lock_callbacks_set(hs_common_usb_lock_t *lock,
         void (*lock_cb)(hs_common_usb_lock_t *lock),
         void (*unlock_cb)(hs_common_usb_lock_t *lock), void *usr);
+/**
+ * \brief 读取组件相关状态/参数
+ * \param lock 锁结构指针，可为空
+ * \param void (**lock_cb)(hs_common_usb_lock_t *lock) void (**lock_cb)(hs_common_usb_lock_t *lock) 参数
+ * \param void (**unlock_cb)(hs_common_usb_lock_t *lock) void (**unlock_cb)(hs_common_usb_lock_t *lock) 参数
+ * \param usr 用户上下文指针，可为空
+ */
 void hs_common_usb_lock_callbacks_get(const hs_common_usb_lock_t *lock,
         void (**lock_cb)(hs_common_usb_lock_t *lock),
         void (**unlock_cb)(hs_common_usb_lock_t *lock), void **usr);
@@ -56,11 +74,29 @@ typedef struct hs_common_usb_guest_mem
     void *usr;
 } hs_common_usb_guest_mem_t;
 
+/**
+ * \brief 初始化USB guest 内存实例
+ * \param mem guest 内存访问结构指针，可为空
+ */
 void hs_common_usb_guest_mem_init(hs_common_usb_guest_mem_t *mem);
+/**
+ * \brief 设置USB guest 内存相关参数
+ * \param mem guest 内存访问结构指针，可为空
+ * \param read_cb 读回调函数指针，可为空
+ * \param write_cb 写回调函数指针，可为空
+ * \param usr 用户上下文指针，可为空
+ */
 void hs_common_usb_guest_mem_callbacks_set(hs_common_usb_guest_mem_t *mem,
         bool (*read_cb)(void *usr, uint64_t addr, uint8_t *buf, size_t len),
         bool (*write_cb)(void *usr, uint64_t addr, const uint8_t *buf, size_t len),
         void *usr);
+/**
+ * \brief 读取USB guest 内存相关状态/参数
+ * \param mem guest 内存访问结构指针，可为空
+ * \param bool (**read_cb)(void *usr, uint64_t addr, uint8_t *buf, size_t len) bool (**read_cb)(void *usr, uint64_t addr, uint8_t *buf, size_t len) 参数
+ * \param bool (**write_cb)(void *usr, uint64_t addr, const uint8_t *buf, size_t len) bool (**write_cb)(void *usr, uint64_t addr, const uint8_t *buf, size_t len) 参数
+ * \param usr 用户上下文指针，可为空
+ */
 void hs_common_usb_guest_mem_callbacks_get(const hs_common_usb_guest_mem_t *mem,
         bool (**read_cb)(void *usr, uint64_t addr, uint8_t *buf, size_t len),
         bool (**write_cb)(void *usr, uint64_t addr, const uint8_t *buf, size_t len),
@@ -77,13 +113,43 @@ typedef struct hs_common_usb_setup
     uint16_t length;
 } hs_common_usb_setup_t;
 
+/**
+ * \brief 初始化组件实例
+ * \param setup USB 控制请求结构指针，可为空
+ */
 void hs_common_usb_setup_init(hs_common_usb_setup_t *setup);
+/**
+ * \brief 设置组件相关参数
+ * \param setup USB 控制请求结构指针，可为空
+ * \param request_type USB 请求类型
+ * \param request USB 请求码
+ */
 void hs_common_usb_setup_request_set(hs_common_usb_setup_t *setup,
         uint8_t request_type, uint8_t request);
+/**
+ * \brief 设置组件相关参数
+ * \param setup USB 控制请求结构指针，可为空
+ * \param request_type USB 请求类型
+ * \param request USB 请求码
+ */
 void hs_common_usb_setup_request_get(const hs_common_usb_setup_t *setup,
         uint8_t *request_type, uint8_t *request);
+/**
+ * \brief 设置组件相关参数
+ * \param setup USB 控制请求结构指针，可为空
+ * \param value 值或输出指针，可为空
+ * \param index 索引
+ * \param length 请求数据长度
+ */
 void hs_common_usb_setup_params_set(hs_common_usb_setup_t *setup,
         uint16_t value, uint16_t index, uint16_t length);
+/**
+ * \brief 设置组件相关参数
+ * \param setup USB 控制请求结构指针，可为空
+ * \param value 值或输出指针，可为空
+ * \param index 索引
+ * \param length 请求数据长度
+ */
 void hs_common_usb_setup_params_get(const hs_common_usb_setup_t *setup,
         uint16_t *value, uint16_t *index, uint16_t *length);
 

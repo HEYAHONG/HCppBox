@@ -14,14 +14,61 @@ extern "C"
 {
 #endif // __cplusplus
 
+/**
+ * \brief 从字节序列按小端读取 16 位值
+ * \param p 字节数据指针，不可为空
+ * \return 返回对应数值或状态值
+ */
 uint16_t hs_common_usb_load_le16(const uint8_t *p);
+/**
+ * \brief 从字节序列按小端读取 32 位值
+ * \param p 字节数据指针，不可为空
+ * \return 返回对应数值或状态值
+ */
 uint32_t hs_common_usb_load_le32(const uint8_t *p);
+/**
+ * \brief 从字节序列按小端读取 64 位值
+ * \param p 字节数据指针，不可为空
+ * \return 返回对应数值或状态值
+ */
 uint64_t hs_common_usb_load_le64(const uint8_t *p);
+/**
+ * \brief 将 16 位值按小端写入字节序列
+ * \param p 字节数据指针，不可为空
+ * \param v 值
+ */
 void hs_common_usb_store_le16(uint8_t *p, uint16_t v);
+/**
+ * \brief 将 32 位值按小端写入字节序列
+ * \param p 字节数据指针，不可为空
+ * \param v 值
+ */
 void hs_common_usb_store_le32(uint8_t *p, uint32_t v);
+/**
+ * \brief 将 64 位值按小端写入字节序列
+ * \param p 字节数据指针，不可为空
+ * \param v 值
+ */
 void hs_common_usb_store_le64(uint8_t *p, uint64_t v);
+/**
+ * \brief 检查地址与长度范围是否合法且无溢出
+ * \param addr 地址（字节单位）
+ * \param len 数据长度（字节）
+ * \return 满足条件或成功返回 true，否则返回 false
+ */
 bool hs_common_usb_range_valid(uint64_t addr, uint64_t len);
+/**
+ * \brief 检查访问宽度是否为合法字节宽度
+ * \param width 访问宽度（字节）
+ * \return 满足条件或成功返回 true，否则返回 false
+ */
 bool hs_common_usb_width_valid(uint8_t width);
+/**
+ * \brief 检查访问偏移是否按指定宽度对齐
+ * \param offset 偏移量
+ * \param width 访问宽度（字节）
+ * \return 满足条件或成功返回 true，否则返回 false
+ */
 bool hs_common_usb_access_aligned(uint64_t offset, uint8_t width);
 
 #ifdef __cplusplus

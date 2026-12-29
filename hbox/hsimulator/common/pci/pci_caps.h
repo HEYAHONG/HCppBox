@@ -49,17 +49,64 @@ typedef struct hs_common_pci_ext_cap
     hs_common_pci_cap_write_callback_t write;
 } hs_common_pci_ext_cap_t;
 
+/**
+ * \brief 添加PCI 设备对象
+ * \param dev 设备实例指针，可为空
+ * \param id 标识号
+ * \param size 大小（字节）
+ * \param offset 偏移量
+ * \return 成功返回 HS_COMMON_PCI_OK，失败返回对应错误码
+ */
 hs_common_pci_error_t hs_common_pci_device_cap_add(struct hs_common_pci_device *dev,
         uint8_t id, uint16_t size, uint8_t *offset);
+/**
+ * \brief 查找PCI 设备对象
+ * \param dev 设备实例指针，可为空
+ * \param id 标识号
+ * \param offset 偏移量
+ * \return 成功返回 HS_COMMON_PCI_OK，失败返回对应错误码
+ */
 hs_common_pci_error_t hs_common_pci_device_cap_find(struct hs_common_pci_device *dev,
         uint8_t id, uint8_t *offset);
+/**
+ * \brief 添加PCI 设备对象
+ * \param dev 设备实例指针，可为空
+ * \param id 标识号
+ * \param version 版本号
+ * \param size 大小（字节）
+ * \param offset 偏移量
+ * \return 成功返回 HS_COMMON_PCI_OK，失败返回对应错误码
+ */
 hs_common_pci_error_t hs_common_pci_device_ext_cap_add(struct hs_common_pci_device *dev,
         uint16_t id, uint8_t version, uint16_t size, uint16_t *offset);
+/**
+ * \brief 查找PCI 设备对象
+ * \param dev 设备实例指针，可为空
+ * \param id 标识号
+ * \param offset 偏移量
+ * \return 成功返回 HS_COMMON_PCI_OK，失败返回对应错误码
+ */
 hs_common_pci_error_t hs_common_pci_device_ext_cap_find(struct hs_common_pci_device *dev,
         uint16_t id, uint16_t *offset);
+/**
+ * \brief 设置PCI 设备相关参数
+ * \param dev 设备实例指针，可为空
+ * \param offset 偏移量
+ * \param read 读回调函数指针，可为空
+ * \param write 写回调函数指针，可为空
+ * \return 成功返回 HS_COMMON_PCI_OK，失败返回对应错误码
+ */
 hs_common_pci_error_t hs_common_pci_device_cap_hooks_set(struct hs_common_pci_device *dev,
         uint8_t offset, hs_common_pci_cap_read_callback_t read,
         hs_common_pci_cap_write_callback_t write);
+/**
+ * \brief 设置PCI 设备相关参数
+ * \param dev 设备实例指针，可为空
+ * \param offset 偏移量
+ * \param read 读回调函数指针，可为空
+ * \param write 写回调函数指针，可为空
+ * \return 成功返回 HS_COMMON_PCI_OK，失败返回对应错误码
+ */
 hs_common_pci_error_t hs_common_pci_device_ext_cap_hooks_set(struct hs_common_pci_device *dev,
         uint16_t offset, hs_common_pci_cap_read_callback_t read,
         hs_common_pci_cap_write_callback_t write);

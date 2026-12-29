@@ -41,10 +41,28 @@ struct hs_common_pci_lock
     void *usr;
 };
 
+/**
+ * \brief 初始化组件实例
+ * \param lock 锁结构指针，可为空
+ */
 void hs_common_pci_lock_init(hs_common_pci_lock_t *lock);
+/**
+ * \brief 设置组件相关参数
+ * \param lock 锁结构指针，可为空
+ * \param lock_cb 加锁回调函数指针，可为空
+ * \param unlock_cb 解锁回调函数指针，可为空
+ * \param usr 用户上下文指针，可为空
+ */
 void hs_common_pci_lock_callbacks_set(hs_common_pci_lock_t *lock,
         void (*lock_cb)(hs_common_pci_lock_t *lock),
         void (*unlock_cb)(hs_common_pci_lock_t *lock), void *usr);
+/**
+ * \brief 读取组件相关状态/参数
+ * \param lock 锁结构指针，可为空
+ * \param void (**lock_cb)(hs_common_pci_lock_t *lock) void (**lock_cb)(hs_common_pci_lock_t *lock) 参数
+ * \param void (**unlock_cb)(hs_common_pci_lock_t *lock) void (**unlock_cb)(hs_common_pci_lock_t *lock) 参数
+ * \param usr 用户上下文指针，可为空
+ */
 void hs_common_pci_lock_callbacks_get(const hs_common_pci_lock_t *lock,
         void (**lock_cb)(hs_common_pci_lock_t *lock),
         void (**unlock_cb)(hs_common_pci_lock_t *lock), void **usr);
