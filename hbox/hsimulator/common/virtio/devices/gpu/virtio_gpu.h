@@ -643,161 +643,622 @@ typedef struct hs_common_virtio_gpu_runtime
     uint32_t transport_version;
 } hs_common_virtio_gpu_runtime_t;
 
+/** \brief 返回 GPU 设备结构体大小（字节）
+ *
+ * \return 返回设备状态结构体大小（字节）
+ */
 size_t hs_common_virtio_gpu_get_size(void);
+/** \brief 初始化 GPU 设备并绑定后端与运行时配置
+ *
+ * \param dev 待初始化的 GPU 设备对象指针，不可为 NULL
+ * \param backend 后端配置结构体指针，不可为 NULL，设备保存其地址
+ * \param runtime 运行时配置结构体指针，不可为 NULL（含 mem/lock/irq/transport_version）
+ *
+ * \return 成功返回 HS_COMMON_VIRTIO_OK；参数无效或版本/后端配置错误返回对应负错误码
+ */
 hs_common_virtio_error_t hs_common_virtio_gpu_init(hs_common_virtio_gpu_t *dev,
         const hs_common_virtio_gpu_backend_t *backend,
         const hs_common_virtio_gpu_runtime_t *runtime);
+/** \brief 反初始化 GPU 设备
+ *
+ * \param dev 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ */
 void hs_common_virtio_gpu_deinit(hs_common_virtio_gpu_t *dev);
+/** \brief 轮询并推进 GPU 设备队列、完成与事件处理
+ *
+ * \param dev 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ *
+ * \return 成功返回 HS_COMMON_VIRTIO_OK；队列/设备错误返回对应负错误码
+ */
 hs_common_virtio_error_t hs_common_virtio_gpu_loop(hs_common_virtio_gpu_t *dev);
 
+/** \brief 触发 GPU 显示配置变更事件（自锁公共包装）
+ *
+ * \param dev 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ */
 void hs_common_virtio_gpu_event_display_set(hs_common_virtio_gpu_t *dev);
+/** \brief 触发 GPU 显示配置变更事件（调用者需持有设备锁）
+ *
+ * \param dev 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ */
 void hs_common_virtio_gpu_event_display_set_locked(hs_common_virtio_gpu_t *dev);
 
+/** \brief 从 guest 内存读取数据（调用者需持锁，按 token/ctx 校验活动槽）
+ *
+ * \param dev GPU 设备对象指针，不可为 NULL，调用者需持锁
+ * \param token 异步请求令牌，按值传递，用于校验活动槽
+ * \param ctx 设备槽上下文指针，需与 token 匹配，不可为 NULL
+ * \param addr guest 内存地址（字节）
+ * \param buf 输出数据缓冲区指针，不可为 NULL
+ * \param len 读取长度（字节）
+ *
+ * \return 成功返回 HS_COMMON_VIRTIO_OK；参数无效返回 ERR_INVALID_ARG；token/ctx 失效返回 ERR_STATE；guest 访问失败返回对应错误
+ */
 hs_common_virtio_error_t hs_common_virtio_gpu_guest_read_locked(
         hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint64_t addr, uint8_t *buf, size_t len);
+/** \brief 向 guest 内存写入数据（调用者需持锁，按 token/ctx 校验活动槽）
+ *
+ * \param dev GPU 设备对象指针，不可为 NULL，调用者需持锁
+ * \param token 异步请求令牌，按值传递，用于校验活动槽
+ * \param ctx 设备槽上下文指针，需与 token 匹配，不可为 NULL
+ * \param addr guest 内存地址（字节）
+ * \param buf 输入数据缓冲区指针，不可为 NULL
+ * \param len 写入长度（字节）
+ *
+ * \return 成功返回 HS_COMMON_VIRTIO_OK；参数无效返回 ERR_INVALID_ARG；token/ctx 失效返回 ERR_STATE；guest 访问失败返回对应错误
+ */
 hs_common_virtio_error_t hs_common_virtio_gpu_guest_write_locked(
         hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
         uint64_t addr, const uint8_t *buf, size_t len);
 
 /* 公开运行时/后端/协议结构辅助函数 */
+/** \brief 初始化 GPU 运行时配置结构体（清零并默认 transport_version=V3）
+ *
+ * \param runtime 运行时配置结构体指针；为 NULL 时忽略本次操作
+ */
 void hs_common_virtio_gpu_runtime_init(hs_common_virtio_gpu_runtime_t *runtime);
+/** \brief 设置 GPU 运行时 I/O 配置（guest 内存、锁、IRQ 与 IRQ 用户数据同组设置）
+ *
+ * \param runtime 指向待设置运行时配置的指针；为 NULL 时忽略本次操作
+ * \param mem 输入 guest 内存访问接口指针；可为 NULL（为空时清零 mem 配置）
+ * \param lock 输入设备锁接口指针；可为 NULL（为空时清零 lock 配置）
+ * \param irq 输入 IRQ 回调函数指针；可为 NULL（表示不使用中断）
+ * \param irq_usr 输入 IRQ 用户上下文指针；可为 NULL
+ */
 void hs_common_virtio_gpu_runtime_set_io(hs_common_virtio_gpu_runtime_t *runtime,
         const hs_common_virtio_guest_mem_t *mem,
         const hs_common_virtio_lock_t *lock,
         hs_common_virtio_irq_callback_t irq, void *irq_usr);
+/** \brief 获取 GPU 运行时 I/O 配置
+ *
+ * \param runtime 运行时配置只读指针；可为 NULL（为空时输出默认值）
+ * \param mem 输出 guest 内存接口；可为 NULL（为空时忽略）
+ * \param lock 输出设备锁接口；可为 NULL（为空时忽略）
+ * \param irq 输出 IRQ 回调函数指针；可为 NULL（为空时忽略）
+ * \param irq_usr 输出 IRQ 用户上下文指针；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_runtime_get_io(const hs_common_virtio_gpu_runtime_t *runtime,
         hs_common_virtio_guest_mem_t *mem,
         hs_common_virtio_lock_t *lock,
         hs_common_virtio_irq_callback_t *irq, void **irq_usr);
+/** \brief 设置 GPU 运行时传输版本（独立于 I/O 配置）
+ *
+ * \param runtime 运行时配置结构体指针；为 NULL 时忽略本次操作
+ * \param transport_version 输入传输版本号（如 HS_COMMON_VIRTIO_MMIO_VERSION_2/3）
+ */
 void hs_common_virtio_gpu_runtime_set_transport_version(
         hs_common_virtio_gpu_runtime_t *runtime, uint32_t transport_version);
+/** \brief 获取 GPU 运行时传输版本
+ *
+ * \param runtime 运行时配置结构体只读指针；可为 NULL（返回 0）
+ *
+ * \return 返回配置的 transport_version；runtime 为 NULL 时返回 0
+ */
 uint32_t hs_common_virtio_gpu_runtime_get_transport_version(
         const hs_common_virtio_gpu_runtime_t *runtime);
 
+/** \brief 初始化 GPU 后端配置结构体（清零所有字段）
+ *
+ * \param backend 后端配置结构体指针；为 NULL 时忽略本次操作
+ */
 void hs_common_virtio_gpu_backend_init(hs_common_virtio_gpu_backend_t *backend);
+/** \brief 设置 GPU 后端用户数据指针（独立字段）
+ *
+ * \param backend 后端配置结构体指针；为 NULL 时忽略本次操作
+ * \param usr 输入后端用户数据指针；可为 NULL
+ */
 void hs_common_virtio_gpu_backend_set_usr(hs_common_virtio_gpu_backend_t *backend,
         void *usr);
 void *hs_common_virtio_gpu_backend_get_usr(
         const hs_common_virtio_gpu_backend_t *backend);
+/** \brief 清零并初始化 virtio_gpu_ctrl_hdr 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_ctrl_hdr_init(struct virtio_gpu_ctrl_hdr *msg);
+/** \brief 清零并初始化 virtio_gpu_rect 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_rect_init(struct virtio_gpu_rect *msg);
+/** \brief 清零并初始化 virtio_gpu_cursor_pos 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_cursor_pos_init(struct virtio_gpu_cursor_pos *msg);
+/** \brief 清零并初始化 virtio_gpu_update_cursor 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_update_cursor_init(struct virtio_gpu_update_cursor *msg);
+/** \brief 清零并初始化 virtio_gpu_resource_create_2d 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_resource_create_2d_init(struct virtio_gpu_resource_create_2d *msg);
+/** \brief 清零并初始化 virtio_gpu_resource_unref 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_resource_unref_init(struct virtio_gpu_resource_unref *msg);
+/** \brief 清零并初始化 virtio_gpu_set_scanout 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_set_scanout_init(struct virtio_gpu_set_scanout *msg);
+/** \brief 清零并初始化 virtio_gpu_resource_flush 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_resource_flush_init(struct virtio_gpu_resource_flush *msg);
+/** \brief 清零并初始化 virtio_gpu_transfer_to_host_2d 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_transfer_to_host_2d_init(struct virtio_gpu_transfer_to_host_2d *msg);
+/** \brief 清零并初始化 virtio_gpu_resource_attach_backing 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_resource_attach_backing_init(struct virtio_gpu_resource_attach_backing *msg);
+/** \brief 清零并初始化 virtio_gpu_mem_entry 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_mem_entry_init(struct virtio_gpu_mem_entry *msg);
+/** \brief 清零并初始化 virtio_gpu_resource_detach_backing 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_resource_detach_backing_init(struct virtio_gpu_resource_detach_backing *msg);
+/** \brief 清零并初始化 virtio_gpu_display_one 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_display_one_init(struct virtio_gpu_display_one *msg);
+/** \brief 清零并初始化 virtio_gpu_resp_display_info 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_resp_display_info_init(struct virtio_gpu_resp_display_info *msg);
+/** \brief 清零并初始化 virtio_gpu_get_edid 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_get_edid_init(struct virtio_gpu_get_edid *msg);
+/** \brief 清零并初始化 virtio_gpu_resp_edid 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_resp_edid_init(struct virtio_gpu_resp_edid *msg);
+/** \brief 清零并初始化 virtio_gpu_get_capset_info 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_get_capset_info_init(struct virtio_gpu_get_capset_info *msg);
+/** \brief 清零并初始化 virtio_gpu_resp_capset_info 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_resp_capset_info_init(struct virtio_gpu_resp_capset_info *msg);
+/** \brief 清零并初始化 virtio_gpu_get_capset 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_get_capset_init(struct virtio_gpu_get_capset *msg);
+/** \brief 清零并初始化 virtio_gpu_resource_assign_uuid 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_resource_assign_uuid_init(struct virtio_gpu_resource_assign_uuid *msg);
+/** \brief 清零并初始化 virtio_gpu_resp_resource_uuid 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_resp_resource_uuid_init(struct virtio_gpu_resp_resource_uuid *msg);
+/** \brief 清零并初始化 virtio_gpu_resource_create_blob 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_resource_create_blob_init(struct virtio_gpu_resource_create_blob *msg);
+/** \brief 清零并初始化 virtio_gpu_set_scanout_blob 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_set_scanout_blob_init(struct virtio_gpu_set_scanout_blob *msg);
+/** \brief 清零并初始化 virtio_gpu_resource_map_blob 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_resource_map_blob_init(struct virtio_gpu_resource_map_blob *msg);
+/** \brief 清零并初始化 virtio_gpu_resp_map_info 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_resp_map_info_init(struct virtio_gpu_resp_map_info *msg);
+/** \brief 清零并初始化 virtio_gpu_resource_unmap_blob 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_resource_unmap_blob_init(struct virtio_gpu_resource_unmap_blob *msg);
+/** \brief 清零并初始化 virtio_gpu_box 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_box_init(struct virtio_gpu_box *msg);
+/** \brief 清零并初始化 virtio_gpu_resource_create_3d 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_resource_create_3d_init(struct virtio_gpu_resource_create_3d *msg);
+/** \brief 清零并初始化 virtio_gpu_ctx_create 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_ctx_create_init(struct virtio_gpu_ctx_create *msg);
+/** \brief 清零并初始化 virtio_gpu_ctx_destroy 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_ctx_destroy_init(struct virtio_gpu_ctx_destroy *msg);
+/** \brief 清零并初始化 virtio_gpu_ctx_resource 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_ctx_resource_init(struct virtio_gpu_ctx_resource *msg);
+/** \brief 清零并初始化 virtio_gpu_transfer_host_3d 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_transfer_host_3d_init(struct virtio_gpu_transfer_host_3d *msg);
+/** \brief 清零并初始化 virtio_gpu_cmd_submit 协议结构体
+ *
+ * \param msg 指向待清零初始化的协议结构体指针；可为 NULL（为空时忽略本次操作）
+ */
 void hs_common_virtio_gpu_virtio_gpu_cmd_submit_init(struct virtio_gpu_cmd_submit *msg);
 
+/** \brief 初始化 GPU 光标位置结构体（清零默认值）
+ *
+ * \param pos 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ */
 void hs_common_virtio_gpu_cursor_pos_init(hs_common_virtio_gpu_cursor_pos_t *pos);
+/** \brief 设置 GPU 光标位置全部字段
+ *
+ * \param pos 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ * \param scanout_id 输入扫描输出编号
+ * \param x 输入X 坐标或起始值
+ * \param y 输入Y 坐标
+ */
 void hs_common_virtio_gpu_cursor_pos_set(hs_common_virtio_gpu_cursor_pos_t *pos,
         uint32_t scanout_id, uint32_t x, uint32_t y);
+/** \brief 获取 GPU 光标位置全部字段
+ *
+ * \param pos 指向目标结构体的只读指针；可为 NULL（为空时输出默认值/返回零值或 false）
+ * \param scanout_id 输出扫描输出编号；可为 NULL（为空时忽略）
+ * \param x 输出X 坐标或起始值；可为 NULL（为空时忽略）
+ * \param y 输出Y 坐标；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_cursor_pos_get(const hs_common_virtio_gpu_cursor_pos_t *pos,
         uint32_t *scanout_id, uint32_t *x, uint32_t *y);
 
+/** \brief 初始化 GPU 矩形结构体（清零默认值）
+ *
+ * \param rect 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ */
 void hs_common_virtio_gpu_rect_init(hs_common_virtio_gpu_rect_t *rect);
+/** \brief 设置 GPU 矩形全部字段
+ *
+ * \param rect 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ * \param x 输入X 坐标或起始值
+ * \param y 输入Y 坐标
+ * \param width 输入宽度
+ * \param height 输入高度
+ */
 void hs_common_virtio_gpu_rect_set(hs_common_virtio_gpu_rect_t *rect,
         uint32_t x, uint32_t y, uint32_t width, uint32_t height);
+/** \brief 获取 GPU 矩形全部字段
+ *
+ * \param rect 指向目标结构体的只读指针；可为 NULL（为空时输出默认值/返回零值或 false）
+ * \param x 输出X 坐标或起始值；可为 NULL（为空时忽略）
+ * \param y 输出Y 坐标；可为 NULL（为空时忽略）
+ * \param width 输出宽度；可为 NULL（为空时忽略）
+ * \param height 输出高度；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_rect_get(const hs_common_virtio_gpu_rect_t *rect,
         uint32_t *x, uint32_t *y, uint32_t *width, uint32_t *height);
 
+/** \brief 初始化 GPU 内存条目结构体（清零默认值）
+ *
+ * \param entry 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ */
 void hs_common_virtio_gpu_mem_entry_init(hs_common_virtio_gpu_mem_entry_t *entry);
+/** \brief 设置 GPU 内存条目全部字段
+ *
+ * \param entry 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ * \param addr 输入guest 地址（字节）
+ * \param length 输入长度（字节）
+ */
 void hs_common_virtio_gpu_mem_entry_set(hs_common_virtio_gpu_mem_entry_t *entry,
         uint64_t addr, uint32_t length);
+/** \brief 获取 GPU 内存条目全部字段
+ *
+ * \param entry 指向目标结构体的只读指针；可为 NULL（为空时输出默认值/返回零值或 false）
+ * \param addr 输出guest 地址（字节）；可为 NULL（为空时忽略）
+ * \param length 输出长度（字节）；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_mem_entry_get(const hs_common_virtio_gpu_mem_entry_t *entry,
         uint64_t *addr, uint32_t *length);
 
+/** \brief 初始化 GPU 3D 资源创建参数结构体（清零默认值）
+ *
+ * \param args 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ */
 void hs_common_virtio_gpu_resource_create_3d_init(
         hs_common_virtio_gpu_resource_create_3d_t *args);
+/** \brief 设置 GPU 3D 资源创建参数的标识信息字段
+ *
+ * \param args 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ * \param resource_id 输入资源编号
+ * \param target 输入目标类型
+ * \param format 输入格式编号/位掩码
+ * \param bind 输入绑定标志
+ */
 void hs_common_virtio_gpu_resource_create_3d_set_identity(
         hs_common_virtio_gpu_resource_create_3d_t *args,
         uint32_t resource_id, uint32_t target, uint32_t format, uint32_t bind);
+/** \brief 获取 GPU 3D 资源创建参数的标识信息字段
+ *
+ * \param args 指向目标结构体的只读指针；可为 NULL（为空时输出默认值/返回零值或 false）
+ * \param resource_id 输出资源编号；可为 NULL（为空时忽略）
+ * \param target 输出目标类型；可为 NULL（为空时忽略）
+ * \param format 输出格式编号/位掩码；可为 NULL（为空时忽略）
+ * \param bind 输出绑定标志；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_resource_create_3d_get_identity(
         const hs_common_virtio_gpu_resource_create_3d_t *args,
         uint32_t *resource_id, uint32_t *target, uint32_t *format, uint32_t *bind);
+/** \brief 设置 GPU 3D 资源创建参数的几何尺寸字段
+ *
+ * \param args 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ * \param width 输入宽度
+ * \param height 输入高度
+ * \param depth 输入深度
+ * \param array_size 输入数组层数
+ */
 void hs_common_virtio_gpu_resource_create_3d_set_geometry(
         hs_common_virtio_gpu_resource_create_3d_t *args,
         uint32_t width, uint32_t height, uint32_t depth, uint32_t array_size);
+/** \brief 获取 GPU 3D 资源创建参数的几何尺寸字段
+ *
+ * \param args 指向目标结构体的只读指针；可为 NULL（为空时输出默认值/返回零值或 false）
+ * \param width 输出宽度；可为 NULL（为空时忽略）
+ * \param height 输出高度；可为 NULL（为空时忽略）
+ * \param depth 输出深度；可为 NULL（为空时忽略）
+ * \param array_size 输出数组层数；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_resource_create_3d_get_geometry(
         const hs_common_virtio_gpu_resource_create_3d_t *args,
         uint32_t *width, uint32_t *height, uint32_t *depth, uint32_t *array_size);
+/** \brief 设置 GPU 3D 资源创建参数的采样参数字段
+ *
+ * \param args 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ * \param last_level 输入mipmap 最大层级
+ * \param nr_samples 输入采样数
+ * \param flags 输入标志位掩码
+ */
 void hs_common_virtio_gpu_resource_create_3d_set_sampling(
         hs_common_virtio_gpu_resource_create_3d_t *args,
         uint32_t last_level, uint32_t nr_samples, uint32_t flags);
+/** \brief 获取 GPU 3D 资源创建参数的采样参数字段
+ *
+ * \param args 指向目标结构体的只读指针；可为 NULL（为空时输出默认值/返回零值或 false）
+ * \param last_level 输出mipmap 最大层级；可为 NULL（为空时忽略）
+ * \param nr_samples 输出采样数；可为 NULL（为空时忽略）
+ * \param flags 输出标志位掩码；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_resource_create_3d_get_sampling(
         const hs_common_virtio_gpu_resource_create_3d_t *args,
         uint32_t *last_level, uint32_t *nr_samples, uint32_t *flags);
 
+/** \brief 初始化 GPU 3D 宿主传输参数结构体（清零默认值）
+ *
+ * \param args 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ */
 void hs_common_virtio_gpu_transfer_host_3d_init(
         hs_common_virtio_gpu_transfer_host_3d_t *args);
+/** \brief 设置 GPU 3D 宿主传输参数的盒范围字段
+ *
+ * \param args 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ * \param x 输入X 坐标或起始值
+ * \param y 输入Y 坐标
+ * \param z 输入Z 坐标
+ * \param w 输入宽度或盒尺寸
+ * \param h 输入高度或盒尺寸
+ * \param d 输入深度或盒尺寸
+ */
 void hs_common_virtio_gpu_transfer_host_3d_set_box(
         hs_common_virtio_gpu_transfer_host_3d_t *args,
         uint32_t x, uint32_t y, uint32_t z, uint32_t w, uint32_t h, uint32_t d);
+/** \brief 获取 GPU 3D 宿主传输参数的盒范围字段
+ *
+ * \param args 指向目标结构体的只读指针；可为 NULL（为空时输出默认值/返回零值或 false）
+ * \param x 输出X 坐标或起始值；可为 NULL（为空时忽略）
+ * \param y 输出Y 坐标；可为 NULL（为空时忽略）
+ * \param z 输出Z 坐标；可为 NULL（为空时忽略）
+ * \param w 输出宽度或盒尺寸；可为 NULL（为空时忽略）
+ * \param h 输出高度或盒尺寸；可为 NULL（为空时忽略）
+ * \param d 输出深度或盒尺寸；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_transfer_host_3d_get_box(
         const hs_common_virtio_gpu_transfer_host_3d_t *args,
         uint32_t *x, uint32_t *y, uint32_t *z, uint32_t *w, uint32_t *h, uint32_t *d);
+/** \brief 设置 GPU 3D 宿主传输参数的缓冲区信息字段
+ *
+ * \param args 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ * \param offset 输入偏移（字节）
+ * \param resource_id 输入资源编号
+ * \param level 输入mipmap 层级
+ * \param stride 输入行跨度（字节）
+ * \param layer_stride 输入层跨度（字节）
+ */
 void hs_common_virtio_gpu_transfer_host_3d_set_buffer(
         hs_common_virtio_gpu_transfer_host_3d_t *args,
         uint64_t offset, uint32_t resource_id, uint32_t level,
         uint32_t stride, uint32_t layer_stride);
+/** \brief 获取 GPU 3D 宿主传输参数的缓冲区信息字段
+ *
+ * \param args 指向目标结构体的只读指针；可为 NULL（为空时输出默认值/返回零值或 false）
+ * \param offset 输出偏移（字节）；可为 NULL（为空时忽略）
+ * \param resource_id 输出资源编号；可为 NULL（为空时忽略）
+ * \param level 输出mipmap 层级；可为 NULL（为空时忽略）
+ * \param stride 输出行跨度（字节）；可为 NULL（为空时忽略）
+ * \param layer_stride 输出层跨度（字节）；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_transfer_host_3d_get_buffer(
         const hs_common_virtio_gpu_transfer_host_3d_t *args,
         uint64_t *offset, uint32_t *resource_id, uint32_t *level,
         uint32_t *stride, uint32_t *layer_stride);
 
+/** \brief 初始化 GPU 扫描输出配置结构体（清零默认值）
+ *
+ * \param cfg 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ */
 void hs_common_virtio_gpu_scanout_cfg_init(hs_common_virtio_gpu_scanout_cfg_t *cfg);
+/** \brief 设置 GPU 扫描输出配置的矩形区域字段
+ *
+ * \param cfg 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ * \param x 输入X 坐标或起始值
+ * \param y 输入Y 坐标
+ * \param width 输入宽度
+ * \param height 输入高度
+ */
 void hs_common_virtio_gpu_scanout_cfg_set_rect(
         hs_common_virtio_gpu_scanout_cfg_t *cfg,
         uint32_t x, uint32_t y, uint32_t width, uint32_t height);
+/** \brief 获取 GPU 扫描输出配置的矩形区域字段
+ *
+ * \param cfg 指向目标结构体的只读指针；可为 NULL（为空时输出默认值/返回零值或 false）
+ * \param x 输出X 坐标或起始值；可为 NULL（为空时忽略）
+ * \param y 输出Y 坐标；可为 NULL（为空时忽略）
+ * \param width 输出宽度；可为 NULL（为空时忽略）
+ * \param height 输出高度；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_scanout_cfg_get_rect(
         const hs_common_virtio_gpu_scanout_cfg_t *cfg,
         uint32_t *x, uint32_t *y, uint32_t *width, uint32_t *height);
+/** \brief 设置 GPU 扫描输出配置的目标与使能状态字段
+ *
+ * \param cfg 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ * \param resource_id 输入资源编号
+ * \param enabled 输入是否使能
+ */
 void hs_common_virtio_gpu_scanout_cfg_set_target(
         hs_common_virtio_gpu_scanout_cfg_t *cfg,
         uint32_t resource_id, uint32_t enabled);
+/** \brief 获取 GPU 扫描输出配置的目标与使能状态字段
+ *
+ * \param cfg 指向目标结构体的只读指针；可为 NULL（为空时输出默认值/返回零值或 false）
+ * \param resource_id 输出资源编号；可为 NULL（为空时忽略）
+ * \param enabled 输出是否使能；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_scanout_cfg_get_target(
         const hs_common_virtio_gpu_scanout_cfg_t *cfg,
         uint32_t *resource_id, uint32_t *enabled);
 
+/** \brief 初始化 GPU 能力配置结构体（清零默认值）
+ *
+ * \param caps 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ */
 void hs_common_virtio_gpu_caps_init(hs_common_virtio_gpu_caps_t *caps);
+/** \brief 设置 GPU 能力配置的特性位字段
+ *
+ * \param caps 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ * \param virgl 输入是否支持 virgl（布尔值）
+ * \param edid 输入是否支持 EDID（布尔值）
+ * \param resource_uuid 输入后端回调函数指针（分配资源 UUID）；可为 NULL（表示未提供该回调）
+ * \param resource_blob 输入是否支持资源 blob（布尔值）
+ * \param context_init 输入是否支持上下文初始化（布尔值）
+ * \param blob_alignment_valid 输入blob 对齐字段是否有效（布尔值）
+ * \param has_host_visible_shm 输入是否提供主机可见共享内存（布尔值）
+ */
 void hs_common_virtio_gpu_caps_set_features(hs_common_virtio_gpu_caps_t *caps,
         bool virgl, bool edid, bool resource_uuid, bool resource_blob,
         bool context_init, bool blob_alignment_valid, bool has_host_visible_shm);
+/** \brief 获取 GPU 能力配置的特性位字段
+ *
+ * \param caps 指向目标结构体的只读指针；可为 NULL（为空时输出默认值/返回零值或 false）
+ * \param virgl 输出是否支持 virgl；可为 NULL（为空时忽略）
+ * \param edid 输出是否支持 EDID；可为 NULL（为空时忽略）
+ * \param resource_uuid 输出后端回调函数指针（分配资源 UUID）；可为 NULL（为空时忽略）
+ * \param resource_blob 输出是否支持资源 blob；可为 NULL（为空时忽略）
+ * \param context_init 输出是否支持上下文初始化；可为 NULL（为空时忽略）
+ * \param blob_alignment_valid 输出blob 对齐字段是否有效；可为 NULL（为空时忽略）
+ * \param has_host_visible_shm 输出是否提供主机可见共享内存；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_caps_get_features(const hs_common_virtio_gpu_caps_t *caps,
         bool *virgl, bool *edid, bool *resource_uuid, bool *resource_blob,
         bool *context_init, bool *blob_alignment_valid, bool *has_host_visible_shm);
+/** \brief 设置 GPU 能力配置的配置字段字段
+ *
+ * \param caps 指向待操作结构体的指针；为 NULL 时忽略本次操作
+ * \param num_scanouts 输入扫描输出数量
+ * \param num_capsets 输入capset 数量
+ * \param blob_alignment 输入blob 对齐字节数
+ * \param max_capset_size 输入capset 最大字节数
+ * \param host_visible_shm_size 输入主机可见共享内存大小（字节）
+ */
 void hs_common_virtio_gpu_caps_set_config(hs_common_virtio_gpu_caps_t *caps,
         uint32_t num_scanouts, uint32_t num_capsets, uint32_t blob_alignment,
         uint32_t max_capset_size, uint64_t host_visible_shm_size);
+/** \brief 获取 GPU 能力配置的配置字段字段
+ *
+ * \param caps 指向目标结构体的只读指针；可为 NULL（为空时输出默认值/返回零值或 false）
+ * \param num_scanouts 输出扫描输出数量；可为 NULL（为空时忽略）
+ * \param num_capsets 输出capset 数量；可为 NULL（为空时忽略）
+ * \param blob_alignment 输出blob 对齐字节数；可为 NULL（为空时忽略）
+ * \param max_capset_size 输出capset 最大字节数；可为 NULL（为空时忽略）
+ * \param host_visible_shm_size 输出主机可见共享内存大小（字节）；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_caps_get_config(const hs_common_virtio_gpu_caps_t *caps,
         uint32_t *num_scanouts, uint32_t *num_capsets, uint32_t *blob_alignment,
         uint32_t *max_capset_size, uint64_t *host_visible_shm_size);
 
+/** \brief 设置 GPU 后端能力、显示、EDID 与 capset 回调相关字段与回调
+ *
+ * \param backend 后端配置结构体指针；为 NULL 时忽略本次操作
+ * \param caps 输入能力配置结构体指针；可为 NULL（按函数约定清零或不设置）
+ * \param queue_size 输入队列大小
+ * \param max_resources 输入最大资源数
+ * \param max_backing_entries 输入最大背页条目数
+ * \param max_contexts 输入最大上下文数
+ * \param get_caps 输入后端回调函数指针（获取后端能力）；可为 NULL（表示未提供该回调）
+ * \param get_shm_region 输入后端回调函数指针（获取主机可见共享内存区域）；可为 NULL（表示未提供该回调）
+ * \param get_display_info 输入后端回调函数指针（读取显示输出信息）；可为 NULL（表示未提供该回调）
+ * \param get_edid 输入后端回调函数指针（读取 EDID 数据）；可为 NULL（表示未提供该回调）
+ * \param get_capset_info 输入后端回调函数指针（读取 capset 信息）；可为 NULL（表示未提供该回调）
+ * \param read_capset 输入后端回调函数指针（读取 capset 数据）；可为 NULL（表示未提供该回调）
+ */
 void hs_common_virtio_gpu_backend_set_caps_display(
         hs_common_virtio_gpu_backend_t *backend,
         const hs_common_virtio_gpu_caps_t *caps,
@@ -816,6 +1277,21 @@ void hs_common_virtio_gpu_backend_set_caps_display(
         int (*read_capset)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
                 uint32_t capset_id, uint32_t version, uint32_t offset,
                 uint8_t *buf, uint32_t len, uint32_t *copied));
+/** \brief 获取 GPU 后端能力、显示、EDID 与 capset 回调相关字段与回调
+ *
+ * \param backend 后端配置结构体只读指针；可为 NULL（为空时输出零值/NULL）
+ * \param caps 输出能力配置结构体指针；可为 NULL（为空时忽略）
+ * \param queue_size 输出队列大小；可为 NULL（为空时忽略）
+ * \param max_resources 输出最大资源数；可为 NULL（为空时忽略）
+ * \param max_backing_entries 输出最大背页条目数；可为 NULL（为空时忽略）
+ * \param max_contexts 输出最大上下文数；可为 NULL（为空时忽略）
+ * \param get_caps 输出后端回调函数指针（获取后端能力）；可为 NULL（为空时忽略）
+ * \param get_shm_region 输出后端回调函数指针（获取主机可见共享内存区域）；可为 NULL（为空时忽略）
+ * \param get_display_info 输出后端回调函数指针（读取显示输出信息）；可为 NULL（为空时忽略）
+ * \param get_edid 输出后端回调函数指针（读取 EDID 数据）；可为 NULL（为空时忽略）
+ * \param get_capset_info 输出后端回调函数指针（读取 capset 信息）；可为 NULL（为空时忽略）
+ * \param read_capset 输出后端回调函数指针（读取 capset 数据）；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_backend_get_caps_display(
         const hs_common_virtio_gpu_backend_t *backend,
         hs_common_virtio_gpu_caps_t *caps,
@@ -834,6 +1310,14 @@ void hs_common_virtio_gpu_backend_get_caps_display(
         int (**read_capset)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
                 uint32_t capset_id, uint32_t version, uint32_t offset,
                 uint8_t *buf, uint32_t len, uint32_t *copied));
+/** \brief 设置 GPU 后端扫描输出、刷新与光标回调相关字段与回调
+ *
+ * \param backend 后端配置结构体指针；为 NULL 时忽略本次操作
+ * \param set_scanout 输入后端回调函数指针（设置扫描输出）；可为 NULL（表示未提供该回调）
+ * \param flush 输入后端回调函数指针（刷新资源区域）；可为 NULL（表示未提供该回调）
+ * \param cursor_update 输入后端回调函数指针（更新光标资源）；可为 NULL（表示未提供该回调）
+ * \param cursor_move 输入后端回调函数指针（移动光标）；可为 NULL（表示未提供该回调）
+ */
 void hs_common_virtio_gpu_backend_set_scanout_cursor(
         hs_common_virtio_gpu_backend_t *backend,
         int (*set_scanout)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
@@ -847,6 +1331,14 @@ void hs_common_virtio_gpu_backend_set_scanout_cursor(
                 uint32_t resource_id, uint32_t hot_x, uint32_t hot_y),
         int (*cursor_move)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
                 const hs_common_virtio_gpu_cursor_pos_t *pos));
+/** \brief 获取 GPU 后端扫描输出、刷新与光标回调相关字段与回调
+ *
+ * \param backend 后端配置结构体只读指针；可为 NULL（为空时输出零值/NULL）
+ * \param set_scanout 输出后端回调函数指针（设置扫描输出）；可为 NULL（为空时忽略）
+ * \param flush 输出后端回调函数指针（刷新资源区域）；可为 NULL（为空时忽略）
+ * \param cursor_update 输出后端回调函数指针（更新光标资源）；可为 NULL（为空时忽略）
+ * \param cursor_move 输出后端回调函数指针（移动光标）；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_backend_get_scanout_cursor(
         const hs_common_virtio_gpu_backend_t *backend,
         int (**set_scanout)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
@@ -860,6 +1352,20 @@ void hs_common_virtio_gpu_backend_get_scanout_cursor(
                 uint32_t resource_id, uint32_t hot_x, uint32_t hot_y),
         int (**cursor_move)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
                 const hs_common_virtio_gpu_cursor_pos_t *pos));
+/** \brief 设置 GPU 后端2D/背页/UUID/blob 资源回调相关字段与回调
+ *
+ * \param backend 后端配置结构体指针；为 NULL 时忽略本次操作
+ * \param resource_create_2d 输入后端回调函数指针（创建 2D 资源）；可为 NULL（表示未提供该回调）
+ * \param resource_unref 输入后端回调函数指针（释放资源）；可为 NULL（表示未提供该回调）
+ * \param resource_attach_backing 输入后端回调函数指针（附加资源背页）；可为 NULL（表示未提供该回调）
+ * \param resource_detach_backing 输入后端回调函数指针（分离资源背页）；可为 NULL（表示未提供该回调）
+ * \param resource_write 输入后端回调函数指针（向资源写入数据）；可为 NULL（表示未提供该回调）
+ * \param resource_read 输入后端回调函数指针（从资源读取数据）；可为 NULL（表示未提供该回调）
+ * \param resource_create_blob 输入后端回调函数指针（创建 blob 资源）；可为 NULL（表示未提供该回调）
+ * \param resource_uuid 输入后端回调函数指针（分配资源 UUID）；可为 NULL（表示未提供该回调）
+ * \param map_blob 输入后端回调函数指针（映射 blob）；可为 NULL（表示未提供该回调）
+ * \param unmap_blob 输入后端回调函数指针（解除 blob 映射）；可为 NULL（表示未提供该回调）
+ */
 void hs_common_virtio_gpu_backend_set_resource_callbacks(
         hs_common_virtio_gpu_backend_t *backend,
         int (*resource_create_2d)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
@@ -884,6 +1390,20 @@ void hs_common_virtio_gpu_backend_set_resource_callbacks(
                 uint32_t resource_id, uint64_t offset, uint32_t *map_info),
         int (*unmap_blob)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
                 uint32_t resource_id));
+/** \brief 获取 GPU 后端2D/背页/UUID/blob 资源回调相关字段与回调
+ *
+ * \param backend 后端配置结构体只读指针；可为 NULL（为空时输出零值/NULL）
+ * \param resource_create_2d 输出后端回调函数指针（创建 2D 资源）；可为 NULL（为空时忽略）
+ * \param resource_unref 输出后端回调函数指针（释放资源）；可为 NULL（为空时忽略）
+ * \param resource_attach_backing 输出后端回调函数指针（附加资源背页）；可为 NULL（为空时忽略）
+ * \param resource_detach_backing 输出后端回调函数指针（分离资源背页）；可为 NULL（为空时忽略）
+ * \param resource_write 输出后端回调函数指针（向资源写入数据）；可为 NULL（为空时忽略）
+ * \param resource_read 输出后端回调函数指针（从资源读取数据）；可为 NULL（为空时忽略）
+ * \param resource_create_blob 输出后端回调函数指针（创建 blob 资源）；可为 NULL（为空时忽略）
+ * \param resource_uuid 输出后端回调函数指针（分配资源 UUID）；可为 NULL（为空时忽略）
+ * \param map_blob 输出后端回调函数指针（映射 blob）；可为 NULL（为空时忽略）
+ * \param unmap_blob 输出后端回调函数指针（解除 blob 映射）；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_backend_get_resource_callbacks(
         const hs_common_virtio_gpu_backend_t *backend,
         int (**resource_create_2d)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
@@ -908,6 +1428,17 @@ void hs_common_virtio_gpu_backend_get_resource_callbacks(
                 uint32_t resource_id, uint64_t offset, uint32_t *map_info),
         int (**unmap_blob)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
                 uint32_t resource_id));
+/** \brief 设置 GPU 后端3D 与上下文回调相关字段与回调
+ *
+ * \param backend 后端配置结构体指针；为 NULL 时忽略本次操作
+ * \param ctx_create 输入后端回调函数指针（创建上下文）；可为 NULL（表示未提供该回调）
+ * \param ctx_destroy 输入后端回调函数指针（销毁上下文）；可为 NULL（表示未提供该回调）
+ * \param ctx_attach_resource 输入后端回调函数指针（向上下文附加资源）；可为 NULL（表示未提供该回调）
+ * \param ctx_detach_resource 输入后端回调函数指针（从上下文分离资源）；可为 NULL（表示未提供该回调）
+ * \param resource_create_3d 输入后端回调函数指针（创建 3D 资源）；可为 NULL（表示未提供该回调）
+ * \param transfer_3d 输入后端回调函数指针（3D 数据传输）；可为 NULL（表示未提供该回调）
+ * \param submit_3d 输入后端回调函数指针（提交 3D 命令）；可为 NULL（表示未提供该回调）
+ */
 void hs_common_virtio_gpu_backend_set_3d_context_callbacks(
         hs_common_virtio_gpu_backend_t *backend,
         int (*ctx_create)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
@@ -926,6 +1457,17 @@ void hs_common_virtio_gpu_backend_set_3d_context_callbacks(
                 const hs_common_virtio_gpu_transfer_host_3d_t *args, int to_host),
         int (*submit_3d)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
                 uint32_t ctx_id, const uint8_t *cmd, uint32_t size));
+/** \brief 获取 GPU 后端3D 与上下文回调相关字段与回调
+ *
+ * \param backend 后端配置结构体只读指针；可为 NULL（为空时输出零值/NULL）
+ * \param ctx_create 输出后端回调函数指针（创建上下文）；可为 NULL（为空时忽略）
+ * \param ctx_destroy 输出后端回调函数指针（销毁上下文）；可为 NULL（为空时忽略）
+ * \param ctx_attach_resource 输出后端回调函数指针（向上下文附加资源）；可为 NULL（为空时忽略）
+ * \param ctx_detach_resource 输出后端回调函数指针（从上下文分离资源）；可为 NULL（为空时忽略）
+ * \param resource_create_3d 输出后端回调函数指针（创建 3D 资源）；可为 NULL（为空时忽略）
+ * \param transfer_3d 输出后端回调函数指针（3D 数据传输）；可为 NULL（为空时忽略）
+ * \param submit_3d 输出后端回调函数指针（提交 3D 命令）；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_backend_get_3d_context_callbacks(
         const hs_common_virtio_gpu_backend_t *backend,
         int (**ctx_create)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
@@ -945,6 +1487,12 @@ void hs_common_virtio_gpu_backend_get_3d_context_callbacks(
                 const hs_common_virtio_gpu_transfer_host_3d_t *args, int to_host),
         int (**submit_3d)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx,
                 uint32_t ctx_id, const uint8_t *cmd, uint32_t size));
+/** \brief 设置 GPU 后端完成与事件轮询回调相关字段与回调
+ *
+ * \param backend 后端配置结构体指针；为 NULL 时忽略本次操作
+ * \param poll_completions 输入后端回调函数指针（轮询完成事件）；可为 NULL（表示未提供该回调）
+ * \param poll_events 输入后端回调函数指针（轮询异步事件）；可为 NULL（表示未提供该回调）
+ */
 void hs_common_virtio_gpu_backend_set_completion_events_callbacks(
         hs_common_virtio_gpu_backend_t *backend,
         int (*poll_completions)(hs_common_virtio_gpu_t *dev,
@@ -954,6 +1502,12 @@ void hs_common_virtio_gpu_backend_set_completion_events_callbacks(
         int (*poll_events)(hs_common_virtio_gpu_t *dev,
                 void (*event_cb)(hs_common_virtio_gpu_t *dev, uint32_t event_mask),
                 hs_common_virtio_gpu_t *poll_ctx));
+/** \brief 获取 GPU 后端完成与事件轮询回调相关字段与回调
+ *
+ * \param backend 后端配置结构体只读指针；可为 NULL（为空时输出零值/NULL）
+ * \param poll_completions 输出后端回调函数指针（轮询完成事件）；可为 NULL（为空时忽略）
+ * \param poll_events 输出后端回调函数指针（轮询异步事件）；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_backend_get_completion_events_callbacks(
         const hs_common_virtio_gpu_backend_t *backend,
         int (**poll_completions)(hs_common_virtio_gpu_t *dev,
@@ -963,10 +1517,22 @@ void hs_common_virtio_gpu_backend_get_completion_events_callbacks(
         int (**poll_events)(hs_common_virtio_gpu_t *dev,
                 void (*event_cb)(hs_common_virtio_gpu_t *dev, uint32_t event_mask),
                 hs_common_virtio_gpu_t *poll_ctx));
+/** \brief 设置 GPU 后端生命周期取消/复位回调相关字段与回调
+ *
+ * \param backend 后端配置结构体指针；为 NULL 时忽略本次操作
+ * \param cancel 输入后端回调函数指针（取消异步请求）；可为 NULL（表示未提供该回调）
+ * \param reset 输入后端回调函数指针（复位后端）；可为 NULL（表示未提供该回调）
+ */
 void hs_common_virtio_gpu_backend_set_lifecycle_callbacks(
         hs_common_virtio_gpu_backend_t *backend,
         void (*cancel)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx),
         void (*reset)(hs_common_virtio_gpu_t *dev));
+/** \brief 获取 GPU 后端生命周期取消/复位回调相关字段与回调
+ *
+ * \param backend 后端配置结构体只读指针；可为 NULL（为空时输出零值/NULL）
+ * \param cancel 输出后端回调函数指针（取消异步请求）；可为 NULL（为空时忽略）
+ * \param reset 输出后端回调函数指针（复位后端）；可为 NULL（为空时忽略）
+ */
 void hs_common_virtio_gpu_backend_get_lifecycle_callbacks(
         const hs_common_virtio_gpu_backend_t *backend,
         void (**cancel)(hs_common_virtio_gpu_t *dev, uint64_t token, void *ctx),
