@@ -17,8 +17,6 @@ endif()
 #添加线程库
 find_package(Threads REQUIRED)
 
-#设定HCppBox使用纯C++
-set(HCPPBOX_USE_PURE_CPLUSPLUS ON)
 
 #设定HRC文件系统目录为fs
 set(HRC_FS_ROOT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/fs/)
