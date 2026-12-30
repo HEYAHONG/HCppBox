@@ -3,8 +3,37 @@ if(POLICY CMP0079 )
     cmake_policy(SET CMP0079 NEW)
 endif()
 
-#动态库需要位置无关代码
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+#允许通过命令行显式关闭动态库，例如-DHTOOLS_USE_SHARED_LIBRARIES=OFF
+option(HTOOLS_USE_SHARED_LIBRARIES "Use shared libraries for htools_* when supported" ON)
+message(STATUS "htools use shared libraries: ${HTOOLS_USE_SHARED_LIBRARIES}")
+
+#检测目标平台是否支持动态库，不支持时回退为静态库且不安装
+get_property(HTOOLS_TARGET_SUPPORTS_SHARED_LIBS GLOBAL PROPERTY TARGET_SUPPORTS_SHARED_LIBS)
+if(NOT DEFINED HTOOLS_TARGET_SUPPORTS_SHARED_LIBS OR "${HTOOLS_TARGET_SUPPORTS_SHARED_LIBS}" STREQUAL "")
+    set(HTOOLS_TARGET_SUPPORTS_SHARED_LIBS ON)
+endif()
+if("${CMAKE_SYSTEM_NAME}" STREQUAL "Emscripten" OR "${CMAKE_SYSTEM_NAME}" STREQUAL "Generic")
+    set(HTOOLS_TARGET_SUPPORTS_SHARED_LIBS OFF)
+endif()
+if(DEFINED CMAKE_EXECUTABLE_FORMAT)
+    string(TOUPPER "${CMAKE_EXECUTABLE_FORMAT}" _htools_executable_format_upper)
+    if(_htools_executable_format_upper MATCHES "FLAT|WASM")
+        set(HTOOLS_TARGET_SUPPORTS_SHARED_LIBS OFF)
+    endif()
+    unset(_htools_executable_format_upper)
+endif()
+if(NOT HTOOLS_USE_SHARED_LIBRARIES)
+    set(HTOOLS_TARGET_SUPPORTS_SHARED_LIBS OFF)
+endif()
+if(HTOOLS_TARGET_SUPPORTS_SHARED_LIBS)
+    set(HTOOLS_LIBRARY_TYPE SHARED)
+    #动态库需要位置无关代码
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+else()
+    set(HTOOLS_LIBRARY_TYPE STATIC)
+    set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
+endif()
+message(STATUS "htools library type: ${HTOOLS_LIBRARY_TYPE}")
 
 add_compile_definitions(HRUNTIME_USING_SYMBOL_TABLE=1 )
 
@@ -265,8 +294,8 @@ foreach(_lib IN LISTS HTOOLS_HCPPBOX_STATIC_LIBS)
     list(APPEND _htools_hcppbox_object_libraries "$<TARGET_OBJECTS:${_obj_target}>")
 endforeach()
 
-#新增htools_hcppbox动态库，导出HBox与HCppBox静态库的所有符号
-add_library(${HTOOLS_HCPPBOX_LIBRARY_NAME} SHARED
+#新增htools_hcppbox动态库(不支持动态库时为静态库)，导出HBox与HCppBox静态库的所有符号
+add_library(${HTOOLS_HCPPBOX_LIBRARY_NAME} ${HTOOLS_LIBRARY_TYPE}
     ${CMAKE_CURRENT_SOURCE_DIR}/htools_hcppbox.cpp
     ${_htools_hcppbox_object_libraries}
     )
@@ -292,19 +321,21 @@ target_compile_options(${HTOOLS_HCPPBOX_LIBRARY_NAME} PUBLIC
     $<TARGET_PROPERTY:HCppBox,INTERFACE_COMPILE_OPTIONS>
     )
 
-#Windows下导出所有符号
-if(WIN32)
-    set_property(TARGET ${HTOOLS_HCPPBOX_LIBRARY_NAME} PROPERTY WINDOWS_EXPORT_ALL_SYMBOLS ON)
-    if(NOT MSVC AND (MINGW OR CYGWIN))
-        target_link_options(${HTOOLS_HCPPBOX_LIBRARY_NAME} PRIVATE "-Wl,--export-all-symbols")
+if(HTOOLS_LIBRARY_TYPE STREQUAL "SHARED")
+    #Windows下导出所有符号
+    if(WIN32)
+        set_property(TARGET ${HTOOLS_HCPPBOX_LIBRARY_NAME} PROPERTY WINDOWS_EXPORT_ALL_SYMBOLS ON)
+        if(NOT MSVC AND (MINGW OR CYGWIN))
+            target_link_options(${HTOOLS_HCPPBOX_LIBRARY_NAME} PRIVATE "-Wl,--export-all-symbols")
+        endif()
     endif()
-endif()
 
-#Unix下安装后相对动态库目录查找动态库
-if(UNIX AND NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
-    target_link_options(${HTOOLS_HCPPBOX_LIBRARY_NAME} INTERFACE "-Wl,-rpath,\$ORIGIN/../lib")
-elseif(APPLE)
-    target_link_options(${HTOOLS_HCPPBOX_LIBRARY_NAME} INTERFACE "-Wl,-rpath,@loader_path/../lib")
+    #Unix下安装后相对动态库目录查找动态库
+    if(UNIX AND NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
+        target_link_options(${HTOOLS_HCPPBOX_LIBRARY_NAME} INTERFACE "-Wl,-rpath,\$ORIGIN/../lib")
+    elseif(APPLE)
+        target_link_options(${HTOOLS_HCPPBOX_LIBRARY_NAME} INTERFACE "-Wl,-rpath,@loader_path/../lib")
+    endif()
 endif()
 
 #安装到HTOOLS_INSTALL_DIR
@@ -316,7 +347,7 @@ if(NOT DEFINED HTOOLS_INSTALL_DIR)
         set(HTOOLS_INSTALL_DIR ${CMAKE_BINARY_DIR}/htools)
     endif()
 endif()
-if(DEFINED HTOOLS_INSTALL_DIR)
+if(HTOOLS_LIBRARY_TYPE STREQUAL "SHARED" AND DEFINED HTOOLS_INSTALL_DIR)
     install(TARGETS ${HTOOLS_HCPPBOX_LIBRARY_NAME}
         RUNTIME DESTINATION ${HTOOLS_INSTALL_DIR}/bin
         LIBRARY DESTINATION ${HTOOLS_INSTALL_DIR}/lib
@@ -352,9 +383,11 @@ foreach(_component IN LISTS HTOOLS_HSTANDALONE_COMPONENTS)
     if(TARGET ${_component})
         get_target_property(_component_sources ${_component} SOURCES)
         if(_component_sources)
-            add_library(htools_${_component} SHARED ${_component_sources})
+            add_library(htools_${_component} ${HTOOLS_LIBRARY_TYPE} ${_component_sources})
             set_property(TARGET htools_${_component} PROPERTY C_STANDARD 99)
-            set_property(TARGET htools_${_component} PROPERTY POSITION_INDEPENDENT_CODE ON)
+            if(HTOOLS_LIBRARY_TYPE STREQUAL "SHARED")
+                set_property(TARGET htools_${_component} PROPERTY POSITION_INDEPENDENT_CODE ON)
+            endif()
 
             get_target_property(_component_includes ${_component} INTERFACE_INCLUDE_DIRECTORIES)
             if(_component_includes)
@@ -371,20 +404,22 @@ foreach(_component IN LISTS HTOOLS_HSTANDALONE_COMPONENTS)
 
             target_link_libraries(htools_${_component} PUBLIC htools_hcppbox)
 
-            if(WIN32)
-                set_property(TARGET htools_${_component} PROPERTY WINDOWS_EXPORT_ALL_SYMBOLS ON)
-                if(NOT MSVC AND (MINGW OR CYGWIN))
-                    target_link_options(htools_${_component} PRIVATE "-Wl,--export-all-symbols")
+            if(HTOOLS_LIBRARY_TYPE STREQUAL "SHARED")
+                if(WIN32)
+                    set_property(TARGET htools_${_component} PROPERTY WINDOWS_EXPORT_ALL_SYMBOLS ON)
+                    if(NOT MSVC AND (MINGW OR CYGWIN))
+                        target_link_options(htools_${_component} PRIVATE "-Wl,--export-all-symbols")
+                    endif()
+                endif()
+
+                if(UNIX AND NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
+                    target_link_options(htools_${_component} PRIVATE "-Wl,-rpath,\$ORIGIN")
+                elseif(APPLE)
+                    target_link_options(htools_${_component} PRIVATE "-Wl,-rpath,@loader_path")
                 endif()
             endif()
 
-            if(UNIX AND NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
-                target_link_options(htools_${_component} PRIVATE "-Wl,-rpath,\$ORIGIN")
-            elseif(APPLE)
-                target_link_options(htools_${_component} PRIVATE "-Wl,-rpath,@loader_path")
-            endif()
-
-            if(DEFINED HTOOLS_INSTALL_DIR)
+            if(HTOOLS_LIBRARY_TYPE STREQUAL "SHARED" AND DEFINED HTOOLS_INSTALL_DIR)
                 install(TARGETS htools_${_component}
                     RUNTIME DESTINATION ${HTOOLS_INSTALL_DIR}/bin
                     LIBRARY DESTINATION ${HTOOLS_INSTALL_DIR}/lib
