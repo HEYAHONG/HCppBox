@@ -139,6 +139,50 @@ function(htools_collect_link_libraries targetname)
     endif()
 endfunction()
 
+#递归将目标及其依赖的编译属性应用到目标
+function(htools_apply_target_compile_properties dst src)
+    if(NOT TARGET ${src})
+        return()
+    endif()
+    get_property(_visited GLOBAL PROPERTY HTOOLS_HCPPBOX_COMPILE_VISITED_TARGETS)
+    if("${src}" IN_LIST _visited)
+        return()
+    endif()
+    list(APPEND _visited "${src}")
+    set_property(GLOBAL PROPERTY HTOOLS_HCPPBOX_COMPILE_VISITED_TARGETS "${_visited}")
+
+    foreach(_prop INCLUDE_DIRECTORIES INTERFACE_INCLUDE_DIRECTORIES)
+        get_target_property(_values ${src} ${_prop})
+        if(_values)
+            target_include_directories(${dst} PRIVATE ${_values})
+        endif()
+    endforeach()
+    foreach(_prop COMPILE_DEFINITIONS INTERFACE_COMPILE_DEFINITIONS)
+        get_target_property(_values ${src} ${_prop})
+        if(_values)
+            target_compile_definitions(${dst} PRIVATE ${_values})
+        endif()
+    endforeach()
+    foreach(_prop COMPILE_OPTIONS INTERFACE_COMPILE_OPTIONS)
+        get_target_property(_values ${src} ${_prop})
+        if(_values)
+            target_compile_options(${dst} PRIVATE ${_values})
+        endif()
+    endforeach()
+
+    get_target_property(_deps ${src} INTERFACE_LINK_LIBRARIES)
+    if(_deps)
+        foreach(_dep IN LISTS _deps)
+            if("${_dep}" MATCHES "^\\$<LINK_ONLY:(.+)>$")
+                set(_dep "${CMAKE_MATCH_1}")
+            endif()
+            if(TARGET ${_dep})
+                htools_apply_target_compile_properties(${dst} ${_dep})
+            endif()
+        endforeach()
+    endif()
+endfunction()
+
 set_property(GLOBAL PROPERTY HTOOLS_HCPPBOX_VISITED_TARGETS "")
 set_property(GLOBAL PROPERTY HTOOLS_HCPPBOX_STATIC_LIBS "")
 set_property(GLOBAL PROPERTY HTOOLS_HCPPBOX_EXTERNAL_LIBS "")
@@ -157,18 +201,44 @@ else()
     set(HTOOLS_HCPPBOX_LIBRARY_NAME htools_hcppbox)
 endif()
 
+#将静态库源文件编译为对象库，使动态库目标自身包含全部符号，
+#Windows(MSVC)可由CMake自动生成导出表，无需维护额外.def文件。
+set(_htools_hcppbox_object_libraries "")
+foreach(_lib IN LISTS HTOOLS_HCPPBOX_STATIC_LIBS)
+    set(_obj_target htools_hcppbox_obj_${_lib})
+    add_library(${_obj_target} OBJECT)
+    get_target_property(_lib_sources ${_lib} SOURCES)
+    target_sources(${_obj_target} PRIVATE ${_lib_sources})
+    set_property(GLOBAL PROPERTY HTOOLS_HCPPBOX_COMPILE_VISITED_TARGETS "")
+    htools_apply_target_compile_properties(${_obj_target} ${_lib})
+    get_target_property(_cxx_std ${_lib} CXX_STANDARD)
+    if(_cxx_std)
+        set_property(TARGET ${_obj_target} PROPERTY CXX_STANDARD ${_cxx_std})
+    endif()
+    get_target_property(_c_std ${_lib} C_STANDARD)
+    if(_c_std)
+        set_property(TARGET ${_obj_target} PROPERTY C_STANDARD ${_c_std})
+    endif()
+    get_target_property(_cxx_ext ${_lib} CXX_EXTENSIONS)
+    if(NOT "${_cxx_ext}" STREQUAL "_cxx_ext-NOTFOUND" AND NOT "${_cxx_ext}" STREQUAL "")
+        set_property(TARGET ${_obj_target} PROPERTY CXX_EXTENSIONS ${_cxx_ext})
+    endif()
+    get_target_property(_c_ext ${_lib} C_EXTENSIONS)
+    if(NOT "${_c_ext}" STREQUAL "_c_ext-NOTFOUND" AND NOT "${_c_ext}" STREQUAL "")
+        set_property(TARGET ${_obj_target} PROPERTY C_EXTENSIONS ${_c_ext})
+    endif()
+    list(APPEND _htools_hcppbox_object_libraries "$<TARGET_OBJECTS:${_obj_target}>")
+endforeach()
+
 #新增htools_hcppbox动态库，导出HBox与HCppBox静态库的所有符号
-add_library(${HTOOLS_HCPPBOX_LIBRARY_NAME} SHARED ${CMAKE_CURRENT_SOURCE_DIR}/htools_hcppbox.cpp)
+add_library(${HTOOLS_HCPPBOX_LIBRARY_NAME} SHARED
+    ${CMAKE_CURRENT_SOURCE_DIR}/htools_hcppbox.cpp
+    ${_htools_hcppbox_object_libraries}
+    )
 set_property(TARGET ${HTOOLS_HCPPBOX_LIBRARY_NAME} PROPERTY CXX_STANDARD 23)
 set_property(TARGET ${HTOOLS_HCPPBOX_LIBRARY_NAME} PROPERTY C_STANDARD 23)
-
-set(_htools_hcppbox_whole_archive_libs "")
-foreach(_lib IN LISTS HTOOLS_HCPPBOX_STATIC_LIBS)
-    list(APPEND _htools_hcppbox_whole_archive_libs "$<LINK_LIBRARY:WHOLE_ARCHIVE,${_lib}>")
-endforeach()
-target_link_libraries(${HTOOLS_HCPPBOX_LIBRARY_NAME} PRIVATE ${_htools_hcppbox_whole_archive_libs})
 if(HTOOLS_HCPPBOX_EXTERNAL_LIBS)
-    target_link_libraries(${HTOOLS_HCPPBOX_LIBRARY_NAME} INTERFACE ${HTOOLS_HCPPBOX_EXTERNAL_LIBS})
+    target_link_libraries(${HTOOLS_HCPPBOX_LIBRARY_NAME} PUBLIC ${HTOOLS_HCPPBOX_EXTERNAL_LIBS})
 endif()
 
 #传播HBox与HCppBox的头文件目录、宏定义
@@ -192,44 +262,6 @@ if(WIN32)
     set_property(TARGET ${HTOOLS_HCPPBOX_LIBRARY_NAME} PROPERTY WINDOWS_EXPORT_ALL_SYMBOLS ON)
     if(NOT MSVC AND (MINGW OR CYGWIN))
         target_link_options(${HTOOLS_HCPPBOX_LIBRARY_NAME} PRIVATE "-Wl,--export-all-symbols")
-    endif()
-    if(MSVC)
-        #WINDOWS_EXPORT_ALL_SYMBOLS只扫描目标自身的目标文件，
-        #静态库中的符号需要生成.def文件后合并导出。
-        get_filename_component(_htools_linker_dir "${CMAKE_LINKER}" DIRECTORY)
-        find_program(HTOOLS_DUMPBIN NAMES dumpbin PATHS "${_htools_linker_dir}" NO_DEFAULT_PATH)
-        if(NOT HTOOLS_DUMPBIN)
-            find_program(HTOOLS_DUMPBIN NAMES dumpbin)
-        endif()
-        if(NOT HTOOLS_DUMPBIN)
-            message(FATAL_ERROR "dumpbin is required to export symbols from static libraries on MSVC")
-        endif()
-
-        set(_htools_hcppbox_lib_files "")
-        foreach(_lib IN LISTS HTOOLS_HCPPBOX_STATIC_LIBS)
-            list(APPEND _htools_hcppbox_lib_files "$<TARGET_FILE:${_lib}>")
-        endforeach()
-        string(REPLACE ";" "|" _htools_hcppbox_libs_arg "${_htools_hcppbox_lib_files}")
-
-        if(CMAKE_SIZEOF_VOID_P EQUAL 4)
-            set(_htools_hcppbox_arch_bits 32)
-        else()
-            set(_htools_hcppbox_arch_bits 64)
-        endif()
-        set(HTOOLS_HCPPBOX_DEF ${CMAKE_CURRENT_BINARY_DIR}/${HTOOLS_HCPPBOX_LIBRARY_NAME}.def)
-        add_custom_command(
-            OUTPUT ${HTOOLS_HCPPBOX_DEF}
-            COMMAND ${CMAKE_COMMAND}
-                "-DDUMPBIN=${HTOOLS_DUMPBIN}"
-                "-DOUTPUT=${HTOOLS_HCPPBOX_DEF}"
-                "-DLIBS=${_htools_hcppbox_libs_arg}"
-                "-DARCH_BITS=${_htools_hcppbox_arch_bits}"
-                -P ${CMAKE_CURRENT_SOURCE_DIR}/htools_hcppbox_exports.cmake
-            DEPENDS ${HTOOLS_HCPPBOX_STATIC_LIBS}
-            VERBATIM
-            )
-        target_sources(${HTOOLS_HCPPBOX_LIBRARY_NAME} PRIVATE ${HTOOLS_HCPPBOX_DEF})
-        add_dependencies(${HTOOLS_HCPPBOX_LIBRARY_NAME} ${HTOOLS_HCPPBOX_STATIC_LIBS})
     endif()
 endif()
 
@@ -261,3 +293,69 @@ endif()
 if(NOT "${HTOOLS_HCPPBOX_LIBRARY_NAME}" STREQUAL "htools_hcppbox")
     add_library(htools_hcppbox ALIAS ${HTOOLS_HCPPBOX_LIBRARY_NAME})
 endif()
+
+#有特殊宏定义的独立组件保持原有静态库，仅将其对HBox的依赖改为htools_hcppbox，
+#避免不同宏定义下生成的动态库相互覆盖。
+set(HTOOLS_HSTANDALONE_STATIC_COMPONENTS hopenblt)
+foreach(_component IN LISTS HTOOLS_HSTANDALONE_STATIC_COMPONENTS)
+    if(TARGET ${_component})
+        foreach(_prop LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
+            get_target_property(_libs ${_component} ${_prop})
+            if(_libs)
+                list(REMOVE_ITEM _libs HBox)
+                list(APPEND _libs ${HTOOLS_HCPPBOX_LIBRARY_NAME})
+                list(REMOVE_DUPLICATES _libs)
+                set_property(TARGET ${_component} PROPERTY ${_prop} "${_libs}")
+            endif()
+        endforeach()
+    endif()
+endforeach()
+
+#将hstandalone独立组件动态化为htools_[独立组件名]，并依赖htools_hcppbox
+set(HTOOLS_HSTANDALONE_COMPONENTS hsunriseandsunset hsoftplc hflashdb hsimplegui)
+foreach(_component IN LISTS HTOOLS_HSTANDALONE_COMPONENTS)
+    if(TARGET ${_component})
+        get_target_property(_component_sources ${_component} SOURCES)
+        if(_component_sources)
+            add_library(htools_${_component} SHARED ${_component_sources})
+            set_property(TARGET htools_${_component} PROPERTY C_STANDARD 99)
+            set_property(TARGET htools_${_component} PROPERTY POSITION_INDEPENDENT_CODE ON)
+
+            get_target_property(_component_includes ${_component} INTERFACE_INCLUDE_DIRECTORIES)
+            if(_component_includes)
+                target_include_directories(htools_${_component} PUBLIC ${_component_includes})
+            endif()
+            get_target_property(_component_defs ${_component} INTERFACE_COMPILE_DEFINITIONS)
+            if(_component_defs)
+                target_compile_definitions(htools_${_component} PUBLIC ${_component_defs})
+            endif()
+            get_target_property(_component_opts ${_component} INTERFACE_COMPILE_OPTIONS)
+            if(_component_opts)
+                target_compile_options(htools_${_component} PUBLIC ${_component_opts})
+            endif()
+
+            target_link_libraries(htools_${_component} PUBLIC htools_hcppbox)
+
+            if(WIN32)
+                set_property(TARGET htools_${_component} PROPERTY WINDOWS_EXPORT_ALL_SYMBOLS ON)
+                if(NOT MSVC AND (MINGW OR CYGWIN))
+                    target_link_options(htools_${_component} PRIVATE "-Wl,--export-all-symbols")
+                endif()
+            endif()
+
+            if(UNIX AND NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
+                target_link_options(htools_${_component} PRIVATE "-Wl,-rpath,\$ORIGIN")
+            elseif(APPLE)
+                target_link_options(htools_${_component} PRIVATE "-Wl,-rpath,@loader_path")
+            endif()
+
+            if(DEFINED HTOOLS_INSTALL_DIR)
+                install(TARGETS htools_${_component}
+                    RUNTIME DESTINATION ${HTOOLS_INSTALL_DIR}/bin
+                    LIBRARY DESTINATION ${HTOOLS_INSTALL_DIR}/lib
+                    ARCHIVE DESTINATION ${HTOOLS_INSTALL_DIR}/lib
+                    )
+            endif()
+        endif()
+    endif()
+endforeach()
