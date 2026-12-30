@@ -82,8 +82,14 @@ echo "#include \"string.h\"" >>${filename}
 echo "#include \"setjmp.h\"" >>${filename}
 echo "#include \"ctype.h\"" >>${filename}
 echo "#include \"time.h\"" >>${filename}
+echo "#ifdef _MSC_VER" >>${filename}
+echo "static const int hruntime_libc_symbol_is_msvc=1;" >>${filename}
+echo "#endif // _MSC_VER" >>${filename}
 echo -e "HDEFAULTS_ZI_ATTRIBUTE\nstatic const hruntime_symbol_t hruntime_libc_symbol[]=" >>${filename}
 echo "{" >>${filename}
+echo "#ifdef _MSC_VER" >>${filename}
+echo "    {hdefaults_str(hruntime_libc_symbol_is_msvc),(uintptr_t)&hruntime_libc_symbol_is_msvc}," >>${filename}
+echo "#endif // _MSC_VER" >>${filename}
 
 symbol=""
 
