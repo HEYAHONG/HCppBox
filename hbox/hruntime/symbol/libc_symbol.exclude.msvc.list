@@ -1,0 +1,13 @@
+fclose
+fread
+fseek
+fwrite
+memchr
+snprintf
+sprintf
+strchr
+strrchr
+strstr
+time
+vfprintf
+vsnprintf

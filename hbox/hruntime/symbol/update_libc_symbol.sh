@@ -140,9 +140,18 @@ done
 #去重
 libc_symbol=$(echo ${libc_symbol} | tr ' ' '\n ' | sort | uniq)
 
+#读取MSVC排除符号表，符合表格的符号使用宏定义包围，非MSVC启用
+symbol_exclude_msvc=$(cat libc_symbol.exclude.msvc.list)
+
 #输出符号
 for symbol in $(echo ${libc_symbol}); do
-	echo "{hdefaults_str(${symbol}),(uintptr_t)&${symbol}}," >>${filename}
+	if [ -n "$(echo ${symbol_exclude_msvc} | grep -w $symbol)" ]; then
+		echo "#ifndef _MSC_VER" >>${filename}
+		echo "    {hdefaults_str(${symbol}),(uintptr_t)&${symbol}}," >>${filename}
+		echo "#endif // _MSC_VER" >>${filename}
+	else
+		echo "    {hdefaults_str(${symbol}),(uintptr_t)&${symbol}}," >>${filename}
+	fi
 done
 
 #文件结束
