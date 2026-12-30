@@ -23,11 +23,11 @@ set(HCPPBOX_USE_PURE_CPLUSPLUS ON)
 #设定HRC文件系统目录为fs
 set(HRC_FS_ROOT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/fs/)
 #添加HCppBox
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../common/  common EXCLUDE_FROM_ALL)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../common/  common)
 
 #hed25519sign
 add_executable(hed25519sign  hed25519sign.cpp)
-hcppbox_enable(hed25519sign)
+target_link_libraries(hed25519sign htools_hcppbox)
 hrc_enable(hed25519sign)
 target_link_libraries(hed25519sign  ${CMAKE_THREAD_LIBS_INIT})
 

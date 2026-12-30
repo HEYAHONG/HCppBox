@@ -31,7 +31,7 @@ set(HRC_FS_ROOT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/fs/)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../common/  common)
 
 #启用HCppBox、HRC
-hcppbox_enable(${PROJECT_NAME})
+target_link_libraries(${PROJECT_NAME} htools_hcppbox)
 hrc_enable(${PROJECT_NAME})
 
 #启用hopenblt

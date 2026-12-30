@@ -31,9 +31,9 @@ set(HCPPBOX_USE_PURE_CPLUSPLUS ON)
 #设定HRC文件系统目录为fs
 set(HRC_FS_ROOT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/fs/)
 #添加HCppBox
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../common/  common EXCLUDE_FROM_ALL)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../common/  common)
 #启用HCppBox、HRC
-hcppbox_enable(${PROJECT_NAME})
+target_link_libraries(${PROJECT_NAME} htools_hcppbox)
 hrc_enable(${PROJECT_NAME})
 
 include(FindPkgConfig)
