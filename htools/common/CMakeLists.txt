@@ -297,6 +297,7 @@ endforeach()
 #新增htools_hcppbox动态库(不支持动态库时为静态库)，导出HBox与HCppBox静态库的所有符号
 add_library(${HTOOLS_HCPPBOX_LIBRARY_NAME} ${HTOOLS_LIBRARY_TYPE}
     ${CMAKE_CURRENT_SOURCE_DIR}/htools_hcppbox.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/hcppbox_sdl1_patch.c
     ${_htools_hcppbox_object_libraries}
     )
 set_property(TARGET ${HTOOLS_HCPPBOX_LIBRARY_NAME} PROPERTY CXX_STANDARD 23)
