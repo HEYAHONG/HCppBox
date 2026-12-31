@@ -48,7 +48,9 @@ const LZ4F_preferences_t   hlz4f_preferences_fast_cfg=
     0,
     0u,
     0u,
-    { 0u, 0u, 0u }
+    0u,
+    0u,
+    0u
 };
 const hlz4f_preferences_t* hlz4f_preferences_fast(void)
 {
@@ -60,7 +62,9 @@ const LZ4F_preferences_t   hlz4f_preferences_best_cfg=
     LZ4HC_CLEVEL_MAX,
     0u,
     0u,
-    { 0u, 0u, 0u }
+    0u,
+    0u,
+    0u 
 };
 const hlz4f_preferences_t* hlz4f_preferences_best(void)
 {
