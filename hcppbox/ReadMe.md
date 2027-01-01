@@ -116,7 +116,7 @@
 
 此组件主要依赖以下第三方库：
 
-- [SDL](https://libsdl.org/)：用于创建显示窗口，默认使用SDL1（若未找到SDL1,则依次使用SDL2、SDL3）,Debian系Linux可使用`sudo apt-get install libsdl-dev`安装sdl1.2库。
+- [SDL](https://libsdl.org/)：用于创建显示窗口，默认优先使用SDL3（若未找到SDL3,则依次使用SDL2、SDL1）,Debian系Linux可使用`sudo apt-get install libsdl3-dev`安装SDL3库。
 
 ### 文件列表
 
